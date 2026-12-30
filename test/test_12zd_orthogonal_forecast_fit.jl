@@ -59,7 +59,7 @@ end
             E[t, :] = Pp * (0.5 / sqrt(252) .* sig .* U[t - 1, :] .+ sig .* randn(rng, N))
         end
         inp = [NumericPanelInput(; name = "s1", vals = beta .* ell' .+ U,
-                                 alg = ForwardPanelFill())]
+                                 fill = ForwardPanelFill())]
         pnl = asset_panel(inp; amsk = trues(T, N), emsk = trues(T, N))
         rd = ReturnsResult(; nx = ["A$i" for i in 1:N], X = zeros(T, N), pnl = pnl)
         Ms = Array{Float64}(undef, N, 2, T)
@@ -146,14 +146,14 @@ end
         for (nm, rfe) in pairs(members)
             sp = ofit_split(ScoreNeutralisation(), rfe, p)
             su = ofit_split(UnadjustedForecast(), rfe, p)
-            a = sp.rf.mu
+            a = sp.forecast.mu
             # Measured 1.4e-16 (EW) and 9.5e-17 (Target): the forecast is orthogonal to `L`
             # under the regression weights, so the split leaves round-off in `L g`.
             @test maximum(abs, p.L * sp.g) <= 1e-12 * maximum(abs, a)
             @test sp.ap ≈ a rtol = 1e-12
             # The member as it stands carries a spanned part, and its orthogonal part holds
             # 1 / 2.217 of the variance of its forecast (measured).
-            au = su.rf.mu
+            au = su.forecast.mu
             @test sum(p.r .* au .^ 2) / sum(p.r .* su.ap .^ 2) > 1.8
             @test isequal(au, return_forecast(rfe, p.rd, p.csfm).mu)
         end
@@ -188,11 +188,11 @@ end
         rfe = members.Target
         sp = ofit_split(OrthogonalPartCalibration(), rfe, p)
         su = ofit_split(UnadjustedForecast(), rfe, p)
-        rf = sp.rf
+        rf = sp.forecast
         # The member still publishes α = κ p, and the prior keeps `g` from it.
-        @test isequal(rf.mu, su.rf.mu)
-        @test rf.calib === su.rf.calib
-        @test isnothing(su.rf.ocalib)
+        @test isequal(rf.mu, su.forecast.mu)
+        @test rf.calib === su.forecast.calib
+        @test isnothing(su.forecast.ocalib)
         @test sp.g == su.g
         @test sp.ap ≈ (rf.ocalib / rf.calib) .* su.ap rtol = 1e-12
         # The split of each row is the weighted least squares residual of that row.
@@ -225,19 +225,19 @@ end
         # on `L` move the sample ratio.
         q = ofit_panel(; r = ones(300), flat = true)
         long = TargetReturnForecast(; scores = scores(), half_life = 1e6)
-        f = ofit_split(OrthogonalPartCalibration(), long, q).rf
+        f = ofit_split(OrthogonalPartCalibration(), long, q).forecast
         @test f.ocalib / f.calib ≈ 1 + var(q.L[:, 2]; corrected = false) rtol = 0.05
         # A member that a cross-validation estimator calibrates is not a fold of the carry, so
         # it reads `κ⊥` from the out-of-fold prediction of the batch fit.
-        kf = TargetReturnForecast(; scores = scores(), cv = KFold(; n = 3))
-        fk = ofit_split(OrthogonalPartCalibration(), kf, q).rf
+        kf = TargetReturnForecast(; scores = scores(), cv = KFold(; n_folds = 3))
+        fk = ofit_split(OrthogonalPartCalibration(), kf, q).forecast
         @test isfinite(fk.calib) && isfinite(fk.ocalib)
         @test fk.ocalib / fk.calib > 1
         # Under more than one test path, each path is split by itself, and `κ⊥` pools them
         # as `κ` does (#2967).
         ccv = CombinatorialCrossValidation(; n_folds = 4, n_test_folds = 2)
         cf = TargetReturnForecast(; scores = scores(), cv = ccv)
-        fc = ofit_split(OrthogonalPartCalibration(), cf, q).rf
+        fc = ofit_split(OrthogonalPartCalibration(), cf, q).forecast
         @test isfinite(fc.calib) && isfinite(fc.ocalib)
         @test fc.ocalib / fc.calib > 1
         Qs = po.target_forecast_orthogonal_rows(cre, [P, 2 .* P], p.csfm, 0)
@@ -247,7 +247,7 @@ end
         # neither of its slopes is smaller than the pooled one.
         mf = TargetReturnForecast(; scores = scores(), cv = ccv,
                                   paths = MeanPathCalibration())
-        fm = ofit_split(OrthogonalPartCalibration(), mf, q).rf
+        fm = ofit_split(OrthogonalPartCalibration(), mf, q).forecast
         @test abs(fm.calib) >= abs(fc.calib) && abs(fm.ocalib) >= abs(fc.ocalib)
         @test fm.ocalib / fm.calib > 1
         # A ratio that is not finite is a warm-up, and gives the zero split.
@@ -317,7 +317,7 @@ end
         # estimated factors under the latest regression weights, so the split gives `α⊥ = α`.
         function orthogonality(pr)
             rr = pr.rr
-            a = rr.rf.mu
+            a = rr.forecast.mu
             w = rr.rw[end, :]
             Lr = rr.L[:, 1:size(rr.csr.f, 2)]
             ok = isfinite.(a) .& (w .> 0)
@@ -327,7 +327,8 @@ end
         pu = prior(CrossSectionalFactorPrior(; grid_config("FcEW", rd)...), rd)
         @test orthogonality(pr) <= 1e-12
         @test orthogonality(pu) > 1e-3
-        @test parity_compare(pr.rr.b, pr.rr.c * pr.rr.rf.mu; name = "b", scale = :array).ok
+        @test parity_compare(pr.rr.b, pr.rr.c * pr.rr.forecast.mu; name = "b",
+                             scale = :array).ok
         # The history that a rule in `c` reads is the history of the neutralised member: each
         # of its rows is orthogonal to the exposures of its own observation.
         OFIT_SEEN_HISTORY[] = nothing
@@ -403,7 +404,7 @@ end
                                          family = "style")]
         # The default warm-up holds the target for 252 rows of history; a short one reads
         # the slope, clipped at zero.
-        slope = ForecastCalibrationSlope(; wu = ThresholdWarmUp(; min_obs = 20))
+        slope = ForecastCalibrationSlope(; warmup = ThresholdWarmup(; min_obs = 20))
         c(ofit) = prior(CrossSectionalFactorPrior(; factors = factors,
                                                   rfe = ExpWeightedReturnForecast(;
                                                                                   scores = scores()),

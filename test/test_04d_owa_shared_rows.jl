@@ -5,7 +5,7 @@
 using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra, JuMP
 
 # A range of a user's own, because no range of the library takes an `OrderedWeightsArray` tail.
-struct SharedRowsRange{T1, T2, T3} <: PortfolioOptimisers.RangeRiskMeasure
+struct SharedRowsRange{T1, T2, T3} <: PortfolioOptimisers.AbstractRangeRiskMeasure
     settings::T1
     loss::T2
     gain::T3
@@ -44,9 +44,9 @@ PortfolioOptimisers.range_risk_key(::SharedRowsRange) = :shared_rows_range_risk_
     network = SortingNetworkOrderedWeightsArray()
     other = SortingNetworkOrderedWeightsArray(; ordering = WireOrdering())
     K = length(PO.sorting_network(BitonicMerge(), T))
-    gmd(alg = network; kw...) = OrderedWeightsArray(; owa = owa_gmd, alg = alg,
+    gmd(alg = network; kw...) = OrderedWeightsArray(; owa = owa_gmd, formulation = alg,
                                                     settings = rs(; kw...))
-    tail(alg = network; kw...) = OrderedWeightsArray(; owa = owa_tg, alg = alg,
+    tail(alg = network; kw...) = OrderedWeightsArray(; owa = owa_tg, formulation = alg,
                                                      settings = rs(; kw...))
     value_of(r, res) = expected_risk(r, res.w, pr)
 
@@ -78,7 +78,7 @@ PortfolioOptimisers.range_risk_key(::SharedRowsRange) = :shared_rows_range_risk_
         one = solve(gmd())
         @test vars(one) == N + T + 2 * K
         @test length(one.model[:sowa_z_1]) == 2 * K
-        range_r = OrderedWeightsArrayRange(; alg = network)
+        range_r = OrderedWeightsArrayRange(; formulation = network)
         bdv = BrownianDistanceVariance()
         four = solve([gmd(), tail(), range_r, bdv])
         m = four.model
@@ -120,7 +120,8 @@ PortfolioOptimisers.range_risk_key(::SharedRowsRange) = :shared_rows_range_risk_
                  for obj in (MinimumRisk(), MaximumRatio(), MaximumReturn())])
         push!(cases, (alg -> [gmd(; ub = ug), tail(alg; ub = ut)], MaximumReturn()),
               (alg -> [BrownianDistanceVariance(), tail(alg)], MinimumRisk()),
-              (alg -> [gmd(), OrderedWeightsArrayRange(; alg = alg)], MinimumRisk()))
+              (alg -> [gmd(), OrderedWeightsArrayRange(; formulation = alg)],
+               MinimumRisk()))
         # Two equal distance variances, one with a bound: they share one network, and the bound
         # of one measure holds beside the other.
         dv(; kw...) = BrownianDistanceVariance(; settings = rs(; kw...))
@@ -175,7 +176,7 @@ PortfolioOptimisers.range_risk_key(::SharedRowsRange) = :shared_rows_range_risk_
         # A tracked risk reads the weights of its own build.
         for alg in (IndependentVariableTracking(), DependentVariableTracking())
             track = RiskTrackingRiskMeasure(; tr = WeightsTracking(; w = fill(0.25, 4)),
-                                            r = gmd(), alg = alg)
+                                            r = gmd(), tracking = alg)
             m = solve([gmd(), track]).model
             p = isa(alg, IndependentVariableTracking) ? :tr_iv_2_ : :tr_dv_2_
             @test length(m[:sorting_networks]) ==
@@ -205,16 +206,20 @@ PortfolioOptimisers.range_risk_key(::SharedRowsRange) = :shared_rows_range_risk_
         end
         exact = ExactOrderedWeightsArray()
         bdv(st; kw...) = BrownianDistanceVariance(; settings = st, kw...)
-        forms = ((st -> OrderedWeightsArray(; alg = network, settings = st), :sowa_z_,
-                  :sorting_networks),
-                 (st -> OrderedWeightsArrayRange(; alg = network, settings = st),
+        forms = ((st -> OrderedWeightsArray(; formulation = network, settings = st),
+                  :sowa_z_, :sorting_networks),
+                 (st -> OrderedWeightsArrayRange(; formulation = network, settings = st),
                   :sowa_range_z_, :sorting_networks),
-                 (st -> OrderedWeightsArray(; alg = exact, w = fw, settings = st), :owa_d_,
-                  :owa_pairs), (st -> bdv(st), :bdvariance_sowa_z_, :sorting_networks),
-                 (st -> bdv(st; w = fw, alg2 = exact), :bdvariance_owa_d_, :owa_pairs),
-                 (st -> bdv(st; w = fw, alg2 = InequalityBrownianDistanceVariance()), :Dt_,
+                 (st -> OrderedWeightsArray(; formulation = exact, w = fw, settings = st),
+                  :owa_d_, :owa_pairs),
+                 (st -> bdv(st), :bdvariance_sowa_z_, :sorting_networks),
+                 (st -> bdv(st; w = fw, mean_distance = exact), :bdvariance_owa_d_,
+                  :owa_pairs),
+                 (st -> bdv(st; w = fw,
+                            mean_distance = InequalityBrownianDistanceVariance()), :Dt_,
                   :bdvariance_pairs),
-                 (st -> bdv(st; w = fw, alg2 = NormOneConeBrownianDistanceVariance()), :Dt_,
+                 (st -> bdv(st; w = fw,
+                            mean_distance = NormOneConeBrownianDistanceVariance()), :Dt_,
                   :bdvariance_pairs))
         for (form, key, list) in forms, ub in (nothing, 1.0)
             t = form(off)
@@ -252,7 +257,7 @@ PortfolioOptimisers.range_risk_key(::SharedRowsRange) = :shared_rows_range_risk_
         inequality = InequalityBrownianDistanceVariance()
         norm_one = NormOneConeBrownianDistanceVariance()
         exact = ExactOrderedWeightsArray()
-        bdv(w, alg; kw...) = BrownianDistanceVariance(; w = w, alg2 = alg,
+        bdv(w, alg; kw...) = BrownianDistanceVariance(; w = w, mean_distance = alg,
                                                       settings = rs(; kw...))
         P = div((T - 3) * (T - 4), 2)
         for (alg, alt, keys) in
@@ -287,14 +292,14 @@ PortfolioOptimisers.range_risk_key(::SharedRowsRange) = :shared_rows_range_risk_
             @test length(m[:bdvariance_pairs]) == 1
         end
         # The exact form of an ordered weights array holds the same pairs.
-        r = OrderedWeightsArray(; owa = owa_gmd, alg = exact, w = fw1)
+        r = OrderedWeightsArray(; owa = owa_gmd, formulation = exact, w = fw1)
         res = solve([r, bdv(fw2, exact)])
         @test res.model[:owa_d_1] === res.model[:bdvariance_owa_d_2]
         @test isapprox(JuMP.value(res.model[:owa_risk_1]), r(X * res.w); rtol = 5e-5)
         # The objective raises a risk of negative scale, so it reads distances of its own.
         low = solve(r)
-        r2 = OrderedWeightsArray(; owa = owa_gmd, alg = exact, w = fw2)
-        neg = OrderedWeightsArray(; owa = owa_gmd, alg = exact, w = fw2,
+        r2 = OrderedWeightsArray(; owa = owa_gmd, formulation = exact, w = fw2)
+        neg = OrderedWeightsArray(; owa = owa_gmd, formulation = exact, w = fw2,
                                   settings = rs(; scale = -1.0, ub = 1.5 * r2(X * low.w)))
         res = solve([r, neg])
         @test res.model[:owa_d_1] !== res.model[:owa_d_2]

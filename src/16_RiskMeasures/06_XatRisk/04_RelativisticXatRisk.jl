@@ -550,7 +550,7 @@ RelativisticValueatRisk
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`EntropicValueatRisk`](@ref)
   - [`RelativisticValueatRiskRange`](@ref)
@@ -564,7 +564,7 @@ RelativisticValueatRisk
 
   - $(ref_dict[:rlvar]) Section 4.1, Equations 12 to 17.
 """
-@propagatable @concrete struct RelativisticValueatRisk <: RiskMeasure
+@propagatable @concrete struct RelativisticValueatRisk <: AbstractRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -726,7 +726,7 @@ RelativisticValueatRiskRange
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`RelativisticValueatRisk`](@ref)
   - [`EntropicValueatRiskRange`](@ref)
@@ -740,7 +740,7 @@ RelativisticValueatRiskRange
   - $(ref_dict[:cajas2025]) Section 7.2.3.5, Equations 7.84 and 7.85. $(ref_dict[:no_original_source])
   - $(ref_dict[:owa1])
 """
-@propagatable @concrete struct RelativisticValueatRiskRange <: RangeRiskMeasure
+@propagatable @concrete struct RelativisticValueatRiskRange <: AbstractRangeRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -955,7 +955,7 @@ RelativisticDrawdownatRisk
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`RelativisticValueatRisk`](@ref)
   - [`EntropicDrawdownatRisk`](@ref)
@@ -969,7 +969,7 @@ RelativisticDrawdownatRisk
   - $(ref_dict[:cdar]) Section 3, Equation 3.2.
   - $(ref_dict[:rlvar]) Sections 4.3 and 4.4, Equation 23.
 """
-@propagatable @concrete struct RelativisticDrawdownatRisk <: RiskMeasure
+@propagatable @concrete struct RelativisticDrawdownatRisk <: AbstractRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -1144,7 +1144,7 @@ RelativeRelativisticDrawdownatRisk
 
 # Related
 
-  - [`HierarchicalRiskMeasure`](@ref)
+  - [`AbstractHierarchicalRiskMeasure`](@ref)
   - [`HierarchicalRiskMeasureSettings`](@ref)
   - [`RelativisticDrawdownatRisk`](@ref)
   - [`RelativeEntropicDrawdownatRisk`](@ref)
@@ -1156,7 +1156,8 @@ RelativeRelativisticDrawdownatRisk
   - $(ref_dict[:cdar]) Section 3, Equation 3.2.
   - $(ref_dict[:rlvar]) Section 4.3, Equation 23.
 """
-@propagatable @concrete struct RelativeRelativisticDrawdownatRisk <: HierarchicalRiskMeasure
+@propagatable @concrete struct RelativeRelativisticDrawdownatRisk <:
+                               AbstractHierarchicalRiskMeasure
     """
     $(field_dict[:settings_rm])
     """

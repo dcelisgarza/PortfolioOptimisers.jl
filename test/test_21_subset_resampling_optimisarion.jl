@@ -129,7 +129,7 @@ end
         @test sum(res.w) ≈ 1
         @test isa(res.retcode, OptimisationSuccess)
         # The generic `optimise` gives the same result when `fb` is `nothing`.
-        g = invoke(optimise, Tuple{PO.OptimisationEstimator, Vararg{Any}}, sr, rd)
+        g = invoke(optimise, Tuple{PO.AbstractPortfolioOptimiser, Vararg{Any}}, sr, rd)
         @test g.w == res.w && g.idx == res.idx
         # An asset in no subset has zero weight.
         res2 = optimise(SubsetResampling(; opt = InverseVolatility(), subset_size = 2,
@@ -152,7 +152,7 @@ end
         @test all(x -> isa(x, OptimisationSuccess), res.retcode)
         for j in 1:3
             @test isapprox(res.w[j],
-                           subset_average(res, X[:, 1:6], (m, S) -> res.ress[m].w[j]);
+                           subset_average(res, X[:, 1:6], (m, S) -> res.res[m].w[j]);
                            rtol = 1e-14)
         end
     end
@@ -183,20 +183,20 @@ end
         @test !allequal(tops)
         level = (minimum(tops) + maximum(tops)) / 2
         mix = swept([level, level - 1e-7]; fb = EqualWeighted())
-        single = [isa(x.w, PO.VecNum) for x in mix.ress]
+        single = [isa(x.w, PO.VecNum) for x in mix.res]
         @test single == (tops .< level) && any(single) && !all(single)
         @test PO.fold_solved(mix.retcode) && length(mix.w) == 2
         for j in 1:2
             @test isapprox(mix.w[j],
                            subset_average(mix, X[:, 1:6],
-                                          (m, S) -> PO.member_vector(mix.ress[m].w, j));
+                                          (m, S) -> PO.member_vector(mix.res[m].w, j));
                            rtol = 1e-14)
         end
         # The subsets must agree on the number of points.
         @test_throws DimensionMismatch PO.subset_resampling_finaliser(6, 5, mix.idx, mix.wb,
                                                                       IterativeWeightFinaliser(),
                                                                       FractionOf(1),
-                                                                      mix.ress,
+                                                                      mix.res,
                                                                       [zeros(4)
                                                                        for _ in 1:3])
     end
@@ -292,9 +292,9 @@ end
         A window size estimator and a subset size estimator take the data alone, and a struct
         that rounds owns its mode (#2893). `rd101` has 101 rows, so half of them is 50.5.
         =#
-        @eval struct HalfWindow2893 <: PortfolioOptimisers.WindowSizeEstimator end
+        @eval struct HalfWindow2893 <: PortfolioOptimisers.AbstractWindowSizeEstimator end
         @eval (::HalfWindow2893)(rd) = round(Int, size(rd.X, 1) / 2, RoundNearestTiesUp)
-        @eval struct HalfSubset2893 <: PortfolioOptimisers.SubsetSizeEstimator end
+        @eval struct HalfSubset2893 <: PortfolioOptimisers.AbstractSubsetSizeEstimator end
         @eval (::HalfSubset2893)(rd) = round(Int, size(rd.X, 2) / 2, RoundNearestTiesUp)
         @test PO.get_window_size(HalfWindow2893(), rd101) == 51
         @test PO.get_window_size(pr -> 30, rd6) == 30
@@ -344,7 +344,7 @@ end
         mlens = (PO.parse_lens("subset_size.rounding"),)
         @test PO.search_candidate(srf, mlens, (RoundDown,)).subset_size ===
               FractionOf(0.5; rounding = RoundDown)
-        gscv = GridSearchCrossValidation(grid; cv = KFold(; n = 3),
+        gscv = GridSearchCrossValidation(grid; cv = KFold(; n_folds = 3),
                                          r = ConditionalValueatRisk())
         res = search_cross_validation(SubsetResampling(; opt = InverseVolatility(),
                                                        ex = seq, seed = 1), gscv, rd6)
@@ -504,7 +504,7 @@ end
         @test PO.any_solved.(res.retcode.res.opti) == ok
         avg = zeros(6)
         for m in findall(ok)
-            avg[res.idx[:, m]] .+= res.ress[m].w
+            avg[res.idx[:, m]] .+= res.res[m].w
         end
         @test res.w ≈ avg / n && sum(res.w) ≈ 1
         # A fraction compares the share, and one more subset than solved is too many.
@@ -535,20 +535,20 @@ end
         @test res.retcode.res.msg == "weight bounds finalisation failed.\n"
         @test all(x -> isa(x, OptimisationSuccess), res.retcode.res.opti)
         fail = OptimisationFailure(; res = "x")
-        @test PO.subset_resampling_retcode([x.retcode for x in res.ress],
+        @test PO.subset_resampling_retcode([x.retcode for x in res.res],
                                            OptimisationSuccess(), false) ==
               OptimisationSuccess()
         bad = PO.set_retcode(res, fail)
-        rc = PO.subset_resampling_retcode([bad.retcode, res.ress[2].retcode], fail, true)
+        rc = PO.subset_resampling_retcode([bad.retcode, res.res[2].retcode], fail, true)
         @test isa(rc, OptimisationFailure)
         @test rc.res.msg == "opti failed.\nweight bounds finalisation failed.\n"
         @test rc.res.opti[1] === fail && rc.res.wb === fail
         @test_throws MethodError PO.subset_resampling_finaliser(6, 3, res.idx, nothing,
                                                                 sr.wf, sr.min_solved,
-                                                                res.ress, 1)
+                                                                res.res, 1)
         rs = PO.set_retcode(res, OptimisationSuccess())
         @test rs.retcode == OptimisationSuccess() && rs.w === res.w && rs.idx === res.idx
-        fb = Tuple{PO.OptimisationEstimator, PO.OptimisationResult}[(sr, res)]
+        fb = Tuple{PO.AbstractPortfolioOptimiser, PO.AbstractOptimisationResult}[(sr, res)]
         rf = PO.factory(res, fb)
         @test rf.fb === fb && rf.w === res.w && rf.retcode === res.retcode
         rfb = optimise(SubsetResampling(; opt = InverseVolatility(),
@@ -573,8 +573,8 @@ end
                                                   opt = InverseVolatility(), max_comb = 0)
     end
     @testset "the schedules" begin
-        ctx(i) = TimeDependentContext(; i = i, n = 2, rd = rd6, train_idx = [1:20, 1:40],
-                                      test_idx = [21:40, 41:60])
+        ctx(i) = TimeDependentContext(; i = i, n_folds = 2, rd = rd6,
+                                      train_idx = [1:20, 1:40], test_idx = [21:40, 41:60])
         static = SubsetResampling(; subset_size = 0.8, opt = InverseVolatility())
         @test PO.update_time_dependent_estimator(static, ctx(1)) === static
         @test !PO.is_time_dependent(static)

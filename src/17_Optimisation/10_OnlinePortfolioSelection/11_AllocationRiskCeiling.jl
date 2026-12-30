@@ -1,6 +1,6 @@
 """
     assert_risk_ceiling(r::Nothing)
-    assert_risk_ceiling(r::RiskMeasure)
+    assert_risk_ceiling(r::AbstractRiskMeasure)
     assert_risk_ceiling(rs::VecRM)
 
 Refuses a risk measure that cannot be the ceiling of a [`ProgrammeAllocationSet`](@ref).
@@ -33,7 +33,7 @@ The ceiling reads every row that the head holds, and those rows change at every 
 function assert_risk_ceiling(::Nothing)::Nothing
     return nothing
 end
-function assert_risk_ceiling(r::RiskMeasure)::Nothing
+function assert_risk_ceiling(r::AbstractRiskMeasure)::Nothing
     ub = r.settings.ub
     @argcheck(isa(ub, Number) && isfinite(ub) && ub >= zero(ub),
               ArgumentError("the ceiling of a `$(nameof(typeof(r)))` on a ProgrammeAllocationSet is its `settings.ub`, a finite non-negative number; got `$ub`"))
@@ -51,7 +51,7 @@ function assert_risk_ceiling(rs::VecRM)::Nothing
 end
 """
     assert_return_floor(ret::Nothing)
-    assert_return_floor(ret::JuMPReturnsEstimator)
+    assert_return_floor(ret::AbstractJuMPReturnsEstimator)
     assert_return_floor(rets::VecJRE)
 
 Refuses a return term whose floor a [`ProgrammeAllocationSet`](@ref) cannot hold.
@@ -80,7 +80,7 @@ The floor of a term is its `settings.lb`. A [`Frontier`](@ref) or a vector of fl
 function assert_return_floor(::Nothing)::Nothing
     return nothing
 end
-function assert_return_floor(ret::JuMPReturnsEstimator)::Nothing
+function assert_return_floor(ret::AbstractJuMPReturnsEstimator)::Nothing
     lb = ret.settings.lb
     @argcheck(!isa(lb, Front_NumVec),
               ArgumentError("the floor of a `$(nameof(typeof(ret)))` on a ProgrammeAllocationSet is its `settings.lb`, `nothing` or a number; got `$lb`. A frontier or a vector of floors asks for many allocations, and a one-step projection returns one."))
@@ -96,7 +96,7 @@ end
     risk_reads_rows(r::Nothing)
     risk_reads_rows(r::Variance)
     risk_reads_rows(r::StandardDeviation)
-    risk_reads_rows(r::RiskMeasure)
+    risk_reads_rows(r::AbstractRiskMeasure)
     risk_reads_rows(rs::VecRM)
 
 Tells whether a programme set's ceiling reads the head's rows.
@@ -125,7 +125,7 @@ end
 function risk_reads_rows(r::StandardDeviation)
     return !isa(r.sigma, AbstractMatrix)
 end
-function risk_reads_rows(::RiskMeasure)
+function risk_reads_rows(::AbstractRiskMeasure)
     return true
 end
 function risk_reads_rows(rs::VecRM)
@@ -573,7 +573,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Gives an entry of the keyword `blocks` for a sub-problem on the reduced universe, from the block Result that the entry resolved to.
 
-[`constraint_block_steps`](@ref) calls it for each block after the first of a bundle. A sub-problem of [`NearOptimalCentering`](@ref) solves on the reduced prior and rows of the head. So its entry holds the set and the rows viewed at the Investable Mask, the reduced prior of the block, and the resolved slots of the block. The entry then fits no prior again, its mask keeps every asset, and its readers hold their results, so no reader runs again. The risk ceilings `r` and the return floor `ret` of the set are viewed at the mask with the rest of the set.
+[`constraint_block_steps`](@ref) calls it for each block after the first of a bundle. A sub-problem of [`NearOptimalCentring`](@ref) solves on the reduced prior and rows of the head. So its entry holds the set and the rows viewed at the Investable Mask, the reduced prior of the block, and the resolved slots of the block. The entry then fits no prior again, its mask keeps every asset, and its readers hold their results, so no reader runs again. The risk ceilings `r` and the return floor `ret` of the set are viewed at the mask with the rest of the set.
 
 # Algorithm
 
@@ -605,7 +605,7 @@ function allocation_set_block_step(b::Tuple{ProgrammeAllocationSet, ReturnsResul
 end
 """
     set_allocation_risk_ceiling!(model::JuMP.Model, r::Nothing, set::ProgrammeAllocationSet, pr, pl; prefix::Symbol = Symbol(""), rd::Option{<:ReturnsResult} = nothing)
-    set_allocation_risk_ceiling!(model::JuMP.Model, r::RiskMeasure, set::ProgrammeAllocationSet, pr, pl; prefix::Symbol = Symbol(""), rd::Option{<:ReturnsResult} = nothing)
+    set_allocation_risk_ceiling!(model::JuMP.Model, r::AbstractRiskMeasure, set::ProgrammeAllocationSet, pr, pl; prefix::Symbol = Symbol(""), rd::Option{<:ReturnsResult} = nothing)
     set_allocation_risk_ceiling!(model::JuMP.Model, rs::VecRM, set::ProgrammeAllocationSet, pr::Nothing, pl; prefix::Symbol = Symbol(""), rd::Option{<:ReturnsResult} = nothing)
     set_allocation_risk_ceiling!(model::JuMP.Model, rs::VecRM, set::ProgrammeAllocationSet, pr::AbstractPriorResult, pl; prefix::Symbol = Symbol(""), rd::Option{<:ReturnsResult} = nothing)
 
@@ -661,7 +661,7 @@ function set_allocation_risk_ceiling!(::JuMP.Model, ::Nothing, ::ProgrammeAlloca
                                       rd::Option{<:ReturnsResult} = nothing)::Nothing
     return nothing
 end
-function set_allocation_risk_ceiling!(model::JuMP.Model, r::RiskMeasure,
+function set_allocation_risk_ceiling!(model::JuMP.Model, r::AbstractRiskMeasure,
                                       set::ProgrammeAllocationSet, pr, pl;
                                       prefix::Symbol = Symbol(""),
                                       rd::Option{<:ReturnsResult} = nothing)::Nothing

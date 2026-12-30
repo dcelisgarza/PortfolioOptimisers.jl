@@ -51,7 +51,7 @@ end
         @test factory(Kurtosis(), pr)(w) ≈ sqrt(m4)
         for alg in
             (QuadraticRiskExpression(), SquaredSOCRiskExpression(), RSOCRiskExpression())
-            @test factory(Kurtosis(; alg = alg), pr)(w) ≈ m4
+            @test factory(Kurtosis(; formulation = alg), pr)(w) ≈ m4
         end
         # The divisor is `T`, and the moment is neither standardised nor an excess.
         @test !isapprox(m4, mean(d .^ 4) / var(x; corrected = false)^2)
@@ -61,15 +61,21 @@ end
         @test Kurtosis(; kt = 2 .* pr.kt)(w) ≈ sqrt(2 * m4)
         # The values of the returns are on the moment measures (#1846).
         semi = mean(min.(d, 0) .^ 4)
-        @test LowOrderMoment(; alg = EvenMoment())(w, X) ≈ sqrt(m4)
-        @test HighOrderMoment(; alg = FourthMoment())(w, X) ≈ m4
-        @test LowOrderMoment(; alg = EvenMoment(; alg = SemiMoment()))(w, X) ≈ sqrt(semi)
-        @test HighOrderMoment(; alg = FourthMoment(; alg = SemiMoment()))(w, X) ≈ semi
-        @test HighOrderMoment(; w = ow, alg = FourthMoment())(w, X) ≈ mean(dw .^ 4, ow)
-        @test HighOrderMoment(; w = ow, alg = FourthMoment(; alg = SemiMoment()))(w, X) ≈
+        @test LowOrderMoment(; moment = EvenMoment())(w, X) ≈ sqrt(m4)
+        @test HighOrderMoment(; moment = FourthMoment())(w, X) ≈ m4
+        @test LowOrderMoment(; moment = EvenMoment(; deviation = DownsideDeviation()))(w,
+                                                                                       X) ≈
+              sqrt(semi)
+        @test HighOrderMoment(; moment = FourthMoment(; deviation = DownsideDeviation()))(w,
+                                                                                          X) ≈
+              semi
+        @test HighOrderMoment(; w = ow, moment = FourthMoment())(w, X) ≈ mean(dw .^ 4, ow)
+        @test HighOrderMoment(; w = ow,
+                              moment = FourthMoment(; deviation = DownsideDeviation()))(w,
+                                                                                        X) ≈
               mean(min.(dw, 0) .^ 4, ow)
         dc = x .- dot(w, pr.mu)
-        @test factory(HighOrderMoment(; w = ow, alg = FourthMoment()), pr)(w, X) ≈
+        @test factory(HighOrderMoment(; w = ow, moment = FourthMoment()), pr)(w, X) ≈
               mean(dc .^ 4, ow)
     end
     @testset "Kurtosis and Skewness read their matrices, not the returns" begin
@@ -80,7 +86,7 @@ end
         # The fields that the functors read from the returns are gone.
         @test_throws MethodError Kurtosis(; mu = 0.1)
         @test_throws MethodError Kurtosis(; w = ow)
-        @test_throws MethodError Kurtosis(; alg1 = SemiMoment())
+        @test_throws MethodError Kurtosis(; deviation = DownsideDeviation())
         @test_throws MethodError Kurtosis(; pe = EmpiricalPrior())
         @test_throws MethodError Skewness(; mu = 0.1)
         @test_throws MethodError Skewness(; w = ow)
@@ -119,15 +125,21 @@ end
         @test JuMP.value(full.model[:risk]) ≈ expected_risk(Kurtosis(), full.w, pr) rtol = 1e-5
         # A lower semi-cokurtosis gives the heuristic of `pkurt`, which is not the semi-moment
         # of the portfolio returns.
-        prs = prior(HighOrderPriorEstimator(; kte = Cokurtosis(; alg = SemiMoment())), X)
+        prs = prior(HighOrderPriorEstimator(;
+                                            kte = Cokurtosis(;
+                                                             deviation = DownsideDeviation())),
+                    X)
         hs = _solve599(Kurtosis(); pr = prs)
         @test JuMP.value(hs.model[:risk]) ≈ factory(Kurtosis(), prs)(hs.w) rtol = 1e-5
         @test !isapprox(JuMP.value(hs.model[:risk]),
-                        LowOrderMoment(; alg = EvenMoment(; alg = SemiMoment()))(hs.w, X);
+                        LowOrderMoment(;
+                                       moment = EvenMoment(;
+                                                           deviation = DownsideDeviation()))(hs.w,
+                                                                                             X);
                         rtol = 1e-2)
         # A deferred semi-cokurtosis in `kt` fits the same tensor against the default prior,
         # so it gives the model of the semi prior (#1818).
-        ds = _solve599(Kurtosis(; kt = Cokurtosis(; alg = SemiMoment())))
+        ds = _solve599(Kurtosis(; kt = Cokurtosis(; deviation = DownsideDeviation())))
         @test ds.w ≈ hs.w rtol = 1e-5
         @test JuMP.value(ds.model[:risk]) ≈ JuMP.value(hs.model[:risk]) rtol = 1e-6
         # A deferred cokurtosis that carries observation weights weights the model and the
@@ -160,7 +172,7 @@ end
         soc = factory(NegativeSkewness(), pr)(w)
         @test soc ≈ sqrt(dot(w, pr.V, w))
         for alg in (QuadraticRiskExpression(), SquaredSOCRiskExpression())
-            @test factory(NegativeSkewness(; alg = alg), pr)(w) ≈ soc^2
+            @test factory(NegativeSkewness(; formulation = alg), pr)(w) ≈ soc^2
         end
         # Smaller is better: the mirrored data have the opposite skew and a larger measure.
         prn = prior(HighOrderPriorEstimator(), -X)

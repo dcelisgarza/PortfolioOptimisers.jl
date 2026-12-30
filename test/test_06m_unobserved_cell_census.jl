@@ -143,7 +143,7 @@ end
                     emsk = trues(3, 3))
     rd = ReturnsResult(; nx = nx, X = zeros(3, 3), pnl = tv)
     euc = CENSUS_PO.Distances.Euclidean()
-    fd(alg) = FeatureDistance(; sel = ["a"], alg = alg, metric = euc)
+    fd(alg) = FeatureDistance(; sel = ["a"], collapse = alg, metric = euc)
     @testset "feature_matrix holds NaN at a placeholder" begin
         Z = feature_matrix(tv)
         @test isnan(Z[2, 1, 3])
@@ -200,7 +200,7 @@ end
     euc = CENSUS_PO.Distances.Euclidean()
     @testset "The builder marks the placeholders of a directional fill alone" begin
         p = asset_panel([NumericPanelInput(; name = "a", vals = [NaN 1.0; 2.0 NaN; NaN 3.0],
-                                           alg = ForwardPanelFill())])
+                                           fill = ForwardPanelFill())])
         f = only(p.pf)
         @test f.vals == [0.0 1.0; 2.0 1.0; 2.0 3.0]
         @test f.omsk == Bool[0 1; 1 0; 0 1]
@@ -208,25 +208,25 @@ end
         # A blank past the run of `lim` is a placeholder too, and so is a trailing blank of a
         # backward fill.
         q = asset_panel([NumericPanelInput(; name = "a", vals = [1.0; NaN; NaN; 4.0; NaN;;],
-                                           alg = ForwardPanelFill(; lim = 1)),
+                                           fill = ForwardPanelFill(; lim = 1)),
                          NumericPanelInput(; name = "b", vals = [1.0; NaN; NaN; 4.0; NaN;;],
-                                           alg = BackwardPanelFill())]; amsk = trues(5, 1))
+                                           fill = BackwardPanelFill())]; amsk = trues(5, 1))
         @test vec(q.pf[1].pmsk) == Bool[0, 0, 1, 0, 0]
         @test vec(q.pf[2].pmsk) == Bool[0, 0, 0, 0, 1]
         # A placeholder never crosses an inactive stretch: each listing starts its own walk.
         r = asset_panel([NumericPanelInput(; name = "a", vals = [1.0; NaN; NaN; NaN;;],
-                                           alg = ForwardPanelFill())];
+                                           fill = ForwardPanelFill())];
                         amsk = reshape(Bool[1, 1, 0, 1], 4, 1))
         @test vec(r.pf[1].pmsk) == Bool[0, 0, 1, 1]
         # A categorical directional fill marks its placeholders the same way.
         c = asset_panel([CategoricalPanelInput(; name = "s",
                                                vals = [missing; "a"; missing;;],
-                                               alg = ForwardPanelFill(; val = "z"))];
+                                               fill = ForwardPanelFill(; val = "z"))];
                         amsk = trues(3, 1))
         @test vec(c.pf[1].pmsk) == Bool[1, 0, 0]
         # ConstantPanelFill writes the value that the absence means: no placeholder.
         s = asset_panel([NumericPanelInput(; name = "a", vals = [1.0, NaN, 3.0],
-                                           alg = ConstantPanelFill(; val = 0.0))])
+                                           fill = ConstantPanelFill(; val = 0.0))])
         @test only(s.pf).omsk == BitVector([1, 0, 1])
         @test isnothing(only(s.pf).pmsk)
     end
@@ -250,7 +250,7 @@ end
     end
     @testset "FeatureDistance reads a filled cell (the docs example of #1631)" begin
         st = asset_panel([NumericPanelInput(; name = "a", vals = [1.0, NaN, 3.0],
-                                            alg = ConstantPanelFill(; val = 0.0))])
+                                            fill = ConstantPanelFill(; val = 0.0))])
         rds = ReturnsResult(; nx = nx, X = zeros(3, 3), pnl = st)
         fd = FeatureDistance(; sel = ["a"], metric = euc)
         @test distance(fd, nothing, rds.X; rd = rds) ≈ [0 1 2; 1 0 3; 2 3 0]
@@ -299,7 +299,7 @@ end
         @test l.pmsk == Bool[0 0 1; 0 0 1]
         # A static input that ConstantPanelFill filled keeps its observed mask in the lift.
         p = asset_panel([NumericPanelInput(; name = "a", vals = [1.0, NaN],
-                                           alg = ConstantPanelFill())]; amsk = trues(2, 2))
+                                           fill = ConstantPanelFill())]; amsk = trues(2, 2))
         @test only(p.pf).omsk == Bool[1 0; 1 0]
         v = CENSUS_PO.panel_field_view(l, 1:1, [2, 3], nothing)
         @test v.pmsk == Bool[0 1;]

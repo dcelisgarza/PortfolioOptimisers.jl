@@ -121,13 +121,13 @@ PortfolioOptimisers.rows_needed(::UnpricedLoss) = 0
 
     @testset "A loss that cannot price an active asset" begin
         alg = GradientProjection(; eta = 1.0, obj = gap)
-        wd, hd, od = fold(OPS(; alg = alg), rd, 5)
-        wh, hh, oh = fold(OPS(; alg = alg, unpriced = HoldWholeStep()), rd, 5)
+        wd, hd, od = fold(OPS(; rule = alg), rd, 5)
+        wh, hh, oh = fold(OPS(; rule = alg, unpriced = HoldWholeStep()), rd, 5)
         # The default trades without the asset, and the book holds a zero there.
         @test !any(hd) && all(w -> iszero(w[2]), wd)
         # The hold trades nothing, so the book drifts as a buy-and-hold from the start, and
         # every row holds.
-        wb, _, _ = fold(OPS(; alg = BuyAndHold()), rd, 5)
+        wb, _, _ = fold(OPS(; rule = BuyAndHold()), rd, 5)
         @test all(hh) && wh ≈ wb
         res = optimise(oh)
         @test isa(res.retcode, OptimisationSuccess) && isa(res.retcode.res, po.HeldStep)
@@ -136,20 +136,21 @@ PortfolioOptimisers.rows_needed(::UnpricedLoss) = 0
                        res.retcode.res.reason)
         @test occursin("HoldWholeStep", res.retcode.res.reason)
         # The head warns once for each held row.
-        o1 = partial_fit!(OPS(; alg = alg, unpriced = HoldWholeStep()), rows(rd, 1:1))
+        o1 = partial_fit!(OPS(; rule = alg, unpriced = HoldWholeStep()), rows(rd, 1:1))
         @test_logs (:warn, r"HoldWholeStep") partial_fit!(o1, rows(rd, 2:2))
         # The Causal Pass runs the same step for each row (ADR 0155).
-        @test quiet(() -> optimise(OPS(; alg = alg, unpriced = HoldWholeStep()),
+        @test quiet(() -> optimise(OPS(; rule = alg, unpriced = HoldWholeStep()),
                                    rows(rd, 1:5))).w ≈ wh[end]
         # `strict` refuses no hold.
-        ws, hs, _ = fold(OPS(; alg = alg, unpriced = HoldWholeStep(), strict = true), rd, 3)
+        ws, hs, _ = fold(OPS(; rule = alg, unpriced = HoldWholeStep(), strict = true), rd,
+                         3)
         @test all(hs) && ws == wh[1:3]
         # In a mixture the expert whose loss cannot price the asset holds its own book, and
         # the mixture blends it with the other expert. So the fund keeps the asset, and it
         # still trades at the held row.
         mix = ExpertMixture(; experts = [alg, ExponentiatedGradient()])
-        wm, hm, _ = fold(OPS(; alg = mix, unpriced = HoldWholeStep()), rd, 4)
-        wmd, hmd, _ = fold(OPS(; alg = mix), rd, 4)
+        wm, hm, _ = fold(OPS(; rule = mix, unpriced = HoldWholeStep()), rd, 4)
+        wmd, hmd, _ = fold(OPS(; rule = mix), rd, 4)
         @test all(hm) && !any(hmd)
         @test all(w -> w[2] > 0, wm) && !isapprox(wm, wb[1:4])
         # A loss that prices every active asset trades under both rules, and an inactive
@@ -159,12 +160,12 @@ PortfolioOptimisers.rows_needed(::UnpricedLoss) = 0
         Xi = copy(X)
         Xi[.!am] .= NaN
         ri = ReturnsResult(; nx = nx, X = Xi, ts = ts, pnl = panel(am))
-        wi, hi, _ = fold(OPS(; alg = alg, unpriced = HoldWholeStep()), ri, 5)
-        wj, hj, _ = fold(OPS(; alg = alg), ri, 5)
+        wi, hi, _ = fold(OPS(; rule = alg, unpriced = HoldWholeStep()), ri, 5)
+        wj, hj, _ = fold(OPS(; rule = alg), ri, 5)
         @test !any(hi) && wi == wj && all(w -> iszero(w[2]), wi)
         # The projection onto a programme set holds on the mask of the rule too.
         pset = ProgrammeAllocationSet(; slv = slv)
-        wp, hp, _ = fold(OPS(; alg = alg, set = pset, unpriced = HoldWholeStep()), rd, 3)
+        wp, hp, _ = fold(OPS(; rule = alg, set = pset, unpriced = HoldWholeStep()), rd, 3)
         @test all(hp) && wp ≈ wb[1:3]
         sp = po.ProjectionStep(; rows = rows(rd, 1:20), ts = 20, unpriced = HoldWholeStep())
         w4 = fill(0.25, N)
@@ -187,8 +188,8 @@ PortfolioOptimisers.rows_needed(::UnpricedLoss) = 0
                                                   settings = RiskMeasureSettings(;
                                                                                  ub = 1.0)))
         alg = ExponentiatedGradient()
-        wd, hd, _ = fold(OPS(; alg = alg, set = set), rf, 8)
-        wh, hh, oh = fold(OPS(; alg = alg, set = set, unpriced = HoldWholeStep()), rf, 8)
+        wd, hd, _ = fold(OPS(; rule = alg, set = set), rf, 8)
+        wh, hh, oh = fold(OPS(; rule = alg, set = set, unpriced = HoldWholeStep()), rf, 8)
         # The first step holds under both rules: the head holds one row.
         @test hd[1] && hh[1]
         # From row 4 the asset is active, and the default trades without it.
@@ -223,8 +224,8 @@ PortfolioOptimisers.rows_needed(::UnpricedLoss) = 0
                                                                           pl = NetworkEstimator()))
         alg = ExponentiatedGradient()
         # From row 61 the asset is active, and from row 62 the prior of the set prices it.
-        o = quiet(() -> partial_fit!(OPS(; alg = alg, set = set), rows(rd8, 1:61)))
-        oh = quiet(() -> partial_fit!(OPS(; alg = alg, set = set,
+        o = quiet(() -> partial_fit!(OPS(; rule = alg, set = set), rows(rd8, 1:61)))
+        oh = quiet(() -> partial_fit!(OPS(; rule = alg, set = set,
                                           unpriced = HoldWholeStep()), rows(rd8, 1:61)))
         # At row 61 the prior of the set leaves the asset out with no report: the default
         # trades without it, and the hold reads the mask of the entry.
@@ -244,10 +245,10 @@ PortfolioOptimisers.rows_needed(::UnpricedLoss) = 0
         @test occursin("a graph reader of the Allocation Set reads the returns data with a plain moment estimator",
                        oh.cache.hold.reason)
         # Under `strict` the default refuses the gap, and the hold does not.
-        os = quiet(() -> partial_fit!(OPS(; alg = alg, set = set, strict = true),
+        os = quiet(() -> partial_fit!(OPS(; rule = alg, set = set, strict = true),
                                       rows(rd8, 1:61)))
         @test_throws IsNonFiniteError quiet(() -> partial_fit!(os, rows(rd8, 62:62)))
-        ohs = quiet(() -> partial_fit!(OPS(; alg = alg, set = set, strict = true,
+        ohs = quiet(() -> partial_fit!(OPS(; rule = alg, set = set, strict = true,
                                            unpriced = HoldWholeStep()), rows(rd8, 1:62)))
         @test held(ohs)
     end
@@ -259,9 +260,9 @@ PortfolioOptimisers.rows_needed(::UnpricedLoss) = 0
         Xf[.!af] .= NaN
         rf = ReturnsResult(; nx = nx, X = Xf, ts = ts, pnl = panel(af))
         leader = FollowTheLeader(; opt = MeanRisk(; opt = JuMPOptimiser(; slv = slv)),
-                                 sel = LastRows(; W = 10))
-        wd, hd, _ = fold(OPS(; alg = leader), rf, 8)
-        wh, hh, oh = fold(OPS(; alg = leader, unpriced = HoldWholeStep()), rf, 8)
+                                 sel = LastRows(; window = 10))
+        wd, hd, _ = fold(OPS(; rule = leader), rf, 8)
+        wh, hh, oh = fold(OPS(; rule = leader, unpriced = HoldWholeStep()), rf, 8)
         # The plain prior of the leader leaves out the asset while its window holds the gap.
         @test !any(hd[4:8]) && all(w -> iszero(w[2]), wd[4:8])
         @test all(hh[4:8])

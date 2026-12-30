@@ -374,8 +374,8 @@ and that is not abstract, is on the surface when one of these rules holds:
   - the package exports it under its own name.
 
 The function then removes two families, because a caller receives them and never chooses
-them. They are the `AbstractResult` family, which includes `OptimisationReturnCode`, and the
-`PortfolioOptimisersError` family.
+them. They are the `AbstractResult` family, which includes `AbstractOptimisationReturnCode`, and the
+`AbstractPortfolioOptimisersError` family.
 
 The roots alone left a gap, issue #636. No rule required an entry for a family outside every
 root, so the catalogue listed such a family only when an author remembered it.
@@ -389,7 +389,7 @@ function choice_surface_names()
                      declared_leaves(PortfolioOptimisers.AbstractCovarianceEstimator),
                      exported_concrete_types())
     setdiff!(required, declared_descendants(PortfolioOptimisers.AbstractResult),
-             declared_descendants(PortfolioOptimisers.PortfolioOptimisersError))
+             declared_descendants(PortfolioOptimisers.AbstractPortfolioOptimisersError))
     return Set(nameof.(collect(required)))
 end
 

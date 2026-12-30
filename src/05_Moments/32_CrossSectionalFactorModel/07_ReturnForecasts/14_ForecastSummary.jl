@@ -121,7 +121,7 @@ The check refuses a difference in any of them, because the summary would otherwi
 
 The universe is part of the question too. Two forecasts over two universes answer two questions, even when their parameters agree. So the asset axis must agree, and so must `umsk`, which is the denominator of every coverage column of the summary. The check compares neither `alpha` nor `y`. The forecasts differ by design, because the summary exists to compare them.
 
-The check does not compare the evaluation `dates` either. Two evaluations that answer one question on two grids still answer one question. [`forecast_evaluation_align`](@ref) puts them on one grid, and [`forecast_summary_assert_comparable`](@ref) asks for one grid as well.
+The check does not compare the evaluation `idx` either. Two evaluations that answer one question on two grids still answer one question. [`forecast_evaluation_align`](@ref) puts them on one grid, and [`forecast_summary_assert_comparable`](@ref) asks for one grid as well.
 
 # Arguments
 
@@ -174,7 +174,7 @@ end
 
 Refuse a set of evaluations whose rows do not mean the same thing, and name the field that differs.
 
-Two evaluations are comparable when they answer one question, which [`forecast_summary_assert_same_question`](@ref) checks, and when they answer it on one sample. Two rows over different dates compare nothing, so the evaluation `dates` must agree as well. This check refuses a set that answers one question on two grids, and [`forecast_evaluation_align`](@ref) puts such a set on one grid.
+Two evaluations are comparable when they answer one question, which [`forecast_summary_assert_same_question`](@ref) checks, and when they answer it on one sample. Two rows over different dates compare nothing, so the evaluation `idx` must agree as well. This check refuses a set that answers one question on two grids, and [`forecast_evaluation_align`](@ref) puts such a set on one grid.
 
 # Arguments
 
@@ -183,7 +183,7 @@ Two evaluations are comparable when they answer one question, which [`forecast_s
 # Validation
 
   - The rules of [`forecast_summary_assert_same_question`](@ref).
-  - Every evaluation agrees with the first on `dates`. Raises a [`ConflictingArgumentError`](@ref) that names the field.
+  - Every evaluation agrees with the first on `idx`. Raises a [`ConflictingArgumentError`](@ref) that names the field.
 
 # Returns
 
@@ -201,8 +201,8 @@ function forecast_summary_assert_comparable(fes::AbstractVector{<:ForecastEvalua
     a = first(fes)
     for k in 2:length(fes)
         b = fes[k]
-        @argcheck(a.dates == b.dates,
-                  ConflictingArgumentError("evaluation $(k) differs from evaluation 1 on `dates`: $(length(b.dates)) date(s) against $(length(a.dates))"))
+        @argcheck(a.idx == b.idx,
+                  ConflictingArgumentError("evaluation $(k) differs from evaluation 1 on `idx`: $(length(b.idx)) date(s) against $(length(a.idx))"))
     end
     return nothing
 end
@@ -211,7 +211,7 @@ end
 
 Put a set of Return Forecast evaluations on the evaluation grid they share.
 
-Two members of the Return Forecast family rarely share a grid. A member that publishes its history is scorable from the first row of the block, and a member that the library refits along the grid scores only after its warm-up. The two grids start at different observations, and [`forecast_evaluation_summary`](@ref) refuses them on `dates`.
+Two members of the Return Forecast family rarely share a grid. A member that publishes its history is scorable from the first row of the block, and a member that the library refits along the grid scores only after its warm-up. The two grids start at different observations, and [`forecast_evaluation_summary`](@ref) refuses them on `idx`.
 
 This verb changes the dates of each evaluation and nothing else. The dates of every evaluation are a run of stride `step` on the observation axis of the block, so under one `step` the shared grid starts at the latest first date and stops at or before the earliest last date. The grid starts at that latest first date, so a member whose own grid started earlier on another phase moves onto it. The verb keeps `alpha`, `y` and `umsk` as they are, so no statistic of an aligned Result reads a value that the caller did not hand in. The verb keeps a date of the common grid at which a member scores no asset, as [`forecast_evaluation_dates`](@ref) keeps one, and the statistics of that member are `NaN` there.
 
@@ -238,8 +238,8 @@ Where:
 
  1. Refuse a set that does not answer one question, with [`forecast_summary_assert_same_question`](@ref).
  2. Take the latest first date `lo` and the earliest last date `hi` over the set, and refuse a set with `lo > hi`.
- 3. Build the common grid `dates` from `lo` to `hi` at stride `step`.
- 4. Rebuild each [`ForecastEvaluationResult`](@ref) on `dates`, with its own pair, universe and parameters.
+ 3. Build the common grid `idx` from `lo` to `hi` at stride `step`.
+ 4. Rebuild each [`ForecastEvaluationResult`](@ref) on `idx`, with its own pair, universe and parameters.
 
 # Arguments
 
@@ -252,7 +252,7 @@ Where:
 
 # Returns
 
-  - `afes::Vector{ForecastEvaluationResult}`: One evaluation per input, in the order of the inputs, and every one carries the same `dates`.
+  - `afes::Vector{ForecastEvaluationResult}`: One evaluation per input, in the order of the inputs, and every one carries the same `idx`.
 
 # Examples
 
@@ -266,12 +266,12 @@ julia> late = copy(alpha);
 
 julia> fes = [forecast_evaluation(alpha, y), forecast_evaluation(late, y)];
 
-julia> [fe.dates for fe in fes]
+julia> [fe.idx for fe in fes]
 2-element Vector{Vector{Int64}}:
  [1, 2, 3]
  [2, 3]
 
-julia> [fe.dates for fe in forecast_evaluation_align(fes)]
+julia> [fe.idx for fe in forecast_evaluation_align(fes)]
 2-element Vector{Vector{Int64}}:
  [2, 3]
  [2, 3]
@@ -288,12 +288,12 @@ julia> [fe.dates for fe in forecast_evaluation_align(fes)]
 """
 function forecast_evaluation_align(fes::AbstractVector{<:ForecastEvaluationResult})
     forecast_summary_assert_same_question(fes)
-    lo = maximum(first(fe.dates) for fe in fes)
-    hi = minimum(last(fe.dates) for fe in fes)
+    lo = maximum(first(fe.idx) for fe in fes)
+    hi = minimum(last(fe.idx) for fe in fes)
     @argcheck(lo <= hi,
               IsEmptyError("the evaluations share no date: the latest first date is $(lo) and the earliest last date is $(hi)"))
     dates = collect(lo:(first(fes).step):hi)
-    return [rebuild_struct(fe, (; dates = dates)) for fe in fes]
+    return [rebuild_struct(fe, (; idx = dates)) for fe in fes]
 end
 """
     forecast_summary_scored(fe::ForecastEvaluationResult, u::MatNum) -> Vector{<:Real}
@@ -340,7 +340,7 @@ function forecast_summary_scored(fe::ForecastEvaluationResult, u::MatNum)
     alpha::MatNum = fe.alpha
     y::MatNum = fe.y
     umsk::AbstractMatrix{Bool} = fe.umsk
-    dates::AbstractVector{<:Integer} = fe.dates
+    dates::AbstractVector{<:Integer} = fe.idx
     Tf = promote_type(real(eltype(alpha)), real(eltype(y)), real(eltype(u)))
     n = Vector{Tf}(undef, length(dates))
     for (j, t) in enumerate(dates)
@@ -519,7 +519,7 @@ Return the five parts of one evaluation in a summary.
 
 The row computes no statistic of its own. It holds the [`ForecastInformationCoefficientSummaryResult`](@ref) of [`forecast_ic_summary`](@ref), the two [`ForecastPortfolioResult`](@ref)s of [`forecast_portfolio`](@ref), the [`ForecastCalibrationResult`](@ref) of [`forecast_calibration`](@ref), and the [`CoverageFigures`](@ref) of [`forecast_summary_coverage`](@ref). [`forecast_evaluation_summary`](@ref) reads the thirty-nine columns of the summary from these parts: sixteen information-coefficient figures, five figures of each of the two books, six calibration figures and seven figures of the sample.
 
-Each book reports `ann_return`, `ann_volatility` and `sharpe` from the [`PerformanceSummaryResult`](@ref) it carries, with its hit rate and its mean turnover beside them. None of the three reads the order of the returns. The row leaves out the other figures of that summary, and a caller reads them from `forecast_portfolio(fe; kind = …).summary`. Two of them, `max_drawdown` and `calmar`, read the path, and [`forecast_portfolio`](@ref) summarises the compressed path, which joins the date before a gap to the date after it. When the gaps of two forecasts fall on different dates, their drawdowns are of two different paths.
+Each book reports `ann_return`, `ann_volatility` and `sharpe` from the [`PerformanceSummaryResult`](@ref) it carries, with its hit rate and its mean turnover beside them. None of the three reads the order of the returns. The row leaves out the other figures of that summary, and a caller reads them from `forecast_portfolio(fe; book = …).summary`. Two of them, `max_drawdown` and `calmar`, read the path, and [`forecast_portfolio`](@ref) summarises the compressed path, which joins the date before a gap to the date after it. When the gaps of two forecasts fall on different dates, their drawdowns are of two different paths.
 
 The threshold is the one that the evaluation carries, and the row takes no keyword for it. [`forecast_portfolio`](@ref) and [`forecast_quantile_spread`](@ref) read `fe.min_count` from the Result, so a keyword that reached only the coefficients gives a row under two thresholds.
 
@@ -562,8 +562,8 @@ function forecast_summary_row(fe::ForecastEvaluationResult, w::Option{<:MatNum},
                               constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     ic = forecast_ic_summary(forecast_ic(fe, w); lags = forecast_ic_lags(fe),
                              window = forecast_ic_window(fe), mt = mt)
-    rk = forecast_portfolio(fe; kind = :rank, constant = constant)
-    zs = forecast_portfolio(fe; kind = :zscore, constant = constant)
+    rk = forecast_portfolio(fe; book = :rank, constant = constant)
+    zs = forecast_portfolio(fe; book = :zscore, constant = constant)
     cb = forecast_calibration(fe, w; bins = bins)
     cv = forecast_summary_coverage(fe, w)
     return SummaryRowParts(ic, rk, zs, cb, cv)
@@ -631,9 +631,9 @@ function forecast_summary_spreads(fes::AbstractVector{<:ForecastEvaluationResult
     for (i, k) in enumerate(eachindex(fes))
         fe::ForecastEvaluationResult = fes[k]
         s = forecast_quantile_spread(fe; quantiles = q, constant = constant)
-        am::VecNum = s.ann_mean
-        av::VecNum = s.ann_vol
-        ai::VecNum = s.ann_ir
+        am::VecNum = s.ann_return
+        av::VecNum = s.ann_volatility
+        ai::VecNum = s.sharpe
         ah::VecNum = s.hit_rate
         for j in 1:m
             sm[i, j] = am[j]
@@ -671,7 +671,7 @@ The five hit rates of this Result count the dates that **scored**, and none coun
 
 Three parts of an evaluation are not columns here.
 
-  - The other figures of the performance summary of each book. `forecast_portfolio(fe; kind = …).summary` carries them, and two of them, `max_drawdown` and `calmar`, read the compressed path of the book.
+  - The other figures of the performance summary of each book. `forecast_portfolio(fe; book = …).summary` carries them, and two of them, `max_drawdown` and `calmar`, read the compressed path of the book.
   - The holding-period and decay tables, whose axis is the forward window. [`forecast_holding_period`](@ref) and [`forecast_decay`](@ref) return them.
   - The factor correlations, whose axis is the factor. [`forecast_factor_correlation`](@ref) returns them, and [`exposure_ic_summary`](@ref) summarises them per factor.
 
@@ -684,13 +684,13 @@ $(DocStringExtensions.FIELDS)
     ForecastSummaryResult(names::Union{AbstractString, VecStr},
                           spearman_mean_ic::Num_VecNum, spearman_std_ic::Num_VecNum,
                           spearman_ic_ir::Num_VecNum, spearman_t_stat::Num_VecNum,
-                          spearman_p_value::Num_VecNum, spearman_mean_ci_lower::Num_VecNum,
-                          spearman_mean_ci_upper::Num_VecNum,
+                          spearman_p_value::Num_VecNum, spearman_mean_ci_lb::Num_VecNum,
+                          spearman_mean_ci_ub::Num_VecNum,
                           spearman_hit_rate::Num_VecNum, pearson_mean_ic::Num_VecNum,
                           pearson_std_ic::Num_VecNum, pearson_ic_ir::Num_VecNum,
                           pearson_t_stat::Num_VecNum, pearson_p_value::Num_VecNum,
-                          pearson_mean_ci_lower::Num_VecNum,
-                          pearson_mean_ci_upper::Num_VecNum, pearson_hit_rate::Num_VecNum,
+                          pearson_mean_ci_lb::Num_VecNum,
+                          pearson_mean_ci_ub::Num_VecNum, pearson_hit_rate::Num_VecNum,
                           rank_ann_return::Num_VecNum, rank_ann_volatility::Num_VecNum,
                           rank_sharpe::Num_VecNum, rank_hit_rate::Num_VecNum,
                           rank_mean_turnover::Num_VecNum, zscore_ann_return::Num_VecNum,
@@ -711,13 +711,13 @@ $(DocStringExtensions.FIELDS)
                             spearman_mean_ic::Num_VecNum, spearman_std_ic::Num_VecNum,
                             spearman_ic_ir::Num_VecNum, spearman_t_stat::Num_VecNum,
                             spearman_p_value::Num_VecNum,
-                            spearman_mean_ci_lower::Num_VecNum,
-                            spearman_mean_ci_upper::Num_VecNum,
+                            spearman_mean_ci_lb::Num_VecNum,
+                            spearman_mean_ci_ub::Num_VecNum,
                             spearman_hit_rate::Num_VecNum, pearson_mean_ic::Num_VecNum,
                             pearson_std_ic::Num_VecNum, pearson_ic_ir::Num_VecNum,
                             pearson_t_stat::Num_VecNum, pearson_p_value::Num_VecNum,
-                            pearson_mean_ci_lower::Num_VecNum,
-                            pearson_mean_ci_upper::Num_VecNum,
+                            pearson_mean_ci_lb::Num_VecNum,
+                            pearson_mean_ci_ub::Num_VecNum,
                             pearson_hit_rate::Num_VecNum, rank_ann_return::Num_VecNum,
                             rank_ann_volatility::Num_VecNum, rank_sharpe::Num_VecNum,
                             rank_hit_rate::Num_VecNum, rank_mean_turnover::Num_VecNum,
@@ -778,11 +778,11 @@ Arguments correspond to the struct's fields, in the order they are declared. Eac
     """
     Lower bound of the confidence interval of the mean Spearman information coefficient at the level of the Mean Test, one entry per forecast.
     """
-    spearman_mean_ci_lower
+    spearman_mean_ci_lb
     """
     Upper bound of the confidence interval of the mean Spearman information coefficient at the level of the Mean Test, one entry per forecast.
     """
-    spearman_mean_ci_upper
+    spearman_mean_ci_ub
     """
     Share of the **scored** dates at which the Spearman information coefficient is positive, one entry per forecast.
     """
@@ -810,11 +810,11 @@ Arguments correspond to the struct's fields, in the order they are declared. Eac
     """
     Lower bound of the confidence interval of the mean weighted Pearson information coefficient at the level of the Mean Test, one entry per forecast.
     """
-    pearson_mean_ci_lower
+    pearson_mean_ci_lb
     """
     Upper bound of the confidence interval of the mean weighted Pearson information coefficient at the level of the Mean Test, one entry per forecast.
     """
-    pearson_mean_ci_upper
+    pearson_mean_ci_ub
     """
     Share of the **scored** dates at which the weighted Pearson information coefficient is positive, one entry per forecast.
     """
@@ -940,14 +940,14 @@ Arguments correspond to the struct's fields, in the order they are declared. Eac
                                    spearman_std_ic::Num_VecNum, spearman_ic_ir::Num_VecNum,
                                    spearman_t_stat::Num_VecNum,
                                    spearman_p_value::Num_VecNum,
-                                   spearman_mean_ci_lower::Num_VecNum,
-                                   spearman_mean_ci_upper::Num_VecNum,
+                                   spearman_mean_ci_lb::Num_VecNum,
+                                   spearman_mean_ci_ub::Num_VecNum,
                                    spearman_hit_rate::Num_VecNum,
                                    pearson_mean_ic::Num_VecNum, pearson_std_ic::Num_VecNum,
                                    pearson_ic_ir::Num_VecNum, pearson_t_stat::Num_VecNum,
                                    pearson_p_value::Num_VecNum,
-                                   pearson_mean_ci_lower::Num_VecNum,
-                                   pearson_mean_ci_upper::Num_VecNum,
+                                   pearson_mean_ci_lb::Num_VecNum,
+                                   pearson_mean_ci_ub::Num_VecNum,
                                    pearson_hit_rate::Num_VecNum,
                                    rank_ann_return::Num_VecNum,
                                    rank_ann_volatility::Num_VecNum, rank_sharpe::Num_VecNum,
@@ -971,10 +971,10 @@ Arguments correspond to the struct's fields, in the order they are declared. Eac
                                    spread_hit_rate::Option{<:ArrNum}, ppy::Num_VecNum)
         fs = new{typeof(names), typeof(spearman_mean_ic), typeof(spearman_std_ic),
                  typeof(spearman_ic_ir), typeof(spearman_t_stat), typeof(spearman_p_value),
-                 typeof(spearman_mean_ci_lower), typeof(spearman_mean_ci_upper),
+                 typeof(spearman_mean_ci_lb), typeof(spearman_mean_ci_ub),
                  typeof(spearman_hit_rate), typeof(pearson_mean_ic), typeof(pearson_std_ic),
                  typeof(pearson_ic_ir), typeof(pearson_t_stat), typeof(pearson_p_value),
-                 typeof(pearson_mean_ci_lower), typeof(pearson_mean_ci_upper),
+                 typeof(pearson_mean_ci_lb), typeof(pearson_mean_ci_ub),
                  typeof(pearson_hit_rate), typeof(rank_ann_return),
                  typeof(rank_ann_volatility), typeof(rank_sharpe), typeof(rank_hit_rate),
                  typeof(rank_mean_turnover), typeof(zscore_ann_return),
@@ -989,16 +989,16 @@ Arguments correspond to the struct's fields, in the order they are declared. Eac
                  typeof(spread_hit_rate), typeof(ppy)}(names, spearman_mean_ic,
                                                        spearman_std_ic, spearman_ic_ir,
                                                        spearman_t_stat, spearman_p_value,
-                                                       spearman_mean_ci_lower,
-                                                       spearman_mean_ci_upper,
+                                                       spearman_mean_ci_lb,
+                                                       spearman_mean_ci_ub,
                                                        spearman_hit_rate, pearson_mean_ic,
                                                        pearson_std_ic, pearson_ic_ir,
                                                        pearson_t_stat, pearson_p_value,
-                                                       pearson_mean_ci_lower,
-                                                       pearson_mean_ci_upper,
-                                                       pearson_hit_rate, rank_ann_return,
-                                                       rank_ann_volatility, rank_sharpe,
-                                                       rank_hit_rate, rank_mean_turnover,
+                                                       pearson_mean_ci_lb,
+                                                       pearson_mean_ci_ub, pearson_hit_rate,
+                                                       rank_ann_return, rank_ann_volatility,
+                                                       rank_sharpe, rank_hit_rate,
+                                                       rank_mean_turnover,
                                                        zscore_ann_return,
                                                        zscore_ann_volatility, zscore_sharpe,
                                                        zscore_hit_rate,
@@ -1020,16 +1020,16 @@ function ForecastSummaryResult(; names::Union{AbstractString, VecStr},
                                spearman_mean_ic::Num_VecNum, spearman_std_ic::Num_VecNum,
                                spearman_ic_ir::Num_VecNum, spearman_t_stat::Num_VecNum,
                                spearman_p_value::Num_VecNum,
-                               spearman_mean_ci_lower::Num_VecNum,
-                               spearman_mean_ci_upper::Num_VecNum,
+                               spearman_mean_ci_lb::Num_VecNum,
+                               spearman_mean_ci_ub::Num_VecNum,
                                spearman_hit_rate::Num_VecNum, pearson_mean_ic::Num_VecNum,
                                pearson_std_ic::Num_VecNum, pearson_ic_ir::Num_VecNum,
                                pearson_t_stat::Num_VecNum, pearson_p_value::Num_VecNum,
-                               pearson_mean_ci_lower::Num_VecNum,
-                               pearson_mean_ci_upper::Num_VecNum,
-                               pearson_hit_rate::Num_VecNum, rank_ann_return::Num_VecNum,
-                               rank_ann_volatility::Num_VecNum, rank_sharpe::Num_VecNum,
-                               rank_hit_rate::Num_VecNum, rank_mean_turnover::Num_VecNum,
+                               pearson_mean_ci_lb::Num_VecNum,
+                               pearson_mean_ci_ub::Num_VecNum, pearson_hit_rate::Num_VecNum,
+                               rank_ann_return::Num_VecNum, rank_ann_volatility::Num_VecNum,
+                               rank_sharpe::Num_VecNum, rank_hit_rate::Num_VecNum,
+                               rank_mean_turnover::Num_VecNum,
                                zscore_ann_return::Num_VecNum,
                                zscore_ann_volatility::Num_VecNum, zscore_sharpe::Num_VecNum,
                                zscore_hit_rate::Num_VecNum,
@@ -1048,20 +1048,19 @@ function ForecastSummaryResult(; names::Union{AbstractString, VecStr},
                                spread_hit_rate::Option{<:ArrNum} = nothing,
                                ppy::Num_VecNum)::ForecastSummaryResult
     return ForecastSummaryResult(names, spearman_mean_ic, spearman_std_ic, spearman_ic_ir,
-                                 spearman_t_stat, spearman_p_value, spearman_mean_ci_lower,
-                                 spearman_mean_ci_upper, spearman_hit_rate, pearson_mean_ic,
+                                 spearman_t_stat, spearman_p_value, spearman_mean_ci_lb,
+                                 spearman_mean_ci_ub, spearman_hit_rate, pearson_mean_ic,
                                  pearson_std_ic, pearson_ic_ir, pearson_t_stat,
-                                 pearson_p_value, pearson_mean_ci_lower,
-                                 pearson_mean_ci_upper, pearson_hit_rate, rank_ann_return,
-                                 rank_ann_volatility, rank_sharpe, rank_hit_rate,
-                                 rank_mean_turnover, zscore_ann_return,
-                                 zscore_ann_volatility, zscore_sharpe, zscore_hit_rate,
-                                 zscore_mean_turnover, calibration_slope, mean_alpha,
-                                 std_alpha, mean_y, std_y, n_bins, mean_coverage,
-                                 min_coverage, mean_n_scored, min_n_scored, n_silenced,
-                                 mean_coverage_scored, min_coverage_scored, quantiles,
-                                 spread_ann_return, spread_ann_volatility, spread_sharpe,
-                                 spread_hit_rate, ppy)
+                                 pearson_p_value, pearson_mean_ci_lb, pearson_mean_ci_ub,
+                                 pearson_hit_rate, rank_ann_return, rank_ann_volatility,
+                                 rank_sharpe, rank_hit_rate, rank_mean_turnover,
+                                 zscore_ann_return, zscore_ann_volatility, zscore_sharpe,
+                                 zscore_hit_rate, zscore_mean_turnover, calibration_slope,
+                                 mean_alpha, std_alpha, mean_y, std_y, n_bins,
+                                 mean_coverage, min_coverage, mean_n_scored, min_n_scored,
+                                 n_silenced, mean_coverage_scored, min_coverage_scored,
+                                 quantiles, spread_ann_return, spread_ann_volatility,
+                                 spread_sharpe, spread_hit_rate, ppy)
 end
 """
     assert_forecast_summary_columns(fs::ForecastSummaryResult)
@@ -1130,10 +1129,10 @@ function assert_forecast_summary_columns(fs::ForecastSummaryResult)::Nothing
          (:min_n_scored, fs.min_n_scored), (:n_silenced, fs.n_silenced))
         assert_nan_or_nonneg(v, k)
     end
-    assert_ordered_bounds(fs.spearman_mean_ci_lower, fs.spearman_mean_ci_upper,
-                          :spearman_mean_ci_lower, :spearman_mean_ci_upper)
-    assert_ordered_bounds(fs.pearson_mean_ci_lower, fs.pearson_mean_ci_upper,
-                          :pearson_mean_ci_lower, :pearson_mean_ci_upper)
+    assert_ordered_bounds(fs.spearman_mean_ci_lb, fs.spearman_mean_ci_ub,
+                          :spearman_mean_ci_lb, :spearman_mean_ci_ub)
+    assert_ordered_bounds(fs.pearson_mean_ci_lb, fs.pearson_mean_ci_ub, :pearson_mean_ci_lb,
+                          :pearson_mean_ci_ub)
     return nothing
 end
 """
@@ -1158,7 +1157,7 @@ Summarise one or more Return Forecast evaluations as a [`ForecastSummaryResult`]
 
 This verb is the top of the evaluation hierarchy, and it is also the comparison. It calls one verb per block, computes no statistic of its own, and collects each block onto the forecast axis, as [`factor_model_summary`](@ref) does. The method for one evaluation gives the same type and the same columns as a comparison of four, with a scalar in each column, as entry 1 of the vector method on `[fe]`. The method for a vector gives one entry for each evaluation, also for a vector of one. Breaking: the method for one evaluation gave length-1 vectors before.
 
-The vector method **refuses evaluations that are not comparable**, and names the field that differs, because a table invites a comparison that its rows must support. Two members that answer one question on two grids are the ordinary case, because a refit member warms up and a member that publishes its history does not. The verb refuses them on `dates` unless `align = true`, which first puts them on their shared grid through [`forecast_evaluation_align`](@ref).
+The vector method **refuses evaluations that are not comparable**, and names the field that differs, because a table invites a comparison that its rows must support. Two members that answer one question on two grids are the ordinary case, because a refit member warms up and a member that publishes its history does not. The verb refuses them on `idx` unless `align = true`, which first puts them on their shared grid through [`forecast_evaluation_align`](@ref).
 
 # A listing is not a comparison
 
@@ -1181,7 +1180,7 @@ A weighting reaches the summary in one of two forms, as it reaches every other b
   - `fe`: One evaluation. The verb summarises it with scalar fields, through [`forecast_summary_entry`](@ref).
   - `w`: Cross-sectional weight history `observations × assets`, on the axis of the forecasts, or `nothing` for equal weights.
   - `csfm`: A cross-sectional factor model block, whose weight history `weighting` names.
-  - `align`: Whether to put the evaluations on the grid they share before the summary reads them. Under `false` the verb refuses a set whose `dates` differ.
+  - `align`: Whether to put the evaluations on the grid they share before the summary reads them. Under `false` the verb refuses a set whose `idx` differ.
   - `paired`: Whether the summary is a comparison, which refuses evaluations that are not comparable. Under `false` it is a listing of the summary of each evaluation, with no check. A listing reads `w` for every evaluation, so `w` must fit the asset axis of each.
   - `names`: One name per evaluation, or `nothing` to number them.
   - `bins`: Number of quantile bins the calibration curve cuts.
@@ -1237,16 +1236,16 @@ function forecast_evaluation_summary(fes::AbstractVector{<:ForecastEvaluationRes
                                  [r.ic.spearman.ic_ir for r in rows],
                                  [r.ic.spearman.t_stat for r in rows],
                                  [r.ic.spearman.p_value for r in rows],
-                                 [r.ic.spearman.mean_ci_lower for r in rows],
-                                 [r.ic.spearman.mean_ci_upper for r in rows],
+                                 [r.ic.spearman.mean_ci_lb for r in rows],
+                                 [r.ic.spearman.mean_ci_ub for r in rows],
                                  [r.ic.spearman.hit_rate for r in rows],
                                  [r.ic.pearson.mean_ic for r in rows],
                                  [r.ic.pearson.std_ic for r in rows],
                                  [r.ic.pearson.ic_ir for r in rows],
                                  [r.ic.pearson.t_stat for r in rows],
                                  [r.ic.pearson.p_value for r in rows],
-                                 [r.ic.pearson.mean_ci_lower for r in rows],
-                                 [r.ic.pearson.mean_ci_upper for r in rows],
+                                 [r.ic.pearson.mean_ci_lb for r in rows],
+                                 [r.ic.pearson.mean_ci_ub for r in rows],
                                  [r.ic.pearson.hit_rate for r in rows],
                                  [r.rank.summary.ann_return for r in rows],
                                  [r.rank.summary.ann_volatility for r in rows],
@@ -1277,7 +1276,8 @@ function forecast_evaluation_summary(fes::AbstractVector{<:ForecastEvaluationRes
                                      csfm::CrossSectionalFactorModel;
                                      weighting::Option{<:AbstractOrthogonalityMetric} = nothing,
                                      kwargs...)::ForecastSummaryResult
-    return forecast_evaluation_summary(fes, cs_diagnostic_weights(weighting, csfm);
+    return forecast_evaluation_summary(fes,
+                                       cross_sectional_diagnostic_weights(weighting, csfm);
                                        kwargs...)
 end
 function forecast_evaluation_summary(fe::ForecastEvaluationResult,

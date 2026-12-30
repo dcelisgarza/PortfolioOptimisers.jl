@@ -727,7 +727,7 @@ It is the forecast of [lai2018ktpt](@citet). It is a folding statistic with a me
 
 Over the first rows the window and the memory hold the levels that exist, as Algorithm 1 of [lai2018ktpt](@cite) states. [lai2018ktpt](@citet) state no rule for fewer than three levels or for the first prediction. The library sets the trend-reverting fraction to zero below three levels, and it seeds the first prediction at the current price.
 
-`tgt` is the regression target of the intermediate state. The default [`ElasticNet`](@ref) is the elastic net of Equation (15) of [lai2018ktpt](@cite), at the middle point of its path, with no intercept and no standardisation. The last level of the window is one for every asset, so the last column of the design is a column of ones. Equation (15) penalises its coefficient, so the fold does not name it with [`InterceptColumn`](@ref). Any other [`AbstractRegressionTarget`](@ref) with `StatsAPI.fit` and `StatsAPI.predict` can replace the elastic net, for example [`LinearModel`](@ref).
+`target` is the regression target of the intermediate state. The default [`ElasticNet`](@ref) is the elastic net of Equation (15) of [lai2018ktpt](@cite), at the middle point of its path, with no intercept and no standardisation. The last level of the window is one for every asset, so the last column of the design is a column of ones. Equation (15) penalises its coefficient, so the fold does not name it with [`InterceptColumn`](@ref). Any other [`AbstractRegressionTarget`](@ref) with `StatsAPI.fit` and `StatsAPI.predict` can replace the elastic net, for example [`LinearModel`](@ref).
 
 The regression pools the assets as its observations, so the fit changes when the levels of one asset are scaled. The library reads it on the reconstructed path, whose last level is one for every asset, so the assets enter in the same units. The data sets of [lai2018ktpt](@cite) hold price relatives, and [lai2018ktpt](@citet) do not state the anchor of the prices that they rebuild from them. Under any other anchor, an asset with higher levels than the others weighs more in the fit.
 
@@ -755,7 +755,7 @@ Where:
   - ``\\nu``: Weight of the window peak in the initial state.
   - ``\\boldsymbol{y}_{t+1}``, ``\\hat{\\boldsymbol{y}}_{t+1}``: Initial and intermediate states.
   - ``\\mathbf{P}_{t}``: Window of levels, one row per asset and one column per level.
-  - ``\\hat{\\boldsymbol{z}}_{t}``: Coefficients of the fit of `tgt` of ``\\boldsymbol{y}_{t+1}`` on the columns of ``\\mathbf{P}_{t}``. Under the default, the elastic net at the middle point of its path, [`MiddleOfPath`](@ref). The assets are the observations.
+  - ``\\hat{\\boldsymbol{z}}_{t}``: Coefficients of the fit of `target` of ``\\boldsymbol{y}_{t+1}`` on the columns of ``\\mathbf{P}_{t}``. Under the default, the elastic net at the middle point of its path, [`MiddleOfPath`](@ref). The assets are the observations.
   - ``\\lambda_{t+1}``: Trend-reverting fraction, the share of the interior levels of the memory at which the path of an asset turns.
   - ``L``: Number of levels that the memory reaches, at most ``2w + 1``.
   - ``\\boldsymbol{c}``: Reverting strength, one entry per asset.
@@ -776,7 +776,7 @@ For each row, the fold runs these steps.
  2. Take `Pw`, the last `window` levels of `P`, and `ptilde`, their peak per asset.
  3. Bring the carried prediction into the units of the current level, which gives `prev`. Before the first row, the carried value is the cold seed, so `prev` is one.
  4. Mix `ptilde` and `prev` with the weight `nu`, which gives the initial state `y`.
- 5. Fit `tgt` to `y` on the columns of the transpose of `Pw` through `StatsAPI.fit`, predict the same design through `StatsAPI.predict`, and clip the prediction at zero, which gives `yhat`.
+ 5. Fit `target` to `y` on the columns of the transpose of `Pw` through `StatsAPI.fit`, predict the same design through `StatsAPI.predict`, and clip the prediction at zero, which gives `yhat`.
  6. Compute the reverting strength `c` from [`trend_reverting_fraction`](@ref) over `P` and the relative `x` of the row.
  7. Return the final state, the mix of `ptilde` and `yhat` with the weights `c`.
 
@@ -786,7 +786,7 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    KernelTrendPattern(; window::Integer = 5, nu::Real = 0.5, tgt::AbstractRegressionTarget = ElasticNet()) -> KernelTrendPattern
+    KernelTrendPattern(; window::Integer = 5, nu::Real = 0.5, target::AbstractRegressionTarget = ElasticNet()) -> KernelTrendPattern
 
 Keywords correspond to the struct's fields. The statistic folds with a memory of `2 window` relatives, so the head holds no rows for it.
 
@@ -802,18 +802,18 @@ julia> KernelTrendPattern()
 KernelTrendPattern
   window ┼ Int64: 5
       nu ┼ Float64: 0.5
-     tgt ┼ ElasticNet
-         │      theta ┼ Float64: 0.99
-         │   strength ┼ MiddleOfPath
-         │            │   ratio ┴ Float64: 0.001
-         │        alg ┼ CoordinateDescent
-         │            │   max_iters ┼ Int64: 10000
-         │            │         tol ┴ Float64: 1.0e-10
-         │    gap_tol ┼ Float64: 1.0e-8
-         │       sdiv ┼ nothing
-         │         ve ┼ nothing
-         │          w ┼ nothing
-         │         ic ┴ nothing
+  target ┼ ElasticNet
+         │           theta ┼ Float64: 0.99
+         │        strength ┼ MiddleOfPath
+         │                 │   ratio ┴ Float64: 0.001
+         │             alg ┼ CoordinateDescent
+         │                 │   max_iters ┼ Int64: 10000
+         │                 │         tol ┴ Float64: 1.0e-10
+         │         gap_tol ┼ Float64: 1.0e-8
+         │            sdiv ┼ nothing
+         │              ve ┼ nothing
+         │               w ┼ nothing
+         │   intercept_col ┴ nothing
 ```
 
 # Related
@@ -843,16 +843,16 @@ KernelTrendPattern
     """
     The regression target of the intermediate state.
     """
-    tgt
-    function KernelTrendPattern(window::Integer, nu::Real, tgt::AbstractRegressionTarget)
+    target
+    function KernelTrendPattern(window::Integer, nu::Real, target::AbstractRegressionTarget)
         assert_price_window(window)
         @argcheck(zero(nu) <= nu <= one(nu), DomainError(nu, "nu must be in [0, 1]"))
-        return new{typeof(window), typeof(nu), typeof(tgt)}(window, nu, tgt)
+        return new{typeof(window), typeof(nu), typeof(target)}(window, nu, target)
     end
 end
 function KernelTrendPattern(; window::Integer = 5, nu::Real = 0.5,
-                            tgt::AbstractRegressionTarget = ElasticNet())::KernelTrendPattern
-    return KernelTrendPattern(window, nu, tgt)
+                            target::AbstractRegressionTarget = ElasticNet())::KernelTrendPattern
+    return KernelTrendPattern(window, nu, target)
 end
 function folds(::KernelTrendPattern)
     return true
@@ -915,7 +915,7 @@ function fold_statistic(alg::KernelTrendPattern, stat::Option{<:AbstractVector},
     prev = (isnothing(stat) ? cold_statistic(alg, x) : stat) ./ x
     y = alg.nu .* ptilde .+ (one(alg.nu) - alg.nu) .* prev
     Pt = permutedims(Pw)
-    yhat = max.(StatsAPI.predict(StatsAPI.fit(alg.tgt, Pt, y), Pt), zero(eltype(y)))
+    yhat = max.(StatsAPI.predict(StatsAPI.fit(alg.target, Pt, y), Pt), zero(eltype(y)))
     c = min.(trend_reverting_fraction(P) ./ (2 .* x), one(eltype(x)))
     return c .* ptilde .+ (one(eltype(c)) .- c) .* yhat
 end

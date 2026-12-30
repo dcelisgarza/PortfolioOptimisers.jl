@@ -1,7 +1,7 @@
 using JuMP
 
 # A finaliser with no method of `level_weights`, which records the weights that it gets.
-struct KeepsInput2946{T} <: PortfolioOptimisers.WeightFinaliser
+struct KeepsInput2946{T} <: PortfolioOptimisers.AbstractWeightFinaliser
     seen::T
 end
 function PortfolioOptimisers.opt_weight_bounds(wf::KeepsInput2946, wb::WeightBounds, w,
@@ -164,8 +164,8 @@ end
 
     @testset "A JuMP finaliser that divides by the weights gives its own limit" begin
         wb = bounds(; ub = (3 => 0.2,))
-        jw(alg; kwargs...) = JuMPWeightFinaliser(; slv = slv, alg = alg, kwargs...)
-        rel(n) = jw(ErrorWeightFinaliser(; alg = n))
+        jw(obj; kwargs...) = JuMPWeightFinaliser(; slv = slv, obj = obj, kwargs...)
+        rel(n) = jw(ErrorWeightFinaliser(; norm = n))
         # A failed solve warns, and the fallback also gives `row1`. So a solve must not warn.
         quiet(f) = @test_logs min_level = Base.CoreLogging.Warn f()
         # The norm `p` of `x ./ c` is least on the active level. Bounds alone have an exact
@@ -197,7 +197,7 @@ end
         @test solved(res)
         @test res.w ≈ set(zeros(N), 1 => 0.5, 3 => 0.2, 4 => 0.3) atol = 1e-12
         # An absolute deviation is continuous in the weights.
-        wa = jw(ErrorWeightFinaliser(; alg = L2Norm(), dev = AbsoluteWeightDeviation()))
+        wa = jw(ErrorWeightFinaliser(; norm = L2Norm(), dev = AbsoluteWeightDeviation()))
         @test iv(V0, wb; wf = wa).w ≈ set(fill(0.8 / 7, N), 3 => 0.2) atol = 1e-4
         # The entropic geometry fixed each zero, and the programme had no feasible vector.
         @test quiet(() -> iv(V0, wb; wf = jw(EntropicProjection()))).w ≈ row1 atol = 1e-12
@@ -237,7 +237,7 @@ end
         for u in (0.2, 0.6)
             lcse = LinearConstraintEstimator(; val = "a3 <= $u")
             for (alg, c) in ((EntropicProjection(), c0),
-                             (ErrorWeightFinaliser(; alg = L2Norm()), c0 .^ 2))
+                             (ErrorWeightFinaliser(; norm = L2Norm()), c0 .^ 2))
                 res = iv(V0, bounds(); sets = sets, wf = jw(alg; lcse = lcse))
                 @test solved(res)
                 @test res.w ≈ shares(c, 3 => u) atol = 1e-4
@@ -336,10 +336,10 @@ end
         sets = UniverseSets(; dict = Dict("nx" => ["a$i" for i in 1:N]))
         V7 = set(V0, 7 => 0)
         for caps in ((7 => 0.3,), (3 => 0.1, 6 => 0.1, 7 => 0.3, 8 => 0.1)),
-            alg in (EntropicProjection(), ErrorWeightFinaliser(; alg = L2Norm()))
+            alg in (EntropicProjection(), ErrorWeightFinaliser(; norm = L2Norm()))
 
             lcse = LinearConstraintEstimator(; val = ["a$i <= $u" for (i, u) in caps])
-            jf(; kwargs...) = JuMPWeightFinaliser(; slv = slv, alg = alg, kwargs...)
+            jf(; kwargs...) = JuMPWeightFinaliser(; slv = slv, obj = alg, kwargs...)
             exact = herc(V7, three, c3, bounds(; ub = caps); wf = jf())
             res = herc(V7, three, c3, bounds(); wf = jf(; lcse = lcse), sets = sets)
             @test solved(exact) && solved(res)
@@ -393,13 +393,13 @@ end
         lcse = LinearConstraintEstimator(; val = "a1 <= 0.2")
         x, xl = flat(Float64, 3)
         for alg in (ErrorWeightFinaliser(), EntropicProjection())
-            jf = JuMPWeightFinaliser(; slv = slv, lcse = lcse, alg = alg)
+            jf = JuMPWeightFinaliser(; slv = slv, lcse = lcse, obj = alg)
             @test PO.level_weights(jf, wb, x, xl) === x
         end
 
         # The levels of the minimiser of each objective.
         ml = WL([0.5, 2, 3, 2, 1], [0, 1, 1, 1, 2])
-        rel(n) = ErrorWeightFinaliser(; alg = n)
+        rel(n) = ErrorWeightFinaliser(; norm = n)
         @test PO.minimiser_levels(rel(LInfNorm()), ml) === ml
         @test PO.minimiser_levels(rel(L2Norm()), ml).c == [0.25, 4, 9, 4, 1]
         # A power reads the ratios to the largest coefficient of each level.
@@ -415,7 +415,7 @@ end
         @test ranked.c ≈ [1, (5 / 6)^101, 1, 1, -1] && ranked.k == [0, 1, 1, 2, 1]
         @test PO.powered_weight_levels(WL(Float32[1, 5, 6], [0, 1, 1]), 2.0).c isa
               Vector{Float32}
-        @test isnothing(PO.minimiser_levels(ErrorWeightFinaliser(; alg = L2Norm(),
+        @test isnothing(PO.minimiser_levels(ErrorWeightFinaliser(; norm = L2Norm(),
                                                                  dev = AbsoluteWeightDeviation()),
                                             ml))
         @test isnothing(PO.minimiser_levels(EuclideanProjection(), ml))

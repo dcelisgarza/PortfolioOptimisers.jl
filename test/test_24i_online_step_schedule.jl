@@ -102,8 +102,8 @@ The fixture is synthetic, because the identities are structural.
         # The entries of the carrier are compared by `===`, so a function that builds an equal
         # prior with no array again at each fold steps.
         same = iv(TimeDependent(ctx -> EmpiricalPrior()))
-        ctx(i) = TimeDependentContext(; i = i, n = n, rd = rd, train_idx = cvr.train_idx,
-                                      test_idx = cvr.test_idx)
+        ctx(i) = TimeDependentContext(; i = i, n_folds = n, rd = rd,
+                                      train_idx = cvr.train_idx, test_idx = cvr.test_idx)
         est = po.step_scheduled_estimator(same)
         @test isa(est, po.ScheduledOnlineEstimator)
         e1, l1 = po.swap_step_schedules(est, ctx(1), 99, nothing)
@@ -298,8 +298,8 @@ The fixture is synthetic, because the identities are structural.
         for fb in
             (iv(TimeDependent(pick(plain, warm))), TimeDependent(pick(iv(plain), iv(warm))),
              PreviousWeights(; fb = TimeDependent(pick(iv(plain), iv(warm)))))
-            ops = OnlinePortfolioSelection(; alg = BuyAndHold(), fb = fb)
-            for est in (ops, OnlinePortfolioSelection(; alg = BuyAndHold(), fb = ops))
+            ops = OnlinePortfolioSelection(; rule = BuyAndHold(), fb = fb)
+            for est in (ops, OnlinePortfolioSelection(; rule = BuyAndHold(), fb = ops))
                 msg = refusal(() -> cross_val_predict(est, rd, online_cv))
                 @test occursin("carrying a partial-fit state", msg)
             end

@@ -88,8 +88,8 @@ function synthetic_panel(; T = 500, N = 80, seed = 661_001)
     for (_, a) in fields
         a[.!amsk] .= NaN
     end
-    inputs = [[NumericPanelInput(; name = n, vals = a, alg = ForwardPanelFill(; val = 0.0))
-               for (n, a) in fields]
+    inputs = [[NumericPanelInput(; name = n, vals = a,
+                                 fill = ForwardPanelFill(; val = 0.0)) for (n, a) in fields]
               CategoricalPanelInput(; name = "industry",
                                     vals = repeat(reshape(industries[ind], 1, N), T, 1),
                                     levels = industries)]
@@ -152,7 +152,7 @@ trait_forecast = TargetReturnForecast(;
                                                                                BookToPrice(),
                                                                                EarningsToPrice(),
                                                                                ExpWeightedShareTurnover()]),
-                                      tgt = LinearModel(), horizon = 5, lag = 1)
+                                      target = LinearModel(), horizon = 5, lag = 1)
 
 #=
 ## 2. The pairing
@@ -191,9 +191,9 @@ pretty_table(DataFrame("Forecast" => ["signal composite", "trait regression"],
                        "Block rows" =>
                            [size(raw_signal.alpha, 1), size(raw_trait.alpha, 1)],
                        "First scorable row" =>
-                           [first(raw_signal.dates), first(raw_trait.dates)],
+                           [first(raw_signal.idx), first(raw_trait.idx)],
                        "Evaluation dates" =>
-                           [length(raw_signal.dates), length(raw_trait.dates)]);
+                           [length(raw_signal.idx), length(raw_trait.idx)]);
              title = "First scorable row and evaluation dates of each forecast")
 
 #=
@@ -219,9 +219,9 @@ the summary does.
 
 fe_signal, fe_trait = forecast_evaluation_align([raw_signal, raw_trait])
 
-pretty_table(DataFrame("Common first row" => first(fe_signal.dates),
-                       "Evaluation dates" => length(fe_signal.dates),
-                       "Same dates" => fe_signal.dates == fe_trait.dates,
+pretty_table(DataFrame("Common first row" => first(fe_signal.idx),
+                       "Evaluation dates" => length(fe_signal.idx),
+                       "Same dates" => fe_signal.idx == fe_trait.idx,
                        "Forecast untouched" => fe_signal.alpha === raw_signal.alpha);
              title = "The two evaluations after alignment")
 
@@ -311,7 +311,7 @@ The result holds the weights, the realised return path, the turnover path, and a
 [`performance_summary`](@ref) of the return path.
 =#
 
-books = [(nm, kind, forecast_portfolio(fe; kind = kind))
+books = [(nm, kind, forecast_portfolio(fe; book = kind))
          for (nm, fe) in (("signal composite", fe_signal), ("trait regression", fe_trait))
          for kind in (:rank, :zscore)]
 
@@ -350,8 +350,8 @@ qs_trait = forecast_quantile_spread(fe_trait; quantiles = (0.1, 0.2))
 pretty_table(DataFrame("Forecast" =>
                            ["signal composite", "signal composite", "trait regression",
                             "trait regression"], "Tail" => ["10%", "20%", "10%", "20%"],
-                       "Ann. mean" => [qs_signal.ann_mean; qs_trait.ann_mean],
-                       "Ann. IR" => [qs_signal.ann_ir; qs_trait.ann_ir],
+                       "Ann. mean" => [qs_signal.ann_return; qs_trait.ann_return],
+                       "Ann. IR" => [qs_signal.sharpe; qs_trait.sharpe],
                        "Hit rate" => [qs_signal.hit_rate; qs_trait.hit_rate]);
              formatters = [numfmt], title = "Top minus bottom")
 
@@ -433,8 +433,8 @@ summary above. A p-value that stays small down the column therefore reflects the
 overlap. Without the test, a forecast with no skill would look more significant at every row.
 =#
 
-hp = forecast_holding_period(fe_signal, rd, csfm; n = 4, mt = mt)
-dc = forecast_decay(fe_signal, rd, csfm; n = 4, mt = mt)
+hp = forecast_holding_period(fe_signal, rd, csfm; n_periods = 4, mt = mt)
+dc = forecast_decay(fe_signal, rd, csfm; n_periods = 4, mt = mt)
 
 pretty_table(DataFrame("Period" => hp.period, "Horizon" => hp.horizon, "Lag" => hp.lag,
                        "Mean IC" => hp.spearman_mean_ic, "t-stat" => hp.spearman_t_stat,
@@ -470,7 +470,7 @@ same-date correlation has no window. The signal composite therefore scores on ev
 block, the rows before the common grid of section 2 included, because the alignment moved its dates
 and not its forecast. The trait regression has a forecast on its grid only. Its column is `NaN`
 between two refits, and the mean below is taken over the rows it was fitted on. Pass
-`dates = fe.dates` for the correlations on the same dates as the coefficients.
+`idx = fe.idx` for the correlations on the same dates as the coefficients.
 
 The answer is a [`FactorDiagnosticResult`](@ref). It holds the correlations in `X` and the names and
 the families of the factors in `nf` and `fam`, so the table below reads the names off the answer.
@@ -582,7 +582,7 @@ plot_forecast_cumulative_ic([fe_signal, fe_trait], csfm;
 
 #=
 The book overlay works the same way. It draws one book per forecast, the rank book by default and
-the z-score book under `kind = :zscore`, so a figure of four forecasts has four lines and not eight.
+the z-score book under `book = :zscore`, so a figure of four forecasts has four lines and not eight.
 =#
 
 plot_forecast_cumulative_returns([fe_signal, fe_trait];
@@ -639,7 +639,7 @@ plot_forecast_rolling_ic(fe_signal, csfm; title = "Signal composite: rolling IC"
 #src 1. TWO MEMBERS RARELY SHARE AN EVALUATION GRID, AND THE SUMMARY REFUSES THEM WHEN THEY DO
 #src    NOT. Measured on this page's fixture: the signal composite is scorable from block row 1
 #src    and carries 87 evaluation dates, while the trait regression's refit warms up and starts
-#src    at row 66 with 74. `forecast_summary_assert_comparable` reds on `dates`, which is
+#src    at row 66 with 74. `forecast_summary_assert_comparable` reds on `idx`, which is
 #src    correct and is the reason §2 aligns. This was the first place in the library where a
 #src    caller had to drop from the Estimator layer to the bare one to do an ordinary thing;
 #src    #1073 shipped `forecast_evaluation_align` and the summary's `align = true`, and §2 now

@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Selects factors by the statistical significance of their coefficients.
 
-A candidate model is admissible when each p-value of its factor coefficients is at or below `t`. The test does not read the p-value of the intercept. This criterion reads the fitted coefficients and not one score of the whole model, so it is not a [`MinMaxValStepwiseRegressionCriterion`](@ref), and it has its own stepwise methods. When no factor clears `t`, [`add_best_factor_after_pval_failure!`](@ref) adds the factor whose one-factor model has the smallest p-value, and warns. So the selection is empty under either algorithm only when no factor has a p-value: every p-value is `NaN`, or every model of one factor is a Saturated Fit, as on an asset with two observations.
+A candidate model is admissible when each p-value of its factor coefficients is at or below `alpha`. The test does not read the p-value of the intercept. This criterion reads the fitted coefficients and not one score of the whole model, so it is not a [`MinMaxValStepwiseRegressionCriterion`](@ref), and it has its own stepwise methods. When no factor clears `alpha`, [`add_best_factor_after_pval_failure!`](@ref) adds the factor whose one-factor model has the smallest p-value, and warns. So the selection is empty under either algorithm only when no factor has a p-value: every p-value is `NaN`, or every model of one factor is a Saturated Fit, as on an asset with two observations.
 
 # Fields
 
@@ -12,7 +12,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     PValue(;
-        t::Number = 0.05
+        alpha::Number = 0.05
     ) -> PValue
 
 Keywords correspond to the struct's fields.
@@ -26,7 +26,7 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> PValue()
 PValue
-  t ┴ Float64: 0.05
+  alpha ┴ Float64: 0.05
 ```
 
 # Related
@@ -41,16 +41,16 @@ PValue
 """
 @concrete struct PValue <: AbstractStepwiseRegressionCriterion
     """
-    $(field_dict[:t])
+    Largest p-value of a factor coefficient in an admissible model.
     """
-    t
-    function PValue(t::Number)
-        assert_unit_interval(t, :t)
-        return new{typeof(t)}(t)
+    alpha
+    function PValue(alpha::Number)
+        assert_unit_interval(alpha, :alpha)
+        return new{typeof(alpha)}(alpha)
     end
 end
-function PValue(; t::Number = 0.05)::PValue
-    return PValue(t)
+function PValue(; alpha::Number = 0.05)::PValue
+    return PValue(alpha)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -100,7 +100,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Estimates a loadings matrix by selecting a factor subset per asset, one factor at a time.
 
-`crit` scores a candidate model, `alg` sets the direction in which the factor set moves, and `tgt` fits each model. Each asset gets its own subset, so a factor that an asset does not select has an exact zero in the row of that asset in the loadings matrix.
+`crit` scores a candidate model, `direction` sets the direction in which the factor set moves, and `target` fits each model. Each asset gets its own subset, so a factor that an asset does not select has an exact zero in the row of that asset in the loadings matrix.
 
 A penalised target, such as [`ElasticNet`](@ref), runs under `:aic`, `:aicc` and `:bic` alone. These criteria read the effective degrees of freedom that the fit states in `StatsAPI.dof`, see [`ElasticNetFit`](@ref). The check of the inner constructor, [`assert_stepwise_regression`](@ref), has two methods, one for a [`MinValStepwiseRegressionCriterion`](@ref) with any target, and one for every other criterion with an [`AbstractUnpenalisedRegressionTarget`](@ref). So a refused pair is a `MethodError`.
 
@@ -113,7 +113,7 @@ A penalised target, such as [`ElasticNet`](@ref), runs under `:aic`, `:aicc` and
 | [`PValue`](@ref)          | Valid              | Refused          | A penalty makes the p-values of the coefficients invalid.                                                                                                                                      |
 | A criterion of the caller | Valid              | Refused          | The library cannot tell whether the criterion reads a count that a penalty changes.                                                                                                            |
 
-The search names its first column, the column of ones, to the target with `factory(tgt, InterceptColumn(1))`, so a penalised target does not shrink the intercept. An unpenalised target ignores the call. The penalty of a fit can set the coefficient of a factor that the search selected to zero. That factor stays in the factor set of the asset, because the factor set records the search and not the active set of the last fit, and the row of `M` holds the zero. A ridge, `ElasticNet(; theta = 0, strength = FixedStrength(; gamma))`, sets no coefficient to zero, so for it the search is the only selection. The effective degrees of freedom ignores the search, as the count of a [`LinearModel`](@ref) does.
+The search names its first column, the column of ones, to the target with `factory(target, InterceptColumn(1))`, so a penalised target does not shrink the intercept. An unpenalised target ignores the call. The penalty of a fit can set the coefficient of a factor that the search selected to zero. That factor stays in the factor set of the asset, because the factor set records the search and not the active set of the last fit, and the row of `M` holds the zero. A ridge, `ElasticNet(; theta = 0, strength = FixedStrength(; gamma))`, sets no coefficient to zero, so for it the search is the only selection. The effective degrees of freedom ignores the search, as the count of a [`LinearModel`](@ref) does.
 
 The search reads every observation, so a fit over more observations can choose another factor set. `included` fixes the factor set of each asset, and the fit then runs no search for that asset. `choice` states whether the online step of a prior that fits this regression writes the factor set of the first fit into `included`. A batch fit gives the same answer under both rules.
 
@@ -126,8 +126,8 @@ $(DocStringExtensions.FIELDS)
     StepwiseRegression(;
         crit::Union{Symbol, MinMaxValStepwiseRegressionCriterion,
                     AbstractStepwiseRegressionCriterion} = PValue(),
-        alg::AbstractStepwiseRegressionAlgorithm = ForwardSelection(),
-        tgt::AbstractRegressionTarget = LinearModel(),
+        direction::AbstractStepwiseRegressionAlgorithm = ForwardSelection(),
+        target::AbstractRegressionTarget = LinearModel(),
         choice::AbstractChoiceRule = BatchChoice(),
         included::Option{<:AbstractVector{<:Option{<:AbstractVector{<:Integer}}}} = nothing,
         x_src::Option{<:AbstractReturnsSource} = nothing
@@ -138,15 +138,15 @@ Keywords correspond to the struct's fields.
 ## Validation
 
   - If `crit` is a `Symbol`, `crit in STEPWISE_REGRESSION_CRITERIA`. The constructor stores `Val(crit)`.
-  - If `crit` is not a [`MinValStepwiseRegressionCriterion`](@ref), `tgt` is an [`AbstractUnpenalisedRegressionTarget`](@ref). A `MethodError` is thrown otherwise. The table above states the reason of each refused pair.
-  - The rules of [`assert_stepwise_regression`](@ref) for `crit`, `tgt` and `included`.
+  - If `crit` is not a [`MinValStepwiseRegressionCriterion`](@ref), `target` is an [`AbstractUnpenalisedRegressionTarget`](@ref). A `MethodError` is thrown otherwise. The table above states the reason of each refused pair.
+  - The rules of [`assert_stepwise_regression`](@ref) for `crit`, `target` and `included`.
   - `x_src in ALL_RETURNS_SOURCES`, as [`assert_returns_source`](@ref) checks. A regression reader admits every source.
 
 ## Propagated parameters
 
 [`factory`](@ref) passes its arguments on to these `@fprop` fields:
 
-  - `tgt`: Recursively updated through [`factory`](@ref).
+  - `target`: Recursively updated through [`factory`](@ref).
 
 ## View parameters
 
@@ -159,14 +159,14 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> StepwiseRegression()
 StepwiseRegression
-      crit ┼ PValue
-           │   t ┴ Float64: 0.05
-       alg ┼ ForwardSelection()
-       tgt ┼ LinearModel
-           │   kwargs ┴ @NamedTuple{}: NamedTuple()
-    choice ┼ BatchChoice()
-  included ┼ nothing
-     x_src ┴ nothing
+       crit ┼ PValue
+            │   alpha ┴ Float64: 0.05
+  direction ┼ ForwardSelection()
+     target ┼ LinearModel
+            │   kwargs ┴ @NamedTuple{}: NamedTuple()
+     choice ┼ BatchChoice()
+   included ┼ nothing
+      x_src ┴ nothing
 ```
 
 # Related
@@ -198,11 +198,11 @@ StepwiseRegression
     """
     $(field_dict[:realg])
     """
-    alg
+    direction
     """
-    $(field_dict[:retgt])
+    $(field_dict[:target])
     """
-    @fprop tgt
+    @fprop target
     """
     Choice Rule of the factor set of each asset. Under [`BatchChoice`](@ref), the default, each fit searches again over every observation. Under [`PinnedChoice`](@ref), the online step of a prior that fits this regression writes the factor set of the first fit of each asset into `included` of the estimator that it returns. The two agree in a batch fit. An entropy pooling prior refits the prior under the posterior weights. It holds the regression of the fit that its views read, so its refits agree too.
     """
@@ -217,32 +217,33 @@ StepwiseRegression
     x_src
     function StepwiseRegression(crit::Union{MinMaxValStepwiseRegressionCriterion,
                                             AbstractStepwiseRegressionCriterion},
-                                alg::AbstractStepwiseRegressionAlgorithm,
-                                tgt::AbstractRegressionTarget, choice::AbstractChoiceRule,
+                                direction::AbstractStepwiseRegressionAlgorithm,
+                                target::AbstractRegressionTarget,
+                                choice::AbstractChoiceRule,
                                 included::Option{<:AbstractVector{<:Option{<:AbstractVector{<:Integer}}}},
                                 x_src::Option{<:AbstractReturnsSource})
-        assert_stepwise_regression(crit, tgt, included)
+        assert_stepwise_regression(crit, target, included)
         assert_returns_source(x_src, ALL_RETURNS_SOURCES, :StepwiseRegression)
-        fs = (crit, alg, tgt, choice, included, x_src)
+        fs = (crit, direction, target, choice, included, x_src)
         return new{map(typeof, fs)...}(fs...)
     end
     #! A criterion given as a symbol is checked and converted here, so a lens write of a
     #! symbol reaches the check and not the generic positional constructor of `@concrete`.
-    function StepwiseRegression(crit::Symbol, alg, tgt, choice, included, x_src)
+    function StepwiseRegression(crit::Symbol, direction, target, choice, included, x_src)
         @argcheck(crit in STEPWISE_REGRESSION_CRITERIA,
                   "crit must be one of $STEPWISE_REGRESSION_CRITERIA. Got\ncrit => $crit")
-        return StepwiseRegression(Val(crit), alg, tgt, choice, included, x_src)
+        return StepwiseRegression(Val(crit), direction, target, choice, included, x_src)
     end
 end
 function StepwiseRegression(;
                             crit::Union{Symbol, MinMaxValStepwiseRegressionCriterion,
                                         AbstractStepwiseRegressionCriterion} = PValue(),
-                            alg::AbstractStepwiseRegressionAlgorithm = ForwardSelection(),
-                            tgt::AbstractRegressionTarget = LinearModel(),
+                            direction::AbstractStepwiseRegressionAlgorithm = ForwardSelection(),
+                            target::AbstractRegressionTarget = LinearModel(),
                             choice::AbstractChoiceRule = BatchChoice(),
                             included::Option{<:AbstractVector{<:Option{<:AbstractVector{<:Integer}}}} = nothing,
                             x_src::Option{<:AbstractReturnsSource} = nothing)::StepwiseRegression
-    return StepwiseRegression(crit, alg, tgt, choice, included, x_src)
+    return StepwiseRegression(crit, direction, target, choice, included, x_src)
 end
 """
     assert_stepwise_regression(crit::MinValStepwiseRegressionCriterion,
@@ -300,7 +301,7 @@ function assert_stepwise_regression(crit::Union{MaxValStepwiseRegressionCriterio
                                     included::Option{<:AbstractVector})::Nothing
     if isa(crit, Val{:adjr2}) && isa(tgt, GeneralisedLinearModel) && !isnothing(tgt.variant)
         @argcheck(tgt.variant in ADJUSTED_PSEUDO_R2_VARIANTS,
-                  "The :adjr2 criterion reads StatsAPI.adjr2, which accepts a variant in $ADJUSTED_PSEUDO_R2_VARIANTS. Got\ntgt.variant => $(tgt.variant)")
+                  "The :adjr2 criterion reads StatsAPI.adjr2, which accepts a variant in $ADJUSTED_PSEUDO_R2_VARIANTS. Got\ntarget.variant => $(tgt.variant)")
     end
     assert_target_kwargs_weights(tgt)
     assert_stepwise_included(included)
@@ -386,9 +387,9 @@ A candidate is admissible only when it leaves a residual and each factor coeffic
 # Algorithm
 
  1. Set `included` empty and `val` to zero, so the loop runs at least once.
- 2. While `val` does not exceed `re.crit.t`, do steps 3 to 6.
+ 2. While `val` does not exceed `re.crit.alpha`, do steps 3 to 6.
  3. Take the factors that `included` does not hold, and call them `excluded`.
- 4. For each `i` of `excluded`, fit `re.tgt` to an intercept column and the columns `[included; i]`, and read the p-value of column `i`. Call it `test_pval`. Keep `i` as `new_factor` when `test_pval` is the smallest so far, no p-value of that candidate model exceeds `re.crit.t`, and [`is_saturated_fit`](@ref) does not flag the fit. Keep the p-values of that model as `pvals`.
+ 4. For each `i` of `excluded`, fit `re.target` to an intercept column and the columns `[included; i]`, and read the p-value of column `i`. Call it `test_pval`. Keep `i` as `new_factor` when `test_pval` is the smallest so far, no p-value of that candidate model exceeds `re.crit.alpha`, and [`is_saturated_fit`](@ref) does not flag the fit. Keep the p-values of that model as `pvals`.
  5. Stop the loop when step 4 kept no factor. Otherwise push `new_factor` onto `included`.
  6. Set `val` to the largest entry of `pvals`.
  7. Call [`add_best_factor_after_pval_failure!`](@ref), which acts only when `included` is still empty.
@@ -417,19 +418,19 @@ function _regression(re::StepwiseRegression{<:PValue, <:ForwardSelection}, x::Ve
     included = Vector{eltype(indices)}(undef, 0)
     pvals = nothing
     val = zero(promote_type(eltype(F), eltype(x)))
-    while val <= re.crit.t
+    while val <= re.crit.alpha
         excluded = setdiff(indices, included)
         best_pval = typemax(eltype(x))
         new_factor = 0
         for i in excluded
             factors = [included; i]
             f1 = [ovec view(F, :, factors)]
-            fri = StatsAPI.fit(re.tgt, f1, x)
+            fri = StatsAPI.fit(re.target, f1, x)
             new_pvals = StatsAPI.coeftable(fri).cols[4][2:end]
             idx = findfirst(x -> x == i, factors)
             test_pval = new_pvals[idx]
             if best_pval > test_pval &&
-               maximum(new_pvals) <= re.crit.t &&
+               maximum(new_pvals) <= re.crit.alpha &&
                !is_saturated_fit(fri, f1)
                 best_pval = test_pval
                 new_factor = i
@@ -441,7 +442,7 @@ function _regression(re::StepwiseRegression{<:PValue, <:ForwardSelection}, x::Ve
             val = maximum(pvals)
         end
     end
-    add_best_factor_after_pval_failure!(re.tgt, included, F, x)
+    add_best_factor_after_pval_failure!(re.target, included, F, x)
     return included
 end
 """
@@ -530,11 +531,11 @@ The starting score is the worst value that the criterion can take, so the first 
 
 # Algorithm
 
- 1. Set `included` empty and `excluded` to every factor index, in ascending order. Name the first column of each design, the column of ones, to the target with `factory(re.tgt, InterceptColumn(1))`, and call the result `tgt`.
- 2. Read the criterion from `re.crit` and `re.tgt` with [`regression_criterion_func`](@ref), and call it `criterion_func`. Read the starting score from [`regression_threshold`](@ref), and call it `t`.
+ 1. Set `included` empty and `excluded` to every factor index, in ascending order. Name the first column of each design, the column of ones, to the target with `factory(re.target, InterceptColumn(1))`, and call the result `target`.
+ 2. Read the criterion from `re.crit` and `re.target` with [`regression_criterion_func`](@ref), and call it `criterion_func`. Read the starting score from [`regression_threshold`](@ref), and call it `t`.
  3. Fill `value` with the worst score of [`regression_polarity`](@ref), one entry per factor.
  4. Do steps 5 to 7 at most once per observation.
- 5. For each `i` of `excluded`, fit `tgt` to an intercept column and the columns `[included; i]`. Write the worst score into `value[i]` when the fit is a Saturated Fit, and `criterion_func` of that fit otherwise.
+ 5. For each `i` of `excluded`, fit `target` to an intercept column and the columns `[included; i]`. Write the worst score into `value[i]` when the fit is a Saturated Fit, and `criterion_func` of that fit otherwise.
  6. Call [`get_forward_reg_incl_excl!`](@ref), which moves the best factor and returns the new `t`.
  7. Stop when step 6 moved no factor.
 
@@ -564,8 +565,8 @@ function _regression(re::StepwiseRegression{<:MinMaxValStepwiseRegressionCriteri
     T, N = size(F)
     ovec = range(one(eltype(F)), one(eltype(F)); length = T)
     indices = 1:N
-    tgt = factory(re.tgt, InterceptColumn(1))
-    criterion_func = regression_criterion_func(re.crit, re.tgt)
+    tgt = factory(re.target, InterceptColumn(1))
+    criterion_func = regression_criterion_func(re.crit, re.target)
     t = regression_threshold(re.crit)
     included = Vector{eltype(indices)}(undef, 0)
     factors = similar(included)
@@ -652,11 +653,11 @@ A Saturated Fit, which [`is_saturated_fit`](@ref) flags, has no p-value. So when
 
 # Algorithm
 
- 1. Set `included` to every factor index and `excluded` empty. Fit `re.tgt` to an intercept column and every column of `F`.
- 2. When step 1 gives a Saturated Fit, take the factor of [`saturated_set_pval_removal`](@ref). Return `nothing` when it names no factor. Otherwise push it onto `excluded`, set `included` to the other factors, and fit `re.tgt` to an intercept column and the columns `included`.
- 3. Read the p-values of the factor coefficients of the last fit, and set `val` to the largest of them, or to zero when `included` is empty. While `val` exceeds `re.crit.t`, do steps 4 to 6.
+ 1. Set `included` to every factor index and `excluded` empty. Fit `re.target` to an intercept column and every column of `F`.
+ 2. When step 1 gives a Saturated Fit, take the factor of [`saturated_set_pval_removal`](@ref). Return `nothing` when it names no factor. Otherwise push it onto `excluded`, set `included` to the other factors, and fit `re.target` to an intercept column and the columns `included`.
+ 3. Read the p-values of the factor coefficients of the last fit, and set `val` to the largest of them, or to zero when `included` is empty. While `val` exceeds `re.crit.alpha`, do steps 4 to 6.
  4. Set `included` to the factors that `excluded` does not hold. Stop the loop when `included` is empty.
- 5. Fit `re.tgt` to an intercept column and the columns `included`, and read the p-values of the factor coefficients. Call them `pvals`.
+ 5. Fit `re.target` to an intercept column and the columns `included`, and read the p-values of the factor coefficients. Call them `pvals`.
  6. Set `val` to the largest entry of `pvals`, and push the factor of that entry onto `excluded`. Only step 4 reads `excluded`, so the push has an effect only when step 3 runs the loop again. The push of the last iteration does not change the result.
  7. Call [`add_best_factor_after_pval_failure!`](@ref), which acts only when `included` is empty.
 
@@ -682,33 +683,33 @@ function _regression(re::StepwiseRegression{<:PValue, <:BackwardElimination}, x:
                      F::MatNum)
     ovec = range(one(eltype(F)), one(eltype(F)); length = length(x))
     f1 = [ovec F]
-    fri = StatsAPI.fit(re.tgt, f1, x)
+    fri = StatsAPI.fit(re.target, f1, x)
     included = 1:size(F, 2)
     indices = 1:size(F, 2)
     excluded = Vector{eltype(indices)}(undef, 0)
     if is_saturated_fit(fri, f1)
-        removed = saturated_set_pval_removal(re.tgt, x, F)
+        removed = saturated_set_pval_removal(re.target, x, F)
         if iszero(removed)
             return nothing
         end
         push!(excluded, removed)
         included = setdiff(indices, excluded)
-        fri = StatsAPI.fit(re.tgt, [ovec view(F, :, included)], x)
+        fri = StatsAPI.fit(re.target, [ovec view(F, :, included)], x)
     end
     pvals = StatsAPI.coeftable(fri).cols[4][2:end]
     val = maximum(pvals; init = zero(eltype(pvals)))
-    while val > re.crit.t
+    while val > re.crit.alpha
         included = setdiff(indices, excluded)
         if isempty(included)
             break
         end
         f1 = [ovec view(F, :, included)]
-        fri = StatsAPI.fit(re.tgt, f1, x)
+        fri = StatsAPI.fit(re.target, f1, x)
         pvals = StatsAPI.coeftable(fri).cols[4][2:end]
         val, idx = findmax(pvals)
         push!(excluded, included[idx])
     end
-    add_best_factor_after_pval_failure!(re.tgt, included, F, x)
+    add_best_factor_after_pval_failure!(re.target, included, F, x)
     return included
 end
 """
@@ -769,12 +770,12 @@ A Saturated Fit, which [`is_saturated_fit`](@ref) flags, scores the worst value 
 
 # Algorithm
 
- 1. Set `included` to every factor index, in ascending order. Name the first column of each design, the column of ones, to the target with `factory(re.tgt, InterceptColumn(1))`, and call the result `tgt`.
- 2. Read the criterion from `re.crit` and `re.tgt` with [`regression_criterion_func`](@ref), and call it `criterion_func`. Read the worst score from [`regression_polarity`](@ref), and call it `worst`.
- 3. Fit `tgt` to an intercept column and every column of `F`, and set `t` to `criterion_func` of that full model, or to `worst` when it is a Saturated Fit. Call the flag of [`is_saturated_fit`](@ref) for that fit `saturated`.
+ 1. Set `included` to every factor index, in ascending order. Name the first column of each design, the column of ones, to the target with `factory(re.target, InterceptColumn(1))`, and call the result `target`.
+ 2. Read the criterion from `re.crit` and `re.target` with [`regression_criterion_func`](@ref), and call it `criterion_func`. Read the worst score from [`regression_polarity`](@ref), and call it `worst`.
+ 3. Fit `target` to an intercept column and every column of `F`, and set `t` to `criterion_func` of that full model, or to `worst` when it is a Saturated Fit. Call the flag of [`is_saturated_fit`](@ref) for that fit `saturated`.
  4. Fill `value` with `worst`, one entry per factor.
  5. Do steps 6 to 8 at most once per observation.
- 6. For each factor of `included`, fit `tgt` to an intercept column and the other columns of `included`, and write the score of that fit into that factor's entry of `value`: `worst` for a Saturated Fit, and `criterion_func` of the fit otherwise. Fit the intercept column alone when `included` holds one factor.
+ 6. For each factor of `included`, fit `target` to an intercept column and the other columns of `included`, and write the score of that fit into that factor's entry of `value`: `worst` for a Saturated Fit, and `criterion_func` of the fit otherwise. Fit the intercept column alone when `included` holds one factor.
  7. Call [`get_backward_reg_incl!`](@ref), which removes the best factor and returns the new `t`.
  8. Stop when step 7 removed no factor.
  9. Return `nothing` when `saturated` is `true` and `included` still holds every factor. Otherwise return `included`.
@@ -805,10 +806,10 @@ function _regression(re::StepwiseRegression{<:MinMaxValStepwiseRegressionCriteri
     ovec = range(one(eltype(F)), one(eltype(F)); length = T)
     included = collect(1:N)
     factors = similar(included)
-    tgt = factory(re.tgt, InterceptColumn(1))
+    tgt = factory(re.target, InterceptColumn(1))
     f1 = [ovec F]
     fri = StatsAPI.fit(tgt, f1, x)
-    criterion_func = regression_criterion_func(re.crit, re.tgt)
+    criterion_func = regression_criterion_func(re.crit, re.target)
     worst = regression_polarity(re.crit).worst(promote_type(eltype(F), eltype(x)))
     saturated = is_saturated_fit(fri, f1)
     t = stepwise_score(criterion_func, fri, f1, worst)
@@ -926,7 +927,7 @@ function stepwise_search(re::StepwiseRegression, x::VecNum, F::MatNum, i::Intege
     end
     @warn("Asset $i: the full factor set and every set of one removal leave no residual or give no score, so no score ranks a removal. The backward search takes the factor set of a forward search of the same criterion.",
           maxlog = log_limit(:warn), _id = @log_id())
-    return _regression(rebuild_struct(re, (; alg = ForwardSelection())), x, F)
+    return _regression(rebuild_struct(re, (; direction = ForwardSelection())), x, F)
 end
 """
     stepwise_factor_set(re::StepwiseRegression, tgt::AbstractRegressionTarget, x::VecNum,
@@ -945,7 +946,7 @@ Returns the factor set of one asset, which `re.included` fixes or the stepwise s
 # Arguments
 
   - `re`: Stepwise regression estimator.
-  - `tgt`: The target of `re`, with its first column named by `factory(re.tgt, InterceptColumn(1))`.
+  - `tgt`: The target of `re`, with its first column named by `factory(re.target, InterceptColumn(1))`.
   - `x`: Returns of asset `i`, `observations × 1`.
   - $(arg_dict[:F])
   - `i`: Index of the asset, which names it in the warning.
@@ -978,19 +979,19 @@ function stepwise_factor_set(re::StepwiseRegression, tgt::AbstractRegressionTarg
 end
 """
     regression(re::StepwiseRegression, X::MatNum, F::MatNum;
-               active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+               amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
 
 Runs one stepwise search per asset and assembles the loadings matrix from the fits.
 
 Each asset has its own search. The search of one asset reads only the column of that asset and `F`, so one asset cannot change the factor set of another. An asset whose entry of `re.included` holds a factor set takes that set, and no search runs for it.
 
-An asset fits on the observations where its return is finite and `active_mask` is `true`, as [`asset_fit_rows`](@ref) states. So an asset that lists late gets the loadings of its own history, and a gap changes no other asset. An asset whose factor set leaves less than one residual degree of freedom on those observations is a Saturated Fit. The search admits only a factor set that leaves a residual, so it stops at the largest such set that its criterion selects. A backward search with no admissible start takes the set of a forward search, as [`stepwise_search`](@ref) states. Only a factor set that a caller pins can still saturate. That asset gets the model with the intercept alone and a warning, as [`asset_fit_coefficients`](@ref) states.
+An asset fits on the observations where its return is finite and `amsk` is `true`, as [`asset_fit_rows`](@ref) states. So an asset that lists late gets the loadings of its own history, and a gap changes no other asset. An asset whose factor set leaves less than one residual degree of freedom on those observations is a Saturated Fit. The search admits only a factor set that leaves a residual, so it stops at the largest such set that its criterion selects. A backward search with no admissible start takes the set of a forward search, as [`stepwise_search`](@ref) states. Only a factor set that a caller pins can still saturate. That asset gets the model with the intercept alone and a warning, as [`asset_fit_coefficients`](@ref) states.
 
 # Algorithm
 
  1. Allocate `rr`, a dense `assets × (factors + 1)` buffer of zeros. A factor that an asset does not select keeps its zero.
- 2. Name the first column of each design, the column of ones, to the target with `factory(re.tgt, InterceptColumn(1))`, and call the result `tgt`.
- 3. Find the observations of the fit of each asset with [`asset_fit_rows`](@ref), in one pass over `X` and `active_mask`.
+ 2. Name the first column of each design, the column of ones, to the target with `factory(re.target, InterceptColumn(1))`, and call the result `target`.
+ 3. Find the observations of the fit of each asset with [`asset_fit_rows`](@ref), in one pass over `X` and `amsk`.
  4. For each asset `i`, fit it on its observations with [`stepwise_asset_fit!`](@ref), which writes row `i` of `rr` and returns the residual count of the asset. Collect the counts in `edof`, whose element type is the type of the counts.
  5. Build a [`Regression`](@ref) from the first column of `rr`, its remaining columns, and `edof`.
 
@@ -1002,13 +1003,13 @@ An asset fits on the observations where its return is finite and `active_mask` i
 
 # Keyword Arguments
 
-  - `active_mask`: The active mask of `X`, of the shape of `X`, or `nothing`. A cell that it turns off is a gap of its asset.
+  - `amsk`: The active mask of `X`, of the shape of `X`, or `nothing`. A cell that it turns off is a gap of its asset.
 
 # Validation
 
   - The rules of [`assert_finite_factor_rows`](@ref) for `F`.
   - The rules of [`assert_stepwise_included`](@ref) for `re.included`, `X` and `F`.
-  - The rules of [`asset_fit_rows`](@ref): `active_mask` has the size of `X`, and every asset carries at least two finite and active returns.
+  - The rules of [`asset_fit_rows`](@ref): `amsk` has the size of `X`, and every asset carries at least two finite and active returns.
 
 # Returns
 
@@ -1030,13 +1031,13 @@ An asset fits on the observations where its return is finite and `active_mask` i
   - $(ref_dict[:cajas2025]) Section 4.1, Equations 4.2-4.3. $(ref_dict[:no_original_source])
 """
 function regression(re::StepwiseRegression, X::MatNum, F::MatNum;
-                    active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+                    amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
     assert_finite_factor_rows(F)
     assert_stepwise_included(re.included, X, F)
-    rows = asset_fit_rows(X, active_mask)
+    rows = asset_fit_rows(X, amsk)
     cols = size(F, 2) + 1
     rr = zeros(promote_type(eltype(F), eltype(X)), size(X, 2), cols)
-    tgt = factory(re.tgt, InterceptColumn(1))
+    tgt = factory(re.target, InterceptColumn(1))
     edof = [stepwise_asset_fit!(rr, re, tgt, view(X, :, i), F, i, rows[i])
             for i in axes(rr, 1)]
     return Regression(; b = view(rr, :, 1), M = view(rr, :, 2:cols), edof = edof)
@@ -1066,7 +1067,7 @@ The asset fits on `rows`, the observations where its return is finite and active
 
   - `rr`: The buffer `assets × (factors + 1)` of [`regression`](@ref). The function writes into row `i`.
   - `re`: Stepwise regression estimator, which gives the factor set.
-  - `tgt`: The target of `re`, with its first column named by `factory(re.tgt, InterceptColumn(1))`.
+  - `tgt`: The target of `re`, with its first column named by `factory(re.target, InterceptColumn(1))`.
   - `x`: Returns of asset `i`, `observations × 1`.
   - $(arg_dict[:F])
   - `i`: Index of the asset.
@@ -1087,8 +1088,8 @@ The asset fits on `rows`, the observations where its return is finite and active
 function stepwise_asset_fit!(rr::MatNum, re::StepwiseRegression, ::AbstractRegressionTarget,
                              x::VecNum, F::MatNum, i::Integer, rows::VecInt)
     re = shared_series_estimator(re, rows, length(x))
-    return stepwise_asset_fit!(rr, re, factory(re.tgt, InterceptColumn(1)), view(x, rows),
-                               view(F, rows, :), i)
+    return stepwise_asset_fit!(rr, re, factory(re.target, InterceptColumn(1)),
+                               view(x, rows), view(F, rows, :), i)
 end
 function stepwise_asset_fit!(rr::MatNum, re::StepwiseRegression,
                              tgt::AbstractRegressionTarget, x::VecNum, F::MatNum,
@@ -1107,7 +1108,7 @@ end
 
 Writes the factor set of the first fit of each asset into `included` of a stepwise regression under a [`PinnedChoice`](@ref).
 
-The online step of a prior calls it after the fold, over the rows of the buffer of the prior. The search of one asset reads only the column of that asset and `F`. So the factor set that it writes is the set that the fit over the same rows takes, whichever other assets the prior gives to that fit. A prior that refits the regression under observation weights, as [`OpinionPoolingPrior`](@ref) refits `pe2`, gives those weights as `w`, and the search reads them as that fit does. The fit does not cover an asset whose column holds a value that is not finite. That asset keeps `nothing`, and a later step writes its set at the first fit that covers it. An asset whose returns are constant so far, as [`constant_response_row`](@ref) finds, gives the search nothing to rank. The rule `re.choice.constant` states its entry through [`constant_factor_set`](@ref). Under [`PendingConstantChoice`](@ref) it keeps `nothing` too, and the first step after it moves writes its set. Under [`EmptyConstantChoice`](@ref) it gets the empty set, which no later step changes. Under [`BatchChoice`](@ref) the generic method returns `re` unchanged.
+The online step of a prior calls it after the fold, over the rows of the buffer of the prior. The search of one asset reads only the column of that asset and `F`. So the factor set that it writes is the set that the fit over the same rows takes, whichever other assets the prior gives to that fit. A prior that refits the regression under observation weights, as [`OpinionPoolingPrior`](@ref) refits `pe`, gives those weights as `w`, and the search reads them as that fit does. The fit does not cover an asset whose column holds a value that is not finite. That asset keeps `nothing`, and a later step writes its set at the first fit that covers it. An asset whose returns are constant so far, as [`constant_response_row`](@ref) finds, gives the search nothing to rank. The rule `re.choice.constant` states its entry through [`constant_factor_set`](@ref). Under [`PendingConstantChoice`](@ref) it keeps `nothing` too, and the first step after it moves writes its set. Under [`EmptyConstantChoice`](@ref) it gets the empty set, which no later step changes. Under [`BatchChoice`](@ref) the generic method returns `re` unchanged.
 
 # Algorithm
 
@@ -1145,7 +1146,7 @@ function pin_regression_choice(re::StepwiseRegression{<:Any, <:Any, <:Any, <:Pin
     end
     assert_stepwise_included(re.included, X, F)
     rw = isnothing(w) ? re : factory(re, w)
-    tgt = factory(rw.tgt, InterceptColumn(1))
+    tgt = factory(rw.target, InterceptColumn(1))
     included = Vector{Union{Nothing, Vector{Int}}}(nothing, size(X, 2))
     if !isnothing(re.included)
         included .= re.included

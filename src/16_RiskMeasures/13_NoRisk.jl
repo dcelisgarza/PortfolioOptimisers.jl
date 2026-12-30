@@ -9,7 +9,7 @@ The JuMP formulation adds a zero risk expression and no row, so a linear program
 
   - [`MeanRisk`](@ref) accepts it under [`MaximumReturn`](@ref) and under [`MaximumUtility`](@ref). Under [`MaximumUtility`](@ref) the risk term is zero, so the two objectives give the same weights.
   - [`MeanRisk`](@ref) refuses it under [`MinimumRisk`](@ref) and under [`MaximumRatio`](@ref), through [`assert_no_risk_objective_compatibility`](@ref).
-  - [`RiskBudgeting`](@ref), [`FactorRiskContribution`](@ref), [`NearOptimalCentering`](@ref), [`HierarchicalRiskParity`](@ref) and [`HierarchicalEqualRiskContribution`](@ref) refuse it, through [`assert_risk_measure_required`](@ref).
+  - [`RiskBudgeting`](@ref), [`FactorRiskContribution`](@ref), [`NearOptimalCentring`](@ref), [`HierarchicalRiskParity`](@ref) and [`HierarchicalEqualRiskContribution`](@ref) refuse it, through [`assert_risk_measure_required`](@ref).
 
 A refusal is an `ArgumentError` from the constructor of the optimiser, and [`zero_risk_expression_cause`](@ref) names the cause in its message. A bound `settings.ub` has no effect, because [`RiskMeasureSettings`](@ref) refuses a negative bound and the risk is always zero.
 
@@ -67,7 +67,7 @@ julia> r(Float32[0.1, -0.2])
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`MaximumReturn`](@ref)
   - [`CharacteristicUncertaintySet`](@ref): The uncertainty set of the robust portfolios of [quintile](@cite).
@@ -78,7 +78,7 @@ julia> r(Float32[0.1, -0.2])
 
   - $(ref_dict[:quintile]) Problems 9, 14 and 21, and Table I.
 """
-@concrete struct NoRisk <: RiskMeasure
+@concrete struct NoRisk <: AbstractRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -105,7 +105,7 @@ The test is `any`, not `all`, because of the hierarchical optimisers. [`Hierarch
 
 The table gives the result for `r = [NoRisk(), Variance()]` over a 200×4 returns matrix with two clusters, when no check refuses the vector. *Variance* is the allocation of `r = Variance()`.
 
-| Scalariser            | HRP weights        | HERC weights                                               |
+| AbstractScalariser    | HRP weights        | HERC weights                                               |
 |:--------------------- |:------------------ |:---------------------------------------------------------- |
 | `SumScalariser`       | Variance           | the shares of a cluster are the mean of equal and Variance |
 | `MinimumScalariser`   | an even split      | an even split                                              |
@@ -263,7 +263,7 @@ Only [`MeanRisk`](@ref) can use a zero risk expression, under an objective that 
 
 `flag` selects the test, because the two kinds of caller do not see the same cases.
 
-  - [`RiskBudgeting`](@ref), [`FactorRiskContribution`](@ref) and [`NearOptimalCentering`](@ref) pass [`zero_risk_expression_flag`](@ref). It covers a [`NoRisk`](@ref) measure and a vector whose every measure sets `settings.rke = false`.
+  - [`RiskBudgeting`](@ref), [`FactorRiskContribution`](@ref) and [`NearOptimalCentring`](@ref) pass [`zero_risk_expression_flag`](@ref). It covers a [`NoRisk`](@ref) measure and a vector whose every measure sets `settings.rke = false`.
   - [`HierarchicalRiskParity`](@ref) and [`HierarchicalEqualRiskContribution`](@ref) keep the default [`norisk_flag`](@ref). They do not build a JuMP risk expression, so they do not read `rke`, and the wider test refuses a measure that they use correctly.
 
 The function skips a [`TimeDependent`](@ref) schedule, because [`assert_time_dependent_substitution`](@ref) checks each entry of the schedule.

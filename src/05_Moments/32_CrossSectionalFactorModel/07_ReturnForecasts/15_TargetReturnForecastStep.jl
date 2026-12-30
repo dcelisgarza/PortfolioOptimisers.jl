@@ -9,7 +9,7 @@ Under [`PrequentialCalibration`](@ref), observation `t` reads the model fitted o
 # Arguments
 
   - `cv`: The rule of the calibration, `rfe.cv`.
-  - `tgt`: The regression target, `rfe.tgt`.
+  - `tgt`: The regression target, `rfe.target`.
 
 # Returns
 
@@ -28,7 +28,7 @@ function target_forecast_folds(::Any, ::Any)::Bool
     return false
 end
 function folds_forecast_rows(rfe::TargetReturnForecast)::Bool
-    return target_forecast_folds(rfe.cv, rfe.tgt)
+    return target_forecast_folds(rfe.cv, rfe.target)
 end
 function forecast_target_gap(rfe::TargetReturnForecast)::Integer
     return rfe.lag + rfe.horizon - 1

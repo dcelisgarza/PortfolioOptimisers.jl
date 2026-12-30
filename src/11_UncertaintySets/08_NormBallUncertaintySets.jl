@@ -43,13 +43,13 @@ $(DocStringExtensions.FIELDS)
         L::MatNum,
         p::Number = 2,
         class::AbstractUncertaintySetClass,
-        val::Option{<:ArrNum} = nothing
+        centre::Option{<:ArrNum} = nothing
     ) -> NormBallUncertaintySet
     NormBallUncertaintySet(ucs::EllipsoidalUncertaintySet,
                            mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot())
         -> NormBallUncertaintySet
 
-Keywords correspond to the struct's fields. The second constructor converts a built [`EllipsoidalUncertaintySet`](@ref) with one square root at construction time: `L = matrix_square_root(mtx_sqrt, ucs.sigma)`, or the transpose of the factor `ucs.chol` when the set states one, `p = 2`, and `kappa`, `class` and `val` carried through from `k`, `class` and `val`. It is the route through which every estimator that emits an ellipsoid reaches this type. The default `mtx_sqrt = EigenFallbackSquareRoot()` takes the Cholesky factor where it exists, and the square root of the eigendecomposition of a singular positive semidefinite matrix otherwise. `mtx_sqrt = nothing` takes the plain Cholesky factor, which raises a [`SingularFitError`](@ref) on a matrix that is not positive definite. [`matrix_square_root`](@ref) states each algorithm. At `p = 2` the set reads `L` only through ``\\mathbf{L}\\mathbf{L}^{\\intercal}``, so the eigen square root of a singular shape gives the same set as the ellipsoid.
+Keywords correspond to the struct's fields. The second constructor converts a built [`EllipsoidalUncertaintySet`](@ref) with one square root at construction time: `L = matrix_square_root(mtx_sqrt, ucs.sigma)`, or the transpose of the factor `ucs.chol` when the set states one, `p = 2`, and `kappa`, `class` and `centre` carried through from `k`, `class` and `centre`. It is the route through which every estimator that emits an ellipsoid reaches this type. The default `mtx_sqrt = EigenFallbackSquareRoot()` takes the Cholesky factor where it exists, and the square root of the eigendecomposition of a singular positive semidefinite matrix otherwise. `mtx_sqrt = nothing` takes the plain Cholesky factor, which raises a [`SingularFitError`](@ref) on a matrix that is not positive definite. [`matrix_square_root`](@ref) states each algorithm. At `p = 2` the set reads `L` only through ``\\mathbf{L}\\mathbf{L}^{\\intercal}``, so the eigen square root of a singular shape gives the same set as the ellipsoid.
 
 ## Validation
 
@@ -58,7 +58,7 @@ Keywords correspond to the struct's fields. The second constructor converts a bu
   - `!isnan(p)` and `p >= 1`. `Inf` is admitted.
   - `size(L, 1) > 0` and `all(isfinite, L)`. A map with no column is admitted.
   - If `class` is a [`SigmaUncertaintySetClass`](@ref): `size(L, 1)` is a perfect square, because the map lives on the vectorised covariance.
-  - If `val` is provided: `length(val) == size(L, 1)`. The rule reads a length rather than a size, so it holds on both axes: `val` is a characteristic vector of length ``N`` beside a map of ``N`` rows, and an ``N \\times N`` covariance matrix beside a map of ``N^{2}`` rows. On the covariance axis `val` must also be square.
+  - If `centre` is provided: `length(centre) == size(L, 1)`. The rule reads a length rather than a size, so it holds on both axes: `centre` is a characteristic vector of length ``N`` beside a map of ``N`` rows, and an ``N \\times N`` covariance matrix beside a map of ``N^{2}`` rows. On the covariance axis `centre` must also be square.
 
 # Examples
 
@@ -66,11 +66,11 @@ Keywords correspond to the struct's fields. The second constructor converts a bu
 julia> NormBallUncertaintySet(; kappa = 2.0, L = [1.0 0.0; 0.0 1.0; 0.5 0.5],
                               class = MuUncertaintySetClass())
 NormBallUncertaintySet
-  kappa ┼ Float64: 2.0
-      L ┼ 3×2 Matrix{Float64}
-      p ┼ Int64: 2
-  class ┼ MuUncertaintySetClass()
-    val ┴ nothing
+   kappa ┼ Float64: 2.0
+       L ┼ 3×2 Matrix{Float64}
+       p ┼ Int64: 2
+   class ┼ MuUncertaintySetClass()
+  centre ┴ nothing
 ```
 
 # Related
@@ -112,34 +112,32 @@ NormBallUncertaintySet
     """
     $(field_dict[:val_ucs])
     """
-    val
+    centre
     # `class` is a static parameter rather than an abstract bound, so the two tags never
     # form a union inside the body: with the bound, JET reads the tag's type and the
     # tag's value as two independent unions and pairs them crosswise at `new`.
     function NormBallUncertaintySet(kappa::Number, L::MatNum, p::Number, class::C,
-                                    val::Option{<:ArrNum}) where {C <:
-                                                                  AbstractUncertaintySetClass}
-        @argcheck(!isa(kappa, Bool),
-                  ArgumentError("kappa is a radius, so it must be a number and not a Bool. Got\nkappa => $kappa."))
-        @argcheck(isfinite(kappa) && kappa >= zero(kappa),
-                  DomainError(kappa, "kappa must be finite and >= 0"))
+                                    centre::Option{<:ArrNum}) where {C <:
+                                                                     AbstractUncertaintySetClass}
+        assert_radius_not_bool(kappa, :kappa)
+        assert_nonempty_nonneg_finite_val(kappa, :kappa)
         @argcheck(!isnan(p) && p >= one(p), DomainError(p, "p must be >= 1"))
         @argcheck(size(L, 1) > zero(Int), IsEmptyError("L must have at least one row"))
         @argcheck(all(isfinite, L), IsNonFiniteError("all entries of L must be finite"))
         assert_norm_ball_axis(class, L)
-        if isa(val, ArrNum)
-            @argcheck(length(val) == size(L, 1),
-                      DimensionMismatch("val ($(length(val))) must match the rows of L ($(size(L, 1)))"))
-            assert_norm_ball_val(class, val)
+        if isa(centre, ArrNum)
+            @argcheck(length(centre) == size(L, 1),
+                      DimensionMismatch("centre ($(length(centre))) must match the rows of L ($(size(L, 1)))"))
+            assert_norm_ball_val(class, centre)
         end
-        return new{typeof(kappa), typeof(L), typeof(p), C, typeof(val)}(kappa, L, p, class,
-                                                                        val)
+        return new{typeof(kappa), typeof(L), typeof(p), C, typeof(centre)}(kappa, L, p,
+                                                                           class, centre)
     end
 end
 function NormBallUncertaintySet(; kappa::Number, L::MatNum, p::Number = 2,
                                 class::AbstractUncertaintySetClass,
-                                val::Option{<:ArrNum} = nothing)::NormBallUncertaintySet
-    return NormBallUncertaintySet(kappa, L, p, class, val)
+                                centre::Option{<:ArrNum} = nothing)::NormBallUncertaintySet
+    return NormBallUncertaintySet(kappa, L, p, class, centre)
 end
 function NormBallUncertaintySet(ucs::EllipsoidalUncertaintySet,
                                 mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot())::NormBallUncertaintySet
@@ -149,7 +147,7 @@ function NormBallUncertaintySet(ucs::EllipsoidalUncertaintySet,
     else
         copy(transpose(ucs.chol))
     end
-    return NormBallUncertaintySet(ucs.k, L, 2, ucs.class, ucs.val)
+    return NormBallUncertaintySet(ucs.k, L, 2, ucs.class, ucs.centre)
 end
 """
     assert_norm_ball_axis(::MuUncertaintySetClass, L::MatNum)
@@ -217,8 +215,8 @@ function assert_norm_ball_val(::MuUncertaintySetClass, ::ArrNum)::Nothing
 end
 function assert_norm_ball_val(::SigmaUncertaintySetClass, val::ArrNum)::Nothing
     @argcheck(isa(val, AbstractMatrix),
-              DimensionMismatch("val must be a square matrix on the covariance axis, got a $(ndims(val))-dimensional array"))
-    assert_matrix_issquare(val, :val)
+              DimensionMismatch("centre must be a square matrix on the covariance axis, got a $(ndims(val))-dimensional array"))
+    assert_matrix_issquare(val, :centre)
     return nothing
 end
 """
@@ -258,7 +256,7 @@ The view is the projection of the set onto the cluster's coordinates, and not a 
 # Algorithm
 
  1. Take `view(risk_ucs.L, i, :)`, the rows of the map the selected assets occupy.
- 2. Take `nothing_scalar_array_view(risk_ucs.val, i)`, the fitted characteristic vector restricted to the same assets, which passes a `nothing` through unchanged.
+ 2. Take `nothing_scalar_array_view(risk_ucs.centre, i)`, the fitted characteristic vector restricted to the same assets, which passes a `nothing` through unchanged.
  3. Rebuild the set from the two views with [`rebuild_struct`](@ref). `kappa`, `p` and `class` do not change.
 
 # Arguments
@@ -282,7 +280,7 @@ function port_opt_view(risk_ucs::NormBallUncertaintySet{<:Any, <:MatNum, <:Any,
                        args...)::NormBallUncertaintySet
     return rebuild_struct(risk_ucs,
                           (; L = view(risk_ucs.L, i, :),
-                           val = nothing_scalar_array_view(risk_ucs.val, i)))
+                           centre = nothing_scalar_array_view(risk_ucs.centre, i)))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -294,7 +292,7 @@ The expansion is the inverse of [`port_opt_view`](@ref): the view drops rows of 
 # Algorithm
 
  1. Allocate a zero frame of `length(imsk)` rows and `size(set.L, 2)` columns, and write `set.L` at the rows the mask keeps, giving `L`.
- 2. Rebuild the set from `L`, with `pr.mu` as `val`, with [`rebuild_struct`](@ref). `kappa`, `p` and `class` do not change.
+ 2. Rebuild the set from `L`, with `pr.mu` as `centre`, with [`rebuild_struct`](@ref). `kappa`, `p` and `class` do not change.
 
 # Arguments
 
@@ -319,7 +317,7 @@ function expand_investable_ucs(set::NormBallUncertaintySet{<:Any, <:MatNum, <:An
                                pr::AbstractPriorResult)::NormBallUncertaintySet
     L = zeros(eltype(set.L), length(imsk), size(set.L, 2))
     L[imsk, :] = set.L
-    return rebuild_struct(set, (; L = L, val = pr.mu))
+    return rebuild_struct(set, (; L = L, centre = pr.mu))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -330,7 +328,7 @@ The view is the projection of the set onto the cluster's coordinates, and not a 
 
 # Algorithm
 
- 1. Take `nothing_scalar_array_view(risk_ucs.val, i)`, the fitted ``N \\times N`` covariance restricted to the selected assets. It takes the plain asset index, and a `nothing` passes through unchanged. The step runs first, because step 2 overwrites `i`.
+ 1. Take `nothing_scalar_array_view(risk_ucs.centre, i)`, the fitted ``N \\times N`` covariance restricted to the selected assets. It takes the plain asset index, and a `nothing` passes through unchanged. The step runs first, because step 2 overwrites `i`.
  2. Recover `N` as `isqrt(size(risk_ucs.L, 1))` from the map, and expand `i` with `fourth_moment_index_generator(N, i)`, giving the positions the selected assets occupy in the vectorised covariance.
  3. Take `view(risk_ucs.L, i, :)` under the expanded index, giving the rows of the map the selected pairs occupy.
  4. Rebuild the set from the two views with [`rebuild_struct`](@ref). `kappa`, `p` and `class` do not change.
@@ -357,9 +355,9 @@ function port_opt_view(risk_ucs::NormBallUncertaintySet{<:Any, <:MatNum, <:Any,
                        args...)::NormBallUncertaintySet
     # `val` is the N x N covariance the set is a neighbourhood of, so it takes the asset
     # index, whereas the N^2 x r map takes the fourth-moment index.
-    val = nothing_scalar_array_view(risk_ucs.val, i)
+    val = nothing_scalar_array_view(risk_ucs.centre, i)
     i = fourth_moment_index_generator(isqrt(size(risk_ucs.L, 1)), i)
-    return rebuild_struct(risk_ucs, (; L = view(risk_ucs.L, i, :), val = val))
+    return rebuild_struct(risk_ucs, (; L = view(risk_ucs.L, i, :), centre = val))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -372,7 +370,7 @@ The expansion is the inverse of [`port_opt_view`](@ref): the view slices the map
 
  1. Take the positions the investable pairs occupy in the vectorised covariance with [`coverage_pair_index`](@ref), which orders them as [`fourth_moment_index_generator`](@ref) does.
  2. Allocate a zero frame of `length(imsk)^2` rows and `size(set.L, 2)` columns, and write `set.L` at those rows.
- 3. Rebuild the set from the frame, with `pr.sigma` as `val`, with [`rebuild_struct`](@ref). `kappa`, `p` and `class` do not change.
+ 3. Rebuild the set from the frame, with `pr.sigma` as `centre`, with [`rebuild_struct`](@ref). `kappa`, `p` and `class` do not change.
 
 # Arguments
 
@@ -398,7 +396,7 @@ function expand_investable_ucs(set::NormBallUncertaintySet{<:Any, <:MatNum, <:An
                                pr::AbstractPriorResult)::NormBallUncertaintySet
     L = zeros(eltype(set.L), length(imsk)^2, size(set.L, 2))
     L[coverage_pair_index(imsk), :] = set.L
-    return rebuild_struct(set, (; L = L, val = pr.sigma))
+    return rebuild_struct(set, (; L = L, centre = pr.sigma))
 end
 
 """
@@ -615,7 +613,7 @@ Where:
 function k_norm_ball(km::NormalKUncertaintyAlgorithm, q::Number, X::MatNum, L::MatNum,
                      ::Integer)
     k_mus = vec(sum(abs2, norm_ball_coordinates(L, X); dims = 1))
-    return sqrt(Statistics.quantile(k_mus, one(q) - q; km.kwargs...))
+    return sqrt(Statistics.quantile(k_mus, one(q) - q; km.q_kwargs...))
 end
 function k_norm_ball(::GeneralKUncertaintyAlgorithm, q::Number, args...)
     return sqrt((one(q) - q) / q)
@@ -637,14 +635,14 @@ It is the norm-ball twin of [`ellipsoidal_set`](@ref), and it takes the same two
 # Algorithm
 
  1. Build the map with [`norm_ball_factor`](@ref) under `alg.diagonal` and `alg.mtx_sqrt`, giving `L`.
- 2. Fit the radius with [`k_norm_ball`](@ref) on `alg.method`, passing `ucs_dimension(class, alg.diagonal, cov)` as the degrees of freedom. The count reads `cov` and not `L`, because the square root can hold round-off in the row of a zero variance.
+ 2. Fit the radius with [`k_norm_ball`](@ref) on `alg.radius`, passing `ucs_dimension(class, alg.diagonal, cov)` as the degrees of freedom. The count reads `cov` and not `L`, because the square root can hold round-off in the row of a zero variance.
  3. Build a [`NormBallUncertaintySet`](@ref) from `alg.p`, `L`, the radius, `class` and `val`.
 
 # Arguments
 
   - `alg`: Norm-ball uncertainty set algorithm, which carries the radius algorithm, the diagonal switch and the norm order.
   - `q`: Significance level.
-  - `samples`: Sampled estimation errors, or whatever container `alg.method` reads. An algorithm that runs no simulation absorbs it.
+  - `samples`: Sampled estimation errors, or whatever container `alg.radius` reads. An algorithm that runs no simulation absorbs it.
   - `cov`: Asymptotic covariance of the statistic. It has a square root under `alg.mtx_sqrt`.
   - `class`: Axis tag, which fixes the row count of the map and the index a view applies.
   - `val`: Quantity the set is a neighbourhood of, the fitted characteristic vector on the mean axis and the fitted covariance on the covariance axis.
@@ -668,10 +666,10 @@ function norm_ball_set(alg::NormBallUncertaintySetAlgorithm, q::Number, samples,
                        val::Option{<:ArrNum} = nothing)
     L = norm_ball_factor(alg.diagonal, cov, alg.mtx_sqrt)
     return NormBallUncertaintySet(;
-                                  kappa = k_norm_ball(alg.method, q, samples, L,
+                                  kappa = k_norm_ball(alg.radius, q, samples, L,
                                                       ucs_dimension(class, alg.diagonal,
                                                                     cov)), L = L, p = alg.p,
-                                  class = class, val = val)
+                                  class = class, centre = val)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -683,7 +681,7 @@ Assemble a [`NormBallUncertaintySet`](@ref) from a sample of estimation errors, 
 # Algorithm
 
  1. Build the map with [`norm_ball_deviation_factor`](@ref) under `alg.diagonal`, giving `L`.
- 2. Fit the radius with [`k_norm_ball`](@ref) on `alg.method`, passing `LinearAlgebra.rank(L)` as the degrees of freedom, because the map is rank deficient whenever the sample is.
+ 2. Fit the radius with [`k_norm_ball`](@ref) on `alg.radius`, passing `LinearAlgebra.rank(L)` as the degrees of freedom, because the map is rank deficient whenever the sample is.
  3. Build a [`NormBallUncertaintySet`](@ref) from `alg.p`, `L`, the radius, `class` and `val`.
 
 # Arguments
@@ -711,9 +709,9 @@ function norm_ball_deviation_set(alg::NormBallUncertaintySetAlgorithm, q::Number
                                  val::Option{<:ArrNum} = nothing)
     L = norm_ball_deviation_factor(alg.diagonal, X)
     return NormBallUncertaintySet(;
-                                  kappa = k_norm_ball(alg.method, q, X, L,
+                                  kappa = k_norm_ball(alg.radius, q, X, L,
                                                       LinearAlgebra.rank(L)), L = L,
-                                  p = alg.p, class = class, val = val)
+                                  p = alg.p, class = class, centre = val)
 end
 
 export NormBallUncertaintySet

@@ -5,7 +5,7 @@ Holds the member Results, the member weights and the blended weights of a `Blend
 
 [`optimise`](@ref) returns it for a `Blend`. `res` holds the Result of each member, in the order of `members`, and `nothing` for a member with a zero Combination Weight. Column ``k`` of `wi` holds the weights of member ``k`` on the assets of the call, after the redistribution rule `wr`. `scale` holds the coefficient of each member in the mean. `w` holds the blended weights after the weight finaliser.
 
-The prediction and the risk of the Result use the generic methods of [`NonFiniteAllocationOptimisationResult`](@ref).
+The prediction and the risk of the Result use the generic methods of [`AbstractNonFiniteAllocationOptimisationResult`](@ref).
 
 # Fields
 
@@ -20,7 +20,7 @@ $(DocStringExtensions.FIELDS)
         res::AbstractVector{<:Option{<:AbstractResult}},
         wi::MatNum,
         scale::VecNum,
-        retcode::OptimisationReturnCode,
+        retcode::AbstractOptimisationReturnCode,
         w::VecNum,
         wl::Option{<:WeightLevels} = nothing,
         fb::Option{<:OptE_Opt_FbChain}
@@ -31,10 +31,10 @@ Keywords correspond to the struct's fields.
 # Related
 
   - [`Blend`](@ref)
-  - [`NonFiniteAllocationOptimisationResult`](@ref)
+  - [`AbstractNonFiniteAllocationOptimisationResult`](@ref)
   - [`StackingResult`](@ref)
 """
-@concrete struct BlendResult <: NonJuMPOptimisationResult
+@concrete struct BlendResult <: AbstractNonJuMPOptimisationResult
     """
     Returns data of the call. A `Blend` fits no prior, so the Result records the returns that it received.
     """
@@ -77,7 +77,7 @@ Keywords correspond to the struct's fields.
     fb
     function BlendResult(pr::ReturnsResult, wb::WeightBounds, fees::Option{<:Fees},
                          res::AbstractVector{<:Option{<:AbstractResult}}, wi::MatNum,
-                         scale::VecNum, retcode::OptimisationReturnCode, w::VecNum,
+                         scale::VecNum, retcode::AbstractOptimisationReturnCode, w::VecNum,
                          wl::Option{<:WeightLevels}, fb::Option{<:OptE_Opt_FbChain})
         return new{typeof(pr), typeof(wb), typeof(fees), typeof(res), typeof(wi),
                    typeof(scale), typeof(retcode), typeof(w), typeof(fb)}(pr, wb, fees, res,
@@ -88,7 +88,7 @@ Keywords correspond to the struct's fields.
 end
 function BlendResult(; pr::ReturnsResult, wb::WeightBounds, fees::Option{<:Fees},
                      res::AbstractVector{<:Option{<:AbstractResult}}, wi::MatNum,
-                     scale::VecNum, retcode::OptimisationReturnCode, w::VecNum,
+                     scale::VecNum, retcode::AbstractOptimisationReturnCode, w::VecNum,
                      wl::Option{<:WeightLevels} = nothing,
                      fb::Option{<:OptE_Opt_FbChain})::BlendResult
     return BlendResult(pr, wb, fees, res, wi, scale, retcode, w, wl, fb)
@@ -129,11 +129,12 @@ A member is a portfolio whose weights the `Blend` reads. The table of member kin
 function assert_blend_member(x)::Nothing
     return throw(ArgumentError("a $(typeof(x)) cannot be a member of a Blend. A member is an optimisation estimator, an optimisation Result, a Pipeline, a PipelineResult, a Blend, a finite allocation Result, a cross-validation prediction, or a TimeDependent schedule of optimisers."))
 end
-function assert_blend_member(::Union{NonFiniteAllocationOptimisationEstimator, TD_OptE_Opt})::Nothing
+function assert_blend_member(::Union{AbstractNonFiniteAllocationOptimisationEstimator,
+                                     TD_OptE_Opt})::Nothing
     return nothing
 end
-function assert_blend_member(res::Union{NonFiniteAllocationOptimisationResult,
-                                        FiniteAllocationOptimisationResult})::Nothing
+function assert_blend_member(res::Union{AbstractNonFiniteAllocationOptimisationResult,
+                                        AbstractFiniteAllocationOptimisationResult})::Nothing
     @argcheck(!isa(res.retcode, AbstractVector),
               ArgumentError("a member of a Blend cannot be an efficient frontier: its Result holds one return code for each point, and a Blend reads one weight vector for each member."))
     return nothing
@@ -460,7 +461,7 @@ $(DocStringExtensions.FIELDS)
         mws::TD{<:AbstractWeightsSource} = TargetWeights(),
         wr::TD_Option{<:RedistributionAlg_Func} = nothing,
         wb::TD_Option{<:WbE_Wb} = nothing,
-        wf::TD{<:WeightFinaliser} = IterativeWeightFinaliser(),
+        wf::TD{<:AbstractWeightFinaliser} = IterativeWeightFinaliser(),
         fees::TD_Option{<:FeesE_Fees} = nothing,
         sets::TD_Option{<:UniverseSets} = nothing,
         min_solved::TD{<:Real_CountFraction} = FractionOf(1),
@@ -547,7 +548,7 @@ true
   - [`Pipeline`](@ref)
   - [`optimise`](@ref)
 """
-@propagatable @concrete struct Blend <: NonFiniteAllocationOptimisationEstimator
+@propagatable @concrete struct Blend <: AbstractNonFiniteAllocationOptimisationEstimator
     """
     Members of the mean: optimisation estimators, optimisation Results, pipelines, pipeline Results and finite allocation Results. The table of member kinds states what the `Blend` does with each kind.
     """
@@ -603,7 +604,7 @@ true
     function Blend(members::Union{AbstractVector, TimeDependent},
                    scale::TD_Option{<:VecNum}, mws::TD{<:AbstractWeightsSource},
                    wr::TD_Option{<:RedistributionAlg_Func}, wb::TD_Option{<:WbE_Wb},
-                   wf::TD{<:WeightFinaliser}, fees::TD_Option{<:FeesE_Fees},
+                   wf::TD{<:AbstractWeightFinaliser}, fees::TD_Option{<:FeesE_Fees},
                    sets::TD_Option{<:UniverseSets}, min_solved::TD{<:Real_CountFraction},
                    ex::FLoops.Transducers.Executor, fb::TDO_Option{<:OptE_Opt},
                    strict::Bool, cache::Option{<:AbstractPartialFitState})
@@ -638,7 +639,7 @@ function Blend(; members::Union{AbstractVector, TimeDependent},
                mws::TD{<:AbstractWeightsSource} = TargetWeights(),
                wr::TD_Option{<:RedistributionAlg_Func} = nothing,
                wb::TD_Option{<:WbE_Wb} = nothing,
-               wf::TD{<:WeightFinaliser} = IterativeWeightFinaliser(),
+               wf::TD{<:AbstractWeightFinaliser} = IterativeWeightFinaliser(),
                fees::TD_Option{<:FeesE_Fees} = nothing,
                sets::TD_Option{<:UniverseSets} = nothing,
                min_solved::TD{<:Real_CountFraction} = FractionOf(1),
@@ -659,10 +660,10 @@ function assert_internal_optimiser(bl::Blend)::Nothing
     foreach(assert_internal_optimiser, blend_members(bl.members))
     return nothing
 end
-function assert_external_optimiser(::FiniteAllocationOptimisationResult)::Nothing
+function assert_external_optimiser(::AbstractFiniteAllocationOptimisationResult)::Nothing
     return nothing
 end
-function assert_internal_optimiser(::FiniteAllocationOptimisationResult)::Nothing
+function assert_internal_optimiser(::AbstractFiniteAllocationOptimisationResult)::Nothing
     return nothing
 end
 """
@@ -932,9 +933,9 @@ function blend_member_result(member, rd::ReturnsResult; kwargs...)
     return optimise(member, rd; kwargs...)
 end
 """
-    blend_member_output(mws::TargetWeights, res::NonFiniteAllocationOptimisationResult)
-    blend_member_output(mws::RealisedWeights, res::NonFiniteAllocationOptimisationResult)
-    blend_member_output(mws::TargetW_RealisedW, res::FiniteAllocationOptimisationResult)
+    blend_member_output(mws::TargetWeights, res::AbstractNonFiniteAllocationOptimisationResult)
+    blend_member_output(mws::RealisedWeights, res::AbstractNonFiniteAllocationOptimisationResult)
+    blend_member_output(mws::TargetW_RealisedW, res::AbstractFiniteAllocationOptimisationResult)
 
 Read the return code, the weights and the names of the weights of one member Result of a [`Blend`](@ref), under the Weights Source `mws`.
 
@@ -962,18 +963,21 @@ A fold of a pipeline that ends in a [`WeightsToShares`](@ref) step holds a [`Rea
   - [`Blend`](@ref)
   - [`blend_member_weights`](@ref)
 """
-function blend_member_output(::TargetWeights, res::NonFiniteAllocationOptimisationResult)
+function blend_member_output(::TargetWeights,
+                             res::AbstractNonFiniteAllocationOptimisationResult)
     return res.retcode, res.w, nothing
 end
-function blend_member_output(::RealisedWeights, res::NonFiniteAllocationOptimisationResult)
+function blend_member_output(::RealisedWeights,
+                             res::AbstractNonFiniteAllocationOptimisationResult)
     return throw(ArgumentError("a $(Base.typename(typeof(res)).wrapper) has no finite allocation, so it has no realised weights. Set `mws = TargetWeights()`, or give the Blend a finite allocation Result."))
 end
-function blend_member_output(::TargetW_RealisedW, res::FiniteAllocationOptimisationResult)
+function blend_member_output(::TargetW_RealisedW,
+                             res::AbstractFiniteAllocationOptimisationResult)
     return res.retcode, res.w, nothing
 end
 """
     blend_member_levels(mws::AbstractWeightsSource, res) -> Option{WeightLevels}
-    blend_member_levels(mws::TargetWeights, res::NonFiniteAllocationOptimisationResult)
+    blend_member_levels(mws::TargetWeights, res::AbstractNonFiniteAllocationOptimisationResult)
         -> Option{WeightLevels}
 
 Gives the [`WeightLevels`](@ref) of the weights that [`blend_member_output`](@ref) reads, or `nothing`.
@@ -997,7 +1001,8 @@ The target weights of an optimisation Result have the levels of [`weight_levels`
 function blend_member_levels(::AbstractWeightsSource, ::Any)::Nothing
     return nothing
 end
-function blend_member_levels(::TargetWeights, res::NonFiniteAllocationOptimisationResult)
+function blend_member_levels(::TargetWeights,
+                             res::AbstractNonFiniteAllocationOptimisationResult)
     return weight_levels(res)
 end
 """
@@ -1195,9 +1200,9 @@ Run the blend.
 
   - [`Blend`](@ref)
   - [`optimise`](@ref)
-  - [`_optimise`](@ref)
+  - [`optimise_once`](@ref)
 """
-function _optimise(bl::Blend, rd::ReturnsResult; kwargs...)
+function optimise_once(bl::Blend, rd::ReturnsResult; kwargs...)
     @argcheck(!isnothing(rd.X), IsNothingError("rd.X cannot be nothing"))
     bl = reset_time_dependent_estimator(bl)
     Tf = eltype(rd.X)
@@ -1258,7 +1263,7 @@ function _optimise(bl::Blend, rd::ReturnsResult; kwargs...)
                        retcode = retcode, w = w, wl = wl, fb = nothing)
 end
 # The docstring of `no_returns_data_refusal` states this method.
-function _optimise(bl::Blend, ::Nothing; kwargs...)
+function optimise_once(bl::Blend, ::Nothing; kwargs...)
     return throw(no_returns_data_refusal(bl))
 end
 

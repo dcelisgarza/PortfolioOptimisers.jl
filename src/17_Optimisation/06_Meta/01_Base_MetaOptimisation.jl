@@ -12,12 +12,12 @@ A meta-optimiser solves one inner problem for each sub-portfolio, predicts the r
 
 # Interfaces
 
-To implement a new sub-portfolio enumeration, subtype `SubPortfolioUniverse` and implement the following methods:
+To implement a new sub-portfolio enumeration, subtype `AbstractSubPortfolioUniverse` and implement the following methods:
 
-  - `sub_portfolio_count(u::SubPortfolioUniverse, opti) -> Integer`: The number of sub-portfolios. `opti` is the inner optimiser field of the meta-optimiser.
-  - `sub_portfolio_predict(u::SubPortfolioUniverse, opti, i::Integer, rd::ReturnsResult, cv, ex) -> MultiPeriodPredictionResult`: The cross-validation prediction of sub-portfolio `i`, one [`cross_val_predict`](@ref) call. On the combinatorial path the call returns a [`PopulationPredictionResult`](@ref) instead.
-  - `sub_portfolio_view(u::SubPortfolioUniverse, x, i::Integer)`: The full-universe quantity `x`, a Prior Result or Fees or `nothing`, viewed onto sub-portfolio `i`.
-  - `fold_weight_matrix(predictions::VecMPredRes, u::SubPortfolioUniverse, f::Integer, na::Integer) -> Matrix`: The weights of every sub-portfolio in fold `f`, as an `assets × sub-portfolios` matrix over all `na` assets.
+  - `sub_portfolio_count(u::AbstractSubPortfolioUniverse, opti) -> Integer`: The number of sub-portfolios. `opti` is the inner optimiser field of the meta-optimiser.
+  - `sub_portfolio_predict(u::AbstractSubPortfolioUniverse, opti, i::Integer, rd::ReturnsResult, cv, ex) -> MultiPeriodPredictionResult`: The cross-validation prediction of sub-portfolio `i`, one [`cross_val_predict`](@ref) call. On the combinatorial path the call returns a [`PopulationPredictionResult`](@ref) instead.
+  - `sub_portfolio_view(u::AbstractSubPortfolioUniverse, x, i::Integer)`: The full-universe quantity `x`, a Prior Result or Fees or `nothing`, viewed onto sub-portfolio `i`.
+  - `fold_weight_matrix(predictions::VecMPredRes, u::AbstractSubPortfolioUniverse, f::Integer, na::Integer) -> Matrix`: The weights of every sub-portfolio in fold `f`, as an `assets × sub-portfolios` matrix over all `na` assets.
 
 ## Arguments
 
@@ -44,7 +44,7 @@ To implement a new sub-portfolio enumeration, subtype `SubPortfolioUniverse` and
 An enumeration that splits the assets into two halves. The fold-less prediction then returns the net return of each half's equal-weight portfolio. It reads the rule of the panel collapse off the `pcol` field of its second argument, and the prior estimator `pe` of the meta-optimiser off the same argument, which here is a named tuple in place of a meta-optimiser.
 
 ```jldoctest
-julia> struct Halves <: PortfolioOptimisers.SubPortfolioUniverse
+julia> struct Halves <: PortfolioOptimisers.AbstractSubPortfolioUniverse
            n::Int
        end
 
@@ -99,7 +99,7 @@ julia> PortfolioOptimisers.predict_outer_returns(nothing,
   - [`fold_weight_matrix`](@ref)
   - [`predict_outer_returns`](@ref)
 """
-abstract type SubPortfolioUniverse <: AbstractAlgorithm end
+abstract type AbstractSubPortfolioUniverse <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -109,11 +109,11 @@ This is the enumeration of [`Stacking`](@ref). The module views nothing onto a s
 
 # Related
 
-  - [`SubPortfolioUniverse`](@ref)
+  - [`AbstractSubPortfolioUniverse`](@ref)
   - [`ClusterUniverse`](@ref)
   - [`Stacking`](@ref)
 """
-struct FullUniverse <: SubPortfolioUniverse end
+struct FullUniverse <: AbstractSubPortfolioUniverse end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -127,11 +127,11 @@ $(DocStringExtensions.FIELDS)
 
 # Related
 
-  - [`SubPortfolioUniverse`](@ref)
+  - [`AbstractSubPortfolioUniverse`](@ref)
   - [`FullUniverse`](@ref)
   - [`NestedClustered`](@ref)
 """
-@concrete struct ClusterUniverse <: SubPortfolioUniverse
+@concrete struct ClusterUniverse <: AbstractSubPortfolioUniverse
     """
     Asset indices of each sub-portfolio. They partition the universe, so a column with zeros at the other assets is the real weight of the sub-portfolio over the whole asset axis.
     """
@@ -159,7 +159,7 @@ A [`FullUniverse`](@ref) enumerates the inner optimisers, so it has one sub-port
 
 # Related
 
-  - [`SubPortfolioUniverse`](@ref)
+  - [`AbstractSubPortfolioUniverse`](@ref)
   - [`sub_portfolio_predict`](@ref)
 """
 function sub_portfolio_count(::FullUniverse, opti)
@@ -174,7 +174,7 @@ end
 
 Cross-validate sub-portfolio `i`.
 
-The method makes one [`cross_val_predict`](@ref) call, and the enumeration selects the optimiser and the assets. A [`FullUniverse`](@ref) runs `opti[i]` and passes no `cols`. The sub-portfolio is the whole universe, and the method of `cross_val_predict` for a precomputed [`OptimisationResult`](@ref) has no `cols` keyword, so a colon there raises a `MethodError`. A [`ClusterUniverse`](@ref) runs the one inner optimiser on `u.cls[i]`.
+The method makes one [`cross_val_predict`](@ref) call, and the enumeration selects the optimiser and the assets. A [`FullUniverse`](@ref) runs `opti[i]` and passes no `cols`. The sub-portfolio is the whole universe, and the method of `cross_val_predict` for a precomputed [`AbstractOptimisationResult`](@ref) has no `cols` keyword, so a colon there raises a `MethodError`. A [`ClusterUniverse`](@ref) runs the one inner optimiser on `u.cls[i]`.
 
 # Arguments
 
@@ -191,7 +191,7 @@ The method makes one [`cross_val_predict`](@ref) call, and the enumeration selec
 
 # Related
 
-  - [`SubPortfolioUniverse`](@ref)
+  - [`AbstractSubPortfolioUniverse`](@ref)
   - [`sub_portfolio_count`](@ref)
   - [`sub_portfolio_cv`](@ref)
   - [`cross_val_predict`](@ref)
@@ -224,7 +224,7 @@ The quantities are the two that the predicted returns of a sub-portfolio read: t
 
 # Related
 
-  - [`SubPortfolioUniverse`](@ref)
+  - [`AbstractSubPortfolioUniverse`](@ref)
   - [`port_opt_view`](@ref)
   - [`predict_outer_returns`](@ref)
 """
@@ -408,7 +408,7 @@ function failed_outer_result(rdo::ReturnsResult)::NaiveOptimisationResult
                                    w = failed_hold_weights(rdo.X), fb = nothing)
 end
 """
-    solved_weight_levels(res::NonFiniteAllocationOptimisationResult) -> Option{WL_VecWL}
+    solved_weight_levels(res::AbstractNonFiniteAllocationOptimisationResult) -> Option{WL_VecWL}
 
 Gives the levels of a sub-portfolio that solved, or `nothing`.
 
@@ -427,7 +427,7 @@ The column of a dropped sub-portfolio is zero in the combination, so it holds no
   - [`outer_optimisation_finaliser`](@ref)
   - [`mixed_weight_levels`](@ref)
 """
-function solved_weight_levels(res::NonFiniteAllocationOptimisationResult)
+function solved_weight_levels(res::AbstractNonFiniteAllocationOptimisationResult)
     return any_solved(res.retcode) ? weight_levels(res) : nothing
 end
 """
@@ -463,13 +463,13 @@ function member_books(w0::VecNum, resi::VecOpt, wi::MatNum, idxs::Option{<:Abstr
                                                                                        resi))
 end
 """
-    outer_optimisation_finaliser(wb::WeightBounds, wf::WeightFinaliser, resi::VecOpt,
-                                 rco::OptimisationReturnCode, w::VecNum, wi::MatNum,
+    outer_optimisation_finaliser(wb::WeightBounds, wf::AbstractWeightFinaliser, resi::VecOpt,
+                                 rco::AbstractOptimisationReturnCode, w::VecNum, wi::MatNum,
                                  partial::Bool,
                                  ctx::FinaliserContext =
                                      (nothing, nothing, nothing, nothing, false),
                                  vl = nothing, idxs = nothing)
-    outer_optimisation_finaliser(wb::WeightBounds, wf::WeightFinaliser, resi::VecOpt,
+    outer_optimisation_finaliser(wb::WeightBounds, wf::AbstractWeightFinaliser, resi::VecOpt,
                                  rcos::VecOptRetCode, ws::VecVecNum, wi::MatNum,
                                  partial::Bool,
                                  ctx::FinaliserContext =
@@ -531,9 +531,9 @@ The method for an efficient frontier runs these steps once for each pair of `rco
   - [`finalise_weight_bounds`](@ref)
   - [`WeightBounds`](@ref)
 """
-function outer_optimisation_finaliser(wb::WeightBounds, wf::WeightFinaliser, resi::VecOpt,
-                                      rco::OptimisationReturnCode, w::VecNum, wi::MatNum,
-                                      partial::Bool,
+function outer_optimisation_finaliser(wb::WeightBounds, wf::AbstractWeightFinaliser,
+                                      resi::VecOpt, rco::AbstractOptimisationReturnCode,
+                                      w::VecNum, wi::MatNum, partial::Bool,
                                       ctx::FinaliserContext = (nothing, nothing, nothing,
                                                                nothing, false),
                                       vl::Option{<:WeightLevels} = nothing,
@@ -565,9 +565,9 @@ function outer_optimisation_finaliser(wb::WeightBounds, wf::WeightFinaliser, res
     end
     return retcode, w, wl
 end
-function outer_optimisation_finaliser(wb::WeightBounds, wf::WeightFinaliser, resi::VecOpt,
-                                      rcos::VecOptRetCode, ws::VecVecNum, wi::MatNum,
-                                      partial::Bool,
+function outer_optimisation_finaliser(wb::WeightBounds, wf::AbstractWeightFinaliser,
+                                      resi::VecOpt, rcos::VecOptRetCode, ws::VecVecNum,
+                                      wi::MatNum, partial::Bool,
                                       ctx::FinaliserContext = (nothing, nothing, nothing,
                                                                nothing, false),
                                       vl::Option{<:WL_VecWL} = nothing,
@@ -977,7 +977,7 @@ The clusters of a [`ClusterUniverse`](@ref) partition the assets, so a column is
 # Arguments
 
   - `predictions`: One [`MultiPeriodPredictionResult`](@ref) for each sub-portfolio.
-  - `u`: Sub-portfolio enumeration, a [`SubPortfolioUniverse`](@ref).
+  - `u`: Sub-portfolio enumeration, an [`AbstractSubPortfolioUniverse`](@ref).
   - `f`: Fold index.
   - `na`: Number of real assets.
 
@@ -987,7 +987,7 @@ The clusters of a [`ClusterUniverse`](@ref) partition the assets, so a column is
 
 # Related
 
-  - [`SubPortfolioUniverse`](@ref)
+  - [`AbstractSubPortfolioUniverse`](@ref)
   - [`rebuild_asset_panel`](@ref)
   - [`collapse_asset_panel`](@ref)
 """
@@ -1155,7 +1155,7 @@ The stacked panel is time-varying. The fold panels cover disjoint windows of one
 
   - `rd`: The original [`ReturnsResult`](@ref). The method collapses its panel without slicing it first.
   - `predictions`: One [`MultiPeriodPredictionResult`](@ref) for each sub-portfolio.
-  - `u`: Sub-portfolio enumeration, a [`SubPortfolioUniverse`](@ref).
+  - `u`: Sub-portfolio enumeration, an [`AbstractSubPortfolioUniverse`](@ref).
   - `pred1`: The folds of the first sub-portfolio, from [`assert_fold_alignment`](@ref). Every sub-portfolio agrees with them, so they set the fold boundaries.
   - `alg`: The rule of the panel collapse, the `pcol` field of the meta-optimiser.
 
@@ -1165,7 +1165,7 @@ The stacked panel is time-varying. The fold panels cover disjoint windows of one
 
 # Related
 
-  - [`SubPortfolioUniverse`](@ref)
+  - [`AbstractSubPortfolioUniverse`](@ref)
   - [`rebuild_returns_result`](@ref)
   - [`prepare_outer_rd`](@ref)
   - [`fold_asset_panel`](@ref)
@@ -1173,7 +1173,7 @@ The stacked panel is time-varying. The fold panels cover disjoint windows of one
   - [`panel_field_stack`](@ref)
 """
 function rebuild_asset_panel(rd::ReturnsResult, predictions::VecMPredRes,
-                             u::SubPortfolioUniverse, pred1::VecPredRes,
+                             u::AbstractSubPortfolioUniverse, pred1::VecPredRes,
                              alg::AbstractPanelCollapseAlgorithm)
     # A local, so the check below narrows it; a second read of the field would not be.
     pnl = rd.pnl
@@ -1212,7 +1212,7 @@ Each fold collapses `rd.iv` and `rd.ivpa` with the weights of its sub-portfolio 
 
   - `rd`: The original [`ReturnsResult`](@ref).
   - `predictions`: One [`MultiPeriodPredictionResult`](@ref) for each sub-portfolio.
-  - `u`: Sub-portfolio enumeration, a [`SubPortfolioUniverse`](@ref).
+  - `u`: Sub-portfolio enumeration, an [`AbstractSubPortfolioUniverse`](@ref).
   - `pred1`: The folds of the first sub-portfolio, from [`assert_fold_alignment`](@ref).
   - `alg`: The rule of the panel collapse, the `pcol` field of the meta-optimiser.
   - `iv`: The stacked implied volatilities of the predictions, `observations × sub-portfolios`, or `nothing`.
@@ -1234,7 +1234,7 @@ Each fold collapses `rd.iv` and `rd.ivpa` with the weights of its sub-portfolio 
   - [`prepare_outer_rd`](@ref)
 """
 function rebuild_fold_rates(rd::ReturnsResult, predictions::VecMPredRes,
-                            u::SubPortfolioUniverse, pred1::VecPredRes,
+                            u::AbstractSubPortfolioUniverse, pred1::VecPredRes,
                             alg::AbstractPanelCollapseAlgorithm, iv, ivpa)
     # A static panel has no active mask, so it collapses as no panel does.
     am = first(panel_moment_masks(rd.pnl))
@@ -1287,7 +1287,7 @@ The method reads `predictions` and does not change them, so two calls on one vec
 
   - `rd`: The original [`ReturnsResult`](@ref).
   - `predictions`: One [`MultiPeriodPredictionResult`](@ref) for each sub-portfolio.
-  - `u`: Sub-portfolio enumeration, a [`SubPortfolioUniverse`](@ref).
+  - `u`: Sub-portfolio enumeration, an [`AbstractSubPortfolioUniverse`](@ref).
   - `alg`: The rule of the panel collapse, the `pcol` field of the meta-optimiser.
 
 # Validation
@@ -1302,7 +1302,7 @@ The method reads `predictions` and does not change them, so two calls on one vec
 
 # Related
 
-  - [`SubPortfolioUniverse`](@ref)
+  - [`AbstractSubPortfolioUniverse`](@ref)
   - [`NestedClustered`](@ref)
   - [`Stacking`](@ref)
   - [`MultiPeriodPredictionResult`](@ref)
@@ -1312,7 +1312,7 @@ The method reads `predictions` and does not change them, so two calls on one vec
   - [`prepare_outer_rd`](@ref)
 """
 function rebuild_returns_result(rd::ReturnsResult, predictions::VecMPredRes,
-                                u::SubPortfolioUniverse,
+                                u::AbstractSubPortfolioUniverse,
                                 alg::AbstractPanelCollapseAlgorithm)
     N = length(predictions)
     nb = rd.nb
@@ -1378,7 +1378,7 @@ Every sub-portfolio runs the same cross-validation over the same returns data, w
 
   - `T`: Element type of the prediction vector. It is [`MultiPeriodPredictionResult`](@ref) on the non-combinatorial path and [`PopulationPredictionResult`](@ref) on the combinatorial one.
   - `opti`: The inner optimiser field of the meta-optimiser.
-  - `u`: Sub-portfolio enumeration, a [`SubPortfolioUniverse`](@ref).
+  - `u`: Sub-portfolio enumeration, an [`AbstractSubPortfolioUniverse`](@ref).
   - `rd`: Returns data.
   - `cv`: Cross-validation scheme.
   - `ex`: FLoops executor that controls parallelism.
@@ -1393,7 +1393,7 @@ Every sub-portfolio runs the same cross-validation over the same returns data, w
   - [`sub_portfolio_predict`](@ref)
   - [`sub_portfolio_cv`](@ref)
 """
-function sub_portfolio_predictions(::Type{T}, opti, u::SubPortfolioUniverse,
+function sub_portfolio_predictions(::Type{T}, opti, u::AbstractSubPortfolioUniverse,
                                    rd::ReturnsResult, cv,
                                    ex::FLoops.Transducers.Executor) where {T}
     predictions = Vector{T}(undef, sub_portfolio_count(u, opti))
@@ -1451,17 +1451,17 @@ function outer_returns_source(pr::AbstractPriorResult, rd::ReturnsResult, ::Exce
     return isa(rd.B, VecNum) ? pr.X .+ rd.B : pr.X + rd.B
 end
 """
-    predict_outer_returns(cv::Nothing, opt, u::SubPortfolioUniverse, rd::ReturnsResult,
+    predict_outer_returns(cv::Nothing, opt, u::AbstractSubPortfolioUniverse, rd::ReturnsResult,
                           pr::AbstractPriorResult, fees::Option{<:Fees}, wi::MatNum,
                           resi::VecOpt)
-    predict_outer_returns(cv::OptCVE_Onl, opt, u::SubPortfolioUniverse,
+    predict_outer_returns(cv::OptCVE_Onl, opt, u::AbstractSubPortfolioUniverse,
                           rd::ReturnsResult, pr::AbstractPriorResult,
                           fees::Option{<:Fees}, wi::MatNum, resi::VecOpt)
     predict_outer_returns(cv::CombinatorialCrossValidation, opt,
-                          u::SubPortfolioUniverse, rd::ReturnsResult,
+                          u::AbstractSubPortfolioUniverse, rd::ReturnsResult,
                           pr::AbstractPriorResult, fees::Option{<:Fees}, wi::MatNum,
                           resi::VecOpt)
-    predict_outer_returns(cv, opt, u::SubPortfolioUniverse, rd::Nothing,
+    predict_outer_returns(cv, opt, u::AbstractSubPortfolioUniverse, rd::Nothing,
                           pr::AbstractPriorResult, fees::Option{<:Fees}, wi::MatNum,
                           resi::VecOpt)
 
@@ -1529,16 +1529,16 @@ With cross-validation:
 
 # Related
 
-  - [`SubPortfolioUniverse`](@ref)
+  - [`AbstractSubPortfolioUniverse`](@ref)
   - [`prepare_outer_rd`](@ref)
   - [`rebuild_returns_result`](@ref)
   - [`sub_portfolio_predictions`](@ref)
   - [`NestedClustered`](@ref)
   - [`Stacking`](@ref)
 """
-function predict_outer_returns(::Nothing, opt, u::SubPortfolioUniverse, rd::ReturnsResult,
-                               pr::AbstractPriorResult, fees::Option{<:Fees}, wi::MatNum,
-                               resi::VecOpt)
+function predict_outer_returns(::Nothing, opt, u::AbstractSubPortfolioUniverse,
+                               rd::ReturnsResult, pr::AbstractPriorResult,
+                               fees::Option{<:Fees}, wi::MatNum, resi::VecOpt)
     rd = outer_prior_rows(rd, pr)
     nb, B, iv, ivpa, pnl, X = prepare_outer_rd(rd, wi, opt.pcol)
     src = outer_returns_source(pr, rd, prior_returns_source(pr))
@@ -1552,7 +1552,7 @@ function predict_outer_returns(::Nothing, opt, u::SubPortfolioUniverse, rd::Retu
                          F = rd.F, nb = nb, B = B, ne = rd.ne, E = rd.E, ts = rd.ts,
                          iv = iv, ivpa = ivpa, pnl = pnl)
 end
-function predict_outer_returns(cv::OptCVE_Onl, opt, u::SubPortfolioUniverse,
+function predict_outer_returns(cv::OptCVE_Onl, opt, u::AbstractSubPortfolioUniverse,
                                rd::ReturnsResult, ::AbstractPriorResult, ::Option{<:Fees},
                                ::MatNum, ::VecOpt)
     predictions = sub_portfolio_predictions(MultiPeriodPredictionResult, opt.opti, u, rd,
@@ -1560,7 +1560,7 @@ function predict_outer_returns(cv::OptCVE_Onl, opt, u::SubPortfolioUniverse,
     return rebuild_returns_result(rd, predictions, u, opt.pcol)
 end
 function predict_outer_returns(cv::CombinatorialCrossValidation, opt,
-                               u::SubPortfolioUniverse, rd::ReturnsResult,
+                               u::AbstractSubPortfolioUniverse, rd::ReturnsResult,
                                ::AbstractPriorResult, ::Option{<:Fees}, ::MatNum, ::VecOpt)
     predictions = sub_portfolio_predictions(PopulationPredictionResult, opt.opti, u, rd, cv,
                                             opt.ex)
@@ -1572,7 +1572,7 @@ function predict_outer_returns(cv::CombinatorialCrossValidation, opt,
     rdo.X[:, .!solved] .= NaN
     return rdo
 end
-function predict_outer_returns(::Any, ::Any, ::SubPortfolioUniverse, ::Nothing,
+function predict_outer_returns(::Any, ::Any, ::AbstractSubPortfolioUniverse, ::Nothing,
                                ::AbstractPriorResult, ::Option{<:Fees}, ::MatNum, ::VecOpt)
     return throw(IsNothingError("the outer problem of a meta-optimiser reads the rows of the returns data, and the solve holds none (`rd = nothing`), as a solve on a precomputed prior does. Pass the returns data to `optimise(opt, rd)`."))
 end
@@ -1610,5 +1610,5 @@ function assert_meta_scorer(cv::Option{<:OptCVE_Onl},
               ArgumentError("`scorer` selects one path of a combinatorial cross-validation, so it needs `cv::CombinatorialCrossValidation`, got `cv::$(nameof(typeof(cv)))`. Set `scorer = nothing`, or use a `CombinatorialCrossValidation`."))
     return nothing
 end
-public SubPortfolioUniverse, sub_portfolio_count, sub_portfolio_predict, sub_portfolio_view,
-       fold_weight_matrix
+public AbstractSubPortfolioUniverse, sub_portfolio_count, sub_portfolio_predict,
+       sub_portfolio_view, fold_weight_matrix

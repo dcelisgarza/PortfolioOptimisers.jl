@@ -63,14 +63,15 @@ include(joinpath(@__DIR__, "test16_setup.jl"))
     end
 
     df = CSV.read(joinpath(@__DIR__, "./assets/FactorRiskBudgeting2.csv.gz"), DataFrame)
-    rr = regression(StepwiseRegression(; alg = BackwardElimination()), rd)
+    rr = regression(StepwiseRegression(; direction = BackwardElimination()), rd)
     for (i, r) in enumerate(rs)
         if i == 25
             continue
         end
         opt = JuMPOptimiser(; pe = pr, slv = slv)
         rb = RiskBudgeting(; r = r, opt = opt,
-                           rba = FactorRiskBudgeting(; flag = true, re = rr,
+                           rba = FactorRiskBudgeting(; off_factor = FreeOffFactor(),
+                                                     re = rr,
                                                      rkb = RiskBudget(; val = 1:5)))
         res = optimise(rb, rd)
         @test isa(res.retcode, OptimisationSuccess)

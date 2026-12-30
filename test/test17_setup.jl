@@ -51,11 +51,11 @@ rs = [EqualRisk(), Variance(), StandardDeviation(), UncertaintySetVariance(; ucs
       RelativeRelativisticDrawdownatRisk(), AverageDrawdown(), RelativeAverageDrawdown(),
       TurnoverRiskMeasure(; w = w0), TrackingRiskMeasure(; tr = WeightsTracking(; w = w0)),
       RiskTrackingRiskMeasure(; r = StandardDeviation(), tr = WeightsTracking(; w = w0)),
-      TrackingRiskMeasure(; tr = WeightsTracking(; w = w0), alg = L1Norm()),
+      TrackingRiskMeasure(; tr = WeightsTracking(; w = w0), norm = L1Norm()),
       RiskTrackingRiskMeasure(; r = StandardDeviation(), tr = WeightsTracking(; w = w0),
-                              alg = DependentVariableTracking()), RiskRatio(),
+                              tracking = DependentVariableTracking()), RiskRatio(),
       MedianAbsoluteDeviation(),
-      TrackingRiskMeasure(; tr = WeightsTracking(; w = w0), alg = LpNorm()),
-      TrackingRiskMeasure(; tr = WeightsTracking(; w = w0), alg = LpNorm(; p = -10)),
-      TrackingRiskMeasure(; tr = WeightsTracking(; w = w0), alg = LpNorm(; p = 10)),
-      TrackingRiskMeasure(; tr = WeightsTracking(; w = w0), alg = LInfNorm())]
+      TrackingRiskMeasure(; tr = WeightsTracking(; w = w0), norm = LpNorm()),
+      TrackingRiskMeasure(; tr = WeightsTracking(; w = w0), norm = LpNorm(; p = -10)),
+      TrackingRiskMeasure(; tr = WeightsTracking(; w = w0), norm = LpNorm(; p = 10)),
+      TrackingRiskMeasure(; tr = WeightsTracking(; w = w0), norm = LInfNorm())]

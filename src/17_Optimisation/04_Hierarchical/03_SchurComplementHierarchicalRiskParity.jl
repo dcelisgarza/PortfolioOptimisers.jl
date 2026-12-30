@@ -20,7 +20,7 @@ Holds the weights of a Schur complement allocation, with the prior, the seriatio
 
 [`SchurComplementHierarchicalRiskParity`](@ref) returns it. It also holds the resolved weight bounds, the resolved fees, the resolved risk measure, the value of ``\\gamma`` the allocation ran at, the return code and the fallback.
 
-The result belongs to [`HierarchicalOptimisationResult`](@ref), because its estimator holds a [`HierarchicalOptimiser`](@ref). It does not embed a [`HierarchicalResult`](@ref) as its two siblings do. It keeps a flat block of fields, because it also holds `gamma`.
+The result belongs to [`AbstractHierarchicalOptimisationResult`](@ref), because its estimator holds a [`HierarchicalOptimiser`](@ref). It does not embed a [`HierarchicalResult`](@ref) as its two siblings do. It keeps a flat block of fields, because it also holds `gamma`.
 
 The result holds no scalariser. [`SchurComplementParameters`](@ref) bounds its measure to [`Sd_Var`](@ref), so a bundle has one standard deviation or one variance and no vector of measures to combine.
 
@@ -41,7 +41,7 @@ $(DocStringExtensions.FIELDS)
         fees::Option{<:Fees},
         r::Union{Sd_Var, VecBaseRM},
         gamma::Union{Number, VecNum},
-        retcode::OptimisationReturnCode,
+        retcode::AbstractOptimisationReturnCode,
         w::Option{<:VecNum},
         wl::Option{<:WeightLevels} = nothing,
         imsk::Option{<:BitVector} = nothing,
@@ -50,18 +50,18 @@ $(DocStringExtensions.FIELDS)
 
 Keywords correspond to the struct's fields.
 
-`_optimise` builds the result with the keyword constructor alone, so that constructor expands the solved weights back onto the full asset universe with [`expand_investable_weights`](@ref). The positional constructor does not expand. A rebuild calls it, and a second expansion of expanded weights is wrong.
+`optimise_once` builds the result with the keyword constructor alone, so that constructor expands the solved weights back onto the full asset universe with [`expand_investable_weights`](@ref). The positional constructor does not expand. A rebuild calls it, and a second expansion of expanded weights is wrong.
 
 # Related
 
   - [`SchurComplementHierarchicalRiskParity`](@ref)
-  - [`HierarchicalOptimisationResult`](@ref)
-  - [`NonFiniteAllocationOptimisationResult`](@ref)
+  - [`AbstractHierarchicalOptimisationResult`](@ref)
+  - [`AbstractNonFiniteAllocationOptimisationResult`](@ref)
   - [`investable_reduction`](@ref)
   - [`expand_investable_weights`](@ref)
 """
 @concrete struct SchurComplementHierarchicalRiskParityResult <:
-                 HierarchicalOptimisationResult
+                 AbstractHierarchicalOptimisationResult
     """
     $(field_dict[:pr])
     """
@@ -112,7 +112,7 @@ Keywords correspond to the struct's fields.
                                                          fees::Option{<:Fees},
                                                          r::Union{Sd_Var, VecBaseRM},
                                                          gamma::Union{Number, VecNum},
-                                                         retcode::OptimisationReturnCode,
+                                                         retcode::AbstractOptimisationReturnCode,
                                                          w::Option{<:VecNum},
                                                          wl::Option{<:WeightLevels},
                                                          imsk::Option{<:BitVector},
@@ -129,7 +129,7 @@ function SchurComplementHierarchicalRiskParityResult(; pr::Option{<:AbstractPrio
                                                      fees::Option{<:Fees},
                                                      r::Union{Sd_Var, VecBaseRM},
                                                      gamma::Union{Number, VecNum},
-                                                     retcode::OptimisationReturnCode,
+                                                     retcode::AbstractOptimisationReturnCode,
                                                      w::Option{<:VecNum},
                                                      wl::Option{<:WeightLevels} = nothing,
                                                      imsk::Option{<:BitVector} = nothing,
@@ -152,18 +152,18 @@ A subtype decides whether [`SchurComplementParameters`](@ref)`.gamma` is the val
 
 # Interfaces
 
-To implement a new way to choose ``\\gamma``, subtype `SchurComplementAlgorithm` and implement the first of the following methods. The second is optional:
+To implement a new way to choose ``\\gamma``, subtype `AbstractSchurComplementAlgorithm` and implement the first of the following methods. The second is optional:
 
 ## `schur_complement_weights`
 
-  - `schur_complement_weights(pr::AbstractPriorResult, items::VecVecInt, wb::WeightBounds, params::SchurComplementParameters{<:Any, <:Any, <:Any, <:MySchurComplementAlgorithm, <:Any}) -> Tuple`: The weights of the bundle `params`, at the value of ``\\gamma`` that the new algorithm chooses.
+  - `schur_complement_weights(pr::AbstractPriorResult, items::VecVecInt, wb::WeightBounds, params::SchurComplementParameters{<:Any, <:Any, <:Any, <:MySchurComplementAlgorithm}) -> Tuple`: The weights of the bundle `params`, at the value of ``\\gamma`` that the new algorithm chooses.
 
 ### Arguments
 
   - `pr`: Prior result.
   - `items`: The leaf orders to split, one entry that holds the whole leaf order of the dendrogram.
   - `wb`: Resolved weight bounds.
-  - `params`: The bundle, whose `alg` field holds the new algorithm.
+  - `params`: The bundle, whose `gamma_rule` field holds the new algorithm.
 
 ### Returns
 
@@ -171,11 +171,12 @@ To implement a new way to choose ``\\gamma``, subtype `SchurComplementAlgorithm`
 
 ## `schur_repair_flag`, optional
 
-  - `schur_repair_flag(alg::MySchurComplementAlgorithm, flag::Bool, gamma::Number) -> Option{Bool}`: The `flag` at which the [`NonMonotonicSchurComplement`](@ref) allocation has the weights of `alg`. That allocation runs at the value of ``\\gamma`` that `schur_complement_weights` returned. The default is `nothing`, and the zeros of the weights then hold no ratios. When a mix of books cuts an asset of zero risk, it shares the rest with no regard to the risks. An algorithm that calls the [`NonMonotonicSchurComplement`](@ref) method with the `pdm` of the bundle returns the `flag` that it gave to that call.
+  - `schur_repair_flag(alg::MySchurComplementAlgorithm, flag::Bool, gamma::Number) -> Option{Bool}`: Whether the [`NonMonotonicSchurComplement`](@ref) allocation repairs its augmented blocks when it has the weights of `alg`. That allocation runs at the value of ``\\gamma`` that `schur_complement_weights` returned. The default is `nothing`, and the zeros of the weights then hold no ratios. When a mix of books cuts an asset of zero risk, it shares the rest with no regard to the risks. An algorithm that calls the [`NonMonotonicSchurComplement`](@ref) method with the `pdm` of the bundle returns `flag`.
 
 ### Arguments
 
-  - `alg`, `flag`, `gamma`: The fields of the bundle. `gamma` is the value of the bundle, and not the one that the algorithm chose.
+  - `alg`, `gamma`: The fields of the bundle. `gamma` is the value of the bundle, and not the one that the algorithm chose.
+  - `flag`: Whether the bundle repairs its augmented blocks, `!isnothing(params.pdm)`.
 
 ### Returns
 
@@ -186,7 +187,7 @@ To implement a new way to choose ``\\gamma``, subtype `SchurComplementAlgorithm`
 An algorithm that runs the allocation at half of `params.gamma`:
 
 ```jldoctest
-julia> struct MyHalfGamma <: PortfolioOptimisers.SchurComplementAlgorithm end
+julia> struct MyHalfGamma <: PortfolioOptimisers.AbstractSchurComplementAlgorithm end
 
 julia> function PortfolioOptimisers.schur_complement_weights(pr::PortfolioOptimisers.AbstractPriorResult,
                                                              items::PortfolioOptimisers.VecVecInt,
@@ -194,11 +195,10 @@ julia> function PortfolioOptimisers.schur_complement_weights(pr::PortfolioOptimi
                                                              params::SchurComplementParameters{<:Any,
                                                                                                <:Any,
                                                                                                <:Any,
-                                                                                               <:MyHalfGamma,
-                                                                                               <:Any})
+                                                                                               <:MyHalfGamma})
            nm = SchurComplementParameters(; r = params.r, gamma = params.gamma / 2,
-                                          pdm = params.pdm, alg = NonMonotonicSchurComplement(),
-                                          flag = params.flag)
+                                          pdm = params.pdm,
+                                          gamma_rule = NonMonotonicSchurComplement())
            return PortfolioOptimisers.schur_complement_weights(pr, items, wb, nm)
        end
 
@@ -212,7 +212,7 @@ julia> w, gamma, _ = PortfolioOptimisers.schur_complement_weights(pr, [collect(1
                                                                                ub = ones(4)),
                                                                   SchurComplementParameters(;
                                                                                             gamma = 0.8,
-                                                                                            alg = MyHalfGamma()));
+                                                                                            gamma_rule = MyHalfGamma()));
 
 julia> gamma
 0.4
@@ -233,7 +233,7 @@ julia> round.(w; digits = 4)
   - [`schur_complement_weights`](@ref)
   - [`schur_repair_flag`](@ref)
 """
-abstract type SchurComplementAlgorithm <: AbstractAlgorithm end
+abstract type AbstractSchurComplementAlgorithm <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -243,11 +243,11 @@ The augmentation uses [`SchurComplementParameters`](@ref)`.gamma` as it is. The 
 
 # Related
 
-  - [`SchurComplementAlgorithm`](@ref)
+  - [`AbstractSchurComplementAlgorithm`](@ref)
   - [`MonotonicSchurComplement`](@ref)
   - [`SchurComplementParameters`](@ref)
 """
-struct NonMonotonicSchurComplement <: SchurComplementAlgorithm end
+struct NonMonotonicSchurComplement <: AbstractSchurComplementAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -280,8 +280,8 @@ The objective is the variance for both measures. A [`StandardDeviation`](@ref) m
 
 The branch of [`schur_complement_weights`](@ref) that this tag selects runs these steps.
 
- 1. When `gamma` is zero, run the allocation at zero with the `flag` of the bundle, and return it.
- 2. Make `nm_params`, a [`NonMonotonicSchurComplement`](@ref) copy of the bundle with `flag = false`. The `objective` of a value runs the allocation of `nm_params` at that value and returns the weights and ``v``. A failed allocation scores the largest value of the weight type.
+ 1. When `gamma` is zero, run the allocation at zero with the `pdm` of the bundle, and return it.
+ 2. Make `nm_params`, a [`NonMonotonicSchurComplement`](@ref) copy of the bundle with `pdm = nothing`. The `objective` of a value runs the allocation of `nm_params` at that value and returns the weights and ``v``. A failed allocation scores the largest value of the weight type.
  3. Make `gammas`, `N` evenly spaced values from zero to `gamma`.
  4. Evaluate `objective` at each entry of `gammas` in order. At the first entry `gammas[i]` whose variance is not lower than the variance at `gammas[i - 1]`, bisect the bracket with [`schur_complement_binary_search`](@ref) and return its result. The bracket is `gammas[i - 2]` to `gammas[i]`, or `gammas[1]` to `gammas[2]` when `i` is 2.
  5. When the scan finds no rise, evaluate `objective` at `gamma - tol`, or reuse the variance at zero when `gamma <= tol`. If the variance at `gamma` is not higher, return `gamma` and its weights.
@@ -298,26 +298,26 @@ $(DocStringExtensions.FIELDS)
     MonotonicSchurComplement(;
         N::Integer = 10,
         tol::Number = 1e-4,
-        iter::Option{<:Integer} = nothing,
+        max_iters::Option{<:Integer} = nothing,
         strict::Bool = false
     ) -> MonotonicSchurComplement
 
-Keywords correspond to the struct's fields. `iter` defaults to `nothing`, which means the bisection derives its own budget from the bracket and `tol`, as `max(1, ceil(Int, log2((hgamma - lgamma) / tol) * 2 + 1))`.
+Keywords correspond to the struct's fields. `max_iters` defaults to `nothing`, which means the bisection derives its own budget from the bracket and `tol`, as `max(1, ceil(Int, log2((hgamma - lgamma) / tol) * 2 + 1))`.
 
 ## Validation
 
   - `N > 1`. The scan needs both ends of the range.
   - `tol > 0`.
-  - If `iter` is given: `iter > 0`.
+  - If `max_iters` is given: `max_iters > 0`.
 
 # Related
 
-  - [`SchurComplementAlgorithm`](@ref)
+  - [`AbstractSchurComplementAlgorithm`](@ref)
   - [`NonMonotonicSchurComplement`](@ref)
   - [`SchurComplementParameters`](@ref)
   - [`schur_complement_binary_search`](@ref)
 """
-@concrete struct MonotonicSchurComplement <: SchurComplementAlgorithm
+@concrete struct MonotonicSchurComplement <: AbstractSchurComplementAlgorithm
     """
     $(field_dict[:N_msc])
     """
@@ -329,26 +329,27 @@ Keywords correspond to the struct's fields. `iter` defaults to `nothing`, which 
     """
     $(field_dict[:iter])
     """
-    iter
+    max_iters
     """
     $(field_dict[:strict_conv])
     """
     strict
-    function MonotonicSchurComplement(N::Integer, tol::Number, iter::Option{<:Integer},
+    function MonotonicSchurComplement(N::Integer, tol::Number, max_iters::Option{<:Integer},
                                       strict::Bool)
         @argcheck(N > 1, DomainError(N, "N must be > 1"))
         @argcheck(tol > 0, DomainError(tol, "tol must be > 0"))
-        if !isnothing(iter)
-            @argcheck(iter > 0, DomainError(iter, "iter must be > 0"))
+        if !isnothing(max_iters)
+            @argcheck(max_iters > 0, DomainError(max_iters, "max_iters must be > 0"))
         end
-        return new{typeof(N), typeof(tol), typeof(iter), typeof(strict)}(N, tol, iter,
-                                                                         strict)
+        return new{typeof(N), typeof(tol), typeof(max_iters), typeof(strict)}(N, tol,
+                                                                              max_iters,
+                                                                              strict)
     end
 end
 function MonotonicSchurComplement(; N::Integer = 10, tol::Number = 1e-4,
-                                  iter::Option{<:Integer} = nothing,
+                                  max_iters::Option{<:Integer} = nothing,
                                   strict::Bool = false)::MonotonicSchurComplement
-    return MonotonicSchurComplement(N, tol, iter, strict)
+    return MonotonicSchurComplement(N, tol, max_iters, strict)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -369,8 +370,7 @@ $(DocStringExtensions.FIELDS)
         r::Sd_Var = Variance(),
         gamma::Number = 0.5,
         pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
-        alg::SchurComplementAlgorithm = MonotonicSchurComplement(),
-        flag::Bool = true
+        gamma_rule::AbstractSchurComplementAlgorithm = MonotonicSchurComplement()
     ) -> SchurComplementParameters
 
 Keywords correspond to the struct's fields. [`Sd_Var`](@ref) bounds `r`, because the allocation reads the risk of a half from the augmented covariance block of that half.
@@ -382,7 +382,7 @@ Keywords correspond to the struct's fields. [`Sd_Var`](@ref) bounds `r`, because
 # Related
 
   - [`SchurComplementHierarchicalRiskParity`](@ref)
-  - [`SchurComplementAlgorithm`](@ref)
+  - [`AbstractSchurComplementAlgorithm`](@ref)
   - [`MonotonicSchurComplement`](@ref)
   - [`NonMonotonicSchurComplement`](@ref)
   - [`Sd_Var`](@ref)
@@ -402,34 +402,26 @@ Keywords correspond to the struct's fields. [`Sd_Var`](@ref) bounds `r`, because
     """
     gamma
     """
-    $(field_dict[:pdm])
+    $(field_dict[:pdm_schur])
     """
     pdm
     """
     $(field_dict[:schalg])
     """
-    alg
-    """
-    $(field_dict[:flag_schur])
-    """
-    flag
+    gamma_rule
     function SchurComplementParameters(r::Sd_Var, gamma::Number,
                                        pdm::Option{<:AbstractPositiveDefiniteEstimator},
-                                       alg::SchurComplementAlgorithm, flag::Bool)
+                                       gamma_rule::AbstractSchurComplementAlgorithm)
         @argcheck(one(gamma) >= gamma >= zero(gamma),
                   DomainError(gamma, "gamma must be in [0, 1]"))
-        return new{typeof(r), typeof(gamma), typeof(pdm), typeof(alg), typeof(flag)}(r,
-                                                                                     gamma,
-                                                                                     pdm,
-                                                                                     alg,
-                                                                                     flag)
+        return new{typeof(r), typeof(gamma), typeof(pdm), typeof(gamma_rule)}(r, gamma, pdm,
+                                                                              gamma_rule)
     end
 end
 function SchurComplementParameters(; r::Sd_Var = Variance(), gamma::Number = 0.5,
                                    pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
-                                   alg::SchurComplementAlgorithm = MonotonicSchurComplement(),
-                                   flag::Bool = true)::SchurComplementParameters
-    return SchurComplementParameters(r, gamma, pdm, alg, flag)
+                                   gamma_rule::AbstractSchurComplementAlgorithm = MonotonicSchurComplement())::SchurComplementParameters
+    return SchurComplementParameters(r, gamma, pdm, gamma_rule)
 end
 """
     const VecScP = AbstractVector{<:SchurComplementParameters}
@@ -463,7 +455,7 @@ const ScP_VecScP = Union{SchurComplementParameters, VecScP}
 
 Return the view of a Schur complement bundle on the assets `i`.
 
-A view of the estimator on a subset of assets calls it, for example when an outer optimiser runs the estimator on one cluster. `gamma`, `pdm`, `alg` and `flag` hold no per-asset data, so they pass through unchanged.
+A view of the estimator on a subset of assets calls it, for example when an outer optimiser runs the estimator on one cluster. `gamma`, `pdm` and `gamma_rule` hold no per-asset data, so they pass through unchanged.
 
 # Arguments
 
@@ -622,21 +614,21 @@ SchurComplementHierarchicalRiskParity
          │       pe ┼ EmpiricalPrior
          │          │           ce ┼ PortfolioOptimisersCovariance
          │          │              │   ce ┼ Covariance
-         │          │              │      │    me ┼ SimpleExpectedReturns
-         │          │              │      │       │   w ┴ nothing
-         │          │              │      │    ce ┼ GeneralCovariance
-         │          │              │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-         │          │              │      │       │    w ┴ nothing
-         │          │              │      │   alg ┼ FullMoment()
-         │          │              │      │     w ┴ nothing
+         │          │              │      │          me ┼ SimpleExpectedReturns
+         │          │              │      │             │   w ┴ nothing
+         │          │              │      │          ce ┼ GeneralCovariance
+         │          │              │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+         │          │              │      │             │    w ┴ nothing
+         │          │              │      │   deviation ┼ FullDeviation()
+         │          │              │      │           w ┴ nothing
          │          │              │   mp ┼ MatrixProcessing
-         │          │              │      │     pdm ┼ PositiveDefinite
-         │          │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-         │          │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-         │          │              │      │      dn ┼ nothing
-         │          │              │      │      dt ┼ nothing
-         │          │              │      │     alg ┼ nothing
-         │          │              │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+         │          │              │      │      pdm ┼ PositiveDefinite
+         │          │              │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+         │          │              │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+         │          │              │      │       dn ┼ nothing
+         │          │              │      │       dt ┼ nothing
+         │          │              │      │   custom ┼ nothing
+         │          │              │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
          │          │           me ┼ SimpleExpectedReturns
          │          │              │   w ┴ nothing
          │          │      horizon ┼ nothing
@@ -649,68 +641,67 @@ SchurComplementHierarchicalRiskParity
          │     fees ┼ nothing
          │     sets ┼ nothing
          │       wf ┼ IterativeWeightFinaliser
-         │          │   iter ┴ Int64: 100
+         │          │   max_iters ┴ Int64: 100
          │   strict ┴ Bool: false
      ser ┼ HierarchicalSeriation
          │   cle ┼ ClustersEstimator
          │       │      ce ┼ PortfolioOptimisersCovariance
          │       │         │   ce ┼ Covariance
-         │       │         │      │    me ┼ SimpleExpectedReturns
-         │       │         │      │       │   w ┴ nothing
-         │       │         │      │    ce ┼ GeneralCovariance
-         │       │         │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-         │       │         │      │       │    w ┴ nothing
-         │       │         │      │   alg ┼ FullMoment()
-         │       │         │      │     w ┴ nothing
+         │       │         │      │          me ┼ SimpleExpectedReturns
+         │       │         │      │             │   w ┴ nothing
+         │       │         │      │          ce ┼ GeneralCovariance
+         │       │         │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+         │       │         │      │             │    w ┴ nothing
+         │       │         │      │   deviation ┼ FullDeviation()
+         │       │         │      │           w ┴ nothing
          │       │         │   mp ┼ MatrixProcessing
-         │       │         │      │     pdm ┼ PositiveDefinite
-         │       │         │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-         │       │         │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-         │       │         │      │      dn ┼ nothing
-         │       │         │      │      dt ┼ nothing
-         │       │         │      │     alg ┼ nothing
-         │       │         │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+         │       │         │      │      pdm ┼ PositiveDefinite
+         │       │         │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+         │       │         │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+         │       │         │      │       dn ┼ nothing
+         │       │         │      │       dt ┼ nothing
+         │       │         │      │   custom ┼ nothing
+         │       │         │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
          │       │      de ┼ Distance
-         │       │         │   power ┼ nothing
-         │       │         │     alg ┴ CanonicalDistance()
+         │       │         │       power ┼ nothing
+         │       │         │   transform ┴ CanonicalDistance()
          │       │     alg ┼ HierarchicalClusteringAlgorithm
          │       │         │       linkage ┼ WardLinkage
          │       │         │               │   presquared ┴ Bool: false
          │       │         │   branchorder ┴ OptimalLeafOrder()
          │       │     onc ┼ OptimalNumberClusters
-         │       │         │   max_k ┼ nothing
-         │       │         │     alg ┼ SecondOrderDifference
-         │       │         │         │      alg ┼ StandardisedValue
-         │       │         │         │          │   mv ┼ MeanValue
-         │       │         │         │          │      │   w ┴ nothing
-         │       │         │         │          │   sv ┼ StandardDeviationValue
-         │       │         │         │          │      │           w ┼ nothing
-         │       │         │         │          │      │   corrected ┴ Bool: true
-         │       │         │         │   centre ┴ Bool: false
+         │       │         │   max_k ┼ SquareRootClusterCeiling()
+         │       │         │       k ┼ SecondOrderDifference
+         │       │         │         │   measure ┼ StandardisedValue
+         │       │         │         │           │   mv ┼ MeanValue
+         │       │         │         │           │      │   w ┴ nothing
+         │       │         │         │           │   sv ┼ StandardDeviationValue
+         │       │         │         │           │      │           w ┼ nothing
+         │       │         │         │           │      │   corrected ┴ Bool: true
+         │       │         │         │   central ┴ Bool: false
          │       │   x_src ┴ nothing
   params ┼ SchurComplementParameters
-         │       r ┼ Variance
-         │         │    settings ┼ RiskMeasureSettings
-         │         │             │   scale ┼ Float64: 1.0
-         │         │             │      ub ┼ nothing
-         │         │             │     rke ┴ Bool: true
-         │         │       sigma ┼ nothing
-         │         │        chol ┼ nothing
-         │         │          rc ┼ nothing
-         │         │         alg ┼ SquaredSOCRiskExpression()
-         │         │    mtx_sqrt ┼ EigenFallbackSquareRoot()
-         │         │   ratio_alg ┼ SquareRootRatio()
-         │         │      corner ┴ nothing
-         │   gamma ┼ Float64: 0.5
-         │     pdm ┼ PositiveDefinite
-         │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-         │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-         │     alg ┼ MonotonicSchurComplement
-         │         │        N ┼ Int64: 10
-         │         │      tol ┼ Float64: 0.0001
-         │         │     iter ┼ nothing
-         │         │   strict ┴ Bool: false
-         │    flag ┴ Bool: true
+         │            r ┼ Variance
+         │              │            settings ┼ RiskMeasureSettings
+         │              │                     │   scale ┼ Float64: 1.0
+         │              │                     │      ub ┼ nothing
+         │              │                     │     rke ┴ Bool: true
+         │              │               sigma ┼ nothing
+         │              │                chol ┼ nothing
+         │              │                  rc ┼ nothing
+         │              │         formulation ┼ SquaredSOCRiskExpression()
+         │              │            mtx_sqrt ┼ EigenFallbackSquareRoot()
+         │              │   ratio_formulation ┼ SquareRootRatio()
+         │              │              corner ┴ nothing
+         │        gamma ┼ Float64: 0.5
+         │          pdm ┼ PositiveDefinite
+         │              │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+         │              │   kwargs ┴ @NamedTuple{}: NamedTuple()
+         │   gamma_rule ┼ MonotonicSchurComplement
+         │              │           N ┼ Int64: 10
+         │              │         tol ┼ Float64: 0.0001
+         │              │   max_iters ┼ nothing
+         │              │      strict ┴ Bool: false
       fb ┴ nothing
 ```
 
@@ -718,7 +709,7 @@ SchurComplementHierarchicalRiskParity
 
   - [`optimise`](@ref)
   - [`SchurComplementHierarchicalRiskParityResult`](@ref)
-  - [`ClusteringOptimisationEstimator`](@ref)
+  - [`AbstractClusteringOptimisationEstimator`](@ref)
   - [`HierarchicalRiskParity`](@ref)
   - [`HierarchicalEqualRiskContribution`](@ref)
   - [`SchurComplementParameters`](@ref)
@@ -736,7 +727,7 @@ SchurComplementHierarchicalRiskParity
   - $(ref_dict[:cotton2024]) Sections 4 and 5, Equations 4.2, 5.2 and 5.3, and Appendix A.
 """
 @propagatable @concrete struct SchurComplementHierarchicalRiskParity <:
-                               ClusteringOptimisationEstimator
+                               AbstractClusteringOptimisationEstimator
     """
     $(field_dict[:opt_hier])
     """
@@ -954,7 +945,7 @@ end
 
 Augment the covariance block of one half with the information of the cross block.
 
-The result is not always positive definite. [`schur_complement_weights`](@ref) repairs it or abandons the allocation, as [`SchurComplementParameters`](@ref)`.flag` selects. When either half holds one asset, the function returns ``\\mathbf{\\Sigma}_{11}`` unchanged and does not apply the formula below.
+The result is not always positive definite. [`schur_complement_weights`](@ref) repairs it or abandons the allocation, as [`SchurComplementParameters`](@ref)`.pdm` selects. When either half holds one asset, the function returns ``\\mathbf{\\Sigma}_{11}`` unchanged and does not apply the formula below.
 
 An asset of zero variance has a zero row and a zero column in its block. In the other half, ``\\mathbf{\\Sigma}_{22}^{+}`` leaves it out, so it adds nothing to ``\\mathbf{A}`` or to ``\\mathbf{R}``. In the half that is augmented, its row and its column stay exactly zero, so the next split reads a variance of zero again.
 
@@ -1089,16 +1080,16 @@ This method takes a [`NonMonotonicSchurComplement`](@ref) bundle. The [`Monotoni
   - `pr`: Prior result. Its covariance matrix is the default of the measure, and its `X` gives the number of assets and the number type of the weights.
   - `items`: The leaf orders to split. The recursion starts from one entry, the whole leaf order of the dendrogram.
   - `wb`: Resolved weight bounds, which clamp the weights of the two halves at each split.
-  - `params`: The bundle. The method reads `r`, `gamma`, `pdm` and `flag`.
+  - `params`: The bundle. The method reads `r`, `gamma` and `pdm`.
   - `gamma`: A value that overrides `params.gamma`, or `nothing` to use the field. The monotonic search passes each value it tries in this argument.
 
 # Validation
 
-  - With `params.flag` true, a repair that fails on the values of a block is rethrown as a [`SingularFitError`](@ref) that names `gamma`, so a solve falls back. [`repair_augmented_blocks!`](@ref) states the errors that it rethrows.
+  - When `params.pdm` is not `nothing`, a repair that fails on the values of a block is rethrown as a [`SingularFitError`](@ref) that names `gamma`, so a solve falls back. [`repair_augmented_blocks!`](@ref) states the errors that it rethrows.
 
 # Returns
 
-  - `(w, gamma, r)::Tuple`: The weights, the value of ``\\gamma`` the recursion ran at, and the measure that [`factory`](@ref) resolved. The weights sum to one. `w` is `nothing` when `params.flag` is `false` and an augmented block is not positive definite. [`assert_schur_weights`](@ref) turns that `nothing` into an error for a caller that keeps the weights.
+  - `(w, gamma, r)::Tuple`: The weights, the value of ``\\gamma`` the recursion ran at, and the measure that [`factory`](@ref) resolved. The weights sum to one. `w` is `nothing` when `params.pdm` is `nothing` and an augmented block is not positive definite. [`assert_schur_weights`](@ref) turns that `nothing` into an error for a caller that keeps the weights.
 
 # Related
 
@@ -1113,12 +1104,11 @@ This method takes a [`NonMonotonicSchurComplement`](@ref) bundle. The [`Monotoni
 function schur_complement_weights(pr::AbstractPriorResult, items::VecVecInt,
                                   wb::WeightBounds,
                                   params::SchurComplementParameters{<:Any, <:Any, <:Any,
-                                                                    <:NonMonotonicSchurComplement,
-                                                                    <:Any},
+                                                                    <:NonMonotonicSchurComplement},
                                   gamma::Option{<:Number} = nothing)
     r = factory(params.r, pr)
     gamma = isnothing(gamma) ? params.gamma : gamma
-    w = schur_split_weights(pr, items, wb, r, gamma, params.pdm, params.flag)
+    w = schur_split_weights(pr, items, wb, r, gamma, params.pdm)
     # The resolved measure is threaded out beside `gamma`. It is computed here and was
     # discarded before, so the result had no way to name what it optimised.
     return w, gamma, r
@@ -1126,7 +1116,7 @@ end
 """
     schur_split_weights(pr::AbstractPriorResult, items::VecVecInt, wb::WeightBounds,
                         r::Sd_Var, gamma::Number,
-                        pdm::Option{<:AbstractPositiveDefiniteEstimator}, flag::Bool,
+                        pdm::Option{<:AbstractPositiveDefiniteEstimator},
                         wl::Option{<:WeightLevels} = nothing) -> Option{VecNum}
 
 Runs the recursive bisection of the Schur complement allocation at one value of ``\\gamma``.
@@ -1136,7 +1126,7 @@ Runs the recursive bisection of the Schur complement allocation at one value of 
  1. Copy the covariance matrix of `r` into `sigma`, and set every entry of the weights `w` to one.
  2. Split each entry of `items` of more than one leaf into its halves with [`bisected_parts`](@ref), giving the new `items`. Stop when no entry has more than one leaf.
  3. For each pair of halves `lc` and `rc`, read the blocks `A` and `C` of `sigma`. When `lc` holds more than one leaf, augment both blocks with [`schur_augmentation`](@ref). The results are `A_aug` and `C_aug`. Otherwise `A_aug` and `C_aug` are `A` and `C`.
- 4. When `flag` is `true`, repair `A_aug` and `C_aug` with `pdm` through [`repair_augmented_blocks!`](@ref). When `flag` is `false` and either block fails [`positive_variance_isposdef`](@ref), return `nothing`.
+ 4. When `pdm` is not `nothing`, repair `A_aug` and `C_aug` with it through [`repair_augmented_blocks!`](@ref). When `pdm` is `nothing` and either block fails [`positive_variance_isposdef`](@ref), return `nothing`.
  5. Write `A_aug` and `C_aug` back into `sigma`. A later split then reads the augmented and repaired blocks.
  6. Compute the risks `lrisk` and `rrisk` of the two blocks with [`naive_portfolio_risk`](@ref), and share the weight of the part with [`split_part!`](@ref). Go back to step 2.
 
@@ -1147,13 +1137,12 @@ Runs the recursive bisection of the Schur complement allocation at one value of 
   - `wb`: Resolved weight bounds, one bound for each asset on each side.
   - `r`: The measure, with a covariance matrix.
   - `gamma`: The value of ``\\gamma``.
-  - `pdm`: The positive-definite repair of an augmented block.
-  - `flag`: Whether to repair a block.
+  - `pdm`: The positive-definite repair of an augmented block, or `nothing` for no repair.
   - `wl`: The levels that the walk fills, or `nothing`.
 
 # Returns
 
-  - `w::Option{VecNum}`: The weights, or `nothing` when `flag` is `false` and an augmented block is not positive definite.
+  - `w::Option{VecNum}`: The weights, or `nothing` when `pdm` is `nothing` and an augmented block is not positive definite.
 
 # Related
 
@@ -1162,7 +1151,7 @@ Runs the recursive bisection of the Schur complement allocation at one value of 
 """
 function schur_split_weights(pr::AbstractPriorResult, items::VecVecInt, wb::WeightBounds,
                              r::Sd_Var, gamma::Number,
-                             pdm::Option{<:AbstractPositiveDefiniteEstimator}, flag::Bool,
+                             pdm::Option{<:AbstractPositiveDefiniteEstimator},
                              wl::Option{<:WeightLevels} = nothing)
     sigma = ismutable(r.sigma) ? copy(r.sigma) : Matrix(r.sigma)
     X = pr.X
@@ -1184,7 +1173,7 @@ function schur_split_weights(pr::AbstractPriorResult, items::VecVecInt, wb::Weig
                 A_aug = schur_augmentation(A, B, C, gamma)
                 C_aug = schur_augmentation(C, transpose(B), A, gamma)
             end
-            if flag
+            if !isnothing(pdm)
                 repair_augmented_blocks!(pdm, A_aug, C_aug, gamma)
             elseif !positive_variance_isposdef(A_aug) || !positive_variance_isposdef(C_aug)
                 # The monotonic search treats `nothing` as an infinite risk.
@@ -1226,13 +1215,13 @@ A second run of [`schur_split_weights`](@ref) at the value of ``\\gamma`` of the
 function schur_complement_levels(pr::AbstractPriorResult, items::VecVecInt,
                                  wb::WeightBounds, params::SchurComplementParameters,
                                  gamma::Number, r::Sd_Var)
-    flag = schur_repair_flag(params.alg, params.flag, params.gamma)
+    flag = schur_repair_flag(params.gamma_rule, !isnothing(params.pdm), params.gamma)
     if isnothing(flag)
         return nothing
     end
     N = size(pr.X, 2)
     wl = WeightLevels(ones(eltype(pr.X), N), zeros(Int, N))
-    schur_split_weights(pr, items, wb, r, gamma, params.pdm, flag, wl)
+    schur_split_weights(pr, items, wb, r, gamma, ifelse(flag, params.pdm, nothing), wl)
     return wl
 end
 """
@@ -1266,10 +1255,10 @@ function schur_books(wis::VecVecNum, pr::AbstractPriorResult, items::VecVecInt,
                                 params[i], gammas[i], rs[i])) for i in eachindex(wis))
 end
 """
-    schur_repair_flag(alg::SchurComplementAlgorithm, flag::Bool, gamma::Number)
+    schur_repair_flag(alg::AbstractSchurComplementAlgorithm, flag::Bool, gamma::Number)
         -> Option{Bool}
 
-Gives the `flag` at which a [`NonMonotonicSchurComplement`](@ref) allocation has the weights of `alg`, or `nothing`.
+Tells whether a [`NonMonotonicSchurComplement`](@ref) allocation repairs its augmented blocks when it has the weights of `alg`, or gives `nothing`.
 
 The allocation runs at the value of ``\\gamma`` that [`schur_complement_weights`](@ref) returned, with the other fields of the bundle. The library runs it again to find the ratios of the weights that are exactly zero, see [`schur_complement_levels`](@ref). With `nothing` it does not, and the zeros then hold no ratios.
 
@@ -1277,11 +1266,12 @@ The allocation runs at the value of ``\\gamma`` that [`schur_complement_weights`
 
  1. `alg` is a [`NonMonotonicSchurComplement`](@ref): return `flag`.
  2. `alg` is a [`MonotonicSchurComplement`](@ref): its search runs with no repair, so return `false`. With `gamma` at zero there is no search, so return `flag`.
- 3. `alg` is any other algorithm: return `nothing`. An algorithm of your own adds a method, see the Interfaces section of [`SchurComplementAlgorithm`](@ref).
+ 3. `alg` is any other algorithm: return `nothing`. An algorithm of your own adds a method, see the Interfaces section of [`AbstractSchurComplementAlgorithm`](@ref).
 
 # Arguments
 
-  - `alg`, `flag`, `gamma`: The fields of the bundle.
+  - `alg`, `gamma`: The fields of the bundle.
+  - `flag`: Whether the bundle repairs its augmented blocks, `!isnothing(params.pdm)`.
 
 # Returns
 
@@ -1289,10 +1279,10 @@ The allocation runs at the value of ``\\gamma`` that [`schur_complement_weights`
 
 # Related
 
-  - [`SchurComplementAlgorithm`](@ref)
+  - [`AbstractSchurComplementAlgorithm`](@ref)
   - [`SchurComplementParameters`](@ref)
 """
-function schur_repair_flag(::SchurComplementAlgorithm, ::Bool, ::Number)::Nothing
+function schur_repair_flag(::AbstractSchurComplementAlgorithm, ::Bool, ::Number)::Nothing
     return nothing
 end
 function schur_repair_flag(::NonMonotonicSchurComplement, flag::Bool, ::Number)::Bool
@@ -1305,7 +1295,7 @@ end
     schur_complement_binary_search(objective::Function, lgamma::Number, hgamma::Number,
                                    lrisk::Number, lw::Option{<:VecNum},
                                    tol::Number = 1e-4,
-                                   iter::Option{<:Integer} = nothing,
+                                   max_iters::Option{<:Integer} = nothing,
                                    strict::Bool = false) -> Tuple
 
 Bisect a bracket that holds the turning point of the portfolio variance in ``\\gamma``.
@@ -1314,11 +1304,11 @@ The scan of [`MonotonicSchurComplement`](@ref) gives a bracket in which the port
 
 # Algorithm
 
- 1. When `iter` is `nothing`, derive the budget `max(1, ceil(Int, log2((hgamma - lgamma) / tol) * 2 + 1))`.
+ 1. When `max_iters` is `nothing`, derive the budget `max(1, ceil(Int, log2((hgamma - lgamma) / tol) * 2 + 1))`.
  2. Keep the first `lgamma` and `lrisk` as the start of the bracket.
  3. Evaluate `objective` at the midpoint `mgamma`, giving the weights `mw` and the variance `risk`.
  4. When `mw` exists and `risk` is not above `lrisk`, probe the slope. Evaluate `objective` at `max(0, mgamma - tol)`, or reuse the variance at the start when the probe is the start. When `risk` is not above that variance either, the variance still falls at the midpoint, so `mgamma`, `risk` and `mw` become the incumbent `lgamma`, `lrisk` and `lw`. Otherwise `mgamma` becomes `hgamma`.
- 5. Stop when the incumbent is above the start, `mw` exists, and the bracket is at most `tol` wide. Otherwise go back to step 3, at most `iter` times.
+ 5. Stop when the incumbent is above the start, `mw` exists, and the bracket is at most `tol` wide. Otherwise go back to step 3, at most `max_iters` times.
  6. When the bracket is still wider than `tol`, report it through [`strict_diagnostic`](@ref). Return `lw` and `lgamma`.
 
 Step 5 does not stop before a midpoint passes, so a narrow bracket still halves towards its start. A decrease of the variance just above the start is still a decrease, and a turning point below `tol` is found above the start. Step 5 also does not stop at a midpoint that fails, so the bisection moves to the largest value at which the allocation exists. When no midpoint passes the test of step 4, the answer is the first `lgamma`. The scan measured that the variance falls up to that value.
@@ -1331,12 +1321,12 @@ Step 5 does not stop before a midpoint passes, so a narrow bracket still halves 
   - `lrisk`: The variance at `lgamma`, which a midpoint must not exceed.
   - `lw`: The weights at `lgamma`.
   - `tol`: Width at which the bracket is narrow enough, and the step of the one-sided slope test.
-  - `iter`: Budget of bisections. `nothing` derives one from the bracket and `tol`.
+  - `max_iters`: Budget of bisections. `nothing` derives one from the bracket and `tol`.
   - `strict`: Whether a bracket that stays wider than `tol` throws instead of a warning.
 
 # Validation
 
-  - With `strict = true`, a bracket that stays wider than `tol` after `iter` bisections throws an `ArgumentError`. With `strict = false` it logs a warning. The derived budget always narrows the bracket, because each bisection halves it.
+  - With `strict = true`, a bracket that stays wider than `tol` after `max_iters` bisections throws an `ArgumentError`. With `strict = false` it logs a warning. The derived budget always narrows the bracket, because each bisection halves it.
 
 # Returns
 
@@ -1351,15 +1341,15 @@ Step 5 does not stop before a midpoint passes, so a narrow bracket still halves 
 function schur_complement_binary_search(objective::Function, lgamma::Number, hgamma::Number,
                                         lrisk::Number, lw::Option{<:VecNum},
                                         tol::Number = 1e-4,
-                                        iter::Option{<:Integer} = nothing,
+                                        max_iters::Option{<:Integer} = nothing,
                                         strict::Bool = false)
-    if isnothing(iter)
+    if isnothing(max_iters)
         # A bracket narrower than about `0.7 * tol` derives a budget below one.
-        iter = max(1, ceil(Int, log2((hgamma - lgamma) / tol) * 2 + 1))
+        max_iters = max(1, ceil(Int, log2((hgamma - lgamma) / tol) * 2 + 1))
     end
     # The start of the bracket, where the scan measured the variance.
     sgamma, srisk = lgamma, lrisk
-    for _ in 1:iter
+    for _ in 1:max_iters
         mgamma = (lgamma + hgamma) / 2
         mw, risk = objective(mgamma)
         # A midpoint that fails, or whose variance is higher, selects the lower half
@@ -1407,21 +1397,19 @@ Search ``[0, \\gamma]`` for the turning point of the portfolio variance, then al
 function schur_complement_weights(pr::AbstractPriorResult, items::VecVecInt,
                                   wb::WeightBounds,
                                   params::SchurComplementParameters{<:Any, <:Any, <:Any,
-                                                                    <:MonotonicSchurComplement,
-                                                                    <:Any})
+                                                                    <:MonotonicSchurComplement})
     max_gamma = params.gamma
     r = factory(params.r, pr)
     # The type of the weights, so a failed allocation scores the largest value of that type.
     T = eltype(pr.X)
     if iszero(max_gamma)
         nm_zero = SchurComplementParameters(; r = r, gamma = max_gamma, pdm = params.pdm,
-                                            alg = NonMonotonicSchurComplement(),
-                                            flag = params.flag)
+                                            gamma_rule = NonMonotonicSchurComplement())
         wi, gi, _ = schur_complement_weights(pr, items, wb, nm_zero)
         return wi, gi, r
     end
-    nm_params = SchurComplementParameters(; r = r, gamma = max_gamma, pdm = params.pdm,
-                                          alg = NonMonotonicSchurComplement(), flag = false)
+    nm_params = SchurComplementParameters(; r = r, gamma = max_gamma, pdm = nothing,
+                                          gamma_rule = NonMonotonicSchurComplement())
     # `wx`, not `w`: a closure that assigns a name the enclosing function also assigns
     # rebinds the enclosing variable, so each call would overwrite the scan's weights.
     function objective(x::Number)
@@ -1430,8 +1418,8 @@ function schur_complement_weights(pr::AbstractPriorResult, items::VecVecInt,
         risk = isnothing(wx) ? typemax(T) : checked_quadratic_form(wx, r.sigma)
         return wx, risk
     end
-    (; tol, iter, strict) = params.alg
-    gammas = range(zero(max_gamma), max_gamma; length = params.alg.N)
+    (; tol, max_iters, strict) = params.gamma_rule
+    gammas = range(zero(max_gamma), max_gamma; length = params.gamma_rule.N)
     # The two previous scan points, `i - 2` and `i - 1`, with their weights.
     w2, risk2 = w1, risk1 = objective(gammas[1])
     risk0 = risk1
@@ -1442,7 +1430,7 @@ function schur_complement_weights(pr::AbstractPriorResult, items::VecVecInt,
             # [gammas[1], gammas[2]] when the variance rises at the first step.
             lidx, lw, lrisk = i == 2 ? (1, w1, risk1) : (i - 2, w2, risk2)
             wi, gi = schur_complement_binary_search(objective, gammas[lidx], gammas[i],
-                                                    lrisk, lw, tol, iter, strict)
+                                                    lrisk, lw, tol, max_iters, strict)
             return wi, gi, r
         end
         w2, risk2 = w1, risk1
@@ -1455,7 +1443,7 @@ function schur_complement_weights(pr::AbstractPriorResult, items::VecVecInt,
     end
     # The turning point lies between the last two gammas.
     wi, gi = schur_complement_binary_search(objective, gammas[end - 1], gammas[end], risk2,
-                                            w2, tol, iter, strict)
+                                            w2, tol, max_iters, strict)
     return wi, gi, r
 end
 """
@@ -1486,8 +1474,8 @@ This function is an implementation detail and is not intended for direct use. Th
   - [`posdef!`](@ref)
   - [`assert_schur_weights`](@ref)
 """
-function repair_augmented_blocks!(pdm::Option{<:AbstractPositiveDefiniteEstimator},
-                                  A_aug::MatNum, C_aug::MatNum, gamma::Number)::Nothing
+function repair_augmented_blocks!(pdm::AbstractPositiveDefiniteEstimator, A_aug::MatNum,
+                                  C_aug::MatNum, gamma::Number)::Nothing
     try
         posdef!(pdm, A_aug)
         posdef!(pdm, C_aug)
@@ -1508,7 +1496,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Assert that [`schur_complement_weights`](@ref) produced a weight vector.
 
-A [`SchurComplementParameters`](@ref) with `flag = false` does not repair an augmented block that is not positive definite. The recursion then abandons the allocation and returns `nothing`, which the monotonic search reads as a failure. A caller that keeps the weights gets the reason as an error instead.
+A [`SchurComplementParameters`](@ref) with `pdm = nothing` does not repair an augmented block that is not positive definite. The recursion then abandons the allocation and returns `nothing`, which the monotonic search reads as a failure. A caller that keeps the weights gets the reason as an error instead.
 
 # Arguments
 
@@ -1532,7 +1520,7 @@ function assert_schur_weights(w::Option{<:VecNum}, gamma::Number)::Nothing
     # The augmented block depends on the window as much as on `gamma`, so the solve falls
     # back (#2748).
     @argcheck(!isnothing(w),
-              SingularFitError("Augmented matrix is not positive definite at gamma = $gamma, and `flag = false` disables the positive-definite repair. Set `flag = true`, use `MonotonicSchurComplement()`, or reduce gamma."))
+              SingularFitError("Augmented matrix is not positive definite at gamma = $gamma, and `pdm = nothing` disables the positive-definite repair. Set `pdm = PositiveDefinite()`, use `MonotonicSchurComplement()`, or reduce gamma."))
     return nothing
 end
 """
@@ -1555,11 +1543,11 @@ Recursive bisection splits the leaf order of the dendrogram, so that order is th
 
   - [`SchurComplementHierarchicalRiskParity`](@ref)
   - [`optimise`](@ref)
-  - [`_optimise`](@ref)
+  - [`optimise_once`](@ref)
 """
-function _optimise(sh::SchurComplementHierarchicalRiskParity{<:Any, <:Any, <:Any},
-                   rd::Option{<:ReturnsResult} = nothing; rmsk::Option{BitVector} = nothing,
-                   kwargs...)
+function optimise_once(sh::SchurComplementHierarchicalRiskParity{<:Any, <:Any, <:Any},
+                       rd::Option{<:ReturnsResult} = nothing;
+                       rmsk::Option{BitVector} = nothing, kwargs...)
     sh = reset_time_dependent_estimator(sh)
     pr = prior(sh.opt.pe, rd)
     # Resolve the fee on the caller's universe before `investable_reduction` narrows `sets`,
@@ -1597,11 +1585,11 @@ function _optimise(sh::SchurComplementHierarchicalRiskParity{<:Any, <:Any, <:Any
     rwf = distance_reader_call(fit_finaliser_readers, wf, pr, rd, sh.opt.strict)
     if ser isa DistanceReaderRefusalError || rwf isa DistanceReaderRefusalError
         err = ser isa DistanceReaderRefusalError ? ser : rwf
-        return _optimise(rebuild_struct(sh0,
-                                        (; opt = rebuild_struct(sh0.opt, (; pe = pr0)))),
-                         rd0;
-                         rmsk = distance_reader_refusal_mask(err, imsk, rd0,
-                                                             sh0.opt.strict), kwargs...)
+        return optimise_once(rebuild_struct(sh0,
+                                            (; opt = rebuild_struct(sh0.opt, (; pe = pr0)))),
+                             rd0;
+                             rmsk = distance_reader_refusal_mask(err, imsk, rd0,
+                                                                 sh0.opt.strict), kwargs...)
     end
     assert_seriation_universe(ser, size(X, 2))
     items = [ser.order]
@@ -1656,12 +1644,12 @@ The denominator is the sum of the blended weights, because each ``\\boldsymbol{w
 
   - [`SchurComplementHierarchicalRiskParity`](@ref)
   - [`optimise`](@ref)
-  - [`_optimise`](@ref)
+  - [`optimise_once`](@ref)
 """
-function _optimise(sh::SchurComplementHierarchicalRiskParity{<:Any, <:Any,
-                                                             <:AbstractVector},
-                   rd::Option{<:ReturnsResult} = nothing; rmsk::Option{BitVector} = nothing,
-                   kwargs...)
+function optimise_once(sh::SchurComplementHierarchicalRiskParity{<:Any, <:Any,
+                                                                 <:AbstractVector},
+                       rd::Option{<:ReturnsResult} = nothing;
+                       rmsk::Option{BitVector} = nothing, kwargs...)
     sh = reset_time_dependent_estimator(sh)
     pr = prior(sh.opt.pe, rd)
     # Resolve the fee on the caller's universe before `investable_reduction` narrows `sets`,
@@ -1699,11 +1687,11 @@ function _optimise(sh::SchurComplementHierarchicalRiskParity{<:Any, <:Any,
     rwf = distance_reader_call(fit_finaliser_readers, wf, pr, rd, sh.opt.strict)
     if ser isa DistanceReaderRefusalError || rwf isa DistanceReaderRefusalError
         err = ser isa DistanceReaderRefusalError ? ser : rwf
-        return _optimise(rebuild_struct(sh0,
-                                        (; opt = rebuild_struct(sh0.opt, (; pe = pr0)))),
-                         rd0;
-                         rmsk = distance_reader_refusal_mask(err, imsk, rd0,
-                                                             sh0.opt.strict), kwargs...)
+        return optimise_once(rebuild_struct(sh0,
+                                            (; opt = rebuild_struct(sh0.opt, (; pe = pr0)))),
+                             rd0;
+                             rmsk = distance_reader_refusal_mask(err, imsk, rd0,
+                                                                 sh0.opt.strict), kwargs...)
     end
     assert_seriation_universe(ser, size(X, 2))
     items = [ser.order]
@@ -1750,4 +1738,4 @@ end
 export SchurComplementHierarchicalRiskParityResult, SchurComplementParameters,
        SchurComplementHierarchicalRiskParity, NonMonotonicSchurComplement,
        MonotonicSchurComplement
-public SchurComplementAlgorithm, schur_complement_weights, schur_repair_flag
+public AbstractSchurComplementAlgorithm, schur_complement_weights, schur_repair_flag

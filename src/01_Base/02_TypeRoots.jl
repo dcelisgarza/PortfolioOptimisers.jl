@@ -110,11 +110,11 @@ This file declares it, and not the file of the rest of its family, because an es
 
 # Interfaces
 
-To implement a new scheme, subtype `CrossValidationEstimator` and implement these methods. A scheme for the cross-validation of an optimiser subtypes [`OptimisationCrossValidationEstimator`](@ref), which is a member of this family.
+To implement a new scheme, subtype `AbstractCrossValidationEstimator` and implement these methods. A scheme for the cross-validation of an optimiser subtypes [`AbstractOptimisationCrossValidationEstimator`](@ref), which is a member of this family.
 
 ## `Base.split`
 
-  - `Base.split(cv::MyScheme, rd) -> CrossValidationResult`: Returns the folds of `rd`. The result holds the training rows `train_idx` and the test rows `test_idx`, with one entry for each split.
+  - `Base.split(cv::MyScheme, rd) -> AbstractCrossValidationResult`: Returns the folds of `rd`. The result holds the training rows `train_idx` and the test rows `test_idx`, with one entry for each split.
 
 ## `n_splits`
 
@@ -134,32 +134,32 @@ The calibration of a [`TargetReturnForecast`](@ref) is in its warm-up while the 
 
 # Related
 
-  - [`CrossValidationResult`](@ref)
-  - [`OptimisationCrossValidationEstimator`](@ref)
-  - [`NonOptimisationCrossValidationEstimator`](@ref)
+  - [`AbstractCrossValidationResult`](@ref)
+  - [`AbstractOptimisationCrossValidationEstimator`](@ref)
+  - [`AbstractNonOptimisationCrossValidationEstimator`](@ref)
   - [`splits_by_date`](@ref)
   - [`calibrates_out_of_fold`](@ref)
 """
-abstract type CrossValidationEstimator <: AbstractEstimator end
+abstract type AbstractCrossValidationEstimator <: AbstractEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for dynamically computed observation weight estimators.
 
-A subtype of `DynamicAbstractWeights` computes the observation weights from the data, and the caller does not give them as a numeric vector. The caller passes it to an estimator that takes an `ObsWeights` argument, and the estimator evaluates it when it fits.
+A subtype of `AbstractDynamicWeights` computes the observation weights from the data, and the caller does not give them as a numeric vector. The caller passes it to an estimator that takes an `ObsWeights` argument, and the estimator evaluates it when it fits.
 
 A fit that drops an observation that it cannot read, such as an observation with a `NaN` return, resolves the weights on the observed sample, through [`observed_sample`](@ref). So a method receives only the observations that the fit reads, and a decay ages each observation by those observations. [`observed_weights`](@ref) states the rule.
 
 # Interfaces
 
-To implement a new dynamic observation weight estimator, subtype `DynamicAbstractWeights` with a struct that holds its parameters, and implement the two methods below.
+To implement a new dynamic observation weight estimator, subtype `AbstractDynamicWeights` with a struct that holds its parameters, and implement the two methods below.
 
-  - `get_observation_weights(w::DynamicAbstractWeights, X::VecNum; kwargs...) -> StatsBase.AbstractWeights`: Returns the observation weights for a vector `X`.
-  - `get_observation_weights(w::DynamicAbstractWeights, X::MatNum; dims::Int = 1, kwargs...) -> StatsBase.AbstractWeights`: Returns the observation weights for a matrix `X`. `dims` is the dimension that holds the observations.
+  - `get_observation_weights(w::AbstractDynamicWeights, X::VecNum; kwargs...) -> StatsBase.AbstractWeights`: Returns the observation weights for a vector `X`.
+  - `get_observation_weights(w::AbstractDynamicWeights, X::MatNum; dims::Int = 1, kwargs...) -> StatsBase.AbstractWeights`: Returns the observation weights for a matrix `X`. `dims` is the dimension that holds the observations.
 
 ## Arguments
 
-  - `w`: The subtype of `DynamicAbstractWeights` that holds the parameters.
+  - `w`: The subtype of `AbstractDynamicWeights` that holds the parameters.
   - $(arg_dict[:X_Xv])
   - `dims`: The dimension of a matrix `X` that holds the observations.
   - `kwargs...`: More keyword arguments for the weight computation.
@@ -173,7 +173,7 @@ To implement a new dynamic observation weight estimator, subtype `DynamicAbstrac
 A minimal dynamic observation weight estimator:
 
 ```jldoctest
-julia> struct MyWeights{T} <: PortfolioOptimisers.DynamicAbstractWeights
+julia> struct MyWeights{T} <: PortfolioOptimisers.AbstractDynamicWeights
            half_life::T
            function MyWeights(half_life::Integer)
                if half_life < one(half_life)
@@ -229,16 +229,16 @@ julia> PortfolioOptimisers.get_observation_weights(MyWeights(), ones(3, 10); dim
  1.0
 ```
 
-Each weight must be finite and zero or more. A weighted [`VectorToScalarMeasure`](@ref), such as [`MeanValue`](@ref), raises a `DomainError` that names a negative weight.
+Each weight must be finite and zero or more. A weighted [`AbstractVectorToScalarMeasure`](@ref), such as [`MeanValue`](@ref), raises a `DomainError` that names a negative weight.
 
-Both methods must dispatch on the concrete subtype, as above. A method on `DynamicAbstractWeights` itself catches every other subtype too.
+Both methods must dispatch on the concrete subtype, as above. A method on `AbstractDynamicWeights` itself catches every other subtype too.
 
 A method must return one concrete weight type. The example passes the count of observations, `eweights(n, lambda)`. The form `eweights(1:n, lambda)` returns integer weights for an empty range, so Julia infers a `Union` for every call, and a risk measure that resolves the weights then infers no concrete type.
 
 An implementation must give both methods. A call on a shape that has no method does not compute an unweighted result. It raises [`ObservationWeightsError`](@ref), and the message names the methods to write.
 
 ```jldoctest
-julia> struct PartialWeights <: PortfolioOptimisers.DynamicAbstractWeights end
+julia> struct PartialWeights <: PortfolioOptimisers.AbstractDynamicWeights end
 
 julia> function PortfolioOptimisers.get_observation_weights(w::PartialWeights,
                                                             X::PortfolioOptimisers.VecNum;
@@ -253,7 +253,7 @@ julia> PortfolioOptimisers.get_observation_weights(PartialWeights(), 1:3)
  1.0
 
 julia> PortfolioOptimisers.get_observation_weights(PartialWeights(), ones(3, 10))
-ERROR: ObservationWeightsError: PartialWeights is a DynamicAbstractWeights with no `get_observation_weights` method for a 2-dimensional input of size (3, 10). Implement `get_observation_weights(w::PartialWeights, X::VecNum; kwargs...)` and/or `get_observation_weights(w::PartialWeights, X::MatNum; dims::Int = 1, kwargs...)`, or pass a `StatsBase.AbstractWeights` instead (or `nothing` to compute unweighted). See the `DynamicAbstractWeights` docstring for a worked example.
+ERROR: ObservationWeightsError: PartialWeights is an AbstractDynamicWeights with no `get_observation_weights` method for a 2-dimensional input of size (3, 10). Implement `get_observation_weights(w::PartialWeights, X::VecNum; kwargs...)` and/or `get_observation_weights(w::PartialWeights, X::MatNum; dims::Int = 1, kwargs...)`, or pass a `StatsBase.AbstractWeights` instead (or `nothing` to compute unweighted). See the `AbstractDynamicWeights` docstring for a worked example.
 Stacktrace:
 [...]
 ```
@@ -266,7 +266,7 @@ Stacktrace:
   - [`get_observation_weights`](@ref)
   - [`StatsBase.AbstractWeights`](https://juliastats.org/StatsBase.jl/stable/weights/)
 """
-abstract type DynamicAbstractWeights <: AbstractEstimator end
+abstract type AbstractDynamicWeights <: AbstractEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -276,15 +276,15 @@ All optimisers and optimisation components must subtype `AbstractOptimisationEst
 
 # Interfaces
 
-`AbstractOptimisationEstimator` declares no method of its own. It has the default method of [`port_opt_view`](@ref), which returns the estimator unchanged. It has two subtypes. Subtype [`BaseOptimisationEstimator`](@ref) for a configuration that an optimiser holds, and [`OptimisationEstimator`](@ref) for an estimator that [`optimise`](@ref) runs.
+`AbstractOptimisationEstimator` declares no method of its own. It has the default method of [`port_opt_view`](@ref), which returns the estimator unchanged. It has two subtypes. Subtype [`AbstractBaseOptimisationEstimator`](@ref) for a configuration that an optimiser holds, and [`AbstractPortfolioOptimiser`](@ref) for an estimator that [`optimise`](@ref) runs.
 
-This file declares the root, and not the file of the optimisers, because a field bound earlier in the load order names it. `VarianceFraction.w0` accepts a [`NonFiniteAllocationOptimisationEstimator`](@ref) as its reference portfolio. `src/11_UncertaintySets/` declares `VarianceFraction`, and it loads before `src/17_Optimisation/`. The library prefers a type bound to a runtime check, so the types that the bound names moved to this file, and the bound stayed. [`CrossValidationEstimator`](@ref) is in this file for the same reason.
+This file declares the root, and not the file of the optimisers, because a field bound earlier in the load order names it. `VarianceFraction.w0` accepts an [`AbstractNonFiniteAllocationOptimisationEstimator`](@ref) as its reference portfolio. `src/11_UncertaintySets/` declares `VarianceFraction`, and it loads before `src/17_Optimisation/`. The library prefers a type bound to a runtime check, so the types that the bound names moved to this file, and the bound stayed. [`AbstractCrossValidationEstimator`](@ref) is in this file for the same reason.
 
 # Related
 
-  - [`BaseOptimisationEstimator`](@ref)
-  - [`OptimisationEstimator`](@ref)
-  - [`NonFiniteAllocationOptimisationEstimator`](@ref)
+  - [`AbstractBaseOptimisationEstimator`](@ref)
+  - [`AbstractPortfolioOptimiser`](@ref)
+  - [`AbstractNonFiniteAllocationOptimisationEstimator`](@ref)
 """
 abstract type AbstractOptimisationEstimator <: AbstractEstimator end
 """
@@ -292,15 +292,15 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for portfolio optimisation estimators that produce portfolio weights.
 
-All optimisers that `optimise` can run must subtype `OptimisationEstimator`.
+All optimisers that `optimise` can run must subtype `AbstractPortfolioOptimiser`.
 
 # Interfaces
 
-To implement a new optimiser, subtype `OptimisationEstimator`, give it an `fb` field, and implement the method below.
+To implement a new optimiser, subtype `AbstractPortfolioOptimiser`, give it an `fb` field, and implement the method below.
 
-## `_optimise`
+## `optimise_once`
 
-  - `_optimise(opt::MyOptimiser, rd::ReturnsResult, args...; kwargs...) -> OptimisationResult`: Solves the problem that `opt` states over the data in `rd`, and returns the result type of the optimiser.
+  - `optimise_once(opt::MyOptimiser, rd::ReturnsResult, args...; kwargs...) -> AbstractOptimisationResult`: Solves the problem that `opt` states over the data in `rd`, and returns the result type of the optimiser.
 
 ### Arguments
 
@@ -310,7 +310,7 @@ To implement a new optimiser, subtype `OptimisationEstimator`, give it an `fb` f
 
 ### Returns
 
-  - `res::OptimisationResult`: The result. Its `retcode` decides whether [`optimise`](@ref) moves on to the fallback.
+  - `res::AbstractOptimisationResult`: The result. Its `retcode` decides whether [`optimise`](@ref) moves on to the fallback.
 
 ## The `fb` field
 
@@ -318,10 +318,10 @@ To implement a new optimiser, subtype `OptimisationEstimator`, give it an `fb` f
 
 # Related
 
-  - [`NonFiniteAllocationOptimisationEstimator`](@ref)
+  - [`AbstractNonFiniteAllocationOptimisationEstimator`](@ref)
   - [`AbstractOptimisationEstimator`](@ref)
 """
-abstract type OptimisationEstimator <: AbstractOptimisationEstimator end
+abstract type AbstractPortfolioOptimiser <: AbstractOptimisationEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -329,15 +329,15 @@ Abstract supertype for portfolio optimisation estimators that produce continuous
 
 # Interfaces
 
-`NonFiniteAllocationOptimisationEstimator` adds no method to [`OptimisationEstimator`](@ref). It marks the optimisers whose weights are continuous. The cross-validation and meta-optimisation entry points accept an optimiser only when it has this mark. [`OptE_Opt`](@ref) is the union of these optimisers and of their results.
+`AbstractNonFiniteAllocationOptimisationEstimator` adds no method to [`AbstractPortfolioOptimiser`](@ref). It marks the optimisers whose weights are continuous. The cross-validation and meta-optimisation entry points accept an optimiser only when it has this mark. [`OptE_Opt`](@ref) is the union of these optimisers and of their results.
 
 # Related
 
-  - [`OptimisationEstimator`](@ref)
-  - [`NaiveOptimisationEstimator`](@ref)
-  - [`ClusteringOptimisationEstimator`](@ref)
+  - [`AbstractPortfolioOptimiser`](@ref)
+  - [`AbstractNaiveOptimisationEstimator`](@ref)
+  - [`AbstractClusteringOptimisationEstimator`](@ref)
 """
-abstract type NonFiniteAllocationOptimisationEstimator <: OptimisationEstimator end
+abstract type AbstractNonFiniteAllocationOptimisationEstimator <: AbstractPortfolioOptimiser end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
@@ -537,7 +537,7 @@ A rule is a marker for dispatch, and it holds no data. A new rule needs a method
 
 # Related
 
-  - [`RefuseIndefiniteWarmUp`](@ref)
+  - [`RefuseIndefiniteWarmup`](@ref)
   - [`ClipIndefiniteBlock`](@ref)
   - [`ScoreIndefiniteBlock`](@ref)
 """
@@ -681,9 +681,9 @@ julia> PortfolioOptimisers.unpriced_asset_mask(SilentDrop(), BitVector([1, 0, 1]
   - [`AbstractRelistingAlgorithm`](@ref)
 """
 abstract type AbstractUnpricedAssetAlgorithm <: AbstractAlgorithm end
-public AbstractPartialFitState, DynamicAbstractWeights, AbstractOptimisationEstimator,
-       OptimisationEstimator, NonFiniteAllocationOptimisationEstimator, AbstractCentring,
-       AbstractRegimeDebias, AbstractZeroStartDebias, AbstractHacVolatility,
-       AbstractCorrelationVolatility, AbstractIndefiniteBlockRule, AbstractLevelRecursion,
-       AbstractHolidayPairRule, AbstractPairVarianceRule, AbstractUnpricedAssetAlgorithm,
-       CrossValidationEstimator
+public AbstractPartialFitState, AbstractDynamicWeights, AbstractOptimisationEstimator,
+       AbstractPortfolioOptimiser, AbstractNonFiniteAllocationOptimisationEstimator,
+       AbstractCentring, AbstractRegimeDebias, AbstractZeroStartDebias,
+       AbstractHacVolatility, AbstractCorrelationVolatility, AbstractIndefiniteBlockRule,
+       AbstractLevelRecursion, AbstractHolidayPairRule, AbstractPairVarianceRule,
+       AbstractUnpricedAssetAlgorithm, AbstractCrossValidationEstimator

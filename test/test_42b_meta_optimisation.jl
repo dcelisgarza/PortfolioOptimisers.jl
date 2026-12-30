@@ -34,7 +34,7 @@
     # The normalised inner weight matrix, written from its definition.
     wtilde(W) = abs.(W) ./ map(x -> iszero(x) ? one(x) : x, sum(abs.(W); dims = 1))
     opti = [InverseVolatility(), EqualWeighted(), InverseVolatility()]
-    cv = KFold(; n = 4)
+    cv = KFold(; n_folds = 4)
 
     @testset "combination_weights is its closed form" begin
         s = [3.0, 1.0, 2.0]
@@ -119,7 +119,8 @@
         wbad = WeightBounds(; lb = fill(0.2, N), ub = fill(0.2, N))
         rbad = optimise(InverseVolatility(; wb = wbad), rd)
         @test rbad.retcode isa OptimisationFailure
-        resi_bad = PO.NonFiniteAllocationOptimisationResult[r.resi[1], rbad, r.resi[3]]
+        resi_bad = PO.AbstractNonFiniteAllocationOptimisationResult[r.resi[1], rbad,
+                                                                    r.resi[3]]
 
         rc, w = PO.outer_optimisation_finaliser(r.wb, wf, r.resi, OptimisationSuccess(),
                                                 r.reso.w, W, false)
@@ -231,7 +232,7 @@
                                              PO.FullUniverse(), rd, cv,
                                              PO.FLoops.SequentialEx())
         preds5 = PO.sub_portfolio_predictions(PO.MultiPeriodPredictionResult, opti,
-                                              PO.FullUniverse(), rd, KFold(; n = 5),
+                                              PO.FullUniverse(), rd, KFold(; n_folds = 5),
                                               PO.FLoops.SequentialEx())
         @test_throws DimensionMismatch PO.assert_fold_alignment([preds[1], preds5[2]])
         rd_shift = ReturnsResult(; nx = string.(1:N), X = X, ts = ts .+ PO.Dates.Day(1))
@@ -261,7 +262,7 @@
             return acc
         end
         @test !any(s -> hasfield(Base.unwrap_unionall(s), :rng),
-                   leaves(PO.OptimisationCrossValidationEstimator))
+                   leaves(PO.AbstractOptimisationCrossValidationEstimator))
     end
 
     @testset "cv and scorer are flat fields, and a scorer needs a combinatorial scheme" begin
@@ -357,7 +358,7 @@ end
     ew = EqualWeighted()
     ivo = InverseVolatility()
     opti = [ivo, ew]
-    cv = KFold(; n = 4)
+    cv = KFold(; n_folds = 4)
     # The closed form of `InverseVolatility` on a returns matrix, the outer map `𝒪` here.
     inverse_volatility(R) = (v = 1 ./ vec(std(R; dims = 1)); v / sum(v))
     inner_weights(res) = hcat([x.w for x in res.resi]...)
@@ -416,8 +417,9 @@ end
         @test all(x -> isa(x, OptimisationSuccess), res.retcode)
         @test all(res.w[k] ≈ W * res.reso.w[k] for k in 1:3)
         # `set_retcode` fails one point and keeps every other field.
-        rcs = PO.OptimisationReturnCode[res.retcode[1], OptimisationFailure(; res = "drop"),
-                                        res.retcode[3]]
+        rcs = PO.AbstractOptimisationReturnCode[res.retcode[1],
+                                                OptimisationFailure(; res = "drop"),
+                                                res.retcode[3]]
         rs = PO.set_retcode(res, rcs)
         @test rs.retcode[2] isa OptimisationFailure
         @test rs.w === res.w
@@ -601,7 +603,7 @@ end
 
     @testset "the time-dependent methods" begin
         st = Stacking(; opti = opti, opto = ivo, ex = sex)
-        ctx = PO.TimeDependentContext(; i = 2, n = 2, rd = rd, train_idx = 1:100,
+        ctx = PO.TimeDependentContext(; i = 2, n_folds = 2, rd = rd, train_idx = 1:100,
                                       test_idx = 101:120, w_prev = nothing,
                                       path_id = nothing)
         @test !PO.is_time_dependent(st)
@@ -861,7 +863,7 @@ end
         # The same optimisers pass with estimators in those slots.
         @test NestedClustered(; opti = HierarchicalRiskParity(),
                               opto = InverseVolatility()) isa NestedClustered
-        cv = KFold(; n = 2)
+        cv = KFold(; n_folds = 2)
         @test NestedClustered(; opti = InverseVolatility(),
                               opto = NestedClustered(; opti = InverseVolatility(),
                                                      opto = InverseVolatility(), cv = cv)) isa
@@ -905,7 +907,7 @@ end
     end
 
     @testset "a static optimiser passes through the fold resolution" begin
-        ctx = TimeDependentContext(; i = 2, n = 2, rd = rd, train_idx = [1:20, 1:40],
+        ctx = TimeDependentContext(; i = 2, n_folds = 2, rd = rd, train_idx = [1:20, 1:40],
                                    test_idx = [21:40, 41:60])
         @test !PO.is_time_dependent(nco)
         @test PO.update_time_dependent_estimator(nco, ctx) === nco
@@ -944,7 +946,7 @@ end
     # The bounds fix a total of 1.8, so this solve fails with finite weights.
     badf = InverseVolatility(; wb = WeightBounds(; lb = 0.2, ub = 0.2))
     ew, ivo = EqualWeighted(), InverseVolatility()
-    cvs = (nothing, KFold(; n = 3),
+    cvs = (nothing, KFold(; n_folds = 3),
            CombinatorialCrossValidation(; n_folds = 4, n_test_folds = 2))
     stack(opti, opto; kwargs...) = Stacking(; opti = opti, opto = opto, ex = seq, kwargs...)
 
@@ -1021,7 +1023,7 @@ end
     end
 
     @testset "NestedClustered gives a dropped cluster zero weight" begin
-        cle = ClustersEstimator(; onc = OptimalNumberClusters(; alg = 3))
+        cle = ClustersEstimator(; onc = OptimalNumberClusters(; k = 3))
         ref = optimise(NestedClustered(; opti = ew, opto = ew, cle = cle, ex = seq), rd)
         cls = [findall(==(k), PO.assignments(ref.clr)) for k in 1:(ref.clr.k)]
         mu = vec(mean(X; dims = 1))

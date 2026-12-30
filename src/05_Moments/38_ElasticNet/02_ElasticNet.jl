@@ -89,7 +89,7 @@ $(DocStringExtensions.FIELDS)
     """
     Whether each column is penalised. It is `false` at the intercept column alone.
     """
-    pen
+    penalised
     """
     The weighted squared norm of each column. It is zero for a column of zeros, and the coefficient of that column is then zero.
     """
@@ -171,7 +171,7 @@ $(DocStringExtensions.FIELDS)
         sdiv::Option{<:AbstractStrengthDivergence} = nothing,
         ve::Option{<:StatsBase.CovarianceEstimator} = nothing,
         w::Option{<:ObsWeights} = nothing,
-        ic::Option{<:Integer} = nothing
+        intercept_col::Option{<:Integer} = nothing
     ) -> ElasticNet
 
 Keywords correspond to the struct's fields. The constructor passes `w` to `ve` through [`factory`](@ref).
@@ -184,24 +184,24 @@ Keywords correspond to the struct's fields. The constructor passes `w` to `ve` t
   - `strength` does not read the observations, as [`reads_observations`](@ref) states. An `ArgumentError` is thrown otherwise.
   - `gap_tol >= 0`. A `DomainError` is thrown otherwise.
   - If `w` is a vector, `!isempty(w)`. An `IsEmptyError` is thrown otherwise.
-  - If `ic` is not `nothing`, `ic >= 1`. A `DomainError` is thrown otherwise.
+  - If `intercept_col` is not `nothing`, `intercept_col >= 1`. A `DomainError` is thrown otherwise.
 
 # Examples
 
 ```jldoctest
 julia> ElasticNet()
 ElasticNet
-     theta ┼ Float64: 0.99
-  strength ┼ MiddleOfPath
-           │   ratio ┴ Float64: 0.001
-       alg ┼ CoordinateDescent
-           │   max_iters ┼ Int64: 10000
-           │         tol ┴ Float64: 1.0e-10
-   gap_tol ┼ Float64: 1.0e-8
-      sdiv ┼ nothing
-        ve ┼ nothing
-         w ┼ nothing
-        ic ┴ nothing
+          theta ┼ Float64: 0.99
+       strength ┼ MiddleOfPath
+                │   ratio ┴ Float64: 0.001
+            alg ┼ CoordinateDescent
+                │   max_iters ┼ Int64: 10000
+                │         tol ┴ Float64: 1.0e-10
+        gap_tol ┼ Float64: 1.0e-8
+           sdiv ┼ nothing
+             ve ┼ nothing
+              w ┼ nothing
+  intercept_col ┴ nothing
 
 julia> X = [1.0 0.5; 1.0 -0.2; 1.0 0.9; 1.0 0.1];
 
@@ -273,12 +273,12 @@ true
     """
     The index of the column of ones that the estimator names with [`InterceptColumn`](@ref), or `nothing`. The fit does not penalise or standardise that column.
     """
-    ic
+    intercept_col
     function ElasticNet(theta::Real, strength::AbstractPenaltyStrength,
                         alg::AbstractElasticNetAlgorithm, gap_tol::Real,
                         sdiv::Option{<:AbstractStrengthDivergence},
                         ve::Option{<:StatsBase.CovarianceEstimator},
-                        w::Option{<:ObsWeights}, ic::Option{<:Integer})
+                        w::Option{<:ObsWeights}, intercept_col::Option{<:Integer})
         @argcheck(zero(theta) <= theta <= one(theta),
                   DomainError(theta, "theta must be in [0, 1]"))
         @argcheck(!(iszero(theta) && isa(strength, MiddleOfPath)),
@@ -294,10 +294,11 @@ true
         if isa(w, AbstractVector)
             @argcheck(!isempty(w), IsEmptyError)
         end
-        if !isnothing(ic)
-            @argcheck(ic >= 1, DomainError(ic, "ic must be at least 1"))
+        if !isnothing(intercept_col)
+            @argcheck(intercept_col >= 1,
+                      DomainError(intercept_col, "intercept_col must be at least 1"))
         end
-        fs = (theta, strength, alg, gap_tol, sdiv, ve, w, ic)
+        fs = (theta, strength, alg, gap_tol, sdiv, ve, w, intercept_col)
         return new{map(typeof, fs)...}(fs...)
     end
 end
@@ -308,8 +309,8 @@ function ElasticNet(; theta::Real = 0.99,
                     sdiv::Option{<:AbstractStrengthDivergence} = nothing,
                     ve::Option{<:StatsBase.CovarianceEstimator} = nothing,
                     w::Option{<:ObsWeights} = nothing,
-                    ic::Option{<:Integer} = nothing)::ElasticNet
-    return ElasticNet(theta, strength, alg, gap_tol, sdiv, factory(ve, w), w, ic)
+                    intercept_col::Option{<:Integer} = nothing)::ElasticNet
+    return ElasticNet(theta, strength, alg, gap_tol, sdiv, factory(ve, w), w, intercept_col)
 end
 """
     Lasso(; kwargs...) -> ElasticNet
@@ -338,15 +339,15 @@ A lasso can have more than one minimiser when two columns are equal, or when the
 ```jldoctest
 julia> Lasso(; strength = FixedStrength(; gamma = 0.5))
 ElasticNet
-     theta ┼ Int64: 1
-  strength ┼ FixedStrength
-           │   gamma ┴ Float64: 0.5
-       alg ┼ LeastAngleRegression()
-   gap_tol ┼ Float64: 1.0e-8
-      sdiv ┼ nothing
-        ve ┼ nothing
-         w ┼ nothing
-        ic ┴ nothing
+          theta ┼ Int64: 1
+       strength ┼ FixedStrength
+                │   gamma ┴ Float64: 0.5
+            alg ┼ LeastAngleRegression()
+        gap_tol ┼ Float64: 1.0e-8
+           sdiv ┼ nothing
+             ve ┼ nothing
+              w ┼ nothing
+  intercept_col ┴ nothing
 ```
 
 # Related
@@ -398,7 +399,7 @@ Return a new [`ElasticNet`](@ref) whose fit leaves the column of ones that an es
 
 # Algorithm
 
- 1. Rebuild `tgt` with `ic.k` in place of `tgt.ic` and every other field unchanged, through [`rebuild_struct`](@ref).
+ 1. Rebuild `tgt` with `ic.k` in place of `tgt.intercept_col` and every other field unchanged, through [`rebuild_struct`](@ref).
 
 # Arguments
 
@@ -416,14 +417,14 @@ Return a new [`ElasticNet`](@ref) whose fit leaves the column of ones that an es
   - [`factory`](@ref)
 """
 function factory(tgt::ElasticNet, ic::InterceptColumn)::ElasticNet
-    return rebuild_struct(tgt, (; ic = ic.k))
+    return rebuild_struct(tgt, (; intercept_col = ic.k))
 end
 """
     regression_target_weights(tgt::ElasticNet)
 
 Return the observation weights that an [`ElasticNet`](@ref) carries into its fit, or `nothing`.
 
-The method returns `tgt.w` as it is, so it does not resolve a [`DynamicAbstractWeights`](@ref) against a design.
+The method returns `tgt.w` as it is, so it does not resolve an [`AbstractDynamicWeights`](@ref) against a design.
 
 # Arguments
 
@@ -447,7 +448,7 @@ end
 
 Return whether the fit of the elastic net to a constant response is that constant as the intercept and zero as every other coefficient.
 
-The loss is the sum of squared residuals, and the penalty is zero at factor coefficients of zero. When an [`InterceptColumn`](@ref) names the column of ones, the fit leaves the intercept out of the penalty, and the answer is `true`. A target with `ic = nothing` shrinks each coefficient, and the answer is `false`.
+The loss is the sum of squared residuals, and the penalty is zero at factor coefficients of zero. When an [`InterceptColumn`](@ref) names the column of ones, the fit leaves the intercept out of the penalty, and the answer is `true`. A target with `intercept_col = nothing` shrinks each coefficient, and the answer is `false`.
 
 # Arguments
 
@@ -455,7 +456,7 @@ The loss is the sum of squared residuals, and the penalty is zero at factor coef
 
 # Returns
 
-  - `flag::Bool`: `true` when `tgt.ic` names the intercept.
+  - `flag::Bool`: `true` when `tgt.intercept_col` names the intercept.
 
 # Related
 
@@ -464,7 +465,7 @@ The loss is the sum of squared residuals, and the penalty is zero at factor coef
   - [`AbstractRegressionTarget`](@ref)
 """
 function is_constant_preserving(tgt::ElasticNet)::Bool
-    return !isnothing(tgt.ic)
+    return !isnothing(tgt.intercept_col)
 end
 """
     obs_weights_view(tgt::ElasticNet, i) -> ElasticNet
@@ -752,7 +753,7 @@ Return the standardised design of an [`ElasticNet`](@ref), the design with each 
 
 # Algorithm
 
- 1. When `tgt.ve` is `nothing`, set the scale `s` to `nothing`. Otherwise `s` is the standard deviation of each column of `X` under `tgt.ve`, through [`library_covariance_estimator`](@ref). Put one in place of a zero, and in place of the intercept column `tgt.ic`.
+ 1. When `tgt.ve` is `nothing`, set the scale `s` to `nothing`. Otherwise `s` is the standard deviation of each column of `X` under `tgt.ve`, through [`library_covariance_estimator`](@ref). Put one in place of a zero, and in place of the intercept column `tgt.intercept_col`.
  2. Divide each column of `X` by its entry of `s`, which gives `P`. When `s` is `nothing`, `P` is `X`.
  3. Resolve `tgt.w` against `X` with [`fit_observation_weights`](@ref), and scale it with [`kish_frequency_weights`](@ref), which gives `v`. When `v` is `nothing`, `Q` is `P`. Otherwise multiply each row of `P` by its entry of `v`, which gives `Q`.
 
@@ -780,8 +781,8 @@ function elastic_net_design(tgt::ElasticNet, X::MatNum)
     else
         sd = map(v -> iszero(v) ? one(v) : v,
                  vec(Statistics.std(library_covariance_estimator(tgt.ve), X; dims = 1)))
-        if !isnothing(tgt.ic)
-            sd[tgt.ic] = one(eltype(sd))
+        if !isnothing(tgt.intercept_col)
+            sd[tgt.intercept_col] = one(eltype(sd))
         end
         sd
     end
@@ -798,7 +799,7 @@ Return the problem of an [`ElasticNet`](@ref) on a design and a response, the sc
 # Algorithm
 
  1. Build the standardised design `P`, the weighted design `Q`, the scale `s` and the weights `v` with [`elastic_net_design`](@ref).
- 2. Mark the penalised columns in `pen`: every column but `tgt.ic`. Compute `nrm2`, the weighted squared norm of each column.
+ 2. Mark the penalised columns in `pen`: every column but `tgt.intercept_col`. Compute `nrm2`, the weighted squared norm of each column.
  3. Start from the coefficients `z` at zero and the residual `r` equal to `y`. With an intercept column, fit that column alone first, and take its residual as `r`.
  4. Compute `lim`, the largest duality gap that raises no warning. It is `tgt.gap_tol` times the weighted sum of squares of `r`, plus a rounding term. That term is the rounding unit of the element type times `yy`, the weighted sum of squares of `y`.
  5. Compute `g`, the product of each penalised column of `Q` with `r`.
@@ -827,17 +828,18 @@ function elastic_net_problem(tgt::ElasticNet, X::MatNum, y::VecNum)
     P, Q, s, v = elastic_net_design(tgt, X)
     n = size(P, 2)
     pen = fill(true, n)
-    if !isnothing(tgt.ic)
-        pen[tgt.ic] = false
+    if !isnothing(tgt.intercept_col)
+        pen[tgt.intercept_col] = false
     end
     nrm2 = vec(sum(P .* Q; dims = 1))
     z = zeros(promote_type(eltype(Q), eltype(y)), n)
     r = copyto!(similar(y, eltype(z)), y)
     V = isnothing(v) ? LinearAlgebra.I : LinearAlgebra.Diagonal(v)
     yy = LinearAlgebra.dot(y, V, y)
-    if !isnothing(tgt.ic)
-        z[tgt.ic] = LinearAlgebra.dot(view(Q, :, tgt.ic), y) / nrm2[tgt.ic]
-        r .-= z[tgt.ic] .* view(P, :, tgt.ic)
+    if !isnothing(tgt.intercept_col)
+        z[tgt.intercept_col] = LinearAlgebra.dot(view(Q, :, tgt.intercept_col), y) /
+                               nrm2[tgt.intercept_col]
+        r .-= z[tgt.intercept_col] .* view(P, :, tgt.intercept_col)
     end
     lim = tgt.gap_tol * LinearAlgebra.dot(r, V, r) + eps(eltype(z)) * yy
     g = [LinearAlgebra.dot(view(Q, :, k), r) for k in findall(pen)]
@@ -877,10 +879,10 @@ Return the fitted model of an [`ElasticNet`](@ref) from its coefficients at one 
 """
 function elastic_net_fit(tgt::ElasticNet, prob::ElasticNetProblem, s::Option{<:VecNum},
                          z::VecNum, lam::Number, ridge::VecNum, lim::Number)
-    (; P, Q, y, v, pen, nrm2, g) = prob
+    (; P, Q, y, v, penalised, nrm2, g) = prob
     res = P * z
     res .= y .- res
-    sys = (; P = P, Q = Q, y = y, z = z, res = res, pen = pen, ridge = ridge, g = g,
+    sys = (; P = P, Q = Q, y = y, z = z, res = res, pen = penalised, ridge = ridge, g = g,
            lam = lam, nrm2 = nrm2, w = v)
     cnt = elastic_net_counts(tgt, sys)
     gap = elastic_net_gap!(tgt, sys, cnt.rss)
@@ -927,14 +929,14 @@ Fit an [`ElasticNet`](@ref) to the design `X` and the response `y`.
 """
 function StatsAPI.fit(tgt::ElasticNet, X::MatNum, y::VecNum)
     prob, s, lim = elastic_net_problem(tgt, X, y)
-    (; pen, z, g) = prob
+    (; penalised, z, g) = prob
     lam = penalty_strength(tgt.strength, g, tgt.theta)
     @argcheck(zero(lam) <= lam < Inf,
               DomainError(lam,
                           "the strength rule must return a strength that is not negative and is finite. A NaN in the design or in the response makes MiddleOfPath return NaN"))
-    ridge = (lam * (one(tgt.theta) - tgt.theta)) .* pen
+    ridge = (lam * (one(tgt.theta) - tgt.theta)) .* penalised
     if !all(iszero, g)
-        a = (lam * tgt.theta) .* pen
+        a = (lam * tgt.theta) .* penalised
         z = elastic_net_solve(tgt.alg, prob, a, ridge)
     end
     return elastic_net_fit(tgt, prob, s, z, lam, ridge, lim)
@@ -1043,12 +1045,12 @@ Each term of the gap is non-negative, so the form subtracts no two large numbers
 """
 function elastic_net_gap!(tgt::ElasticNet, sys::NamedTuple, rss::Number)
     (; P, Q, z, res, pen, lam, nrm2) = sys
-    (; theta, ic) = tgt
+    (; theta, intercept_col) = tgt
     ga = zero(rss)
-    if !isnothing(ic)
-        m = LinearAlgebra.dot(view(Q, :, ic), res) / nrm2[ic]
-        res .-= m .* view(P, :, ic)
-        ga = m^2 * nrm2[ic]
+    if !isnothing(intercept_col)
+        m = LinearAlgebra.dot(view(Q, :, intercept_col), res) / nrm2[intercept_col]
+        res .-= m .* view(P, :, intercept_col)
+        ga = m^2 * nrm2[intercept_col]
     end
     c = transpose(Q) * res
     if iszero(lam)
@@ -1219,9 +1221,9 @@ function strength_divergence(::StrengthDivergence, tgt::ElasticNet, sys::NamedTu
     pA = pen[A]
     dz = -(Mi * (((one(tgt.theta) - tgt.theta) .* zA .+ tgt.theta .* sign.(zA)) .* pA))
     v = view(P, :, A) * dz
-    if !isnothing(tgt.ic)
-        v .-= (LinearAlgebra.dot(view(Q, :, tgt.ic), v) / nrm2[tgt.ic]) .*
-              view(P, :, tgt.ic)
+    if !isnothing(tgt.intercept_col)
+        v .-= (LinearAlgebra.dot(view(Q, :, tgt.intercept_col), v) /
+               nrm2[tgt.intercept_col]) .* view(P, :, tgt.intercept_col)
     end
     return LinearAlgebra.dot(dg, transpose(view(Q, :, pen)) * v)
 end

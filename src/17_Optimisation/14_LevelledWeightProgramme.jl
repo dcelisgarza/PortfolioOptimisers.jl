@@ -62,7 +62,7 @@ function divides_by_target(::Union{RelativeWeightDeviation, EntropicProjection,
 end
 function level_weights(wf::JuMPWeightFinaliser, wb::WeightBounds, w::VecNum,
                        wl::WeightLevels)
-    alg::WfF_ProjG = wf.alg
+    alg::WfF_ProjG = wf.obj
     if !divides_by_target(alg)
         return w
     end
@@ -84,12 +84,12 @@ end
 function finalise_start_weights(wf::JuMPWeightFinaliser, wb::WeightBounds, w::VecNum,
                                 wl::WeightLevels, ctx::Vararg{Any, N}) where {N}
     w0 = level_weights(wf, wb, w, wl)
-    wl = isnothing(minimiser_levels(wf.alg, wl)) ? nothing : wl
+    wl = isnothing(minimiser_levels(wf.obj, wl)) ? nothing : wl
     return finalise_weight_bounds(wf, wb, w0, ctx...; wl = wl)
 end
 function moved_weight_levels(wf::JuMPWeightFinaliser, wb::WeightBounds, w0::VecNum,
                              w::VecNum, wl::WeightLevels)
-    ml = holds_block_slot(wf.cbe) ? nothing : minimiser_levels(wf.alg, wl)
+    ml = holds_block_slot(wf.cbe) ? nothing : minimiser_levels(wf.obj, wl)
     if isnothing(ml) || ml !== wl && w != w0
         return nothing
     end
@@ -173,7 +173,7 @@ function minimiser_levels(::Any, ::WeightLevels)::Nothing
     return nothing
 end
 function minimiser_levels(alg::ErrorWeightFinaliser, wl::WeightLevels)
-    return isa(alg.dev, RelativeWeightDeviation) ? minimiser_levels(alg.alg, wl) : nothing
+    return isa(alg.dev, RelativeWeightDeviation) ? minimiser_levels(alg.norm, wl) : nothing
 end
 function minimiser_levels(::Union{EntropicProjection, LInfNorm}, wl::WeightLevels)
     return wl
@@ -203,7 +203,7 @@ Tells whether a norm is the largest absolute entry: an [`LInfNorm`](@ref), or an
   - [`hold_level!`](@ref)
   - [`release_penalty_stages!`](@ref)
 """
-function takes_max_norm(alg::NormError)::Bool
+function takes_max_norm(alg::AbstractNormError)::Bool
     return isa(alg, LInfNorm) || isa(alg, LpNorm) && isinf(alg.p)
 end
 """
@@ -386,7 +386,7 @@ function set_level_term!(model::JuMP.Model, alg::ErrorWeightFinaliser, j::Intege
     t = state_set!(model, Symbol(""), :level_t_, j,
                    JuMP.@variable(model, base_name = "level_t_$j"))
     state_set!(model, Symbol(""), :level_cone_, j,
-               set_norm_error_epigraph!(model, t, get_w(model)[a] ⊙ r, alg.alg))
+               set_norm_error_epigraph!(model, t, get_w(model)[a] ⊙ r, alg.norm))
     return state_set!(model, Symbol(""), :level_term_, j, JuMP.@expression(model, 0 + t))
 end
 function set_level_term!(model::JuMP.Model, proj::AbstractProjectionGeometry, j::Integer,
@@ -449,7 +449,7 @@ Where:
 """
 function hold_level!(model::JuMP.Model, alg::ErrorWeightFinaliser, j::Integer, a::VecInt,
                      lo::VecNum)::Nothing
-    return hold_level!(model, alg.alg, j, a, lo)
+    return hold_level!(model, alg.norm, j, a, lo)
 end
 function hold_level!(model::JuMP.Model, ::Any, j::Integer, ::VecInt, ::VecNum)::Nothing
     f = state_get(model, Symbol(""), :level_term_, j)
@@ -571,7 +571,7 @@ Where:
 function set_level_barrier!(model::JuMP.Model, alg::ErrorWeightFinaliser, ::VecInt,
                             wi::VecNum, wl::WeightLevels, hi::VecNum)
     ind = mip_indicators(model)
-    if !isa(alg.alg, L1Norm) || !isa(ind, Union{HeldIndicators, LongShortIndicators})
+    if !isa(alg.norm, L1Norm) || !isa(ind, Union{HeldIndicators, LongShortIndicators})
         return zero(eltype(wi))
     end
     above = findall((wl.k .> 0) .& (wl.c .> zero(eltype(wl.c))) .& (hi .> zero(eltype(hi))))
@@ -647,7 +647,7 @@ end
     penalty_level(pen::LimitPenaltyPlacement, alg::LpNorm, M::Number) -> Number
     penalty_level(pen::LimitPenaltyPlacement, alg::LInfNorm, M::Number) -> Number
     penalty_level(pen::LimitPenaltyPlacement, alg::Union{L1Norm, SquaredL2Norm}, M::Number) -> Number
-    penalty_level(pen::LevelZeroPenaltyPlacement, alg::NormError, M::Number) -> Number
+    penalty_level(pen::LevelZeroPenaltyPlacement, alg::AbstractNormError, M::Number) -> Number
 
 Gives the level at which the Objective Penalty enters the sequence of solves, when `M` is the highest level that holds a weight.
 
@@ -683,7 +683,7 @@ An [`LInfNorm`](@ref), and an [`LpNorm`](@ref) of an infinite order, take the li
   - [`penalty_stage`](@ref)
 """
 function penalty_level(alg::ErrorWeightFinaliser, M::Number)
-    return penalty_level(alg.pen, alg.alg, M)
+    return penalty_level(alg.placement, alg.norm, M)
 end
 function penalty_level(::AbstractProjectionGeometry, M::Number)
     return zero(M)
@@ -700,7 +700,7 @@ end
 function penalty_level(::LimitPenaltyPlacement, ::Union{L1Norm, SquaredL2Norm}, M::Number)
     return zero(M)
 end
-function penalty_level(::LevelZeroPenaltyPlacement, ::NormError, M::Number)
+function penalty_level(::LevelZeroPenaltyPlacement, ::AbstractNormError, M::Number)
     return zero(M)
 end
 """
@@ -930,14 +930,14 @@ function penalty_step_term!(model::JuMP.Model, alg::WfF_ProjG, j::Integer, M::Nu
         return JuMP.@expression(model, level_penalty, op)
     end
     (; c, k) = wl
-    p = isa(alg.alg, LpNorm) ? alg.alg.p : 2
+    p = isa(alg.norm, LpNorm) ? alg.norm.p : 2
     hi = findall(==(M), k)
     A = LinearAlgebra.norm(x[hi] ./ c[hi], p)
     b = sum(view(c, iszero.(k))) / sum(wi)
     # The term of the stage reads the coefficients in units of the largest one.
     top = maximum(view(c, k .== j))
     g = b / (p * A^(p - 1) * top^p)
-    u = level_power!(model, alg.alg, state_get(model, Symbol(""), :level_term_, j))
+    u = level_power!(model, alg.norm, state_get(model, Symbol(""), :level_term_, j))
     return JuMP.@expression(model, level_penalty, op + g * u)
 end
 """
@@ -964,7 +964,7 @@ The level and the penalty have the same power of the small risk only at the leve
 """
 function level_shares_penalty(alg::WfF_ProjG, M::Number, x::Number)::Bool
     return isa(alg, ErrorWeightFinaliser) &&
-           isapprox(x, penalty_level(LimitPenaltyPlacement(), alg.alg, M))
+           isapprox(x, penalty_level(LimitPenaltyPlacement(), alg.norm, M))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1160,7 +1160,7 @@ The norm is the largest entry, see [`takes_max_norm`](@ref), and the Objective P
   - [`place_penalty_stage!`](@ref)
 """
 function floor_frees_level(alg::WfF_ProjG, x::Number)::Bool
-    return x > 0 && isa(alg, ErrorWeightFinaliser) && takes_max_norm(alg.alg)
+    return x > 0 && isa(alg, ErrorWeightFinaliser) && takes_max_norm(alg.norm)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1434,7 +1434,7 @@ The row is quadratic when a custom objective term is quadratic. It is also quadr
 function warn_quadratic_hold(model::JuMP.Model)::Nothing
     if state_has(model, Symbol(""), :level_penalty_hold) &&
        isa(shared_get(model, :op), JuMP.QuadExpr)
-        @warn("A solve of the weight finalisation model failed after a quadratic row held the penalty at its least value. A solver that takes no quadratic constraint refuses that row. Give the `JuMPWeightFinaliser` a solver that takes one, or state `ErrorWeightFinaliser(; pen = LevelZeroPenaltyPlacement())`, which adds no such row.",
+        @warn("A solve of the weight finalisation model failed after a quadratic row held the penalty at its least value. A solver that takes no quadratic constraint refuses that row. Give the `JuMPWeightFinaliser` a solver that takes one, or state `ErrorWeightFinaliser(; placement = LevelZeroPenaltyPlacement())`, which adds no such row.",
               maxlog = log_limit(:warn), _id = @log_id())
     end
     return nothing

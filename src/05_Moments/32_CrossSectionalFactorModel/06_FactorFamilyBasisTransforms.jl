@@ -1045,7 +1045,7 @@ A consumer that rebuilds the design of each observation reads the change of that
 # Related
 
   - [`unseen_member_design`](@ref)
-  - [`cs_regression_t_stats`](@ref)
+  - [`cross_sectional_regression_t_stats`](@ref)
   - [`attribution_error_pass`](@ref)
 """
 function unseen_member_change_at(P, t::Integer)
@@ -1061,7 +1061,7 @@ $(DocStringExtensions.TYPEDEF)
 
 The exposures of a design and the changes that go with them, after the rules that change the design.
 
-This type is an implementation detail and is not intended for direct use. [`cs_dropped_design`](@ref) and [`cs_regression_design`](@ref) make it for the exposure history of a regression. [`attribution_dropped_observation`](@ref) makes it for one observation. [`cs_regression_t_stats`](@ref) reads it.
+This type is an implementation detail and is not intended for direct use. [`cross_sectional_dropped_design`](@ref) and [`cross_sectional_regression_design`](@ref) make it for the exposure history of a regression. [`attribution_dropped_observation`](@ref) makes it for one observation. [`cross_sectional_regression_t_stats`](@ref) reads it.
 
 # Fields
 
@@ -1069,8 +1069,8 @@ $(DocStringExtensions.FIELDS)
 
 # Related
 
-  - [`cs_dropped_design`](@ref)
-  - [`cs_regression_design`](@ref)
+  - [`cross_sectional_dropped_design`](@ref)
+  - [`cross_sectional_regression_design`](@ref)
   - [`attribution_dropped_observation`](@ref)
   - [`unseen_member_design`](@ref)
 """
@@ -1085,8 +1085,8 @@ $(DocStringExtensions.FIELDS)
     P
 end
 """
-    cs_dropped_design(B::Arr3Num, P, dc::Nothing) -> ChangedDesign
-    cs_dropped_design(B::Arr3Num, P, dc::AbstractMatrix{Bool}) -> ChangedDesign
+    cross_sectional_dropped_design(B::Arr3Num, P, dc::Nothing) -> ChangedDesign
+    cross_sectional_dropped_design(B::Arr3Num, P, dc::AbstractMatrix{Bool}) -> ChangedDesign
 
 Return the design and the changes that a diagnostic of the factor returns reads, after the columns that the fit dropped.
 
@@ -1094,7 +1094,7 @@ Under [`DependentColumnDrop`](@ref) the fit of an observation solves the columns
 
 # Arguments
 
-  - `B`: The design of the regression, `assets × factors × observations`, from [`cs_regression_data`](@ref).
+  - `B`: The design of the regression, `assets × factors × observations`, from [`cross_sectional_regression_data`](@ref).
   - `P`: The `t => P_t` pairs on the rows of `B`.
   - `dc`: The dropped-column mask `observations × factors` on the rows of `B`, or `nothing`.
 
@@ -1105,15 +1105,15 @@ Under [`DependentColumnDrop`](@ref) the fit of an observation solves the columns
 # Related
 
   - [`ChangedDesign`](@ref)
-  - [`cs_regression_data`](@ref)
-  - [`cs_dropped_change`](@ref)
-  - [`cs_regression_t_stats`](@ref)
+  - [`cross_sectional_regression_data`](@ref)
+  - [`cross_sectional_dropped_change`](@ref)
+  - [`cross_sectional_regression_t_stats`](@ref)
   - [`CrossSectionalRegression`](@ref)
 """
-function cs_dropped_design(B::Arr3Num, P, ::Nothing)
+function cross_sectional_dropped_design(B::Arr3Num, P, ::Nothing)
     return ChangedDesign(B, P)
 end
-function cs_dropped_design(B::Arr3Num, P, dc::AbstractMatrix{Bool})
+function cross_sectional_dropped_design(B::Arr3Num, P, dc::AbstractMatrix{Bool})
     if !any(dc)
         return ChangedDesign(B, P)
     end
@@ -1127,7 +1127,7 @@ function cs_dropped_design(B::Arr3Num, P, dc::AbstractMatrix{Bool})
         d = view(dc, t, :)
         if any(d)
             Bd[:, d, t] .= zero(eltype(Bd))
-            push!(Pd, t => cs_dropped_change(Pt, d, 1:K, K, Tp))
+            push!(Pd, t => cross_sectional_dropped_change(Pt, d, 1:K, K, Tp))
         elseif !isnothing(Pt)
             push!(Pd, t => Pt)
         end
@@ -1135,12 +1135,12 @@ function cs_dropped_design(B::Arr3Num, P, dc::AbstractMatrix{Bool})
     return ChangedDesign(Bd, Pd)
 end
 """
-    cs_dropped_change(Pt::Option{<:AbstractMatrix}, d::AbstractVector{Bool},
+    cross_sectional_dropped_change(Pt::Option{<:AbstractMatrix}, d::AbstractVector{Bool},
                       cols::AbstractVector{<:Integer}, K::Integer, ::Type{T})
 
 Return the change of one observation, composed with the selection of the columns that its fit kept.
 
-The selection ``\\mathbf{S}_{t}`` is the identity of order `K` with a zero column at `cols[d]`, and the answer is ``\\mathbf{P}_{t} \\mathbf{S}_{t}``, or ``\\mathbf{S}_{t}`` when the observation has no change. [`cs_dropped_design`](@ref) states the rule.
+The selection ``\\mathbf{S}_{t}`` is the identity of order `K` with a zero column at `cols[d]`, and the answer is ``\\mathbf{P}_{t} \\mathbf{S}_{t}``, or ``\\mathbf{S}_{t}`` when the observation has no change. [`cross_sectional_dropped_design`](@ref) states the rule.
 
 # Arguments
 
@@ -1156,11 +1156,13 @@ The selection ``\\mathbf{S}_{t}`` is the identity of order `K` with a zero colum
 
 # Related
 
-  - [`cs_dropped_design`](@ref)
+  - [`cross_sectional_dropped_design`](@ref)
   - [`attribution_error_pass`](@ref)
 """
-function cs_dropped_change(Pt::Option{<:AbstractMatrix}, d::AbstractVector{Bool},
-                           cols::AbstractVector{<:Integer}, K::Integer, ::Type{T}) where {T}
+function cross_sectional_dropped_change(Pt::Option{<:AbstractMatrix},
+                                        d::AbstractVector{Bool},
+                                        cols::AbstractVector{<:Integer}, K::Integer,
+                                        ::Type{T}) where {T}
     S = Matrix{T}(LinearAlgebra.I, K, K)
     for j in view(cols, d)
         S[j, j] = zero(T)

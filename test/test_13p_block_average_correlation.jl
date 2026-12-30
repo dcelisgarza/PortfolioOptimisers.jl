@@ -16,7 +16,7 @@ end
 function bac_block(bcor; ce = Covariance(; cvg = CoveragePolicy()), links = nothing,
                    weak = nothing, pdm = nothing)
     return BlockDiagonalCovariance(; ce = ce, links = links, bcor = bcor, pdm = pdm,
-                                   weak = weak)
+                                   min_group_cor = weak)
 end
 
 @testset "1. The constructor, and the verb of one pair" begin
@@ -84,7 +84,7 @@ end
         end
         # The default repair runs after the rule.
         c = BlockDiagonalCovariance(; ce = Covariance(; cvg = CoveragePolicy()),
-                                    links = nothing, weak = nothing,
+                                    links = nothing, min_group_cor = nothing,
                                     bcor = rule(; min_obs = 3,
                                                 unfitted = BlockAverageCorrelation()))
         P = cov(c, X; groups = g)
@@ -97,7 +97,7 @@ end
     end
 end
 
-@testset "3. The check of `weak` reads the fitted pairs" begin
+@testset "3. The check of `min_group_cor` reads the fitted pairs" begin
     # Two assets with a correlation of 0.08 over four rows.
     X = [2.0 1; 1 3; 4 2; 3 5]
     g = [1, 1]
@@ -211,7 +211,7 @@ end
           [keep[1, 2], a, keep[2, 3]]
     c = CommonCorrelation(; bcor = JointRows())
     @test bac_off(cor(bac_block(c), Y; groups = g)) ≈ fill(a, 3)
-    # The default rule keeps the zero, and the check of `weak` warns on it. The average does not.
+    # The default rule keeps the zero, and the check of `min_group_cor` warns on it. The average does not.
     @test_logs (:warn, r"below 0.2: 1\.") cov(bac_block(JointRows(); weak = 0.2), Y;
                                               groups = g)
     @test_logs cov(bac_block(average(JointRows); weak = 0.2), Y; groups = g)
@@ -253,7 +253,7 @@ end
             @test cov(bac_block(bcor), X; groups = g) == S
         end
     end
-    # The check of `weak` reads the numbers that the unfitted pairs then take. Each fitted pair is
+    # The check of `min_group_cor` reads the numbers that the unfitted pairs then take. Each fitted pair is
     # above the limit, and one entry of the fourth asset is not.
     Y = [1.0 1 1 NaN; 2 2 3 NaN; 3 4 2 1; 4 3 5 3; 5 6 4 2; 6 5 6 2]
     keep = cor(Covariance(; cvg = CoveragePolicy()), Y)
@@ -276,7 +276,7 @@ end
 end
 
 # A dynamic weight type that gives its own first weights.
-struct BACWeights{T} <: PortfolioOptimisers.DynamicAbstractWeights
+struct BACWeights{T} <: PortfolioOptimisers.AbstractDynamicWeights
     w::T
 end
 function PortfolioOptimisers.get_observation_weights(d::BACWeights, x::AbstractVector;

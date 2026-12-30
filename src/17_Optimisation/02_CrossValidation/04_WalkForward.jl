@@ -10,13 +10,13 @@ Walk-forward estimators split time series data into sequential training and test
   - [`IndexWalkForward`](@ref)
   - [`DateWalkForward`](@ref)
   - [`WalkForwardResult`](@ref)
-  - [`SequentialCrossValidationEstimator`](@ref)
+  - [`AbstractSequentialCrossValidationEstimator`](@ref)
 """
-abstract type WalkForwardEstimator <: SequentialCrossValidationEstimator end
+abstract type AbstractWalkForwardEstimator <: AbstractSequentialCrossValidationEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Result type produced by [`WalkForwardEstimator`](@ref) subtypes after splitting time series data.
+Result type produced by [`AbstractWalkForwardEstimator`](@ref) subtypes after splitting time series data.
 
 Stores the train and test index vectors for each fold of the walk-forward cross-validation.
 
@@ -38,12 +38,12 @@ Keywords correspond to the struct's fields.
 
 # Related
 
-  - [`WalkForwardEstimator`](@ref)
+  - [`AbstractWalkForwardEstimator`](@ref)
   - [`IndexWalkForward`](@ref)
   - [`DateWalkForward`](@ref)
-  - [`SequentialCrossValidationResult`](@ref)
+  - [`AbstractSequentialCrossValidationResult`](@ref)
 """
-@concrete struct WalkForwardResult <: SequentialCrossValidationResult
+@concrete struct WalkForwardResult <: AbstractSequentialCrossValidationResult
     """
     $(field_dict[:train_idx])
     """
@@ -66,20 +66,21 @@ function WalkForwardResult(; train_idx::VecVecInt, test_idx::VecVecInt)::WalkFor
     return WalkForwardResult(train_idx, test_idx)
 end
 """
-    const WalkForward_Onl = Union{WalkForwardEstimator, Online{<:WalkForwardEstimator}}
+    const WalkForward_Onl = Union{AbstractWalkForwardEstimator, Online{<:AbstractWalkForwardEstimator}}
 
 Alias for a walk-forward scheme, plain or an Online Scheme.
 
-An Online Scheme is an [`Online`](@ref) around a walk-forward, built by the scheme's function constructor — [`OnlineIndexWalkForward`](@ref), [`OnlineDateWalkForward`](@ref), [`OnlineHindsightSplit`](@ref). It is not a [`WalkForwardEstimator`](@ref) by supertype, because a struct has one, so every bound that admits a walk-forward is written on this alias and the wrapped form reaches the same methods as the plain one. `split`, `n_splits` and [`fold_evaluation`](@ref) forward to the wrapped scheme; [`folds_are_stepped`](@ref) is where the two differ.
+An Online Scheme is an [`Online`](@ref) around a walk-forward, built by the scheme's function constructor — [`OnlineIndexWalkForward`](@ref), [`OnlineDateWalkForward`](@ref), [`OnlineHindsightSplit`](@ref). It is not an [`AbstractWalkForwardEstimator`](@ref) by supertype, because a struct has one, so every bound that admits a walk-forward is written on this alias and the wrapped form reaches the same methods as the plain one. `split`, `n_splits` and [`fold_evaluation`](@ref) forward to the wrapped scheme; [`folds_are_stepped`](@ref) is where the two differ.
 
 # Related
 
-  - [`WalkForwardEstimator`](@ref)
+  - [`AbstractWalkForwardEstimator`](@ref)
   - [`Online`](@ref)
   - [`CVE_Onl`](@ref)
   - [`WFCVER`](@ref)
 """
-const WalkForward_Onl = Union{WalkForwardEstimator, Online{<:WalkForwardEstimator}}
+const WalkForward_Onl = Union{AbstractWalkForwardEstimator,
+                              Online{<:AbstractWalkForwardEstimator}}
 """
     const WFCVER = Union{WalkForward_Onl, WalkForwardResult}
 
@@ -92,21 +93,20 @@ Alias for a walk-forward cross-validation scheme, plain or online, or its result
 """
 const WFCVER = Union{WalkForward_Onl, WalkForwardResult}
 """
-    const OptCVE_Onl = Union{OptimisationCrossValidationEstimator, Online{<:WalkForwardEstimator}}
+    const OptCVE_Onl = Union{AbstractOptimisationCrossValidationEstimator, WalkForward_Onl}
 
 Alias for the schemes that the `cv` field of a meta-optimiser takes: an optimisation cross-validation scheme, plain or an Online Scheme.
 
-[`NestedClustered`](@ref) and [`Stacking`](@ref) bind their `cv` field to it, and [`predict_outer_returns`](@ref) dispatches on it. It takes no split result, because an estimator holds no result. An Online Scheme is an [`Online`](@ref) around a walk-forward, so it is not an [`OptimisationCrossValidationEstimator`](@ref) by supertype, and the alias names it.
+[`NestedClustered`](@ref) and [`Stacking`](@ref) bind their `cv` field to it, and [`predict_outer_returns`](@ref) dispatches on it. It takes no split result, because an estimator holds no result. An Online Scheme is an [`Online`](@ref) around a walk-forward, so it is not an [`AbstractOptimisationCrossValidationEstimator`](@ref) by supertype, and the alias names it.
 
 # Related
 
-  - [`OptimisationCrossValidationEstimator`](@ref)
+  - [`AbstractOptimisationCrossValidationEstimator`](@ref)
   - [`WalkForward_Onl`](@ref)
   - [`CVE_Onl`](@ref)
   - [`predict_outer_returns`](@ref)
 """
-const OptCVE_Onl = Union{OptimisationCrossValidationEstimator,
-                         Online{<:WalkForwardEstimator}}
+const OptCVE_Onl = Union{AbstractOptimisationCrossValidationEstimator, WalkForward_Onl}
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -127,7 +127,7 @@ $(DocStringExtensions.FIELDS)
         expand_train::Bool = false,
         reduce_test::Bool = false,
         wd::Option{<:AbstractWeightDrift} = nothing,
-        pws::Option{<:AbstractPreviousWeightsSource} = nothing,
+        pws::PrevWeightsSource_DriftRule = DriftDependentWeights(),
         fa::Option{<:AbstractFeeAmortisation} = nothing,
         store_weight_path::Bool = false,
         strict::Bool = false,
@@ -141,13 +141,13 @@ The scheme refits every fold from its training window. Its online form, under wh
 
 ## Weight drift and previous weights
 
-Each switch is `nothing` by default. An unset `pws` follows `wd`, so `wd` alone gives a consistent pair of the series and the previous weights.
+The default `wd` is `nothing`, and the default `pws` follows `wd`. A stated `wd` alone gives a consistent pair of the series and the previous weights.
 
 `wd` is the Weight Drift of the scheme. `nothing` reads a fold's return series as `X * w` net of fees, at the target weights of that fold. A [`SelfFinancingDrift`](@ref) reads the series as the wealth ratio of the drifted holdings instead. `store_weight_path` makes the fold store the weight path it computed, which a reader otherwise rebuilds on demand. `strict` decides what a **Held Gap** does: an asset that delists inside a test window carries a non-zero weight and a missing return, and the fold zeroes that pair and warns, or refuses with an `ArgumentError` under `strict`.
 
 `pws` is the Previous-Weights Source. A [`TargetWeights`](@ref) threads the target weights of the previous fold into the next one. A [`DriftedWeights`](@ref) threads the weights held after the last observation of the previous fold instead, so a turnover, a tracking or a fee estimator measures the trades a fund places rather than the change in the decision. A fold enumeration of this scheme is a timeline, so the source has a previous fold to read.
 
-`nothing` follows `wd`, through [`resolve_previous_weights_source`](@ref): the target weights when `wd` is `nothing`, and the drifted weights when `wd` is set. If the series drifts, the fund holds the drifted weights at the end of the fold, so the next trade starts there. An explicit `pws` overrides the rule. `wd` with `pws = TargetWeights()` drifts the series and still measures the change in the decision, which separates the turnover of the decision from the turnover the fund executes. The table of [`AbstractPreviousWeightsSource`](@ref) gives the four settings of `wd` and `pws`.
+The default [`DriftDependentWeights`](@ref) follows `wd`. It gives the target weights when `wd` is `nothing`, and the drifted weights when `wd` is set. If the series drifts, the fund holds the drifted weights at the end of the fold, so the next trade starts there. A stated source replaces the rule. `wd` with `pws = TargetWeights()` drifts the series and still measures the change in the decision, which separates the turnover of the decision from the turnover the fund executes. The table of [`AbstractPreviousWeightsSource`](@ref) gives the four settings of `wd` and `pws`.
 
 ## Fee clock
 
@@ -173,7 +173,7 @@ IndexWalkForward
        expand_train ┼ Bool: true
         reduce_test ┼ Bool: false
                  wd ┼ nothing
-                pws ┼ nothing
+                pws ┼ DriftDependentWeights()
                  fa ┼ nothing
   store_weight_path ┼ Bool: false
              strict ┴ Bool: false
@@ -183,7 +183,7 @@ IndexWalkForward
 
   - [`cross_val_predict`](@ref)
   - [`search_cross_validation`](@ref)
-  - [`WalkForwardEstimator`](@ref)
+  - [`AbstractWalkForwardEstimator`](@ref)
   - [`WalkForwardResult`](@ref)
   - [`OnlineIndexWalkForward`](@ref)
   - [`n_splits`](@ref)
@@ -193,7 +193,7 @@ IndexWalkForward
   - $(ref_dict[:cajas2025]) Section 15.1.
   - $(ref_dict[:lopezdeprado2018]) Chapter 7.
 """
-@concrete struct IndexWalkForward <: WalkForwardEstimator
+@concrete struct IndexWalkForward <: AbstractWalkForwardEstimator
     """
     $(field_dict[:train_size])
     """
@@ -237,7 +237,7 @@ IndexWalkForward
     function IndexWalkForward(train_size::Integer, test_size::Integer, purged_size::Integer,
                               expand_train::Bool, reduce_test::Bool,
                               wd::Option{<:AbstractWeightDrift},
-                              pws::Option{<:AbstractPreviousWeightsSource},
+                              pws::PrevWeightsSource_DriftRule,
                               fa::Option{<:AbstractFeeAmortisation},
                               store_weight_path::Bool, strict::Bool)
         assert_nonempty_gt0_finite_val(test_size, :test_size)
@@ -261,7 +261,7 @@ end
 function IndexWalkForward(train_size::Integer, test_size::Integer; purged_size::Integer = 0,
                           expand_train::Bool = false, reduce_test::Bool = false,
                           wd::Option{<:AbstractWeightDrift} = nothing,
-                          pws::Option{<:AbstractPreviousWeightsSource} = nothing,
+                          pws::PrevWeightsSource_DriftRule = DriftDependentWeights(),
                           fa::Option{<:AbstractFeeAmortisation} = nothing,
                           store_weight_path::Bool = false, strict::Bool = false)
     return IndexWalkForward(train_size, test_size, purged_size, expand_train, reduce_test,
@@ -274,7 +274,7 @@ end
         purged_size::Integer = 0,
         reduce_test::Bool = false,
         wd::Option{<:AbstractWeightDrift} = nothing,
-        pws::Option{<:AbstractPreviousWeightsSource} = nothing,
+        pws::PrevWeightsSource_DriftRule = DriftDependentWeights(),
         fa::Option{<:AbstractFeeAmortisation} = nothing,
         store_weight_path::Bool = false,
         strict::Bool = false,
@@ -300,7 +300,7 @@ Online
               │        expand_train ┼ Bool: true
               │         reduce_test ┼ Bool: false
               │                  wd ┼ nothing
-              │                 pws ┼ nothing
+              │                 pws ┼ DriftDependentWeights()
               │                  fa ┼ nothing
               │   store_weight_path ┼ Bool: false
               │              strict ┴ Bool: false
@@ -320,7 +320,7 @@ Online
 function OnlineIndexWalkForward(train_size::Integer, test_size::Integer;
                                 purged_size::Integer = 0, reduce_test::Bool = false,
                                 wd::Option{<:AbstractWeightDrift} = nothing,
-                                pws::Option{<:AbstractPreviousWeightsSource} = nothing,
+                                pws::PrevWeightsSource_DriftRule = DriftDependentWeights(),
                                 fa::Option{<:AbstractFeeAmortisation} = nothing,
                                 store_weight_path::Bool = false, strict::Bool = false)
     cv = IndexWalkForward(train_size, test_size, purged_size, true, reduce_test, wd, pws,
@@ -431,7 +431,7 @@ reaches a [`DateWalkForward`](@ref) through its `adjuster` field, whose type bou
 
 # Interfaces
 
-To implement a new date adjuster, subtype `DateAdjusterEstimator` and make an instance callable as below.
+To implement a new date adjuster, subtype `AbstractDateAdjusterEstimator` and make an instance callable as below.
 
 ## Call
 
@@ -451,7 +451,7 @@ To implement a new date adjuster, subtype `DateAdjusterEstimator` and make an in
 A date adjuster that moves a date on a weekend to the next Monday.
 
 ```jldoctest
-julia> struct NextWeekday <: PortfolioOptimisers.DateAdjusterEstimator end
+julia> struct NextWeekday <: PortfolioOptimisers.AbstractDateAdjusterEstimator end
 
 julia> function (::NextWeekday)(dates)
            return unique!([Dates.dayofweek(d) > 5 ? d + Dates.Day(8 - Dates.dayofweek(d)) : d
@@ -474,7 +474,7 @@ NextWeekday()
   - [`walk_forward_date_range`](@ref)
   - [`date_index_positions`](@ref)
 """
-abstract type DateAdjusterEstimator <: AbstractEstimator end
+abstract type AbstractDateAdjusterEstimator <: AbstractEstimator end
 """
     const DatesUnionPeriod = Union{Dates.Period, Dates.CompoundPeriod}
 
@@ -502,18 +502,18 @@ Matches either a plain integer (number of observations) or a date period ([`Date
 """
 const IntPeriodDateRange = Union{Integer, DatesUnionPeriod}
 """
-    const DateAdjType = Union{Function, DateAdjusterEstimator}
+    const DateAdjType = Union{Function, AbstractDateAdjusterEstimator}
 
 Alias for a date adjustment function or estimator.
 
-Matches either a plain `Function` or a [`DateAdjusterEstimator`](@ref) for adjusting dates in walk-forward cross-validation.
+Matches either a plain `Function` or an [`AbstractDateAdjusterEstimator`](@ref) for adjusting dates in walk-forward cross-validation.
 
 # Related
 
-  - [`DateAdjusterEstimator`](@ref)
+  - [`AbstractDateAdjusterEstimator`](@ref)
   - [`DateWalkForward`](@ref)
 """
-const DateAdjType = Union{Function, DateAdjusterEstimator}
+const DateAdjType = Union{Function, AbstractDateAdjusterEstimator}
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
@@ -572,7 +572,7 @@ $(DocStringExtensions.FIELDS)
         expand_train::Bool = false,
         reduce_test::Bool = false,
         wd::Option{<:AbstractWeightDrift} = nothing,
-        pws::Option{<:AbstractPreviousWeightsSource} = nothing,
+        pws::PrevWeightsSource_DriftRule = DriftDependentWeights(),
         fa::Option{<:AbstractFeeAmortisation} = nothing,
         store_weight_path::Bool = false,
         strict::Bool = false,
@@ -586,13 +586,13 @@ The scheme refits every fold from its training window. Its online form, under wh
 
 ## Weight drift and previous weights
 
-Each switch is `nothing` by default. An unset `pws` follows `wd`, so `wd` alone gives a consistent pair of the series and the previous weights.
+The default `wd` is `nothing`, and the default `pws` follows `wd`. A stated `wd` alone gives a consistent pair of the series and the previous weights.
 
 `wd` is the Weight Drift of the scheme. `nothing` reads a fold's return series as `X * w` net of fees, at the target weights of that fold. A [`SelfFinancingDrift`](@ref) reads the series as the wealth ratio of the drifted holdings instead. `store_weight_path` makes the fold store the weight path it computed, which a reader otherwise rebuilds on demand. `strict` decides what a **Held Gap** does: an asset that delists inside a test window carries a non-zero weight and a missing return, and the fold zeroes that pair and warns, or refuses with an `ArgumentError` under `strict`.
 
 `pws` is the Previous-Weights Source. A [`TargetWeights`](@ref) threads the target weights of the previous fold into the next one. A [`DriftedWeights`](@ref) threads the weights held after the last observation of the previous fold instead, so a turnover, a tracking or a fee estimator measures the trades a fund places rather than the change in the decision. A fold enumeration of this scheme is a timeline, so the source has a previous fold to read.
 
-`nothing` follows `wd`, through [`resolve_previous_weights_source`](@ref): the target weights when `wd` is `nothing`, and the drifted weights when `wd` is set. If the series drifts, the fund holds the drifted weights at the end of the fold, so the next trade starts there. An explicit `pws` overrides the rule. `wd` with `pws = TargetWeights()` drifts the series and still measures the change in the decision, which separates the turnover of the decision from the turnover the fund executes. The table of [`AbstractPreviousWeightsSource`](@ref) gives the four settings of `wd` and `pws`.
+The default [`DriftDependentWeights`](@ref) follows `wd`. It gives the target weights when `wd` is `nothing`, and the drifted weights when `wd` is set. If the series drifts, the fund holds the drifted weights at the end of the fold, so the next trade starts there. A stated source replaces the rule. `wd` with `pws = TargetWeights()` drifts the series and still measures the change in the decision, which separates the turnover of the decision from the turnover the fund executes. The table of [`AbstractPreviousWeightsSource`](@ref) gives the four settings of `wd` and `pws`.
 
 ## Fee clock
 
@@ -622,7 +622,7 @@ DateWalkForward
        expand_train ┼ Bool: true
         reduce_test ┼ Bool: false
                  wd ┼ nothing
-                pws ┼ nothing
+                pws ┼ DriftDependentWeights()
                  fa ┼ nothing
   store_weight_path ┼ Bool: false
              strict ┴ Bool: false
@@ -632,7 +632,7 @@ DateWalkForward
 
   - [`cross_val_predict`](@ref)
   - [`search_cross_validation`](@ref)
-  - [`WalkForwardEstimator`](@ref)
+  - [`AbstractWalkForwardEstimator`](@ref)
   - [`WalkForwardResult`](@ref)
   - [`OnlineDateWalkForward`](@ref)
   - [`n_splits`](@ref)
@@ -642,7 +642,7 @@ DateWalkForward
   - $(ref_dict[:cajas2025]) Section 15.1.
   - $(ref_dict[:lopezdeprado2018]) Chapter 7.
 """
-@concrete struct DateWalkForward <: WalkForwardEstimator
+@concrete struct DateWalkForward <: AbstractWalkForwardEstimator
     """
     $(field_dict[:train_size])
     """
@@ -705,7 +705,7 @@ DateWalkForward
                              purged_size::Integer, adjuster::DateAdjType, previous::Bool,
                              expand_train::Bool, reduce_test::Bool,
                              wd::Option{<:AbstractWeightDrift},
-                             pws::Option{<:AbstractPreviousWeightsSource},
+                             pws::PrevWeightsSource_DriftRule,
                              fa::Option{<:AbstractFeeAmortisation}, store_weight_path::Bool,
                              strict::Bool)
         assert_nonempty_gt0_finite_val(test_size, :test_size)
@@ -742,7 +742,7 @@ function DateWalkForward(train_size::IntPeriodDateRange, test_size::Integer;
                          previous::Bool = false, expand_train::Bool = false,
                          reduce_test::Bool = false,
                          wd::Option{<:AbstractWeightDrift} = nothing,
-                         pws::Option{<:AbstractPreviousWeightsSource} = nothing,
+                         pws::PrevWeightsSource_DriftRule = DriftDependentWeights(),
                          fa::Option{<:AbstractFeeAmortisation} = nothing,
                          store_weight_path::Bool = false, strict::Bool = false)
     return DateWalkForward(train_size, test_size, period, period_offset, purged_size,
@@ -760,7 +760,7 @@ end
         previous::Bool = false,
         reduce_test::Bool = false,
         wd::Option{<:AbstractWeightDrift} = nothing,
-        pws::Option{<:AbstractPreviousWeightsSource} = nothing,
+        pws::PrevWeightsSource_DriftRule = DriftDependentWeights(),
         fa::Option{<:AbstractFeeAmortisation} = nothing,
         store_weight_path::Bool = false,
         strict::Bool = false,
@@ -786,7 +786,7 @@ Online
               │        expand_train ┼ Bool: true
               │         reduce_test ┼ Bool: false
               │                  wd ┼ nothing
-              │                 pws ┼ nothing
+              │                 pws ┼ DriftDependentWeights()
               │                  fa ┼ nothing
               │   store_weight_path ┼ Bool: false
               │              strict ┴ Bool: false
@@ -808,7 +808,7 @@ function OnlineDateWalkForward(train_size::IntPeriodDateRange, test_size::Intege
                                purged_size::Integer = 0, adjuster::DateAdjType = identity,
                                previous::Bool = false, reduce_test::Bool = false,
                                wd::Option{<:AbstractWeightDrift} = nothing,
-                               pws::Option{<:AbstractPreviousWeightsSource} = nothing,
+                               pws::PrevWeightsSource_DriftRule = DriftDependentWeights(),
                                fa::Option{<:AbstractFeeAmortisation} = nothing,
                                store_weight_path::Bool = false, strict::Bool = false)
     cv = DateWalkForward(train_size, test_size, period, period_offset, purged_size,
@@ -1345,7 +1345,7 @@ $(DocStringExtensions.TYPEDEF)
 
 A cross-validator whose training set contains its test row by design: fold `t` trains on the rows through `t`, or on row `t` alone, and tests on row `t`.
 
-`HindsightSplit` is the Hindsight Comparator rule of [`log_wealth_regret`](@ref) taken per row. An estimator run through it with [`cross_val_predict`](@ref) reads the row it is scored on before it is scored on it, which no causal scheme may do and which this scheme does by declaration, so that the run yields the per-row comparators dynamic regret is stated against. Under `prefix = true` fold `t` trains on rows `1:t`: [`MeanRisk`](@ref) under [`LogarithmicReturn`](@ref) and [`MaximumReturn`](@ref), or [`BestConstantRebalancedPortfolio`](@ref), is then **be-the-leader**, the best constant rebalanced portfolio over the rows through `t` played on row `t`. Under `prefix = false` fold `t` trains on row `t` alone: the top-1 [`ScoreSelector`](@ref) under [`RankRule`](@ref)`(; best = 1)` and [`MeanReturn`](@ref)`(; flag = true)` composed with [`EqualWeighted`](@ref) in a [`Pipeline`](@ref) is then the **per-period minimiser**, one-hot on the row's best asset, whose terminal wealth is ``\\prod_t \\max_i x_{t,i}`` over the price relatives ``x``. A ``K``-switch comparator is any piecewise-constant path the caller builds. The test window is one row, and every row from `start` to the last is a fold, so the scheme's rows are those of an [`IndexWalkForward`](@ref)`(start - 1, 1)` over the same data, and the two prediction results share the timestamps the regret verb demands.
+`HindsightSplit` is the Hindsight Comparator rule of [`log_wealth_regret`](@ref) taken per row. An estimator run through it with [`cross_val_predict`](@ref) reads the row it is scored on before it is scored on it, which no causal scheme may do and which this scheme does by declaration, so that the run yields the per-row comparators dynamic regret is stated against. Under `expand_train = true` fold `t` trains on rows `1:t`: [`MeanRisk`](@ref) under [`LogarithmicReturn`](@ref) and [`MaximumReturn`](@ref), or [`BestConstantRebalancedPortfolio`](@ref), is then **be-the-leader**, the best constant rebalanced portfolio over the rows through `t` played on row `t`. Under `expand_train = false` fold `t` trains on row `t` alone: the top-1 [`ScoreSelector`](@ref) under [`RankRule`](@ref)`(; best = 1)` and [`MeanReturn`](@ref)`(; log_returns = true)` composed with [`EqualWeighted`](@ref) in a [`Pipeline`](@ref) is then the **per-period minimiser**, one-hot on the row's best asset, whose terminal wealth is ``\\prod_t \\max_i x_{t,i}`` over the price relatives ``x``. A ``K``-switch comparator is any piecewise-constant path the caller builds. The test window is one row, and every row from `start` to the last is a fold, so the scheme's rows are those of an [`IndexWalkForward`](@ref)`(start - 1, 1)` over the same data, and the two prediction results share the timestamps the regret verb demands.
 
 The scheme is a walk-forward in every other respect: its folds are a timeline, it carries the Weight Drift, the Previous-Weights Source, the Fee Clock and the two flags of [`IndexWalkForward`](@ref), and [`fold_evaluation`](@ref) reads them. Its online form is [`OnlineHindsightSplit`](@ref), the prefix split under which the training windows are nested and the loop steps; the row-alone split has none.
 
@@ -1359,9 +1359,9 @@ $(DocStringExtensions.FIELDS)
 
     HindsightSplit(;
         start::Integer = 1,
-        prefix::Bool = true,
+        expand_train::Bool = true,
         wd::Option{<:AbstractWeightDrift} = nothing,
-        pws::Option{<:AbstractPreviousWeightsSource} = nothing,
+        pws::PrevWeightsSource_DriftRule = DriftDependentWeights(),
         fa::Option{<:AbstractFeeAmortisation} = nothing,
         store_weight_path::Bool = false,
         strict::Bool = false,
@@ -1379,12 +1379,12 @@ than to the estimator, so [`Base.split`](@ref) checks it.
 # Examples
 
 ```jldoctest
-julia> HindsightSplit(; start = 21, prefix = false)
+julia> HindsightSplit(; start = 21, expand_train = false)
 HindsightSplit
               start ┼ Int64: 21
-             prefix ┼ Bool: false
+       expand_train ┼ Bool: false
                  wd ┼ nothing
-                pws ┼ nothing
+                pws ┼ DriftDependentWeights()
                  fa ┼ nothing
   store_weight_path ┼ Bool: false
              strict ┴ Bool: false
@@ -1396,21 +1396,21 @@ HindsightSplit
   - [`LogWealthRegretResult`](@ref)
   - [`cross_val_predict`](@ref)
   - [`IndexWalkForward`](@ref)
-  - [`WalkForwardEstimator`](@ref)
+  - [`AbstractWalkForwardEstimator`](@ref)
   - [`WalkForwardResult`](@ref)
   - [`BestConstantRebalancedPortfolio`](@ref)
   - [`OnlineHindsightSplit`](@ref)
   - [`n_splits`](@ref)
 """
-@concrete struct HindsightSplit <: WalkForwardEstimator
+@concrete struct HindsightSplit <: AbstractWalkForwardEstimator
     """
     `start`: First row scored. Every row from it to the last is a fold, so a scheme over the rows of an [`IndexWalkForward`](@ref)`(train_size, 1)` sets `start = train_size + 1`.
     """
     start
     """
-    `prefix`: If `true`, fold `t` trains on rows `1:t`, the prefix through its test row; if `false`, on row `t` alone.
+    `expand_train`: If `true`, fold `t` trains on rows `1:t`, the prefix through its test row; if `false`, on row `t` alone.
     """
-    prefix
+    expand_train
     """
     $(field_dict[:wd])
     """
@@ -1431,28 +1431,29 @@ HindsightSplit
     $(field_dict[:cv_strict])
     """
     strict
-    function HindsightSplit(start::Integer, prefix::Bool, wd::Option{<:AbstractWeightDrift},
-                            pws::Option{<:AbstractPreviousWeightsSource},
+    function HindsightSplit(start::Integer, expand_train::Bool,
+                            wd::Option{<:AbstractWeightDrift},
+                            pws::PrevWeightsSource_DriftRule,
                             fa::Option{<:AbstractFeeAmortisation}, store_weight_path::Bool,
                             strict::Bool)
         assert_nonempty_gt0_finite_val(start, :start)
-        return new{typeof(start), typeof(prefix), typeof(wd), typeof(pws), typeof(fa),
-                   typeof(store_weight_path), typeof(strict)}(start, prefix, wd, pws, fa,
-                                                              store_weight_path, strict)
+        return new{typeof(start), typeof(expand_train), typeof(wd), typeof(pws), typeof(fa),
+                   typeof(store_weight_path), typeof(strict)}(start, expand_train, wd, pws,
+                                                              fa, store_weight_path, strict)
     end
 end
-function HindsightSplit(; start::Integer = 1, prefix::Bool = true,
+function HindsightSplit(; start::Integer = 1, expand_train::Bool = true,
                         wd::Option{<:AbstractWeightDrift} = nothing,
-                        pws::Option{<:AbstractPreviousWeightsSource} = nothing,
+                        pws::PrevWeightsSource_DriftRule = DriftDependentWeights(),
                         fa::Option{<:AbstractFeeAmortisation} = nothing,
                         store_weight_path::Bool = false, strict::Bool = false)
-    return HindsightSplit(start, prefix, wd, pws, fa, store_weight_path, strict)
+    return HindsightSplit(start, expand_train, wd, pws, fa, store_weight_path, strict)
 end
 """
     OnlineHindsightSplit(;
         start::Integer = 1,
         wd::Option{<:AbstractWeightDrift} = nothing,
-        pws::Option{<:AbstractPreviousWeightsSource} = nothing,
+        pws::PrevWeightsSource_DriftRule = DriftDependentWeights(),
         fa::Option{<:AbstractFeeAmortisation} = nothing,
         store_weight_path::Bool = false,
         strict::Bool = false,
@@ -1460,7 +1461,7 @@ end
 
 Build the Online Scheme of a [`HindsightSplit`](@ref): the prefix split wrapped in [`Online`](@ref), under which the fold loop fits each fold by the online step instead of a refit.
 
-The keywords are the scheme's, minus `prefix`, which is set `true`: fold `t` then trains on rows `1:t` and tests on row `t`, and those training windows are nested prefixes, so the loop warms up on `1:start`, folds row `t`, makes the call with no data, and scores row `t`, exactly as it does under [`OnlineIndexWalkForward`](@ref). The row-alone split, `prefix = false`, is a window of one row that a fold cannot un-fold, so it has no online form and cannot be written here. The call with no data after rows `1:t` equals the batch fit over `1:t`, so the comparators this scheme yields are the batch ones fold for fold; the step is faster than the refit only where the estimator's batch fit is itself a row recursion, and a comparator whose step is a solve, or a fixed point over every row it holds, runs no faster.
+The keywords are the scheme's, minus `expand_train`, which is set `true`: fold `t` then trains on rows `1:t` and tests on row `t`, and those training windows are nested prefixes, so the loop warms up on `1:start`, folds row `t`, makes the call with no data, and scores row `t`, exactly as it does under [`OnlineIndexWalkForward`](@ref). The row-alone split, `expand_train = false`, is a window of one row that a fold cannot un-fold, so it has no online form and cannot be written here. The call with no data after rows `1:t` equals the batch fit over `1:t`, so the comparators this scheme yields are the batch ones fold for fold; the step is faster than the refit only where the estimator's batch fit is itself a row recursion, and a comparator whose step is a solve, or a fixed point over every row it holds, runs no faster.
 
 # Examples
 
@@ -1469,9 +1470,9 @@ julia> OnlineHindsightSplit(; start = 21)
 Online
           est ┼ HindsightSplit
               │               start ┼ Int64: 21
-              │              prefix ┼ Bool: true
+              │        expand_train ┼ Bool: true
               │                  wd ┼ nothing
-              │                 pws ┼ nothing
+              │                 pws ┼ DriftDependentWeights()
               │                  fa ┼ nothing
               │   store_weight_path ┼ Bool: false
               │              strict ┴ Bool: false
@@ -1489,7 +1490,7 @@ Online
 """
 function OnlineHindsightSplit(; start::Integer = 1,
                               wd::Option{<:AbstractWeightDrift} = nothing,
-                              pws::Option{<:AbstractPreviousWeightsSource} = nothing,
+                              pws::PrevWeightsSource_DriftRule = DriftDependentWeights(),
                               fa::Option{<:AbstractFeeAmortisation} = nothing,
                               store_weight_path::Bool = false, strict::Bool = false)
     cv = HindsightSplit(start, true, wd, pws, fa, store_weight_path, strict)
@@ -1499,7 +1500,7 @@ end
     Base.split(hs::HindsightSplit, rd::Prices_RR) -> WalkForwardResult
 
 Split the returns data `rd` into one fold per row from `start` to the last: fold `t` tests on
-row `t` and trains on rows `1:t` under `prefix = true`, on row `t` alone otherwise.
+row `t` and trains on rows `1:t` under `expand_train = true`, on row `t` alone otherwise.
 
 # Arguments
 
@@ -1521,7 +1522,7 @@ row `t` and trains on rows `1:t` under `prefix = true`, on row `t` alone otherwi
   - [`n_splits`](@ref)
 """
 function Base.split(hs::HindsightSplit, rd::Prices_RR)
-    prefix = hs.prefix
+    prefix = hs.expand_train
     T = cv_nobs(rd)
     start = size_in_rows(hs.start, T)
     @argcheck(start <= T,
@@ -1539,14 +1540,14 @@ function calibrates_out_of_fold(hs::HindsightSplit, rd::ReturnsResult)::Bool
     return cv_nobs(rd) >= hs.start
 end
 """
-    Base.split(o::Online{<:WalkForwardEstimator}, rd::Prices_RR) -> WalkForwardResult
-    n_splits(o::Online{<:WalkForwardEstimator}, rd::Prices_RR) -> Integer
-    fold_evaluation(o::Online{<:WalkForwardEstimator})
-    folds_are_stepped(o::Online{<:WalkForwardEstimator}) -> Bool
-    splits_by_date(o::Online{<:WalkForwardEstimator}) -> Bool
-    calibrates_out_of_fold(o::Online{<:WalkForwardEstimator}, rd::ReturnsResult) -> Bool
-    purge_empties_training(o::Online{<:WalkForwardEstimator}, rd::ReturnsResult) -> Bool
-    calibration_split(o::Online{<:WalkForwardEstimator}, rd::ReturnsResult, usable)
+    Base.split(o::Online{<:AbstractWalkForwardEstimator}, rd::Prices_RR) -> WalkForwardResult
+    n_splits(o::Online{<:AbstractWalkForwardEstimator}, rd::Prices_RR) -> Integer
+    fold_evaluation(o::Online{<:AbstractWalkForwardEstimator})
+    folds_are_stepped(o::Online{<:AbstractWalkForwardEstimator}) -> Bool
+    splits_by_date(o::Online{<:AbstractWalkForwardEstimator}) -> Bool
+    calibrates_out_of_fold(o::Online{<:AbstractWalkForwardEstimator}, rd::ReturnsResult) -> Bool
+    purge_empties_training(o::Online{<:AbstractWalkForwardEstimator}, rd::ReturnsResult) -> Bool
+    calibration_split(o::Online{<:AbstractWalkForwardEstimator}, rd::ReturnsResult, usable)
         -> Option{<:Tuple}
 
 The scheme verbs of an Online Scheme.
@@ -1561,36 +1562,38 @@ The fold enumeration is the wrapped walk-forward's and does not change, and neit
   - [`OnlineHindsightSplit`](@ref)
   - [`fold_loop`](@ref)
 """
-function Base.split(o::Online{<:WalkForwardEstimator}, rd::Prices_RR)
+function Base.split(o::Online{<:AbstractWalkForwardEstimator}, rd::Prices_RR)
     return split(o.est, rd)
 end
-function n_splits(o::Online{<:WalkForwardEstimator}, rd::Prices_RR)
+function n_splits(o::Online{<:AbstractWalkForwardEstimator}, rd::Prices_RR)
     return n_splits(o.est, rd)
 end
-function fold_evaluation(o::Online{<:WalkForwardEstimator})
+function fold_evaluation(o::Online{<:AbstractWalkForwardEstimator})
     return fold_evaluation(o.est)
 end
-function folds_are_stepped(::Online{<:WalkForwardEstimator})
+function folds_are_stepped(::Online{<:AbstractWalkForwardEstimator})
     return true
 end
-function splits_by_date(o::Online{<:WalkForwardEstimator})::Bool
+function splits_by_date(o::Online{<:AbstractWalkForwardEstimator})::Bool
     return splits_by_date(o.est)
 end
-function calibrates_out_of_fold(o::Online{<:WalkForwardEstimator}, rd::ReturnsResult)::Bool
+function calibrates_out_of_fold(o::Online{<:AbstractWalkForwardEstimator},
+                                rd::ReturnsResult)::Bool
     return calibrates_out_of_fold(o.est, rd)
 end
-function purge_empties_training(o::Online{<:WalkForwardEstimator}, rd::ReturnsResult)::Bool
+function purge_empties_training(o::Online{<:AbstractWalkForwardEstimator},
+                                rd::ReturnsResult)::Bool
     return purge_empties_training(o.est, rd)
 end
-function calibration_split(o::Online{<:WalkForwardEstimator}, rd::ReturnsResult,
+function calibration_split(o::Online{<:AbstractWalkForwardEstimator}, rd::ReturnsResult,
                            usable::F)::Option{<:Tuple} where {F}
     return calibration_split(o.est, rd, usable)
 end
 function fit_and_predict(opt::Union{OptE_TD,
-                                    Online{<:NonFiniteAllocationOptimisationEstimator}},
+                                    Online{<:AbstractNonFiniteAllocationOptimisationEstimator}},
                          rd::ReturnsResult, cv::WFCVER,
-                         cv_res::SequentialCrossValidationResult = split(cv, rd); cols = :,
-                         ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(),
+                         cv_res::AbstractSequentialCrossValidationResult = split(cv, rd);
+                         cols = :, ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(),
                          id = nothing)
     (; train_idx, test_idx) = cv_res
     assert_unshuffled_folds(cv, train_idx)
@@ -1604,9 +1607,9 @@ function fit_and_predict(opt::Union{OptE_TD,
     end
     return MultiPeriodPredictionResult(; pred = predictions, id = id, opt = est)
 end
-function fit_and_predict(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult,
-                         cv::WFCVER,
-                         cv_res::SequentialCrossValidationResult = split(cv, rd);
+function fit_and_predict(res::AbstractNonFiniteAllocationOptimisationResult,
+                         rd::ReturnsResult, cv::WFCVER,
+                         cv_res::AbstractSequentialCrossValidationResult = split(cv, rd);
                          ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(),
                          id = nothing)
     test_idx = cv_res.test_idx
@@ -1621,27 +1624,25 @@ function fit_and_predict(res::NonFiniteAllocationOptimisationResult, rd::Returns
 end
 
 """
-    resolve_previous_weights_source(pws::Nothing, wd::Nothing)
-    resolve_previous_weights_source(pws::Nothing, wd::AbstractWeightDrift)
+    resolve_previous_weights_source(pws::DriftDependentWeights, wd::Option{<:AbstractWeightDrift})
     resolve_previous_weights_source(pws::TargetWeights, wd::Option{<:AbstractWeightDrift})
     resolve_previous_weights_source(pws::AbstractPreviousWeightsSource, wd::Option{<:AbstractWeightDrift})
 
 Resolve the Previous-Weights Source a fold loop runs, from the two switches of a walk-forward scheme.
 
-An unset `pws` follows `wd`. If the series drifts, the fund holds the drifted weights at the end of the fold, so the trade it places next is the distance from them. A turnover charged against the targets while the series drifts, or the reverse, prices a trade that no one placed. So the two consistent pairs are no drift with the target weights, and a drift with the drifted weights. An explicit `pws` overrides the rule, for the two mixed pairs.
+The default rule [`DriftDependentWeights`](@ref) picks the source from `wd`, and its docstring states why. A stated source replaces the rule, for the two mixed pairs.
 
 The fold loop reads `nothing` as the target weights. So the resolution maps [`TargetWeights`](@ref) to `nothing`, and every reader of the source keeps its two arms.
 
 # Algorithm
 
- 1. `pws` and `wd` are both unset: give `nothing`, the target weights.
- 2. `pws` is unset and `wd` is set: give [`DriftedWeights`](@ref), and [`held_weights_drift`](@ref) runs `wd`.
- 3. `pws` is a [`TargetWeights`](@ref): give `nothing`, the target weights, whatever `wd` is.
- 4. Any other `pws`: give it unchanged.
+ 1. `pws` is a [`DriftDependentWeights`](@ref): call it with `wd`, and resolve the source that it gives. Under [`DriftedWeights`](@ref), [`held_weights_drift`](@ref) runs `wd`.
+ 2. `pws` is a [`TargetWeights`](@ref): give `nothing`, the target weights, whatever `wd` is.
+ 3. Any other `pws`: give it unchanged.
 
 # Arguments
 
-  - `pws`: Previous-weights source of the scheme, or `nothing`.
+  - `pws`: Previous-weights source of the scheme, or the rule that picks one.
   - `wd`: Weight drift of the scheme, or `nothing`.
 
 # Returns
@@ -1651,16 +1652,15 @@ The fold loop reads `nothing` as the target weights. So the resolution maps [`Ta
 # Related
 
   - [`AbstractPreviousWeightsSource`](@ref)
+  - [`DriftDependentWeights`](@ref)
   - [`TargetWeights`](@ref)
   - [`DriftedWeights`](@ref)
   - [`held_weights_drift`](@ref)
   - [`fold_evaluation`](@ref)
 """
-function resolve_previous_weights_source(::Nothing, ::Nothing)
-    return nothing
-end
-function resolve_previous_weights_source(::Nothing, ::AbstractWeightDrift)
-    return DriftedWeights()
+function resolve_previous_weights_source(pws::DriftDependentWeights,
+                                         wd::Option{<:AbstractWeightDrift})
+    return resolve_previous_weights_source(pws(wd), wd)
 end
 function resolve_previous_weights_source(::TargetWeights, ::Option{<:AbstractWeightDrift})
     return nothing
@@ -1670,11 +1670,11 @@ function resolve_previous_weights_source(pws::AbstractPreviousWeightsSource,
     return pws
 end
 """
-    fold_evaluation(cv::WalkForwardEstimator)
+    fold_evaluation(cv::AbstractWalkForwardEstimator)
 
 Read the evaluation switches of a walk-forward scheme, in one record.
 
-The folds of a walk-forward scheme are a timeline, so it carries both weight switches and states both of them here, beside the Fee Clock of its realised series. It states the Previous-Weights Source that [`resolve_previous_weights_source`](@ref) gives, so an unset `pws` follows `wd`.
+The folds of a walk-forward scheme are a timeline, so it carries both weight switches and states both of them here, beside the Fee Clock of its realised series. It states the Previous-Weights Source that [`resolve_previous_weights_source`](@ref) gives, so the default `pws` follows `wd`.
 
 # Returns
 
@@ -1691,10 +1691,10 @@ The folds of a walk-forward scheme are a timeline, so it carries both weight swi
   - [`resolve_previous_weights_source`](@ref)
   - [`override_fee_amortisation`](@ref)
 """
-function fold_evaluation(cv::WalkForwardEstimator)
+function fold_evaluation(cv::AbstractWalkForwardEstimator)
     return FoldEvaluation(cv.wd, resolve_previous_weights_source(cv.pws, cv.wd), cv.fa,
                           cv.store_weight_path, cv.strict)
 end
 export WalkForwardResult, IndexWalkForward, DateWalkForward, HindsightSplit,
        OnlineIndexWalkForward, OnlineDateWalkForward, OnlineHindsightSplit, n_splits
-public DateAdjusterEstimator
+public AbstractDateAdjusterEstimator

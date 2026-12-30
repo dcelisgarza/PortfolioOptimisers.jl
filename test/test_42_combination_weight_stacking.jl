@@ -6,7 +6,7 @@
     `Stacking.scale` is a fifth, and before the ADR 0053 amendment the weight reached no
     consumer that kept it.
 
-    `_optimise` built `swi = wi .* transpose(st.scale)` and handed it to
+    `optimise_once` built `swi = wi .* transpose(st.scale)` and handed it to
     `predict_outer_st_estimator_returns`. The outer returns matrix ignored it (its columns
     come from `calc_net_returns` on the inner *results*), `iv`, `ivpa` and the feature
     matrix all cancelled it through `synthetic_asset_weights`, and the recombination used
@@ -58,7 +58,7 @@
     end
 
     @testset "the weight acts, and acts identically under cv" begin
-        for cv in (nothing, KFold(; n = 4))
+        for cv in (nothing, KFold(; n_folds = 4))
             r0 = optimise(stack(nothing, cv), rd)
             rs = optimise(stack(scale, cv), rd)
             # It is no longer inert. This is the whole defect under `cv`, where the two

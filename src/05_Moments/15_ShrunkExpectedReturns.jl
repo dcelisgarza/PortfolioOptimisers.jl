@@ -395,7 +395,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     JamesStein(;
-        tgt::AbstractShrunkExpectedReturnsTarget = GrandMean(),
+        target::AbstractShrunkExpectedReturnsTarget = GrandMean(),
         intensity::Option{<:AbstractShrunkExpectedReturnsIntensity} = UnitIntervalIntensity()
     ) -> JamesStein
 
@@ -406,7 +406,7 @@ Keywords correspond to the struct's fields. The default `intensity` keeps the bl
 ```jldoctest
 julia> JamesStein()
 JamesStein
-        tgt ┼ GrandMean()
+     target ┼ GrandMean()
   intensity ┴ UnitIntervalIntensity()
 ```
 
@@ -430,19 +430,19 @@ JamesStein
     """
     $(field_dict[:mutgt])
     """
-    tgt
+    target
     """
     $(field_dict[:mu_intensity])
     """
     intensity
-    function JamesStein(tgt::AbstractShrunkExpectedReturnsTarget,
+    function JamesStein(target::AbstractShrunkExpectedReturnsTarget,
                         intensity::Option{<:AbstractShrunkExpectedReturnsIntensity})
-        return new{typeof(tgt), typeof(intensity)}(tgt, intensity)
+        return new{typeof(target), typeof(intensity)}(target, intensity)
     end
 end
-function JamesStein(; tgt::AbstractShrunkExpectedReturnsTarget = GrandMean(),
+function JamesStein(; target::AbstractShrunkExpectedReturnsTarget = GrandMean(),
                     intensity::Option{<:AbstractShrunkExpectedReturnsIntensity} = UnitIntervalIntensity())::JamesStein
-    return JamesStein(tgt, intensity)
+    return JamesStein(target, intensity)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -458,7 +458,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     BayesStein(;
-        tgt::AbstractShrunkExpectedReturnsTarget = GrandMean(),
+        target::AbstractShrunkExpectedReturnsTarget = GrandMean(),
         intensity::Option{<:AbstractShrunkExpectedReturnsIntensity} = UnitIntervalIntensity()
     ) -> BayesStein
 
@@ -469,7 +469,7 @@ Keywords correspond to the struct's fields. The intensity of the formula lies in
 ```jldoctest
 julia> BayesStein()
 BayesStein
-        tgt ┼ GrandMean()
+     target ┼ GrandMean()
   intensity ┴ UnitIntervalIntensity()
 ```
 
@@ -490,19 +490,19 @@ BayesStein
     """
     $(field_dict[:mutgt])
     """
-    tgt
+    target
     """
     $(field_dict[:mu_intensity])
     """
     intensity
-    function BayesStein(tgt::AbstractShrunkExpectedReturnsTarget,
+    function BayesStein(target::AbstractShrunkExpectedReturnsTarget,
                         intensity::Option{<:AbstractShrunkExpectedReturnsIntensity})
-        return new{typeof(tgt), typeof(intensity)}(tgt, intensity)
+        return new{typeof(target), typeof(intensity)}(target, intensity)
     end
 end
-function BayesStein(; tgt::AbstractShrunkExpectedReturnsTarget = GrandMean(),
+function BayesStein(; target::AbstractShrunkExpectedReturnsTarget = GrandMean(),
                     intensity::Option{<:AbstractShrunkExpectedReturnsIntensity} = UnitIntervalIntensity())::BayesStein
-    return BayesStein(tgt, intensity)
+    return BayesStein(target, intensity)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -520,7 +520,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     BodnarOkhrinParolya(;
-        tgt::AbstractShrunkExpectedReturnsTarget = GrandMean()
+        target::AbstractShrunkExpectedReturnsTarget = GrandMean()
     ) -> BodnarOkhrinParolya
 
 Keywords correspond to the struct's fields.
@@ -530,7 +530,7 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> BodnarOkhrinParolya()
 BodnarOkhrinParolya
-  tgt ┴ GrandMean()
+  target ┴ GrandMean()
 ```
 
 # Related
@@ -549,14 +549,14 @@ BodnarOkhrinParolya
     """
     $(field_dict[:mutgt])
     """
-    tgt
-    function BodnarOkhrinParolya(tgt::AbstractShrunkExpectedReturnsTarget)
-        return new{typeof(tgt)}(tgt)
+    target
+    function BodnarOkhrinParolya(target::AbstractShrunkExpectedReturnsTarget)
+        return new{typeof(target)}(target)
     end
 end
 function BodnarOkhrinParolya(;
-                             tgt::AbstractShrunkExpectedReturnsTarget = GrandMean())::BodnarOkhrinParolya
-    return BodnarOkhrinParolya(tgt)
+                             target::AbstractShrunkExpectedReturnsTarget = GrandMean())::BodnarOkhrinParolya
+    return BodnarOkhrinParolya(target)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -574,7 +574,7 @@ $(DocStringExtensions.FIELDS)
     ShrunkExpectedReturns(;
         me::AbstractExpectedReturnsEstimator = SimpleExpectedReturns(),
         ce::StatsBase.CovarianceEstimator = PortfolioOptimisersCovariance(),
-        alg::AbstractShrunkExpectedReturnsAlgorithm = JamesStein()
+        shr::AbstractShrunkExpectedReturnsAlgorithm = JamesStein()
     ) -> ShrunkExpectedReturns
 
 Keywords correspond to the struct's fields.
@@ -596,7 +596,7 @@ Keywords correspond to the struct's fields.
 
   - `me`: Recursively viewed through [`port_opt_view`](@ref).
   - `ce`: Recursively viewed through [`port_opt_view`](@ref).
-  - `alg`: Recursively viewed through [`port_opt_view`](@ref).
+  - `shr`: Recursively viewed through [`port_opt_view`](@ref).
 
 # Examples
 
@@ -607,23 +607,23 @@ ShrunkExpectedReturns
       │   w ┴ nothing
    ce ┼ PortfolioOptimisersCovariance
       │   ce ┼ Covariance
-      │      │    me ┼ SimpleExpectedReturns
-      │      │       │   w ┴ nothing
-      │      │    ce ┼ GeneralCovariance
-      │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-      │      │       │    w ┴ nothing
-      │      │   alg ┼ FullMoment()
-      │      │     w ┴ nothing
+      │      │          me ┼ SimpleExpectedReturns
+      │      │             │   w ┴ nothing
+      │      │          ce ┼ GeneralCovariance
+      │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+      │      │             │    w ┴ nothing
+      │      │   deviation ┼ FullDeviation()
+      │      │           w ┴ nothing
       │   mp ┼ MatrixProcessing
-      │      │     pdm ┼ PositiveDefinite
-      │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-      │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-      │      │      dn ┼ nothing
-      │      │      dt ┼ nothing
-      │      │     alg ┼ nothing
-      │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
-  alg ┼ JamesStein
-      │         tgt ┼ GrandMean()
+      │      │      pdm ┼ PositiveDefinite
+      │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+      │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+      │      │       dn ┼ nothing
+      │      │       dt ┼ nothing
+      │      │   custom ┼ nothing
+      │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
+  shr ┼ JamesStein
+      │      target ┼ GrandMean()
       │   intensity ┴ UnitIntervalIntensity()
 ```
 
@@ -650,19 +650,19 @@ ShrunkExpectedReturns
     """
     $(field_dict[:me_shrink_alg])
     """
-    @vprop alg
+    @vprop shr
     function ShrunkExpectedReturns(me::AbstractExpectedReturnsEstimator,
                                    ce::StatsBase.CovarianceEstimator,
-                                   alg::AbstractShrunkExpectedReturnsAlgorithm)
+                                   shr::AbstractShrunkExpectedReturnsAlgorithm)
         assert_covariance_estimator(ce, :ce)
-        return new{typeof(me), typeof(ce), typeof(alg)}(me, ce, alg)
+        return new{typeof(me), typeof(ce), typeof(shr)}(me, ce, shr)
     end
 end
 function ShrunkExpectedReturns(;
                                me::AbstractExpectedReturnsEstimator = SimpleExpectedReturns(),
                                ce::StatsBase.CovarianceEstimator = PortfolioOptimisersCovariance(),
-                               alg::AbstractShrunkExpectedReturnsAlgorithm = JamesStein())::ShrunkExpectedReturns
-    return ShrunkExpectedReturns(me, ce, alg)
+                               shr::AbstractShrunkExpectedReturnsAlgorithm = JamesStein())::ShrunkExpectedReturns
+    return ShrunkExpectedReturns(me, ce, shr)
 end
 """
     target_mean(
@@ -836,7 +836,7 @@ The theorem prints the upper bound ``2 \\mathrm{tr}(\\mathbf{\\Sigma}) / \\lambd
  4. Compute the shrinkage target `b` with [`target_mean`](@ref). Transpose it into a row when `dims` is `1`.
  5. Compute the eigenvalues `evals` of `sigma`.
  6. Subtract `b` from `mu` as `mb`. Compute the intensity `alpha` from `evals`, `mb`, `N` and `T`. When the numerator is zero, take zero, its value at every distance, so that a zero `mb` gives zero and not `NaN`.
- 7. Pass `alpha` through [`shrinkage_intensity`](@ref) with the member in `me.alg.intensity`.
+ 7. Pass `alpha` through [`shrinkage_intensity`](@ref) with the member in `me.shr.intensity`.
  8. When `mb` is zero, raise a `DomainError` if `alpha` is not finite.
  9. Return the blend `(1 - alpha) * mu + alpha * b`.
 
@@ -901,7 +901,7 @@ function Statistics.mean(me::ShrunkExpectedReturns{<:Any, <:Any, <:JamesStein}, 
     kw = dims_oriented_keywords(dims; kwargs...)
     T, N = effective_observation_count(me.me, Xo; kw...), size(Xo, 2)
     flag = isone(dims)
-    b = target_mean(me.alg.tgt, mu, sigma; T = T)
+    b = target_mean(me.shr.target, mu, sigma; T = T)
     if flag
         b = transpose(b)
     end
@@ -914,11 +914,11 @@ function Statistics.mean(me::ShrunkExpectedReturns{<:Any, <:Any, <:JamesStein}, 
     # distance, so the rule maps that limit. An infinite limit after the rule leaves the blend
     # with no limit (#2853).
     raw = c / mb2 / T
-    alpha = shrinkage_intensity(me.alg.intensity, iszero(c) ? zero(raw) : raw)
+    alpha = shrinkage_intensity(me.shr.intensity, iszero(c) ? zero(raw) : raw)
     if iszero(mb2)
         @argcheck(isfinite(alpha),
                   DomainError(alpha,
-                              "the James-Stein intensity divides by `dot(mu - b, mu - b)`, which is exactly zero because the $(nameof(typeof(me.alg.tgt))) target equals the sample mean. The rule in `intensity` keeps the limit of the intensity there, $alpha, so the estimate has no limit. GrandMean and VolatilityWeighted both reduce to the sample mean at N == 1, got N = $N. State `intensity = UnitIntervalIntensity()`, which gives the sample mean"))
+                              "the James-Stein intensity divides by `dot(mu - b, mu - b)`, which is exactly zero because the $(nameof(typeof(me.shr.target))) target equals the sample mean. The rule in `intensity` keeps the limit of the intensity there, $alpha, so the estimate has no limit. GrandMean and VolatilityWeighted both reduce to the sample mean at N == 1, got N = $N. State `intensity = UnitIntervalIntensity()`, which gives the sample mean"))
     end
     return (one(alpha) - alpha) * mu + alpha * b
 end
@@ -968,7 +968,7 @@ Equation 17 of [jorion1986](@cite) is this intensity. Equation 14 of that work g
  4. Solve `sigma \\ LinearAlgebra.I` as `isigma`, or take `nothing` when `sigma` has a zero variance. Pass it to [`target_mean`](@ref), so that the [`VolatilityWeighted`](@ref) branch does not solve a second time.
  5. Compute the shrinkage target `b`. Transpose it into a row when `dims` is `1`.
  6. Flatten `mu - b` with `vec`, and take its quadratic form with [`precision_quadratic_form`](@ref). Compute the intensity `alpha` from the form, `N` and `T`.
- 7. Pass `alpha` through [`shrinkage_intensity`](@ref) with the member in `me.alg.intensity`.
+ 7. Pass `alpha` through [`shrinkage_intensity`](@ref) with the member in `me.shr.intensity`.
  8. Return the blend `(1 - alpha) * mu + alpha * b`.
 
 # Related
@@ -1009,13 +1009,13 @@ function Statistics.mean(me::ShrunkExpectedReturns{<:Any, <:Any, <:BayesStein}, 
            shrinkage_asset_count(p, size(Xo, 2))
     flag = isone(dims)
     isigma = isnothing(p) ? sigma \ LinearAlgebra.I : nothing
-    b = target_mean(me.alg.tgt, mu, sigma, isigma; T = T)
+    b = target_mean(me.shr.target, mu, sigma, isigma; T = T)
     if flag
         b = transpose(b)
     end
     alpha = (N + 2) /
             ((N + 2) + T * precision_quadratic_form(vec(mu - b), sigma, isigma, p))
-    alpha = shrinkage_intensity(me.alg.intensity, alpha)
+    alpha = shrinkage_intensity(me.shr.intensity, alpha)
     return (one(alpha) - alpha) * mu + alpha * b
 end
 """
@@ -1159,7 +1159,7 @@ function Statistics.mean(me::ShrunkExpectedReturns{<:Any, <:Any, <:BodnarOkhrinP
     end
     isigma = isnothing(msk) ? sigma \ LinearAlgebra.I : nothing
     vm = vec(mu)
-    b = first(target_mean(me.alg.tgt, vm, sigma, isigma; T = T))
+    b = first(target_mean(me.shr.target, vm, sigma, isigma; T = T))
     # Every target is `b * ones(N)`, so the projection of the mean onto its line is the
     # volatility-weighted mean, whatever `b` is. A zero target spans no line, and the loss
     # then has the coefficient of the mean alone, so nothing is projected out (#2865).
@@ -1170,7 +1170,7 @@ function Statistics.mean(me::ShrunkExpectedReturns{<:Any, <:Any, <:BodnarOkhrinP
     q = precision_quadratic_form(r, sigma, isigma, msk)
     @argcheck(!iszero(q),
               DomainError(q,
-                          "the Bodnar-Okhrin-Parolya coefficients divide by the Cauchy-Schwarz gap `u * v - w^2`, which is exactly zero because the sample mean lies on the line of the $(nameof(typeof(me.alg.tgt))) target: every asset has the same sample mean, or the sample mean is zero. The estimate has no limit there. At N == 1 every sample is such a case, got N = $N"))
+                          "the Bodnar-Okhrin-Parolya coefficients divide by the Cauchy-Schwarz gap `u * v - w^2`, which is exactly zero because the sample mean lies on the line of the $(nameof(typeof(me.shr.target))) target: every asset has the same sample mean, or the sample mean is zero. The estimate has no limit there. At N == 1 every sample is such a case, got N = $N"))
     # The counts take the type of the data, so a `Float32` sample keeps its type (#2397).
     Tf = promote_type(typeof(q), typeof(T))
     s = Tf(N) / Tf(T - N) / q
@@ -1291,7 +1291,7 @@ function bop_rows_message(T::Real, N::Integer)
 end
 """
     bop_window_asset_count(me::ShrunkExpectedReturns, X::MatNum, pnl::Option{<:AssetPanel},
-                           active_mask::Option{<:AbstractMatrix{<:Bool}}, p::Integer) -> Int
+                           amsk::Option{<:AbstractMatrix{<:Bool}}, p::Integer) -> Int
 
 Return the number of assets that the row check of the [`BodnarOkhrinParolya`](@ref) form of [`ShrunkExpectedReturns`](@ref) reads for a window of no more observations than its `p` covered assets.
 
@@ -1310,7 +1310,7 @@ When every covered asset is constant, the count is one, and the mean method retu
 # Arguments
 
   - `me`: The estimator.
-  - `X`, `pnl`, `active_mask`: As in [`fit_rows_message`](@ref).
+  - `X`, `pnl`, `amsk`: As in [`fit_rows_message`](@ref).
   - `p`: The number of covered assets.
 
 # Returns
@@ -1325,20 +1325,20 @@ When every covered asset is constant, the count is one, and the mean method retu
 """
 function bop_window_asset_count(me::ShrunkExpectedReturns, X::MatNum,
                                 pnl::Option{<:AssetPanel},
-                                active_mask::Option{<:AbstractMatrix{<:Bool}}, p::Integer)
+                                amsk::Option{<:AbstractMatrix{<:Bool}}, p::Integer)
     # A window with fewer than two constant columns pays no allocation and no fit.
     if !two_constant_columns(X, nothing)
         return p
     end
-    cvg = coverage_flags(X, coverage_mask_source(pnl, active_mask, 1))
+    cvg = coverage_flags(X, coverage_mask_source(pnl, amsk, 1))
     if !two_constant_columns(X, cvg) || reads_implied_volatility(me.ce)
         return p
     end
-    return bop_fitted_asset_count(me, X, pnl, active_mask, cvg, p)
+    return bop_fitted_asset_count(me, X, pnl, amsk, cvg, p)
 end
 """
     bop_fitted_asset_count(me::ShrunkExpectedReturns, X::MatNum, pnl::Option{<:AssetPanel},
-                           active_mask::Option{<:AbstractMatrix{<:Bool}},
+                           amsk::Option{<:AbstractMatrix{<:Bool}},
                            cvg::AbstractVector{<:Bool}, p::Integer) -> Int
 
 Return the count of [`bop_window_asset_count`](@ref) from a fit of the covariance matrix of `me.ce` over the covered assets.
@@ -1348,7 +1348,7 @@ The function states a limit of a fit, and it never raises. When `me.me` or `me.c
 # Arguments
 
   - `me`: The estimator.
-  - `X`, `pnl`, `active_mask`: As in [`fit_rows_message`](@ref).
+  - `X`, `pnl`, `amsk`: As in [`fit_rows_message`](@ref).
   - `cvg`: The flags of the covered assets.
   - `p`: The number of covered assets.
 
@@ -1363,14 +1363,14 @@ The function states a limit of a fit, and it never raises. When `me.me` or `me.c
 """
 function bop_fitted_asset_count(me::ShrunkExpectedReturns, X::MatNum,
                                 pnl::Option{<:AssetPanel},
-                                active_mask::Option{<:AbstractMatrix{<:Bool}},
+                                amsk::Option{<:AbstractMatrix{<:Bool}},
                                 cvg::AbstractVector{<:Bool}, p::Integer)
     # The check must never raise: it states a limit, and the prior calls it outside its
     # `try`. A window that is too short for all its assets gets the cause of the count `p`.
     # A row check of a field can raise too, as that of a window past the rows does.
     return try
-        if !isnothing(fit_rows_message(me.me, X, pnl; active_mask = active_mask)) ||
-           !isnothing(fit_rows_message(me.ce, X, pnl; active_mask = active_mask))
+        if !isnothing(fit_rows_message(me.me, X, pnl; amsk = amsk)) ||
+           !isnothing(fit_rows_message(me.ce, X, pnl; amsk = amsk))
             return p
         end
         Xc = X[:, findall(cvg)]
@@ -1420,12 +1420,12 @@ end
 # own count (#2604). `fit_rows_message` documents every method.
 function fit_rows_message(me::ShrunkExpectedReturns{<:Any, <:Any, <:BodnarOkhrinParolya},
                           X::MatNum, pnl::Option{<:AssetPanel} = nothing;
-                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+                          amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
     T = effective_observation_count(me.me, X)
-    return leaf_rows_message(me, X, pnl, active_mask) do p
+    return leaf_rows_message(me, X, pnl, amsk) do p
         # The constant assets count as one (#3133). Only a window that is too short for all
         # its assets looks for them, and two or more of them cost a fit of `me.ce`.
-        n = T <= p ? bop_window_asset_count(me, X, pnl, active_mask, p) : p
+        n = T <= p ? bop_window_asset_count(me, X, pnl, amsk, p) : p
         return bop_rows_message(T, n)
     end
 end

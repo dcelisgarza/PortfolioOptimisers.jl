@@ -95,8 +95,8 @@ end
             @test m > v * (1 + 1e-3)
         end
         # Two measures with exact quadratic expressions: the sum adds no gap of its own.
-        rq = [Variance(; alg = PO.QuadraticRiskExpression()),
-              Variance(; alg = PO.QuadraticRiskExpression(),
+        rq = [Variance(; formulation = PO.QuadraticRiskExpression()),
+              Variance(; formulation = PO.QuadraticRiskExpression(),
                        settings = RiskMeasureSettings(; scale = 2.0))]
         m, v, _ = _model_and_value596(rq, SumScalariser(), MaximumReturn())
         @test m ≈ v rtol = 1e-8
@@ -165,7 +165,7 @@ end
             if nameof(T) in explicit
                 @test_throws ArgumentError PO.risk_input_kind(r)
             else
-                @test PO.risk_input_kind(r) isa PO.RiskInputKind
+                @test PO.risk_input_kind(r) isa PO.AbstractRiskInputKind
             end
         end
         @test built >= 50
@@ -188,16 +188,17 @@ end
         # The type lives in a module no name binds, so `subtypes` never reaches it and the
         # census of `test_09_risk_measures.jl` cannot see it.
         m = Module(:Tripwire596)
-        Core.eval(m, :(struct Trip <: $(PO.RiskMeasure) end))
+        Core.eval(m, :(struct Trip <: $(PO.AbstractRiskMeasure) end))
         Core.eval(m, :($(PO).risk_input_kind(::Trip) = $(PO.WeightsReturnsFeesInput())))
         @test_throws ArgumentError PO.supports_precomputed_returns(Core.eval(m, :(Trip())))
-        @test !any(T -> nameof(T) === :Trip, InteractiveUtils.subtypes(PO.RiskMeasure))
+        @test !any(T -> nameof(T) === :Trip,
+                   InteractiveUtils.subtypes(PO.AbstractRiskMeasure))
     end
 
     @testset "A moment target is weight-independent only for nothing or a scalar" begin
         @test PO.weight_independent_target(nothing)
         @test PO.weight_independent_target(0.01)
-        @test PO.weight_independent_target(PO.MeanCentering())
+        @test PO.weight_independent_target(PO.MeanCentring())
         @test !PO.weight_independent_target([0.01, 0.02])
         @test PO.supports_precomputed_returns(nothing, PO.NetReturnsInput())
         @test !PO.supports_precomputed_returns(nothing, PO.WeightsInput())
@@ -256,15 +257,15 @@ end
               expected_risk_from_returns(r, [x, x])
         # A ratio passes its own field as the positional scalariser, so a scalariser of the
         # call site does not beat the field.
-        nr = NonOptimisationRiskRatio(; r1 = rn, sca1 = MaximumScalariser(), r2 = rn,
-                                      sca2 = MinimumScalariser())
+        nr = NonOptimisationRiskRatio(; num = rn, num_sca = MaximumScalariser(), den = rn,
+                                      den_sca = MinimumScalariser())
         val = maximum(s) / minimum(s)
         @test expected_risk(nr, w, X) ≈ val
         @test expected_risk(nr, w, X; sca = SumScalariser()) ≈ val
         @test expected_risk(SumScalariser(), nr, w, X) ≈ val
         @test expected_risk(nr, W, X; sca = SumScalariser()) ≈ val
         @test nr(x) ≈ val
-        mr = MeanReturnRiskRatio(; rk = rn, sca = MaximumScalariser())
+        mr = MeanReturnRiskRatio(; r = rn, sca = MaximumScalariser())
         @test expected_risk(mr, w, X; sca = SumScalariser()) ≈ mean(x) / maximum(s)
         @test expected_risk(mr, W, X) ≈ mean(x) / maximum(s)
         @test mr(x) ≈ mean(x) / maximum(s)
@@ -380,7 +381,7 @@ end
         # term is `-0.0`, and the negated mean must not be a second `-0.0`.
         for alpha in (0.05, 0.9)
             alg = DistributionValueatRisk(; mu = zeros(2), sigma = zeros(2, 2))
-            v = ValueatRisk(; alpha = alpha, alg = alg)(w)
+            v = ValueatRisk(; alpha = alpha, formulation = alg)(w)
             @test iszero(v) && !signbit(v)
         end
         # The parametric range is the spread of its z-scores over one standard deviation. At
@@ -391,7 +392,7 @@ end
                                           sigma = [1.0 0.0; 0.0 1.0])
         normal = DistributionValueatRisk(; mu = zeros(2), sigma = zeros(2, 2))
         for (alpha, alg) in ((0.5, laplace), (0.9, normal))
-            v = ValueatRiskRange(; alpha = alpha, beta = alpha, alg = alg)(w)
+            v = ValueatRiskRange(; alpha = alpha, beta = alpha, formulation = alg)(w)
             @test iszero(v) && !signbit(v)
         end
         @test expected_ratio(MaximumDrawdown(), ArithmeticReturn(), w, pr) == Inf

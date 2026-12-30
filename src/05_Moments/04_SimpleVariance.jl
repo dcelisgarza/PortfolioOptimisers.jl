@@ -154,7 +154,7 @@ function show_fields(ve::SimpleVariance)
 end
 """
     coverage_variance(f, ve, cvg, me, X; dims::Int = 1, mean = nothing,
-                      active_mask = nothing, kwargs...) -> ArrNum
+                      amsk = nothing, kwargs...) -> ArrNum
     coverage_variance(f, ve, cvg, X::VecNum; mean = nothing) -> Number
 
 Routes a dispersion fit to the Coverage Universe arm or to the available-case arm.
@@ -170,7 +170,7 @@ The `cvg` field of the estimator is the third argument, so dispatch on the polic
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
   - `mean`: A precomputed centre, or `nothing`.
-  - `active_mask`: The active mask of the Asset Panel, `observations × assets`, or `nothing`. The Coverage Universe arm refuses an inactive cell, as it refuses a return that is not finite.
+  - `amsk`: The active mask of the Asset Panel, `observations × assets`, or `nothing`. The Coverage Universe arm refuses an inactive cell, as it refuses a return that is not finite.
   - `kwargs...`: More keyword arguments for the centring estimator and for the observation weights.
 
 # Returns
@@ -188,7 +188,7 @@ function coverage_variance end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-The `Nothing` method of [`coverage_variance`](@ref) is the Coverage Universe arm, which the [`SimpleVariance`](@ref) methods of `Statistics.std` and `Statistics.var` reach when `ve.cvg` is `nothing`. A cell is a gap when its return is not finite or when `active_mask` is `false` at that cell, so the arm refuses an inactive cell too.
+The `Nothing` method of [`coverage_variance`](@ref) is the Coverage Universe arm, which the [`SimpleVariance`](@ref) methods of `Statistics.std` and `Statistics.var` reach when `ve.cvg` is `nothing`. A cell is a gap when its return is not finite or when `amsk` is `false` at that cell, so the arm refuses an inactive cell too.
 
 # Algorithm
 
@@ -228,11 +228,10 @@ One `SimpleVariance` gives the same number for a one-column matrix and for the m
 """
 function coverage_variance(f::F, ve::SimpleVariance, ::Nothing,
                            me::AbstractExpectedReturnsEstimator, X::MatNum; dims::Int = 1,
-                           mean = nothing,
-                           active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                           mean = nothing, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
                            kwargs...) where {F}
     assert_dims(dims)
-    assert_finite_sample(X, active_mask)
+    assert_finite_sample(X, amsk)
     mu = weighted_centre(X, me, ve.w; dims = dims, mean = mean, kwargs...)
     w = fit_observation_weights(ve.w, X; dims = dims, kwargs...)
     return if isnothing(w)
@@ -266,14 +265,13 @@ The centre is the running mean of the fold, so the arm refuses a `mean` from the
 """
 function coverage_variance(f::F, ve::SimpleVariance, cvg::CoveragePolicy,
                            ::AbstractExpectedReturnsEstimator, X::MatNum; dims::Int = 1,
-                           mean = nothing,
-                           active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                           mean = nothing, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
                            kwargs...) where {F}
     assert_dims(dims)
     @argcheck(isnothing(mean),
               ArgumentError("an available-case variance centres each asset on that asset's own observations, so it cannot take a centre fitted over the whole window. Pass `mean = nothing`, or clear `cvg`."))
     ve = partial_fit!(SimpleVariance(; w = ve.w, corrected = ve.corrected, cvg = cvg), X;
-                      dims = dims, active_mask = active_mask)
+                      dims = dims, amsk = amsk)
     val = coverage_moment_map(f, coverage_variance(ve, cvg, partial_fit_cache(ve)))
     return asset_axis_moment(val, dims)
 end
@@ -350,7 +348,7 @@ function coverage_variance(f::F, ve::SimpleVariance, cvg::CoveragePolicy, X::Vec
     Tf = eltype(X)
     share = count_share(length(Xf), max(length(X), 1), cvg.min_coverage)
     return if length(Xf) - ve.corrected < 1 ||
-              !admits(cvg.alg, share, true, 0, cvg.min_coverage)
+              !admits(cvg.delist, share, true, 0, cvg.min_coverage)
         Tf(NaN)
     else
         f(Xf; corrected = ve.corrected, mean = sample_mean(Xf))
@@ -961,8 +959,8 @@ This is the `Nothing` method of the coverage arm of [`partial_fit!`](@ref) for a
   - [`SimpleVarianceState`](@ref)
 """
 function partial_fit!(state::SimpleVarianceState, x::VecNum, ::Nothing,
-                      active_mask::Option{<:AbstractVector{<:Bool}})
-    return partial_fit!(state, inactive_as_nonfinite(x, active_mask))
+                      amsk::Option{<:AbstractVector{<:Bool}})
+    return partial_fit!(state, inactive_as_nonfinite(x, amsk))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1003,7 +1001,7 @@ The last line reads ``\\mu_j`` after the third line changed it, which is the asy
   - `state`: The state to fold into. The method changes it in place.
   - `x`: One observation, with one entry for each asset.
   - `cvg`: The policy that the estimator holds.
-  - `active_mask`: The active mask of the Asset Panel at this observation, or `nothing`.
+  - `amsk`: The active mask of the Asset Panel at this observation, or `nothing`.
 
 # Validation
 
@@ -1022,11 +1020,11 @@ The last line reads ``\\mu_j`` after the third line changed it, which is the asy
   - [`coverage_step!`](@ref)
 """
 function partial_fit!(state::SimpleVarianceState, x::VecNum, cvg::CoveragePolicy,
-                      active_mask::Option{<:AbstractVector{<:Bool}})
+                      amsk::Option{<:AbstractVector{<:Bool}})
     @argcheck(length(x) == length(state.mu),
               DimensionMismatch("the observation must have one entry per asset, but the state describes $(length(state.mu)) assets and `x` has $(length(x)) entries."))
-    valid, ni = coverage_valid(x, active_mask, state.cvg)
-    state = fold_inactive!(cvg.alg, state, ni)
+    valid, ni = coverage_valid(x, amsk, state.cvg)
+    state = fold_inactive!(cvg.delist, state, ni)
     counts = state.cvg
     for i in eachindex(x, valid)
         if valid[i]
@@ -1037,7 +1035,7 @@ function partial_fit!(state::SimpleVarianceState, x::VecNum, cvg::CoveragePolicy
             state.M[i] += d * (x[i] - state.mu[i])
         end
     end
-    coverage_step!(counts, valid, active_mask)
+    coverage_step!(counts, valid, amsk)
     return SimpleVarianceState(state.n + 1, state.mu, state.M, counts)
 end
 """
@@ -1075,12 +1073,12 @@ This method is the block arm of the [`partial_fit!`](@ref) interface. The Welfor
   - `ve`: The variance estimator.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `active_mask`: The active mask of the Asset Panel, with the same size as `X`, or `nothing`.
+  - `amsk`: The active mask of the Asset Panel, with the same size as `X`, or `nothing`.
 
 # Validation
 
   - $(val_dict[:dims])
-  - If `active_mask` is not `nothing`, its size is the size of `X` after the orientation. A `DimensionMismatch` is thrown otherwise.
+  - If `amsk` is not `nothing`, its size is the size of `X` after the orientation. A `DimensionMismatch` is thrown otherwise.
 
 # Returns
 
@@ -1093,9 +1091,8 @@ This method is the block arm of the [`partial_fit!`](@ref) interface. The Welfor
 """
 function partial_fit!(ve::SimpleVariance{<:Any, <:Any, <:Any, <:Any,
                                          <:Option{<:SimpleVarianceState}}, X::MatNum;
-                      dims::Int = 1,
-                      active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
-    return fold_rows(partial_fit!, ve, X, dims, active_mask)
+                      dims::Int = 1, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    return fold_rows(partial_fit!, ve, X, dims, amsk)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1111,10 +1108,10 @@ The [`SimpleVariance`](@ref) method of [`partial_fit!`](@ref) folds one observat
 """
 function partial_fit!(ve::SimpleVariance{<:Any, <:Any, <:Any, <:Any,
                                          <:Option{<:SimpleVarianceState}}, x::VecNum;
-                      active_mask::Option{<:AbstractVector{<:Bool}} = nothing)
+                      amsk::Option{<:AbstractVector{<:Bool}} = nothing)
     assert_partial_fittable(ve.me, ve.w, "SimpleVariance")
     state = variance_state_seed(ve.cache, x, ve.cvg)
-    return rebuild_struct(ve, (; cache = partial_fit!(state, x, ve.cvg, active_mask)))
+    return rebuild_struct(ve, (; cache = partial_fit!(state, x, ve.cvg, amsk)))
 end
 """
     variance_state_seed(cache::Nothing, x::VecNum,
@@ -1431,15 +1428,14 @@ function forecast_location(ve::SimpleVariance, X::MatNum; kwargs...)
     return forecast_location(ve, ve.cvg, X; kwargs...)
 end
 function forecast_location(ve::SimpleVariance, ::Nothing, X::MatNum; dims::Int = 1,
-                           active_mask = nothing, kwargs...)
+                           amsk = nothing, kwargs...)
     me = something(ve.me, SimpleExpectedReturns())
     return vec(weighted_centre(X, me, ve.w; dims = dims, kwargs...))
 end
 function forecast_location(::SimpleVariance, cvg::CoveragePolicy, X::MatNum; dims::Int = 1,
-                           active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
-                           kwargs...)
+                           amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
     return forecast_location(partial_fit!(SimpleVariance(; cvg = cvg), X; dims = dims,
-                                          active_mask = active_mask))
+                                          amsk = amsk))
 end
 function forecast_location(::Any, state::SimpleVarianceState)
     return state.mu
@@ -1448,7 +1444,8 @@ function reads_active_mask(::Union{Covariance{<:Any, <:Any, <:Any, <:Any, <:Cove
                                    SimpleVariance{<:Any, <:Any, <:Any, <:CoveragePolicy}})
     return true
 end
-function series_folds(ce::Covariance{<:Any, <:Any, <:FullMoment, <:Any, <:CoveragePolicy})
+function series_folds(ce::Covariance{<:Any, <:Any, <:FullDeviation, <:Any,
+                                     <:CoveragePolicy})
     # `partial_fit!` refuses the observation weights `w`, so a weighted estimator refits.
     return isnothing(ce.cache) && isnothing(ce.w)
 end

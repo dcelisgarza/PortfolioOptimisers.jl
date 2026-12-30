@@ -3,15 +3,15 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for algorithms that reduce a vector of real values to one real value.
 
-A `VectorToScalarMeasure` reduces a vector of real numbers to a scalar, for example its minimum, mean, median or maximum. The constraint generation and the centrality constraints use these measures to reduce a metric of each asset to one value.
+An `AbstractVectorToScalarMeasure` reduces a vector of real numbers to a scalar, for example its minimum, mean, median or maximum. The constraint generation and the centrality constraints use these measures to reduce a metric of each asset to one value.
 
 # Interfaces
 
-To implement a new vector-to-scalar measure, subtype `VectorToScalarMeasure` and implement this method:
+To implement a new vector-to-scalar measure, subtype `AbstractVectorToScalarMeasure` and implement this method:
 
 ## Reduction method
 
-  - `vec_to_real_measure(measure::VectorToScalarMeasure, val::VecNum) -> Number`: Reduces `val` to a single scalar.
+  - `vector_to_scalar_measure(measure::AbstractVectorToScalarMeasure, val::VecNum) -> Number`: Reduces `val` to a single scalar.
 
 ### Arguments
 
@@ -24,7 +24,7 @@ To implement a new vector-to-scalar measure, subtype `VectorToScalarMeasure` and
 
 ## Orientation method
 
-  - `bigger_is_better(measure::VectorToScalarMeasure) -> Bool`: Optional. States whether a bigger result is a better score, when a [`PanelFieldScorer`](@ref) with no `bib` of its own scores the assets with the measure. The fallback answers `true`, as for a statistic of location. Add a method that answers `false` for a statistic whose smaller values are better, as [`StandardDeviationValue`](@ref) and [`VarianceValue`](@ref) do.
+  - `bigger_is_better(measure::AbstractVectorToScalarMeasure) -> Bool`: Optional. States whether a bigger result is a better score, when a [`PanelFieldScorer`](@ref) with no `bib` of its own scores the assets with the measure. The fallback answers `true`, as for a statistic of location. Add a method that answers `false` for a statistic whose smaller values are better, as [`StandardDeviationValue`](@ref) and [`VarianceValue`](@ref) do.
 
 ### Arguments
 
@@ -48,22 +48,22 @@ To implement a new vector-to-scalar measure, subtype `VectorToScalarMeasure` and
   - [`StandardisedValue`](@ref)
   - [`Num_VecToScaM`](@ref)
   - [`CentralityConstraint`](@ref)
-  - [`vec_to_real_measure`](@ref)
+  - [`vector_to_scalar_measure`](@ref)
 """
-abstract type VectorToScalarMeasure <: AbstractAlgorithm end
+abstract type AbstractVectorToScalarMeasure <: AbstractAlgorithm end
 """
-    const Num_VecToScaM = Union{Number, VectorToScalarMeasure, Function}
+    const Num_VecToScaM = Union{Number, AbstractVectorToScalarMeasure, Function}
 
-Union of a number, a `VectorToScalarMeasure` and a `Function`.
+Union of a number, an `AbstractVectorToScalarMeasure` and a `Function`.
 
-A function or a field with this type accepts all three. A caller can give a fixed number, an object that implements the `VectorToScalarMeasure` interface, or a plain reduction function. [`vec_to_real_measure`](@ref) returns a `Number` with no change, sends a `VectorToScalarMeasure` to its reduction, and applies a `Function` to the vector.
+A function or a field with this type accepts all three. A caller can give a fixed number, an object that implements the `AbstractVectorToScalarMeasure` interface, or a plain reduction function. [`vector_to_scalar_measure`](@ref) returns a `Number` with no change, sends an `AbstractVectorToScalarMeasure` to its reduction, and applies a `Function` to the vector.
 
 # Related
 
-  - [`VectorToScalarMeasure`](@ref)
-  - [`vec_to_real_measure`](@ref)
+  - [`AbstractVectorToScalarMeasure`](@ref)
+  - [`vector_to_scalar_measure`](@ref)
 """
-const Num_VecToScaM = Union{Number, VectorToScalarMeasure, Function}
+const Num_VecToScaM = Union{Number, AbstractVectorToScalarMeasure, Function}
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -91,19 +91,19 @@ The reduction reads no weights. A call of [`factory`](@ref) with observation wei
 # Examples
 
 ```jldoctest
-julia> PortfolioOptimisers.vec_to_real_measure(MinimumValue(), [1.2, 3.4, 0.7])
+julia> PortfolioOptimisers.vector_to_scalar_measure(MinimumValue(), [1.2, 3.4, 0.7])
 0.7
 ```
 
 # Related
 
-  - [`VectorToScalarMeasure`](@ref)
+  - [`AbstractVectorToScalarMeasure`](@ref)
   - [`MeanValue`](@ref)
   - [`MedianValue`](@ref)
   - [`MaximumValue`](@ref)
-  - [`vec_to_real_measure`](@ref)
+  - [`vector_to_scalar_measure`](@ref)
 """
-struct MinimumValue <: VectorToScalarMeasure end
+struct MinimumValue <: AbstractVectorToScalarMeasure end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -159,21 +159,21 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> PortfolioOptimisers.vec_to_real_measure(MeanValue(), [1.2, 3.4, 0.7])
+julia> PortfolioOptimisers.vector_to_scalar_measure(MeanValue(), [1.2, 3.4, 0.7])
 1.7666666666666666
 ```
 
 # Related
 
-  - [`VectorToScalarMeasure`](@ref)
+  - [`AbstractVectorToScalarMeasure`](@ref)
   - [`MinimumValue`](@ref)
   - [`MedianValue`](@ref)
   - [`MaximumValue`](@ref)
-  - [`vec_to_real_measure`](@ref)
+  - [`vector_to_scalar_measure`](@ref)
   - [`factory`](@ref)
   - [`obs_weights_view`](@ref)
 """
-@propagatable @concrete struct MeanValue <: VectorToScalarMeasure
+@propagatable @concrete struct MeanValue <: AbstractVectorToScalarMeasure
     """
     $(field_dict[:oow])
     """
@@ -240,21 +240,21 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> PortfolioOptimisers.vec_to_real_measure(MedianValue(), [1.2, 3.4, 0.7])
+julia> PortfolioOptimisers.vector_to_scalar_measure(MedianValue(), [1.2, 3.4, 0.7])
 1.2
 ```
 
 # Related
 
-  - [`VectorToScalarMeasure`](@ref)
+  - [`AbstractVectorToScalarMeasure`](@ref)
   - [`MinimumValue`](@ref)
   - [`MeanValue`](@ref)
   - [`MaximumValue`](@ref)
-  - [`vec_to_real_measure`](@ref)
+  - [`vector_to_scalar_measure`](@ref)
   - [`factory`](@ref)
   - [`obs_weights_view`](@ref)
 """
-@propagatable @concrete struct MedianValue <: VectorToScalarMeasure
+@propagatable @concrete struct MedianValue <: AbstractVectorToScalarMeasure
     """
     $(field_dict[:oow])
     """
@@ -294,19 +294,19 @@ The reduction reads no weights. A call of [`factory`](@ref) with observation wei
 # Examples
 
 ```jldoctest
-julia> PortfolioOptimisers.vec_to_real_measure(MaximumValue(), [1.2, 3.4, 0.7])
+julia> PortfolioOptimisers.vector_to_scalar_measure(MaximumValue(), [1.2, 3.4, 0.7])
 3.4
 ```
 
 # Related
 
-  - [`VectorToScalarMeasure`](@ref)
+  - [`AbstractVectorToScalarMeasure`](@ref)
   - [`MinimumValue`](@ref)
   - [`MeanValue`](@ref)
   - [`MedianValue`](@ref)
-  - [`vec_to_real_measure`](@ref)
+  - [`vector_to_scalar_measure`](@ref)
 """
-struct MaximumValue <: VectorToScalarMeasure end
+struct MaximumValue <: AbstractVectorToScalarMeasure end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -359,21 +359,21 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> PortfolioOptimisers.vec_to_real_measure(StandardDeviationValue(), [1.2, 3.4, 0.7])
+julia> PortfolioOptimisers.vector_to_scalar_measure(StandardDeviationValue(), [1.2, 3.4, 0.7])
 1.4364307617610164
 ```
 
 # Related
 
-  - [`VectorToScalarMeasure`](@ref)
+  - [`AbstractVectorToScalarMeasure`](@ref)
   - [`MeanValue`](@ref)
   - [`VarianceValue`](@ref): the four denominators that `corrected` and the type of `w` select.
   - [`StandardisedValue`](@ref): calls `Statistics.std` with a `mean` keyword, so the deviation is about the mean that its `mv` gives.
-  - [`vec_to_real_measure`](@ref)
+  - [`vector_to_scalar_measure`](@ref)
   - [`factory`](@ref)
   - [`obs_weights_view`](@ref)
 """
-@propagatable @concrete struct StandardDeviationValue <: VectorToScalarMeasure
+@propagatable @concrete struct StandardDeviationValue <: AbstractVectorToScalarMeasure
     """
     $(field_dict[:oow])
     """
@@ -454,21 +454,21 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> PortfolioOptimisers.vec_to_real_measure(VarianceValue(), [1.2, 3.4, 0.7])
+julia> PortfolioOptimisers.vector_to_scalar_measure(VarianceValue(), [1.2, 3.4, 0.7])
 2.0633333333333335
 ```
 
 # Related
 
-  - [`VectorToScalarMeasure`](@ref)
+  - [`AbstractVectorToScalarMeasure`](@ref)
   - [`MeanValue`](@ref)
   - [`StandardDeviationValue`](@ref)
   - [`StandardisedValue`](@ref)
-  - [`vec_to_real_measure`](@ref)
+  - [`vector_to_scalar_measure`](@ref)
   - [`factory`](@ref)
   - [`obs_weights_view`](@ref)
 """
-@propagatable @concrete struct VarianceValue <: VectorToScalarMeasure
+@propagatable @concrete struct VarianceValue <: AbstractVectorToScalarMeasure
     """
     $(field_dict[:oow])
     """
@@ -512,18 +512,18 @@ The reduction reads no weights. The weighted form of [`MeanValue`](@ref) is the 
 # Examples
 
 ```jldoctest
-julia> PortfolioOptimisers.vec_to_real_measure(SumValue(), [1.2, 3.4, 0.7])
+julia> PortfolioOptimisers.vector_to_scalar_measure(SumValue(), [1.2, 3.4, 0.7])
 5.3
 ```
 
 # Related
 
-  - [`VectorToScalarMeasure`](@ref)
+  - [`AbstractVectorToScalarMeasure`](@ref)
   - [`ProductValue`](@ref)
   - [`ModeValue`](@ref)
-  - [`vec_to_real_measure`](@ref)
+  - [`vector_to_scalar_measure`](@ref)
 """
-struct SumValue <: VectorToScalarMeasure end
+struct SumValue <: AbstractVectorToScalarMeasure end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -551,18 +551,18 @@ The reduction reads no weights. One zero entry gives zero. The product of many e
 # Examples
 
 ```jldoctest
-julia> PortfolioOptimisers.vec_to_real_measure(ProductValue(), [1.2, 3.4, 0.7])
+julia> PortfolioOptimisers.vector_to_scalar_measure(ProductValue(), [1.2, 3.4, 0.7])
 2.856
 ```
 
 # Related
 
-  - [`VectorToScalarMeasure`](@ref)
+  - [`AbstractVectorToScalarMeasure`](@ref)
   - [`SumValue`](@ref)
   - [`ModeValue`](@ref)
-  - [`vec_to_real_measure`](@ref)
+  - [`vector_to_scalar_measure`](@ref)
 """
-struct ProductValue <: VectorToScalarMeasure end
+struct ProductValue <: AbstractVectorToScalarMeasure end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -591,18 +591,18 @@ When two values have the highest count, `StatsBase.mode` returns the **first** v
 # Examples
 
 ```jldoctest
-julia> PortfolioOptimisers.vec_to_real_measure(ModeValue(), [1.2, 3.4, 0.7, 1.2])
+julia> PortfolioOptimisers.vector_to_scalar_measure(ModeValue(), [1.2, 3.4, 0.7, 1.2])
 1.2
 ```
 
 # Related
 
-  - [`VectorToScalarMeasure`](@ref)
+  - [`AbstractVectorToScalarMeasure`](@ref)
   - [`SumValue`](@ref)
   - [`ProductValue`](@ref)
-  - [`vec_to_real_measure`](@ref)
+  - [`vector_to_scalar_measure`](@ref)
 """
-struct ModeValue <: VectorToScalarMeasure end
+struct ModeValue <: AbstractVectorToScalarMeasure end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -660,23 +660,23 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> PortfolioOptimisers.vec_to_real_measure(StandardisedValue(), [1.2, 3.4, 0.7])
+julia> PortfolioOptimisers.vector_to_scalar_measure(StandardisedValue(), [1.2, 3.4, 0.7])
 1.2299003291330186
 
-julia> PortfolioOptimisers.vec_to_real_measure(StandardisedValue(), [0.37])
+julia> PortfolioOptimisers.vector_to_scalar_measure(StandardisedValue(), [0.37])
 0.37
 ```
 
 # Related
 
-  - [`VectorToScalarMeasure`](@ref)
+  - [`AbstractVectorToScalarMeasure`](@ref)
   - [`MeanValue`](@ref)
   - [`StandardDeviationValue`](@ref)
   - [`VarianceValue`](@ref)
-  - [`vec_to_real_measure`](@ref)
+  - [`vector_to_scalar_measure`](@ref)
   - [`factory`](@ref)
 """
-@propagatable @concrete struct StandardisedValue <: VectorToScalarMeasure
+@propagatable @concrete struct StandardisedValue <: AbstractVectorToScalarMeasure
     """
     The mean measure of the numerator.
     """
@@ -695,18 +695,18 @@ function StandardisedValue(; mv::MeanValue = MeanValue(),
 end
 """
     measure_weights(w::StatsBase.AbstractWeights, val::VecNum) -> StatsBase.AbstractWeights
-    measure_weights(w::DynamicAbstractWeights, val::VecNum) -> StatsBase.AbstractWeights
+    measure_weights(w::AbstractDynamicWeights, val::VecNum) -> StatsBase.AbstractWeights
 
-Return the weights that a weighted [`VectorToScalarMeasure`](@ref) reads, with the rule of its constructor.
+Return the weights that a weighted [`AbstractVectorToScalarMeasure`](@ref) reads, with the rule of its constructor.
 
-The constructor of a weighted measure refuses fixed weights that are negative or not finite. It cannot check a [`DynamicAbstractWeights`](@ref), which gives its weights from `val`. This function checks them, so each weighted measure has one rule for its weights. A negative weight can move a mean out of the range of `val`. For example, the values 0.2, 0.6 and 0.7 under the weights -1, 1 and 1 have a mean of 1.1.
+The constructor of a weighted measure refuses fixed weights that are negative or not finite. It cannot check an [`AbstractDynamicWeights`](@ref), which gives its weights from `val`. This function checks them, so each weighted measure has one rule for its weights. A negative weight can move a mean out of the range of `val`. For example, the values 0.2, 0.6 and 0.7 under the weights -1, 1 and 1 have a mean of 1.1.
 
 # Algorithm
 
 The method that Julia selects on the type of `w` is the algorithm.
 
  1. Return a `StatsBase.AbstractWeights` itself, with no check, because the constructor made it.
- 2. Resolve a [`DynamicAbstractWeights`](@ref) on `val` with [`get_observation_weights`](@ref), then check each weight.
+ 2. Resolve an [`AbstractDynamicWeights`](@ref) on `val` with [`get_observation_weights`](@ref), then check each weight.
 
 # Arguments
 
@@ -716,8 +716,8 @@ The method that Julia selects on the type of `w` is the algorithm.
 # Validation
 
   - The rules of [`get_observation_weights`](@ref).
-  - Each weight of a [`DynamicAbstractWeights`](@ref) is zero or more. Otherwise, the function raises a `DomainError` that names the type, the position and the weight.
-  - Each weight of a [`DynamicAbstractWeights`](@ref) is finite, through [`assert_finite`](@ref).
+  - Each weight of an [`AbstractDynamicWeights`](@ref) is zero or more. Otherwise, the function raises a `DomainError` that names the type, the position and the weight.
+  - Each weight of an [`AbstractDynamicWeights`](@ref) is finite, through [`assert_finite`](@ref).
 
 # Returns
 
@@ -725,14 +725,14 @@ The method that Julia selects on the type of `w` is the algorithm.
 
 # Related
 
-  - [`vec_to_real_measure`](@ref)
+  - [`vector_to_scalar_measure`](@ref)
   - [`get_observation_weights`](@ref)
   - [`assert_nonempty_nonneg_finite_val`](@ref)
 """
 function measure_weights(w::StatsBase.AbstractWeights, ::VecNum)
     return w
 end
-function measure_weights(w::DynamicAbstractWeights, val::VecNum)
+function measure_weights(w::AbstractDynamicWeights, val::VecNum)
     wv = get_observation_weights(w, val)
     i = findfirst(x -> x < zero(x), wv)
     if !isnothing(i)
@@ -744,7 +744,7 @@ function measure_weights(w::DynamicAbstractWeights, val::VecNum)
     return wv
 end
 """
-    vec_to_real_measure(
+    vector_to_scalar_measure(
         measure::Num_VecToScaM,
         val::Union{VecNum, NTuple{N, <:Number} where {N}};
         kwargs...
@@ -752,7 +752,7 @@ end
 
 Reduce a vector of real values to one real value with a measure.
 
-`vec_to_real_measure` applies the reduction of the concrete subtype of [`VectorToScalarMeasure`](@ref), such as the minimum, the mean, the median or the maximum, to a vector of real numbers. The constraint generation and the centrality constraints use it to reduce a metric of each asset to one value.
+`vector_to_scalar_measure` applies the reduction of the concrete subtype of [`AbstractVectorToScalarMeasure`](@ref), such as the minimum, the mean, the median or the maximum, to a vector of real numbers. The constraint generation and the centrality constraints use it to reduce a metric of each asset to one value.
 
 # Algorithm
 
@@ -762,17 +762,17 @@ The method that Julia selects is the algorithm. `measure` names the reduction. T
  2. `measure` is a `Function`: return `measure(val)`.
  3. `measure` is a [`MinimumValue`](@ref), a [`MaximumValue`](@ref), a [`SumValue`](@ref) or a [`ProductValue`](@ref): return `minimum`, `maximum`, `sum` or `prod` of `val`.
  4. `measure` is a [`ModeValue`](@ref): return `StatsBase.mode` of `val`.
- 5. `measure` is a [`MeanValue`](@ref) or a [`MedianValue`](@ref): return the mean of [`sample_mean`](@ref) or `Statistics.median` of `val`, with weights when the measure holds them. On the weighted branch, `collect` a tuple first, and resolve the weights against `val` with [`measure_weights`](@ref). That call returns a `StatsBase.AbstractWeights` itself. It evaluates a [`DynamicAbstractWeights`](@ref) on `val`, and refuses a weight that is negative or not finite. Weights with no entry above zero leave a sample with no value, see [`has_positive_weight`](@ref). The weighted mean and the weighted median are then `NaN`. A view can cut fixed weights to such weights, see [`finite_vec_to_real_measure`](@ref).
+ 5. `measure` is a [`MeanValue`](@ref) or a [`MedianValue`](@ref): return the mean of [`sample_mean`](@ref) or `Statistics.median` of `val`, with weights when the measure holds them. On the weighted branch, `collect` a tuple first, and resolve the weights against `val` with [`measure_weights`](@ref). That call returns a `StatsBase.AbstractWeights` itself. It evaluates an [`AbstractDynamicWeights`](@ref) on `val`, and refuses a weight that is negative or not finite. Weights with no entry above zero leave a sample with no value, see [`has_positive_weight`](@ref). The weighted mean and the weighted median are then `NaN`. A view can cut fixed weights to such weights, see [`finite_vec_to_real_measure`](@ref).
  6. `measure` is a [`StandardDeviationValue`](@ref) or a [`VarianceValue`](@ref): return `Statistics.std` or `Statistics.var` of `val`, with `corrected = measure.corrected`, with weights when the measure holds them, and with `kwargs...`. The centre is the mean of [`sample_mean`](@ref), unless `kwargs` holds `mean`, so a constant `val` gives exactly zero. The weighted branch resolves its weights as step 5 does, and takes the divisor of [`weighted_moment`](@ref). It returns `NaN` when the divisor of the weights is not positive, as the unweighted branch does on one entry.
  7. `measure` is a [`StandardisedValue`](@ref): follow the algorithm of that type, which reduces two times and guards the denominator.
 
-Because of step 1, a plain number is a valid `measure`. A caller that already has the value writes it where a reduction goes, and `vec_to_real_measure` needs no second signature.
+Because of step 1, a plain number is a valid `measure`. A caller that already has the value writes it where a reduction goes, and `vector_to_scalar_measure` needs no second signature.
 
 # Arguments
 
   - `measure`: One of three values.
 
-      + `::VectorToScalarMeasure`: The reduction to apply to `val`.
+      + `::AbstractVectorToScalarMeasure`: The reduction to apply to `val`.
       + `::Number`: The value to return, whatever `val` holds.
       + `::Function`: The function to apply to `val`, as `measure(val)`.
 
@@ -787,36 +787,39 @@ Because of step 1, a plain number is a valid `measure`. A caller that already ha
 # Examples
 
 ```jldoctest
-julia> PortfolioOptimisers.vec_to_real_measure(MaximumValue(), [1.2, 3.4, 0.7])
+julia> PortfolioOptimisers.vector_to_scalar_measure(MaximumValue(), [1.2, 3.4, 0.7])
 3.4
 
-julia> PortfolioOptimisers.vec_to_real_measure(0.9, [1.2, 3.4, 0.7])
+julia> PortfolioOptimisers.vector_to_scalar_measure(0.9, [1.2, 3.4, 0.7])
 0.9
 ```
 
 # Related
 
-  - [`VectorToScalarMeasure`](@ref)
+  - [`AbstractVectorToScalarMeasure`](@ref)
   - [`Num_VecToScaM`](@ref)
   - [`measure_weights`](@ref)
   - [`get_observation_weights`](@ref)
 """
-function vec_to_real_measure(::MinimumValue,
-                             val::Union{VecNum, NTuple{N, <:Number} where {N}}; kwargs...)
+function vector_to_scalar_measure(::MinimumValue,
+                                  val::Union{VecNum, NTuple{N, <:Number} where {N}};
+                                  kwargs...)
     return minimum(val)
 end
-function vec_to_real_measure(mv::MeanValue{Nothing},
-                             val::Union{VecNum, NTuple{N, <:Number} where {N}}; kwargs...)
+function vector_to_scalar_measure(mv::MeanValue{Nothing},
+                                  val::Union{VecNum, NTuple{N, <:Number} where {N}};
+                                  kwargs...)
     return sample_mean(val)
 end
-function vec_to_real_measure(mv::MeanValue{<:ObsWeights}, val::VecNum; kwargs...)
+function vector_to_scalar_measure(mv::MeanValue{<:ObsWeights}, val::VecNum; kwargs...)
     return sample_mean(val, measure_weights(mv.w, val))
 end
-function vec_to_real_measure(mdv::MedianValue{Nothing},
-                             val::Union{VecNum, NTuple{N, <:Number} where {N}}; kwargs...)
+function vector_to_scalar_measure(mdv::MedianValue{Nothing},
+                                  val::Union{VecNum, NTuple{N, <:Number} where {N}};
+                                  kwargs...)
     return Statistics.median(val)
 end
-function vec_to_real_measure(mdv::MedianValue{<:ObsWeights}, val::VecNum; kwargs...)
+function vector_to_scalar_measure(mdv::MedianValue{<:ObsWeights}, val::VecNum; kwargs...)
     w = measure_weights(mdv.w, val)
     # A sample with no positive weight has no median, and `StatsBase` raises on it (ADR 0229).
     return if has_positive_weight(w, length(val))
@@ -825,25 +828,26 @@ function vec_to_real_measure(mdv::MedianValue{<:ObsWeights}, val::VecNum; kwargs
         convert(eltype(val), NaN)
     end
 end
-function vec_to_real_measure(::MaximumValue,
-                             val::Union{VecNum, NTuple{N, <:Number} where {N}}; kwargs...)
+function vector_to_scalar_measure(::MaximumValue,
+                                  val::Union{VecNum, NTuple{N, <:Number} where {N}};
+                                  kwargs...)
     return maximum(val)
 end
-function vec_to_real_measure(val::Number, ::Union{VecNum, NTuple{N, <:Number} where {N}};
-                             kwargs...)
+function vector_to_scalar_measure(val::Number,
+                                  ::Union{VecNum, NTuple{N, <:Number} where {N}}; kwargs...)
     return val
 end
 # The variance of a tuple is a running one, which is exact on a constant with no centre.
-function vec_to_real_measure(sv::StandardDeviationValue{Nothing}, val::NTuple{N, <:Number};
-                             kwargs...) where {N}
+function vector_to_scalar_measure(sv::StandardDeviationValue{Nothing},
+                                  val::NTuple{N, <:Number}; kwargs...) where {N}
     return Statistics.std(val; corrected = sv.corrected, kwargs...)
 end
-function vec_to_real_measure(sv::StandardDeviationValue{Nothing}, val::VecNum;
-                             mean = sample_mean(val), kwargs...)
+function vector_to_scalar_measure(sv::StandardDeviationValue{Nothing}, val::VecNum;
+                                  mean = sample_mean(val), kwargs...)
     return Statistics.std(val; corrected = sv.corrected, mean = mean, kwargs...)
 end
-function vec_to_real_measure(sv::StandardDeviationValue{<:ObsWeights}, val::VecNum;
-                             mean = nothing, kwargs...)
+function vector_to_scalar_measure(sv::StandardDeviationValue{<:ObsWeights}, val::VecNum;
+                                  mean = nothing, kwargs...)
     w = measure_weights(sv.w, val)
     mu = isnothing(mean) ? sample_mean(val, w) : mean
     # The guard reads the variance, because a divisor below zero gives a variance below zero,
@@ -852,16 +856,16 @@ function vec_to_real_measure(sv::StandardDeviationValue{<:ObsWeights}, val::VecN
                     return Statistics.var(val, w; corrected = c, mean = mu, kwargs...)
                 end)
 end
-function vec_to_real_measure(vv::VarianceValue{Nothing}, val::NTuple{N, <:Number};
-                             kwargs...) where {N}
+function vector_to_scalar_measure(vv::VarianceValue{Nothing}, val::NTuple{N, <:Number};
+                                  kwargs...) where {N}
     return Statistics.var(val; corrected = vv.corrected, kwargs...)
 end
-function vec_to_real_measure(vv::VarianceValue{Nothing}, val::VecNum;
-                             mean = sample_mean(val), kwargs...)
+function vector_to_scalar_measure(vv::VarianceValue{Nothing}, val::VecNum;
+                                  mean = sample_mean(val), kwargs...)
     return Statistics.var(val; corrected = vv.corrected, mean = mean, kwargs...)
 end
-function vec_to_real_measure(vv::VarianceValue{<:ObsWeights}, val::VecNum; mean = nothing,
-                             kwargs...)
+function vector_to_scalar_measure(vv::VarianceValue{<:ObsWeights}, val::VecNum;
+                                  mean = nothing, kwargs...)
     w = measure_weights(vv.w, val)
     mu = isnothing(mean) ? sample_mean(val, w) : mean
     return weighted_moment(w, vv.corrected) do c
@@ -869,16 +873,18 @@ function vec_to_real_measure(vv::VarianceValue{<:ObsWeights}, val::VecNum; mean 
     end
 end
 # A weighted measure reads the weights of a vector, so a tuple of values goes to the vector form.
-function vec_to_real_measure(m::Union{MeanValue{<:ObsWeights}, MedianValue{<:ObsWeights},
-                                      StandardDeviationValue{<:ObsWeights},
-                                      VarianceValue{<:ObsWeights}},
-                             val::NTuple{N, <:Number} where {N}; kwargs...)
-    return vec_to_real_measure(m, collect(val); kwargs...)
+function vector_to_scalar_measure(m::Union{MeanValue{<:ObsWeights},
+                                           MedianValue{<:ObsWeights},
+                                           StandardDeviationValue{<:ObsWeights},
+                                           VarianceValue{<:ObsWeights}},
+                                  val::NTuple{N, <:Number} where {N}; kwargs...)
+    return vector_to_scalar_measure(m, collect(val); kwargs...)
 end
-function vec_to_real_measure(msv::StandardisedValue,
-                             val::Union{VecNum, NTuple{N, <:Number} where {N}}; kwargs...)
-    m = vec_to_real_measure(msv.mv, val)
-    s = vec_to_real_measure(msv.sv, val; mean = m)
+function vector_to_scalar_measure(msv::StandardisedValue,
+                                  val::Union{VecNum, NTuple{N, <:Number} where {N}};
+                                  kwargs...)
+    m = vector_to_scalar_measure(msv.mv, val)
+    s = vector_to_scalar_measure(msv.sv, val; mean = m)
     s = if isnan(s)
         one(s)
     elseif iszero(s)
@@ -888,20 +894,24 @@ function vec_to_real_measure(msv::StandardisedValue,
     end
     return m / s
 end
-function vec_to_real_measure(::SumValue, val::Union{VecNum, NTuple{N, <:Number} where {N}};
-                             kwargs...)
+function vector_to_scalar_measure(::SumValue,
+                                  val::Union{VecNum, NTuple{N, <:Number} where {N}};
+                                  kwargs...)
     return sum(val)
 end
-function vec_to_real_measure(::ProductValue,
-                             val::Union{VecNum, NTuple{N, <:Number} where {N}}; kwargs...)
+function vector_to_scalar_measure(::ProductValue,
+                                  val::Union{VecNum, NTuple{N, <:Number} where {N}};
+                                  kwargs...)
     return prod(val)
 end
-function vec_to_real_measure(::ModeValue, val::Union{VecNum, NTuple{N, <:Number} where {N}};
-                             kwargs...)
+function vector_to_scalar_measure(::ModeValue,
+                                  val::Union{VecNum, NTuple{N, <:Number} where {N}};
+                                  kwargs...)
     return StatsBase.mode(val)
 end
-function vec_to_real_measure(f::Function, val::Union{VecNum, NTuple{N, <:Number} where {N}};
-                             kwargs...)
+function vector_to_scalar_measure(f::Function,
+                                  val::Union{VecNum, NTuple{N, <:Number} where {N}};
+                                  kwargs...)
     return f(val)
 end
 """
@@ -909,19 +919,19 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Collapse the finite entries of `val` into one number with `measure`.
 
-A non-finite entry is a value that the data do not define, such as the correlation with a constant column. It carries no information about the summary, so the function skips it. The measure reads the finite entries alone. Its observation weights lose the weights of the skipped entries through [`obs_weights_view`](@ref), so each kept entry keeps its own weight. A [`DynamicAbstractWeights`](@ref) stays, because it resolves on the entries that the measure reads.
+A non-finite entry is a value that the data do not define, such as the correlation with a constant column. It carries no information about the summary, so the function skips it. The measure reads the finite entries alone. Its observation weights lose the weights of the skipped entries through [`obs_weights_view`](@ref), so each kept entry keeps its own weight. An [`AbstractDynamicWeights`](@ref) stays, because it resolves on the entries that the measure reads.
 
 A measure that a user writes, with weights and with no method of [`obs_weights_view`](@ref), keeps all of its weights. Its weights then have more entries than the vector that it reads.
 
 # Algorithm
 
  1. Mark the finite entries of `val` in `fin`.
- 2. When every entry is finite, return `vec_to_real_measure(measure, val)`. When no entry is finite, the function has no entry to skip to, and it returns the same value. The non-finite entries then reach the measure.
+ 2. When every entry is finite, return `vector_to_scalar_measure(measure, val)`. When no entry is finite, the function has no entry to skip to, and it returns the same value. The non-finite entries then reach the measure.
  3. Otherwise, cut the weights of `measure` to `fin` with [`obs_weights_view`](@ref). Return the value of the cut measure on `val[fin]`.
 
 # Arguments
 
-  - `measure`: The measure that collapses the vector: a number, a [`VectorToScalarMeasure`](@ref), or a function.
+  - `measure`: The measure that collapses the vector: a number, an [`AbstractVectorToScalarMeasure`](@ref), or a function.
   - `val`: The vector to collapse.
 
 # Returns
@@ -941,18 +951,18 @@ julia> PortfolioOptimisers.finite_vec_to_real_measure(MeanValue(; w = aweights([
 
 # Related
 
-  - [`vec_to_real_measure`](@ref)
+  - [`vector_to_scalar_measure`](@ref)
   - [`obs_weights_view`](@ref)
   - [`find_uncorrelated_indices`](@ref)
 """
 function finite_vec_to_real_measure(measure::Num_VecToScaM, val::VecNum)
     fin = isfinite.(val)
     if all(fin) || !any(fin)
-        return vec_to_real_measure(measure, val)
+        return vector_to_scalar_measure(measure, val)
     end
-    return vec_to_real_measure(obs_weights_view(measure, fin), val[fin])
+    return vector_to_scalar_measure(obs_weights_view(measure, fin), val[fin])
 end
 
 export MinimumValue, MeanValue, MedianValue, MaximumValue, StandardisedValue,
        StandardDeviationValue, VarianceValue, SumValue, ProductValue, ModeValue
-public VectorToScalarMeasure, vec_to_real_measure
+public AbstractVectorToScalarMeasure, vector_to_scalar_measure

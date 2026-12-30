@@ -99,7 +99,7 @@ The row of [`set_risk_upper_bound!`](@ref) multiplies the bound by ``k``, so it 
   - `name::Symbol`: The Model State name of `r_expr_ub`. The keys of the bound derive from it.
   - `i`: The index of the measure. `name` and `i` compose the key here, so the bound keys cannot differ from the key that the builder registered `r_expr_ub` under.
   - `r_expr::JuMP.AbstractJuMPScalar`: The risk expression that the objective reads.
-  - `settings::JuMPRiskMeasureSettings`: The settings of the measure, which give the weight `scale` and the flag `rke`.
+  - `settings::AbstractJuMPRiskMeasureSettings`: The settings of the measure, which give the weight `scale` and the flag `rke`.
   - `flag::Bool`: `true` for an upper bound, and `false` for a lower bound (default: `true`).
 
 # Keyword arguments
@@ -122,7 +122,7 @@ function set_variance_risk_bounds_and_expression!(model::JuMP.Model,
                                                   r_expr_ub::JuMP.AbstractJuMPScalar,
                                                   ub::Option{<:RkRtBounds}, name::Symbol, i,
                                                   r_expr::JuMP.AbstractJuMPScalar,
-                                                  settings::JuMPRiskMeasureSettings,
+                                                  settings::AbstractJuMPRiskMeasureSettings,
                                                   flag::Bool = true;
                                                   prefix::Symbol = Symbol(""))
     set_risk_upper_bound!(model, opt, r_expr_ub, ub, state_key(prefix, name, i), flag)
@@ -188,7 +188,7 @@ $(val_dict[:relax])
 # Returns
 
   - The standard-deviation method returns `(sd_risk, :sd_risk_)`, the variable and the bare Model State name that the method registers it under. The caller pairs the name with the same index to compose the key of the bound.
-  - The variance method returns `(variance_risk, flag)`, the variance expression and the [`FrontierBoundEstimator`](@ref) of its formulation: [`LinearBound`](@ref) for the semidefinite one, and [`SquareRootBound`](@ref) for the second-order cone one.
+  - The variance method returns `(variance_risk, flag)`, the variance expression and the [`AbstractFrontierBoundEstimator`](@ref) of its formulation: [`LinearBound`](@ref) for the semidefinite one, and [`SquareRootBound`](@ref) for the second-order cone one.
 
 # Related
 
@@ -287,7 +287,7 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Return the [`FrontierBoundEstimator`](@ref) that names the formulation of a variance.
+Return the [`AbstractFrontierBoundEstimator`](@ref) that names the formulation of a variance.
 
 The function returns [`LinearBound`](@ref), the semidefinite formulation, when `rc_flag` is `true`, when the namespace that owns the weights carries the `rc_variance` mark or the `sdp_phylogeny` mark, or when `pl` holds a [`SemiDefinitePhylogeny`](@ref). It returns [`SquareRootBound`](@ref), the second-order cone formulation, otherwise. [`rc_variance_constraints!`](@ref) sets the `rc_variance` mark, so a variance built after one with risk-contribution rows on the same weights also takes the semidefinite formulation. A variance built before it keeps the second-order cone, so the formulation of a variance without rows depends on its place in the vector of measures.
 
@@ -305,7 +305,7 @@ The function returns [`LinearBound`](@ref), the semidefinite formulation, when `
 
 # Returns
 
-  - `bound::FrontierBoundEstimator`: [`LinearBound`](@ref) for the semidefinite formulation, and [`SquareRootBound`](@ref) for the second-order cone formulation.
+  - `bound::AbstractFrontierBoundEstimator`: [`LinearBound`](@ref) for the semidefinite formulation, and [`SquareRootBound`](@ref) for the second-order cone formulation.
 
 # Related
 
@@ -395,9 +395,9 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Build the variance expression of the formulation that `flag` or `r.alg` selects.
+Build the variance expression of the formulation that `flag` or `r.formulation` selects.
 
-The methods on [`LinearBound`](@ref) build the semidefinite formulation, and the next docstring states them. The methods on [`SquareRootBound`](@ref) dispatch on `r.alg`, and they ignore the keyword `term`. Both second-order cone methods build the deviation ``\\sigma`` with its cone, because the bound acts on ``\\sigma`` in the units of a standard deviation. [`SquaredSOCRiskExpression`](@ref) states the variance as ``\\sigma^2``, and [`QuadraticRiskExpression`](@ref) states it as the quadratic form.
+The methods on [`LinearBound`](@ref) build the semidefinite formulation, and the next docstring states them. The methods on [`SquareRootBound`](@ref) dispatch on `r.formulation`, and they ignore the keyword `term`. Both second-order cone methods build the deviation ``\\sigma`` with its cone, because the bound acts on ``\\sigma`` in the units of a standard deviation. [`SquaredSOCRiskExpression`](@ref) states the variance as ``\\sigma^2``, and [`QuadraticRiskExpression`](@ref) states it as the quadratic form.
 
 # JuMP formulation
 
@@ -441,7 +441,7 @@ $(val_dict[:relax])
   - $(arg_dict[:pr_sigma])
   - `flag`:
       + `::LinearBound`: The semidefinite formulation.
-      + `::SquareRootBound`: The second-order cone formulation of `r.alg`.
+      + `::SquareRootBound`: The second-order cone formulation of `r.formulation`.
 
 # Keyword arguments
 
@@ -480,7 +480,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Build the semidefinite variance expression, the trace of the covariance matrix times the lifted weight matrix.
 
-The trace on the lift of [`set_sdp_constraints!`](@ref) has degree one in the weights and ``k``, where the second-order cone expressions have degree two. So when [`sdp_objective_lift_flag`](@ref) is `true` for `term`, under [`MaximumRatio`](@ref) with [`SquareRootRatio`](@ref), the objective term reads the lift with a constant corner of [`set_sdp_objective_lift!`](@ref), which has degree two, and the model maximises the Sharpe ratio. The bound then reads the trace on the first lift, and the method builds that trace only when `settings.ub` holds a bound. Otherwise the term and the bound read one trace. The slot `ratio_alg` defaults to `r.ratio_alg`, and the method dispatches on it: under [`LinearRatio`](@ref) the term never reads the lift with a constant corner, so that method builds the one trace. The `# Mathematical definition` of [`MaximumRatio`](@ref) states the rule. The bound acts on the trace in the units of a variance.
+The trace on the lift of [`set_sdp_constraints!`](@ref) has degree one in the weights and ``k``, where the second-order cone expressions have degree two. So when [`sdp_objective_lift_flag`](@ref) is `true` for `term`, under [`MaximumRatio`](@ref) with [`SquareRootRatio`](@ref), the objective term reads the lift with a constant corner of [`set_sdp_objective_lift!`](@ref), which has degree two, and the model maximises the Sharpe ratio. The bound then reads the trace on the first lift, and the method builds that trace only when `settings.ub` holds a bound. Otherwise the term and the bound read one trace. The slot `ratio_formulation` defaults to `r.ratio_formulation`, and the method dispatches on it: under [`LinearRatio`](@ref) the term never reads the lift with a constant corner, so that method builds the one trace. The `# Mathematical definition` of [`MaximumRatio`](@ref) states the rule. The bound acts on the trace in the units of a variance.
 
 # JuMP formulation
 
@@ -519,7 +519,7 @@ $(val_dict[:relax])
   - `r::Variance`: The measure.
   - $(arg_dict[:pr_sigma])
   - `::LinearBound`: The semidefinite formulation.
-  - `ratio_alg`: The [`RatioFormulation`](@ref) of the measure. It defaults to `r.ratio_alg`.
+  - `ratio_formulation`: The [`AbstractRatioFormulation`](@ref) of the measure. It defaults to `r.ratio_formulation`.
 
 # Keyword arguments
 
@@ -546,13 +546,13 @@ function set_variance_risk!(model::JuMP.Model, i::Any, r::Variance,
 end
 function set_variance_risk!(model::JuMP.Model, i::Any, r::Variance,
                             pr::Option{<:AbstractPriorResult}, ::LinearBound,
-                            ratio_alg::RatioFormulation = r.ratio_alg;
+                            ratio_formulation::AbstractRatioFormulation = r.ratio_formulation;
                             term::RiskMeasureSettings = r.settings,
                             prefix::Symbol = Symbol(""))
-    # `RatioFormulation` is an extension point whose members implement only the flag, so
+    # `AbstractRatioFormulation` is an extension point whose members implement only the flag, so
     # this method takes the root. Outside a positive term of `MaximumRatio` the term reads
     # the lift with the corner `k`, which is the term of `LinearRatio`.
-    if !sdp_objective_lift_flag(model, ratio_alg, term)
+    if !sdp_objective_lift_flag(model, ratio_formulation, term)
         return set_variance_risk!(model, i, r, pr, LinearBound(), LinearRatio();
                                   prefix = prefix)
     end
@@ -617,13 +617,13 @@ A caller states the bound of a second moment in the units of the measure. A form
   - [`SquareRootBound`](@ref): The square root of the bound, entry by entry for a vector.
   - [`SquaredBound`](@ref): The square of the bound, entry by entry for a vector.
 
-A [`Frontier`](@ref) keeps its `N`, and takes `bound` as its [`FrontierBoundEstimator`](@ref) with a `factor` of `1`. The frontier solve converts the ends of its span when it builds the sweep. A [`TrackedRiskBound`](@ref) takes `bound` and a `factor` of `1` in the same way. `nothing` gives `nothing`.
+A [`Frontier`](@ref) keeps its `N`, and takes `bound` as its [`AbstractFrontierBoundEstimator`](@ref) with a `factor` of `1`. The frontier solve converts the ends of its span when it builds the sweep. A [`TrackedRiskBound`](@ref) takes `bound` and a `factor` of `1` in the same way. `nothing` gives `nothing`.
 
 A [`TrackedRiskBound`](@ref) that a builder converted is a conversion too. Its methods apply its `bound`, then multiply by its `factor`, and they give the bound of a tracking measure in the units of the expression of the tracked measure.
 
 # Arguments
 
-  - `bound`: The conversion, a [`FrontierBoundEstimator`](@ref) or a [`TrackedRiskBound`](@ref) that a builder converted.
+  - `bound`: The conversion, an [`AbstractFrontierBoundEstimator`](@ref) or a [`TrackedRiskBound`](@ref) that a builder converted.
   - `ub`: The bound, a number, a vector, a [`Frontier`](@ref), a [`TrackedRiskBound`](@ref) or `nothing`.
 
 # Returns
@@ -632,7 +632,7 @@ A [`TrackedRiskBound`](@ref) that a builder converted is a conversion too. Its m
 
 # Related
 
-  - [`FrontierBoundEstimator`](@ref)
+  - [`AbstractFrontierBoundEstimator`](@ref)
   - [`LinearBound`](@ref)
   - [`SquareRootBound`](@ref)
   - [`SquaredBound`](@ref)
@@ -640,7 +640,7 @@ A [`TrackedRiskBound`](@ref) that a builder converted is a conversion too. Its m
   - [`Frontier`](@ref)
   - [`TrackedRiskBound`](@ref)
 """
-function variance_risk_bounds_val(bound::FrontierBoundEstimator, ub::Frontier)
+function variance_risk_bounds_val(bound::AbstractFrontierBoundEstimator, ub::Frontier)
     return Frontier(ub.N, 1, bound)
 end
 function variance_risk_bounds_val(::LinearBound, ub::Num_VecNum)
@@ -658,7 +658,8 @@ end
 function variance_risk_bounds_val(::SquaredBound, ub::Number)
     return ub^2
 end
-function variance_risk_bounds_val(bound::FrontierBoundEstimator, ub::TrackedRiskBound)
+function variance_risk_bounds_val(bound::AbstractFrontierBoundEstimator,
+                                  ub::TrackedRiskBound)
     return TrackedRiskBound(ub, 1, bound)
 end
 function variance_risk_bounds_val(map::TrackedRiskBound, ub::Num_VecNum)
@@ -695,7 +696,7 @@ Where:
   - ``\\mathbf{C}``, ``\\boldsymbol{d}``: The equality rows of `rc` and their targets.
   - ``V``: The `variance_risk` argument. It is ``\\mathrm{Tr}(\\mathbf{S})`` over the asset weights, and ``\\mathrm{Tr}(\\mathbf{P}^\\intercal \\mathbf{\\Sigma} \\mathbf{P} \\mathbf{W}_{z})`` over ``\\boldsymbol{z}``.
   - $(math_dict[:w_port])
-  - ``\\boldsymbol{z}``: The decision vector of [`FactorRiskContribution`](@ref), the factor weights, followed by the off-factor weights when `flag = true`. It takes the place of ``\\boldsymbol{w}`` in the lift.
+  - ``\\boldsymbol{z}``: The decision vector of [`FactorRiskContribution`](@ref), the factor weights, followed by the off-factor weights when `off_factor` is not `nothing`. It takes the place of ``\\boldsymbol{w}`` in the lift.
   - $(math_dict[:k_budget])
   - $(math_dict[:sc_scale])
 
@@ -781,7 +782,7 @@ Add a variance to `model`, bound it by `settings.ub`, and add it to the risk tha
 
 The bound `settings.ub` is in the units of a variance. [`variance_risk_bounds_expr`](@ref) names the expression of degree one that it acts on, and [`variance_risk_bounds_val`](@ref) converts it to the units of that expression. Under a unit budget the trace of the semidefinite formulation has degree two in the weights, so the bound acts on the deviation of [`set_variance_deviation!`](@ref). That bound is exact on the weights, and it needs no second lift.
 
-When the variance is a positive term of the objective's risk, the builder marks `variance_flag` on the namespace that owns the weights, [`mark_objective_variance!`](@ref). A semidefinite phylogeny on the same weights then adds no `p · tr(W)` penalty when the objective minimises the risk. A variance that is only a bound does not mark the flag, and the penalty stays. [`sdp_variance_flag!`](@ref) selects the formulation, and the source of the covariance matrix, the measure or the prior, does not change it. A measure that holds its matrix reads no prior, so a programme Allocation Set that fits no prior passes `pr = nothing`.
+When the variance is a positive term of the objective's risk, the builder marks `variance_flag` on the namespace that owns the weights, [`mark_objective_variance!`](@ref). A semidefinite phylogeny on the same weights then adds no `pen · tr(W)` penalty when the objective minimises the risk. A variance that is only a bound does not mark the flag, and the penalty stays. [`sdp_variance_flag!`](@ref) selects the formulation, and the source of the covariance matrix, the measure or the prior, does not change it. A measure that holds its matrix reads no prior, so a programme Allocation Set that fits no prior passes `pr = nothing`.
 
 # Arguments
 
@@ -838,7 +839,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Add a variance to the model of a [`FactorRiskContribution`](@ref), always in the semidefinite formulation over the decision vector.
 
-The asset weights are ``\\boldsymbol{w} = \\mathbf{P} \\boldsymbol{z}``. With `flag = false` the decision vector is the factor weights, ``\\boldsymbol{z} = \\boldsymbol{w}_1`` and ``\\mathbf{P} = \\mathbf{B}_1``, which is formulation 16 of [sdprp](@cite). With `flag = true` it holds the off-factor weights too, ``\\boldsymbol{z} = [\\boldsymbol{w}_1; \\boldsymbol{w}_2]`` and ``\\mathbf{P} = [\\mathbf{B}_1\\ \\mathbf{B}_2]``. ``\\mathbf{P}`` is then square and invertible, so the problem is the asset formulation of [`Variance`](@ref) in the basis of the factors. The model lifts ``\\boldsymbol{z}`` into ``\\mathbf{W}_z``, and the variance is the trace of ``\\mathbf{P}^\\intercal \\mathbf{\\Sigma} \\mathbf{P} \\mathbf{W}_z``. At rank one it is the variance of the returned weights under either value of `flag`.
+The asset weights are ``\\boldsymbol{w} = \\mathbf{P} \\boldsymbol{z}``. With `off_factor = nothing` the decision vector is the factor weights, ``\\boldsymbol{z} = \\boldsymbol{w}_1`` and ``\\mathbf{P} = \\mathbf{B}_1``, which is formulation 16 of [sdprp](@cite). With an [`AbstractOffFactorAlgorithm`](@ref) in `off_factor` it holds the off-factor weights too, ``\\boldsymbol{z} = [\\boldsymbol{w}_1; \\boldsymbol{w}_2]`` and ``\\mathbf{P} = [\\mathbf{B}_1\\ \\mathbf{B}_2]``. ``\\mathbf{P}`` is then square and invertible, so the problem is the asset formulation of [`Variance`](@ref) in the basis of the factors. The model lifts ``\\boldsymbol{z}`` into ``\\mathbf{W}_z``, and the variance is the trace of ``\\mathbf{P}^\\intercal \\mathbf{\\Sigma} \\mathbf{P} \\mathbf{W}_z``. At rank one it is the variance of the returned weights in the two cases.
 
 The risk-contribution rows of `r.rc` read the diagonal of `sigma_W_`, one entry for each factor. At rank one entry ``j`` is ``[\\boldsymbol{w}_1]_j [\\mathbf{B}_1^\\intercal \\mathbf{\\Sigma} \\boldsymbol{w}]_j``, the Euler contribution of factor ``j`` that [`factor_risk_contribution`](@ref) reports, and the rows state it as a share of the whole variance. The off-factor weights take no row, and their contribution is the remainder.
 
@@ -933,10 +934,10 @@ function set_risk_constraints!(model::JuMP.Model, i::Any, r::Variance,
     Nf = length(shared_get(model, :w1))
     sigma = nothing_scalar_array_selector(r.sigma, pr.sigma)
     # The covariance of the decision vector. Its first `Nf` rows are the factor rows, and
-    # the rest, present under `flag = true`, price the off-factor weights (#1350).
+    # the rest, present with an `off_factor`, price the off-factor weights (#1350).
     sigma_z = transpose(b) * sigma * b
     ub = variance_risk_bounds_val(LinearBound(), r.settings.ub)
-    lift = sdp_objective_lift_flag(model, r.ratio_alg, term)
+    lift = sdp_objective_lift_flag(model, r.ratio_formulation, term)
     # The bound reads the lift with the corner `k`, and so does the objective term unless
     # it reads the lift with a constant corner, which gives it degree two (#1676).
     if !lift || !isnothing(ub)
@@ -1004,7 +1005,7 @@ Where:
   - ``R_{\\mathrm{box}}``, ``R_{\\mathrm{ell}}``, ``R_{\\mathrm{nb}}``, ``R_{\\mathrm{cpt}}``: Worst-case variance of the box, the ellipsoid, the norm ball and the compact set. The first three state the worst case over ``\\mathbf{W}``. The ellipsoid and the norm ball give the worst case of ``\\boldsymbol{w}`` at ``\\mathbf{W} = \\boldsymbol{w} \\boldsymbol{w}^\\intercal / k``. At that matrix the box gives the worst case over a box that drops the condition ``\\mathbf{\\Sigma} \\succeq 0``, which can be larger. The part of ``\\mathbf{W}`` above ``\\boldsymbol{w} \\boldsymbol{w}^\\intercal / k`` takes the place of the dual matrix of that condition, so the minimum over ``\\mathbf{W}`` is the worst case with it.
   - ``\\mathbf{\\Sigma}_l``, ``\\mathbf{\\Sigma}_u``: Lower and upper bounds of the box, `lb` and `ub`.
   - ``\\mathbf{A}_l``, ``\\mathbf{A}_u``: Dual matrices of the two sides of the box.
-  - ``\\hat{\\mathbf{\\Sigma}}``: Centre of the set, the set's `val` when it states one and `sigma` otherwise.
+  - ``\\hat{\\mathbf{\\Sigma}}``: Centre of the set, the set's `centre` when it states one and `sigma` otherwise.
   - ``\\mathbf{E}``: Dual matrix of the condition that the worst covariance is positive semidefinite.
   - ``k_{e}``, ``\\mathbf{G}_{\\Omega}``: Radius of the ellipsoid, `k`, and the factor of its matrix ``\\mathbf{\\Omega}``, `sigma`, so ``\\mathbf{G}_{\\Omega}^\\intercal \\mathbf{G}_{\\Omega} = \\mathbf{\\Omega}``. It is the `chol` of the set when the set states one, and otherwise the transpose of the square root that [`matrix_square_root`](@ref) takes under `mtx_sqrt`. [`ellipsoid_chol`](@ref) reads it, as [`ucs_variance`](@ref) does.
   - ``\\kappa_{b}``, ``\\mathbf{L}``, ``p^{*}``: Radius of the norm ball, its map, and the dual order of its norm.
@@ -1068,7 +1069,7 @@ $(val_dict[:relax])
   - $(arg_dict[:model])
   - $(arg_dict[:ci])
   - `ucs`: The uncertainty set, a [`BoxUncertaintySet`](@ref), an [`EllipsoidalUncertaintySet`](@ref), a [`CompactCovarianceUncertaintySet`](@ref) or a covariance [`NormBallUncertaintySet`](@ref).
-  - `sigma::MatNum`: The fallback centre. The set's own `val` wins over it, and the box ignores both, because it names no centre.
+  - `sigma::MatNum`: The fallback centre. The set's own `centre` wins over it, and the box ignores both, because it names no centre.
   - `mtx_sqrt`: Square-root algorithm of the matrix of an ellipsoid and of the centre of a compact set, the `mtx_sqrt` of the [`UncertaintySetVariance`](@ref), or `nothing` for the plain Cholesky factor. An ellipsoid that states its factor `chol`, the box and the norm ball ignore it. [`ellipsoid_chol`](@ref) reads the factor of an ellipsoid.
 
 # Keyword arguments
@@ -1127,7 +1128,7 @@ function set_ucs_variance_risk!(model::JuMP.Model, i::Any, ucs::EllipsoidalUncer
                                                                          prefix = prefix))
     # The set is a neighbourhood of the covariance it was calibrated on, so it names the
     # centre. The risk measure's field and then the prior are the fallbacks (ADR 0050).
-    sigma = something(ucs.val, sigma)
+    sigma = something(ucs.centre, sigma)
     k = ucs.k
     # A radius of zero leaves the epigraph variable free, and `E` too along an asset of zero
     # variance. The centre is positive semidefinite, so `E = 0` is optimal, and the worst case
@@ -1169,7 +1170,7 @@ function set_ucs_variance_risk!(model::JuMP.Model, i::Any,
     w = get_w(model, prefix)
     # The set is a neighbourhood of the covariance it was calibrated on, so it names the
     # centre. The risk measure's field and then the prior are the fallbacks (ADR 0050).
-    sigma = something(ucs.val, sigma)
+    sigma = something(ucs.centre, sigma)
     G = transpose(matrix_square_root(mtx_sqrt, sigma))
     dev_cucs = state_set!(model, prefix, :dev_cucs, i, JuMP.@variable(model))
     state_set!(model, prefix, :cdev_cucs_soc, i,
@@ -1216,7 +1217,7 @@ function set_ucs_variance_risk!(model::JuMP.Model, i::Any,
     WpE = state_get(model, prefix, :WpE)
     # The set is a neighbourhood of the covariance it was calibrated on, so it names the
     # centre. The risk measure's field and then the prior are the fallbacks (ADR 0050).
-    sigma = something(ucs.val, sigma)
+    sigma = something(ucs.centre, sigma)
     L = ucs.L
     # A map with no column spans nothing, so the worst case is the nominal variance and no
     # cone is needed.
@@ -1389,7 +1390,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any, r::UncertaintySetVaria
                                                                ucs_variance_risk, name,
                                                                r.settings.ub;
                                                                prefix = prefix)
-    elseif !sdp_objective_lift_flag(model, r.ratio_alg, term)
+    elseif !sdp_objective_lift_flag(model, r.ratio_formulation, term)
         ub = r.settings.ub
         objective, bounds = set_risk_epigraphs!(model, reads_risk_term(term),
                                                 !isnothing(ub); prefix = prefix) do k, p

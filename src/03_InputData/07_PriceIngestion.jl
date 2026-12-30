@@ -613,7 +613,7 @@ julia> Matrix(pr.span)
   - [`ingestion_row_clock`](@ref)
   - [`graphs_ingestion_view`](@ref)
   - [`assert_unique_timestamps`](@ref)
-  - [`LastObservation`](@ref)
+  - [`AbstractLastObservation`](@ref)
 """
 function price_ingestion(est::PriceIngestion, X::TimeSeries.TimeArray;
                          F::Option{<:TimeSeries.TimeArray} = nothing,
@@ -731,7 +731,7 @@ A collapse puts many rows into one period. Each period takes the Panel Field val
   - [`port_opt_view`](@ref)
   - [`check_asset_panel`](@ref)
   - [`ingestion_row_clock`](@ref)
-  - [`LastObservation`](@ref)
+  - [`AbstractLastObservation`](@ref)
 """
 function project_panel_clock(::Nothing, ::AbstractVector, ::TimeSeries.TimeArray)
     return nothing

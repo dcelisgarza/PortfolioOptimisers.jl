@@ -97,7 +97,7 @@ function run_step(ne::AbstractNetworkEstimator, ctx::PipelineContext,
     res = phylogeny_matrix(ne, ctx.returns; rd = ctx.returns)
     return res, set_slot(ctx, :phylogeny, res)
 end
-function run_step(opt::OptimisationEstimator, ctx::PipelineContext,
+function run_step(opt::AbstractPortfolioOptimiser, ctx::PipelineContext,
                   ::Option{PipelineStep} = nothing)
     require_slot(ctx, :returns, opt)
     res = optimise(opt, ctx.returns)
@@ -116,7 +116,7 @@ This is how a *mixed* [`TimeDependent`](@ref) schedule runs its result entries: 
   - [`maybe_inject_step`](@ref)
   - [`TD_OptE_Opt`](@ref)
 """
-function run_step(res::NonFiniteAllocationOptimisationResult, ctx::PipelineContext,
+function run_step(res::AbstractNonFiniteAllocationOptimisationResult, ctx::PipelineContext,
                   ::Option{PipelineStep} = nothing)
     return res, set_slot(ctx, :opt, res)
 end
@@ -932,7 +932,7 @@ The checks that compare the earlier steps with the optimiser read it here: [`ass
 # Algorithm
 
  1. Read the optimiser from the last step, without its [`PipelineStep`](@ref) wrapper.
- 2. Return `nothing` when the pipeline has one step, or when the optimiser is not an [`OptimisationEstimator`](@ref). A [`TimeDependent`](@ref) schedule and a precomputed result are such steps, and the fold loop resolves them later. The type is checked first, because [`fit`](@ref) also reads the optimiser for the gap drop of the group, see [`pipeline_gap_sources`](@ref), and in a fold of a mixed schedule the last step is a precomputed result, whose written slot [`pipe_writes`](@ref) cannot infer.
+ 2. Return `nothing` when the pipeline has one step, or when the optimiser is not an [`AbstractPortfolioOptimiser`](@ref). A [`TimeDependent`](@ref) schedule and a precomputed result are such steps, and the fold loop resolves them later. The type is checked first, because [`fit`](@ref) also reads the optimiser for the gap drop of the group, see [`pipeline_gap_sources`](@ref), and in a fold of a mixed schedule the last step is a precomputed result, whose written slot [`pipe_writes`](@ref) cannot infer.
  3. Return the optimiser when its step writes `:opt`, and `nothing` otherwise.
 
 # Arguments
@@ -941,7 +941,7 @@ The checks that compare the earlier steps with the optimiser read it here: [`ass
 
 # Returns
 
-  - `opt::Option{<:OptimisationEstimator}`: The optimiser, or `nothing`.
+  - `opt::Option{<:AbstractPortfolioOptimiser}`: The optimiser, or `nothing`.
 
 # Related
 
@@ -952,7 +952,7 @@ The checks that compare the earlier steps with the optimiser read it here: [`ass
 function pipe_terminal_optimiser(ests)
     n = length(ests)
     opt = isa(ests[n], PipelineStep) ? ests[n].est : ests[n]
-    if n < 2 || !isa(opt, OptimisationEstimator)
+    if n < 2 || !isa(opt, AbstractPortfolioOptimiser)
         return nothing
     end
     return pipe_writes(ests[n]) === :opt ? opt : nothing
@@ -1074,7 +1074,7 @@ function pipeline_gap_sources(ests)::Vector{Option{ExcessSource}}
         # A Pipeline of one optimiser step routes no value, so the step is a head alone and
         # drops by the group of that head, as the head's own `partial_fit!` does.
         est = step_estimator(ests[n])
-        if n == 1 && isa(est, OptimisationEstimator)
+        if n == 1 && isa(est, AbstractPortfolioOptimiser)
             gsrcs[n] = group_source(est)
         end
         return gsrcs

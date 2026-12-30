@@ -16,8 +16,8 @@ cor(ce::AbstractCovarianceEstimator, X::MatNum, pnl::Option{<:AssetPanel}; dims:
 var(ce::AbstractCovarianceEstimator, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
 std(ce::AbstractCovarianceEstimator, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
 mean(me::AbstractExpectedReturnsEstimator, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
-coskewness(ske::CoskewnessEstimator, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
-cokurtosis(kte::CokurtosisEstimator, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
+coskewness(ske::AbstractCoskewnessEstimator, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
+cokurtosis(kte::AbstractCokurtosisEstimator, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
 ```
 
 ## Estimators that fit each asset on its own observations

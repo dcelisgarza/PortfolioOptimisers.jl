@@ -1,5 +1,5 @@
 ```@meta
-Description = "Base Uncertainty Sets, private API of PortfolioOptimisers.jl: UcSE_UcS, Num_UcSK, Num_UcSEps, Num_CptRad, ucs_prior, ucs_selector, investable_ucs_reduction, …"
+Description = "Base Uncertainty Sets, private API of PortfolioOptimisers.jl: UcSE_UcS, Num_UcSK, Num_UcSEps, Num_CptRad, assert_radius_not_bool, ucs_prior, ucs_selector, …"
 ```
 
 # Base Uncertainty Sets: private API
@@ -9,6 +9,7 @@ UcSE_UcS
 Num_UcSK
 Num_UcSEps
 Num_CptRad
+assert_radius_not_bool
 ucs_prior
 ucs_selector
 investable_ucs_reduction

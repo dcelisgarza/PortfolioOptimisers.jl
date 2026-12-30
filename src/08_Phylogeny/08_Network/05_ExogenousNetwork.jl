@@ -361,7 +361,7 @@ ExogenousNetwork
      len ┼ ReciprocalLength
          │   power ┴ Int64: 1
      sep ┼ PathLength
-         │   dmax ┴ nothing
+         │   max_d ┴ nothing
   strict ┴ Bool: false
 ```
 

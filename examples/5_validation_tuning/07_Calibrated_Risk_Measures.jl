@@ -175,7 +175,7 @@ pred_stated = cross_val_predict(mr_stated, rd, iwf)
 Both runs use the same folds, so the out-of-sample series are comparable.
 =#
 
-var_rm = LowOrderMoment(; alg = SecondMoment())
+var_rm = LowOrderMoment(; moment = SecondMoment())
 println("calibrated out-of-sample variance = $(expected_risk(var_rm, pred_rule))")
 println("stated out-of-sample variance     = $(expected_risk(var_rm, pred_stated))")
 
@@ -366,7 +366,7 @@ pretty_table(decay_fold; formatters = [numfmt])
 
 #=
 The Radial rule refuses the first fold, because of the count. Both rules estimate the tail from
-the `k` most extreme values of a pool, and both refuse a `k` below `kmin`. The Hill pool holds
+the `k` most extreme values of a pool, and both refuse a `k` below `min_k`. The Hill pool holds
 `T * N` standardised values, and the radial pool holds `T` distances. The same minimum therefore
 binds `N` times harder on the radial side, and a one-year fold at `alpha = 0.05` leaves it 13
 distances.

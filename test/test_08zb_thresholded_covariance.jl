@@ -113,7 +113,7 @@ end
             @test cov(st) ≈ cov(ce, X) && cor(st) ≈ cor(ce, X)
             @test THC.observation_count(st) == 400
         end
-        semi = Covariance(; alg = SemiMoment())
+        semi = Covariance(; deviation = DownsideDeviation())
         @test !THC.supports_partial_fit(ThresholdedCovariance(; ce = semi, t = 0.1))
     end
 

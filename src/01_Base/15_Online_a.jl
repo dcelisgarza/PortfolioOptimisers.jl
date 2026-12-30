@@ -331,11 +331,11 @@ function assert_buffer_mask_shape(X::AbstractMatrix, A::Option{<:AbstractMatrix{
     end
     if !isnothing(A)
         @argcheck(size(A) == size(X),
-                  DimensionMismatch("size(X) ($(size(X))) must match size(active_mask) ($(size(A)))"))
+                  DimensionMismatch("size(X) ($(size(X))) must match size(amsk) ($(size(A)))"))
     end
     if !isnothing(M)
         @argcheck(size(M) == size(X),
-                  DimensionMismatch("size(X) ($(size(X))) must match size(estimation_mask) ($(size(M)))"))
+                  DimensionMismatch("size(X) ($(size(X))) must match size(emsk) ($(size(M)))"))
     end
     return nothing
 end
@@ -572,7 +572,7 @@ Reads the per-observation masks a sample buffer holds, as the keywords a batch v
 
 # Returns
 
-  - `kwargs::NamedTuple`: The `active_mask` and `estimation_mask` keywords the buffer holds, of which either or both may be absent.
+  - `kwargs::NamedTuple`: The `amsk` and `emsk` keywords the buffer holds, of which either or both may be absent.
 
 # Related
 
@@ -586,11 +586,11 @@ function sample_buffer_kwargs(state::SampleBufferState)
     A = buffer_rows_view(state.A, rows)
     M = buffer_rows_view(state.M, rows)
     return if isnothing(A)
-        isnothing(M) ? (;) : (; estimation_mask = M)
+        isnothing(M) ? (;) : (; emsk = M)
     elseif isnothing(M)
-        (; active_mask = A)
+        (; amsk = A)
     else
-        (; active_mask = A, estimation_mask = M)
+        (; amsk = A, emsk = M)
     end
 end
 """
@@ -1010,7 +1010,7 @@ The timestamps `ts` and the marks `gaps` of the Shared Series gaps are one entry
   - $(val_dict[:dims])
   - `gaps`, when it is not `nothing`, has one entry for each observation of the block. A `DimensionMismatch` is thrown otherwise.
   - `X` has the width the first append fixed. A `DimensionMismatch` is thrown otherwise.
-  - `active_mask`, `estimation_mask` and `iv`, when they are not `nothing`, have the shape of `X`. A `DimensionMismatch` is thrown otherwise.
+  - `amsk`, `emsk` and `iv`, when they are not `nothing`, have the shape of `X`. A `DimensionMismatch` is thrown otherwise.
   - `ivpa` equals the adjustment that the first append pinned. An `ArgumentError` is thrown otherwise.
   - `F`, when it is not `nothing`, has as many rows as `X`, and the width that the first append with factor rows fixed. A `DimensionMismatch` is thrown otherwise.
   - `ne` and `E` obey the rules of [`assert_buffer_series_shape`](@ref), and `ne` equals the names that the first append with a series fixed. An `ArgumentError` is thrown otherwise.
@@ -1033,15 +1033,14 @@ The timestamps `ts` and the marks `gaps` of the Shared Series gaps are one entry
   - [`factor_buffer`](@ref)
 """
 function partial_fit!(state::SampleBufferState, X::MatNum, F::Option{<:MatNum} = nothing;
-                      dims::Int = 1,
-                      active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
-                      estimation_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                      dims::Int = 1, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                      emsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
                       ne::Option{<:VecStr} = nothing, E::Option{<:MatNum} = nothing,
                       ts::Option{<:AbstractVector} = nothing,
                       iv::Option{<:MatNum} = nothing, ivpa::Option{<:Num_VecNum} = nothing,
                       panel_fields::Option{<:AbstractVector} = nothing,
                       gaps::Option{<:AbstractVector{Bool}} = nothing)
-    Xo, Ao, Mo, Fo, Eo, Vo = dims_oriented(dims, X, active_mask, estimation_mask, F, E, iv)
+    Xo, Ao, Mo, Fo, Eo, Vo = dims_oriented(dims, X, amsk, emsk, F, E, iv)
     assert_buffer_mask_shape(Xo, Ao, Mo, Vo)
     assert_buffer_factor_shape(Xo, Fo)
     assert_buffer_series_shape(Xo, ne, Eo)
@@ -1080,8 +1079,8 @@ function partial_fit!(state::SampleBufferState, X::MatNum, F::Option{<:MatNum} =
               DimensionMismatch("the width of a sample buffer is fixed by its first append, but the buffer describes $(size(B, 2)) assets and the block has $N columns."))
     Ao, Mo = buffer_universe_masks((Ao, Mo), Xo, axes(Xo, 1), (state.A, state.M))
     state = buffer_universe_state(state, (Ao, Mo))
-    assert_buffer_presence_agreement(state.A, Ao, "active_mask")
-    assert_buffer_presence_agreement(state.M, Mo, "estimation_mask")
+    assert_buffer_presence_agreement(state.A, Ao, "amsk")
+    assert_buffer_presence_agreement(state.M, Mo, "emsk")
     assert_buffer_presence_agreement(state.F, Fo, "factor returns")
     assert_buffer_presence_agreement(state.E, Eo, "Exogenous Series")
     assert_buffer_presence_agreement(state.ts, To, "timestamps")
@@ -1602,8 +1601,8 @@ This is the single-observation arm of the [`partial_fit!`](@ref) interface. It r
   - `state`: The buffer to fold into.
   - `x`: One observation, whose entries are the assets.
   - `f`: The contemporaneous factor observation, whose entries are the factors, or `nothing`.
-  - `active_mask`: The active mask of the observation, one entry per asset, or `nothing`.
-  - `estimation_mask`: The estimation mask of the observation, one entry per asset, or `nothing`.
+  - `amsk`: The active mask of the observation, one entry per asset, or `nothing`.
+  - `emsk`: The estimation mask of the observation, one entry per asset, or `nothing`.
   - `ne`: The names of the Exogenous Series, or `nothing`.
   - `E`: The observation of the Exogenous Series, one entry per series, or `nothing`.
   - `iv`: The implied volatilities of the observation, one entry per asset, or `nothing`.
@@ -1613,7 +1612,7 @@ This is the single-observation arm of the [`partial_fit!`](@ref) interface. It r
 # Validation
 
   - `x` has the width the first append fixed. A `DimensionMismatch` is thrown otherwise.
-  - `active_mask` and `estimation_mask`, when they are not `nothing`, have one entry per asset. A `DimensionMismatch` is thrown otherwise.
+  - `amsk` and `emsk`, when they are not `nothing`, have one entry per asset. A `DimensionMismatch` is thrown otherwise.
   - `f`, when it is not `nothing`, has the width that the first append with factor rows fixed. A `DimensionMismatch` is thrown otherwise.
   - A buffer that holds observations receives `f` if and only if it records factor rows. An `ArgumentError` is thrown otherwise.
 
@@ -1627,14 +1626,13 @@ This is the single-observation arm of the [`partial_fit!`](@ref) interface. It r
   - [`partial_fit!`](@ref)
 """
 function partial_fit!(state::SampleBufferState, x::VecNum, f::Option{<:VecNum} = nothing;
-                      active_mask::Option{<:AbstractVector{<:Bool}} = nothing,
-                      estimation_mask::Option{<:AbstractVector{<:Bool}} = nothing,
+                      amsk::Option{<:AbstractVector{<:Bool}} = nothing,
+                      emsk::Option{<:AbstractVector{<:Bool}} = nothing,
                       ne::Option{<:VecStr} = nothing, E::Option{<:VecNum} = nothing,
                       iv::Option{<:VecNum} = nothing, ivpa::Option{<:Num_VecNum} = nothing,
                       panel_fields::Option{<:AbstractVector} = nothing)
     return partial_fit!(state, observation_row(x), observation_row(f);
-                        active_mask = observation_row(active_mask),
-                        estimation_mask = observation_row(estimation_mask), ne = ne,
+                        amsk = observation_row(amsk), emsk = observation_row(emsk), ne = ne,
                         E = observation_row(E), iv = observation_row(iv), ivpa = ivpa,
                         panel_fields = panel_fields)
 end

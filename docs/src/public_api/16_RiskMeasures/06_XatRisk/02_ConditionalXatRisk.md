@@ -1,12 +1,12 @@
 ```@meta
-Description = "Conditional X at Risk, public API of PortfolioOptimisers.jl: ConditionalValueatRisk, RobustTailFormulation, InlineDifferenceRobustTail, …"
+Description = "Conditional X at Risk, public API of PortfolioOptimisers.jl: ConditionalValueatRisk, AbstractRobustTailFormulation, InlineDifferenceRobustTail, …"
 ```
 
 # Conditional X at Risk
 
 ```@docs
 ConditionalValueatRisk
-RobustTailFormulation
+AbstractRobustTailFormulation
 InlineDifferenceRobustTail
 AuxiliaryDifferenceRobustTail
 DistributionallyRobustConditionalValueatRisk

@@ -1,4 +1,4 @@
-@testset "NearOptimalCentering Optimisation" begin
+@testset "NearOptimalCentring Optimisation" begin
     using PortfolioOptimisers, CSV, Test, TimeSeries, Clarabel, DataFrames, StableRNGs,
           LinearAlgebra
     ts = Date.(["2021-12-29", "2021-12-30", "2021-12-31", "2022-01-03", "2022-01-04",
@@ -100,16 +100,16 @@
         r = factory(StandardDeviation(), pr)
         res_min = optimise(MeanRisk(; r = r, opt = opt))
         res_max = optimise(MeanRisk(; r = r, obj = MaximumReturn(), opt = opt))
-        rk_min = expected_risk(r, res_min.w, pr)
-        rk_max = expected_risk(r, res_max.w, pr)
-        rt_min = expected_return(ArithmeticReturn(), res_min.w, pr)
-        rt_max = expected_return(ArithmeticReturn(), res_max.w, pr)
-        pred = fit_predict(NearOptimalCentering(;
-                                                r = StandardDeviation(;
-                                                                      settings = RiskMeasureSettings(;
-                                                                                                     ub = Frontier(;
-                                                                                                                   N = 5))),
-                                                obj = MaximumReturn(), opt = opt), rd)
+        min_risk_rk = expected_risk(r, res_min.w, pr)
+        max_return_rk = expected_risk(r, res_max.w, pr)
+        min_risk_rt = expected_return(ArithmeticReturn(), res_min.w, pr)
+        max_return_rt = expected_return(ArithmeticReturn(), res_max.w, pr)
+        pred = fit_predict(NearOptimalCentring(;
+                                               r = StandardDeviation(;
+                                                                     settings = RiskMeasureSettings(;
+                                                                                                    ub = Frontier(;
+                                                                                                                  N = 5))),
+                                               obj = MaximumReturn(), opt = opt), rd)
         res1 = pred.res
         @test pred.rd.nx == rd.nx
         @test pred.rd.X == calc_net_returns(pred.res, rd.X)
@@ -122,14 +122,14 @@
         @test isapprox(pred.rd.ivpa,
                        [dot(rd.ivpa, PortfolioOptimisers.synthetic_asset_weights(w))
                         for w in pred.res.w]; rtol = 1e-14)
-        res2 = optimise(NearOptimalCentering(;
-                                             r = StandardDeviation(;
-                                                                   settings = RiskMeasureSettings(;
-                                                                                                  ub = range(;
-                                                                                                             start = rk_min,
-                                                                                                             stop = rk_max,
-                                                                                                             length = 5))),
-                                             obj = MaximumReturn(), opt = opt))
+        res2 = optimise(NearOptimalCentring(;
+                                            r = StandardDeviation(;
+                                                                  settings = RiskMeasureSettings(;
+                                                                                                 ub = range(;
+                                                                                                            start = min_risk_rk,
+                                                                                                            stop = max_return_rk,
+                                                                                                            length = 5))),
+                                            obj = MaximumReturn(), opt = opt))
         @test all(isapprox.(res1.w, res2.w))
         success = isapprox(Matrix(df), hcat(res1.w...); rtol = 1e-4)
         if !success
@@ -144,15 +144,15 @@
                                                    settings = JuMPReturnsSettings(;
                                                                                   lb = Frontier(;
                                                                                                 N = 5))))
-        res3 = optimise(NearOptimalCentering(; r = StandardDeviation(), opt = opt))
+        res3 = optimise(NearOptimalCentring(; r = StandardDeviation(), opt = opt))
         opt = JuMPOptimiser(; pe = pr, slv = slv,
                             ret = ArithmeticReturn(;
                                                    settings = JuMPReturnsSettings(;
                                                                                   lb = range(;
-                                                                                             start = rt_min,
-                                                                                             stop = rt_max,
+                                                                                             start = min_risk_rt,
+                                                                                             stop = max_return_rt,
                                                                                              length = 5))))
-        res4 = optimise(NearOptimalCentering(; r = StandardDeviation(), opt = opt))
+        res4 = optimise(NearOptimalCentring(; r = StandardDeviation(), opt = opt))
         @test all(isapprox.(res3.w, res4.w))
         success = isapprox(Matrix(df), hcat(res3.w...); rtol = 1e-4)
         if !success
@@ -160,39 +160,39 @@
         end
         @test success
 
-        res = optimise(NearOptimalCentering(;
-                                            opt = JuMPOptimiser(; pe = pr,
-                                                                slv = Solver(;
-                                                                             solver = Clarabel.Optimizer,
-                                                                             settings = ["verbose" =>
-                                                                                             false,
-                                                                                         "max_iter" =>
-                                                                                             1])),
-                                            fb = InverseVolatility(; pe = pr)))
+        res = optimise(NearOptimalCentring(;
+                                           opt = JuMPOptimiser(; pe = pr,
+                                                               slv = Solver(;
+                                                                            solver = Clarabel.Optimizer,
+                                                                            settings = ["verbose" =>
+                                                                                            false,
+                                                                                        "max_iter" =>
+                                                                                            1])),
+                                           fb = InverseVolatility(; pe = pr)))
         @test isapprox(res.w, optimise(InverseVolatility(; pe = pr)).w)
 
         w0 = range(; start = inv(length(pr.mu)), stop = inv(length(pr.mu)),
                    length = length(pr.mu))
         opt = JuMPOptimiser(; pe = pr, slv = slv)
-        res = optimise(NearOptimalCentering(; w_min_ini = w0,
-                                            w_min = optimise(MeanRisk(; opt = opt)).w,
-                                            w_opt_ini = w0,
-                                            w_opt = optimise(MeanRisk(;
-                                                                      obj = MaximumUtility(),
-                                                                      opt = opt)).w,
-                                            w_max_ini = w0,
-                                            w_max = optimise(MeanRisk(;
-                                                                      obj = MaximumReturn(),
-                                                                      opt = opt)).w,
-                                            bins = 20,
-                                            opt = JuMPOptimiser(; pe = pr,
-                                                                slv = Solver(;
-                                                                             solver = Clarabel.Optimizer,
-                                                                             settings = ["verbose" =>
-                                                                                             false,
-                                                                                         "max_iter" =>
-                                                                                             1])),
-                                            fb = InverseVolatility(; pe = pr)))
+        res = optimise(NearOptimalCentring(; min_risk_w_ini = w0,
+                                           min_risk_w = optimise(MeanRisk(; opt = opt)).w,
+                                           opt_w_ini = w0,
+                                           opt_w = optimise(MeanRisk(;
+                                                                     obj = MaximumUtility(),
+                                                                     opt = opt)).w,
+                                           max_return_w_ini = w0,
+                                           max_return_w = optimise(MeanRisk(;
+                                                                            obj = MaximumReturn(),
+                                                                            opt = opt)).w,
+                                           bins = 20,
+                                           opt = JuMPOptimiser(; pe = pr,
+                                                               slv = Solver(;
+                                                                            solver = Clarabel.Optimizer,
+                                                                            settings = ["verbose" =>
+                                                                                            false,
+                                                                                        "max_iter" =>
+                                                                                            1])),
+                                           fb = InverseVolatility(; pe = pr)))
         @test isapprox(res.w, optimise(InverseVolatility(; pe = pr)).w)
     end
     @testset "Constrained" begin
@@ -209,29 +209,29 @@
         r = factory(StandardDeviation(), pr)
         res_min = optimise(MeanRisk(; r = r, opt = opt))
         res_max = optimise(MeanRisk(; r = r, obj = MaximumReturn(), opt = opt))
-        rk_min = expected_risk(r, res_min.w, pr)
-        rk_max = expected_risk(r, res_max.w, pr)
-        rt_min = expected_return(ArithmeticReturn(), res_min.w, pr)
-        rt_max = expected_return(ArithmeticReturn(), res_max.w, pr)
-        pred = fit_predict(NearOptimalCentering(;
-                                                r = StandardDeviation(;
-                                                                      settings = RiskMeasureSettings(;
-                                                                                                     ub = Frontier(;
-                                                                                                                   N = 5))),
-                                                obj = MaximumReturn(), opt = opt,
-                                                alg = ConstrainedNearOptimalCentering()),
+        min_risk_rk = expected_risk(r, res_min.w, pr)
+        max_return_rk = expected_risk(r, res_max.w, pr)
+        min_risk_rt = expected_return(ArithmeticReturn(), res_min.w, pr)
+        max_return_rt = expected_return(ArithmeticReturn(), res_max.w, pr)
+        pred = fit_predict(NearOptimalCentring(;
+                                               r = StandardDeviation(;
+                                                                     settings = RiskMeasureSettings(;
+                                                                                                    ub = Frontier(;
+                                                                                                                  N = 5))),
+                                               obj = MaximumReturn(), opt = opt,
+                                               constraints = ConstrainedNearOptimalCentring()),
                            rd)
         res1 = pred.res
         @test all(x -> x == ivpa, pred.rd.ivpa)
-        res2 = optimise(NearOptimalCentering(;
-                                             r = StandardDeviation(;
-                                                                   settings = RiskMeasureSettings(;
-                                                                                                  ub = range(;
-                                                                                                             start = rk_min,
-                                                                                                             stop = rk_max,
-                                                                                                             length = 5))),
-                                             obj = MaximumReturn(), opt = opt,
-                                             alg = ConstrainedNearOptimalCentering()))
+        res2 = optimise(NearOptimalCentring(;
+                                            r = StandardDeviation(;
+                                                                  settings = RiskMeasureSettings(;
+                                                                                                 ub = range(;
+                                                                                                            start = min_risk_rk,
+                                                                                                            stop = max_return_rk,
+                                                                                                            length = 5))),
+                                            obj = MaximumReturn(), opt = opt,
+                                            constraints = ConstrainedNearOptimalCentring()))
         @test all(isapprox.(res1.w, res2.w))
         success = isapprox(Matrix(df), hcat(res1.w...); rtol = 5e-5)
         if !success
@@ -246,17 +246,17 @@
                                                    settings = JuMPReturnsSettings(;
                                                                                   lb = Frontier(;
                                                                                                 N = 5))))
-        res3 = optimise(NearOptimalCentering(; r = StandardDeviation(), opt = opt,
-                                             alg = ConstrainedNearOptimalCentering()))
+        res3 = optimise(NearOptimalCentring(; r = StandardDeviation(), opt = opt,
+                                            constraints = ConstrainedNearOptimalCentring()))
         opt = JuMPOptimiser(; pe = pr, slv = reverse(slv),
                             ret = ArithmeticReturn(;
                                                    settings = JuMPReturnsSettings(;
                                                                                   lb = range(;
-                                                                                             start = rt_min,
-                                                                                             stop = rt_max,
+                                                                                             start = min_risk_rt,
+                                                                                             stop = max_return_rt,
                                                                                              length = 5))))
-        res4 = optimise(NearOptimalCentering(; r = StandardDeviation(), opt = opt,
-                                             alg = ConstrainedNearOptimalCentering()))
+        res4 = optimise(NearOptimalCentring(; r = StandardDeviation(), opt = opt,
+                                            constraints = ConstrainedNearOptimalCentring()))
         @test all(isapprox.(res3.w, res4.w))
         success = isapprox(Matrix(df), hcat(res3.w...); rtol = 1e-4)
         if !success
@@ -264,15 +264,15 @@
         end
         @test success
 
-        res = optimise(NearOptimalCentering(; alg = ConstrainedNearOptimalCentering(),
-                                            opt = JuMPOptimiser(; pe = pr,
-                                                                slv = Solver(;
-                                                                             solver = Clarabel.Optimizer,
-                                                                             settings = ["verbose" =>
-                                                                                             false,
-                                                                                         "max_iter" =>
-                                                                                             1])),
-                                            fb = InverseVolatility(; pe = pr)))
+        res = optimise(NearOptimalCentring(; constraints = ConstrainedNearOptimalCentring(),
+                                           opt = JuMPOptimiser(; pe = pr,
+                                                               slv = Solver(;
+                                                                            solver = Clarabel.Optimizer,
+                                                                            settings = ["verbose" =>
+                                                                                            false,
+                                                                                        "max_iter" =>
+                                                                                            1])),
+                                           fb = InverseVolatility(; pe = pr)))
         @test isapprox(res.w, optimise(InverseVolatility(; pe = pr)).w)
     end
     @testset "Pareto Surface" begin
@@ -286,8 +286,8 @@
         r2 = ConditionalValueatRisk(;
                                     settings = RiskMeasureSettings(;
                                                                    ub = Frontier(; N = 5)))
-        res1 = optimise(NearOptimalCentering(; r = [r1, r2], obj = MaximumReturn(),
-                                             opt = opt))
+        res1 = optimise(NearOptimalCentring(; r = [r1, r2], obj = MaximumReturn(),
+                                            opt = opt))
         success = isapprox(Matrix(df), hcat(res1.w...); rtol = 1e-4)
         if !success
             find_tol(Matrix(df), hcat(res1.w...))
@@ -302,8 +302,8 @@
         rk1_max = expected_risk(r1, res_max.w, pr)
         rk2_min = expected_risk(r2, res_min.w, pr)
         rk2_max = expected_risk(r2, res_max.w, pr)
-        rt_min = expected_return(ArithmeticReturn(), res_min.w, pr)
-        rt_max = expected_return(ArithmeticReturn(), res_max.w, pr)
+        min_risk_rt = expected_return(ArithmeticReturn(), res_min.w, pr)
+        max_return_rt = expected_return(ArithmeticReturn(), res_max.w, pr)
 
         df = CSV.read(joinpath(@__DIR__,
                                "./assets/NearOptimalCenteringParetoSurface2.csv.gz"),
@@ -312,8 +312,8 @@
                             ret = ArithmeticReturn(;
                                                    settings = JuMPReturnsSettings(;
                                                                                   lb = range(;
-                                                                                             start = rt_min,
-                                                                                             stop = rt_min +
+                                                                                             start = min_risk_rt,
+                                                                                             stop = min_risk_rt +
                                                                                                     0.0009316063452440891,
                                                                                              length = 3))),
                             slv = slv)
@@ -331,8 +331,8 @@
                                                                                       0.014823231590460057,
                                                                               stop = rk2_max,
                                                                               length = 3)))
-        res2 = optimise(NearOptimalCentering(; r = [r1, r2], obj = MaximumUtility(),
-                                             opt = opt))
+        res2 = optimise(NearOptimalCentring(; r = [r1, r2], obj = MaximumUtility(),
+                                            opt = opt))
         success = isapprox(Matrix(df), hcat(res2.w...); rtol = 1e-4)
         if !success
             find_tol(Matrix(df), hcat(res2.w...))
@@ -345,25 +345,25 @@
         res_max = optimise(MeanRisk(; r = r1, obj = MaximumReturn(), opt = opt))
         rk1_min = expected_risk(r1, res_min.w, pr)
         rk1_max = expected_risk(r1, res_max.w, pr)
-        rt_min = expected_return(ArithmeticReturn(), res_min.w, pr)
-        rt_max = expected_return(ArithmeticReturn(), res_max.w, pr)
+        min_risk_rt = expected_return(ArithmeticReturn(), res_min.w, pr)
+        max_return_rt = expected_return(ArithmeticReturn(), res_max.w, pr)
         drk1 = mean(diff(rk1_min))
-        drt = mean(diff(rt_min))
+        drt = mean(diff(min_risk_rt))
         df = CSV.read(joinpath(@__DIR__,
                                "./assets/NearOptimalCenteringParetoSurfaceRetRk.csv.gz"),
                       DataFrame)
-        res3 = optimise(NearOptimalCentering(; obj = MaximumUtility(),
-                                             r = StandardDeviation(;
-                                                                   settings = RiskMeasureSettings(;
-                                                                                                  ub = rk1_min .+
-                                                                                                       drk1)),
-                                             opt = JuMPOptimiser(; pe = pr,
-                                                                 ret = ArithmeticReturn(;
-                                                                                        settings = JuMPReturnsSettings(;
-                                                                                                                       lb = rt_min .-
-                                                                                                                            drt)),
-                                                                 slv = slv),
-                                             alg = ConstrainedNearOptimalCentering()))
+        res3 = optimise(NearOptimalCentring(; obj = MaximumUtility(),
+                                            r = StandardDeviation(;
+                                                                  settings = RiskMeasureSettings(;
+                                                                                                 ub = rk1_min .+
+                                                                                                      drk1)),
+                                            opt = JuMPOptimiser(; pe = pr,
+                                                                ret = ArithmeticReturn(;
+                                                                                       settings = JuMPReturnsSettings(;
+                                                                                                                      lb = min_risk_rt .-
+                                                                                                                           drt)),
+                                                                slv = slv),
+                                            constraints = ConstrainedNearOptimalCentring()))
         success = isapprox(Matrix(df), hcat(res3.w...); rtol = 5e-4)
         if !success
             find_tol(Matrix(df), hcat(res3.w...))
@@ -380,9 +380,9 @@
         r2 = ConditionalValueatRisk(;
                                     settings = RiskMeasureSettings(;
                                                                    ub = Frontier(; N = 5)))
-        res4 = optimise(NearOptimalCentering(; r = [r1, r2], obj = MaximumReturn(),
-                                             opt = opt,
-                                             alg = ConstrainedNearOptimalCentering()))
+        res4 = optimise(NearOptimalCentring(; r = [r1, r2], obj = MaximumReturn(),
+                                            opt = opt,
+                                            constraints = ConstrainedNearOptimalCentring()))
         success = isapprox(Matrix(df), hcat(res4.w...); rtol = 5e-5)
         if !success
             find_tol(Matrix(df), hcat(res4.w...))
@@ -390,28 +390,28 @@
         @test success
     end
     @testset "Scalarisers" begin
-        r1 = NegativeSkewness(; alg = SOCRiskExpression(),
+        r1 = NegativeSkewness(; formulation = SOCRiskExpression(),
                               settings = RiskMeasureSettings(; scale = 50))
         r2 = ConditionalValueatRisk(; settings = RiskMeasureSettings(;))
 
-        res_m1 = optimise(NearOptimalCentering(; r = r1, obj = MaximumRatio(; rf = rf),
-                                               opt = JuMPOptimiser(; pe = pr, slv = slv)))
-        res_m2 = optimise(NearOptimalCentering(; r = r2, obj = MaximumRatio(; rf = rf),
-                                               opt = JuMPOptimiser(; pe = pr, slv = slv)))
+        res_m1 = optimise(NearOptimalCentring(; r = r1, obj = MaximumRatio(; rf = rf),
+                                              opt = JuMPOptimiser(; pe = pr, slv = slv)))
+        res_m2 = optimise(NearOptimalCentring(; r = r2, obj = MaximumRatio(; rf = rf),
+                                              opt = JuMPOptimiser(; pe = pr, slv = slv)))
 
-        res1 = optimise(NearOptimalCentering(; r = [r1, r2], obj = MaximumRatio(; rf = rf),
-                                             opt = JuMPOptimiser(; pe = pr, slv = slv)))
-        res2 = optimise(NearOptimalCentering(; r = [r1, r2], obj = MaximumRatio(; rf = rf),
-                                             opt = JuMPOptimiser(; pe = pr, slv = slv,
-                                                                 sca = MaximumScalariser())))
-        res3 = optimise(NearOptimalCentering(; r = [r1, r2], obj = MaximumRatio(; rf = rf),
-                                             opt = JuMPOptimiser(; pe = pr, slv = slv,
-                                                                 sca = LogSumExpScalariser(;
-                                                                                           gamma = 8.5e-4))))
-        res4 = optimise(NearOptimalCentering(; r = [r1, r2], obj = MaximumRatio(; rf = rf),
-                                             opt = JuMPOptimiser(; pe = pr, slv = slv,
-                                                                 sca = LogSumExpScalariser(;
-                                                                                           gamma = 500))))
+        res1 = optimise(NearOptimalCentring(; r = [r1, r2], obj = MaximumRatio(; rf = rf),
+                                            opt = JuMPOptimiser(; pe = pr, slv = slv)))
+        res2 = optimise(NearOptimalCentring(; r = [r1, r2], obj = MaximumRatio(; rf = rf),
+                                            opt = JuMPOptimiser(; pe = pr, slv = slv,
+                                                                sca = MaximumScalariser())))
+        res3 = optimise(NearOptimalCentring(; r = [r1, r2], obj = MaximumRatio(; rf = rf),
+                                            opt = JuMPOptimiser(; pe = pr, slv = slv,
+                                                                sca = LogSumExpScalariser(;
+                                                                                          gamma = 8.5e-4))))
+        res4 = optimise(NearOptimalCentring(; r = [r1, r2], obj = MaximumRatio(; rf = rf),
+                                            opt = JuMPOptimiser(; pe = pr, slv = slv,
+                                                                sca = LogSumExpScalariser(;
+                                                                                          gamma = 500))))
         # `res_m1` is a lone `scale = 50` measure, so the model and the barrier both drop
         # the combination weight and the sub-problems solve on numbers 50 times smaller.
         # That shifts the solver's conditioning by about 1e-5 against the vector runs, which
@@ -437,10 +437,10 @@
         w0 = fill(inv(size(pr.X, 2)), size(pr.X, 2))
         ucs1 = sigma_ucs(NormalUncertaintySet(; pe = EmpiricalPrior(),
                                               rng = StableRNG(987654321),
-                                              alg = BoxUncertaintySetAlgorithm()), rd.X)
+                                              shape = BoxUncertaintySetAlgorithm()), rd.X)
         ucs2 = sigma_ucs(NormalUncertaintySet(; pe = EmpiricalPrior(),
                                               rng = StableRNG(987654321),
-                                              alg = EllipsoidalUncertaintySetAlgorithm()),
+                                              shape = EllipsoidalUncertaintySetAlgorithm()),
                          rd.X)
         ucs3 = NormalUncertaintySet(; pe = EmpiricalPrior(), rng = StableRNG(987654321))
         @test PortfolioOptimisers.ucs_variance(ucs1, pr.sigma, w0) >= dot(w0, pr.sigma, w0)
@@ -459,16 +459,17 @@
                                                      OptimisationSuccess(),
                                                      OptimisationSuccess())
         @test isa(rc, OptimisationFailure)
-        @test occursin("w_min failed", rc.res.msg)
-        @test isa(rc.res.w_min, OptimisationFailure) && rc.res.w_min.res[:a] == 1
-        @test isa(rc.res.noc_opt, OptimisationSuccess)
+        @test occursin("min_risk_w_retcode failed", rc.res.msg)
+        @test isa(rc.res.min_risk_w_retcode, OptimisationFailure) &&
+              rc.res.min_risk_w_retcode.res[:a] == 1
+        @test isa(rc.res.noc_retcode, OptimisationSuccess)
         for ucs in (ucs1, ucs2, ucs3)
             r = UncertaintySetVariance(; ucs = ucs)
-            res1 = optimise(NearOptimalCentering(; r = r, opt = opt), rd)
+            res1 = optimise(NearOptimalCentring(; r = r, opt = opt), rd)
             @test isa(res1.retcode, OptimisationSuccess) ||
                   noc_solver_stalled(res1.noc_retcode)
-            res2 = optimise(NearOptimalCentering(; r = r, opt = opt,
-                                                 alg = ConstrainedNearOptimalCentering()),
+            res2 = optimise(NearOptimalCentring(; r = r, opt = opt,
+                                                constraints = ConstrainedNearOptimalCentring()),
                             rd)
             @test isa(res2.retcode, OptimisationSuccess) ||
                   noc_solver_stalled(res2.noc_retcode)
@@ -487,21 +488,21 @@
         w0 = fill(inv(N), N)
         rtr = RiskTrackingRiskMeasure(; tr = WeightsTracking(; w = w0),
                                       r = ConditionalValueatRisk(),
-                                      alg = DependentVariableTracking())
+                                      tracking = DependentVariableTracking())
         function noc_unconstrained_model(fees)
-            noc = NearOptimalCentering(; r = rtr, w_min = w0, w_opt = w0, w_max = w0,
-                                       opt = JuMPOptimiser(; pe = pr, slv = slv,
-                                                           fees = fees))
-            setup = PortfolioOptimisers.near_optimal_centering_setup(noc, rd)
+            noc = NearOptimalCentring(; r = rtr, min_risk_w = w0, opt_w = w0,
+                                      max_return_w = w0,
+                                      opt = JuMPOptimiser(; pe = pr, slv = slv,
+                                                          fees = fees))
+            setup = PortfolioOptimisers.near_optimal_centring_setup(noc, rd)
             sopt = setup.opt
             model = PortfolioOptimisers.JuMP.Model()
             PortfolioOptimisers.set_model_scales!(model, sopt.sc, sopt.so)
             PortfolioOptimisers.set_model_observations!(model, size(sopt.pe.X, 1))
             PortfolioOptimisers.set_maximum_ratio_factor_variables!(model, MinimumRisk())
-            PortfolioOptimisers.set_w!(model, sopt.pe.X, setup.w_opt)
-            PortfolioOptimisers.assemble_near_optimal_centering_model!(UnconstrainedNearOptimalCentering(),
-                                                                       model, noc, setup,
-                                                                       rd)
+            PortfolioOptimisers.set_w!(model, sopt.pe.X, setup.opt_w)
+            PortfolioOptimisers.assemble_near_optimal_centring_model!(UnconstrainedNearOptimalCentring(),
+                                                                      model, noc, setup, rd)
             return sprint(print, model)
         end
         @test noc_unconstrained_model(nothing) != noc_unconstrained_model(Fees(; l = 0.05))
@@ -517,7 +518,7 @@
                                                                              rd = rd)
     end
     @testset "Unconstrained NOC return expression is net of fees" begin
-        # Regression (ADR 0008, amendment 3). `near_optimal_centering_setup` computes the
+        # Regression (ADR 0008, amendment 3). `near_optimal_centring_setup` computes the
         # `noc_rt` target with `expected_return(ret, w, pr, fees)`, so the target is net of
         # fees. The unconstrained middle did not run `set_non_fixed_fees!`, so no `:fees`
         # expression was registered and `add_fees_to_ret!` left the model's return
@@ -528,19 +529,18 @@
         N = size(pr.X, 2)
         w0 = fill(inv(N), N)
         function noc_unconstrained_ret(fees)
-            noc = NearOptimalCentering(; w_min = w0, w_opt = w0, w_max = w0,
-                                       opt = JuMPOptimiser(; pe = pr, slv = slv,
-                                                           fees = fees))
-            setup = PortfolioOptimisers.near_optimal_centering_setup(noc, rd)
+            noc = NearOptimalCentring(; min_risk_w = w0, opt_w = w0, max_return_w = w0,
+                                      opt = JuMPOptimiser(; pe = pr, slv = slv,
+                                                          fees = fees))
+            setup = PortfolioOptimisers.near_optimal_centring_setup(noc, rd)
             sopt = setup.opt
             model = PortfolioOptimisers.JuMP.Model()
             PortfolioOptimisers.set_model_scales!(model, sopt.sc, sopt.so)
             PortfolioOptimisers.set_model_observations!(model, size(sopt.pe.X, 1))
             PortfolioOptimisers.set_maximum_ratio_factor_variables!(model, MinimumRisk())
-            PortfolioOptimisers.set_w!(model, sopt.pe.X, setup.w_opt)
-            PortfolioOptimisers.assemble_near_optimal_centering_model!(UnconstrainedNearOptimalCentering(),
-                                                                       model, noc, setup,
-                                                                       rd)
+            PortfolioOptimisers.set_w!(model, sopt.pe.X, setup.opt_w)
+            PortfolioOptimisers.assemble_near_optimal_centring_model!(UnconstrainedNearOptimalCentring(),
+                                                                      model, noc, setup, rd)
             return (sprint(print, PortfolioOptimisers.get_ret(model)), setup.rt_opt)
         end
         gross, rt_gross = noc_unconstrained_ret(nothing)
@@ -558,8 +558,8 @@
         w2 = collect(1:20) / 210
         w3 = reverse(w2)
         opt(sca) = JuMPOptimiser(; pe = pr, slv = slv, sca = sca)
-        noc(r, sca; kw...) = NearOptimalCentering(; r = r, w_min = w1, w_opt = w2,
-                                                  w_max = w3, opt = opt(sca), kw...)
+        noc(r, sca; kw...) = NearOptimalCentring(; r = r, min_risk_w = w1, opt_w = w2,
+                                                 max_return_w = w3, opt = opt(sca), kw...)
         sd = StandardDeviation(; settings = RiskMeasureSettings(; scale = 2.0))
         cvar = ConditionalValueatRisk(; settings = RiskMeasureSettings(; scale = 0.5))
         # Its value is the largest one, so each scalariser moves when the target reads it.
@@ -567,14 +567,14 @@
                                      settings = RiskMeasureSettings(; rke = false,
                                                                     scale = 9.0))
         for sca in (nothing, SumScalariser(), MaximumScalariser(), LogSumExpScalariser())
-            a = PortfolioOptimisers.near_optimal_centering_setup(noc([sd, cvar], sca), rd)
+            a = PortfolioOptimisers.near_optimal_centring_setup(noc([sd, cvar], sca), rd)
             for rs in ([sd, cvar, off], [off, sd, cvar])
-                b = PortfolioOptimisers.near_optimal_centering_setup(noc(rs, sca), rd)
+                b = PortfolioOptimisers.near_optimal_centring_setup(noc(rs, sca), rd)
                 @test b.rk_opt == a.rk_opt
                 @test b.rk_delta == a.rk_delta
             end
-            x = PortfolioOptimisers.near_optimal_centering_risks(sca, [sd, off], pr,
-                                                                 nothing, slv, w1, w2, w3)
+            x = PortfolioOptimisers.near_optimal_centring_risks(sca, [sd, off], pr, nothing,
+                                                                slv, w1, w2, w3)
             sigma(w) = sqrt(dot(w, pr.sigma, w))
             @test all(isapprox.(x, 2 .* sigma.((w1, w2, w3)); rtol = 1e-12))
         end
@@ -584,7 +584,7 @@
                                                                         scale = 9.0,
                                                                         ub = 1.0))
         for (r3, kw) in
-            ((off, (;)), (bounded, (; alg = ConstrainedNearOptimalCentering())))
+            ((off, (;)), (bounded, (; constraints = ConstrainedNearOptimalCentring())))
             res = optimise(noc([sd, cvar], nothing; kw...), rd)
             res_off = optimise(noc([sd, cvar, r3], nothing; kw...), rd)
             @test isa(res.retcode, OptimisationSuccess)
@@ -594,11 +594,11 @@
     end
     @testset "A QuadExpr risk measure warns, alone or in a vector (#1753)" begin
         opt = JuMPOptimiser(; pe = pr, slv = slv)
-        @test_logs (:warn, r"QuadExpr") NearOptimalCentering(; r = Variance(), opt = opt)
-        @test_logs (:warn, r"QuadExpr") NearOptimalCentering(;
-                                                             r = [StandardDeviation(),
-                                                                  Variance()], opt = opt)
-        @test_logs NearOptimalCentering(; r = StandardDeviation(), opt = opt)
-        @test_logs NearOptimalCentering(; r = [StandardDeviation()], opt = opt)
+        @test_logs (:warn, r"QuadExpr") NearOptimalCentring(; r = Variance(), opt = opt)
+        @test_logs (:warn, r"QuadExpr") NearOptimalCentring(;
+                                                            r = [StandardDeviation(),
+                                                                 Variance()], opt = opt)
+        @test_logs NearOptimalCentring(; r = StandardDeviation(), opt = opt)
+        @test_logs NearOptimalCentring(; r = [StandardDeviation()], opt = opt)
     end
 end

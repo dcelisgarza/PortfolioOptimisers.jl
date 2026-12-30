@@ -1,7 +1,7 @@
 """
     DBHTs(D::MatNum, S::MatNum;
           branchorder::Option{<:AbstractBranchOrder} = OptimalLeafOrder(),
-          root::DBHTRootMethod = UniqueRoot(),
+          root::AbstractDBHTRootMethod = UniqueRoot(),
           sim::Option{<:AbstractSimilarityMatrixAlgorithm} = nothing)
 
 Run the Direct Bubble Hierarchical Tree clustering of [DBHTs](@cite), a deterministic clustering algorithm.
@@ -61,7 +61,7 @@ The function does not check the symmetry of `D` or `S`. A caller that derives bo
 """
 function DBHTs(D::MatNum, S::MatNum;
                branchorder::Option{<:AbstractBranchOrder} = OptimalLeafOrder(),
-               root::DBHTRootMethod = UniqueRoot(),
+               root::AbstractDBHTRootMethod = UniqueRoot(),
                sim::Option{<:AbstractSimilarityMatrixAlgorithm} = nothing)
     @argcheck(!isempty(S), IsEmptyError)
     @argcheck(!isempty(D), IsEmptyError)

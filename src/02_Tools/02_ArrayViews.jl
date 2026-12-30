@@ -2,7 +2,7 @@
     nothing_scalar_array_view(
         x::Union{Nothing, Number, Pair, VecPair, Dict,
                  AbstractEstimatorValueAlgorithm,
-                 DynamicAbstractWeights, AbstractEstimator, AbstractAlgorithm,
+                 AbstractDynamicWeights, AbstractEstimator, AbstractAlgorithm,
                  StatsBase.CovarianceEstimator},
         ::Any
     ) -> x
@@ -35,7 +35,7 @@ The method that Julia selects is the algorithm. Each step is one method, and no 
 
   - `x`: Input value.
 
-      + `::Union{Nothing, Number, Pair, VecPair, Dict, AbstractEstimatorValueAlgorithm, DynamicAbstractWeights, AbstractEstimator, AbstractAlgorithm, StatsBase.CovarianceEstimator}`: Returns `x` unchanged.
+      + `::Union{Nothing, Number, Pair, VecPair, Dict, AbstractEstimatorValueAlgorithm, AbstractDynamicWeights, AbstractEstimator, AbstractAlgorithm, StatsBase.CovarianceEstimator}`: Returns `x` unchanged.
       + `::AbstractVector`: Returns `view(x, i)`.
       + `::VectorScalar`: Returns `VectorScalar(; v = view(x.v, i), s = x.s)`.
       + `::AbstractMatrix`: Returns `view(x, i, i)`.
@@ -67,7 +67,7 @@ julia> PortfolioOptimisers.nothing_scalar_array_view([[1, 2], [3, 4]], 1)
 """
 function nothing_scalar_array_view(x::Union{Nothing, Number, Pair, VecPair, Dict,
                                             AbstractEstimatorValueAlgorithm,
-                                            DynamicAbstractWeights, AbstractEstimator,
+                                            AbstractDynamicWeights, AbstractEstimator,
                                             AbstractAlgorithm,
                                             StatsBase.CovarianceEstimator}, ::Any)
     return x
@@ -400,7 +400,7 @@ The method that Julia selects on the type of `i` is the algorithm.
  1. `i` is a mask of the full sample, a vector of `Bool`: return [`observed_weights(w, obs)`](@ref observed_weights). That method checks that a weight vector has one entry for each observation, so a weight vector of the wrong length raises an error and is not cut to a wrong vector with no message.
  2. `i` is any other index, such as the positions of a window: return [`nothing_scalar_array_getindex(w, i)`](@ref nothing_scalar_array_getindex). A window is a part of the sample that the caller chose, so its positions are inside the weights.
 
-Both methods keep the type of a `StatsBase.AbstractWeights`, keep a [`DynamicAbstractWeights`](@ref), and keep `nothing`.
+Both methods keep the type of a `StatsBase.AbstractWeights`, keep an [`AbstractDynamicWeights`](@ref), and keep `nothing`.
 
 # Arguments
 
@@ -556,7 +556,7 @@ end
     nothing_scalar_array_getindex(
         x::Union{Nothing, Number, Pair, VecPair, Dict,
                  AbstractEstimatorValueAlgorithm,
-                 DynamicAbstractWeights},
+                 AbstractDynamicWeights},
         ::Any
     ) -> x
     nothing_scalar_array_getindex(x::AbstractVector, i) -> x[i]
@@ -592,7 +592,7 @@ The type list of step 1 is **shorter** than the list of [`nothing_scalar_array_v
 
   - `x`: Input value.
 
-      + `::Union{Nothing, Number, Pair, VecPair, Dict, AbstractEstimatorValueAlgorithm, DynamicAbstractWeights}`: Returns `x` unchanged.
+      + `::Union{Nothing, Number, Pair, VecPair, Dict, AbstractEstimatorValueAlgorithm, AbstractDynamicWeights}`: Returns `x` unchanged.
       + `::AbstractVector`: Returns `x[i]`.
       + `::StatsBase.AbstractWeights`, except `StatsBase.UnitWeights`: Returns weights of the same kind that hold `x.values[i]`.
       + `::VectorScalar`: Returns `VectorScalar(; v = x.v[i], s = x.s)`.
@@ -625,7 +625,7 @@ julia> PortfolioOptimisers.nothing_scalar_array_getindex([[1, 2], [3, 4]], 1)
 """
 function nothing_scalar_array_getindex(x::Union{Nothing, Number, Pair, VecPair, Dict,
                                                 AbstractEstimatorValueAlgorithm,
-                                                DynamicAbstractWeights}, ::Any)
+                                                AbstractDynamicWeights}, ::Any)
     return x
 end
 function nothing_scalar_array_getindex(x::AbstractVector, i)

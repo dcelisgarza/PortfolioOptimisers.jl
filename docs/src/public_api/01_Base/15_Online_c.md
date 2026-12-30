@@ -1,5 +1,5 @@
 ```@meta
-Description = "Online (c), public API of PortfolioOptimisers.jl: TimeDependent, NoDefault, PreviousWeightsFunction, TimeDependentCallable."
+Description = "Online (c), public API of PortfolioOptimisers.jl: TimeDependent, NoDefault, PreviousWeightsFunction, AbstractTimeDependentCallable."
 ```
 
 # Online (c)
@@ -10,5 +10,5 @@ A [`TimeDependent`](@ref) schedule gives a field of an optimiser, or of an estim
 TimeDependent
 NoDefault
 PreviousWeightsFunction
-PortfolioOptimisers.TimeDependentCallable
+PortfolioOptimisers.AbstractTimeDependentCallable
 ```

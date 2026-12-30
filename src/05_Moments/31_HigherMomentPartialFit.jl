@@ -1,7 +1,7 @@
 """
 $(DocStringExtensions.TYPEDEF)
 
-Partial-fit state of a [`Coskewness`](@ref) estimator under [`FullMoment`](@ref).
+Partial-fit state of a [`Coskewness`](@ref) estimator under [`FullDeviation`](@ref).
 
 The state carries the running count, the running mean and the running second and third central co-moment accumulators. The estimator reports the third accumulator. The state keeps the second one because the update of the third reads it. A new observation moves the centre, and the update corrects every past third co-moment by a term in the second one.
 
@@ -40,7 +40,7 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Partial-fit state of a [`Cokurtosis`](@ref) estimator under [`FullMoment`](@ref).
+Partial-fit state of a [`Cokurtosis`](@ref) estimator under [`FullDeviation`](@ref).
 
 The state carries the running count, the running mean and the running second, third and fourth central co-moment accumulators. The estimator reports the fourth accumulator. The state keeps the second and the third because the update of the fourth reads both. A new observation moves the centre, and the update corrects every past fourth co-moment by terms in the third and in the second.
 
@@ -324,7 +324,7 @@ Refuses an estimator whose configuration no incremental fit reproduces, naming t
 
 A partial fit keeps the running sample mean and the central co-moments about it, and nothing else of the sample. Two configuration choices break that. The function refuses both, and it does not approximate either.
 
-  - **Observation weights.** A weights vector describes a sample of a fixed length, and a [`DynamicAbstractWeights`](@ref) derives every weight from the length of the sample. Either way a new observation reweights every past one, so no state written before it is still valid.
+  - **Observation weights.** A weights vector describes a sample of a fixed length, and an [`AbstractDynamicWeights`](@ref) derives every weight from the length of the sample. Either way a new observation reweights every past one, so no state written before it is still valid.
   - **A mean estimator that is not the plain sample mean.** The state carries the running sample mean. An estimator whose centre is a shrunk mean, a median or a custom value needs a centre that the state does not hold.
 
 An estimator that carries no centring field hands over `nothing`, which the `Nothing` method reads as [`SimpleExpectedReturns`](@ref), because that is the centre such an estimator takes.
@@ -595,28 +595,28 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Folds a block of observations into the partial-fit state of a [`Coskewness`](@ref) estimator under [`FullMoment`](@ref).
+Folds a block of observations into the partial-fit state of a [`Coskewness`](@ref) estimator under [`FullDeviation`](@ref).
 
 The estimator that carries no state adopts the block's state. The estimator that carries one merges the two, so the state after any sequence of blocks is the state of the concatenated sample. One row per call is exact. The block of one observation carries zero accumulators, and the whole correction is the shift of the running state to the new mean.
 
 The method builds a new state and does not write into the arrays of the old one, because [`merge_states`](@ref) holds the one merge of two blocks. A caller must not rely on that. The verb promises nothing about an estimator kept from before the call, and [`partial_fit`](@ref) is the verb that does. This family overrides [`partial_fit`](@ref), because a copy of a state that the fold never writes into buys nothing.
 
-The state keeps no observation, so `coskewness(ske)` runs `ske.mp` from the shape of the sample, with no sample. The steps `:pdm`, `:dn` and `:dt` of a [`MatrixProcessing`](@ref) read no value of the sample. An `:alg` step can read the values, as [`LoGo`](@ref) does under a variation of information distance, and [`reads_sample_values`](@ref) states whether it does. So the method refuses an `mp` that does not run from the shape of the sample, before it folds a row. [`Online`](@ref) keeps the observations and runs such a step. The default `LoGo()` reads no value of the sample, so it folds.
+The state keeps no observation, so `coskewness(ske)` runs `ske.mp` from the shape of the sample, with no sample. The steps `:pdm`, `:dn` and `:dt` of a [`MatrixProcessing`](@ref) read no value of the sample. An `:custom` step can read the values, as [`LoGo`](@ref) does under a variation of information distance, and [`reads_sample_values`](@ref) states whether it does. So the method refuses an `mp` that does not run from the shape of the sample, before it folds a row. [`Online`](@ref) keeps the observations and runs such a step. The default `LoGo()` reads no value of the sample, so it folds.
 
 # Algorithm
 
  1. Refuse the configuration no incremental fit reproduces, with [`assert_partial_fittable`](@ref) and [`assert_shape_only_matrix_processing`](@ref).
- 2. Orient `X` to observations × assets with [`dims_oriented`](@ref), which validates `dims`, and write `NaN` in each cell that `active_mask` turns off with [`inactive_as_nonfinite`](@ref). Return the estimator unchanged when the block holds no observation, because the fold of an empty sample is the identity, and the mean of an empty block is `NaN`, which the merge would carry into every accumulator.
+ 2. Orient `X` to observations × assets with [`dims_oriented`](@ref), which validates `dims`, and write `NaN` in each cell that `amsk` turns off with [`inactive_as_nonfinite`](@ref). Return the estimator unchanged when the block holds no observation, because the fold of an empty sample is the identity, and the mean of an empty block is `NaN`, which the merge would carry into every accumulator.
  3. Build the state of the block alone, with [`comoment_block`](@ref).
  4. Merge it into the state the estimator carries, unless the estimator carries none.
  5. Rebuild the estimator with the merged state in `cache` through [`rebuild_struct`](@ref), and return it.
 
 # Arguments
 
-  - `ske`: Coskewness estimator with a [`FullMoment`](@ref) moment algorithm.
+  - `ske`: Coskewness estimator with a [`FullDeviation`](@ref) moment algorithm.
   - `X`: Block of observations (observations × assets).
   - $(arg_dict[:dims])
-  - `active_mask`: The active mask of the Asset Panel, of the shape of `X`, or `nothing`. A plain state carries one count for every asset, so it cannot skip an inactive cell. [`inactive_as_nonfinite`](@ref) writes `NaN` there, and the asset then answers `NaN`, as the Asset Panel method answers an asset outside the Coverage Universe of the same rows.
+  - `amsk`: The active mask of the Asset Panel, of the shape of `X`, or `nothing`. A plain state carries one count for every asset, so it cannot skip an inactive cell. [`inactive_as_nonfinite`](@ref) writes `NaN` there, and the asset then answers `NaN`, as the Asset Panel method answers an asset outside the Coverage Universe of the same rows.
 
 # Validation
 
@@ -657,13 +657,12 @@ true
   - [`coskewness`](@ref)
   - [`merge_states`](@ref)
 """
-function partial_fit!(ske::Coskewness{<:Any, <:Any, <:FullMoment, <:Any, Nothing,
+function partial_fit!(ske::Coskewness{<:Any, <:Any, <:FullDeviation, <:Any, Nothing,
                                       <:Option{<:CoskewnessPartialFitState}}, X::MatNum;
-                      dims::Int = 1,
-                      active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+                      dims::Int = 1, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
     assert_partial_fittable(ske.me, ske.w, "Coskewness")
     assert_shape_only_matrix_processing(ske.mp)
-    X = inactive_as_nonfinite(dims_oriented(dims, X), dims_oriented(dims, active_mask))
+    X = inactive_as_nonfinite(dims_oriented(dims, X), dims_oriented(dims, amsk))
     if iszero(size(X, 1))
         return ske
     end
@@ -677,20 +676,20 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Folds one observation into the partial-fit state of a [`Coskewness`](@ref) estimator under [`FullMoment`](@ref).
+Folds one observation into the partial-fit state of a [`Coskewness`](@ref) estimator under [`FullDeviation`](@ref).
 
 The single-observation arm of the [`partial_fit!`](@ref) interface. The entries of `x` are the assets, so the observation is the block of one row.
 
 # Algorithm
 
- 1. Write `NaN` in each cell of `x` that `active_mask` turns off, with [`inactive_as_nonfinite`](@ref).
+ 1. Write `NaN` in each cell of `x` that `amsk` turns off, with [`inactive_as_nonfinite`](@ref).
  2. Reshape `x` to a block of one row, and forward it to the block method of [`partial_fit!`](@ref).
 
 # Arguments
 
-  - `ske`: Coskewness estimator with a [`FullMoment`](@ref) moment algorithm.
+  - `ske`: Coskewness estimator with a [`FullDeviation`](@ref) moment algorithm.
   - `x`: One observation, whose entries are the assets.
-  - `active_mask`: The active mask of the Asset Panel at this observation, one entry per asset, or `nothing`. An inactive cell reads as a non-finite return, as in the block method.
+  - `amsk`: The active mask of the Asset Panel at this observation, one entry per asset, or `nothing`. An inactive cell reads as a non-finite return, as in the block method.
 
 # Returns
 
@@ -701,10 +700,10 @@ The single-observation arm of the [`partial_fit!`](@ref) interface. The entries 
   - [`Coskewness`](@ref)
   - [`partial_fit!`](@ref)
 """
-function partial_fit!(ske::Coskewness{<:Any, <:Any, <:FullMoment, <:Any, Nothing,
+function partial_fit!(ske::Coskewness{<:Any, <:Any, <:FullDeviation, <:Any, Nothing,
                                       <:Option{<:CoskewnessPartialFitState}}, x::VecNum;
-                      active_mask::Option{<:AbstractVector{<:Bool}} = nothing)
-    return partial_fit!(ske, reshape(inactive_as_nonfinite(x, active_mask), 1, length(x)))
+                      amsk::Option{<:AbstractVector{<:Bool}} = nothing)
+    return partial_fit!(ske, reshape(inactive_as_nonfinite(x, amsk), 1, length(x)))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -719,7 +718,7 @@ This family overrides the generic method. The generic method copies the state be
 
 # Arguments
 
-  - `ske`: Coskewness estimator with a [`FullMoment`](@ref) moment algorithm.
+  - `ske`: Coskewness estimator with a [`FullDeviation`](@ref) moment algorithm.
   - `args...`: The observations, forwarded to [`partial_fit!`](@ref).
   - `kwargs...`: Additional keyword arguments, forwarded to [`partial_fit!`](@ref).
 
@@ -733,19 +732,19 @@ This family overrides the generic method. The generic method copies the state be
   - [`partial_fit`](@ref)
   - [`partial_fit!`](@ref)
 """
-function partial_fit(ske::Coskewness{<:Any, <:Any, <:FullMoment}, args...; kwargs...)
+function partial_fit(ske::Coskewness{<:Any, <:Any, <:FullDeviation}, args...; kwargs...)
     return partial_fit!(ske, args...; kwargs...)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Refuses an incremental fit of a [`Coskewness`](@ref) estimator under [`SemiMoment`](@ref).
+Refuses an incremental fit of a [`Coskewness`](@ref) estimator under [`DownsideDeviation`](@ref).
 
-[`SemiMoment`](@ref) clips every positive deviation to zero before the moment, and the centre it clips against is a statistic of the whole sample. A new observation moves that centre, so every past clip moves with it and a past observation's membership of the clipped set flips. No state written before that observation is still valid.
+[`DownsideDeviation`](@ref) clips every positive deviation to zero before the moment, and the centre it clips against is a statistic of the whole sample. A new observation moves that centre, so every past clip moves with it and a past observation's membership of the clipped set flips. No state written before that observation is still valid.
 
 # Arguments
 
-  - `ske`: Coskewness estimator with a [`SemiMoment`](@ref) moment algorithm.
+  - `ske`: Coskewness estimator with a [`DownsideDeviation`](@ref) moment algorithm.
   - `::VecNum_MatNum`: The observations, ignored.
   - `kwargs...`: Ignored.
 
@@ -756,35 +755,35 @@ Refuses an incremental fit of a [`Coskewness`](@ref) estimator under [`SemiMomen
 # Related
 
   - [`Coskewness`](@ref)
-  - [`SemiMoment`](@ref)
+  - [`DownsideDeviation`](@ref)
   - [`partial_fit!`](@ref)
 """
-function partial_fit!(::Coskewness{<:Any, <:Any, <:SemiMoment, <:Any, <:Any,
+function partial_fit!(::Coskewness{<:Any, <:Any, <:DownsideDeviation, <:Any, <:Any,
                                    <:Option{<:CoskewnessPartialFitState}}, ::VecNum_MatNum;
                       kwargs...)
-    return throw(ArgumentError("a `Coskewness` estimator with a `SemiMoment` moment algorithm cannot be fitted incrementally, because the clip against the sample mean moves when the mean moves, so a past observation's membership of the clipped set flips. Use a `FullMoment` algorithm, or run the batch verb."))
+    return throw(ArgumentError("a `Coskewness` estimator with a `DownsideDeviation` moment algorithm cannot be fitted incrementally, because the clip against the sample mean moves when the mean moves, so a past observation's membership of the clipped set flips. Use a `FullDeviation` algorithm, or run the batch verb."))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Folds a block of observations into the partial-fit state of a [`Cokurtosis`](@ref) estimator under [`FullMoment`](@ref).
+Folds a block of observations into the partial-fit state of a [`Cokurtosis`](@ref) estimator under [`FullDeviation`](@ref).
 
 The companion of the [`Coskewness`](@ref) method, one order higher. The largest field of the state that it writes is `assets² × assets²`, and [`CokurtosisPartialFitState`](@ref) states the memory that this costs. The method builds a new state and does not write into the arrays of the old one, for the reason that the [`Coskewness`](@ref) method states. It overrides [`partial_fit`](@ref) for the same reason, and it refuses an `mp` that does not run from the shape of the sample for the same reason too.
 
 # Algorithm
 
  1. Refuse the configuration no incremental fit reproduces, with [`assert_partial_fittable`](@ref) and [`assert_shape_only_matrix_processing`](@ref).
- 2. Orient `X` to observations × assets with [`dims_oriented`](@ref), which validates `dims`, and write `NaN` in each cell that `active_mask` turns off with [`inactive_as_nonfinite`](@ref). Return the estimator unchanged when the block holds no observation, for the reason that the [`Coskewness`](@ref) method states.
+ 2. Orient `X` to observations × assets with [`dims_oriented`](@ref), which validates `dims`, and write `NaN` in each cell that `amsk` turns off with [`inactive_as_nonfinite`](@ref). Return the estimator unchanged when the block holds no observation, for the reason that the [`Coskewness`](@ref) method states.
  3. Build the state of the block alone, with [`comoment_block`](@ref), and square its pairwise deviation product for the fourth accumulator.
  4. Merge it into the state the estimator carries, unless the estimator carries none.
  5. Rebuild the estimator with the merged state in `cache` through [`rebuild_struct`](@ref), and return it.
 
 # Arguments
 
-  - `kte`: Cokurtosis estimator with a [`FullMoment`](@ref) moment algorithm.
+  - `kte`: Cokurtosis estimator with a [`FullDeviation`](@ref) moment algorithm.
   - `X`: Block of observations (observations × assets).
   - $(arg_dict[:dims])
-  - `active_mask`: The active mask of the Asset Panel, of the shape of `X`, or `nothing`. A plain state carries one count for every asset, so it cannot skip an inactive cell. [`inactive_as_nonfinite`](@ref) writes `NaN` there, and the asset then answers `NaN`, as the Asset Panel method answers an asset outside the Coverage Universe of the same rows.
+  - `amsk`: The active mask of the Asset Panel, of the shape of `X`, or `nothing`. A plain state carries one count for every asset, so it cannot skip an inactive cell. [`inactive_as_nonfinite`](@ref) writes `NaN` there, and the asset then answers `NaN`, as the Asset Panel method answers an asset outside the Coverage Universe of the same rows.
 
 # Validation
 
@@ -823,13 +822,12 @@ true
   - [`cokurtosis`](@ref)
   - [`merge_states`](@ref)
 """
-function partial_fit!(kte::Cokurtosis{<:Any, <:Any, <:FullMoment, <:Any, Nothing,
+function partial_fit!(kte::Cokurtosis{<:Any, <:Any, <:FullDeviation, <:Any, Nothing,
                                       <:Option{<:CokurtosisPartialFitState}}, X::MatNum;
-                      dims::Int = 1,
-                      active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+                      dims::Int = 1, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
     assert_partial_fittable(kte.me, kte.w, "Cokurtosis")
     assert_shape_only_matrix_processing(kte.mp)
-    X = inactive_as_nonfinite(dims_oriented(dims, X), dims_oriented(dims, active_mask))
+    X = inactive_as_nonfinite(dims_oriented(dims, X), dims_oriented(dims, amsk))
     if iszero(size(X, 1))
         return kte
     end
@@ -843,20 +841,20 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Folds one observation into the partial-fit state of a [`Cokurtosis`](@ref) estimator under [`FullMoment`](@ref).
+Folds one observation into the partial-fit state of a [`Cokurtosis`](@ref) estimator under [`FullDeviation`](@ref).
 
 The single-observation arm of the [`partial_fit!`](@ref) interface. The entries of `x` are the assets, so the observation is the block of one row.
 
 # Algorithm
 
- 1. Write `NaN` in each cell of `x` that `active_mask` turns off, with [`inactive_as_nonfinite`](@ref).
+ 1. Write `NaN` in each cell of `x` that `amsk` turns off, with [`inactive_as_nonfinite`](@ref).
  2. Reshape `x` to a block of one row, and forward it to the block method of [`partial_fit!`](@ref).
 
 # Arguments
 
-  - `kte`: Cokurtosis estimator with a [`FullMoment`](@ref) moment algorithm.
+  - `kte`: Cokurtosis estimator with a [`FullDeviation`](@ref) moment algorithm.
   - `x`: One observation, whose entries are the assets.
-  - `active_mask`: The active mask of the Asset Panel at this observation, one entry per asset, or `nothing`. An inactive cell reads as a non-finite return, as in the block method.
+  - `amsk`: The active mask of the Asset Panel at this observation, one entry per asset, or `nothing`. An inactive cell reads as a non-finite return, as in the block method.
 
 # Returns
 
@@ -867,10 +865,10 @@ The single-observation arm of the [`partial_fit!`](@ref) interface. The entries 
   - [`Cokurtosis`](@ref)
   - [`partial_fit!`](@ref)
 """
-function partial_fit!(kte::Cokurtosis{<:Any, <:Any, <:FullMoment, <:Any, Nothing,
+function partial_fit!(kte::Cokurtosis{<:Any, <:Any, <:FullDeviation, <:Any, Nothing,
                                       <:Option{<:CokurtosisPartialFitState}}, x::VecNum;
-                      active_mask::Option{<:AbstractVector{<:Bool}} = nothing)
-    return partial_fit!(kte, reshape(inactive_as_nonfinite(x, active_mask), 1, length(x)))
+                      amsk::Option{<:AbstractVector{<:Bool}} = nothing)
+    return partial_fit!(kte, reshape(inactive_as_nonfinite(x, amsk), 1, length(x)))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -885,7 +883,7 @@ The companion of the [`Coskewness`](@ref) method, and the one that pays for the 
 
 # Arguments
 
-  - `kte`: Cokurtosis estimator with a [`FullMoment`](@ref) moment algorithm.
+  - `kte`: Cokurtosis estimator with a [`FullDeviation`](@ref) moment algorithm.
   - `args...`: The observations, forwarded to [`partial_fit!`](@ref).
   - `kwargs...`: Additional keyword arguments, forwarded to [`partial_fit!`](@ref).
 
@@ -899,19 +897,19 @@ The companion of the [`Coskewness`](@ref) method, and the one that pays for the 
   - [`partial_fit`](@ref)
   - [`partial_fit!`](@ref)
 """
-function partial_fit(kte::Cokurtosis{<:Any, <:Any, <:FullMoment}, args...; kwargs...)
+function partial_fit(kte::Cokurtosis{<:Any, <:Any, <:FullDeviation}, args...; kwargs...)
     return partial_fit!(kte, args...; kwargs...)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Refuses an incremental fit of a [`Cokurtosis`](@ref) estimator under [`SemiMoment`](@ref).
+Refuses an incremental fit of a [`Cokurtosis`](@ref) estimator under [`DownsideDeviation`](@ref).
 
-The same refusal as the [`Coskewness`](@ref) one, for the same reason: [`SemiMoment`](@ref) clips against a centre that a new observation moves, so a past observation's membership of the clipped set flips.
+The same refusal as the [`Coskewness`](@ref) one, for the same reason: [`DownsideDeviation`](@ref) clips against a centre that a new observation moves, so a past observation's membership of the clipped set flips.
 
 # Arguments
 
-  - `kte`: Cokurtosis estimator with a [`SemiMoment`](@ref) moment algorithm.
+  - `kte`: Cokurtosis estimator with a [`DownsideDeviation`](@ref) moment algorithm.
   - `::VecNum_MatNum`: The observations, ignored.
   - `kwargs...`: Ignored.
 
@@ -922,13 +920,13 @@ The same refusal as the [`Coskewness`](@ref) one, for the same reason: [`SemiMom
 # Related
 
   - [`Cokurtosis`](@ref)
-  - [`SemiMoment`](@ref)
+  - [`DownsideDeviation`](@ref)
   - [`partial_fit!`](@ref)
 """
-function partial_fit!(::Cokurtosis{<:Any, <:Any, <:SemiMoment, <:Any, <:Any,
+function partial_fit!(::Cokurtosis{<:Any, <:Any, <:DownsideDeviation, <:Any, <:Any,
                                    <:Option{<:CokurtosisPartialFitState}}, ::VecNum_MatNum;
                       kwargs...)
-    return throw(ArgumentError("a `Cokurtosis` estimator with a `SemiMoment` moment algorithm cannot be fitted incrementally, because the clip against the sample mean moves when the mean moves, so a past observation's membership of the clipped set flips. Use a `FullMoment` algorithm, or run the batch verb."))
+    return throw(ArgumentError("a `Cokurtosis` estimator with a `DownsideDeviation` moment algorithm cannot be fitted incrementally, because the clip against the sample mean moves when the mean moves, so a past observation's membership of the clipped set flips. Use a `FullDeviation` algorithm, or run the batch verb."))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -937,7 +935,7 @@ Reads the coskewness tensor and its negative spectral skewness matrix out of a p
 
 The method of [`coskewness`](@ref) that makes the estimate from a Partial Fit State. It returns the pair the batch method returns, to machine precision, for the sample the state was fitted on.
 
-Only the shape of that sample survives a partial fit, so the matrix processing estimator runs from the shape, through the shape method of [`matrix_processing!`](@ref). Of the steps that [`partial_fit!`](@ref) lets through, only `:dn` reads the sample, and `:dn` reads only the ratio `T / N`, which the state keeps. The `:alg` step gets no sample, as in the estimate of a [`PortfolioOptimisersCovariance`](@ref). An `:alg` step that [`partial_fit!`](@ref) lets through reads no value of the sample, as [`reads_sample_values`](@ref) states. So the two routes agree. [`partial_fit!`](@ref) refuses an `:alg` step that can read the values of the sample, and a wrong `false` answer of [`reads_sample_values`](@ref) raises an error here.
+Only the shape of that sample survives a partial fit, so the matrix processing estimator runs from the shape, through the shape method of [`matrix_processing!`](@ref). Of the steps that [`partial_fit!`](@ref) lets through, only `:dn` reads the sample, and `:dn` reads only the ratio `T / N`, which the state keeps. The `:custom` step gets no sample, as in the estimate of a [`PortfolioOptimisersCovariance`](@ref). An `:custom` step that [`partial_fit!`](@ref) lets through reads no value of the sample, as [`reads_sample_values`](@ref) states. So the two routes agree. [`partial_fit!`](@ref) refuses an `:custom` step that can read the values of the sample, and a wrong `false` answer of [`reads_sample_values`](@ref) raises an error here.
 
 # Algorithm
 
@@ -947,7 +945,7 @@ Only the shape of that sample survives a partial fit, so the matrix processing e
 
 # Arguments
 
-  - `ske`: Coskewness estimator with a [`FullMoment`](@ref) moment algorithm.
+  - `ske`: Coskewness estimator with a [`FullDeviation`](@ref) moment algorithm.
   - `state`: Partial-fit state written by [`partial_fit!`](@ref).
 
 # Validation
@@ -966,7 +964,7 @@ Only the shape of that sample survives a partial fit, so the matrix processing e
   - [`partial_fit!`](@ref)
   - [`negative_spectral_coskewness`](@ref)
 """
-function coskewness(ske::Coskewness{<:Any, <:Any, <:FullMoment},
+function coskewness(ske::Coskewness{<:Any, <:Any, <:FullDeviation},
                     state::CoskewnessPartialFitState)
     assert_partial_fittable(ske.me, ske.w, "Coskewness")
     cskew = state.M3 ./ state.n
@@ -1014,7 +1012,7 @@ Reads the square cokurtosis matrix out of a partial-fit state.
 
 The method of [`cokurtosis`](@ref) that makes the estimate from a Partial Fit State. It returns the matrix the batch method returns, to machine precision, for the sample the state was fitted on.
 
-Only the shape of that sample survives a partial fit, so the matrix processing estimator runs from the shape, through the shape method of [`matrix_processing_block!`](@ref). Of the steps that [`partial_fit!`](@ref) lets through, only `:dn` reads the sample, and `:dn` reads only the ratio `T / N`, which the state keeps. `N` is the number of assets, and not the `N^2` asset pairs of the side of the matrix, as in the batch verb. On a frame, `N` is the number of assets of the block, as [`block_assets`](@ref) states, so the ratio is the ratio of the batch verb over the columns that the block covers. The `:alg` step gets no sample, as in the estimate of a [`PortfolioOptimisersCovariance`](@ref). An `:alg` step that [`partial_fit!`](@ref) lets through reads no value of the sample, as [`reads_sample_values`](@ref) states. So the two routes agree. [`partial_fit!`](@ref) refuses an `:alg` step that can read the values of the sample, and a wrong `false` answer of [`reads_sample_values`](@ref) raises an error here.
+Only the shape of that sample survives a partial fit, so the matrix processing estimator runs from the shape, through the shape method of [`matrix_processing_block!`](@ref). Of the steps that [`partial_fit!`](@ref) lets through, only `:dn` reads the sample, and `:dn` reads only the ratio `T / N`, which the state keeps. `N` is the number of assets, and not the `N^2` asset pairs of the side of the matrix, as in the batch verb. On a frame, `N` is the number of assets of the block, as [`block_assets`](@ref) states, so the ratio is the ratio of the batch verb over the columns that the block covers. The `:custom` step gets no sample, as in the estimate of a [`PortfolioOptimisersCovariance`](@ref). An `:custom` step that [`partial_fit!`](@ref) lets through reads no value of the sample, as [`reads_sample_values`](@ref) states. So the two routes agree. [`partial_fit!`](@ref) refuses an `:custom` step that can read the values of the sample, and a wrong `false` answer of [`reads_sample_values`](@ref) raises an error here.
 
 # Algorithm
 
@@ -1024,7 +1022,7 @@ Only the shape of that sample survives a partial fit, so the matrix processing e
 
 # Arguments
 
-  - `kte`: Cokurtosis estimator with a [`FullMoment`](@ref) moment algorithm.
+  - `kte`: Cokurtosis estimator with a [`FullDeviation`](@ref) moment algorithm.
   - `state`: Partial-fit state written by [`partial_fit!`](@ref).
 
 # Validation
@@ -1042,7 +1040,7 @@ Only the shape of that sample survives a partial fit, so the matrix processing e
   - [`partial_fit!`](@ref)
   - [`matrix_processing_block!`](@ref)
 """
-function cokurtosis(kte::Cokurtosis{<:Any, <:Any, <:FullMoment},
+function cokurtosis(kte::Cokurtosis{<:Any, <:Any, <:FullDeviation},
                     state::CokurtosisPartialFitState)
     assert_partial_fittable(kte.me, kte.w, "Cokurtosis")
     ckurt = state.M4 ./ state.n
@@ -1113,7 +1111,7 @@ The call with no data, `coskewness(ske)`, fills `state` with the state that the 
   - [`partial_fit_cache`](@ref)
   - [`partial_fit!`](@ref)
 """
-function coskewness(ske::CoskewnessEstimator,
+function coskewness(ske::AbstractCoskewnessEstimator,
                     state::SampleBufferState = partial_fit_cache(ske))
     return coskewness(ske, sample_buffer(state); sample_buffer_kwargs(state)...)
 end
@@ -1147,7 +1145,7 @@ The call with no data, `cokurtosis(kte)`, fills `state` with the state that the 
   - [`partial_fit_cache`](@ref)
   - [`partial_fit!`](@ref)
 """
-function cokurtosis(kte::CokurtosisEstimator,
+function cokurtosis(kte::AbstractCokurtosisEstimator,
                     state::SampleBufferState = partial_fit_cache(kte))
     return cokurtosis(kte, sample_buffer(state); sample_buffer_kwargs(state)...)
 end
@@ -1181,15 +1179,17 @@ function Statistics.mean(me::AbstractExpectedReturnsEstimator)
     return Statistics.mean(me, partial_fit_cache(me))
 end
 
-# A co-moment folds under `FullMoment` with no Coverage Policy, when its `mp` runs from the
-# shape of the sample. The `SemiMoment` arm refuses for the reason that `Covariance` does, and
-# `partial_fit!` refuses an `mp.alg` that reads the values of the sample. Both take the
+# A co-moment folds under `FullDeviation` with no Coverage Policy, when its `mp` runs from the
+# shape of the sample. The `DownsideDeviation` arm refuses for the reason that `Covariance` does, and
+# `partial_fit!` refuses an `mp.custom` that reads the values of the sample. Both take the
 # buffer route of the default `supports_partial_fit`, as `PortfolioOptimisersCovariance` does.
-function supports_partial_fit(ske::Coskewness{<:Any, <:Any, <:FullMoment, <:Any, Nothing})
+function supports_partial_fit(ske::Coskewness{<:Any, <:Any, <:FullDeviation, <:Any,
+                                              Nothing})
     return isa(ske.cache, SampleBufferState) ||
            partial_fit_admits(ske.me, ske.w) && supports_shape_processing(ske.mp)
 end
-function supports_partial_fit(kte::Cokurtosis{<:Any, <:Any, <:FullMoment, <:Any, Nothing})
+function supports_partial_fit(kte::Cokurtosis{<:Any, <:Any, <:FullDeviation, <:Any,
+                                              Nothing})
     return isa(kte.cache, SampleBufferState) ||
            partial_fit_admits(kte.me, kte.w) && supports_shape_processing(kte.mp)
 end

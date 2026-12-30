@@ -119,7 +119,7 @@ unique_key_dict!(math_dict, :math_dict,
                  # The higher comoments. `18_Coskewness.jl` and `19_Cokurtosis.jl`
                  # build both matrices from one deviation matrix and one pairwise
                  # expansion of it, so the two files share these four symbols.
-                 :Y_dev => "``\\mathbf{Y}``: ``T \\times N`` deviation matrix. `FullMoment` takes the centred returns, and `SemiMoment` clips every positive entry of them to zero.",#
+                 :Y_dev => "``\\mathbf{Y}``: ``T \\times N`` deviation matrix. `FullDeviation` takes the centred returns, and `DownsideDeviation` clips every positive entry of them to zero.",#
                  :y_t_dev => "``\\boldsymbol{y}_t``: ``N \\times 1`` deviation vector of observation ``t``, the ``t``-th row of ``\\mathbf{Y}``. Its ``i``-th entry is ``y_{t,\\,i}``.",#
                  :Z_pairprod => "``\\mathbf{Z}``: ``T \\times N^{2}`` pairwise expansion of ``\\mathbf{Y}``, whose ``t``-th row is ``\\mathbf{Z}_{t,\\cdot}`` and whose entry ``\\mathbf{Z}_{t,\\,(i-1)N+j}`` is the product ``y_{t,\\,i} \\, y_{t,\\,j}``.",#
                  :w_obs_vec => "``\\boldsymbol{w}``: ``T \\times 1`` observation weights vector.",#

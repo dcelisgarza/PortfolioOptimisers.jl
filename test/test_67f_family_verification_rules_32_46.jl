@@ -74,11 +74,11 @@ and is held to the family's promises:
               "PassiveAggressiveMeanReversion(quadratic)" =>
                   PassiveAggressiveMeanReversion(; slack = QuadraticSlack()),
               "UniversalPortfolio" => UniversalPortfolio(; N = N, n_experts = 6, seed = 3),
-              "ExpertMixture(EG over CRPs)" =>
-                  ExpertMixture(; experts = crps, alg = ExponentiatedGradient(; eta = 0.5)),
+              "ExpertMixture(EG over CRPs)" => ExpertMixture(; experts = crps,
+                                                             weighting = ExponentiatedGradient(; eta = 0.5)),
               "ExpertMixture(BlendPoint)" =>
                   ExpertMixture(; experts = [ExponentiatedGradient(), GradientProjection()],
-                                alg = ExponentiatedGradient(), grad = BlendPoint()),
+                                weighting = ExponentiatedGradient(), grad = BlendPoint()),
               "MovingAverageReversion" => MovingAverageReversion(),
               "ExponentialMovingAverageReversion" => ExponentialMovingAverageReversion(),
               "RobustMedianReversion" => RobustMedianReversion(),
@@ -123,7 +123,8 @@ and is held to the family's promises:
               "MirrorDescent(RiskLoss)" => MirrorDescent(; obj = RiskLoss(; window = 5)),
               "FollowTheLeader" => FollowTheLeader(),
               "FollowTheLeader(gamma)" => FollowTheLeader(; gamma = 0.3),
-              "FollowTheLeader(LastRows)" => FollowTheLeader(; sel = LastRows(; W = 5)),
+              "FollowTheLeader(LastRows)" =>
+                  FollowTheLeader(; sel = LastRows(; window = 5)),
               "FollowTheLeader(HistogramMatch)" =>
                   FollowTheLeader(; sel = HistogramMatch(; window = 2)),
               "FollowTheLeader(KernelMatch)" =>
@@ -134,9 +135,9 @@ and is held to the family's promises:
                   FollowTheLeader(; sel = CorrelationMatch(; window = 2)),
               "FollowTheLeader(ClusterMatch)" => FollowTheLeader(;
                                                                  sel = ClusterMatch(; window = 2,
-                                                                                    clusterer = ClustersEstimator(;
-                                                                                                                  alg = KMeansAlgorithm(;
-                                                                                                                                        seed = 1)))),
+                                                                                    cle = ClustersEstimator(;
+                                                                                                            alg = KMeansAlgorithm(;
+                                                                                                                                  seed = 1)))),
               "ShortTermLossControlPortfolio" => ShortTermLossControlPortfolio(; slv = slv),
               "LowDimensionEnsemblePortfolio" =>
                   LowDimensionEnsemblePortfolio(; N = N, slv = slv,
@@ -149,8 +150,8 @@ and is held to the family's promises:
                   GradientProjection(; eta = HintResidualRate(),
                                      predictor = ForecastGradient(; me = me_ew)),
               "SwitchingPortfolio" => SwitchingPortfolio(; N = N),
-              "Ader" => Ader(; eta_min = 0.05, K = 3, eps = 0.3),
-              "Sword" => Sword(; eta_min = 0.05, K = 3, eps = 0.3)]
+              "Ader" => Ader(; min_eta = 0.05, K = 3, eps = 0.3),
+              "Sword" => Sword(; min_eta = 0.05, K = 3, eps = 0.3)]
 
     function stepped(opt, r, blocks)
         o = opt
@@ -165,7 +166,7 @@ and is held to the family's promises:
     @testset "1. The batch-online identity at every block size, and Resume, rules 32 on" begin
         cv = OnlineIndexWalkForward(5, 1)
         for (name, alg) in roster[32:end]
-            opt = OPS(; alg = alg)
+            opt = OPS(; rule = alg)
             # Static panel: four partitions of the same eighteen rows and one of all forty.
             b = optimise(opt, rows(rd, 1:18))
             @test isa(b.retcode, OptimisationSuccess)

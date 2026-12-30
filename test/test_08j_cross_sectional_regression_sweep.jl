@@ -152,10 +152,10 @@ end
             alg in
             (PseudoInverseFallback(), DependentColumnDrop(), RankDeficiencyRefusal(),
              UncheckedSolve(), MinimumNormSolve()),
-            mk in (a -> CrossSectionalLinearRegression(; alg = a, intercept = intercept),
-                   a -> CrossSectionalTargetRegression(; alg = a, intercept = intercept),
-                   a -> CrossSectionalTargetRegression(; tgt = GeneralisedLinearModel(), alg = a,
-                                                       intercept = intercept))
+            mk in (a -> CrossSectionalLinearRegression(; solve = a, intercept = intercept),
+                   a -> CrossSectionalTargetRegression(; solve = a, intercept = intercept),
+                   a -> CrossSectionalTargetRegression(; target = GeneralisedLinearModel(),
+                                                       solve = a, intercept = intercept))
 
             # The target refuses `MinimumNormSolve`, and a rank-deficient design refuses under
             # `RankDeficiencyRefusal`. Unchecked, the pivot of `GLM` drops the dependent
@@ -192,7 +192,7 @@ end
         # the centred observation, and the intercept spends one more (#1900).
         tgt = ElasticNet(; strength = FixedStrength(; gamma = 0.05))
         for intercept in (false, true), alg in (DependentColumnDrop(), UncheckedSolve())
-            cre = CrossSectionalTargetRegression(; tgt = tgt, alg = alg,
+            cre = CrossSectionalTargetRegression(; target = tgt, solve = alg,
                                                  intercept = intercept)
             csr = cross_sectional_regression(cre, Z, X, W)
             for t in 1:T
@@ -449,8 +449,8 @@ end
             ref = cross_sectional_regression(CrossSectionalLinearRegression(; intercept), Z,
                                              X, W)
             for mk in (CrossSectionalLinearRegression, CrossSectionalTargetRegression)
-                csr = cross_sectional_regression(mk(; alg = NE, intercept, leverage), Z, X,
-                                                 W)
+                csr = cross_sectional_regression(mk(; solve = NE, intercept, leverage), Z,
+                                                 X, W)
                 @test csr.f≈ref.f rtol=1e-10
                 @test csr.edof == ref.edof
                 @test isnothing(csr.h1) == !leverage
@@ -459,8 +459,8 @@ end
         Zd = copy(Z)
         Zd[:, 3, :] = Zd[:, 1, :] .+ Zd[:, 2, :]
         for mk in (CrossSectionalLinearRegression, CrossSectionalTargetRegression)
-            @test cross_sectional_regression(mk(; alg = NE), Zd, X, W).f ==
-                  cross_sectional_regression(mk(; alg = PIF), Zd, X, W).f
+            @test cross_sectional_regression(mk(; solve = NE), Zd, X, W).f ==
+                  cross_sectional_regression(mk(; solve = PIF), Zd, X, W).f
         end
     end
 
@@ -476,10 +476,10 @@ end
         @test_throws MethodError PO.cross_sectional_solve(CsrsFourArgSolve(), A, y, 1,
                                                           qr(A, ColumnNorm()), (;))
         csr = cross_sectional_regression(CrossSectionalLinearRegression(;
-                                                                        alg = CsrsUserSolve()),
+                                                                        solve = CsrsUserSolve()),
                                          Z, X, W)
         @test csr.f ≈ cross_sectional_regression(CrossSectionalLinearRegression(;
-                                                                    alg = UncheckedSolve()),
+                                                                    solve = UncheckedSolve()),
                                      Z, X, W).f
     end
 
@@ -510,13 +510,13 @@ end
         @test_throws DomainError PO.CrossSectionalSolveResult([0.5], NaN)
         @test_throws DomainError PO.CrossSectionalSolveResult(; f = [0.5], edof = Inf)
         # The regression refuses the named tuple of a member that predates the type.
-        old = CrossSectionalLinearRegression(; alg = CsrsNamedTupleSolve())
+        old = CrossSectionalLinearRegression(; solve = CsrsNamedTupleSolve())
         @test_throws MethodError PO.cross_sectional_coefficients(old, A[:, 1:2], y, w, 1)
     end
 
     @testset "The coefficient of determination is the weighted formula" begin
         csr = cross_sectional_regression(CrossSectionalLinearRegression(), Z, X, W)
-        r2 = cross_sectional_r2(csr, Z, X, W)
+        r2 = cross_sectional_regression_r2(csr, Z, X, W)
         for t in 1:T
             idx = findall(W[t, :] .> 0)
             w = W[t, idx]
@@ -527,6 +527,6 @@ end
         end
         # Pure noise gives a ratio strictly between zero and one.
         @test all(x -> 0 < x < 1, r2)
-        @test mean_cross_sectional_r2(csr, Z, X, W) ≈ sum(r2) / T
+        @test mean_cross_sectional_regression_r2(csr, Z, X, W) ≈ sum(r2) / T
     end
 end

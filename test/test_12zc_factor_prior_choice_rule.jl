@@ -37,10 +37,10 @@ set over every observation.
     # differ in the last bit, at most 3e-16 relative on this data.
     same(a, b) = isapprox(a.mu, b.mu; rtol = 1e-12) &&
                  isapprox(a.sigma, b.sigma; rtol = 1e-12)
-    sw = (; alg = ForwardSelection())
-    swb = (; alg = BackwardElimination(), crit = :aic)
-    pca = (; drtgt = PCA(; kwargs = (; maxoutdim = 2)))
-    ppca = (; drtgt = PPCA(; kwargs = (; maxoutdim = 2)))
+    sw = (; direction = ForwardSelection())
+    swb = (; direction = BackwardElimination(), crit = :aic)
+    pca = (; dr_target = PCA(; kwargs = (; maxoutdim = 2)))
+    ppca = (; dr_target = PPCA(; kwargs = (; maxoutdim = 2)))
 
     @testset "The two rules agree in a batch fit" begin
         for (R, kw) in ((StepwiseRegression, sw), (StepwiseRegression, swb),
@@ -266,7 +266,7 @@ set over every observation.
         @test !po.pending_choice(op)
     end
 
-    @testset "An opinion pool pins pe1 over the buffer and pe2 under the pooled weights (#1637)" begin
+    @testset "An opinion pool pins data_pe over the buffer and pe under the pooled weights (#1637)" begin
         # The view moves the pooled weights away from uniform, and a weighted reduction then
         # chooses other components than an unweighted one over the same rows.
         sets = UniverseSets(; xkey = "nx", dict = Dict("nx" => ["A$i" for i in 1:N]))
@@ -277,11 +277,11 @@ set over every observation.
         dr(; kw...) = FactorPrior(; re = DimensionReductionRegression(; pca..., kw...))
         first_sets = [po._regression(fp.re, X[rows(1), i], F[rows(1), :]) for i in 1:N]
 
-        e = online(OpinionPoolingPrior(; pes = [ep], pe1 = fp))
+        e = online(OpinionPoolingPrior(; pes = [ep], data_pe = fp))
         e = partial_fit!(e, X[rows(1), :], F[rows(1), :])
-        @test e.pe1.re.included == first_sets
+        @test e.data_pe.re.included == first_sets
         e = partial_fit!(e, X[61:200, :], F[61:200, :])
-        @test e.pe1.re.included == first_sets
+        @test e.data_pe.re.included == first_sets
 
         # An opinion pins over the returns of pe1, the scenarios of its factor model, and not
         # over the raw rows: the set of asset 1 differs between the two (R16 of #1630).
@@ -294,14 +294,14 @@ set over every observation.
         over_x1 = [po._regression(pinned.re, X1[:, i], F[rows(1), :]) for i in 1:N]
         over_x = [po._regression(pinned.re, X[rows(1), i], F[rows(1), :]) for i in 1:N]
         @test over_x1 != over_x
-        e = online(OpinionPoolingPrior(; pes = [epp], pe1 = pe1))
+        e = online(OpinionPoolingPrior(; pes = [epp], data_pe = pe1))
         @test partial_fit!(e, X[rows(1), :], F[rows(1), :]).pes[1].pe.re.included == over_x1
 
-        pool(pe2) = OpinionPoolingPrior(; pes = [ep], pe2 = pe2)
+        pool(pe2) = OpinionPoolingPrior(; pes = [ep], pe = pe2)
         e = online(pool(dr(; choice = PinnedChoice())))
         @test po.pending_choice(e)
         e = partial_fit!(e, X[rows(1), :], F[rows(1), :])
-        proj = e.pe2.re.proj
+        proj = e.pe.re.proj
         @test !po.pending_choice(e)
         b = prior(pool(dr()), X[rows(1), :], F[rows(1), :])
         @test same(prior(e), b)
@@ -310,12 +310,12 @@ set over every observation.
                                               X[rows(1), :], F[rows(1), :]).proj
         @test !isapprox(proj, unweighted; rtol = 1e-3)
         e = partial_fit!(e, X[61:120, :], F[61:120, :])
-        @test e.pe2.re.proj === proj
+        @test e.pe.re.proj === proj
         @test same(prior(e), prior(pool(dr(; proj = proj)), X[rows(2), :], F[rows(2), :]))
 
         # One row fits nothing, so it pins nothing.
         e = online(pool(dr(; choice = PinnedChoice())))
-        @test isnothing(partial_fit!(e, X[1, :], F[1, :]).pe2.re.proj)
+        @test isnothing(partial_fit!(e, X[1, :], F[1, :]).pe.re.proj)
     end
 
     @testset "An entropy pooling prior keeps the choice of the fit that its views read (#1641)" begin
@@ -331,7 +331,7 @@ set over every observation.
         proj0 = pin()
         hosts = (pe -> EntropyPoolingPrior(; sets = sets, mu_views = mv, pe = pe),
                  pe -> EntropyPoolingPrior(; sets = sets, mu_views = mv, sigma_views = sv,
-                                           alg = H2_EntropyPooling(), pe = pe),
+                                           stages = H2_EntropyPooling(), pe = pe),
                  pe -> MeucciEntropyPoolingPrior(; sets = sets, mu_views = mv, pe = pe))
         for host in hosts
             b = prior(host(dr(; choice = PinnedChoice())), X[rows(1), :], F[rows(1), :])
@@ -368,7 +368,7 @@ set over every observation.
         Xr, Fr = X[rows(1), :], F[rows(1), :]
         for kw in (sw, swb)
             fp = FactorPrior(; re = StepwiseRegression(; kw...))
-            M1 = prior(OpinionPoolingPrior(; pes = [EntropyPoolingPrior()], pe2 = fp), Xr,
+            M1 = prior(OpinionPoolingPrior(; pes = [EntropyPoolingPrior()], pe = fp), Xr,
                        Fr).rr.M
             M0 = prior(fp, Xr, Fr).rr.M
             @test isapprox(M1, M0; rtol = 1e-12)

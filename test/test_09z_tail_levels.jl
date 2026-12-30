@@ -2,7 +2,7 @@
 # hand from the definition of the measure on five observations.
 using PortfolioOptimisers, StatsBase, Clarabel, HiGHS, JuMP, Test
 # A formulation of a user, with no method of `assert_quantile_level`.
-struct OpenLevelFormulation <: PortfolioOptimisers.ValueatRiskFormulation end
+struct OpenLevelFormulation <: PortfolioOptimisers.AbstractValueatRiskFormulation end
 @testset "The tail measures at the levels zero and one" begin
     PO = PortfolioOptimisers
     x = [0.02, -0.03, 0.01, 0.05, -0.01]     # drawdowns 0, -0.03, -0.02, 0, -0.01
@@ -35,7 +35,7 @@ struct OpenLevelFormulation <: PortfolioOptimisers.ValueatRiskFormulation end
         ref = (0.03, 0.03, 0.01, 0.03, 0.03, 0.03, 0.02, 0.03)
         for f in (w -> ValueatRisk(; alpha = 0, w = w),
                   # The slack exempts no observation at level zero.
-                  w -> ValueatRisk(; alpha = 0, w = w, alg = MIPValueatRisk(; s = 0.3)),
+                  w -> ValueatRisk(; alpha = 0, w = w, formulation = MIPValueatRisk(; s = 0.3)),
                   w -> RelativisticValueatRisk(; alpha = 0, w = w),
                   w -> PowerNormValueatRisk(; alpha = 0, w = w),
                   w -> OWA_CVaR(; alpha = 0, w = w), w -> OWA_TG(; alpha = 0, w = w))
@@ -144,17 +144,19 @@ struct OpenLevelFormulation <: PortfolioOptimisers.ValueatRiskFormulation end
         # The parametric quantile is infinite at both ends.
         alg = DistributionValueatRisk()
         for a in (0, 1)
-            @test_throws DomainError ValueatRisk(; alpha = a, alg = alg)
-            @test_throws DomainError ValueatRiskRange(; alpha = 0.05, beta = a, alg = alg)
+            @test_throws DomainError ValueatRisk(; alpha = a, formulation = alg)
+            @test_throws DomainError ValueatRiskRange(; alpha = 0.05, beta = a,
+                                                      formulation = alg)
         end
         # A rule has no number to check until it resolves.
         @test isnothing(PO.assert_quantile_level(alg, nothing, :alpha))
         # A formulation of a user keeps the open interval until it adds a method.
         user = OpenLevelFormulation()
-        @test ValueatRisk(; alpha = 0.05, alg = user).alg === user
+        @test ValueatRisk(; alpha = 0.05, formulation = user).formulation === user
         for a in (0, 1)
-            @test_throws DomainError ValueatRisk(; alpha = a, alg = user)
-            @test_throws DomainError ValueatRiskRange(; alpha = 0.05, beta = a, alg = user)
+            @test_throws DomainError ValueatRisk(; alpha = a, formulation = user)
+            @test_throws DomainError ValueatRiskRange(; alpha = 0.05, beta = a,
+                                                      formulation = user)
         end
         @test_throws DomainError OrderedWeightsArrayTailGini(; alpha_i = 0.05, alpha = 0.05)
         @test_throws DomainError owa_tg(5; alpha_i = -eps(), alpha = 0.05)
@@ -207,8 +209,8 @@ struct OpenLevelFormulation <: PortfolioOptimisers.ValueatRiskFormulation end
             @test isnothing(a) || isapprox(wa, a; atol = 1e-5)
         end
         # The slack reaches the whole sample at a level below one, and the best case holds.
-        risk, _, _ = solved(ValueatRisk(; alpha = 0.95, alg = MIPValueatRisk(; s = 0.1)),
-                            highs)
+        risk, _, _ = solved(ValueatRisk(; alpha = 0.95,
+                                        formulation = MIPValueatRisk(; s = 0.1)), highs)
         @test isapprox(risk, -0.04; atol = 1e-6)
         # Every row of the first asset has a drawdown, and the least one of the second is 0.01.
         Xd = [-0.02 -0.01; -0.03 -0.04; 0.01 0.02; 0.02 0.0; -0.01 0.01]
@@ -224,8 +226,8 @@ struct OpenLevelFormulation <: PortfolioOptimisers.ValueatRiskFormulation end
                              (RelativisticValueatRisk(; alpha = 0, w = w), clarabel),
                              (PowerNormValueatRisk(; alpha = 0, w = w), clarabel),
                              (OWA_CVaR(; alpha = 0, w = w), clarabel),
-                             (OWA_CVaR(; alpha = 0, w = w, alg = exact), clarabel),
-                             (OWA_TG(; alpha = 0, w = w, alg = exact), clarabel))
+                             (OWA_CVaR(; alpha = 0, w = w, formulation = exact), clarabel),
+                             (OWA_TG(; alpha = 0, w = w, formulation = exact), clarabel))
                 risk, wa, _ = solved(r, slv)
                 @test isapprox(risk, val; atol = 1e-6)
                 @test isapprox(wa, a; atol = 1e-5)
@@ -240,7 +242,7 @@ struct OpenLevelFormulation <: PortfolioOptimisers.ValueatRiskFormulation end
                 @test isapprox(wa, a; atol = 1e-5)
             end
             for (r, slv) in ((ValueatRiskRange(; alpha = 0, beta = 0, w = w), highs),
-                             (OWA_CVaR_RG(; alpha = 0, beta = 0, w = w, alg = exact), clarabel))
+                             (OWA_CVaR_RG(; alpha = 0, beta = 0, w = w, formulation = exact), clarabel))
                 risk, wa, _ = solved(r, slv)
                 @test isapprox(risk, val; atol = 1e-6)
                 @test isapprox(wa, a; atol = 1e-5)
@@ -248,8 +250,8 @@ struct OpenLevelFormulation <: PortfolioOptimisers.ValueatRiskFormulation end
         end
         # The sorting network takes no weights that differ.
         network = SortingNetworkOrderedWeightsArray()
-        for (r, val) in ((OWA_CVaR(; alpha = 0, alg = network), 0.16 / 13),
-                         (OWA_CVaR_RG(; alpha = 0, beta = 0, alg = network), 0.33 / 13))
+        for (r, val) in ((OWA_CVaR(; alpha = 0, formulation = network), 0.16 / 13),
+                         (OWA_CVaR_RG(; alpha = 0, beta = 0, formulation = network), 0.33 / 13))
             risk, wa, _ = solved(r, clarabel)
             @test isapprox(risk, val; atol = 1e-6)
             @test isapprox(wa, 7 / 13; atol = 1e-5)
@@ -281,13 +283,13 @@ struct OpenLevelFormulation <: PortfolioOptimisers.ValueatRiskFormulation end
         # One binary of positive weight stays off at level one, and the binary of the row with
         # weight zero does not count.
         for (w, on) in ((nothing, ones(5)), (wb0, [1.0, 1, 1, 0, 1]))
-            c, ub = cardinality_row(ValueatRisk(; alpha = 1, w = w, alg = alg))
+            c, ub = cardinality_row(ValueatRisk(; alpha = 1, w = w, formulation = alg))
             @test c ≈ on
             @test ub ≈ sum(on) - 1
         end
         # A lower level keeps the bound on the exempt weight.
         for w in (nothing, wb0), a in (0.05, 0.4)
-            c, ub = cardinality_row(ValueatRisk(; alpha = a, w = w, alg = alg))
+            c, ub = cardinality_row(ValueatRisk(; alpha = a, w = w, formulation = alg))
             @test c ≈ (isnothing(w) ? ones(5) : wb0)
             @test ub ≈ 5 * (a + s)
         end

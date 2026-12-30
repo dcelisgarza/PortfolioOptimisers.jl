@@ -36,15 +36,15 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
     pe = EmpiricalPrior(; me = ExpWeightedExpectedReturns(),
                         ce = RegimeAdjustedExpWeightedCovariance(; centring = PreCentred(),
                                                                  debias = nothing,
-                                                                 regime_lohi_mult = (0.7,
-                                                                                     1.6)))
+                                                                 regime_mult_bounds = (0.7,
+                                                                                       1.6)))
     ve = RegimeAdjustedExpWeightedVariance(; centring = PreCentred(), debias = nothing,
-                                           regime_lohi_mult = (0.7, 1.6), min_val = 0.0)
+                                           regime_mult_bounds = (0.7, 1.6), min_val = 0.0)
     est(; kw...) = CrossSectionalFactorPrior(; lambda = 1, factors = factors, pe = pe,
                                              ve = ve, kw...)
     load(u, c, o) = parity_load(u, c, o)
     loadv(u, c, o) = vec(load(u, c, o))
-    prs = prior(est(; minra = 5), parity_small_panel().rd)
+    prs = prior(est(; min_assets = 5), parity_small_panel().rd)
     prl = prior(est(), parity_large_panel().rd)
     rdg = grid_fixture(parity_large_panel())
     prf = prior(grid_prior("FamTwo", rdg), rdg)
@@ -68,7 +68,7 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
             radius = loadv("OrthogonalUncertaintySet", case, "Radius")
             for (out, s, k) in
                 (("MuLLt", nothing, 1), ("MuIdioLLt", IdiosyncraticVarianceScaling(), 2))
-                mu = mu_ucs(OrthogonalUncertaintySet(; metric = m, scaling = s), pr)
+                mu = mu_ucs(OrthogonalUncertaintySet(; weighting = m, scaling = s), pr)
                 L = mu.L[i, :]
                 # Measured maxscaled 2.2e-14 on the panels and 5.2e-14 on `FamTwo`. The check
                 # is `:array`, because an entry of `L L'` near zero cancels: the cell maxrel
@@ -80,7 +80,7 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
                 @test parity_compare([mu.kappa], [radius[k]]; name = "$(case) radius").ok
                 @test all(iszero, mu.L[o, :])
             end
-            sg = sigma_ucs(OrthogonalUncertaintySet(; metric = m), pr)
+            sg = sigma_ucs(OrthogonalUncertaintySet(; weighting = m), pr)
             Q = sg.Q[i, :]
             # Measured maxscaled 1.1e-15, and maxrel 1.0e-15 on `C`. The cell maxrel of
             # `Q Q'` reaches 3.6e-13, from the entries that cancel, so the check is `:array`.
@@ -106,7 +106,7 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
             mr, sr = ucs(ue, PO.port_opt_view(pr, i))
             mv = PO.port_opt_view(m, i)
             sv = PO.port_opt_view(s, i)
-            @test isequal(m.val, pr.mu) && isequal(s.val, pr.sigma)
+            @test isequal(m.centre, pr.mu) && isequal(s.centre, pr.sigma)
             @test isapprox(mv.L * transpose(mv.L), mr.L * transpose(mr.L); rtol = 1e-14)
             @test isapprox(sv.Q * transpose(sv.Q), sr.Q * transpose(sr.Q); atol = 1e-14)
             @test sv.C == sr.C && mv.kappa == mr.kappa && sv.kappa == sr.kappa
@@ -146,7 +146,7 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
         wj = fill(inv(length(j)), length(j))
         # Each set names its own centre, so the penalty is the worst case less the nominal
         # variance at that centre.
-        penalty(set) = PO.ucs_variance(set, set.val, wj) - dot(wj, set.val, wj)
+        penalty(set) = PO.ucs_variance(set, set.centre, wj) - dot(wj, set.centre, wj)
         @test isapprox(penalty(sv), s.kappa * dot(wj, Mjj, wj); rtol = 1e-12)
         # Per unit of radius, the refit charges the equal-weight portfolio less than the
         # projection: 6.9 % and 14.9 % of it on the two panels (#1424).
@@ -173,7 +173,7 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
         isa(obj, MaximumUtility) && return ret - 4 * risk
         return ret / sqrt(risk)
     end
-    uem(q) = OrthogonalUncertaintySet(; q = q)
+    uem(q) = OrthogonalUncertaintySet(; alpha = q)
     uec(k) = OrthogonalUncertaintySet(; kappa = k)
     util = MaximumUtility(; l = 4.0)
     # The oracle's confidence level 0.9 is `q = 0.1`, and its radius is `kappa`. The `Ub`
@@ -186,7 +186,7 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
                 "MinRiskCov10" => (MinimumRisk(), nothing, uec(10.0), false),
                 "UtilityMu" => (util, uem(0.1), nothing, false),
                 "UtilityMuIdio" => (util,
-                                    OrthogonalUncertaintySet(; q = 0.1,
+                                    OrthogonalUncertaintySet(; alpha = 0.1,
                                                              scaling = IdiosyncraticVarianceScaling()),
                                     nothing, false),
                 "UtilityCov" => (util, nothing, uec(1.0), false),
@@ -267,9 +267,9 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
     @testset "The norm-ball member of the Normal and bootstrap estimators" begin
         function mk(kind, alg)
             return if kind == "Empirical"
-                NormalUncertaintySet(; alg = alg)
+                NormalUncertaintySet(; shape = alg)
             else
-                ARCHUncertaintySet(; alg = alg, n_sim = 400, block_size = 3,
+                ARCHUncertaintySet(; shape = alg, n_sim = 400, block_size = 3,
                                    rng = StableRNG(11))
             end
         end
@@ -306,7 +306,7 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
                     # Measured maxrel 4.1e-16 cell by cell against the oracle's diagonal set.
                     want_o = [(1 + (a == b)) * S[a, a] * S[b, b] for b in 1:N for a in 1:N] ./
                              T
-                    m_o, s_o = ucs(NormalUncertaintySet(; alg = nb(true),
+                    m_o, s_o = ucs(NormalUncertaintySet(; shape = nb(true),
                                                         dc = ShapeOfDiagonal()), X)
                     @test parity_compare(s_o.L * transpose(s_o.L),
                                          load("NormBallUncertaintySet", kind, "CovDiagLLt");
@@ -343,7 +343,7 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
                                    rtol = 1e-14)
                     @test radius[2 + k] > s.kappa
                     amb = NormBallUncertaintySetAlgorithm(;
-                                                          method = sqrt(quantile(Chisq(N^2),
+                                                          radius = sqrt(quantile(Chisq(N^2),
                                                                                  0.95)),
                                                           diagonal = false)
                     _, sa = ucs(mk(kind, amb), X)
@@ -362,12 +362,12 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
         od = diag(load("NormBallUncertaintySet", "Empirical", "CovDiagLLt"))
         S = cov(X)
         mine = [S[a, a] * S[b, b] + S[a, b]^2 for b in 1:N for a in 1:N] ./ T
-        ue(alg, dc) = NormalUncertaintySet(; alg = alg, dc = dc, seed = 3, n_sim = 500)
+        ue(alg, dc) = NormalUncertaintySet(; shape = alg, dc = dc, seed = 3, n_sim = 500)
         shape(s) = isa(s, EllipsoidalUncertaintySet) ? s.sigma : s.L * transpose(s.L)
         for method in (ChiSquaredKUncertaintyAlgorithm(), NormalKUncertaintyAlgorithm()),
             mk in
-            ((m, d) -> EllipsoidalUncertaintySetAlgorithm(; method = m, diagonal = d),
-             (m, d) -> NormBallUncertaintySetAlgorithm(; method = m, diagonal = d))
+            ((m, d) -> EllipsoidalUncertaintySetAlgorithm(; radius = m, diagonal = d),
+             (m, d) -> NormBallUncertaintySetAlgorithm(; radius = m, diagonal = d))
 
             _, so = ucs(ue(mk(method, true), ShapeOfDiagonal()), X)
             _, sd = ucs(ue(mk(method, true), DiagonalOfShape()), X)
@@ -387,7 +387,7 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
         _, bd = ucs(NormalUncertaintySet(; seed = 1), X)
         @test bo.lb == bd.lb && bo.ub == bd.ub
         # The construction keeps the number type of the data.
-        sb = sigma_ucs(NormalUncertaintySet(; alg = nb(true), dc = ShapeOfDiagonal(),
+        sb = sigma_ucs(NormalUncertaintySet(; shape = nb(true), dc = ShapeOfDiagonal(),
                                             n_sim = 50), big.(X))
         @test eltype(sb.L) == BigFloat
         # Measured maxrel 9.9e-16.
@@ -397,8 +397,8 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
 
     @testset "The norm-ball terms of MeanRisk" begin
         pr5 = prior(EmpiricalPrior(), X)
-        mF = mu_ucs(NormalUncertaintySet(; alg = nb(false)), X)
-        sD = sigma_ucs(NormalUncertaintySet(; alg = nb(true)), X)
+        mF = mu_ucs(NormalUncertaintySet(; shape = nb(false)), X)
+        sD = sigma_ucs(NormalUncertaintySet(; shape = nb(true)), X)
         nbm(p) = NormBallUncertaintySet(; kappa = mF.kappa, L = Matrix(mF.L), p = p,
                                         class = MuUncertaintySetClass())
         nbc(p) = NormBallUncertaintySet(; kappa = sD.kappa, L = Matrix(sD.L), p = p,
@@ -466,7 +466,7 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
             r = if isnothing(uc)
                 Variance()
             else
-                UncertaintySetVariance(; ucs = uc, ratio_alg = ralg)
+                UncertaintySetVariance(; ucs = uc, ratio_formulation = ralg)
             end
             # Case 9 holds a set on each axis. Both builders registered their epigraph under
             # one name, and the model refused to build (fixed in #1390).
@@ -489,8 +489,8 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
         wj = rand(StableRNG(5), 3)
         w = zeros(N)
         w[j] = wj
-        mF, _ = ucs(NormalUncertaintySet(; alg = nb(false)), X)
-        _, sD = ucs(NormalUncertaintySet(; alg = nb(true)), X)
+        mF, _ = ucs(NormalUncertaintySet(; shape = nb(false)), X)
+        _, sD = ucs(NormalUncertaintySet(; shape = nb(true)), X)
         # A view is the projection of the set: the penalty of a portfolio held inside the
         # sub-universe equals the penalty of the same portfolio padded with zeros.
         @test norm(transpose(PO.port_opt_view(mF, j).L) * wj) == norm(transpose(mF.L) * w)
@@ -498,8 +498,8 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
               norm(transpose(sD.L) * vec(w * transpose(w)))
         # The converter from the ellipsoid gives the oracle's full empirical set.
         me, se = ucs(NormalUncertaintySet(;
-                                          alg = EllipsoidalUncertaintySetAlgorithm(;
-                                                                                   diagonal = false)),
+                                          shape = EllipsoidalUncertaintySetAlgorithm(;
+                                                                                     diagonal = false)),
                      X)
         cm = NormBallUncertaintySet(me)
         cs = NormBallUncertaintySet(se)
@@ -525,9 +525,9 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
         # compact set, the norm ball, and the ellipsoid, whose `k` the converter carries into
         # the norm ball's `kappa`.
         for q in (true, -0.5, 1.0, 0.0, NaN)
-            @test_throws DomainError OrthogonalUncertaintySet(; q = q)
+            @test_throws DomainError OrthogonalUncertaintySet(; alpha = q)
         end
-        @test_throws TypeError OrthogonalUncertaintySet(; q = "0.1")
+        @test_throws TypeError OrthogonalUncertaintySet(; alpha = "0.1")
         for k in (-1.0, Inf, NaN)
             @test_throws DomainError OrthogonalUncertaintySet(; kappa = k)
         end
@@ -567,7 +567,7 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
             for metric in
                 (InverseIdiosyncraticVarianceMetric(), nothing, RegressionWeightMetric())
                 ue = OrthogonalUncertaintySet(; kappa = ResidualInflation(),
-                                              metric = metric)
+                                              weighting = metric)
                 s = sigma_ucs(ue, pr)
                 sr = sigma_ucs(ue, prr)
                 @test s.kappa == sr.kappa

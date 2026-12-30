@@ -239,7 +239,7 @@ function assert_external_optimiser(est::ScheduledOnlineEstimator)::Nothing
     return assert_external_optimiser(est.est)
 end
 """
-    assert_resume_scheme(::Online{<:WalkForwardEstimator})
+    assert_resume_scheme(::Online{<:AbstractWalkForwardEstimator})
     assert_resume_scheme(cv::WFCVER)
     assert_resume_scheme(cv::CVER)
 
@@ -257,7 +257,7 @@ Two kinds of scheme are refused: a scheme that is not a walk-forward, and a walk
   - [`folds_are_stepped`](@ref)
   - [`OnlineIndexWalkForward`](@ref)
 """
-function assert_resume_scheme(::Online{<:WalkForwardEstimator})::Nothing
+function assert_resume_scheme(::Online{<:AbstractWalkForwardEstimator})::Nothing
     return nothing
 end
 function assert_resume_scheme(cv::WFCVER)::Nothing
@@ -446,7 +446,7 @@ function online_folds(fit_fold, r::Resume, n::Integer, ::Type{ElT}, path_id = no
     return predictions, est
 end
 """
-    const OptimiserResume = Resume{<:Any, <:Union{NonFiniteAllocationOptimisationEstimator, ScheduledOnlineEstimator{<:OptE_TD}}}
+    const OptimiserResume = Resume{<:Any, <:Union{AbstractNonFiniteAllocationOptimisationEstimator, ScheduledOnlineEstimator{<:OptE_TD}}}
 
 Groups the [`Resume`](@ref) declarations whose Result carries an optimiser, bare or in a [`ScheduledOnlineEstimator`](@ref), so that the methods that take an optimiser can take them.
 
@@ -459,7 +459,7 @@ The methods of [`cross_val_predict`](@ref) and [`fit_and_predict`](@ref) that ta
   - [`cross_val_predict`](@ref)
 """
 const OptimiserResume = Resume{<:Any,
-                               <:Union{NonFiniteAllocationOptimisationEstimator,
+                               <:Union{AbstractNonFiniteAllocationOptimisationEstimator,
                                        ScheduledOnlineEstimator{<:OptE_TD}}}
 """
     cross_val_predict(r::OptimiserResume, rd::ReturnsResult, cv::CVER; cols = :, ex = FLoops.ThreadedEx())
@@ -514,7 +514,7 @@ function cross_val_predict(r::OptimiserResume, rd::ReturnsResult, cv::CVER; cols
     return fit_and_predict(r, rd, cv; ex = ex)
 end
 function fit_and_predict(r::OptimiserResume, rd::ReturnsResult, cv::CVER,
-                         cv_res::CrossValidationResult = split(cv, rd); cols = :,
+                         cv_res::AbstractCrossValidationResult = split(cv, rd); cols = :,
                          ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(),
                          id = nothing)
     assert_resume_scheme(cv)

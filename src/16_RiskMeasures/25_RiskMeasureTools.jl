@@ -1,19 +1,19 @@
-function no_bounds_risk_measure(r::RiskMeasure)
+function no_bounds_risk_measure(r::AbstractRiskMeasure)
     settings = r.settings
     s = rebuild_struct(settings, (; ub = nothing))
     return s === settings ? r : rebuild_struct(r, (; settings = s))
 end
-function no_bounds_no_risk_expr_risk_measure(r::RiskMeasure)
+function no_bounds_no_risk_expr_risk_measure(r::AbstractRiskMeasure)
     settings = r.settings
     s = RiskMeasureSettings(; rke = false, scale = one(settings.scale))
     return s === settings ? r : rebuild_struct(r, (; settings = s))
 end
-function no_risk_expr_risk_measure(r::RiskMeasure)
+function no_risk_expr_risk_measure(r::AbstractRiskMeasure)
     settings = r.settings
     s = rebuild_struct(settings, (; rke = false))
     return s === settings ? r : rebuild_struct(r, (; settings = s))
 end
-function unit_scale_risk_measure(r::RiskMeasure)
+function unit_scale_risk_measure(r::AbstractRiskMeasure)
     settings = r.settings
     scale = settings.scale
     if isone(scale)
@@ -22,49 +22,49 @@ function unit_scale_risk_measure(r::RiskMeasure)
     s = rebuild_struct(settings, (; scale = one(scale)))
     return rebuild_struct(r, (; settings = s))
 end
-function bounds_risk_measure(r::RiskMeasure, ub::Number)
+function bounds_risk_measure(r::AbstractRiskMeasure, ub::Number)
     settings = r.settings
     s = rebuild_struct(settings, (; ub = ub))
     return s === settings ? r : rebuild_struct(r, (; settings = s))
 end
-function no_bounds_risk_measure(r::Union{HierarchicalRiskMeasure,
-                                         NonOptimisationRiskMeasure})
+function no_bounds_risk_measure(r::Union{AbstractHierarchicalRiskMeasure,
+                                         AbstractNonOptimisationRiskMeasure})
     return r
 end
-function no_bounds_no_risk_expr_risk_measure(r::Union{HierarchicalRiskMeasure,
-                                                      NonOptimisationRiskMeasure})
+function no_bounds_no_risk_expr_risk_measure(r::Union{AbstractHierarchicalRiskMeasure,
+                                                      AbstractNonOptimisationRiskMeasure})
     return r
 end
-function no_risk_expr_risk_measure(r::Union{HierarchicalRiskMeasure,
-                                            NonOptimisationRiskMeasure})
+function no_risk_expr_risk_measure(r::Union{AbstractHierarchicalRiskMeasure,
+                                            AbstractNonOptimisationRiskMeasure})
     return r
 end
-function unit_scale_risk_measure(r::Union{HierarchicalRiskMeasure,
-                                          NonOptimisationRiskMeasure})
+function unit_scale_risk_measure(r::Union{AbstractHierarchicalRiskMeasure,
+                                          AbstractNonOptimisationRiskMeasure})
     return r
 end
-function bounds_risk_measure(r::Union{HierarchicalRiskMeasure, NonOptimisationRiskMeasure},
-                             ::Any = nothing)
+function bounds_risk_measure(r::Union{AbstractHierarchicalRiskMeasure,
+                                      AbstractNonOptimisationRiskMeasure}, ::Any = nothing)
     return r
 end
 """
-    no_bounds_risk_measure(r::RiskMeasure)
+    no_bounds_risk_measure(r::AbstractRiskMeasure)
     no_bounds_risk_measure(r::VecBaseRM)
 
 Return a copy of the risk measure `r` with no bound, or a vector of such copies when `r` is a vector.
 
-[`NearOptimalCentering`](@ref) solves its corner portfolios with this copy, so a bound of the measure does not constrain a corner. The copy keeps the risk-expression flag `rke` and the `scale`. A vector applies the method of each element to that element. A field that the table does not name keeps its value.
+[`NearOptimalCentring`](@ref) solves its corner portfolios with this copy, so a bound of the measure does not constrain a corner. The copy keeps the risk-expression flag `rke` and the `scale`. A vector applies the method of each element to that element. A field that the table does not name keeps its value.
 
-| Measure                                                                 | Changed                                              | Kept                                                                          |
-|:----------------------------------------------------------------------- |:---------------------------------------------------- |:----------------------------------------------------------------------------- |
-| [`RiskMeasure`](@ref)                                                   | `settings.ub = nothing`                              | `settings.rke`, `settings.scale`                                              |
-| [`Skewness`](@ref)                                                      | `settings.lb = nothing`                              | `settings.rke`, `settings.scale`                                              |
-| [`VarianceSkewKurtosis`](@ref), [`GenericValueatRiskRange`](@ref)       | `settings.ub = nothing`, and the bound of each child | `settings.rke`, `settings.scale`, and the `rke` and the `scale` of each child |
-| [`HierarchicalRiskMeasure`](@ref), [`NonOptimisationRiskMeasure`](@ref) | nothing                                              | every field                                                                   |
+| Measure                                                                                 | Changed                                              | Kept                                                                          |
+|:--------------------------------------------------------------------------------------- |:---------------------------------------------------- |:----------------------------------------------------------------------------- |
+| [`AbstractRiskMeasure`](@ref)                                                           | `settings.ub = nothing`                              | `settings.rke`, `settings.scale`                                              |
+| [`Skewness`](@ref)                                                                      | `settings.lb = nothing`                              | `settings.rke`, `settings.scale`                                              |
+| [`VarianceSkewKurtosis`](@ref), [`GenericValueatRiskRange`](@ref)                       | `settings.ub = nothing`, and the bound of each child | `settings.rke`, `settings.scale`, and the `rke` and the `scale` of each child |
+| [`AbstractHierarchicalRiskMeasure`](@ref), [`AbstractNonOptimisationRiskMeasure`](@ref) | nothing                                              | every field                                                                   |
 
-An [`UncertaintySetVariance`](@ref) is a [`RiskMeasure`](@ref), so its copy keeps its uncertainty set. The anchors of [`NearOptimalCentering`](@ref) read the worst case of the set through [`expected_risk`](@ref), as the model does.
+An [`UncertaintySetVariance`](@ref) is an [`AbstractRiskMeasure`](@ref), so its copy keeps its uncertainty set. The anchors of [`NearOptimalCentring`](@ref) read the worst case of the set through [`expected_risk`](@ref), as the model does.
 
-The method for a [`RiskMeasure`](@ref) returns `r` itself when `r` has no bound.
+The method for an [`AbstractRiskMeasure`](@ref) returns `r` itself when `r` has no bound.
 
 # Arguments
 
@@ -95,27 +95,27 @@ julia> [r.settings.scale for r in no_bounds_risk_measure(rs)]
 
   - [`bounds_risk_measure`](@ref)
   - [`no_bounds_no_risk_expr_risk_measure`](@ref)
-  - [`NearOptimalCentering`](@ref)
+  - [`NearOptimalCentring`](@ref)
 """
 function no_bounds_risk_measure(rs::VecBaseRM)
     return no_bounds_risk_measure.(rs)
 end
 """
-    no_bounds_no_risk_expr_risk_measure(r::RiskMeasure)
+    no_bounds_no_risk_expr_risk_measure(r::AbstractRiskMeasure)
     no_bounds_no_risk_expr_risk_measure(r::VecBaseRM)
 
 Return a copy of the risk measure `r` with no bound, with `rke = false` and with a unit `scale`, or a vector of such copies when `r` is a vector.
 
 The constructors of [`RiskTrackingRiskMeasure`](@ref) and [`TrackingRiskMeasure`](@ref) take this copy of the tracked measure, because that measure only measures a distance. The copy bounds nothing and adds nothing to the risk of the objective. The unit `scale` has the type of the old `scale`. A vector applies the method of each element to that element. A field that the table does not name keeps its value.
 
-| Measure                                                                 | Changed                                                                                            | Kept                                    |
-|:----------------------------------------------------------------------- |:-------------------------------------------------------------------------------------------------- |:--------------------------------------- |
-| [`RiskMeasure`](@ref)                                                   | `settings.ub = nothing`, `settings.rke = false`, `settings.scale = 1`                              | nothing in `settings`                   |
-| [`Skewness`](@ref)                                                      | `settings.lb = nothing`, `settings.rke = false`, `settings.scale = 1`                              | nothing in `settings`                   |
-| [`VarianceSkewKurtosis`](@ref), [`GenericValueatRiskRange`](@ref)       | `settings.ub = nothing`, `settings.rke = false`, `settings.scale = 1`, and the bound of each child | the `rke` and the `scale` of each child |
-| [`HierarchicalRiskMeasure`](@ref), [`NonOptimisationRiskMeasure`](@ref) | nothing                                                                                            | every field                             |
+| Measure                                                                                 | Changed                                                                                            | Kept                                    |
+|:--------------------------------------------------------------------------------------- |:-------------------------------------------------------------------------------------------------- |:--------------------------------------- |
+| [`AbstractRiskMeasure`](@ref)                                                           | `settings.ub = nothing`, `settings.rke = false`, `settings.scale = 1`                              | nothing in `settings`                   |
+| [`Skewness`](@ref)                                                                      | `settings.lb = nothing`, `settings.rke = false`, `settings.scale = 1`                              | nothing in `settings`                   |
+| [`VarianceSkewKurtosis`](@ref), [`GenericValueatRiskRange`](@ref)                       | `settings.ub = nothing`, `settings.rke = false`, `settings.scale = 1`, and the bound of each child | the `rke` and the `scale` of each child |
+| [`AbstractHierarchicalRiskMeasure`](@ref), [`AbstractNonOptimisationRiskMeasure`](@ref) | nothing                                                                                            | every field                             |
 
-The method for a [`RiskMeasure`](@ref) returns `r` itself when `r` already has no bound, `rke = false` and a unit `scale`.
+The method for an [`AbstractRiskMeasure`](@ref) returns `r` itself when `r` already has no bound, `rke = false` and a unit `scale`.
 
 # Arguments
 
@@ -153,20 +153,20 @@ function no_bounds_no_risk_expr_risk_measure(r::VecBaseRM)
     return no_bounds_no_risk_expr_risk_measure.(r)
 end
 """
-    no_risk_expr_risk_measure(r::RiskMeasure)
+    no_risk_expr_risk_measure(r::AbstractRiskMeasure)
     no_risk_expr_risk_measure(r::VecBaseRM)
 
 Return a copy of the risk measure `r` with `rke = false`, or a vector of such copies when `r` is a vector.
 
 The copy adds nothing to the risk of the objective, and it keeps its bound. [`VarianceSkewKurtosis`](@ref) and [`GenericValueatRiskRange`](@ref) take this copy of each child, so the term of a child enters the model once, inside the risk expression of its parent. [`set_allocation_risk_ceiling!`](@ref) takes this copy too, because the ceiling of a [`ProgrammeAllocationSet`](@ref) bounds the measure and does not minimise it. A vector applies the method of each element to that element. A field that the table does not name keeps its value.
 
-| Measure                                                                                                                                  | Changed                | Kept                                                           |
-|:---------------------------------------------------------------------------------------------------------------------------------------- |:---------------------- |:-------------------------------------------------------------- |
-| [`RiskMeasure`](@ref), [`VarianceSkewKurtosis`](@ref), [`GenericValueatRiskRange`](@ref) and [`UncertaintySetVariance`](@ref) among them | `settings.rke = false` | `settings.ub`, `settings.scale`, and every field of each child |
-| [`Skewness`](@ref)                                                                                                                       | `settings.rke = false` | `settings.lb`, `settings.scale`                                |
-| [`HierarchicalRiskMeasure`](@ref), [`NonOptimisationRiskMeasure`](@ref)                                                                  | nothing                | every field                                                    |
+| Measure                                                                                                                                          | Changed                | Kept                                                           |
+|:------------------------------------------------------------------------------------------------------------------------------------------------ |:---------------------- |:-------------------------------------------------------------- |
+| [`AbstractRiskMeasure`](@ref), [`VarianceSkewKurtosis`](@ref), [`GenericValueatRiskRange`](@ref) and [`UncertaintySetVariance`](@ref) among them | `settings.rke = false` | `settings.ub`, `settings.scale`, and every field of each child |
+| [`Skewness`](@ref)                                                                                                                               | `settings.rke = false` | `settings.lb`, `settings.scale`                                |
+| [`AbstractHierarchicalRiskMeasure`](@ref), [`AbstractNonOptimisationRiskMeasure`](@ref)                                                          | nothing                | every field                                                    |
 
-The method for a [`RiskMeasure`](@ref) returns `r` itself when `r` already has `rke = false`.
+The method for an [`AbstractRiskMeasure`](@ref) returns `r` itself when `r` already has `rke = false`.
 
 # Arguments
 
@@ -204,20 +204,20 @@ function no_risk_expr_risk_measure(r::VecBaseRM)
     return no_risk_expr_risk_measure.(r)
 end
 """
-    bounds_risk_measure(r::RiskMeasure, ub::Number)
+    bounds_risk_measure(r::AbstractRiskMeasure, ub::Number)
     bounds_risk_measure(r::VecBaseRM, ubs::VecNum)
 
 Return a copy of the risk measure `r` with its bound set to `ub`, or a vector of such copies when `r` is a vector.
 
 The vector form gives the element `i` of `r` the bound `ubs[i]`. The copy keeps `rke` and `scale`. A field that the table does not name keeps its value.
 
-| Measure                                                                                                                                  | Changed                     | Kept                                                            |
-|:---------------------------------------------------------------------------------------------------------------------------------------- |:--------------------------- |:--------------------------------------------------------------- |
-| [`RiskMeasure`](@ref), [`VarianceSkewKurtosis`](@ref), [`GenericValueatRiskRange`](@ref) and [`UncertaintySetVariance`](@ref) among them | `settings.ub = ub`          | `settings.rke`, `settings.scale`, and every field of each child |
-| [`Skewness`](@ref)                                                                                                                       | `settings.lb = ub`, a floor | `settings.rke`, `settings.scale`                                |
-| [`HierarchicalRiskMeasure`](@ref), [`NonOptimisationRiskMeasure`](@ref)                                                                  | nothing                     | every field                                                     |
+| Measure                                                                                                                                          | Changed                     | Kept                                                            |
+|:------------------------------------------------------------------------------------------------------------------------------------------------ |:--------------------------- |:--------------------------------------------------------------- |
+| [`AbstractRiskMeasure`](@ref), [`VarianceSkewKurtosis`](@ref), [`GenericValueatRiskRange`](@ref) and [`UncertaintySetVariance`](@ref) among them | `settings.ub = ub`          | `settings.rke`, `settings.scale`, and every field of each child |
+| [`Skewness`](@ref)                                                                                                                               | `settings.lb = ub`, a floor | `settings.rke`, `settings.scale`                                |
+| [`AbstractHierarchicalRiskMeasure`](@ref), [`AbstractNonOptimisationRiskMeasure`](@ref)                                                          | nothing                     | every field                                                     |
 
-The method for a [`RiskMeasure`](@ref) returns `r` itself when its bound already is `ub`.
+The method for an [`AbstractRiskMeasure`](@ref) returns `r` itself when its bound already is `ub`.
 
 # Arguments
 
@@ -262,11 +262,11 @@ Return a copy of the risk measure `r` with `scale = one(scale)`, and keep its bo
 
 `scale` weighs one measure against the other measures of a vector. One measure has no other measure to weigh against, so [`set_risk_constraints!`](@ref) takes this copy before it builds the risk of one measure. A field that the table does not name keeps its value.
 
-| Measure                                                                                                                                  | Changed                                | Kept                                                         |
-|:---------------------------------------------------------------------------------------------------------------------------------------- |:-------------------------------------- |:------------------------------------------------------------ |
-| [`RiskMeasure`](@ref), [`VarianceSkewKurtosis`](@ref), [`GenericValueatRiskRange`](@ref) and [`UncertaintySetVariance`](@ref) among them | `settings.scale = one(settings.scale)` | `settings.ub`, `settings.rke`, and every field of each child |
-| [`Skewness`](@ref)                                                                                                                       | `settings.scale = one(settings.scale)` | `settings.lb`, `settings.rke`                                |
-| [`HierarchicalRiskMeasure`](@ref), [`NonOptimisationRiskMeasure`](@ref)                                                                  | nothing                                | every field                                                  |
+| Measure                                                                                                                                          | Changed                                | Kept                                                         |
+|:------------------------------------------------------------------------------------------------------------------------------------------------ |:-------------------------------------- |:------------------------------------------------------------ |
+| [`AbstractRiskMeasure`](@ref), [`VarianceSkewKurtosis`](@ref), [`GenericValueatRiskRange`](@ref) and [`UncertaintySetVariance`](@ref) among them | `settings.scale = one(settings.scale)` | `settings.ub`, `settings.rke`, and every field of each child |
+| [`Skewness`](@ref)                                                                                                                               | `settings.scale = one(settings.scale)` | `settings.lb`, `settings.rke`                                |
+| [`AbstractHierarchicalRiskMeasure`](@ref), [`AbstractNonOptimisationRiskMeasure`](@ref)                                                          | nothing                                | every field                                                  |
 
 [`VarianceSkewKurtosis`](@ref) and [`GenericValueatRiskRange`](@ref) keep the `scale` of each child, because that `scale` weighs the term of the child inside its parent. A measure that already has a unit `scale` returns as `r` itself, with no copy.
 
@@ -342,14 +342,14 @@ Parameterised union of the three central-moment risk measures that read the retu
 
 The members are [`LowOrderMoment`](@ref), [`HighOrderMoment`](@ref) and [`ThirdCentralMoment`](@ref). [`Kurtosis`](@ref) and [`Skewness`](@ref) read a comoment matrix and not the returns, so they are not members. Each member computes its risk in the same three operations. [`resolve_observation_weights`](@ref) resolves the weights against the data, [`calc_deviations_vec`](@ref) gives the deviations from the Moment Target, and [`moment_risk`](@ref) reduces the deviations. So the union holds the two functor methods, one for the asset returns and one for a return series, and each member uses them.
 
-The kernels read only resolved weights. A measure that holds a [`DynamicAbstractWeights`](@ref) rebuilds one time for each call, with the resolved weights, and passes the new measure to each kernel. A measure with stored weights or with no weights does not rebuild, so it has no extra cost.
+The kernels read only resolved weights. A measure that holds an [`AbstractDynamicWeights`](@ref) rebuilds one time for each call, with the resolved weights, and passes the new measure to each kernel. A measure with stored weights or with no weights does not rebuild, so it has no extra cost.
 
 # Related
 
   - [`resolve_observation_weights`](@ref)
   - [`moment_risk`](@ref)
   - [`calc_deviations_vec`](@ref)
-  - [`DynamicAbstractWeights`](@ref)
+  - [`AbstractDynamicWeights`](@ref)
 """
 const MomentRiskMeasures{T} = Union{LowOrderMoment{<:Any, T}, HighOrderMoment{<:Any, T},
                                     ThirdCentralMoment{<:Any, T}}
@@ -358,14 +358,14 @@ const MomentRiskMeasures{T} = Union{LowOrderMoment{<:Any, T}, HighOrderMoment{<:
 
 Return the risk measure `r` with its observation weights resolved against the data `X`.
 
-A [`MomentRiskMeasures`](@ref) member that holds a [`DynamicAbstractWeights`](@ref) rebuilds with its keyword constructor. The constructor passes the weights to the variance estimator of the measure. That estimator is `alg.ve` of a [`SecondMoment`](@ref), and `ve` of a [`HighOrderMoment`](@ref) or of a [`ThirdCentralMoment`](@ref). So the measure and its variance estimator read the same resolved weights, as they do after [`factory`](@ref) against a prior.
+A [`MomentRiskMeasures`](@ref) member that holds an [`AbstractDynamicWeights`](@ref) rebuilds with its keyword constructor. The constructor passes the weights to the variance estimator of the measure. That estimator is `alg.ve` of a [`SecondMoment`](@ref), and `ve` of a [`HighOrderMoment`](@ref) or of a [`ThirdCentralMoment`](@ref). So the measure and its variance estimator read the same resolved weights, as they do after [`factory`](@ref) against a prior.
 
 A member that holds a `StatsBase.AbstractWeights` returns unchanged, after [`checked_observation_weights`](@ref) checks its weights against `X`. Every other measure returns unchanged. A measure with `w = nothing` needs no weights, and a measure outside the union resolves its own weights inside its kernel.
 
 # Algorithm
 
  1. Resolve `r.w` against `X` with [`checked_observation_weights`](@ref), giving `w`. This also checks that `w` has one entry for each observation.
- 2. Rebuild `r` with `w` in place of `r.w`, with [`rebuild_struct`](@ref), which calls the keyword constructor. Every other field keeps its value. Stored weights need no rebuild, so this step applies to a [`DynamicAbstractWeights`](@ref) only.
+ 2. Rebuild `r` with `w` in place of `r.w`, with [`rebuild_struct`](@ref), which calls the keyword constructor. Every other field keeps its value. Stored weights need no rebuild, so this step applies to an [`AbstractDynamicWeights`](@ref) only.
 
 # Validation
 
@@ -384,7 +384,7 @@ A member that holds a `StatsBase.AbstractWeights` returns unchanged, after [`che
 
   - [`MomentRiskMeasures`](@ref)
   - [`checked_observation_weights`](@ref)
-  - [`DynamicAbstractWeights`](@ref)
+  - [`AbstractDynamicWeights`](@ref)
   - [`difference_risk`](@ref)
 """
 function resolve_observation_weights(r::AbstractBaseRiskMeasure, ::VecNum_MatNum)
@@ -395,15 +395,15 @@ function resolve_observation_weights(r::MomentRiskMeasures{<:StatsBase.AbstractW
     checked_observation_weights(r.w, X)
     return r
 end
-function resolve_observation_weights(r::LowOrderMoment{<:Any, <:DynamicAbstractWeights},
+function resolve_observation_weights(r::LowOrderMoment{<:Any, <:AbstractDynamicWeights},
                                      X::VecNum_MatNum)
     return rebuild_struct(r, (; w = checked_observation_weights(r.w, X)))
 end
-function resolve_observation_weights(r::HighOrderMoment{<:Any, <:DynamicAbstractWeights},
+function resolve_observation_weights(r::HighOrderMoment{<:Any, <:AbstractDynamicWeights},
                                      X::VecNum_MatNum)
     return rebuild_struct(r, (; w = checked_observation_weights(r.w, X)))
 end
-function resolve_observation_weights(r::ThirdCentralMoment{<:Any, <:DynamicAbstractWeights},
+function resolve_observation_weights(r::ThirdCentralMoment{<:Any, <:AbstractDynamicWeights},
                                      X::VecNum_MatNum)
     return rebuild_struct(r, (; w = checked_observation_weights(r.w, X)))
 end

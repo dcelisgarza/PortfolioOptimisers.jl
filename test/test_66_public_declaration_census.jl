@@ -34,9 +34,9 @@ end
     being promoted, is a regression this census must fail on.
 
     The reverse direction found five pre-existing violations the same day:
-    `HierarchicalRiskMeasure` and `RiskMeasure` stated only prose ("subtype this to implement
-    concrete risk measures"), and `AbstractCentralityAlgorithm`, `CustomJuMPConstraint` and
-    `CustomJuMPObjective` named their contract method under `# Related` rather than under a
+    `AbstractHierarchicalRiskMeasure` and `AbstractRiskMeasure` stated only prose ("subtype this to implement
+    concrete risk measures"), and `AbstractCentralityAlgorithm`, `AbstractCustomJuMPConstraint` and
+    `AbstractCustomJuMPObjective` named their contract method under `# Related` rather than under a
     `# Interfaces` heading. They sat on a second, symmetric debt list until issue #1142 wrote
     the five contracts and emptied it; the list stays, empty, so the reverse direction has a
     named place to record a future exemption rather than an edit no one remembers to make.
@@ -109,7 +109,7 @@ end
     ticket removes the entries it promotes in the same commit that adds the `public`
     declaration; it never adds an entry.
     =#
-    promotion_debt = Set([:AbstractExpectedReturnsAlgorithm, :AbstractMomentAlgorithm])
+    promotion_debt = Set([:AbstractExpectedReturnsAlgorithm, :AbstractDeviationForm])
 
     #=
     The verbs the still-private types above name that are themselves neither exported nor

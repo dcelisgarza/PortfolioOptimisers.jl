@@ -15,69 +15,75 @@
                     NormalisedConstantRelativeRiskAversion(),
                     NormalisedConstantRelativeRiskAversion(; g = 0.25),
                     # MaximumEntropy needs a small objective scale to solve (#1834), and
-                    # the default `so = nothing` gives it 1e-3 (#1907).
-                    OWAJuMP(; alg = MaximumEntropy(), max_phi = 0.75, slv = slv),
-                    OWAJuMP(; alg = MaximumEntropy(), slv = slv),
-                    OWAJuMP(; alg = MaximumEntropy(), max_phi = 0.25, slv = slv),
-                    OWAJuMP(; alg = MinimumSumSquares(), max_phi = 0.75, slv = slv),
-                    OWAJuMP(; alg = MinimumSumSquares(), slv = slv),
-                    OWAJuMP(; alg = MinimumSumSquares(), max_phi = 0.25, slv = slv),
-                    OWAJuMP(; alg = MinimumSquaredDistance(), max_phi = 0.75, slv = slv),
-                    OWAJuMP(; alg = MinimumSquaredDistance(), slv = slv),
-                    OWAJuMP(; alg = MinimumSquaredDistance(), max_phi = 0.25, slv = slv)]
-            owas_entr = [OWAJuMP(; alg = MaximumEntropy(; alg = ExponentialConeEntropy()),
+                    # the default `so`, an `OWAObjectiveScale`, gives it 1e-3 (#1907).
+                    OWAJuMP(; obj = MaximumEntropy(), max_phi = 0.75, slv = slv),
+                    OWAJuMP(; obj = MaximumEntropy(), slv = slv),
+                    OWAJuMP(; obj = MaximumEntropy(), max_phi = 0.25, slv = slv),
+                    OWAJuMP(; obj = MinimumSumSquares(), max_phi = 0.75, slv = slv),
+                    OWAJuMP(; obj = MinimumSumSquares(), slv = slv),
+                    OWAJuMP(; obj = MinimumSumSquares(), max_phi = 0.25, slv = slv),
+                    OWAJuMP(; obj = MinimumSquaredDistance(), max_phi = 0.75, slv = slv),
+                    OWAJuMP(; obj = MinimumSquaredDistance(), slv = slv),
+                    OWAJuMP(; obj = MinimumSquaredDistance(), max_phi = 0.25, slv = slv)]
+            owas_entr = [OWAJuMP(;
+                                 obj = MaximumEntropy(;
+                                                      formulation = ExponentialConeEntropy()),
                                  max_phi = 0.75, slv = slv),
-                         OWAJuMP(; alg = MaximumEntropy(; alg = ExponentialConeEntropy()),
+                         OWAJuMP(;
+                                 obj = MaximumEntropy(;
+                                                      formulation = ExponentialConeEntropy()),
                                  slv = slv),
-                         OWAJuMP(; alg = MaximumEntropy(; alg = ExponentialConeEntropy()),
+                         OWAJuMP(;
+                                 obj = MaximumEntropy(;
+                                                      formulation = ExponentialConeEntropy()),
                                  max_phi = 0.25, slv = slv)]
             owas_sum_sq_sqsoc = [OWAJuMP(;
-                                         alg = MinimumSumSquares(;
-                                                                 alg = SquaredSOCRiskExpression()),
+                                         obj = MinimumSumSquares(;
+                                                                 formulation = SquaredSOCRiskExpression()),
                                          max_phi = 0.75, slv = slv),
                                  OWAJuMP(;
-                                         alg = MinimumSumSquares(;
-                                                                 alg = SquaredSOCRiskExpression()),
+                                         obj = MinimumSumSquares(;
+                                                                 formulation = SquaredSOCRiskExpression()),
                                          slv = slv),
                                  OWAJuMP(;
-                                         alg = MinimumSumSquares(;
-                                                                 alg = SquaredSOCRiskExpression()),
+                                         obj = MinimumSumSquares(;
+                                                                 formulation = SquaredSOCRiskExpression()),
                                          max_phi = 0.25, slv = slv)]
             owas_sum_sq_rsoc = [OWAJuMP(;
-                                        alg = MinimumSumSquares(;
-                                                                alg = RSOCRiskExpression()),
+                                        obj = MinimumSumSquares(;
+                                                                formulation = RSOCRiskExpression()),
                                         max_phi = 0.75, slv = slv),
                                 OWAJuMP(;
-                                        alg = MinimumSumSquares(;
-                                                                alg = RSOCRiskExpression()),
+                                        obj = MinimumSumSquares(;
+                                                                formulation = RSOCRiskExpression()),
                                         slv = slv),
                                 OWAJuMP(;
-                                        alg = MinimumSumSquares(;
-                                                                alg = RSOCRiskExpression()),
+                                        obj = MinimumSumSquares(;
+                                                                formulation = RSOCRiskExpression()),
                                         max_phi = 0.25, slv = slv)]
             owas_min_sq_dist_sqsoc = [OWAJuMP(;
-                                              alg = MinimumSquaredDistance(;
-                                                                           alg = SquaredSOCRiskExpression()),
+                                              obj = MinimumSquaredDistance(;
+                                                                           formulation = SquaredSOCRiskExpression()),
                                               max_phi = 0.75, slv = slv),
                                       OWAJuMP(;
-                                              alg = MinimumSquaredDistance(;
-                                                                           alg = SquaredSOCRiskExpression()),
+                                              obj = MinimumSquaredDistance(;
+                                                                           formulation = SquaredSOCRiskExpression()),
                                               slv = slv),
                                       OWAJuMP(;
-                                              alg = MinimumSquaredDistance(;
-                                                                           alg = SquaredSOCRiskExpression()),
+                                              obj = MinimumSquaredDistance(;
+                                                                           formulation = SquaredSOCRiskExpression()),
                                               max_phi = 0.25, slv = slv)]
             owas_min_sq_dist_rsoc = [OWAJuMP(;
-                                             alg = MinimumSquaredDistance(;
-                                                                          alg = RSOCRiskExpression()),
+                                             obj = MinimumSquaredDistance(;
+                                                                          formulation = RSOCRiskExpression()),
                                              max_phi = 0.75, slv = slv),
                                      OWAJuMP(;
-                                             alg = MinimumSquaredDistance(;
-                                                                          alg = RSOCRiskExpression()),
+                                             obj = MinimumSquaredDistance(;
+                                                                          formulation = RSOCRiskExpression()),
                                              slv = slv),
                                      OWAJuMP(;
-                                             alg = MinimumSquaredDistance(;
-                                                                          alg = RSOCRiskExpression()),
+                                             obj = MinimumSquaredDistance(;
+                                                                          formulation = RSOCRiskExpression()),
                                              max_phi = 0.25, slv = slv)]
             for i in eachindex(owas)
                 owa = owa_l_moment_crm(200, owas[i]; k = 5)
@@ -181,14 +187,14 @@
             @test isapprox(owa_tg(100), owa_t[!, 3])
             @test isapprox(owa_wr(100), owa_t[!, 4])
             @test isapprox(owa_rg(100), owa_t[!, 5])
-            @test isapprox(owa_cvarrg(100), owa_t[!, 6])
-            @test isapprox(owa_tgrg(100), owa_t[!, 7])
+            @test isapprox(owa_cvar_rg(100), owa_t[!, 6])
+            @test isapprox(owa_tg_rg(100), owa_t[!, 7])
             @test isapprox(owa_l_moment(100), owa_t[!, 8])
             @test isapprox(owa_l_moment(100, 3), owa_t[!, 9])
             @test isapprox(owa_l_moment(100, 4), owa_t[!, 10])
             @test isapprox(owa_l_moment(100, 10), owa_t[!, 11])
 
-            w1 = owa_tgrg(100)
+            w1 = owa_tg_rg(100)
             alpha_i = 0.0001
             alpha = 0.05
             a_sim = 100
@@ -201,16 +207,29 @@
                 w[i] = (alphas[i + 1] - alphas[i - 1]) * alphas[i] / alphas[n]^2
             end
             w[n] = (alphas[n] - alphas[n - 1]) / alphas[n]
-            w2 = owa_wcvarrg(100, alphas, w)
+            w2 = owa_wcvar_rg(100, alphas, w)
             @test isapprox(w1, w2)
 
-            # No `owa_hi` mirrors `owa_lo`. A given `owa_hi` is stored as given, so the caller reverses it.
+            # The default `owa_hi` mirrors `owa_lo`. A given `owa_hi` is stored as given, so the caller reverses it.
             w = owa_tg(100)
             r = OrderedWeightsArrayRange(; owa_lo = w)
             @test r.owa_hi == reverse(r.owa_lo)
             @test !hasfield(typeof(r), :rev)
             r = OrderedWeightsArrayRange(; owa_lo = w, owa_hi = w)
             @test r.owa_hi === w
+            # The rule gives what the unset slot gave: a new reversed vector, or the
+            # composition of `reverse` with the builder.
+            @test ReversedOWAWeights()(w) == reverse(w)
+            @test w == owa_tg(100)
+            @test ReversedOWAWeights()(owa_tg) === reverse ∘ owa_tg
+            @test OrderedWeightsArrayRange(; owa_lo = owa_tg).owa_hi === reverse ∘ owa_tg
+            @test_throws TypeError OrderedWeightsArrayRange(; owa_lo = w, owa_hi = nothing)
+            # The checks on a vector, on each side of the range.
+            @test_throws IsEmptyError OrderedWeightsArrayRange(; owa_lo = Float64[])
+            @test_throws IsEmptyError OrderedWeightsArrayRange(; owa_lo = owa_tg,
+                                                               owa_hi = Float64[])
+            @test_throws DimensionMismatch OrderedWeightsArrayRange(; owa_lo = w,
+                                                                    owa_hi = w[2:end])
             # The mirror and a caller's reversal give the same measure.
             x = randn(StableRNG(1896), 100) / 50
             @test OrderedWeightsArrayRange(; owa_lo = w)(x) ==
@@ -218,7 +237,8 @@
             @test OrderedWeightsArrayRange(; owa_lo = owa_tg)(x) ≈
                   OrderedWeightsArrayRange(; owa_lo = owa_tg, owa_hi = reverse ∘ owa_tg)(x)
             # A positional rebuild from the stored fields reverses nothing a second time.
-            rb = OrderedWeightsArrayRange(r.settings, r.owa_lo, r.owa_hi, r.w, r.alg)
+            rb = OrderedWeightsArrayRange(r.settings, r.owa_lo, r.owa_hi, r.w,
+                                          r.formulation)
             @test rb.owa_hi === r.owa_hi
 
             # The constructor must not reverse the caller's vector in place, and building a
@@ -252,7 +272,7 @@
                            ConditionalValueatRisk(; alpha = 0.3)(x))
             # The quadrature weights of the tail Gini sum to one, and the range sums to zero.
             @test isapprox(sum(owa_tg(T; alpha_i = 0.01, alpha = 0.4, a_sim = 7)), -1)
-            @test isapprox(sum(owa_cvarrg(T; alpha = 0.2, beta = 0.3)), 0; atol = 1e-15)
+            @test isapprox(sum(owa_cvar_rg(T; alpha = 0.2, beta = 0.3)), 0; atol = 1e-15)
             @test isapprox(dot(owa_wr(T), sort(x)), -minimum(x))
             @test isapprox(dot(owa_rg(T), sort(x)), maximum(x) - minimum(x))
             # One observation has a range of zero.
@@ -268,7 +288,8 @@
                            owa_tg(T; a_sim = 2))
             # Each level needs one weight. `zip` dropped the extra levels with no error.
             @test_throws DimensionMismatch owa_wcvar(T, [0.05, 0.1], [1.0])
-            @test_throws DimensionMismatch owa_wcvarrg(T, [0.05], [1.0], [0.05, 0.1], [1.0])
+            @test_throws DimensionMismatch owa_wcvar_rg(T, [0.05], [1.0], [0.05, 0.1],
+                                                        [1.0])
         end
         @testset "OWA weight vectors against their measures and their hand forms" begin
             PO = PortfolioOptimisers
@@ -283,7 +304,7 @@
             @test isapprox(dot(owa_wr(T), sort(x)), WorstRealisation()(x); atol = 1e-15)
             @test isapprox(dot(owa_rg(T), sort(x)), Range()(x); atol = 1e-15)
             # The CVaR range is the CVaR of the losses plus the CVaR of the gains.
-            @test isapprox(dot(owa_cvarrg(T; alpha = 0.1, beta = 0.2), sort(x)),
+            @test isapprox(dot(owa_cvar_rg(T; alpha = 0.1, beta = 0.2), sort(x)),
                            ConditionalValueatRisk(; alpha = 0.1)(x) +
                            ConditionalValueatRisk(; alpha = 0.2)(-x); atol = 1e-15)
             # The hand forms at T = 7.
@@ -303,15 +324,15 @@
             # tails. Asymmetric levels, so a swap of the two tails cannot pass.
             @test isa(OWA_CVaR_RG(), OrderedWeightsArrayRange)
             @test isapprox(OWA_CVaR_RG(; alpha = 0.1, beta = 0.2)(x),
-                           dot(owa_cvarrg(T; alpha = 0.1, beta = 0.2), sort(x));
+                           dot(owa_cvar_rg(T; alpha = 0.1, beta = 0.2), sort(x));
                            atol = 1e-15)
             @test isapprox(OWA_TG_RG(; alpha = 0.2, beta = 0.3, a_sim = 5, b_sim = 7)(x),
-                           dot(owa_tgrg(T; alpha = 0.2, beta = 0.3, a_sim = 5, b_sim = 7),
+                           dot(owa_tg_rg(T; alpha = 0.2, beta = 0.3, a_sim = 5, b_sim = 7),
                                sort(x)); atol = 1e-15)
             @test isapprox(OWA_TG_RG(; alpha_i = 0.01, alpha = 0.2, beta_i = 0.02,
                                      beta = 0.3)(x),
-                           dot(owa_tgrg(T; alpha_i = 0.01, alpha = 0.2, beta_i = 0.02,
-                                        beta = 0.3), sort(x)); atol = 1e-15)
+                           dot(owa_tg_rg(T; alpha_i = 0.01, alpha = 0.2, beta_i = 0.02,
+                                         beta = 0.3), sort(x)); atol = 1e-15)
             @test isapprox(OWA_RG()(x), dot(owa_rg(T), sort(x)); atol = 1e-15)
             # Each builder returns its closed form when it is called.
             @test LinearMoment(; k = 4)(T) == owa_l_moment_crm(T; k = 4)
@@ -359,14 +380,15 @@
             T, k = 200, 5
             W = reduce(hcat, [(-1)^i * owa_l_moment(T, i) for i in 2:k])
             entropy(phi) = -sum(p -> p > 0 ? p * log(p) : zero(p), phi)
-            algs = (MaximumEntropy(), MaximumEntropy(; alg = ExponentialConeEntropy()),
+            algs = (MaximumEntropy(),
+                    MaximumEntropy(; formulation = ExponentialConeEntropy()),
                     MinimumSquaredDistance(),
-                    MinimumSquaredDistance(; alg = SquaredSOCRiskExpression()),
-                    MinimumSquaredDistance(; alg = RSOCRiskExpression()),
+                    MinimumSquaredDistance(; formulation = SquaredSOCRiskExpression()),
+                    MinimumSquaredDistance(; formulation = RSOCRiskExpression()),
                     MinimumSumSquares(),
-                    MinimumSumSquares(; alg = SquaredSOCRiskExpression()),
-                    MinimumSumSquares(; alg = RSOCRiskExpression()))
-            thetas = [owa_l_moment_crm(T, OWAJuMP(; slv = slv, alg = alg); k = k)
+                    MinimumSumSquares(; formulation = SquaredSOCRiskExpression()),
+                    MinimumSumSquares(; formulation = RSOCRiskExpression()))
+            thetas = [owa_l_moment_crm(T, OWAJuMP(; slv = slv, obj = alg); k = k)
                       for alg in algs]
             for theta in thetas
                 # Every answer is in the feasible set of owa_model_setup.
@@ -393,13 +415,12 @@
             @test minimum(sd[3:5]) < 0.95 * minimum(sd[[1, 2, 6, 7, 8]])
         end
         @testset "L-moment programme: each objective gives the default scales (#1907)" begin
-            for alg in (MaximumEntropy(), MaximumEntropy(; alg = ExponentialConeEntropy()),
-                        MinimumSquaredDistance(), MinimumSumSquares())
-                @test PortfolioOptimisers.owa_constraint_scale(nothing, alg) == 1.0
-                @test PortfolioOptimisers.owa_constraint_scale(2, alg) === 2
-                @test PortfolioOptimisers.owa_objective_scale(nothing, alg) ==
-                      (alg isa MaximumEntropy ? 1e-3 : 1.0)
-                @test PortfolioOptimisers.owa_objective_scale(2, alg) === 2
+            for alg in
+                (MaximumEntropy(), MaximumEntropy(; formulation = ExponentialConeEntropy()),
+                 MinimumSquaredDistance(), MinimumSumSquares())
+                @test OWAObjectiveScale()(alg) === (alg isa MaximumEntropy ? 1e-3 : 1.0)
+                scale = OWAObjectiveScale(; entropy = 2, other = 3)
+                @test scale(alg) === (alg isa MaximumEntropy ? 2 : 3)
             end
             slv = Solver(; solver = Clarabel.Optimizer, settings = Dict("verbose" => false))
             # The default OWAJuMP solved 4 of 15 programmes at so = 1 (#1907). Its default
@@ -428,7 +449,7 @@
             # is the second L-moment. At k = 3 the rows leave phi = (0.5, 0.5), whose
             # weights decrease. At k = 4 the programme is infeasible up to 21 observations.
             for (T, k) in ((50, 2), (100, 3), (10, 4))
-                method = OWAJuMP(; slv = slv, alg = MinimumSumSquares())
+                method = OWAJuMP(; slv = slv, obj = MinimumSumSquares())
                 w = @test_logs (:warn, r"Reverting to ncrra_weights") match_mode = :any owa_l_moment_crm(T,
                                                                                                          method;
                                                                                                          k = k)
@@ -437,7 +458,7 @@
             @test owa_l_moment_crm(50, OWAJuMP(; slv = slv); k = 2) ≈ owa_l_moment(50, 2)
             w = @test_logs min_level = Logging.Warn owa_l_moment_crm(100,
                                                                      OWAJuMP(; slv = slv,
-                                                                             alg = MinimumSumSquares());
+                                                                             obj = MinimumSumSquares());
                                                                      k = 4)
             @test !(w ≈ ncrra(100, 4))
             # A solver that fails is reported on every call, not swallowed.
@@ -466,11 +487,11 @@
                  (T -> owa_l_moment_crm(T; k = 4), 0.02, 0.1))
                 re = optimise(MeanRisk(;
                                        r = OrderedWeightsArray(; owa = w,
-                                                               alg = ExactOrderedWeightsArray()),
+                                                               formulation = ExactOrderedWeightsArray()),
                                        obj = MinimumRisk(), opt = opt))
                 ra = optimise(MeanRisk(;
                                        r = OrderedWeightsArray(; owa = w,
-                                                               alg = ApproximateOrderedWeightsArray()),
+                                                               formulation = ApproximateOrderedWeightsArray()),
                                        obj = MinimumRisk(), opt = opt))
                 f = OrderedWeightsArray(; owa = w)
                 exact = JuMP.value(re.model[:owa_risk_1])
@@ -504,12 +525,12 @@
                 ra = optimise(MeanRisk(;
                                        r = OrderedWeightsArrayRange(; owa_lo = w1,
                                                                     owa_hi = w2,
-                                                                    alg = ApproximateOrderedWeightsArray()),
+                                                                    formulation = ApproximateOrderedWeightsArray()),
                                        obj = MinimumRisk(), opt = opt))
                 re = optimise(MeanRisk(;
                                        r = OrderedWeightsArrayRange(; owa_lo = w1,
                                                                     owa_hi = w2,
-                                                                    alg = ExactOrderedWeightsArray()),
+                                                                    formulation = ExactOrderedWeightsArray()),
                                        obj = MinimumRisk(), opt = opt))
                 @test isa(ra.retcode, OptimisationSuccess)
                 @test size(ra.model[:owa_epsilon_loss_1]) == (T, 0)
@@ -520,7 +541,7 @@
             # A vector with many inner entries keeps one cone block for each order of `p`.
             ra = optimise(MeanRisk(;
                                    r = OrderedWeightsArray(; owa = owa_gmd,
-                                                           alg = ApproximateOrderedWeightsArray()),
+                                                           formulation = ApproximateOrderedWeightsArray()),
                                    obj = MinimumRisk(), opt = opt))
             @test size(ra.model[:owa_epsilon_1]) == (T, 5)
         end
@@ -572,16 +593,17 @@
             for alg in (ApproximateOrderedWeightsArray(), ExactOrderedWeightsArray(),
                         SortingNetworkOrderedWeightsArray()), n in (T - 1, T + 5)
 
-                owa = OrderedWeightsArray(; owa = owa_cvar(n), alg = alg)
+                owa = OrderedWeightsArray(; owa = owa_cvar(n), formulation = alg)
                 @test_throws "length(owa) == $T must hold" optimise(MeanRisk(; r = owa,
                                                                              opt = opt), rd)
-                rg = OrderedWeightsArrayRange(; owa_lo = owa_tg(n), alg = alg)
+                rg = OrderedWeightsArrayRange(; owa_lo = owa_tg(n), formulation = alg)
                 @test_throws "length(owa_lo) == $T must hold" optimise(MeanRisk(; r = rg,
                                                                                 opt = opt),
                                                                        rd)
                 # The second tail is checked under its own name.
                 rg2 = OrderedWeightsArrayRange(; owa_lo = owa_tg,
-                                               owa_hi = reverse(owa_tg(n)), alg = alg)
+                                               owa_hi = reverse(owa_tg(n)),
+                                               formulation = alg)
                 @test_throws "length(owa_hi) == $T must hold" optimise(MeanRisk(; r = rg2,
                                                                                 opt = opt),
                                                                        rd)

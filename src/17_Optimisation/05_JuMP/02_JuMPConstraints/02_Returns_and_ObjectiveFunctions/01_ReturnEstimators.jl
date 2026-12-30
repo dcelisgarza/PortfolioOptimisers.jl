@@ -63,7 +63,7 @@ Keywords correspond to the struct's fields.
 
   - [`ArithmeticReturn`](@ref)
   - [`LogarithmicReturn`](@ref)
-  - [`JuMPReturnsEstimator`](@ref)
+  - [`AbstractJuMPReturnsEstimator`](@ref)
   - [`RiskMeasureSettings`](@ref)
 """
 @concrete struct JuMPReturnsSettings <: AbstractEstimator
@@ -109,7 +109,7 @@ function JuMPReturnsSettings(; scale::Number = 1.0, lb::Option{<:RkRtBounds} = n
     return JuMPReturnsSettings(scale, lb, rte, fee, mic)
 end
 """
-    const VecJRE = AbstractVector{<:JuMPReturnsEstimator}
+    const VecJRE = AbstractVector{<:AbstractJuMPReturnsEstimator}
 
 Alias for a vector of return terms.
 
@@ -123,14 +123,14 @@ alone.
 
 # Related
 
-  - [`JuMPReturnsEstimator`](@ref)
+  - [`AbstractJuMPReturnsEstimator`](@ref)
   - [`JRE_VecJRE`](@ref)
   - [`factory`](@ref)
   - [`port_opt_view`](@ref)
 """
-const VecJRE = AbstractVector{<:JuMPReturnsEstimator}
+const VecJRE = AbstractVector{<:AbstractJuMPReturnsEstimator}
 """
-    const JRE_VecJRE = Union{JuMPReturnsEstimator, VecJRE}
+    const JRE_VecJRE = Union{AbstractJuMPReturnsEstimator, VecJRE}
 
 Field bound for [`JuMPOptimiser`](@ref)'s `ret` slot, which takes one return term or several.
 
@@ -138,10 +138,10 @@ It is the return-side twin of [`RM_VecRM`](@ref).
 
 # Related
 
-  - [`JuMPReturnsEstimator`](@ref)
+  - [`AbstractJuMPReturnsEstimator`](@ref)
   - [`VecJRE`](@ref)
 """
-const JRE_VecJRE = Union{JuMPReturnsEstimator, VecJRE}
+const JRE_VecJRE = Union{AbstractJuMPReturnsEstimator, VecJRE}
 """
     const ArithRetMu = Union{Num_VecNum, AbstractExpectedReturnsEstimator, AbstractPriorEstimator}
 
@@ -230,13 +230,13 @@ Keywords correspond to the struct's fields.
   - [`JuMPReturnsSettings`](@ref)
   - [`bounds_returns_estimator`](@ref)
   - [`LogarithmicReturn`](@ref)
-  - [`JuMPReturnsEstimator`](@ref)
+  - [`AbstractJuMPReturnsEstimator`](@ref)
 
 # References
 
   - $(ref_dict[:markowitz1952]) Page 81.
 """
-@concrete struct ArithmeticReturn <: JuMPReturnsEstimator
+@concrete struct ArithmeticReturn <: AbstractJuMPReturnsEstimator
     """
     $(field_dict[:settings_rt])
     """
@@ -403,7 +403,7 @@ end
 
 Create a version of the return term with its lower bound removed.
 
-The sub-problems of the frontier and of [`NearOptimalCentering`](@ref) call it, because their
+The sub-problems of the frontier and of [`NearOptimalCentring`](@ref) call it, because their
 corner solves must range over the whole feasible set.
 
 The function removes `lb`, and the term keeps all other fields, `ucs` and `mu` included. The
@@ -426,7 +426,7 @@ calibrated on. Also, with several terms, each term then gives the same corner.
   - [`LogarithmicReturn`](@ref)
   - [`no_bounds_optimiser`](@ref)
 """
-function no_bounds_returns_estimator(r::JuMPReturnsEstimator)
+function no_bounds_returns_estimator(r::AbstractJuMPReturnsEstimator)
     return rebuild_struct(r, (; settings = rebuild_struct(r.settings, (; lb = nothing))))
 end
 function no_bounds_returns_estimator(r::VecJRE)
@@ -451,7 +451,7 @@ own expression, and the term still charges the same fees. This is the return-sid
 
 # Arguments
 
-  - `r`: A [`JuMPReturnsEstimator`](@ref).
+  - `r`: An [`AbstractJuMPReturnsEstimator`](@ref).
 
 # Returns
 
@@ -462,7 +462,7 @@ own expression, and the term still charges the same fees. This is the return-sid
   - [`unit_scale_risk_measure`](@ref)
   - [`set_return_constraints!`](@ref)
 """
-function unit_scale_returns_estimator(r::JuMPReturnsEstimator)
+function unit_scale_returns_estimator(r::AbstractJuMPReturnsEstimator)
     settings = r.settings
     scale = settings.scale
     if isone(scale)
@@ -480,7 +480,7 @@ This is the copy that a return floor takes when it only bounds the return, as a 
 
 # Arguments
 
-  - `r`: A [`JuMPReturnsEstimator`](@ref).
+  - `r`: An [`AbstractJuMPReturnsEstimator`](@ref).
 
 # Returns
 
@@ -492,7 +492,7 @@ This is the copy that a return floor takes when it only bounds the return, as a 
   - [`unit_scale_returns_estimator`](@ref)
   - [`set_allocation_return_floor!`](@ref)
 """
-function no_return_expr_returns_estimator(r::JuMPReturnsEstimator)
+function no_return_expr_returns_estimator(r::AbstractJuMPReturnsEstimator)
     settings = r.settings
     if !settings.rte
         return r
@@ -559,7 +559,7 @@ Keywords correspond to the struct's fields.
   - [`JuMPReturnsSettings`](@ref)
   - [`bounds_returns_estimator`](@ref)
   - [`ArithmeticReturn`](@ref)
-  - [`JuMPReturnsEstimator`](@ref)
+  - [`AbstractJuMPReturnsEstimator`](@ref)
   - [`expected_return`](@ref)
 
 # References
@@ -567,7 +567,7 @@ Keywords correspond to the struct's fields.
   - $(ref_dict[:kelly1956]) Page 919.
   - $(ref_dict[:thorp2008]) Section 7, page 406.
 """
-@concrete struct LogarithmicReturn <: JuMPReturnsEstimator
+@concrete struct LogarithmicReturn <: AbstractJuMPReturnsEstimator
     """
     $(field_dict[:settings_rt])
     """
@@ -635,7 +635,7 @@ no return term, where the alternative is `settings.rte = false` on every term.
 | [`MeanRisk`](@ref) + [`MaximumUtility`](@ref)               | ok         |
 | [`MeanRisk`](@ref) + [`MaximumReturn`](@ref)                | throws     |
 | [`MeanRisk`](@ref) + [`MaximumRatio`](@ref)                 | throws     |
-| [`NearOptimalCentering`](@ref)                              | throws     |
+| [`NearOptimalCentring`](@ref)                               | throws     |
 
 [`RiskBudgeting`](@ref) and [`RelaxedRiskBudgeting`](@ref) hold no objective, so nothing in
 them can read `:ret`. [`FactorRiskContribution`](@ref) holds one, so it refuses the same two
@@ -645,7 +645,7 @@ objectives as [`MeanRisk`](@ref).
 is built. Without the refusal, a [`MaximumReturn`](@ref) objective is zero everywhere, and the
 solver returns an arbitrary feasible portfolio and reports success. The numerator of a
 [`MaximumRatio`](@ref) objective is zero. [`assert_return_term_required`](@ref) makes the
-[`NearOptimalCentering`](@ref) refusal in its constructor. That model is infeasible, not
+[`NearOptimalCentring`](@ref) refusal in its constructor. That model is infeasible, not
 degenerate, because its barrier constrains `exp(log_ret) <= ret - rt`. With no return term,
 `ret` and `rt` are both zero. Each refusal also applies to a vector of terms that all carry
 `settings.rte = false`. The guards test the expression, not the type of the term.
@@ -670,12 +670,12 @@ Keywords correspond to the struct's fields.
 
   - [`NoRisk`](@ref)
   - [`JuMPReturnsSettings`](@ref)
-  - [`JuMPReturnsEstimator`](@ref)
+  - [`AbstractJuMPReturnsEstimator`](@ref)
   - [`zero_return_expression_flag`](@ref)
   - [`assert_no_return_objective_compatibility`](@ref)
   - [`assert_return_term_required`](@ref)
 """
-@concrete struct NoReturn <: JuMPReturnsEstimator
+@concrete struct NoReturn <: AbstractJuMPReturnsEstimator
     """
     $(field_dict[:settings_rt])
     """
@@ -699,7 +699,7 @@ A resolved estimator holds every moment that it reads, so the returns matrix `X`
 
 [`expected_return`](@ref) states the closed form of each estimator. The function reads the gross return of `wd` and the fee term of `w`. The two are the same vector, except in [`difference_risk`](@ref), where `wd` is the difference of `w` and a benchmark. The `mu` slot of an [`ArithmeticReturn`](@ref) and the `w` slot of a [`LogarithmicReturn`](@ref) take the place of the moments of the prior. An [`ArithmeticReturn`](@ref) reads its `ucs` through [`ucs_expected_return`](@ref). A fitted set gives the worst-case return over the set, and an estimator or `nothing` gives the nominal return. A vector of estimators sums `settings.scale` times the return of each term whose `settings.rte` is `true`.
 
-The second method takes a population, such as the anchors of a sweep of [`NearOptimalCentering`](@ref). It applies the first method to each pair of `wd` and `w`.
+The second method takes a population, such as the anchors of a sweep of [`NearOptimalCentring`](@ref). It applies the first method to each pair of `wd` and `w`.
 
 # Arguments
 
@@ -712,7 +712,7 @@ The second method takes a population, such as the anchors of a sweep of [`NearOp
 # Validation
 
   - The `mu` slot of an [`ArithmeticReturn`](@ref) holds no [`DeferredQuantity`](@ref), from [`assert_resolved_slots`](@ref), and it is not `nothing`. Otherwise the function throws an `ArgumentError` or an `IsNothingError`.
-  - The `w` of a [`LogarithmicReturn`](@ref) passes [`checked_observation_weights`](@ref) against the portfolio returns `X * wd`, on which a [`DynamicAbstractWeights`](@ref) resolves. Weights with no entry above zero give the mean no value, so that function raises a [`SingularFitError`](@ref), as a weighted risk measure does.
+  - The `w` of a [`LogarithmicReturn`](@ref) passes [`checked_observation_weights`](@ref) against the portfolio returns `X * wd`, on which an [`AbstractDynamicWeights`](@ref) resolves. Weights with no entry above zero give the mean no value, so that function raises a [`SingularFitError`](@ref), as a weighted risk measure does.
 
 # Returns
 
@@ -774,7 +774,7 @@ Compute the expected return of the weights `w` over the mean uncertainty set `uc
 
 It is the value level of the return expression that [`set_ucs_return_constraints!`](@ref) builds for the same set. [`resolved_expected_return`](@ref) calls it on the `ucs` of an [`ArithmeticReturn`](@ref), as the functor of [`UncertaintySetVariance`](@ref) calls [`ucs_variance`](@ref). A fitted set gives the worst-case return over the set. An estimator or `nothing` gives the nominal return ``\\boldsymbol{\\mu}^\\intercal \\boldsymbol{w}``, because the set does not exist yet. [`ucs_returns_estimator`](@ref) fits the set before the optimiser builds a model, so every reader of a resolved term reads the worst case.
 
-The model expression lies at or below this value, and the two are equal when the objective raises the return or when the lower bound of the term binds. So a weight vector meets a lower bound on the model expression exactly when this value meets it. A level of a [`Frontier`](@ref) and an anchor of [`NearOptimalCentering`](@ref) read this value, and not the value of the model expression at a corner, which can lie far below it.
+The model expression lies at or below this value, and the two are equal when the objective raises the return or when the lower bound of the term binds. So a weight vector meets a lower bound on the model expression exactly when this value meets it. A level of a [`Frontier`](@ref) and an anchor of [`NearOptimalCentring`](@ref) read this value, and not the value of the model expression at a corner, which can lie far below it.
 
 # Mathematical definition
 
@@ -831,12 +831,12 @@ end
 function ucs_expected_return(ucs::BoxUncertaintySet, mu::Num_VecNum, w::VecNum,
                              ::Any = nothing)
     # The set names its own centre, and `mu` is the fallback (ADR 0050).
-    mu = something(ucs.val, mu)
+    mu = something(ucs.centre, mu)
     return dot_scalar(mu, w) - LinearAlgebra.dot((ucs.ub - ucs.lb) / 2, abs.(w))
 end
 function ucs_expected_return(ucs::EllipsoidalUncertaintySet, mu::Num_VecNum, w::VecNum,
                              mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot())
-    mu = something(ucs.val, mu)
+    mu = something(ucs.centre, mu)
     G = ellipsoid_chol(ucs, mtx_sqrt)
     return dot_scalar(mu, w) - ucs.k * LinearAlgebra.norm(G * w)
 end
@@ -856,7 +856,7 @@ end
 function ucs_expected_return(ucs::NormBallUncertaintySet{<:Any, <:Any, <:Any,
                                                          <:MuUncertaintySetClass},
                              mu::Num_VecNum, w::VecNum, ::Any = nothing)
-    mu = something(ucs.val, mu)
+    mu = something(ucs.centre, mu)
     # `norm` of an empty vector is zero under every order, so a map with no column pays
     # nothing without a branch, as the builder raises no cone for it.
     penalty = LinearAlgebra.norm(transpose(ucs.L) * w, dual_norm_order(ucs.p))
@@ -867,7 +867,7 @@ end
 
 Fit the estimator in the `ucs` of an [`ArithmeticReturn`](@ref) on the returns data `rd` and the prior result `pr`, so that the set becomes an [`AbstractUncertaintySetResult`](@ref).
 
-[`resolve_jump_optimiser`](@ref) calls it once, on the reduced prior and the reduced returns data that the builder of the model reads. So the model, the levels of a return [`Frontier`](@ref), the anchors of [`NearOptimalCentering`](@ref) and its sub-problems read one fitted set, and [`ucs_expected_return`](@ref) gives the worst case that the model bounds. It is the return twin of [`ucs_risk_measure`](@ref). The prior exists here, so an estimator that reads a prior result is fitted too, through [`mu_ucs`](@ref) of three arguments.
+[`resolve_jump_optimiser`](@ref) calls it once, on the reduced prior and the reduced returns data that the builder of the model reads. So the model, the levels of a return [`Frontier`](@ref), the anchors of [`NearOptimalCentring`](@ref) and its sub-problems read one fitted set, and [`ucs_expected_return`](@ref) gives the worst case that the model bounds. It is the return twin of [`ucs_risk_measure`](@ref). The prior exists here, so an estimator that reads a prior result is fitted too, through [`mu_ucs`](@ref) of three arguments.
 
 [`factory`](@ref) of an [`ArithmeticReturn`](@ref) calls it too, when its caller passes the returns data in the place of a set. So a [`RiskLoss`](@ref) over an [`ExpectedReturn`](@ref) reads the worst case.
 
@@ -896,7 +896,7 @@ function ucs_returns_estimator(rt::ArithmeticReturn{<:Any,
                                rd::Option{<:ReturnsResult}, pr::AbstractPriorResult)
     return rebuild_struct(rt, (; ucs = mu_ucs(rt.ucs, rd, pr)))
 end
-function ucs_returns_estimator(rt::JuMPReturnsEstimator, ::Option{<:ReturnsResult},
+function ucs_returns_estimator(rt::AbstractJuMPReturnsEstimator, ::Option{<:ReturnsResult},
                                ::AbstractPriorResult)
     return rt
 end
@@ -941,7 +941,7 @@ whether one number has the same meaning for all of the terms.
   - [`ArithmeticReturn`](@ref)
   - [`LogarithmicReturn`](@ref)
 """
-function bounds_returns_estimator(r::JuMPReturnsEstimator, lb::Option{<:RkRtBounds})
+function bounds_returns_estimator(r::AbstractJuMPReturnsEstimator, lb::Option{<:RkRtBounds})
     settings = r.settings
     return if lb === settings.lb
         r

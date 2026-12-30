@@ -281,7 +281,7 @@ pretty_table(DataFrame(; :level => collect(levels), :gain_tail => gain_tail.(res
 
 [`GenericValueatRiskRange`](@ref) takes the tail measures of the returns,
 [`ValueatRiskRMs`](@ref). For another pair, write a range type. It subtypes
-[`RangeRiskMeasure`](@ref PortfolioOptimisers.RangeRiskMeasure), and its method of
+[`AbstractRangeRiskMeasure`](@ref PortfolioOptimisers.AbstractRangeRiskMeasure), and its method of
 [`range_tails`](@ref PortfolioOptimisers.range_tails) returns the two measures in a
 [`RangeTails`](@ref PortfolioOptimisers.RangeTails). The optimiser then builds the range from the
 two tails. Our range measures the losses with CVaR and the gains with the tail Gini, an
@@ -293,7 +293,7 @@ drawdown measure cannot, and `RangeTails` refuses it. Each tail also sets `rke =
 the range adds the sum to the risk expression once.
 =#
 
-struct CVaRTailGiniRange{S, L, G} <: PortfolioOptimisers.RangeRiskMeasure
+struct CVaRTailGiniRange{S, L, G} <: PortfolioOptimisers.AbstractRangeRiskMeasure
     settings::S
     loss::L
     gain::G
@@ -308,7 +308,8 @@ end
 (r::CVaRTailGiniRange)(x::AbstractVector{<:Real}) = r.loss(x) + r.gain(-x)
 
 tail_only = RiskMeasureSettings(; rke = false)
-tail_gini = OWA_TG(; settings = tail_only, alg = SortingNetworkOrderedWeightsArray())
+tail_gini = OWA_TG(; settings = tail_only,
+                   formulation = SortingNetworkOrderedWeightsArray())
 r_own = CVaRTailGiniRange(RiskMeasureSettings(),
                           ConditionalValueatRisk(; settings = tail_only), tail_gini)
 
@@ -330,7 +331,7 @@ own_parts = (expected_risk(ConditionalValueatRisk(), res_own.w, rd.X),
 
 #=
 A range of your own can also join both tails in one formulation. It then declares no `range_tails`.
-The docstring of [`RangeRiskMeasure`](@ref PortfolioOptimisers.RangeRiskMeasure) lists the methods
+The docstring of [`AbstractRangeRiskMeasure`](@ref PortfolioOptimisers.AbstractRangeRiskMeasure) lists the methods
 it needs to be a gain tail.
 
 ## Summary

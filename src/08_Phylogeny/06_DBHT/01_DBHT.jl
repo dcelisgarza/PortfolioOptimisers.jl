@@ -18,7 +18,7 @@ The candidates are the maximal 3-cliques of the graph, and there can be more tha
 
   - $(ref_dict[:NHPG]) Theorem 2.8 and Corollary 3.6.
 """
-abstract type DBHTRootMethod <: AbstractAlgorithm end
+abstract type AbstractDBHTRootMethod <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -28,7 +28,7 @@ When the clique hierarchy has one root candidate, that 3-clique is the root. Whe
 
 # Related
 
-  - [`DBHTRootMethod`](@ref)
+  - [`AbstractDBHTRootMethod`](@ref)
   - [`EqualRoot`](@ref)
   - [`DBHT`](@ref)
   - [`CliqueRoot`](@ref)
@@ -37,7 +37,7 @@ When the clique hierarchy has one root candidate, that 3-clique is the root. Whe
 
   - $(ref_dict[:NHPG]) Definition 4.1 and Corollary 4.2.
 """
-struct UniqueRoot <: DBHTRootMethod end
+struct UniqueRoot <: AbstractDBHTRootMethod end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -49,7 +49,7 @@ The hierarchy keeps every root candidate, and it puts no candidate above another
 
 # Related
 
-  - [`DBHTRootMethod`](@ref)
+  - [`AbstractDBHTRootMethod`](@ref)
   - [`UniqueRoot`](@ref)
   - [`DBHT`](@ref)
   - [`CliqueRoot`](@ref)
@@ -58,7 +58,7 @@ The hierarchy keeps every root candidate, and it puts no candidate above another
 
   - $(ref_dict[:NHPG]) Corollary 3.6. $(ref_dict[:no_original_source])
 """
-struct EqualRoot <: DBHTRootMethod end
+struct EqualRoot <: AbstractDBHTRootMethod end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -76,7 +76,7 @@ $(DocStringExtensions.FIELDS)
 
     DBHT(;
         sim::AbstractNonNegativeSimilarityMatrixAlgorithm = MaximumDistanceSimilarity(),
-        root::DBHTRootMethod = UniqueRoot(),
+        root::AbstractDBHTRootMethod = UniqueRoot(),
         branchorder::Option{<:AbstractBranchOrder} = OptimalLeafOrder()
     ) -> DBHT
 
@@ -97,7 +97,7 @@ DBHT
   - [`AbstractHierarchicalClusteringAlgorithm`](@ref)
   - [`AbstractNonNegativeSimilarityMatrixAlgorithm`](@ref)
   - [`AbstractSimilarityMatrixAlgorithm`](@ref)
-  - [`DBHTRootMethod`](@ref)
+  - [`AbstractDBHTRootMethod`](@ref)
   - [`AbstractBranchOrder`](@ref)
   - [`MaximumDistanceSimilarity`](@ref)
   - [`ExponentialSimilarity`](@ref)
@@ -124,14 +124,14 @@ DBHT
     $(field_dict[:branchorder])
     """
     branchorder
-    function DBHT(sim::AbstractNonNegativeSimilarityMatrixAlgorithm, root::DBHTRootMethod,
-                  branchorder::Option{<:AbstractBranchOrder})
+    function DBHT(sim::AbstractNonNegativeSimilarityMatrixAlgorithm,
+                  root::AbstractDBHTRootMethod, branchorder::Option{<:AbstractBranchOrder})
         return new{typeof(sim), typeof(root), typeof(branchorder)}(sim, root, branchorder)
     end
 end
 function DBHT(;
               sim::AbstractNonNegativeSimilarityMatrixAlgorithm = MaximumDistanceSimilarity(),
-              root::DBHTRootMethod = UniqueRoot(),
+              root::AbstractDBHTRootMethod = UniqueRoot(),
               branchorder::Option{<:AbstractBranchOrder} = OptimalLeafOrder())::DBHT
     return DBHT(sim, root, branchorder)
 end

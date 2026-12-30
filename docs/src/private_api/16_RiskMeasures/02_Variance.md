@@ -1,5 +1,5 @@
 ```@meta
-Description = "Variance, private API of PortfolioOptimisers.jl: NSkeQuadFormulations, QuadSecondMomentFormulations, SecondMomentFormulation, VarianceFormulation, …"
+Description = "Variance, private API of PortfolioOptimisers.jl: NSkeQuadFormulations, QuadSecondMomentFormulations, AbstractSecondMomentFormulation, …"
 ```
 
 # Variance: private API
@@ -7,8 +7,8 @@ Description = "Variance, private API of PortfolioOptimisers.jl: NSkeQuadFormulat
 ```@docs
 NSkeQuadFormulations
 QuadSecondMomentFormulations
-SecondMomentFormulation
-VarianceFormulation
+AbstractSecondMomentFormulation
+AbstractVarianceFormulation
 assert_lift_corner
 PortfolioOptimisers.checked_quadratic_form
 holds_ucs_estimator

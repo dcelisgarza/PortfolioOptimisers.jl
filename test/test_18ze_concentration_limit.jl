@@ -52,8 +52,8 @@
         issuer = [i <= 8 ? "i$(cld(i, 2))" : "s$i" for i in 1:N]
         sets = UniverseSets(; dict = Dict("nx" => nx, "nx_issuer" => issuer))
         cl = ConcentrationLimitEstimator(;
-                                         set = AssetSetsMatrixEstimator(;
-                                                                        val = "nx_issuer"))
+                                         smtx = AssetSetsMatrixEstimator(;
+                                                                         group = "nx_issuer"))
         res = solve(; sets = sets, conc = cl)
         @test success(res)
         si = issuer_sum(res.w, issuer)
@@ -63,7 +63,7 @@
         ra = solve(; conc = ConcentrationLimit())
         @test maximum(issuer_sum(ra.w, issuer)) > 0.1 + tol
         cm = concentration_margins(cl, res.w; sets = sets)
-        @test length(cm.x) == 16
+        @test length(cm.position) == 16
         @test cm.total <= tol
     end
 
@@ -74,9 +74,9 @@
         lb[2] = ub[2] = -0.08
         issuer = ["A", "A", ["i$j" for j in 3:N]...]
         sets = UniverseSets(; dict = Dict("nx" => nx, "nx_issuer" => issuer))
-        iset = AssetSetsMatrixEstimator(; val = "nx_issuer")
+        iset = AssetSetsMatrixEstimator(; group = "nx_issuer")
         function solve_ls(pos, c)
-            cl = ConcentrationLimitEstimator(; c = c, s = 0.9, set = iset, pos = pos)
+            cl = ConcentrationLimitEstimator(; c = c, s = 0.9, smtx = iset, pos = pos)
             opt = JuMPOptimiser(; slv = hslv, sets = sets,
                                 wb = WeightBounds(; lb = lb, ub = ub), sbgt = 0.1,
                                 conc = cl)
@@ -91,8 +91,8 @@
         w = zeros(N)
         w[1] = 0.08
         w[2] = -0.08
-        x = [concentration_margins(ConcentrationLimitEstimator(; set = iset, pos = p), w;
-                                   sets = sets).x[1]
+        x = [concentration_margins(ConcentrationLimitEstimator(; smtx = iset, pos = p), w;
+                                   sets = sets).position[1]
              for p in (GrossPosition(), NetPosition(), LongPosition())]
         @test x ≈ [0.16, 0.0, 0.08]
         # The budgets pin the long part at 1.3, but the bounds let the book hold 1.1 long at
@@ -116,15 +116,15 @@
         w = [-0.3; zeros(N - 1)]
         cms = [concentration_margins(ConcentrationLimit(; pos = p), w)
                for p in (GrossPosition(), NetPosition(), LongPosition())]
-        @test cms[1].x[1] ≈ 0.3
+        @test cms[1].position[1] ≈ 0.3
         @test cms[1].cap[1] > 0
-        @test cms[2].x[1] ≈ -0.3
-        @test cms[3].x[1] == 0
+        @test cms[2].position[1] ≈ -0.3
+        @test cms[3].position[1] == 0
         @test all(cm.total < 0 for cm in cms[2:3])
     end
 
     @testset "The linear form is safe and stricter" begin
-        res = solve(; conc = ConcentrationLimit(; alg = SumLargestConcentration()))
+        res = solve(; conc = ConcentrationLimit(; formulation = SumLargestConcentration()))
         @test success(res)
         @test over(res.w) <= 0.4 + tol
         @test maximum(res.w) <= 0.1 + tol
@@ -138,12 +138,14 @@
         lb = zeros(N)
         lb[1:8] .= 0.09
         opt = JuMPOptimiser(; slv = hslv, wb = WeightBounds(; lb = lb, ub = 0.1),
-                            conc = ConcentrationLimit(; alg = SumLargestConcentration()))
+                            conc = ConcentrationLimit(;
+                                                      formulation = SumLargestConcentration()))
         @test !success(optimise(MeanRisk(; r = ConditionalValueatRisk(), opt = opt), rd))
         # Four positions at 10 % and six at 5 % meet the rule, and the linear form
         # refuses them.
         w = [fill(0.1, 4); fill(0.05, 12); zeros(N - 16)]
-        @test concentration_margins(ConcentrationLimit(; alg = SumLargestConcentration()),
+        @test concentration_margins(ConcentrationLimit(;
+                                                       formulation = SumLargestConcentration()),
                                     w).total <= tol
         @test sum(sort(w; rev = true)[1:8]) > 0.4 + tol
     end
@@ -155,13 +157,13 @@
                                         "nx_issuer" => ["Acme", "Acme", "BankX", "DE"],
                                         "ucits_standard" => ["C1", "C2"],
                                         "ucits_covered" => ["K1"]))
-        A1 = asset_sets_matrix(AssetSetsMatrixEstimator(; val = "nx_issuer",
+        A1 = asset_sets_matrix(AssetSetsMatrixEstimator(; group = "nx_issuer",
                                                         on = "ucits_standard"), sets)
         @test A1 == Bool[1 1 0 0]
-        A2 = asset_sets_matrix(AssetSetsMatrixEstimator(; val = "nx_issuer",
+        A2 = asset_sets_matrix(AssetSetsMatrixEstimator(; group = "nx_issuer",
                                                         on = "ucits_covered"), sets)
         @test A2 == Bool[0 0 1 0]
-        A3 = asset_sets_matrix(AssetSetsMatrixEstimator(; val = "nx_issuer",
+        A3 = asset_sets_matrix(AssetSetsMatrixEstimator(; group = "nx_issuer",
                                                         on = ["K1", "G1"]), sets)
         @test A3 == Bool[0 0 1 0; 0 0 0 1]
         # When the sets hold the unique-entry group of the key, each entry keeps its row, so a
@@ -170,37 +172,38 @@
         su = UniverseSets(;
                           dict = merge(sets.dict,
                                        Dict("ux_issuer" => ["DE", "Acme", "BankX"])))
-        est = AssetSetsMatrixEstimator(; val = "nx_issuer", on = "ucits_covered")
+        est = AssetSetsMatrixEstimator(; group = "nx_issuer", on = "ucits_covered")
         @test asset_sets_matrix(est, su) == Bool[0 0 0 0; 0 0 0 0; 0 0 1 0]
-        cle = ConcentrationLimitEstimator(; set = est)
+        cle = ConcentrationLimitEstimator(; smtx = est)
         for s in (sets, su)
-            @test concentration_limit_constraints(cle, s).set == A2
-            @test concentration_margins(cle, [0.2, 0.2, 0.3, 0.3]; sets = s).x == [0.3]
+            @test concentration_limit_constraints(cle, s).smtx == A2
+            @test concentration_margins(cle, [0.2, 0.2, 0.3, 0.3]; sets = s).position ==
+                  [0.3]
         end
-        bad = AssetSetsMatrixEstimator(; val = "nx_issuer", on = "ucits_standrad")
+        bad = AssetSetsMatrixEstimator(; group = "nx_issuer", on = "ucits_standrad")
         @test_throws ArgumentError asset_sets_matrix(bad, sets; strict = true)
         @test (@test_logs (:warn,) asset_sets_matrix(bad, sets)) == falses(0, 4)
         # The method for a vector gives `strict` to each entry.
         @test_throws ArgumentError asset_sets_matrix([bad], sets; strict = true)
-        @test asset_sets_matrix([AssetSetsMatrixEstimator(; val = "nx_issuer", on = "K1"),
-                                 AssetSetsMatrixEstimator(; val = "nx_issuer", on = "G1")],
+        @test asset_sets_matrix([AssetSetsMatrixEstimator(; group = "nx_issuer", on = "K1"),
+                                 AssetSetsMatrixEstimator(; group = "nx_issuer", on = "G1")],
                                 sets) == [Bool[0 0 1 0], Bool[0 0 0 1]]
         # Stage 1 of the block gives `strict` to the rule.
         cbe = ConstraintBlock(; sets = sets,
-                              conc = ConcentrationLimitEstimator(; set = bad))
+                              conc = ConcentrationLimitEstimator(; smtx = bad))
         @test_throws ArgumentError PortfolioOptimisers.resolve_constraint_block_names(cbe,
                                                                                       true,
                                                                                       Float64)
-        @test_throws IsEmptyError AssetSetsMatrixEstimator(; val = "nx_issuer", on = "")
-        @test_throws IsEmptyError AssetSetsMatrixEstimator(; val = "nx_issuer",
+        @test_throws IsEmptyError AssetSetsMatrixEstimator(; group = "nx_issuer", on = "")
+        @test_throws IsEmptyError AssetSetsMatrixEstimator(; group = "nx_issuer",
                                                            on = String[])
-        @test_throws IsEmptyError AssetSetsMatrixEstimator(; val = "nx_issuer",
+        @test_throws IsEmptyError AssetSetsMatrixEstimator(; group = "nx_issuer",
                                                            on = ["K1", ""])
         # A name on the Non-Investable Axis drops with no message.
         setsni = UniverseSets(;
                               dict = Dict("nx" => ["C1", "C2"],
                                           "nx_issuer" => ["Acme", "BankX"], "ni" => ["K1"]))
-        A4 = @test_logs asset_sets_matrix(AssetSetsMatrixEstimator(; val = "nx_issuer",
+        A4 = @test_logs asset_sets_matrix(AssetSetsMatrixEstimator(; group = "nx_issuer",
                                                                    on = ["C2", "K1"]),
                                           setsni; strict = true)
         @test A4 == Bool[0 1]
@@ -214,13 +217,13 @@
                                         "ucits_standard" => nx[1:10],
                                         "ucits_covered" => nx[11:N]))
         conc = [ConcentrationLimitEstimator(;
-                                            set = AssetSetsMatrixEstimator(;
-                                                                           val = "nx_issuer",
-                                                                           on = "ucits_standard")),
+                                            smtx = AssetSetsMatrixEstimator(;
+                                                                            group = "nx_issuer",
+                                                                            on = "ucits_standard")),
                 ConcentrationLimitEstimator(; c = 0.25, s = 0.8,
-                                            set = AssetSetsMatrixEstimator(;
-                                                                           val = "nx_issuer",
-                                                                           on = "ucits_covered"))]
+                                            smtx = AssetSetsMatrixEstimator(;
+                                                                            group = "nx_issuer",
+                                                                            on = "ucits_covered"))]
         opt = JuMPOptimiser(; slv = hslv, sets = sets,
                             wb = WeightBounds(; lb = 0.0, ub = 0.3), conc = conc)
         res = optimise(MeanRisk(; r = ConditionalValueatRisk(), obj = MaximumReturn(),
@@ -264,13 +267,14 @@
             opt = JuMPOptimiser(; slv = s, wb = WeightBounds(; lb = 0.0, ub = 1.0),
                                 kwargs...)
             return optimise(RiskBudgeting(; r = StandardDeviation(), opt = opt,
-                                          rba = AssetRiskBudgeting(; alg = alg)), rdr)
+                                          rba = AssetRiskBudgeting(; formulation = alg)),
+                            rdr)
         end
         base = solve_rb(cslv, LogRiskBudgeting())
         @test success(base)
         # The linear form binds at its limit, on the weights that the result reports.
         cl = ConcentrationLimit(; t = 0.055, c = 0.8 * maximum(base.w), s = 0.65,
-                                alg = SumLargestConcentration())
+                                formulation = SumLargestConcentration())
         for (s, alg) in ((cslv, LogRiskBudgeting()), (pslv, MixedIntegerRiskBudgeting()))
             res = solve_rb(s, alg; conc = cl)
             @test success(res)
@@ -289,8 +293,8 @@
     @testset "The check reads a book of any optimiser" begin
         hres = optimise(HierarchicalRiskParity(), rd)
         cm = concentration_margins(ConcentrationLimit(), hres.w)
-        @test length(cm.x) == N
-        @test cm.x == hres.w
+        @test length(cm.position) == N
+        @test cm.position == hres.w
         @test cm.cap == hres.w .- 0.1
         @test cm.total ≈ over(hres.w) - 0.4
         jres = solve(; conc = ConcentrationLimit())
@@ -302,11 +306,11 @@
         @test_throws DomainError ConcentrationLimit(; t = 0.0)
         @test_throws DomainError ConcentrationLimitEstimator(; s = -0.4)
         @test_throws DomainError ConcentrationLimit(; c = Inf)
-        @test_throws DimensionMismatch ConcentrationMargins(; x = [0.1], cap = [0.1, 0.2],
-                                                            total = 0.0)
-        cl = ConcentrationLimit(; set = [1 1 0; 0 0 1])
-        @test PortfolioOptimisers.port_opt_view(cl, [1, 3]).set == [1 0; 0 1]
-        cle = ConcentrationLimitEstimator(; set = AssetSetsMatrixEstimator(; val = "k"))
+        @test_throws DimensionMismatch ConcentrationMargins(; position = [0.1],
+                                                            cap = [0.1, 0.2], total = 0.0)
+        cl = ConcentrationLimit(; smtx = [1 1 0; 0 0 1])
+        @test PortfolioOptimisers.port_opt_view(cl, [1, 3]).smtx == [1 0; 0 1]
+        cle = ConcentrationLimitEstimator(; smtx = AssetSetsMatrixEstimator(; group = "k"))
         @test PortfolioOptimisers.port_opt_view(cle, [1, 3]) === cle
         @test concentration_limit_constraints(cl) === cl
         @test isnothing(concentration_limit_constraints(nothing))
@@ -354,7 +358,8 @@
         rds = ReturnsResult(; nx = ["a$i" for i in 1:30], X = Xs)
         res = optimise(MeanRisk(; r = ConditionalValueatRisk(),
                                 obj = MaximumRatio(; rf = 0.0),
-                                opt = JuMPOptimiser(; slv = hslv, ss = 10, conc = cl)), rds)
+                                opt = JuMPOptimiser(; slv = hslv, big_m = 10, conc = cl)),
+                       rds)
         @test success(res)
         @test concentration_margins(cl, res.w).total <= tol
         @test concentration_margins(cl, res.w; tol = 1e-5).total <= tol
@@ -366,16 +371,17 @@
             obj in (MaximumReturn(), MaximumRatio(; rf = 0.0))
 
             res = solve(; obj = obj,
-                        conc = ConcentrationLimit(; set = falses(0, N), alg = alg))
+                        conc = ConcentrationLimit(; smtx = falses(0, N), formulation = alg))
             @test success(res)
             @test isapprox(res.w, solve(; obj = obj).w; atol = 1e-5)
         end
-        @test concentration_margins(ConcentrationLimit(; set = falses(0, N)),
+        @test concentration_margins(ConcentrationLimit(; smtx = falses(0, N)),
                                     fill(1 / N, N)).total == -0.4
         # The width of the matrix must be the count of the assets.
         @test_throws DimensionMismatch solve(;
                                              conc = ConcentrationLimit(;
-                                                                       set = ones(1, N - 1)))
+                                                                       smtx = ones(1,
+                                                                                   N - 1)))
     end
 
     @testset "A block of an allocation set" begin
@@ -384,7 +390,7 @@
                       check_sol = (; allow_local = true, allow_almost = true))
         # The three largest positions sum to at most 0.6.
         cl = ConcentrationLimit(; t = 0.2, c = 0.5, s = 0.6,
-                                alg = SumLargestConcentration())
+                                formulation = SumLargestConcentration())
         top3(x) = sum(sort(x; rev = true)[1:3])
         function resolve(set)
             return PortfolioOptimisers.resolve_allocation_set(set, 6, false, Float64)
@@ -402,12 +408,12 @@
         # The block of the leader and the block of the set each state a rule in one model.
         rd6 = ReturnsResult(; nx = nx[1:6], X = X[:, 1:6])
         lcl = ConcentrationLimit(; t = 0.2, c = 0.45, s = 0.9,
-                                 alg = SumLargestConcentration())
+                                 formulation = SumLargestConcentration())
         lead = MeanRisk(; r = StandardDeviation(), obj = MaximumReturn(),
                         opt = JuMPOptimiser(; slv = cslv, conc = lcl))
         function ftl(s)
             alg = FollowTheLeader(; opt = lead)
-            return optimise(PortfolioOptimisers.OnlinePortfolioSelection(; alg = alg,
+            return optimise(PortfolioOptimisers.OnlinePortfolioSelection(; rule = alg,
                                                                          set = s), rd6).w
         end
         wl = ftl(set)
@@ -421,7 +427,7 @@
     @testset "NCO views the matrix of a rule at each cluster" begin
         issuer = ["i$(cld(i, 2))" for i in 1:N]
         sets = UniverseSets(; dict = Dict("nx" => nx, "nx_issuer" => issuer))
-        est = AssetSetsMatrixEstimator(; val = "nx_issuer")
+        est = AssetSetsMatrixEstimator(; group = "nx_issuer")
         A = Matrix(asset_sets_matrix(est, sets))
         function nco(conc, s = nothing)
             opti = MeanRisk(; r = ConditionalValueatRisk(), obj = MaximumReturn(),
@@ -429,12 +435,12 @@
             return optimise(NestedClustered(; opti = opti, opto = EqualWeighted()), rd)
         end
         numbers = (; t = 0.2, c = 0.6, s = 0.6)
-        re = nco(ConcentrationLimitEstimator(; numbers..., set = est), sets)
+        re = nco(ConcentrationLimitEstimator(; numbers..., smtx = est), sets)
         @test success(re)
         # The view keeps the columns of the cluster, so each form gives the book of the
         # estimator.
-        @test isapprox(nco(ConcentrationLimit(; numbers..., set = A)).w, re.w; atol = tol)
-        @test isapprox(nco([ConcentrationLimitEstimator(; numbers..., set = A)]).w, re.w;
+        @test isapprox(nco(ConcentrationLimit(; numbers..., smtx = A)).w, re.w; atol = tol)
+        @test isapprox(nco([ConcentrationLimitEstimator(; numbers..., smtx = A)]).w, re.w;
                        atol = tol)
         # The rule binds.
         @test !isapprox(nco(nothing).w, re.w; atol = 1e-2)

@@ -37,7 +37,7 @@ cannot hold a `struct`.
 
 # Resolves to flat weights of the right length on both arities. `StatsAPI.fit` must call
 # `get_observation_weights` on it before handing the weights to GLM.
-struct RegressionDynWeights <: PortfolioOptimisers.DynamicAbstractWeights end
+struct RegressionDynWeights <: PortfolioOptimisers.AbstractDynamicWeights end
 function PortfolioOptimisers.get_observation_weights(::RegressionDynWeights,
                                                      X::PortfolioOptimisers.VecNum;
                                                      kwargs...)
@@ -261,7 +261,7 @@ using Accessors: Accessors
         for c in PO.STEPWISE_REGRESSION_CRITERIA,
             a in (PO.ForwardSelection(), PO.BackwardElimination())
 
-            rr = PO.regression(PO.StepwiseRegression(; crit = c, alg = a), rd)
+            rr = PO.regression(PO.StepwiseRegression(; crit = c, direction = a), rd)
             kept[(c, nameof(typeof(a)))] = findall(!iszero, vec(rr.M))
         end
         @test kept[(:r2, :ForwardSelection)] == 1:N
@@ -409,7 +409,7 @@ using Accessors: Accessors
         @test isa(only(glmt.args), Distributions.Normal)
     end
 
-    @testset "fit resolves a DynamicAbstractWeights" begin
+    @testset "fit resolves an AbstractDynamicWeights" begin
         dw = RegressionDynWeights()
         resolved = PO.get_observation_weights(dw, Xd)
 
@@ -442,8 +442,8 @@ using Accessors: Accessors
         for (dyn, res) in ((PO.LinearModel(; kwargs = (; weights = dw)),
                             PO.LinearModel(; kwargs = (; weights = resolved))),
                            (ElasticNet(; w = dw), ElasticNet(; w = resolved)))
-            rr_dyn = regression(DimensionReductionRegression(; retgt = dyn), Xr, Fr)
-            rr_res = regression(DimensionReductionRegression(; retgt = res), Xr, Fr)
+            rr_dyn = regression(DimensionReductionRegression(; target = dyn), Xr, Fr)
+            rr_res = regression(DimensionReductionRegression(; target = res), Xr, Fr)
             @test rr_dyn.M ≈ rr_res.M
             @test rr_dyn.b ≈ rr_res.b
         end
@@ -606,11 +606,11 @@ using Accessors: Accessors
                                                                         esigma = [0.5, 0.0]))
         # `LinearModel()` is the default of each estimator that takes a regression target,
         # and the cross-sectional linear regression takes none.
-        @test isa(PO.StepwiseRegression().tgt, PO.LinearModel)
-        @test isa(PO.DimensionReductionRegression().retgt, PO.LinearModel)
-        @test isa(PO.CrossSectionalTargetRegression().tgt, PO.LinearModel)
-        @test isa(PO.ImpliedVolatilityRegression().re, PO.LinearModel)
-        @test !hasfield(typeof(PO.CrossSectionalLinearRegression()), :tgt)
+        @test isa(PO.StepwiseRegression().target, PO.LinearModel)
+        @test isa(PO.DimensionReductionRegression().target, PO.LinearModel)
+        @test isa(PO.CrossSectionalTargetRegression().target, PO.LinearModel)
+        @test isa(PO.ImpliedVolatilityRegression().target, PO.LinearModel)
+        @test !hasfield(typeof(PO.CrossSectionalLinearRegression()), :target)
         # `set_row_key` has two callers beside `FactorPrior`, and both keep an unset `L` unset.
         rr = PO.Regression(; M = [1.0 2.0; 3.0 4.0; 5.0 6.0], idx = [3, 5, 7],
                            ts = PO.Dates.Date(2020, 1, 1) .+ PO.Dates.Day.(0:2))
@@ -794,12 +794,13 @@ end
         # is the claim itself.
         for c in PO.STEPWISE_REGRESSION_CRITERIA
             ismin = c in PO.MIN_VAL_STEPWISE_REGRESSION_CRITERIA
-            lib_f = PO._regression(StepwiseRegression(; crit = c, alg = ForwardSelection()),
-                                   y, F)
+            lib_f = PO._regression(StepwiseRegression(; crit = c,
+                                                      direction = ForwardSelection()), y, F)
             @test collect(lib_f) == ref_forward_selection(Val(c), tgt, y, F; ismin = ismin)
 
             lib_b = PO._regression(StepwiseRegression(; crit = c,
-                                                      alg = BackwardElimination()), y, F)
+                                                      direction = BackwardElimination()), y,
+                                   F)
             @test sort(collect(lib_b)) ==
                   sort(ref_backward_elimination(Val(c), tgt, y, F; ismin = ismin))
         end
@@ -879,7 +880,7 @@ end
         @test argmin(vals) == 2
         @test argmax(vals) == 1
         @test sort(collect(PO._regression(StepwiseRegression(; crit = :aic,
-                                                             alg = BackwardElimination()),
+                                                             direction = BackwardElimination()),
                                           y, F))) == [1, 3, 4]
     end
 
@@ -892,8 +893,8 @@ end
         Fz, yz = randn(rz, 50, 3), randn(rz, 50)
         for c in PO.STEPWISE_REGRESSION_CRITERIA
             @test !isempty(PO._regression(StepwiseRegression(; crit = c,
-                                                             alg = ForwardSelection()), yz,
-                                          Fz))
+                                                             direction = ForwardSelection()),
+                                          yz, Fz))
         end
 
         # BACKWARD can empty: it starts at the score of the full model, and on a response the
@@ -901,15 +902,15 @@ end
         rn = StableRNG(11)
         Fn, yn = randn(rn, 40, 4), randn(rn, 40)
         @test isempty(PO._regression(StepwiseRegression(; crit = :aic,
-                                                        alg = BackwardElimination()), yn,
-                                     Fn))
+                                                        direction = BackwardElimination()),
+                                     yn, Fn))
 
         # The `Regression` such a run produces is an intercept-only model, and it is usable:
         # the intercept is the response mean and the whole loadings row is zero.
         # `regression` warns and names the asset, so the empty outcome is not silent (#503).
         reg = @test_logs (:warn, r"Asset 1: the stepwise search selected no factor") regression(StepwiseRegression(;
                                                                                                                    crit = :aic,
-                                                                                                                   alg = BackwardElimination()),
+                                                                                                                   direction = BackwardElimination()),
                                                                                                 reshape(yn,
                                                                                                         :,
                                                                                                         1),
@@ -920,7 +921,7 @@ end
         # A search that selects a factor logs nothing. `:r2` never falls when a factor is
         # added, so forward selection keeps all four.
         reg = @test_logs regression(StepwiseRegression(; crit = :r2,
-                                                       alg = ForwardSelection()),
+                                                       direction = ForwardSelection()),
                                     reshape(yn, :, 1), Fn)
         @test !all(iszero, reg.M)
 
@@ -928,7 +929,7 @@ end
         Xn = [yn Fn[:, 1]]
         reg = @test_logs (:warn, r"Asset 1: ") match_mode = :any regression(StepwiseRegression(;
                                                                                                crit = :aic,
-                                                                                               alg = BackwardElimination()),
+                                                                                               direction = BackwardElimination()),
                                                                             Xn, Fn)
         @test all(iszero, view(reg.M, 1, :))
         @test !all(iszero, view(reg.M, 2, :))
@@ -937,8 +938,8 @@ end
         for alg in (ForwardSelection(), BackwardElimination())
             inc = @test_logs (:warn,) match_mode = :any PO._regression(StepwiseRegression(;
                                                                                           crit = PValue(;
-                                                                                                        t = 1e-12),
-                                                                                          alg = alg),
+                                                                                                        alpha = 1e-12),
+                                                                                          direction = alg),
                                                                        yn, Fn)
             @test length(inc) == 1
         end
@@ -1003,8 +1004,8 @@ end
         amsk = trues(T, 3)
         amsk[1:40, 2] .= false
         for re in (StepwiseRegression(), DimensionReductionRegression())
-            @test regression(re, Xa, F; active_mask = amsk).M ≈ regression(re, Xg, F).M
-            @test_throws DimensionMismatch regression(re, Xa, F; active_mask = trues(T, 2))
+            @test regression(re, Xa, F; amsk = amsk).M ≈ regression(re, Xg, F).M
+            @test_throws DimensionMismatch regression(re, Xa, F; amsk = trues(T, 2))
         end
         # An asset with no finite return has no observation to fit, so the regression
         # refuses and names it, for both estimators.
@@ -1032,9 +1033,9 @@ end
             end
             rr = @test_logs((:warn, msg), match_mode = :any, regression(re, Xs, F))
             wt = if isnothing(PO.regression_target_weights(if re isa StepwiseRegression
-                                                               re.tgt
+                                                               re.target
                                                            else
-                                                               re.retgt
+                                                               re.target
                                                            end))
                 ones(2)
             else
@@ -1093,7 +1094,7 @@ end
             Xg = copy(Xr)
             Xg[1:(Ts - n), 2] .= NaN
             rows = (Ts - n + 1):Ts
-            re = StepwiseRegression(; crit = crit, alg = alg)
+            re = StepwiseRegression(; crit = crit, direction = alg)
             xs, Fr = Xr[rows, 2], Fs[rows, :]
             if alg isa BackwardElimination && n == 3
                 @test isnothing(PO._regression(re, xs, Fr))
@@ -1123,8 +1124,8 @@ end
             rb = @test_logs((:warn, r"Asset 1: the full factor set and every set of one"),
                             match_mode = :any,
                             regression(StepwiseRegression(; crit = crit,
-                                                          alg = BackwardElimination()), Xq,
-                                       Fq))
+                                                          direction = BackwardElimination()),
+                                       Xq, Fq))
             @test rb.M == rf.M && rb.b == rf.b && rb.edof == rf.edof
             @test all(i -> any(!iszero, rb.M[i, :]), axes(rb.M, 1)) && all(>=(1), rb.edof)
         end
@@ -1134,7 +1135,7 @@ end
         # search takes the forward set, here empty, and the warning names a missing score.
         xc, Fc = fill(0.015625, 4), Fs[1:4, :]
         for crit in (:r2, :adjr2, PValue())
-            re = StepwiseRegression(; crit = crit, alg = BackwardElimination())
+            re = StepwiseRegression(; crit = crit, direction = BackwardElimination())
             @test isnothing(PO._regression(re, xc, Fc))
             inc = @test_logs((:warn, r"Asset 3: .* leave no residual or give no score"),
                              match_mode = :any, PO.stepwise_search(re, xc, Fc, 3))
@@ -1153,8 +1154,8 @@ end
                 nostart
             end
             rr = @test_logs((:warn, msg), match_mode = :any,
-                            regression(StepwiseRegression(; crit = crit, alg = alg), X2,
-                                       Fs))
+                            regression(StepwiseRegression(; crit = crit, direction = alg),
+                                       X2, Fs))
             @test iszero(rr.M[2, :]) && rr.edof[2] == 1
         end
 
@@ -1166,7 +1167,7 @@ end
         @test iszero(PO.saturated_set_pval_removal(tgt, Xr[r3, 2], Fs[r3, :]))
         r2 = (Ts - 1):Ts
         @test PO.saturated_set_pval_removal(tgt, Xr[r2, 2], Fs[r2, 1:1]) == 1
-        reb = StepwiseRegression(; alg = BackwardElimination())
+        reb = StepwiseRegression(; direction = BackwardElimination())
         @test isempty(PO._regression(reb, Xr[r2, 2], Fs[r2, 1:1]))
         @test_logs((:warn, r"Asset 1: the stepwise search selected no factor"),
                    regression(reb, Xr[r2, 2:2], Fs[r2, 1:1]))
@@ -1180,10 +1181,12 @@ end
             Xg = copy(Xr)
             Xg[1:(Ts - n), 2] .= NaN
             rr = @test_logs((:warn, r"Asset 2: "), match_mode = :any,
-                            regression(DimensionReductionRegression(; retgt = ElasticNet()),
+                            regression(DimensionReductionRegression(;
+                                                                    target = ElasticNet()),
                                        Xg, Fs))
             @test iszero(rr.M[2, :]) && rr.edof[2] >= 1
-            rr = regression(StepwiseRegression(; crit = :aic, tgt = ElasticNet()), Xg, Fs)
+            rr = regression(StepwiseRegression(; crit = :aic, target = ElasticNet()), Xg,
+                            Fs)
             @test rr.edof[2] >= 1
         end
     end
@@ -1191,14 +1194,14 @@ end
     @testset "Insertion order" begin
         # `:r2` never falls when a factor is added, so forward selection takes all five --
         # in the order it added them, which is not sorted.
-        inc = PO._regression(StepwiseRegression(; crit = :r2, alg = ForwardSelection()), y,
-                             F)
+        inc = PO._regression(StepwiseRegression(; crit = :r2,
+                                                direction = ForwardSelection()), y, F)
         @test collect(inc) == [1, 3, 4, 5, 2]
         @test !issorted(inc)
 
         # `regression` writes each coefficient into the column that order names. With every
         # factor selected the row must equal a plain least-squares fit on all five.
-        reg = regression(StepwiseRegression(; crit = :r2, alg = ForwardSelection()),
+        reg = regression(StepwiseRegression(; crit = :r2, direction = ForwardSelection()),
                          reshape(y, :, 1), F)
         ols = StatsAPI.coef(StatsAPI.fit(tgt, [ovec F], y))
         @test isapprox(vec(reg.M), ols[2:end])
@@ -1206,9 +1209,10 @@ end
     end
 
     @testset "The unselected factors are exact zeros" begin
-        reg = regression(StepwiseRegression(; crit = :bic, alg = ForwardSelection()), X, F)
-        inc1 = PO._regression(StepwiseRegression(; crit = :bic, alg = ForwardSelection()),
-                              y, F)
+        reg = regression(StepwiseRegression(; crit = :bic, direction = ForwardSelection()),
+                         X, F)
+        inc1 = PO._regression(StepwiseRegression(; crit = :bic,
+                                                 direction = ForwardSelection()), y, F)
         @test count(iszero, reg.M[1, :]) == N - length(inc1)
         for j in setdiff(1:N, inc1)
             @test reg.M[1, j] === zero(eltype(reg.M))
@@ -1230,47 +1234,51 @@ end
                   Z[:, 1] .+ Z[:, 2] .+ 0.2 .* randn(r, T2), randn(r, T2))
         yc = Z[:, 1] .+ 0.5 .* Z[:, 2] .+ 0.5 .* randn(r, T2)
         f = sort(collect(PO._regression(StepwiseRegression(; crit = :aic,
-                                                           alg = ForwardSelection()), yc,
-                                        Fc)))
+                                                           direction = ForwardSelection()),
+                                        yc, Fc)))
         b = sort(collect(PO._regression(StepwiseRegression(; crit = :aic,
-                                                           alg = BackwardElimination()), yc,
-                                        Fc)))
+                                                           direction = BackwardElimination()),
+                                        yc, Fc)))
         @test f == [2, 4]
         @test b == [2, 3]
         @test f != b
 
         # `:r2` rewards every addition and no removal, so the two directions agree there.
         f2 = sort(collect(PO._regression(StepwiseRegression(; crit = :r2,
-                                                            alg = ForwardSelection()), yc,
-                                         Fc)))
+                                                            direction = ForwardSelection()),
+                                         yc, Fc)))
         b2 = sort(collect(PO._regression(StepwiseRegression(; crit = :r2,
-                                                            alg = BackwardElimination()),
+                                                            direction = BackwardElimination()),
                                          yc, Fc)))
         @test f2 == b2 == collect(1:5)
     end
 
     @testset "The p-value threshold" begin
-        # `t` is an OPEN unit interval: the two ends raise.
-        @test_throws DomainError PValue(; t = 0.0)
-        @test_throws DomainError PValue(; t = 1.0)
+        # `alpha` is an OPEN unit interval: the two ends raise.
+        @test_throws DomainError PValue(; alpha = 0.0)
+        @test_throws DomainError PValue(; alpha = 1.0)
 
         # A threshold near one admits every factor; one near zero admits only the strongest.
         for alg in (ForwardSelection(), BackwardElimination())
             @test sort(collect(PO._regression(StepwiseRegression(;
-                                                                 crit = PValue(; t = 0.999),
-                                                                 alg = alg), y, F))) ==
+                                                                 crit = PValue(;
+                                                                               alpha = 0.999),
+                                                                 direction = alg), y, F))) ==
                   collect(1:N)
             @test sort(collect(PO._regression(StepwiseRegression(;
-                                                                 crit = PValue(; t = 1e-12),
-                                                                 alg = alg), y, F))) ==
+                                                                 crit = PValue(;
+                                                                               alpha = 1e-12),
+                                                                 direction = alg), y, F))) ==
                   [1, 3]
         end
 
         # Backward returns the `1:size(F, 2)` range itself when the full model already passes,
         # and a `Vector` once it removes anything.
-        re = StepwiseRegression(; crit = PValue(; t = 0.999), alg = BackwardElimination())
+        re = StepwiseRegression(; crit = PValue(; alpha = 0.999),
+                                direction = BackwardElimination())
         @test PO._regression(re, y, F) === 1:N
-        re = StepwiseRegression(; crit = PValue(; t = 1e-12), alg = BackwardElimination())
+        re = StepwiseRegression(; crit = PValue(; alpha = 1e-12),
+                                direction = BackwardElimination())
         @test isa(PO._regression(re, y, F), Vector{Int})
     end
 
@@ -1312,9 +1320,10 @@ end
         drtgt5 = PPCA(; kwargs = (; maxoutdim = 5))
         @test_throws DomainError StatsAPI.fit(drtgt5, Fs)
         @test_throws DomainError PO.prep_dim_red_reg(DimensionReductionRegression(;
-                                                                                  drtgt = drtgt5),
+                                                                                  dr_target = drtgt5),
                                                      Fn)
-        @test_throws DomainError regression(DimensionReductionRegression(; drtgt = drtgt5),
+        @test_throws DomainError regression(DimensionReductionRegression(;
+                                                                         dr_target = drtgt5),
                                             randn(StableRNG(100), 300, 2), Fn)
 
         # The message names the keyword, its value, and the bound it broke.
@@ -1367,15 +1376,15 @@ end
         Fk = hcat(F[:, 1:2], fill(0.0003, T), F[:, 3:N])
         kc = [1:2; 4:(N + 1)]
         Yk = F * reshape(range(-1.0, 1.0; length = 3N), N, 3) .+ y
-        for rk in (re, DimensionReductionRegression(; drtgt = PPCA()),
-                   DimensionReductionRegression(; retgt = ElasticNet()))
+        for rk in (re, DimensionReductionRegression(; dr_target = PPCA()),
+                   DimensionReductionRegression(; target = ElasticNet()))
             _, Vk, _, sk = PO.prep_dim_red_reg(rk, Fk)
             @test sk[3] == eps(eltype(sk))
             @test all(iszero, Vk[3, :]) && !any(iszero, Vk[kc, 1])
             rc, r0 = regression(rk, Yk, Fk), regression(rk, Yk, F)
             @test all(iszero, rc.M[:, 3])
             @test all(isfinite, rc.L)
-            if rk.drtgt isa PCA
+            if rk.dr_target isa PCA
                 @test rc.M[:, kc] ≈ r0.M rtol = 1e-8
                 @test rc.b ≈ r0.b rtol = 1e-8
             end
@@ -1395,7 +1404,7 @@ end
             x1, Vp, mu, sigma = PO.prep_dim_red_reg(re, F)
             beta = PO._regression(re, y, mu, sigma, x1, Vp, 1).beta
             pred = beta[1] .+ F * beta[2:end]
-            pred_pc = StatsAPI.predict(StatsAPI.fit(re.retgt, x1, y))
+            pred_pc = StatsAPI.predict(StatsAPI.fit(re.target, x1, y))
             return maximum(abs, pred .- pred_pc)
         end
         @test roundtrip(DimensionReductionRegression()) < 1e-14
@@ -1403,14 +1412,14 @@ end
         # A probabilistic PCA predicts its posterior mean, `C⁻¹ Wᵀ x`, not the projection on
         # the left singular vectors of `W`. The recovery mapped back through those vectors,
         # and on this sample its prediction missed the reduced-space fit by 4.5 (#1472).
-        @test roundtrip(DimensionReductionRegression(; drtgt = PPCA())) < 1e-14
+        @test roundtrip(DimensionReductionRegression(; dr_target = PPCA())) < 1e-14
 
         # Standardise unweighted and fit weighted -- issue #398's shape -- and the two paths
         # part. The scale is what binds them, not the fit.
         mismatch = DimensionReductionRegression(; ve = SimpleVariance(),
-                                                retgt = LinearModel(;
-                                                                    kwargs = (;
-                                                                              weights = w)))
+                                                target = LinearModel(;
+                                                                     kwargs = (;
+                                                                               weights = w)))
         @test isapprox(roundtrip(mismatch) / maximum(abs, y), 2.1e-3; atol = 5e-5)
     end
 
@@ -1419,13 +1428,13 @@ end
         re = DimensionReductionRegression()
         x1, Vp, mu, sigma = PO.prep_dim_red_reg(re, F)
         beta = PO._regression(re, y, mu, sigma, x1, Vp, 1).beta
-        beta_pc = StatsAPI.coef(StatsAPI.fit(re.retgt, x1, y))[2:end]
+        beta_pc = StatsAPI.coef(StatsAPI.fit(re.target, x1, y))[2:end]
         @test isapprox(beta[2:end], Vp * beta_pc ./ sigma)
         @test isapprox(beta[1], mean(y) - dot(beta[2:end], mu))
 
         # The reduced-space intercept is discarded, and Equation 4.20 says it costs nothing:
         # unweighted, it already equals the response mean.
-        @test isapprox(StatsAPI.coef(StatsAPI.fit(re.retgt, x1, y))[1], mean(y))
+        @test isapprox(StatsAPI.coef(StatsAPI.fit(re.target, x1, y))[1], mean(y))
     end
 
     @testset "The Regression of a dimension reduction fit" begin
@@ -1447,9 +1456,9 @@ end
         # `size(L, 2)` is the retained width, and `maxoutdim` moves it while `M` stays full.
         for d in (2, 3)
             r = regression(DimensionReductionRegression(;
-                                                        drtgt = PCA(;
-                                                                    kwargs = (;
-                                                                              maxoutdim = d))),
+                                                        dr_target = PCA(;
+                                                                        kwargs = (;
+                                                                                  maxoutdim = d))),
                            X, F)
             @test size(r.L) == (size(X, 2), d)
             @test size(r.M) == (size(X, 2), N)
@@ -1487,11 +1496,11 @@ end
         end
 
         # It reaches the target through the estimator too, and the weights land in `ve` and
-        # `retgt` instead.
+        # `target` instead.
         re = factory(DimensionReductionRegression(), w)
-        @test re.drtgt === PCA()
+        @test re.dr_target === PCA()
         @test re.ve.w === w
-        @test re.retgt.kwargs.weights === w
+        @test re.target.kwargs.weights === w
     end
 end
 
@@ -1516,29 +1525,29 @@ end
     @testset "StepwiseRegression" begin
         # Before #1441 the constructor read `tgt.kwargs`, a field only the library's targets
         # carry, and threw a `FieldError` on a caller's target.
-        @test isa(StepwiseRegression(; tgt = BareTestTarget()), StepwiseRegression)
+        @test isa(StepwiseRegression(; target = BareTestTarget()), StepwiseRegression)
 
         # `PValue` reads `StatsAPI.coeftable`, and each other criterion reads its score verb.
         # `:r2` and `:adjr2` had no method for a caller's target before #1441.
         for crit in (PValue(), :aic, :aicc, :bic, :r2, :adjr2),
             alg in (ForwardSelection(), BackwardElimination())
 
-            lib = StepwiseRegression(; crit = crit, alg = alg)
+            lib = StepwiseRegression(; crit = crit, direction = alg)
             for tgt in (CallerTestTarget(), BareTestTarget())
-                @test same(regression(StepwiseRegression(; crit = crit, alg = alg,
-                                                         tgt = tgt), X, F),
+                @test same(regression(StepwiseRegression(; crit = crit, direction = alg,
+                                                         target = tgt), X, F),
                            regression(lib, X, F))
             end
             # The weights reach the caller's fit through its own `factory` method.
-            @test same(regression(factory(StepwiseRegression(; crit = crit, alg = alg,
-                                                             tgt = CallerTestTarget()), w),
-                                  X, F), regression(factory(lib, w), X, F))
+            @test same(regression(factory(StepwiseRegression(; crit = crit, direction = alg,
+                                                             target = CallerTestTarget()),
+                                          w), X, F), regression(factory(lib, w), X, F))
         end
     end
 
     @testset "DimensionReductionRegression" begin
         lib = DimensionReductionRegression()
-        re = DimensionReductionRegression(; retgt = CallerTestTarget())
+        re = DimensionReductionRegression(; target = CallerTestTarget())
         @test same(regression(re, X, F), regression(lib, X, F))
         # The weighted mean of the response reads the caller's weights, so the weighted
         # intercepts equal the library's too.
@@ -1546,10 +1555,10 @@ end
 
         # A target that does not state its weights is refused at construction, because the
         # intercept would ignore the weights `factory` stored in it.
-        @test_throws ArgumentError DimensionReductionRegression(; retgt = BareTestTarget())
+        @test_throws ArgumentError DimensionReductionRegression(; target = BareTestTarget())
         msg = sprint(showerror,
                      try
-                         DimensionReductionRegression(; retgt = BareTestTarget())
+                         DimensionReductionRegression(; target = BareTestTarget())
                      catch e
                          e
                      end)
@@ -1557,9 +1566,9 @@ end
 
         # The weights a caller's target states are checked like the library's.
         @test_throws ArgumentError DimensionReductionRegression(;
-                                                                retgt = CallerTestTarget(1.0))
+                                                                target = CallerTestTarget(1.0))
         @test_throws PO.IsEmptyError DimensionReductionRegression(;
-                                                                  retgt = CallerTestTarget(pweights(Float64[])))
+                                                                  target = CallerTestTarget(pweights(Float64[])))
     end
 end
 
@@ -1803,7 +1812,7 @@ struct BareTestRegression <: PortfolioOptimisers.AbstractCrossSectionalRegressio
         base = cross_sectional_regression(CrossSectionalLinearRegression(), Zc, Xc, Wc)
         for alg in (PseudoInverseFallback(), RankDeficiencyRefusal(), UncheckedSolve(),
                     MinimumNormSolve())
-            csr = cross_sectional_regression(CrossSectionalLinearRegression(; alg = alg),
+            csr = cross_sectional_regression(CrossSectionalLinearRegression(; solve = alg),
                                              Zc, Xc, Wc)
             @test csr.f ≈ base.f
         end
@@ -1820,10 +1829,10 @@ struct BareTestRegression <: PortfolioOptimisers.AbstractCrossSectionalRegressio
         @test PortfolioOptimisers.cross_sectional_rank(zeros(0, 3)) == 0
         fallback = cross_sectional_regression(CrossSectionalLinearRegression(), Zd, Xc, Wc)
         minnorm = cross_sectional_regression(CrossSectionalLinearRegression(;
-                                                                            alg = MinimumNormSolve()),
+                                                                            solve = MinimumNormSolve()),
                                              Zd, Xc, Wc)
         unchecked = cross_sectional_regression(CrossSectionalLinearRegression(;
-                                                                              alg = UncheckedSolve()),
+                                                                              solve = UncheckedSolve()),
                                                Zd, Xc, Wc)
         # The fallback pseudo-inverts, so it lands on the minimum-norm answer. The design is
         # not square, so `\` reaches a column-pivoted QR whose solve completes the
@@ -1837,15 +1846,15 @@ struct BareTestRegression <: PortfolioOptimisers.AbstractCrossSectionalRegressio
         Xs = Xc[:, 1:size(Zd, 2)]
         Ws = Wc[:, 1:size(Zd, 2)]
         @test_throws LinearAlgebra.SingularException cross_sectional_regression(CrossSectionalLinearRegression(;
-                                                                                                               alg = UncheckedSolve()),
+                                                                                                               solve = UncheckedSolve()),
                                                                                 Zs, Xs, Ws)
         square = cross_sectional_regression(CrossSectionalLinearRegression(), Zs, Xs, Ws)
         @test all(isfinite, square.f)
         @test square.f ≈ cross_sectional_regression(CrossSectionalLinearRegression(;
-                                                                    alg = MinimumNormSolve()),
+                                                                    solve = MinimumNormSolve()),
                                      Zs, Xs, Ws).f
         # The refusal names the observation and the rank it measured.
-        cre = CrossSectionalLinearRegression(; alg = RankDeficiencyRefusal())
+        cre = CrossSectionalLinearRegression(; solve = RankDeficiencyRefusal())
         @test_throws ArgumentError cross_sectional_regression(cre, Zd, Xc, Wc)
         msg = try
             cross_sectional_regression(cre, Zd, Xc, Wc)
@@ -1859,7 +1868,7 @@ struct BareTestRegression <: PortfolioOptimisers.AbstractCrossSectionalRegressio
         # A target refuses before it fits, with the message of the linear member.
         tmsg = try
             cross_sectional_regression(CrossSectionalTargetRegression(;
-                                                                      alg = RankDeficiencyRefusal()),
+                                                                      solve = RankDeficiencyRefusal()),
                                        Zd, Xc, Wc)
             ""
         catch e
@@ -1880,21 +1889,21 @@ struct BareTestRegression <: PortfolioOptimisers.AbstractCrossSectionalRegressio
                                                 Zd, Xc, Wc)
             for alg in (PseudoInverseFallback(), DependentColumnDrop(), UncheckedSolve())
                 target = cross_sectional_regression(CrossSectionalTargetRegression(;
-                                                                                   alg = alg,
+                                                                                   solve = alg,
                                                                                    intercept = intercept),
                                                     Zd, Xc, Wc)
                 @test target.eps ≈ linear.eps
                 @test intercept ? target.b ≈ linear.b : isnothing(target.b)
                 if !isa(alg, UncheckedSolve)
                     own = cross_sectional_regression(CrossSectionalLinearRegression(;
-                                                                                    alg = alg,
+                                                                                    solve = alg,
                                                                                     intercept = intercept),
                                                      Zd, Xc, Wc)
                     @test target.f ≈ own.f
                 end
             end
             drop = cross_sectional_regression(CrossSectionalLinearRegression(;
-                                                                             alg = DependentColumnDrop(),
+                                                                             solve = DependentColumnDrop(),
                                                                              intercept = intercept),
                                               Zd, Xc, Wc)
             @test all(iszero, drop.f[:, 1])
@@ -1905,8 +1914,8 @@ struct BareTestRegression <: PortfolioOptimisers.AbstractCrossSectionalRegressio
         end
         # A design of rank zero leaves nothing to fit, so every factor returns zero.
         for cre in (CrossSectionalTargetRegression(),
-                    CrossSectionalTargetRegression(; alg = DependentColumnDrop()),
-                    CrossSectionalLinearRegression(; alg = DependentColumnDrop()))
+                    CrossSectionalTargetRegression(; solve = DependentColumnDrop()),
+                    CrossSectionalLinearRegression(; solve = DependentColumnDrop()))
             zero_design = cross_sectional_regression(cre, zero(Zc), Xc, Wc)
             @test all(iszero, zero_design.f)
             @test zero_design.eps == Xc
@@ -1926,7 +1935,7 @@ struct BareTestRegression <: PortfolioOptimisers.AbstractCrossSectionalRegressio
     @testset "The solve algorithm of a target (#1625)" begin
         # A target has no pseudo-inverse, so `MinimumNormSolve()` is refused, on both doors.
         @test_throws "MinimumNormSolve() has no meaning" CrossSectionalTargetRegression(;
-                                                                                        alg = MinimumNormSolve())
+                                                                                        solve = MinimumNormSolve())
         @test_throws ArgumentError CrossSectionalTargetRegression(LinearModel(),
                                                                   MinimumNormSolve(), false,
                                                                   true,
@@ -1934,19 +1943,20 @@ struct BareTestRegression <: PortfolioOptimisers.AbstractCrossSectionalRegressio
         # `NormalEquationsSolve()` gives a design that fails its test to the projection, so
         # the same rule refuses a target that is not basis invariant, and names the member.
         @test_throws "NormalEquationsSolve() projects the fit of LeverageTestTarget" CrossSectionalTargetRegression(;
-                                                                                                                    tgt = LeverageTestTarget(),
-                                                                                                                    alg = NormalEquationsSolve())
+                                                                                                                    target = LeverageTestTarget(),
+                                                                                                                    solve = NormalEquationsSolve())
         # The projection keeps the answer of a target only when the target reads the design
         # through the linear predictor alone, which `is_basis_invariant` states. A target
         # that keeps its default answer is refused under the default, and named.
         @test !PortfolioOptimisers.is_basis_invariant(LeverageTestTarget())
         @test_throws "fit of LeverageTestTarget" CrossSectionalTargetRegression(;
-                                                                                tgt = LeverageTestTarget())
+                                                                                target = LeverageTestTarget())
         for alg in (UncheckedSolve(), DependentColumnDrop(), RankDeficiencyRefusal())
-            cre = CrossSectionalTargetRegression(; tgt = LeverageTestTarget(), alg = alg)
-            @test cre.alg === alg
+            cre = CrossSectionalTargetRegression(; target = LeverageTestTarget(),
+                                                 solve = alg)
+            @test cre.solve === alg
         end
-        @test CrossSectionalTargetRegression().alg === PseudoInverseFallback()
+        @test CrossSectionalTargetRegression().solve === PseudoInverseFallback()
     end
 
     @testset "A nearly dependent factor set: one rank test at the scale of the design (#1719)" begin
@@ -1971,14 +1981,14 @@ struct BareTestRegression <: PortfolioOptimisers.AbstractCrossSectionalRegressio
             for alg in
                 (PseudoInverseFallback(), DependentColumnDrop(), RankDeficiencyRefusal())
                 linear = cross_sectional_regression(CrossSectionalLinearRegression(;
-                                                                                   alg = alg,
+                                                                                   solve = alg,
                                                                                    ex = seq),
                                                     Zn, Xn, Wn)
                 @test isa(alg, DependentColumnDrop) ? !any(linear.dc) : isnothing(linear.dc)
                 for tgt in (LinearModel(), GeneralisedLinearModel())
                     target = cross_sectional_regression(CrossSectionalTargetRegression(;
-                                                                                       tgt = tgt,
-                                                                                       alg = alg,
+                                                                                       target = tgt,
+                                                                                       solve = alg,
                                                                                        ex = seq),
                                                         Zn, Xn, Wn)
                     # The residuals subtract `Z * f` from returns a factor of `f` smaller,
@@ -2008,7 +2018,7 @@ struct BareTestRegression <: PortfolioOptimisers.AbstractCrossSectionalRegressio
                                                                                intercept = intercept),
                                                 Zd, Xc, Wc)
             drop = cross_sectional_regression(CrossSectionalLinearRegression(;
-                                                                             alg = DependentColumnDrop(),
+                                                                             solve = DependentColumnDrop(),
                                                                              intercept = intercept),
                                               Zd, Xc, Wc)
             # The mask marks the column whose return the rule states, at every observation:
@@ -2019,8 +2029,8 @@ struct BareTestRegression <: PortfolioOptimisers.AbstractCrossSectionalRegressio
             @test all(iszero, drop.f[drop.dc])
             for tgt in (GeneralisedLinearModel(), PinvTestTarget(nothing))
                 gdrop = cross_sectional_regression(CrossSectionalTargetRegression(;
-                                                                                  tgt = tgt,
-                                                                                  alg = DependentColumnDrop(),
+                                                                                  target = tgt,
+                                                                                  solve = DependentColumnDrop(),
                                                                                   intercept = intercept),
                                                    Zd, Xc, Wc)
                 @test gdrop.f ≈ drop.f
@@ -2029,20 +2039,20 @@ struct BareTestRegression <: PortfolioOptimisers.AbstractCrossSectionalRegressio
                 # linear member (R16 of #1630). The rule refuses the pseudo-inverse target.
                 if tgt isa GeneralisedLinearModel
                     pif = cross_sectional_regression(CrossSectionalTargetRegression(;
-                                                                                    tgt = tgt,
-                                                                                    alg = PseudoInverseFallback(),
+                                                                                    target = tgt,
+                                                                                    solve = PseudoInverseFallback(),
                                                                                     intercept = intercept),
                                                      Zd, Xc, Wc)
                     @test pif.eps ≈ linear.eps
                     @test pif.f ≈
                           cross_sectional_regression(CrossSectionalLinearRegression(;
-                                                                                    alg = PseudoInverseFallback(),
+                                                                                    solve = PseudoInverseFallback(),
                                                                                     intercept = intercept),
                                                      Zd, Xc, Wc).f
                 end
                 @test_throws "has rank $(size(Zd, 2) - 1)" cross_sectional_regression(CrossSectionalTargetRegression(;
-                                                                                                                     tgt = tgt,
-                                                                                                                     alg = RankDeficiencyRefusal(),
+                                                                                                                     target = tgt,
+                                                                                                                     solve = RankDeficiencyRefusal(),
                                                                                                                      intercept = intercept),
                                                                                       Zd,
                                                                                       Xc,
@@ -2051,8 +2061,8 @@ struct BareTestRegression <: PortfolioOptimisers.AbstractCrossSectionalRegressio
                 # factorisation decides the factor returns, and the fitted values stay those
                 # of the linear member.
                 unchecked = cross_sectional_regression(CrossSectionalTargetRegression(;
-                                                                                      tgt = tgt,
-                                                                                      alg = UncheckedSolve(),
+                                                                                      target = tgt,
+                                                                                      solve = UncheckedSolve(),
                                                                                       intercept = intercept),
                                                        Zd, Xc, Wc)
                 @test unchecked.eps ≈ linear.eps
@@ -2064,7 +2074,7 @@ struct BareTestRegression <: PortfolioOptimisers.AbstractCrossSectionalRegressio
             end
             # A full-rank design passes the refusal of every target, with the intercept.
             refused = cross_sectional_regression(CrossSectionalTargetRegression(;
-                                                                                alg = RankDeficiencyRefusal(),
+                                                                                solve = RankDeficiencyRefusal(),
                                                                                 intercept = intercept),
                                                  Zc, Xc, Wc)
             plain = cross_sectional_regression(CrossSectionalLinearRegression(;
@@ -2104,7 +2114,7 @@ struct BareTestRegression <: PortfolioOptimisers.AbstractCrossSectionalRegressio
         # A generalised linear model of the Normal family is the same least squares, so the
         # target field really is the seam it claims to be.
         glm = cross_sectional_regression(CrossSectionalTargetRegression(;
-                                                                        tgt = GeneralisedLinearModel()),
+                                                                        target = GeneralisedLinearModel()),
                                          Zc, Xc, Wc)
         @test glm.f ≈
               cross_sectional_regression(CrossSectionalLinearRegression(), Zc, Xc, Wc).f
@@ -2135,7 +2145,7 @@ struct BareTestRegression <: PortfolioOptimisers.AbstractCrossSectionalRegressio
         # The refusal of `RankDeficiencyRefusal` also covers the empty cross-section, whose
         # rank is zero.
         @test_throws ArgumentError cross_sectional_regression(CrossSectionalLinearRegression(;
-                                                                                             alg = RankDeficiencyRefusal()),
+                                                                                             solve = RankDeficiencyRefusal()),
                                                               Z, X, We)
     end
 
@@ -2153,8 +2163,8 @@ struct BareTestRegression <: PortfolioOptimisers.AbstractCrossSectionalRegressio
         Zd[:, 2, :] = 2 .* Zd[:, 1, :]
         We = copy(W)
         We[2, :] .= 0.0
-        for cre in (CrossSectionalLinearRegression(; alg = RankDeficiencyRefusal()),
-                    CrossSectionalTargetRegression(; alg = RankDeficiencyRefusal()))
+        for cre in (CrossSectionalLinearRegression(; solve = RankDeficiencyRefusal()),
+                    CrossSectionalTargetRegression(; solve = RankDeficiencyRefusal()))
             m0 = message(() -> cross_sectional_regression(cre, Zd, Xc, Wc))
             @test message(() -> PO.cross_sectional_block_regression(cre, Zd, Xc, Wc, 0)) ==
                   m0
@@ -2186,23 +2196,23 @@ struct BareTestRegression <: PortfolioOptimisers.AbstractCrossSectionalRegressio
 
     @testset "The coefficient of determination" begin
         csr = cross_sectional_regression(CrossSectionalLinearRegression(), Z, X, W)
-        r2 = cross_sectional_r2(csr, Z, X, W)
+        r2 = cross_sectional_regression_r2(csr, Z, X, W)
         @test length(r2) == size(X, 1)
         @test all(x -> 0 <= x <= 1, r2)
-        @test mean_cross_sectional_r2(csr, Z, X, W) ≈ sum(r2) / length(r2)
+        @test mean_cross_sectional_regression_r2(csr, Z, X, W) ≈ sum(r2) / length(r2)
         # An exact fit scores one. Four assets and four factors leave no residual.
         Ze = Zc[1:size(Zc, 2), :, :]
         Xe = Xc[:, 1:size(Zc, 2)]
         We = Wc[:, 1:size(Zc, 2)]
         exact = cross_sectional_regression(CrossSectionalLinearRegression(), Ze, Xe, We)
-        @test cross_sectional_r2(exact, Ze, Xe, We) ≈ ones(size(Ze, 3))
+        @test cross_sectional_regression_r2(exact, Ze, Xe, We) ≈ ones(size(Ze, 3))
         # An observation with no eligible asset has no ratio, and the mean skips it.
         Wn = copy(W)
         Wn[2, :] .= 0.0
         csn = cross_sectional_regression(CrossSectionalLinearRegression(), Z, X, Wn)
-        r2n = cross_sectional_r2(csn, Z, X, Wn)
+        r2n = cross_sectional_regression_r2(csn, Z, X, Wn)
         @test isnan(r2n[2])
-        @test mean_cross_sectional_r2(csn, Z, X, Wn) ≈
+        @test mean_cross_sectional_regression_r2(csn, Z, X, Wn) ≈
               sum(filter(isfinite, r2n)) / count(isfinite, r2n)
         # A cross-section whose returns are all equal has a zero total sum of squares, so
         # its ratio is undefined too, and a panel of such observations has no mean at all.
@@ -2210,8 +2220,37 @@ struct BareTestRegression <: PortfolioOptimisers.AbstractCrossSectionalRegressio
         Xf = ones(2, 3)
         Wf = ones(2, 3)
         csf = cross_sectional_regression(CrossSectionalLinearRegression(), Zf, Xf, Wf)
-        @test all(isnan, cross_sectional_r2(csf, Zf, Xf, Wf))
-        @test isnan(mean_cross_sectional_r2(csf, Zf, Xf, Wf))
+        @test all(isnan, cross_sectional_regression_r2(csf, Zf, Xf, Wf))
+        @test isnan(mean_cross_sectional_regression_r2(csf, Zf, Xf, Wf))
+        # Unequal weights round the mean of equal returns away from their common value. The
+        # ratio then divided two rounding residues, and could fall below -1e31.
+        rngq = StableRNG(97531864)
+        for n in 3:7, _ in 1:50
+            Zq = randn(rngq, n, 1, 1)
+            Xq = fill(randn(rngq), 1, n)
+            Wq = rand(rngq, 1, n)
+            csq = cross_sectional_regression(CrossSectionalLinearRegression(), Zq, Xq, Wq)
+            @test isnan(cross_sectional_regression_r2(csq, Zq, Xq, Wq)[1])
+        end
+    end
+
+    @testset "The three methods of the coefficient of determination agree" begin
+        # The method on the fit reads the returns, and the method on bare histories rebuilds
+        # them from the residuals. A pair of weight zero with a gap leaves both.
+        Xg = float.(X)
+        Wg = float.(W)
+        Wg[1, 1] = 0.0
+        Xg[1, 1] = NaN
+        csg = cross_sectional_regression(CrossSectionalLinearRegression(), Z, Xg, Wg)
+        direct = cross_sectional_regression_r2(csg, Z, Xg, Wg)
+        rebuilt = cross_sectional_regression_r2(Z, csg.f, csg.eps, Wg)
+        @test isapprox(direct, rebuilt; rtol = 1e-8, nans = true)
+        # The method on the fit refuses a gap with a positive weight, and the other leaves
+        # the pair out.
+        Wb = copy(Wg)
+        Wb[1, 1] = 1.0
+        @test_throws PO.IsNonFiniteError cross_sectional_regression_r2(csg, Z, Xg, Wb)
+        @test isfinite(cross_sectional_regression_r2(Z, csg.f, csg.eps, Wb)[1])
     end
 
     @testset "The systematic part on a tensor the fit did not see" begin
@@ -2252,8 +2291,8 @@ struct BareTestRegression <: PortfolioOptimisers.AbstractCrossSectionalRegressio
         mark = falses(T, N)
         mark[1:2, 4] .= true
         for cre in (CrossSectionalLinearRegression(), CrossSectionalTargetRegression(),
-                    CrossSectionalTargetRegression(; tgt = GeneralisedLinearModel()),
-                    CrossSectionalLinearRegression(; alg = MinimumNormSolve()))
+                    CrossSectionalTargetRegression(; target = GeneralisedLinearModel()),
+                    CrossSectionalLinearRegression(; solve = MinimumNormSolve()))
             csr = cross_sectional_regression(cre, Zh, Xh, Wh)
             # The pair of zero weight at observation 3 left the fit, so it has no mark.
             @test csr.h1 == mark
@@ -2274,7 +2313,7 @@ struct BareTestRegression <: PortfolioOptimisers.AbstractCrossSectionalRegressio
         glmp = PortfolioOptimisers.GLM
         nrm = PortfolioOptimisers.Distributions.Normal()
         glm = GeneralisedLinearModel(; args = (nrm, glmp.LogLink()))
-        @test !ls(CrossSectionalTargetRegression(; tgt = glm))
+        @test !ls(CrossSectionalTargetRegression(; target = glm))
         @test ls(GeneralisedLinearModel(; args = (nrm, glmp.IdentityLink())))
         @test !ls(LeverageTestTarget())
         # The mask on its own: no row or no column marks nothing, a zero design has rank zero
@@ -2448,11 +2487,12 @@ struct BareTestRegression <: PortfolioOptimisers.AbstractCrossSectionalRegressio
         @test csr32.f ≈ [1.0f0; 2.0f0;;]
         # The coefficient of determination follows the fit's type rather than the `NaN` it
         # is filled with, and its mean does too.
-        r2 = cross_sectional_r2(csr32, Array{Float32}(Zi), Float32.(Xi), Float32.(Wi))
+        r2 = cross_sectional_regression_r2(csr32, Array{Float32}(Zi), Float32.(Xi),
+                                           Float32.(Wi))
         @test eltype(r2) == Float32
         @test r2 ≈ ones(Float32, 2)
-        @test mean_cross_sectional_r2(csr32, Array{Float32}(Zi), Float32.(Xi),
-                                      Float32.(Wi)) isa Float32
+        @test mean_cross_sectional_regression_r2(csr32, Array{Float32}(Zi), Float32.(Xi),
+                                                 Float32.(Wi)) isa Float32
         # A `Rational` panel keeps its type in `f`, but both members solve in floating
         # point, so the fit lands near the exact slope 13//14 rather than on it, #1352. The
         # float reference carries the tolerance, because `≈` of two `Rational`s has none.
@@ -2640,12 +2680,13 @@ const ORACLE_W1_B = [0.3333333333333333 0.16666666666666666 0.5 0.0
         @test PortfolioOptimisers.cross_sectional_cap_weights(0.0, mcap, mask) ==
               [1.0 1.0 0.0; 0.0 1.0 1.0]
         # Both members read the capitalisation the same way.
-        @test PortfolioOptimisers.cs_weights_initial(MarketCapWeights(; p = 0.5), mcap,
-                                                     mask) ==
-              PortfolioOptimisers.cs_weights_initial(BlendedInverseVarianceWeights(;
-                                                                                   p = 0.5,
-                                                                                   lambda = 0.3),
-                                                     mcap, mask)
+        @test PortfolioOptimisers.cross_sectional_weights_initial(MarketCapWeights(;
+                                                                                   p = 0.5),
+                                                                  mcap, mask) ==
+              PortfolioOptimisers.cross_sectional_weights_initial(BlendedInverseVarianceWeights(;
+                                                                                                p = 0.5,
+                                                                                                lambda = 0.3),
+                                                                  mcap, mask)
         # The weights take the type the power lands in, and coerce nothing. An integer
         # panel raised to an integer power stays integer, a fractional power lands in a
         # float, and a `Float32` panel stays `Float32`.
@@ -2725,15 +2766,15 @@ const ORACLE_W1_B = [0.3333333333333333 0.16666666666666666 0.5 0.0
         @test isnan(IV3[3, 1])
         @test IV3[3, 2] ≈ 0.125
         @test_throws DimensionMismatch lagged(eps, trues(3, 3))
-        @test_throws PortfolioOptimisers.IsEmptyError PortfolioOptimisers.cs_weights_refine(BlendedInverseVarianceWeights(;
-                                                                                                                          lambda = 0.5),
-                                                                                            zeros(0,
-                                                                                                  0),
-                                                                                            zeros(0,
-                                                                                                  0),
-                                                                                            SimpleVariance(),
-                                                                                            falses(0,
-                                                                                                   0))
+        @test_throws PortfolioOptimisers.IsEmptyError PortfolioOptimisers.cross_sectional_weights_refine(BlendedInverseVarianceWeights(;
+                                                                                                                                       lambda = 0.5),
+                                                                                                         zeros(0,
+                                                                                                               0),
+                                                                                                         zeros(0,
+                                                                                                               0),
+                                                                                                         SimpleVariance(),
+                                                                                                         falses(0,
+                                                                                                                0))
     end
 
     @testset "The bounds cap an extreme inverse variance" begin
@@ -2769,10 +2810,10 @@ const ORACLE_W1_B = [0.3333333333333333 0.16666666666666666 0.5 0.0
     @testset "The port reproduces the stored oracle" begin
         rwA = BlendedInverseVarianceWeights(; p = 1.0, lambda = 0.5, ratio = 20.0,
                                             wins = (0.025, 0.975))
-        W0A = PortfolioOptimisers.cs_weights_initial(rwA, MCAP_A, MASK_A)
+        W0A = PortfolioOptimisers.cross_sectional_weights_initial(rwA, MCAP_A, MASK_A)
         @test W0A == MCAP_A
-        W1A = PortfolioOptimisers.cs_weights_refine(rwA, W0A, EPS_A, SimpleVariance(),
-                                                    MASK_A)
+        W1A = PortfolioOptimisers.cross_sectional_weights_refine(rwA, W0A, EPS_A,
+                                                                 SimpleVariance(), MASK_A)
         # Cell by cell. Measured maxrel 2.2e-16 and 3.4e-16 on the two cases: the round-off
         # of the two normalisations, summed in another order. `1e-14` is about thirty times
         # the worst value.
@@ -2780,14 +2821,14 @@ const ORACLE_W1_B = [0.3333333333333333 0.16666666666666666 0.5 0.0
 
         rwB = BlendedInverseVarianceWeights(; p = 0.5, lambda = 1.0, ratio = 2.0,
                                             wins = (0.1, 0.9))
-        W0B = PortfolioOptimisers.cs_weights_initial(rwB, MCAP_B, MASK_B)
+        W0B = PortfolioOptimisers.cross_sectional_weights_initial(rwB, MCAP_B, MASK_B)
         @test W0B == [20.0 10.0 30.0 0.0
                       20.0 10.0 0.0 40.0
                       20.0 10.0 30.0 40.0
                       0.0 10.0 30.0 40.0
                       20.0 0.0 30.0 40.0]
-        W1B = PortfolioOptimisers.cs_weights_refine(rwB, W0B, EPS_B, SimpleVariance(),
-                                                    MASK_B)
+        W1B = PortfolioOptimisers.cross_sectional_weights_refine(rwB, W0B, EPS_B,
+                                                                 SimpleVariance(), MASK_B)
         @test parity_compare(W1B, ORACLE_W1_B; rtol = 1e-14, name = "case B").ok
         # An ineligible pair carries no weight at all.
         @test all(iszero, W1B[.!MASK_B])
@@ -2800,9 +2841,13 @@ const ORACLE_W1_B = [0.3333333333333333 0.16666666666666666 0.5 0.0
              (EPS_B, MASK_B, MCAP_B, 0.0, 0.25, 20.0, (0.05, 0.95)))
             alg = BlendedInverseVarianceWeights(; p = p, lambda = lambda, ratio = ratio,
                                                 wins = wins)
-            W0 = PortfolioOptimisers.cs_weights_initial(alg, iszero(p) ? nothing : mcap,
-                                                        mask)
-            W1 = PortfolioOptimisers.cs_weights_refine(alg, W0, eps, SimpleVariance(), mask)
+            W0 = PortfolioOptimisers.cross_sectional_weights_initial(alg, if iszero(p)
+                                                                         nothing
+                                                                     else
+                                                                         mcap
+                                                                     end, mask)
+            W1 = PortfolioOptimisers.cross_sectional_weights_refine(alg, W0, eps,
+                                                                    SimpleVariance(), mask)
             V = reference_variance_series(eps)
             # Cell by cell. Measured maxrel 1.3e-16 or less on the three cases.
             E = reference_blended_weights(V, W0, mask, lambda, ratio, wins)
@@ -2812,8 +2857,9 @@ const ORACLE_W1_B = [0.3333333333333333 0.16666666666666666 0.5 0.0
 
     @testset "The warm-up rows fall back to the cap weights" begin
         alg = BlendedInverseVarianceWeights(; p = 1.0, lambda = 1.0, ratio = 20.0)
-        W0 = PortfolioOptimisers.cs_weights_initial(alg, MCAP_A, MASK_A)
-        W1 = PortfolioOptimisers.cs_weights_refine(alg, W0, EPS_A, SimpleVariance(), MASK_A)
+        W0 = PortfolioOptimisers.cross_sectional_weights_initial(alg, MCAP_A, MASK_A)
+        W1 = PortfolioOptimisers.cross_sectional_weights_refine(alg, W0, EPS_A,
+                                                                SimpleVariance(), MASK_A)
         # Rows 1 and 2 carry no variance estimate, so they take the normalised cap weights
         # even at a blend of one, which asks for the inverse variance component alone.
         cap = MCAP_A ./ sum(MCAP_A; dims = 2)
@@ -2824,19 +2870,21 @@ const ORACLE_W1_B = [0.3333333333333333 0.16666666666666666 0.5 0.0
 
     @testset "A later residual moves no earlier weight" begin
         alg = BlendedInverseVarianceWeights(; p = 1.0, lambda = 0.5)
-        W0 = PortfolioOptimisers.cs_weights_initial(alg, MCAP_A, MASK_A)
-        W1 = PortfolioOptimisers.cs_weights_refine(alg, W0, EPS_A, SimpleVariance(), MASK_A)
+        W0 = PortfolioOptimisers.cross_sectional_weights_initial(alg, MCAP_A, MASK_A)
+        W1 = PortfolioOptimisers.cross_sectional_weights_refine(alg, W0, EPS_A,
+                                                                SimpleVariance(), MASK_A)
         # The weight of the last observation reads every earlier residual and none of its
         # own, so changing the last residual moves no weight at all.
         late = copy(EPS_A)
         late[4, :] = [5.0, -5.0, 5.0]
-        @test PortfolioOptimisers.cs_weights_refine(alg, W0, late, SimpleVariance(),
-                                                    MASK_A) == W1
+        @test PortfolioOptimisers.cross_sectional_weights_refine(alg, W0, late,
+                                                                 SimpleVariance(),
+                                                                 MASK_A) == W1
         # Changing an earlier residual moves every weight that reads it, and no other.
         early = copy(EPS_A)
         early[2, :] = [5.0, -5.0, 5.0]
-        W1b = PortfolioOptimisers.cs_weights_refine(alg, W0, early, SimpleVariance(),
-                                                    MASK_A)
+        W1b = PortfolioOptimisers.cross_sectional_weights_refine(alg, W0, early,
+                                                                 SimpleVariance(), MASK_A)
         @test W1b[1:2, :] == W1[1:2, :]
         @test W1b[3, :] != W1[3, :]
         @test W1b[4, :] != W1[4, :]
@@ -2844,15 +2892,16 @@ const ORACLE_W1_B = [0.3333333333333333 0.16666666666666666 0.5 0.0
 
     @testset "The realised blend equals the nominal shrinkage" begin
         rwcap = MarketCapWeights(; p = 0.5)
-        W0 = PortfolioOptimisers.cs_weights_initial(rwcap, MCAP_B, MASK_B)
+        W0 = PortfolioOptimisers.cross_sectional_weights_initial(rwcap, MCAP_B, MASK_B)
         cap = W0 ./ sum(W0; dims = 2)
         pure = BlendedInverseVarianceWeights(; p = 0.5, lambda = 1.0)
-        Wiv = PortfolioOptimisers.cs_weights_refine(pure, W0, EPS_B, SimpleVariance(),
-                                                    MASK_B)
+        Wiv = PortfolioOptimisers.cross_sectional_weights_refine(pure, W0, EPS_B,
+                                                                 SimpleVariance(), MASK_B)
         for lambda in (0.0, 0.25, 0.5, 0.75, 1.0)
             alg = BlendedInverseVarianceWeights(; p = 0.5, lambda = lambda)
-            W1 = PortfolioOptimisers.cs_weights_refine(alg, W0, EPS_B, SimpleVariance(),
-                                                       MASK_B)
+            W1 = PortfolioOptimisers.cross_sectional_weights_refine(alg, W0, EPS_B,
+                                                                    SimpleVariance(),
+                                                                    MASK_B)
             # Every eligible observation sums to one, so the two components enter in the
             # proportion the caller wrote.
             @test all(x -> isapprox(x, 1.0), sum(W1; dims = 2))
@@ -2866,9 +2915,10 @@ const ORACLE_W1_B = [0.3333333333333333 0.16666666666666666 0.5 0.0
                 true true true
                 true true true]
         alg = BlendedInverseVarianceWeights(; p = 0.5, lambda = 0.5)
-        W0 = PortfolioOptimisers.cs_weights_initial(alg, MCAP_A, mask)
+        W0 = PortfolioOptimisers.cross_sectional_weights_initial(alg, MCAP_A, mask)
         @test all(iszero, W0[2, :])
-        W1 = PortfolioOptimisers.cs_weights_refine(alg, W0, EPS_A, SimpleVariance(), mask)
+        W1 = PortfolioOptimisers.cross_sectional_weights_refine(alg, W0, EPS_A,
+                                                                SimpleVariance(), mask)
         @test all(iszero, W1[2, :])
         @test all(isfinite, W1)
         @test isapprox(sum(W1[4, :]), 1.0)
@@ -2882,9 +2932,10 @@ const ORACLE_W1_B = [0.3333333333333333 0.16666666666666666 0.5 0.0
                -0.03 0.05 0.01
                0.04 0.05 0.02]
         alg = BlendedInverseVarianceWeights(; p = 0.0, lambda = 1.0, ratio = 20.0)
-        W0 = PortfolioOptimisers.cs_weights_initial(alg, nothing, trues(4, 3))
-        W1 = PortfolioOptimisers.cs_weights_refine(alg, W0, eps, SimpleVariance(),
-                                                   trues(4, 3))
+        W0 = PortfolioOptimisers.cross_sectional_weights_initial(alg, nothing, trues(4, 3))
+        W1 = PortfolioOptimisers.cross_sectional_weights_refine(alg, W0, eps,
+                                                                SimpleVariance(),
+                                                                trues(4, 3))
         @test all(isfinite, W1)
         @test all(x -> isapprox(x, 1.0), sum(W1; dims = 2))
         # The capped asset carries exactly `ratio` times the median of the row.
@@ -2895,22 +2946,25 @@ const ORACLE_W1_B = [0.3333333333333333 0.16666666666666666 0.5 0.0
 
     @testset "The refine step refuses a malformed design" begin
         alg = BlendedInverseVarianceWeights(; lambda = 0.5)
-        @test_throws DimensionMismatch PortfolioOptimisers.cs_weights_refine(alg,
-                                                                             ones(4, 3),
-                                                                             EPS_B,
-                                                                             SimpleVariance(),
-                                                                             MASK_A)
-        @test_throws PortfolioOptimisers.IsNonFiniteError PortfolioOptimisers.cs_weights_refine(alg,
-                                                                                                fill(NaN,
-                                                                                                     4,
-                                                                                                     3),
-                                                                                                EPS_A,
-                                                                                                SimpleVariance(),
-                                                                                                MASK_A)
-        @test_throws DomainError PortfolioOptimisers.cs_weights_refine(alg, -ones(4, 3),
-                                                                       EPS_A,
-                                                                       SimpleVariance(),
-                                                                       MASK_A)
+        @test_throws DimensionMismatch PortfolioOptimisers.cross_sectional_weights_refine(alg,
+                                                                                          ones(4,
+                                                                                               3),
+                                                                                          EPS_B,
+                                                                                          SimpleVariance(),
+                                                                                          MASK_A)
+        @test_throws PortfolioOptimisers.IsNonFiniteError PortfolioOptimisers.cross_sectional_weights_refine(alg,
+                                                                                                             fill(NaN,
+                                                                                                                  4,
+                                                                                                                  3),
+                                                                                                             EPS_A,
+                                                                                                             SimpleVariance(),
+                                                                                                             MASK_A)
+        @test_throws DomainError PortfolioOptimisers.cross_sectional_weights_refine(alg,
+                                                                                    -ones(4,
+                                                                                          3),
+                                                                                    EPS_A,
+                                                                                    SimpleVariance(),
+                                                                                    MASK_A)
     end
 end
 
@@ -2989,7 +3043,7 @@ using Dates
         # Every optional field after `b` reads back as `nothing` when it was not given.
         @test all(isnothing,
                   (csfm.csr, csfm.Ms, csfm.vs, csfm.esigma, csfm.rw, csfm.bw, csfm.fam,
-                   csfm.fcb, csfm.lag, csfm.rf, csfm.fx, csfm.fr))
+                   csfm.fcb, csfm.lag, csfm.forecast, csfm.fx, csfm.fr))
     end
 
     @testset "A re-basis makes L narrower than M" begin
@@ -3143,19 +3197,28 @@ using Dates
                                                    weights = [0.5, -0.5])
         i = [3, 1]
         for rf in (stated, fitted)
-            v = PortfolioOptimisers.port_opt_view(full_model(; rf = rf), i)
-            @test v.rf.mu == rf.mu[i]
-            @test isnothing(rf.hist) ? isnothing(v.rf.hist) : v.rf.hist == rf.hist[:, i]
+            v = PortfolioOptimisers.port_opt_view(full_model(; forecast = rf), i)
+            @test v.forecast.mu == rf.mu[i]
+            @test if isnothing(rf.hist)
+                isnothing(v.forecast.hist)
+            else
+                v.forecast.hist == rf.hist[:, i]
+            end
         end
-        @test PortfolioOptimisers.port_opt_view(full_model(; rf = fitted), i).rf.weights ===
+        @test PortfolioOptimisers.port_opt_view(full_model(; forecast = fitted), i).forecast.weights ===
               fitted.weights
         # The guard reads the two fields every member answers, and never a member's own.
         @test_throws DimensionMismatch CrossSectionalFactorModel(; M = M, b = b,
-                                                                 rf = CustomValueReturnForecastResult(;
-                                                                                                      mu = [0.1,
-                                                                                                            0.2]))
+                                                                 forecast = CustomValueReturnForecastResult(;
+                                                                                                            mu = [0.1,
+                                                                                                                  0.2]))
         @test_throws DimensionMismatch CrossSectionalFactorModel(; M = M[1:2, :],
-                                                                 b = b[1:2], rf = fitted)
+                                                                 b = b[1:2],
+                                                                 forecast = fitted)
+        @test_throws "forecast.mu (2) must match the asset count (3)" PortfolioOptimisers.assert_return_forecast_assets(CustomValueReturnForecastResult(;
+                                                                                                                                                        mu = [0.1,
+                                                                                                                                                              0.2]),
+                                                                                                                        3)
     end
 
     @testset "A view keeps an unset L unset" begin
@@ -3473,28 +3536,28 @@ end
     # recovered loadings and intercept rebuild on the original factors.
     function gap(re, y)
         x1, Vp, mu, sigma = PO.prep_dim_red_reg(re, F)
-        fitted = S.predict(S.fit(factory(re.retgt, InterceptColumn(1)), x1, y), x1)
+        fitted = S.predict(S.fit(factory(re.target, InterceptColumn(1)), x1, y), x1)
         beta = PO._regression(re, y, mu, sigma, x1, Vp, 1).beta
         return maximum(abs.(fitted .- (beta[1] .+ F * beta[2:end])))
     end
-    weighted(tgt) = factory(DimensionReductionRegression(; retgt = tgt), aw)
+    weighted(tgt) = factory(DimensionReductionRegression(; target = tgt), aw)
     en = ElasticNet(; strength = FixedStrength(; gamma = 0.02))
     for re in
-        (DimensionReductionRegression(; retgt = en), weighted(LinearModel()), weighted(en),
+        (DimensionReductionRegression(; target = en), weighted(LinearModel()), weighted(en),
          weighted(ElasticNet()),
          weighted(ElasticNet(; strength = FixedStrength(; gamma = 0.02),
                              ve = SimpleVariance())))
         @test gap(re, X[:, 1]) < 1e-14
     end
-    @test weighted(en).retgt.w === aw && weighted(en).ve.w === aw
+    @test weighted(en).target.w === aw && weighted(en).ve.w === aw
     # The penalty shrinks the loadings and keeps the intercept unpenalised: at a strength
     # that zeroes every slope, the intercept is the weighted mean of each asset.
     big = ElasticNet(; strength = FixedStrength(; gamma = 1e10))
     rb = regression(weighted(big), X, F)
     @test rb.b ≈ vec(mean(X, aw; dims = 1)) && all(iszero, rb.M)
-    @test regression(DimensionReductionRegression(; retgt = big), X, F).b ≈
+    @test regression(DimensionReductionRegression(; target = big), X, F).b ≈
           vec(mean(X; dims = 1))
-    @test norm(regression(DimensionReductionRegression(; retgt = en), X, F).M) <
+    @test norm(regression(DimensionReductionRegression(; target = en), X, F).M) <
           norm(regression(DimensionReductionRegression(), X, F).M)
     # An unpenalised target ignores the call, so the default fit does not move.
     @test factory(LinearModel(), InterceptColumn(1)) === LinearModel()
@@ -3504,7 +3567,7 @@ end
     rl = regression(DimensionReductionRegression(), X, F)
     x1, Vp, mu, sigma = PO.prep_dim_red_reg(DimensionReductionRegression(), F)
     @test eltype(rl.edof) == Int && rl.edof == fill(size(x1, 1) - size(x1, 2), N)
-    re = DimensionReductionRegression(; retgt = ElasticNet())
+    re = DimensionReductionRegression(; target = ElasticNet())
     rn = regression(re, X, F)
     x1, Vp, mu, sigma = PO.prep_dim_red_reg(re, F)
     counts = [S.fit(factory(ElasticNet(), InterceptColumn(1)), x1, X[:, i]).rdof

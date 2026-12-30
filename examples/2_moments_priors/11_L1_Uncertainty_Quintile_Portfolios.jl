@@ -137,9 +137,9 @@ count or as a fraction, and it finds the radius. We build the set for 20 % of th
 =#
 
 ue = CharacteristicUncertaintySet(; pe = EmpiricalPrior(),
-                                  alg = L1UncertaintySetAlgorithm(;
-                                                                  method = ActiveAssetsUncertaintyAlgorithm(;
-                                                                                                            active = 0.2)))
+                                  shape = L1UncertaintySetAlgorithm(;
+                                                                    radius = ActiveAssetsUncertaintyAlgorithm(;
+                                                                                                              active = 0.2)))
 mu_ucs(ue, rd)
 
 #=
@@ -154,8 +154,8 @@ two.
 targets = 1:N
 sweep = map(targets) do q
     alg = L1UncertaintySetAlgorithm(;
-                                    method = ActiveAssetsUncertaintyAlgorithm(; active = q))
-    eps = mu_ucs(CharacteristicUncertaintySet(; alg = alg), rd).eps
+                                    radius = ActiveAssetsUncertaintyAlgorithm(; active = q))
+    eps = mu_ucs(CharacteristicUncertaintySet(; shape = alg), rd).eps
     w = long_only(L1UncertaintySet(; eps = eps))
     return (; q = q, eps = eps, active = count(>(1e-6), w), max_weight = maximum(w),
             hhi = sum(abs2, w))

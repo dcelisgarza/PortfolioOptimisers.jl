@@ -225,7 +225,7 @@ number at every observation, over a universe that moved.
 =#
 
 (length(mpr.mrd.X), all(isfinite, mpr.mrd.X),
- expected_risk(LowOrderMoment(; alg = SecondMoment()), mpr))
+ expected_risk(LowOrderMoment(; moment = SecondMoment()), mpr))
 
 #=
 A fill and a filter change the universe itself. [`PriceGapFill`](@ref) states a price across the
@@ -268,7 +268,7 @@ P_online[1:60, late] .= NaN
 P_online[(T - 39):T, dead] .= NaN
 rd_online = prices_to_returns(TimeArray(timestamp(X), P_online, colnames(X)))
 cv_online = OnlineIndexWalkForward(20, 1)
-pred_online = cross_val_predict(OnlinePortfolioSelection(; alg = ExponentiatedGradient()),
+pred_online = cross_val_predict(OnlinePortfolioSelection(; rule = ExponentiatedGradient()),
                                 rd_online, cv_online)
 w_online = reduce(hcat, [p.res.w for p in pred_online.pred])
 

@@ -1,5 +1,5 @@
 ```@meta
-Description = "Mean Risk, public API of PortfolioOptimisers.jl: MeanRiskResult, MeanRisk, factory, port_opt_view, _optimise, needs_previous_weights."
+Description = "Mean Risk, public API of PortfolioOptimisers.jl: MeanRiskResult, MeanRisk, factory, port_opt_view, optimise_once, needs_previous_weights."
 ```
 
 # Mean Risk
@@ -10,7 +10,7 @@ MeanRisk
 factory(res::MeanRiskResult, fb::Option{<:OptE_Opt_FbChain})
 factory(mr::MeanRisk, w::AbstractVector)
 port_opt_view(mr::MeanRisk, i, X::MatNum, args...)
-_optimise(mr::MeanRisk, rd::Option{<:ReturnsResult} = nothing)
+optimise_once(mr::MeanRisk, rd::Option{<:ReturnsResult} = nothing)
 needs_previous_weights(opt::MeanRisk)
 ```
 

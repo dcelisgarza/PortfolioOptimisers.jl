@@ -11,6 +11,6 @@ cross_sectional_cap_weights
 cross_sectional_lagged_inverse
 cross_sectional_winsorise!
 cross_sectional_median_cap!
-cs_weights_blend
+cross_sectional_weights_blend
 cross_sectional_leave_out!
 ```

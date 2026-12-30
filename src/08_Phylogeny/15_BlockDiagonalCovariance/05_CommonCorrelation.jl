@@ -15,11 +15,11 @@ The rule treats the pairs as follows:
   - With `bcor = nothing`, a pair is unfitted when the covariance estimator gives it no finite entry. It is also unfitted when one of the two assets has a single value over the observations that they share. Such a pair has no correlation, and one shared observation or none is such a case. An estimator can write zero for the pair, as [`ExpWeightedCovariance`](@ref) does, and that zero is no measurement.
   - A block with no fitted pair has nothing to reduce. Each pair then takes the rule in the field `unfitted` of `bcor`, or the entry of the covariance estimator with `bcor = nothing`.
   - A measure whose weights are zero at every fitted pair has no value. The block then has the numbers of `bcor` alone. The fitted pairs keep their correlations, and each unfitted pair takes the rule in the field `unfitted`.
-  - A [`DynamicAbstractWeights`](@ref) in `measure` that gives a negative weight is an error, see [`measure_weights`](@ref).
+  - An [`AbstractDynamicWeights`](@ref) in `measure` that gives a negative weight is an error, see [`measure_weights`](@ref).
   - A block of two assets has one pair, so its mean is the correlation of that pair.
   - A measure with fixed weights takes one weight for each pair, so ``N (N - 1) / 2`` weights for a block of ``N`` assets. The pairs go down the columns of the upper triangle: ``(1, 2)``, ``(1, 3)``, ``(2, 3)``, ``(1, 4)``. The weights of the unfitted pairs are cut. Such a measure thus fits blocks of one size alone.
 
-The check of `weak` in [`BlockDiagonalCovariance`](@ref) reads the measured correlations of the fitted pairs, before the mean hides a wrong label. In a block with no mean, it reads the numbers that the pairs then take, as it does under the rule in `bcor` alone. It reads no stated number.
+The check of `min_group_cor` in [`BlockDiagonalCovariance`](@ref) reads the measured correlations of the fitted pairs, before the mean hides a wrong label. In a block with no mean, it reads the numbers that the pairs then take, as it does under the rule in `bcor` alone. It reads no stated number.
 
 The repair of the block still runs. A block of ``N`` assets with one correlation is positive definite when the number is above ``-1 / (N - 1)`` and below one. The size of a block is not known before the fit, so the constructor cannot refuse a smaller number. [`ClippedNearestCorrelation`](@ref), the default repair, gives such a block ``-1 / (N - 1)`` up to its tolerance. The pairs of [`PairwiseRows`](@ref) read different observations, so their mean can need the repair too. With `pdm = nothing` the number stays.
 
@@ -85,7 +85,7 @@ CommonCorrelation
 """
 @concrete struct CommonCorrelation <: AbstractBlockCorrelation
     """
-    The one correlation of a block. A [`VectorToScalarMeasure`](@ref) or a function reduces the correlations of the fitted pairs to it. A number is the correlation of each block. Each value must lie in the closed interval from minus one to one.
+    The one correlation of a block. An [`AbstractVectorToScalarMeasure`](@ref) or a function reduces the correlations of the fitted pairs to it. A number is the correlation of each block. Each value must lie in the closed interval from minus one to one.
     """
     measure
     """
@@ -162,9 +162,10 @@ function block_correlation(bcor::CommonCorrelation{<:Number},
                            ::SharedRowSample, mem::VecInt)
     return fill_correlation!(similar(R, length(mem), length(mem)), bcor.measure)
 end
-function block_correlation(::CommonCorrelation{<:Union{VectorToScalarMeasure, Function},
-                                               Nothing}, ::StatsBase.CovarianceEstimator,
-                           ::MatNum, L::MatNum, smp::SharedRowSample, mem::VecInt)
+function block_correlation(::CommonCorrelation{<:Union{AbstractVectorToScalarMeasure,
+                                                       Function}, Nothing},
+                           ::StatsBase.CovarianceEstimator, ::MatNum, L::MatNum,
+                           smp::SharedRowSample, mem::VecInt)
     # The entries read every shared row, so the start of a Known Group cuts none.
     B = L[mem, mem]
     rows = falses(size(smp.X, 1))
@@ -179,8 +180,8 @@ end
 function mark_gaps!(bcor::CommonCorrelation, R::MatNum, S::MatNum)
     return mark_gaps!(bcor.bcor, R, S)
 end
-function mark_gaps!(::CommonCorrelation{<:Union{VectorToScalarMeasure, Function}, Nothing},
-                    R::MatNum, S::MatNum)
+function mark_gaps!(::CommonCorrelation{<:Union{AbstractVectorToScalarMeasure, Function},
+                                        Nothing}, R::MatNum, S::MatNum)
     R .= ifelse.(isfinite.(S), R, eltype(R)(NaN))
     return R
 end
@@ -217,7 +218,7 @@ end
 
 Finish the correlation of a block with the numbers that need the whole block, and answer whether the block had no average.
 
-[`write_blocks!`](@ref) calls it after the check of `weak`, which reads the measured correlations, and before the repair.
+[`write_blocks!`](@ref) calls it after the check of `min_group_cor`, which reads the measured correlations, and before the repair.
 
 # Algorithm
 
@@ -251,8 +252,9 @@ function complete_block!(::Option{<:AbstractBlockCorrelation}, ::MatNum, ::MatNu
                          ::VecInt)::Bool
     return false
 end
-function complete_block!(bcor::CommonCorrelation{<:Union{VectorToScalarMeasure, Function}},
-                         P::MatNum, R::MatNum, code::VecInt, mem::VecInt)::Bool
+function complete_block!(bcor::CommonCorrelation{<:Union{AbstractVectorToScalarMeasure,
+                                                         Function}}, P::MatNum, R::MatNum,
+                         code::VecInt, mem::VecInt)::Bool
     r = common_correlation(bcor.measure, P)
     alone = isnan(r)
     if alone
@@ -271,13 +273,13 @@ Reduce the correlations of the fitted pairs of a block to one number.
 
  1. Take the correlation of each pair of the block. With no finite one, return `NaN`.
  2. Reduce the finite ones with [`finite_vec_to_real_measure`](@ref), which cuts fixed weights of the reduction to the fitted pairs.
- 3. Return `NaN` when a [`VectorToScalarMeasure`](@ref) gives `NaN`. Such a measure has no value, for example a mean or a median whose weights are zero at every fitted pair.
+ 3. Return `NaN` when an [`AbstractVectorToScalarMeasure`](@ref) gives `NaN`. Such a measure has no value, for example a mean or a median whose weights are zero at every fitted pair.
  4. Clamp the mean of a [`MeanValue`](@ref) to the range of the finite ones. The mean of numbers under weights that are not negative is in their range, and rounding can move it out by a few last bits. Without the clamp, the weighted mean of correlations near one can be above one. No weight is negative here, because [`measure_weights`](@ref) refuses one, so the clamp hides no wrong mean.
  5. Refuse a number outside the closed interval from minus one to one. A function that gives `NaN` is refused too.
 
 # Arguments
 
-  - `measure`: The reduction, a [`VectorToScalarMeasure`](@ref) or a function.
+  - `measure`: The reduction, an [`AbstractVectorToScalarMeasure`](@ref) or a function.
   - `P`: The correlation of the block. An entry of `NaN` is an unfitted pair.
 
 # Validation
@@ -293,14 +295,15 @@ Reduce the correlations of the fitted pairs of a block to one number.
   - [`complete_block!`](@ref)
   - [`finite_vec_to_real_measure`](@ref)
 """
-function common_correlation(measure::Union{VectorToScalarMeasure, Function}, P::MatNum)
+function common_correlation(measure::Union{AbstractVectorToScalarMeasure, Function},
+                            P::MatNum)
     T = eltype(P)
     v = [P[p, q] for q in axes(P, 2) for p in 1:(q - 1)]
     if !any(isfinite, v)
         return T(NaN)
     end
     r = finite_vec_to_real_measure(measure, v)
-    if isa(measure, VectorToScalarMeasure) && isnan(r)
+    if isa(measure, AbstractVectorToScalarMeasure) && isnan(r)
         return T(NaN)
     end
     if isa(measure, MeanValue)

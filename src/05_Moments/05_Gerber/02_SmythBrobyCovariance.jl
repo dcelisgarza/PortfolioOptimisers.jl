@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for all Smyth-Broby covariance estimators.
 
-Every concrete or abstract type that implements a Smyth-Broby covariance estimator must subtype `BaseSmythBrobyCovariance`. It subtypes [`BaseGerberCovariance`](@ref), because a Smyth-Broby statistic is a Gerber statistic with a second zone. Each observation adds a real-valued contribution to it, not a count of one. [`GerberCovariance`](@ref) states the Gerber statistic, and this docstring does not repeat it.
+Every concrete or abstract type that implements a Smyth-Broby covariance estimator must subtype `AbstractBaseSmythBrobyCovariance`. It subtypes [`AbstractBaseGerberCovariance`](@ref), because a Smyth-Broby statistic is a Gerber statistic with a second zone. Each observation adds a real-valued contribution to it, not a count of one. [`GerberCovariance`](@ref) states the Gerber statistic, and this docstring does not repeat it.
 
 # Interfaces
 
@@ -14,7 +14,7 @@ A new subtype must follow the interface of [`AbstractCovarianceEstimator`](@ref)
 This subtype holds a [`SmythBrobyCovariance`](@ref) and doubles its covariance matrix. Its correlation matrix is that of the estimator it holds.
 
 ```jldoctest
-julia> struct MySmythBroby{T} <: PortfolioOptimisers.BaseSmythBrobyCovariance
+julia> struct MySmythBroby{T} <: PortfolioOptimisers.AbstractBaseSmythBrobyCovariance
            ce::T
        end
 
@@ -48,27 +48,27 @@ julia> cor(ce, X)
 # Related
 
   - [`SmythBrobyCovariance`](@ref)
-  - [`SmythBrobyCovarianceAlgorithm`](@ref)
-  - [`BaseGerberCovariance`](@ref)
+  - [`AbstractSmythBrobyCovarianceAlgorithm`](@ref)
+  - [`AbstractBaseGerberCovariance`](@ref)
   - [`GerberCovariance`](@ref)
 
 # References
 
   - $(ref_dict[:smyth2022enhanced]) Section 2.
 """
-abstract type BaseSmythBrobyCovariance <: BaseGerberCovariance end
+abstract type AbstractBaseSmythBrobyCovariance <: AbstractBaseGerberCovariance end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for all Smyth-Broby covariance algorithm types.
 
-Every concrete or abstract type that implements a Smyth-Broby covariance algorithm must subtype `SmythBrobyCovarianceAlgorithm`. A subtype goes in the `alg` field of a [`SmythBrobyCovariance`](@ref) estimator.
+Every concrete or abstract type that implements a Smyth-Broby covariance algorithm must subtype `AbstractSmythBrobyCovarianceAlgorithm`. A subtype goes in the `stat` field of a [`SmythBrobyCovariance`](@ref) estimator.
 
 A marker makes two independent choices. Its prefix selects the score triple through [`sb_pair_scores`](@ref). Its trailing digit selects the denominator through [`comovement_ratio`](@ref), and the digit has the same meaning as in the Gerber family.
 
 # Related
 
-  - [`BaseSmythBrobyCovariance`](@ref)
+  - [`AbstractBaseSmythBrobyCovariance`](@ref)
   - [`SmythBrobyCovariance`](@ref)
   - [`SmythBrobyDeltaAlg`](@ref)
   - [`SmythBrobyGerberAlg`](@ref)
@@ -81,7 +81,7 @@ A marker makes two independent choices. Its prefix selects the score triple thro
 
   - $(ref_dict[:smyth2022enhanced]) Section 2, Equation 5.
 """
-abstract type SmythBrobyCovarianceAlgorithm <: AbstractAlgorithm end
+abstract type AbstractSmythBrobyCovarianceAlgorithm <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -124,7 +124,7 @@ SmythBroby0()
 
 # Related
 
-  - [`SmythBrobyCovarianceAlgorithm`](@ref)
+  - [`AbstractSmythBrobyCovarianceAlgorithm`](@ref)
   - [`SmythBrobyCovariance`](@ref)
   - [`SmythBroby1`](@ref)
   - [`SmythBroby2`](@ref)
@@ -133,7 +133,7 @@ SmythBroby0()
 
   - $(ref_dict[:smyth2022enhanced]) Section 2, Equation 5.
 """
-struct SmythBroby0 <: SmythBrobyCovarianceAlgorithm end
+struct SmythBroby0 <: AbstractSmythBrobyCovarianceAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -178,7 +178,7 @@ SmythBroby1()
 
 # Related
 
-  - [`SmythBrobyCovarianceAlgorithm`](@ref)
+  - [`AbstractSmythBrobyCovarianceAlgorithm`](@ref)
   - [`SmythBrobyCovariance`](@ref)
   - [`SmythBroby0`](@ref)
   - [`SmythBroby2`](@ref)
@@ -187,7 +187,7 @@ SmythBroby1()
 
   - $(ref_dict[:smyth2022enhanced]) Section 2, Equation 5.
 """
-struct SmythBroby1 <: SmythBrobyCovarianceAlgorithm end
+struct SmythBroby1 <: AbstractSmythBrobyCovarianceAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -232,7 +232,7 @@ SmythBroby2()
 
 # Related
 
-  - [`SmythBrobyCovarianceAlgorithm`](@ref)
+  - [`AbstractSmythBrobyCovarianceAlgorithm`](@ref)
   - [`SmythBrobyCovariance`](@ref)
   - [`SmythBroby0`](@ref)
   - [`SmythBroby1`](@ref)
@@ -241,7 +241,7 @@ SmythBroby2()
 
   - $(ref_dict[:smyth2022enhanced]) Section 2, Equations 1 to 4.
 """
-struct SmythBroby2 <: SmythBrobyCovarianceAlgorithm end
+struct SmythBroby2 <: AbstractSmythBrobyCovarianceAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -287,7 +287,7 @@ SmythBrobyGerber0()
 
 # Related
 
-  - [`SmythBrobyCovarianceAlgorithm`](@ref)
+  - [`AbstractSmythBrobyCovarianceAlgorithm`](@ref)
   - [`SmythBrobyCovariance`](@ref)
   - [`SmythBrobyGerber1`](@ref)
   - [`SmythBrobyGerber2`](@ref)
@@ -296,7 +296,7 @@ SmythBrobyGerber0()
 
   - $(ref_dict[:smyth2022enhanced]) Section 2, Equations 4 and 5, and Section 5.
 """
-struct SmythBrobyGerber0 <: SmythBrobyCovarianceAlgorithm end
+struct SmythBrobyGerber0 <: AbstractSmythBrobyCovarianceAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -340,7 +340,7 @@ SmythBrobyGerber1()
 
 # Related
 
-  - [`SmythBrobyCovarianceAlgorithm`](@ref)
+  - [`AbstractSmythBrobyCovarianceAlgorithm`](@ref)
   - [`SmythBrobyCovariance`](@ref)
   - [`SmythBrobyGerber0`](@ref)
   - [`SmythBrobyGerber2`](@ref)
@@ -349,7 +349,7 @@ SmythBrobyGerber1()
 
   - $(ref_dict[:smyth2022enhanced]) Section 2, Equations 4 and 5, and Section 5.
 """
-struct SmythBrobyGerber1 <: SmythBrobyCovarianceAlgorithm end
+struct SmythBrobyGerber1 <: AbstractSmythBrobyCovarianceAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -395,7 +395,7 @@ SmythBrobyGerber2()
 
 # Related
 
-  - [`SmythBrobyCovarianceAlgorithm`](@ref)
+  - [`AbstractSmythBrobyCovarianceAlgorithm`](@ref)
   - [`SmythBrobyCovariance`](@ref)
   - [`SmythBrobyGerber0`](@ref)
   - [`SmythBrobyGerber1`](@ref)
@@ -404,7 +404,7 @@ SmythBrobyGerber2()
 
   - $(ref_dict[:smyth2022enhanced]) Section 2, Equations 4 and 5, and Section 5.
 """
-struct SmythBrobyGerber2 <: SmythBrobyCovarianceAlgorithm end
+struct SmythBrobyGerber2 <: AbstractSmythBrobyCovarianceAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -447,7 +447,7 @@ SmythBrobyCount0()
 
 # Related
 
-  - [`SmythBrobyCovarianceAlgorithm`](@ref)
+  - [`AbstractSmythBrobyCovarianceAlgorithm`](@ref)
   - [`SmythBrobyCovariance`](@ref)
   - [`SmythBrobyCount1`](@ref)
   - [`SmythBrobyCount2`](@ref)
@@ -456,7 +456,7 @@ SmythBrobyCount0()
 
   - $(ref_dict[:smyth2022enhanced]) Section 2.
 """
-struct SmythBrobyCount0 <: SmythBrobyCovarianceAlgorithm end
+struct SmythBrobyCount0 <: AbstractSmythBrobyCovarianceAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -499,7 +499,7 @@ SmythBrobyCount1()
 
 # Related
 
-  - [`SmythBrobyCovarianceAlgorithm`](@ref)
+  - [`AbstractSmythBrobyCovarianceAlgorithm`](@ref)
   - [`SmythBrobyCovariance`](@ref)
   - [`SmythBrobyCount0`](@ref)
   - [`SmythBrobyCount2`](@ref)
@@ -508,7 +508,7 @@ SmythBrobyCount1()
 
   - $(ref_dict[:smyth2022enhanced]) Section 2.
 """
-struct SmythBrobyCount1 <: SmythBrobyCovarianceAlgorithm end
+struct SmythBrobyCount1 <: AbstractSmythBrobyCovarianceAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -553,7 +553,7 @@ SmythBrobyCount2()
 
 # Related
 
-  - [`SmythBrobyCovarianceAlgorithm`](@ref)
+  - [`AbstractSmythBrobyCovarianceAlgorithm`](@ref)
   - [`SmythBrobyCovariance`](@ref)
   - [`SmythBrobyCount0`](@ref)
   - [`SmythBrobyCount1`](@ref)
@@ -562,7 +562,7 @@ SmythBrobyCount2()
 
   - $(ref_dict[:smyth2022enhanced]) Section 2.
 """
-struct SmythBrobyCount2 <: SmythBrobyCovarianceAlgorithm end
+struct SmythBrobyCount2 <: AbstractSmythBrobyCovarianceAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -586,7 +586,7 @@ $(DocStringExtensions.FIELDS)
         c2::Number = 0.5,
         c3::Number = 4,
         n::Number = 2,
-        alg::SmythBrobyCovarianceAlgorithm = SmythBrobyGerber1(),
+        stat::AbstractSmythBrobyCovarianceAlgorithm = SmythBrobyGerber1(),
         ex::FLoops.Transducers.Executor = ThreadedEx(),
         cache::Option{<:AbstractPartialFitState} = nothing
     ) -> SmythBrobyCovariance
@@ -608,7 +608,7 @@ Keywords correspond to the struct's fields.
 
   - `ve`: Recursively updated through [`factory`](@ref).
   - `me`: Recursively updated through [`factory`](@ref).
-  - `alg`: Recursively updated through [`factory`](@ref).
+  - `stat`: Recursively updated through [`factory`](@ref).
   - `cache`: Carried unchanged through [`factory`](@ref).
 
 ## View parameters
@@ -624,33 +624,33 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> SmythBrobyCovariance()
 SmythBrobyCovariance
-   ve ┼ SimpleVariance
-      │          me ┼ SimpleExpectedReturns
-      │             │   w ┴ nothing
-      │           w ┼ nothing
-      │   corrected ┴ Bool: true
-   me ┼ SimpleExpectedReturns
-      │   w ┴ nothing
-  pdm ┼ PositiveDefinite
-      │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-      │   kwargs ┴ @NamedTuple{}: NamedTuple()
-   c1 ┼ Float64: 0.5
-   c2 ┼ Float64: 0.5
-   c3 ┼ Int64: 4
-    n ┼ Int64: 2
-  alg ┼ SmythBrobyGerber1()
-   ex ┴ Transducers.ThreadedEx{@NamedTuple{}}: Transducers.ThreadedEx()
+    ve ┼ SimpleVariance
+       │          me ┼ SimpleExpectedReturns
+       │             │   w ┴ nothing
+       │           w ┼ nothing
+       │   corrected ┴ Bool: true
+    me ┼ SimpleExpectedReturns
+       │   w ┴ nothing
+   pdm ┼ PositiveDefinite
+       │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+       │   kwargs ┴ @NamedTuple{}: NamedTuple()
+    c1 ┼ Float64: 0.5
+    c2 ┼ Float64: 0.5
+    c3 ┼ Int64: 4
+     n ┼ Int64: 2
+  stat ┼ SmythBrobyGerber1()
+    ex ┴ Transducers.ThreadedEx{@NamedTuple{}}: Transducers.ThreadedEx()
 ```
 
 # Related
 
-  - [`BaseSmythBrobyCovariance`](@ref)
+  - [`AbstractBaseSmythBrobyCovariance`](@ref)
   - [`AbstractExpectedReturnsEstimator`](@ref)
   - [`SimpleExpectedReturns`](@ref)
   - [`StatsBase.CovarianceEstimator`](https://juliastats.org/StatsBase.jl/stable/cov/#StatsBase.CovarianceEstimator)
   - [`SimpleVariance`](@ref)
   - [`PositiveDefinite`](@ref)
-  - [`SmythBrobyCovarianceAlgorithm`](@ref)
+  - [`AbstractSmythBrobyCovarianceAlgorithm`](@ref)
   - [`SmythBroby0`](@ref)
   - [`SmythBroby1`](@ref)
   - [`SmythBroby2`](@ref)
@@ -670,7 +670,7 @@ SmythBrobyCovariance
 
   - $(ref_dict[:smyth2022enhanced]) Section 2, Equations 1 to 5, and Section 3.
 """
-@propagatable @concrete struct SmythBrobyCovariance <: BaseSmythBrobyCovariance
+@propagatable @concrete struct SmythBrobyCovariance <: AbstractBaseSmythBrobyCovariance
     """
     $(field_dict[:ve])
     """
@@ -702,7 +702,7 @@ SmythBrobyCovariance
     """
     $(field_dict[:sbalg])
     """
-    @fprop alg
+    @fprop stat
     """
     $(field_dict[:ex])
     """
@@ -715,7 +715,7 @@ SmythBrobyCovariance
                                   me::AbstractExpectedReturnsEstimator,
                                   pdm::Option{<:AbstractPositiveDefiniteEstimator},
                                   c1::Number, c2::Number, c3::Number, n::Number,
-                                  alg::SmythBrobyCovarianceAlgorithm,
+                                  stat::AbstractSmythBrobyCovarianceAlgorithm,
                                   ex::FLoops.Transducers.Executor,
                                   cache::Option{<:AbstractPartialFitState})
         assert_nonempty_nonneg_finite_val(c1, :c1)
@@ -726,8 +726,9 @@ SmythBrobyCovariance
                   DomainError((c2, c3),
                               "`SmythBrobyCovariance.c2` is $c2 and `c3` is $c3. `c2` is the inner threshold and `c3` the outer, so the pair must satisfy `c2 < c3`."))
         return new{typeof(ve), typeof(me), typeof(pdm), typeof(c1), typeof(c2), typeof(c3),
-                   typeof(n), typeof(alg), typeof(ex), typeof(cache)}(ve, me, pdm, c1, c2,
-                                                                      c3, n, alg, ex, cache)
+                   typeof(n), typeof(stat), typeof(ex), typeof(cache)}(ve, me, pdm, c1, c2,
+                                                                       c3, n, stat, ex,
+                                                                       cache)
     end
 end
 function SmythBrobyCovariance(; ve::StatsBase.CovarianceEstimator = SimpleVariance(),
@@ -735,10 +736,10 @@ function SmythBrobyCovariance(; ve::StatsBase.CovarianceEstimator = SimpleVarian
                               pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
                               c1::Number = 0.5, c2::Number = 0.5, c3::Number = 4,
                               n::Number = 2,
-                              alg::SmythBrobyCovarianceAlgorithm = SmythBrobyGerber1(),
+                              stat::AbstractSmythBrobyCovarianceAlgorithm = SmythBrobyGerber1(),
                               ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(),
                               cache::Option{<:AbstractPartialFitState} = nothing)::SmythBrobyCovariance
-    return SmythBrobyCovariance(ve, me, pdm, c1, c2, c3, n, alg, ex, cache)
+    return SmythBrobyCovariance(ve, me, pdm, c1, c2, c3, n, stat, ex, cache)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -753,7 +754,7 @@ A `cache` holds the state of an incremental fit, not a part of the configuration
 
 # Returns
 
-  - `fields::Tuple`: The field names to render, which is `(:ve, :me, :pdm, :c1, :c2, :c3, :n, :alg, :ex)`.
+  - `fields::Tuple`: The field names to render, which is `(:ve, :me, :pdm, :c1, :c2, :c3, :n, :stat, :ex)`.
 
 # Related
 
@@ -761,7 +762,7 @@ A `cache` holds the state of an incremental fit, not a part of the configuration
   - [`show_fields`](@ref)
   - [`set_show_nothing_fields!`](@ref)
 """
-show_fields(::SmythBrobyCovariance) = (:ve, :me, :pdm, :c1, :c2, :c3, :n, :alg, :ex)
+show_fields(::SmythBrobyCovariance) = (:ve, :me, :pdm, :c1, :c2, :c3, :n, :stat, :ex)
 """
     sb_delta(ri::Number, rj::Number, n::Number) -> Number
 
@@ -939,7 +940,7 @@ Normalise a net co-movement matrix in place by the geometric mean of its own dia
 
 Only the [`GerberComovementTwo`](@ref) markers reach the acting method. The fall-through method does nothing, so a caller can call this function for every marker. It writes into `rho` and into nothing else. The marker and the estimator that holds the marker do not change.
 
-The Gerber IQ family does not call this function. When `sc` is not pair-separable, the thresholds of an asset change from one pair to the next. The magnitude class of an asset in a pair is then not the class that the diagonal records, and the ratio can leave `[-1, 1]`. [`gerber_IQ`](@ref) divides by the two diagonal projections of the pair instead, which [`iq_add_diagonal`](@ref) accumulates. The other three families compare each asset with a threshold in its own units. The diagonal entry of an asset is then correct for every pair, so this function gives the correct result.
+The Gerber IQ family does not call this function. When `scaler` is not pair-separable, the thresholds of an asset change from one pair to the next. The magnitude class of an asset in a pair is then not the class that the diagonal records, and the ratio can leave `[-1, 1]`. [`gerber_IQ`](@ref) divides by the two diagonal projections of the pair instead, which [`iq_add_diagonal`](@ref) accumulates. The other three families compare each asset with a threshold in its own units. The diagonal entry of an asset is then correct for every pair, so this function gives the correct result.
 
 # Algorithm
 
@@ -1125,7 +1126,7 @@ Co-movement policy of the Smyth-Broby family for the shared pairwise loop.
 
 [`gerber_comovement!`](@ref) takes this policy. The confusion zone compares the raw, uncentred return with `c1 * sigma`. The policy centres and standardises each observation that passes the confusion zone. The indecision zone of `c2`, through [`sb_crossed`](@ref), and the outer cut-off at `c3` then admit or reject the observation. The sign of the product of the standardised returns gives the class of an admitted observation.
 
-The `alg` marker selects the accumulation through [`sb_add_pos`](@ref) and the denominator through [`comovement_ratio`](@ref). This type is configuration. It holds no result, and nothing changes it.
+The `stat` marker selects the accumulation through [`sb_add_pos`](@ref) and the denominator through [`comovement_ratio`](@ref). This type is configuration. It holds no result, and nothing changes it.
 
 Section 2 of [smyth2022enhanced](@cite) defines the three zones:
 
@@ -1160,7 +1161,7 @@ Section 3 of the source uses ``c_1 = c_2 = 0.5``, and these values are the defau
   - $(ref_dict[:smyth2022enhanced]) Section 2 and Section 3.
 """
 @concrete struct SmythBrobyKernel
-    alg
+    stat
     mu
     sd
     c1
@@ -1168,12 +1169,12 @@ Section 3 of the source uses ``c_1 = c_2 = 0.5``, and these values are the defau
     c3
     n
     w
-    function SmythBrobyKernel(alg::T1, mu::T2, sd::T3, c1::T4, c2::T5, c3::T6, n::T7,
-                              w::T8) where {T1 <: SmythBrobyCovarianceAlgorithm,
+    function SmythBrobyKernel(stat::T1, mu::T2, sd::T3, c1::T4, c2::T5, c3::T6, n::T7,
+                              w::T8) where {T1 <: AbstractSmythBrobyCovarianceAlgorithm,
                                             T2 <: ArrNum, T3 <: ArrNum, T4 <: Number,
                                             T5 <: Number, T6 <: Number, T7 <: Number,
                                             T8 <: Option{<:VecNum}}
-        return new{T1, T2, T3, T4, T5, T6, T7, T8}(alg, mu, sd, c1, c2, c3, n, w)
+        return new{T1, T2, T3, T4, T5, T6, T7, T8}(stat, mu, sd, c1, c2, c3, n, w)
     end
 end
 """
@@ -1422,7 +1423,7 @@ The marker selects one of four branches.
  1. [`SmythBroby1`](@ref): add `wk` times [`sb_delta`](@ref) to `acc.nn`.
  2. [`SmythBrobyGerber1`](@ref): add `wk` times [`sb_delta`](@ref) to `acc.nn`, and add `wk` to `acc.cnn`.
  3. [`SmythBrobyCount1`](@ref): add `wk` to `acc.cnn`, and do not evaluate [`sb_delta`](@ref).
- 4. Any other [`SmythBrobyCovarianceAlgorithm`](@ref): return `acc` unchanged.
+ 4. Any other [`AbstractSmythBrobyCovarianceAlgorithm`](@ref): return `acc` unchanged.
 
 # Arguments
 
@@ -1457,8 +1458,8 @@ end
                                 arj::Number, n::Number, wk::Number)
     return rebuild_struct(acc, (; cnn = acc.cnn + wk))
 end
-@inline function sb_add_neutral(::SmythBrobyCovarianceAlgorithm, acc::ComovementSums,
-                                ::Number, ::Number, ::Number, ::Number)
+@inline function sb_add_neutral(::AbstractSmythBrobyCovarianceAlgorithm,
+                                acc::ComovementSums, ::Number, ::Number, ::Number, ::Number)
     return acc
 end
 """
@@ -1547,11 +1548,11 @@ The Smyth-Broby method runs these steps. It does not read `T`, because the famil
         return acc
     end
     return if crossi && crossj && ri * rj > zero(ri)
-        sb_add_pos(pol.alg, acc, ari, arj, pol.n, wk)
+        sb_add_pos(pol.stat, acc, ari, arj, pol.n, wk)
     elseif crossi && crossj && ri * rj < zero(ri)
-        sb_add_neg(pol.alg, acc, ari, arj, pol.n, wk)
+        sb_add_neg(pol.stat, acc, ari, arj, pol.n, wk)
     else
-        sb_add_neutral(pol.alg, acc, ari, arj, pol.n, wk)
+        sb_add_neutral(pol.stat, acc, ari, arj, pol.n, wk)
     end
 end
 """
@@ -1626,13 +1627,13 @@ It applies both parts of the marker. The prefix selects the scores, and the trai
 """
 @inline function comovement_finalise(pol::SmythBrobyKernel, acc::ComovementSums,
                                      ::Type{T}) where {T}
-    p, n, nn = sb_pair_scores(pol.alg, acc)
-    return comovement_ratio(pol.alg, p, n, nn, T)
+    p, n, nn = sb_pair_scores(pol.stat, acc)
+    return comovement_ratio(pol.stat, p, n, nn, T)
 end
 """
     smythbroby(ce::SmythBrobyCovariance, X::MatNum, mu::ArrNum, sd::ArrNum, w::Option{<:VecNum})
 
-Compute the Smyth-Broby correlation matrix with the marker in `ce.alg`.
+Compute the Smyth-Broby correlation matrix with the marker in `ce.stat`.
 
 All nine markers share the pairwise loop of [`gerber_comovement!`](@ref) through a [`SmythBrobyKernel`](@ref) policy. The marker selects the scores and the denominator.
 
@@ -1705,7 +1706,7 @@ Of the nine markers, only `SmythBroby1` is a statistic of the source. It is Equa
 # Algorithm
 
  1. Read the asset count `N` from the second dimension of `X`, and allocate the `N × N` output `rho`.
- 2. Build the policy `pol` as a [`SmythBrobyKernel`](@ref) from `ce.alg`, `mu`, `sd`, `ce.c1`, `ce.c2`, `ce.c3`, `ce.n` and the weights `w`.
+ 2. Build the policy `pol` as a [`SmythBrobyKernel`](@ref) from `ce.stat`, `mu`, `sd`, `ce.c1`, `ce.c2`, `ce.c3`, `ce.n` and the weights `w`.
  3. Fill `rho` with [`gerber_comovement!`](@ref) on the executor `ce.ex`.
  4. Divide `rho` in place by the geometric mean of its diagonal with [`standardise_comovement!`](@ref). Only a `2` marker changes `rho`.
  5. Write one onto a zero diagonal entry of `rho` with [`comovement_unit_diagonal!`](@ref). An asset that admits no observation has a zero diagonal entry, and that entry is one by definition.
@@ -1742,9 +1743,9 @@ function smythbroby(ce::SmythBrobyCovariance, X::MatNum, mu::ArrNum, sd::ArrNum,
                     w::Option{<:VecNum})
     N = size(X, 2)
     rho = Matrix{eltype(X)}(undef, N, N)
-    pol = SmythBrobyKernel(ce.alg, mu, sd, ce.c1, ce.c2, ce.c3, ce.n, w)
+    pol = SmythBrobyKernel(ce.stat, mu, sd, ce.c1, ce.c2, ce.c3, ce.n, w)
     gerber_comovement!(rho, ce.ex, X, pol)
-    standardise_comovement!(ce.alg, rho)
+    standardise_comovement!(ce.stat, rho)
     comovement_unit_diagonal!(rho)
     posdef!(ce.pdm, rho)
     return rho
@@ -1782,7 +1783,7 @@ The `me` and `ve` fields of the estimator compute the mean and the standard devi
 # Related
 
   - [`SmythBrobyCovariance`](@ref)
-  - [`SmythBrobyCovarianceAlgorithm`](@ref)
+  - [`AbstractSmythBrobyCovarianceAlgorithm`](@ref)
   - [`smythbroby`](@ref)
   - [`threshold_deviation`](@ref)
   - [`cov(ce::SmythBrobyCovariance, X::MatNum; dims::Int = 1, kwargs...)`](@ref)
@@ -1830,7 +1831,7 @@ The method scales the correlation matrix by the standard deviations `sd` of `ce.
 # Related
 
   - [`SmythBrobyCovariance`](@ref)
-  - [`SmythBrobyCovarianceAlgorithm`](@ref)
+  - [`AbstractSmythBrobyCovarianceAlgorithm`](@ref)
   - [`smythbroby`](@ref)
   - [`threshold_deviation`](@ref)
   - [`cor(ce::SmythBrobyCovariance, X::MatNum; dims::Int = 1, kwargs...)`](@ref)
@@ -1854,4 +1855,4 @@ end
 export SmythBroby0, SmythBroby1, SmythBroby2, SmythBrobyGerber0, SmythBrobyGerber1,
        SmythBrobyGerber2, SmythBrobyCount0, SmythBrobyCount1, SmythBrobyCount2,
        SmythBrobyCovariance
-public BaseSmythBrobyCovariance
+public AbstractBaseSmythBrobyCovariance

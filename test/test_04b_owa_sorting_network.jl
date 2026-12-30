@@ -61,14 +61,14 @@
                                               ordering = WireOrdering()))
 
     @testset "Exact risk for every convex weight builder" begin
-        ws = [owa_gmd, owa_cvar, owa_tg, owa_wr, owa_rg, owa_cvarrg, owa_tgrg,
+        ws = [owa_gmd, owa_cvar, owa_tg, owa_wr, owa_rg, owa_cvar_rg, owa_tg_rg,
               owa_l_moment_crm]
         for w in ws, alg in algs
             re = optimise(MeanRisk(;
                                    r = OrderedWeightsArray(; owa = w,
-                                                           alg = ExactOrderedWeightsArray()),
+                                                           formulation = ExactOrderedWeightsArray()),
                                    obj = MinimumRisk(), opt = opt))
-            ri = optimise(MeanRisk(; r = OrderedWeightsArray(; owa = w, alg = alg),
+            ri = optimise(MeanRisk(; r = OrderedWeightsArray(; owa = w, formulation = alg),
                                    obj = MinimumRisk(), opt = opt))
             f = OrderedWeightsArray(; owa = w)
             @test isapprox(f(X * ri.w), f(X * re.w); rtol = 1e-6)
@@ -87,7 +87,8 @@
             w0 ./= sum(w0)
             ow = sort(mixed ? randn(rng, T) : rand(rng, T))
             prf = prior(EmpiricalPrior(), ReturnsResult(; nx = string.('A':'D'), X = Xf))
-            res = optimise(MeanRisk(; r = OrderedWeightsArray(; owa = ow, alg = alg),
+            res = optimise(MeanRisk(;
+                                    r = OrderedWeightsArray(; owa = ow, formulation = alg),
                                     obj = MinimumRisk(),
                                     opt = JuMPOptimiser(; pe = prf, slv = slv,
                                                         wb = WeightBounds(; lb = w0,
@@ -101,17 +102,18 @@
         w = owa_l_moment(10, 4)
         @test !issorted(w)
         @test_throws DomainError OrderedWeightsArray(; owa = w,
-                                                     alg = SortingNetworkOrderedWeightsArray())
+                                                     formulation = SortingNetworkOrderedWeightsArray())
         # The range checks `owa_lo - owa_hi` with `owa_hi` as stored, which here is a decreasing vector.
         @test !issorted(reverse(owa_tg(10)) - zeros(10))
         @test_throws DomainError OrderedWeightsArrayRange(; owa_lo = reverse(owa_tg(10)),
                                                           owa_hi = zeros(10),
-                                                          alg = SortingNetworkOrderedWeightsArray())
+                                                          formulation = SortingNetworkOrderedWeightsArray())
         # The exact formulation still takes the vector, so only the network refuses it.
-        @test OrderedWeightsArray(; owa = w, alg = ExactOrderedWeightsArray()).owa === w
+        @test OrderedWeightsArray(; owa = w, formulation = ExactOrderedWeightsArray()).owa ===
+              w
         # A callable is checked when the model is built.
         r = OrderedWeightsArray(; owa = T -> owa_l_moment(T, 4),
-                                alg = SortingNetworkOrderedWeightsArray())
+                                formulation = SortingNetworkOrderedWeightsArray())
         err = try
             optimise(MeanRisk(; r = r, obj = MinimumRisk(), opt = opt))
             nothing
@@ -126,7 +128,8 @@
 
     @testset "Bound row, ratio, and the fused range" begin
         re = optimise(MeanRisk(;
-                               r = OrderedWeightsArray(; alg = ExactOrderedWeightsArray()),
+                               r = OrderedWeightsArray(;
+                                                       formulation = ExactOrderedWeightsArray()),
                                obj = MinimumRisk(), opt = opt))
         ub = 1.2 * OrderedWeightsArray()(X * re.w)
         for alg in algs
@@ -135,32 +138,32 @@
                                    r = OrderedWeightsArray(;
                                                            settings = RiskMeasureSettings(;
                                                                                           ub = ub),
-                                                           alg = alg),
+                                                           formulation = alg),
                                    obj = MaximumReturn(), opt = opt))
             rbe = optimise(MeanRisk(;
                                     r = OrderedWeightsArray(;
                                                             settings = RiskMeasureSettings(;
                                                                                            ub = ub),
-                                                            alg = ExactOrderedWeightsArray()),
+                                                            formulation = ExactOrderedWeightsArray()),
                                     obj = MaximumReturn(), opt = opt))
             @test OrderedWeightsArray()(X * rb.w) <= ub * (1 + 1e-6)
             @test isapprox(dot(pr.mu, rb.w), dot(pr.mu, rbe.w); rtol = 1e-6)
             # The ratio objective homogenises the weights, and the network scales with them.
-            rr = optimise(MeanRisk(; r = OrderedWeightsArray(; alg = alg),
+            rr = optimise(MeanRisk(; r = OrderedWeightsArray(; formulation = alg),
                                    obj = MaximumRatio(), opt = opt))
             rre = optimise(MeanRisk(;
                                     r = OrderedWeightsArray(;
-                                                            alg = ExactOrderedWeightsArray()),
+                                                            formulation = ExactOrderedWeightsArray()),
                                     obj = MaximumRatio(), opt = opt))
             f = OrderedWeightsArray()
             @test isapprox(dot(pr.mu, rr.w) / f(X * rr.w), dot(pr.mu, rre.w) / f(X * rre.w);
                            rtol = 1e-5)
             # The range fuses its tails into one network over `owa_lo - owa_hi`.
-            rg = optimise(MeanRisk(; r = OrderedWeightsArrayRange(; alg = alg),
+            rg = optimise(MeanRisk(; r = OrderedWeightsArrayRange(; formulation = alg),
                                    obj = MinimumRisk(), opt = opt))
             rge = optimise(MeanRisk(;
                                     r = OrderedWeightsArrayRange(;
-                                                                 alg = ExactOrderedWeightsArray()),
+                                                                 formulation = ExactOrderedWeightsArray()),
                                     obj = MinimumRisk(), opt = opt))
             g = OrderedWeightsArrayRange()
             @test isapprox(g(X * rg.w), g(X * rge.w); rtol = 1e-6)

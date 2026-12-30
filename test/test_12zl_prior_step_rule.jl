@@ -72,12 +72,12 @@ end
                           pnl = AssetPanel(; amsk = base.pnl.amsk, emsk = emsk))
     size_factor = "size" =>
         CompositeExposure(; descriptors = [LogMarketCap()], family = "style")
-    csfp = CrossSectionalFactorPrior(; minra = 5,
+    csfp = CrossSectionalFactorPrior(; min_assets = 5,
                                      factors = [size_factor,
                                                 "mkt" => ObservedExposure(;
                                                                           xe = ConstantExposure(),
                                                                           series = "SPX")])
-    dated = CrossSectionalFactorPrior(; minra = 5,
+    dated = CrossSectionalFactorPrior(; min_assets = 5,
                                       factors = ["market" => ConstantExposure(),
                                                  size_factor],
                                       rfe = TargetReturnForecast(;
@@ -114,11 +114,11 @@ end
             sprint(showerror, e)
         end
     outer(p, rule; k...) = EmpiricalPrior(;
-                                          me = PriorExpectedReturns(; pe = p, rule = rule),
-                                          k...)
+                                          me = PriorExpectedReturns(; pe = p,
+                                                                    step_rule = rule), k...)
 
     @testset "The two rules equal the batch fit" begin
-        semi = EmpiricalPrior(; ce = Covariance(; alg = SemiMoment()))
+        semi = EmpiricalPrior(; ce = Covariance(; deviation = DownsideDeviation()))
         shrunk = EmpiricalPrior(; me = ShrunkExpectedReturns())
         bl(p) = BlackLittermanPrior(; pe = p, sets = sets, views = views)
         for (p, rd) in ((csfp, full), (dated, full), (bl(csfp), full),
@@ -135,7 +135,7 @@ end
             @test agrees(prior(f), b)
             # The default keeps no state in the member, and the other rule does.
             @test isnothing(PO.online_entry_state(r.me))
-            @test !isnothing(PO.online_entry_state(f.me)) && f.me.rule === FoldOnStep()
+            @test !isnothing(PO.online_entry_state(f.me)) && f.me.step_rule === FoldOnStep()
         end
         # The rule has no effect under `Online`.
         pe = outer(csfp, FoldOnStep())
@@ -151,7 +151,7 @@ end
         iv = 0.15 .+ 0.1 .* rand(StableRNG(3_074), T, N)
         vol = EmpiricalPrior(;
                              ce = ImpliedVolatility(; ppy = 252,
-                                                    alg = ImpliedVolatilityPremium()))
+                                                    predictor = ImpliedVolatilityPremium()))
         for (p, kw) in ((EmpiricalPrior(), (;)), (vol, (; ivpa = 1.1)),
                         (HighOrderPriorEstimator(), (;)),
                         (HighOrderPriorEstimator(; pe = vol), (; ivpa = 1.1))),
@@ -243,105 +243,110 @@ end
     @testset "The constructor refuses a prior that does not fold" begin
         for p in (EntropyPoolingPrior(; sets = sets, mu_views = views), NoFoldProbe(),
                   HighOrderPriorEstimator(; pe = NoFoldProbe()))
-            msg = message(() -> PriorExpectedReturns(; pe = p, rule = FoldOnStep()))
+            msg = message(() -> PriorExpectedReturns(; pe = p, step_rule = FoldOnStep()))
             @test occursin("does not fold without `Online`", msg) &&
-                  occursin("RefitOnRead()", msg)
-            @test PriorExpectedReturns(; pe = p).rule === RefitOnRead()
+                  occursin("Set `step_rule = RefitOnRead()`", msg)
+            @test PriorExpectedReturns(; pe = p).step_rule === RefitOnRead()
         end
         # A prior of the caller that folds a whole step through `fold_prior_step`.
         pe = outer(HostProbe(), FoldOnStep())
         @test agrees(prior(folded(pe, plain)), prior(pe, plain))
         # A prior of the caller with an exact fold of its own takes both rules.
-        me = PriorExpectedReturns(; pe = MeanProbe(), rule = FoldOnStep())
+        me = PriorExpectedReturns(; pe = MeanProbe(), step_rule = FoldOnStep())
         @test PO.folds_unwrapped(me.pe)
         o = folded(EmpiricalPrior(; me = me), plain)
         @test isapprox(prior(o).mu, vec(mean(plain.X; dims = 1)); rtol = 1e-10)
     end
     @testset "The constructor refuses the rule where the step cannot fold" begin
-        me = PriorExpectedReturns(; pe = csfp, rule = FoldOnStep())
+        me = PriorExpectedReturns(; pe = csfp, step_rule = FoldOnStep())
         cov = Covariance(; me = me)
         regression = DimensionReductionRegression(; ve = SimpleVariance(; me = me))
         text(path) = "holds a `FoldOnStep` at `$path`"
-        host(; k...) = CrossSectionalFactorPrior(; minra = 5, factors = csfp.factors, k...)
+        host(; k...) = CrossSectionalFactorPrior(; min_assets = 5, factors = csfp.factors,
+                                                 k...)
         # One row for each family of members that can hold the estimator.
-        for (path, build) in ("me.me.rule" =>
+        for (path, build) in ("me.me.step_rule" =>
                                   () -> EmpiricalPrior(; me = WindowedExpectedReturns(; me = me, window = 90)),
-                              "me.me.rule" => () -> EmpiricalPrior(; me = ShrunkExpectedReturns(; me = me)),
-                              "me.me.rule" => () -> EmpiricalPrior(; me = ExcessExpectedReturns(; me = me)),
-                              "ce.me.rule" => () -> EmpiricalPrior(; ce = cov),
-                              "ce.ce.me.rule" =>
+                              "me.me.step_rule" =>
+                                  () -> EmpiricalPrior(; me = ShrunkExpectedReturns(; me = me)),
+                              "me.me.step_rule" =>
+                                  () -> EmpiricalPrior(; me = ExcessExpectedReturns(; me = me)),
+                              "ce.me.step_rule" => () -> EmpiricalPrior(; ce = cov),
+                              "ce.ce.me.step_rule" =>
                                   () -> EmpiricalPrior(; ce = PortfolioOptimisersCovariance(; ce = cov)),
-                              "ce.me.rule" => () -> EmpiricalPrior(; ce = GerberCovariance(; me = me)),
-                              "ce.me.rule" =>
+                              "ce.me.step_rule" => () -> EmpiricalPrior(; ce = GerberCovariance(; me = me)),
+                              "ce.me.step_rule" =>
                                   () -> EmpiricalPrior(; ce = MinimumCovarianceDeterminant(; me = me)),
-                              "kte.me.rule" => () -> HighOrderPriorEstimator(; kte = Cokurtosis(; me = me)),
-                              "ske.me.rule" => () -> HighOrderPriorEstimator(; ske = Coskewness(; me = me)),
-                              "ve.me.rule" => () -> host(; ve = SimpleVariance(; me = me)),
-                              "ce.me.rule" => () -> host(; ce = cov),
-                              "re.ve.me.rule" => () -> FactorPrior(; re = regression),
-                              "ve.me.rule" => () -> FactorPrior(; ve = SimpleVariance(; me = me)),
-                              "ve.me.rule" =>
+                              "kte.me.step_rule" =>
+                                  () -> HighOrderPriorEstimator(; kte = Cokurtosis(; me = me)),
+                              "ske.me.step_rule" =>
+                                  () -> HighOrderPriorEstimator(; ske = Coskewness(; me = me)),
+                              "ve.me.step_rule" => () -> host(; ve = SimpleVariance(; me = me)),
+                              "ce.me.step_rule" => () -> host(; ce = cov),
+                              "re.ve.me.step_rule" => () -> FactorPrior(; re = regression),
+                              "ve.me.step_rule" => () -> FactorPrior(; ve = SimpleVariance(; me = me)),
+                              "ve.me.step_rule" =>
                                   () -> FactorBlackLittermanPrior(; sets = sets, views = views,
                                                                   ve = SimpleVariance(; me = me)),
-                              "re.ve.me.rule" =>
+                              "re.ve.me.step_rule" =>
                                   () -> AugmentedBlackLittermanPrior(; sets = sets, a_views = views,
                                                                      f_views = views, re = regression),
-                              "kte.me.rule" =>
+                              "kte.me.step_rule" =>
                                   () -> HighOrderFactorPriorEstimator(; kte = Cokurtosis(; me = me)),
-                              "ske.me.rule" =>
+                              "ske.me.step_rule" =>
                                   () -> HighOrderFactorPriorEstimator(; ske = Coskewness(; me = me)),
                               # An algorithm that holds an estimator is a node of the walk.
-                              "ce.alg.ve.me.rule" =>
+                              "ce.predictor.ve.me.step_rule" =>
                                   () -> EmpiricalPrior(;
                                                        ce = ImpliedVolatility(; ppy = 252,
-                                                                              alg = ImpliedVolatilityRegression(;
-                                                                                                                ve = SimpleVariance(;
-                                                                                                                                    me = me)))),
-                              "ce.alg.ce.me.rule" =>
+                                                                              predictor = ImpliedVolatilityRegression(;
+                                                                                                                      ve = SimpleVariance(;
+                                                                                                                                          me = me)))),
+                              "ce.alg.ce.me.step_rule" =>
                                   () -> EmpiricalPrior(;
                                                        ce = SCovariance(;
                                                                         alg = RobustStartS(;
                                                                                            ce = MinimumCovarianceDeterminant(;
                                                                                                                              me = me)))),
-                              "re.tgt.ve.me.rule" =>
+                              "re.target.ve.me.step_rule" =>
                                   () -> FactorPrior(;
                                                     re = StepwiseRegression(; crit = :aic,
-                                                                            tgt = ElasticNet(;
-                                                                                             ve = SimpleVariance(;
-                                                                                                                 me = me)))),
+                                                                            target = ElasticNet(;
+                                                                                                ve = SimpleVariance(;
+                                                                                                                    me = me)))),
                               # The other members of a Cross-Sectional Factor Prior.
-                              "factors[1].ce.me.rule" =>
+                              "factors[1].ce.me.step_rule" =>
                                   () -> host(;
                                              factors = ["vol" => ExpWeightedVolatility(;
                                                                                        ce = SimpleVariance(; me = me))]),
-                              "neutralise[1].ce.me.rule" =>
+                              "neutralise[1].ce.me.step_rule" =>
                                   () -> host(;
                                              neutralise = ["market" => ExpWeightedVolatility(;
                                                                                              ce = SimpleVariance(;
                                                                                                                  me = me))]),
-                              "cre.tgt.ve.me.rule" =>
+                              "cre.target.ve.me.step_rule" =>
                                   () -> host(;
-                                             cre = CrossSectionalTargetRegression(; alg = UncheckedSolve(),
-                                                                                  tgt = ElasticNet(;
-                                                                                                   ve = SimpleVariance(;
-                                                                                                                       me = me)))),
-                              "rfe.tgt.ve.me.rule" =>
+                                             cre = CrossSectionalTargetRegression(; solve = UncheckedSolve(),
+                                                                                  target = ElasticNet(;
+                                                                                                      ve = SimpleVariance(;
+                                                                                                                          me = me)))),
+                              "rfe.target.ve.me.step_rule" =>
                                   () -> host(;
                                              rfe = TargetReturnForecast(;
                                                                         scores = DescriptorScores(;
                                                                                                   descriptors = [Passthrough(;
                                                                                                                              field = "a")]),
-                                                                        tgt = ElasticNet(;
-                                                                                         ve = SimpleVariance(;
-                                                                                                             me = me)))))
+                                                                        target = ElasticNet(;
+                                                                                            ve = SimpleVariance(;
+                                                                                                                me = me)))))
             msg = message(build)
             @test (path, occursin(text(path), msg) && occursin("RefitOnRead()", msg)) ==
                   (path, true)
         end
         # The walk enters a tuple, a named tuple, a dictionary and an algorithm, and finds
         # nothing in a container with no rule.
-        for (path, x) in ("[2].rule" => (1, me), "a.rule" => (; a = me),
-                          "[\"a\"].rule" => Dict("a" => me))
+        for (path, x) in ("[2].step_rule" => (1, me), "a.step_rule" => (; a = me),
+                          "[\"a\"].step_rule" => Dict("a" => me))
             @test PO.fold_rule_path(x) == path
         end
         seed = WindowedExpectedReturns(; window = 10, rule = SeedWindow())
@@ -363,13 +368,14 @@ end
         @test_throws ArgumentError EmpiricalPrior(cov, SimpleExpectedReturns(), nothing,
                                                   nothing, nothing, nothing, nothing,
                                                   nothing)
-        @test EmpiricalPrior(; ce = Covariance(; me = PriorExpectedReturns())).ce.me.rule ===
+        @test EmpiricalPrior(; ce = Covariance(; me = PriorExpectedReturns())).ce.me.step_rule ===
               RefitOnRead()
         # The place of the rule is right at each depth of priors, so each constructor takes it.
         right = EmpiricalPrior(; me = me)
         for pe in (right, HighOrderPriorEstimator(; pe = right), FactorPrior(; pe = right),
                    Online(right),
-                   host(; pe = EmpiricalPrior(; me = PriorExpectedReturns(; rule = FoldOnStep()))),
+                   host(;
+                        pe = EmpiricalPrior(; me = PriorExpectedReturns(; step_rule = FoldOnStep()))),
                    EmpiricalPrior(; me = PriorExpectedReturns(; pe = right)))
             @test isa(pe, Union{PO.AbstractPriorEstimator, Online})
         end
@@ -380,18 +386,18 @@ end
         @test isnothing(PO.assert_fold_rule_place(plain_ce, :ce, "EmpiricalPrior"))
     end
     @testset "The step refuses the rule that no constructor can judge" begin
-        me = PriorExpectedReturns(; pe = csfp, rule = FoldOnStep())
+        me = PriorExpectedReturns(; pe = csfp, step_rule = FoldOnStep())
         refused(pe, path) = occursin("holds a `FoldOnStep` at `$path`",
                                      message(() -> partial_fit!(pe, full)))
         # The inner prior is right by itself, and the outer prior fits it again.
         inner = PriorExpectedReturns(; pe = EmpiricalPrior(; me = me))
-        @test refused(EmpiricalPrior(; me = inner), "me.pe.me.rule")
-        fold = PriorExpectedReturns(; rule = FoldOnStep())
-        @test refused(CrossSectionalFactorPrior(; minra = 5, factors = csfp.factors,
+        @test refused(EmpiricalPrior(; me = inner), "me.pe.me.step_rule")
+        fold = PriorExpectedReturns(; step_rule = FoldOnStep())
+        @test refused(CrossSectionalFactorPrior(; min_assets = 5, factors = csfp.factors,
                                                 pe = EmpiricalPrior(; me = fold,
                                                                     ce = Covariance(;
-                                                                                    alg = SemiMoment()))),
-                      "pe.me.rule")
+                                                                                    deviation = DownsideDeviation()))),
+                      "pe.me.step_rule")
         # A prior that is right by itself, inside an estimator that a member of a
         # Cross-Sectional Factor Prior holds. The constructor takes it, and the step does not.
         ve = SimpleVariance(; me = PriorExpectedReturns(; pe = EmpiricalPrior(; me = fold)))
@@ -403,36 +409,38 @@ end
                                                                              CompositeExposure(; descriptors = [vol], family = "style")]),
                            "neutralise[1].ce" =>
                                (; factors = csfp.factors, neutralise = ["market" => vol]),
-                           "cre.tgt.ve" => (; factors = csfp.factors,
-                                            cre = CrossSectionalTargetRegression(; alg = UncheckedSolve(), tgt = target)),
+                           "cre.target.ve" => (; factors = csfp.factors,
+                                               cre = CrossSectionalTargetRegression(; solve = UncheckedSolve(),
+                                                                                    target = target)),
                            "wa.ve" => (; factors = csfp.factors, wa = WeightsProbe(ve)),
-                           "rfe.tgt.ve" => (; factors = csfp.factors,
-                                            rfe = TargetReturnForecast(; scores = scores, tgt = target)))
-            @test refused(CrossSectionalFactorPrior(; minra = 5, kw...),
-                          "$path.me.pe.me.rule")
+                           "rfe.target.ve" => (; factors = csfp.factors,
+                                               rfe = TargetReturnForecast(; scores = scores, target = target)))
+            @test refused(CrossSectionalFactorPrior(; min_assets = 5, kw...),
+                          "$path.me.pe.me.step_rule")
         end
         # The walk reads a vector and a Pair, and the default rule is not a match.
-        @test PO.fold_rule_path([1, "a" => me]) == "[2].rule"
+        @test PO.fold_rule_path([1, "a" => me]) == "[2].step_rule"
         @test isnothing(PO.fold_rule_path(PriorExpectedReturns()))
         # The forecaster of an online selection head.
-        @test occursin("holds a `FoldOnStep` at `rule`",
+        @test occursin("holds a `FoldOnStep` at `step_rule`",
                        message(() -> ForecastReversion(; me = me)))
         # Two nested priors, each under the rule, fold.
-        nested = PriorExpectedReturns(; pe = EmpiricalPrior(; me = me), rule = FoldOnStep())
+        nested = PriorExpectedReturns(; pe = EmpiricalPrior(; me = me),
+                                      step_rule = FoldOnStep())
         pe = EmpiricalPrior(; me = nested)
         @test agrees(prior(folded(pe, full)), prior(pe, full))
     end
     @testset "The factor prior of a Cross-Sectional Factor Prior" begin
-        fold = PriorExpectedReturns(; rule = FoldOnStep())
+        fold = PriorExpectedReturns(; step_rule = FoldOnStep())
         grows = PriorExpectedReturns(;
                                      pe = EmpiricalPrior(;
                                                          ce = Covariance(;
-                                                                         alg = SemiMoment())),
-                                     rule = FoldOnStep())
+                                                                         deviation = DownsideDeviation())),
+                                     step_rule = FoldOnStep())
         @test PO.carry_folds(EmpiricalPrior(; me = fold))
         @test !PO.carry_folds(EmpiricalPrior(; me = grows))
         @test !PO.carry_folds(EmpiricalPrior(; me = PriorExpectedReturns()))
-        host(pe; k...) = CrossSectionalFactorPrior(; minra = 5, factors = csfp.factors,
+        host(pe; k...) = CrossSectionalFactorPrior(; min_assets = 5, factors = csfp.factors,
                                                    pe = pe, k...)
         pe = host(EmpiricalPrior(; me = fold); carry = FoldOnly())
         @test agrees(prior(folded(pe, full)), prior(pe, full))
@@ -444,13 +452,13 @@ end
         pe = outer(EmpiricalPrior(), FoldOnStep())
         o = folded(pe, plain; cuts = (1:100,))
         v = PO.port_opt_view(o, i)
-        @test v.me.rule === FoldOnStep()
+        @test v.me.step_rule === FoldOnStep()
         @test agrees(prior(partial_fit!(v, rows(ri, 101:T))), prior(pe, ri))
         # `partial_fit` leaves the estimator that it takes unchanged.
         b = prior(o)
         n = PO.partial_fit(o, rows(plain, 101:T))
         @test agrees(prior(o), b; rtol = 0) && agrees(prior(n), prior(pe, plain))
-        @test PO.obs_weights_view(o.me, 1:5).rule === FoldOnStep()
+        @test PO.obs_weights_view(o.me, 1:5).step_rule === FoldOnStep()
         # The states of two blocks merge under both rules.
         function merged(x, y)
             if isa(x, PO.AbstractPartialFitState)

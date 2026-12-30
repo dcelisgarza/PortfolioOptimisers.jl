@@ -69,7 +69,7 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
            "MeucciEntropyPoolingPrior over the cross-sectional prior" =>
                MeucciEntropyPoolingPrior(; pe = cs(), mu_views = av, sets = sets),
            "OpinionPoolingPrior over the cross-sectional prior" =>
-               OpinionPoolingPrior(; pe1 = cs(),
+               OpinionPoolingPrior(; data_pe = cs(),
                                    pes = [EntropyPoolingPrior(; mu_views = av, sets = sets)])]
     high = ["HighOrderPriorEstimator over the cross-sectional prior" =>
                 HighOrderPriorEstimator(; pe = cs()),
@@ -131,12 +131,12 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
     # returns of the assets, so the co-moments of the factors read neither.
     @testset "The factor co-moments read no mask of the assets" begin
         pr = quiet() do
-            return prior(HighOrderFactorPriorEstimator(), rd.X, F;
-                         active_mask = rd.pnl.amsk, estimation_mask = rd.pnl.emsk)
+            return prior(HighOrderFactorPriorEstimator(), rd.X, F; amsk = rd.pnl.amsk,
+                         emsk = rd.pnl.emsk)
         end
         pb = fits["HighOrderFactorPriorEstimator"]
-        @test isapprox(pr.fpr.kt, pb.fpr.kt; rtol = 1e-12)
-        @test isapprox(pr.fpr.sk, pb.fpr.sk; rtol = 1e-12)
+        @test isapprox(pr.f_pr.kt, pb.f_pr.kt; rtol = 1e-12)
+        @test isapprox(pr.f_pr.sk, pb.f_pr.sk; rtol = 1e-12)
         @test priced(pr) == priced(pb)
         @test isapprox(pr.sk, pb.sk; rtol = 1e-12, nans = true)
     end
@@ -149,7 +149,7 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
                             iv = 0.01 .+ 0.001 .* rand(rng, 60, 4), ivpa = 1.2)
         ce = PortfolioOptimisersCovariance(;
                                            ce = ImpliedVolatility(;
-                                                                  alg = ImpliedVolatilityPremium(),
+                                                                  predictor = ImpliedVolatilityPremium(),
                                                                   ppy = 252))
         ske = Coskewness(; me = ShrunkExpectedReturns(; ce = ce))
         pe = HighOrderFactorPriorEstimator(; ske = ske, rsd = false)

@@ -14,7 +14,7 @@ same cache from observations `1` to `t`.
 
 The file also holds this estimator's first tests. Two defects it found are fixed in the same
 change, and the last two testsets are their regressions. The final testset is issue #743's
-regression: `regime_lohi_mult` clamps the multiplier now, so this file also covers that field.
+regression: `regime_mult_bounds` clamps the multiplier now, so this file also covers that field.
 =#
 using Test, PortfolioOptimisers, Statistics, StatsBase, StableRNGs, LinearAlgebra
 
@@ -29,17 +29,16 @@ end
 # The expanding window written out by hand, slicing every per-observation keyword with the data.
 # The fallback slices the two masks, `iv` and the observation weights of the estimator (#1928), and
 # this reference states that slice independently of it.
-function masked_slow_series(ce, X; estimation_mask = nothing, active_mask = nothing)
+function masked_slow_series(ce, X; emsk = nothing, amsk = nothing)
     return reduce(vcat,
-                  [var(ce, view(X, 1:t, :);
-                       estimation_mask = if isnothing(estimation_mask)
+                  [var(ce, view(X, 1:t, :); emsk = if isnothing(emsk)
                            nothing
                        else
-                           view(estimation_mask, 1:t, :)
-                       end, active_mask = if isnothing(active_mask)
+                           view(emsk, 1:t, :)
+                       end, amsk = if isnothing(amsk)
                            nothing
                        else
-                           view(active_mask, 1:t, :)
+                           view(amsk, 1:t, :)
                        end) for t in axes(X, 1)])
 end
 
@@ -159,26 +158,23 @@ end
     amsk = trues(size(X))
     amsk[20:29, 2] .= false
 
-    for kw in ((; estimation_mask = emsk), (; active_mask = amsk),
-               (; estimation_mask = emsk, active_mask = amsk))
+    for kw in ((; emsk = emsk), (; amsk = amsk), (; emsk = emsk, amsk = amsk))
         fast = PO.variance_series(ce, X; kw...)
         @test isequal(fast, masked_slow_series(ce, X; kw...))
         @test isequal(fast[end, :], vec(var(ce, X; kw...)))
     end
 
     # A mask that does not match the data is refused, as it is for the whole-sample verb.
-    @test_throws DimensionMismatch PO.variance_series(ce, X; estimation_mask = trues(4, 4))
-    @test_throws DimensionMismatch PO.variance_series(ce, X; active_mask = trues(4, 4))
+    @test_throws DimensionMismatch PO.variance_series(ce, X; emsk = trues(4, 4))
+    @test_throws DimensionMismatch PO.variance_series(ce, X; amsk = trues(4, 4))
 
     # With the observations on the columns, a mask is sliced by column too.
-    @test isequal(PO.variance_series(ce, permutedims(X); dims = 2,
-                                     estimation_mask = permutedims(emsk),
-                                     active_mask = permutedims(amsk)),
-                  permutedims(PO.variance_series(ce, X; estimation_mask = emsk,
-                                                 active_mask = amsk)))
+    @test isequal(PO.variance_series(ce, permutedims(X); dims = 2, emsk = permutedims(emsk),
+                                     amsk = permutedims(amsk)),
+                  permutedims(PO.variance_series(ce, X; emsk = emsk, amsk = amsk)))
     # The fallback slices the masks with the data, so the refit reaches the recursion bit for bit.
-    @test isequal(slow_series(ce, X; estimation_mask = emsk, active_mask = amsk),
-                  PO.variance_series(ce, X; estimation_mask = emsk, active_mask = amsk))
+    @test isequal(slow_series(ce, X; emsk = emsk, amsk = amsk),
+                  PO.variance_series(ce, X; emsk = emsk, amsk = amsk))
 end
 
 @testset "the fallback slices every per-observation input with the data (#1928)" begin
@@ -195,13 +191,12 @@ end
     end
     for ce in (SimpleVariance(), Covariance())
         # Two plain estimators that read both masks: the fallback slices them with the data.
-        @test isequal(PO.variance_series(ce, X; estimation_mask = msk, active_mask = msk),
+        @test isequal(PO.variance_series(ce, X; emsk = msk, amsk = msk),
                       PO.variance_series(ce, X))
         # With the observations on the columns, each fit runs along `dims = 2`, as the
         # whole-sample `var` does, so the two orientations agree to rounding.
         @test isapprox(PO.variance_series(ce, permutedims(X); dims = 2,
-                                          estimation_mask = permutedims(msk),
-                                          active_mask = permutedims(msk)),
+                                          emsk = permutedims(msk), amsk = permutedims(msk)),
                        permutedims(PO.variance_series(ce, X)); rtol = 1e-12, nans = true)
         cw = PO.factory(ce, wv)
         ref = weighted_reference(ce, X, wv)
@@ -374,16 +369,15 @@ dropped every asset with one gap. The inner estimator now reads the window.
         @test PO.series_folds(pm)
         vs = PO.variance_series(pm, R, pnl)
         @test count(isfinite, vs) > 90
-        refit = PO.variance_series(pm, nothing, nothing, R, nothing; active_mask = amsk,
-                                   estimation_mask = amsk)
+        refit = PO.variance_series(pm, nothing, nothing, R, nothing; amsk = amsk,
+                                   emsk = amsk)
         @test isapprox(vs, refit; rtol = 1e-12, nans = true)
-        @test isapprox(PO.variance_series(pm, R; active_mask = amsk,
-                                          estimation_mask = amsk), refit; rtol = 1e-12,
-                       nans = true)
+        @test isapprox(PO.variance_series(pm, R; amsk = amsk, emsk = amsk), refit;
+                       rtol = 1e-12, nans = true)
         @test isapprox(PO.variance_series(pm, permutedims(R); dims = 2,
-                                          active_mask = permutedims(amsk),
-                                          estimation_mask = permutedims(amsk)),
-                       permutedims(refit); rtol = 1e-12, nans = true)
+                                          amsk = permutedims(amsk),
+                                          emsk = permutedims(amsk)), permutedims(refit);
+                       rtol = 1e-12, nans = true)
         if ce isa RegimeAdjustedExpWeightedCovariance
             continue
         end
@@ -406,8 +400,8 @@ dropped every asset with one gap. The inner estimator now reads the window.
     @test !PO.series_folds(pw)
     @test isapprox(PO.variance_series(pw, R, pnl), PO.variance_series(cw, R, pnl);
                    rtol = 1e-12, nans = true)
-    @test isapprox(PO.variance_series(pw, R; active_mask = amsk),
-                   PO.variance_series(pw, nothing, nothing, R, nothing; active_mask = amsk);
+    @test isapprox(PO.variance_series(pw, R; amsk = amsk),
+                   PO.variance_series(pw, nothing, nothing, R, nothing; amsk = amsk);
                    rtol = 1e-12, nans = true)
     # The trait names the mask-aware estimators, and a wrapper answers for its inner one.
     pol = CoveragePolicy()
@@ -466,8 +460,9 @@ panel method of `var` on the rows 1 to t, with each keyword cut to them.
     poc(ce) = PortfolioOptimisersCovariance(; ce = ce, mp = mp)
     lasso(ce) = GraphicalLassoCovariance(; ce = ce)
     aware = (SimpleVariance(; cvg = pol), Covariance(; cvg = pol),
-             Covariance(; cvg = pol, alg = SemiMoment()), Covariance(; cvg = pol, w = w),
-             ExpWeightedVariance(; min_obs = 2), ExpWeightedCovariance(; min_obs = 2),
+             Covariance(; cvg = pol, deviation = DownsideDeviation()),
+             Covariance(; cvg = pol, w = w), ExpWeightedVariance(; min_obs = 2),
+             ExpWeightedCovariance(; min_obs = 2),
              RegimeAdjustedExpWeightedCovariance(; min_obs = 2),
              poc(Covariance(; cvg = pol)), poc(poc(Covariance(; cvg = pol))),
              poc(ExpWeightedCovariance(; min_obs = 2)),
@@ -479,15 +474,14 @@ panel method of `var` on the rows 1 to t, with each keyword cut to them.
     turn(k) = map(v -> isa(v, AbstractMatrix) ? permutedims(v) : v, k)
     for ce in (aware..., plain...)
         own = PO.variance_series(ce, R, pnl)
-        for kw in ((; active_mask = kmsk), (; active_mask = nothing),
-                   (; active_mask = kmsk, estimation_mask = ekey))
+        for kw in ((; amsk = kmsk), (; amsk = nothing), (; amsk = kmsk, emsk = ekey))
             V = PO.variance_series(ce, R, pnl; kw...)
             @test isapprox(V, reference(ce, kw); rtol = 1e-10, nans = true)
             @test isapprox(PO.variance_series(ce, permutedims(R), pnl; dims = 2,
                                               turn(kw)...), permutedims(V); rtol = 1e-10,
                            nans = true)
             # The mask of the call takes the place of the mask of the panel.
-            if !isnothing(kw.active_mask)
+            if !isnothing(kw.amsk)
                 @test !isequal(isnan.(V), isnan.(own)) ||
                       !isapprox(V, own; rtol = 1e-6, nans = true)
             end
@@ -495,10 +489,10 @@ panel method of `var` on the rows 1 to t, with each keyword cut to them.
         # A mask with more rows than the returns is refused, as one fit refuses it. A window cuts
         # the mask before the fit, so it checks the rows before the cut (#3154).
         @test_throws DimensionMismatch PO.variance_series(ce, R, pnl;
-                                                          active_mask = trues(T + 1, T))
+                                                          amsk = trues(T + 1, T))
     end
     @test_throws DimensionMismatch PO.variance_series(poc(RegimeAdjustedExpWeightedCovariance()),
-                                                      R; estimation_mask = trues(T + 1, T))
+                                                      R; emsk = trues(T + 1, T))
     # An estimator that reads another keyword gets the entries of its own rows and assets.
     iv = reshape(collect(1.0:(T * T)), T, T)
     ref = fill(NaN, T, T)
@@ -573,7 +567,7 @@ such an asset a weight of `0`, where the unweighted fit drops it as `NaN`.
         @test isnan(var(SimpleVariance(; w = w1), x[:, 1]))
         @test isnan(std(SimpleVariance(; w = w1), x[:, 1]))
         @test all(isnan, cov(ce, x))
-        @test all(isnan, cov(Covariance(; w = w1, alg = SemiMoment()), x))
+        @test all(isnan, cov(Covariance(; w = w1, deviation = DownsideDeviation()), x))
         @test all(isnan, var(ce, x))
         # A correlation needs two observations, under either correction. The diagonal stays
         # one, as the unweighted fit keeps it.
@@ -647,7 +641,7 @@ end
 Defect 1. `regime_adjusted_variance` corrected the exponentially weighted bias by indexing the
 correction with a mask and assigning a full-length right side, so `var` threw a `DimensionMismatch`
 whenever any asset held no observation at all. An asset with no finite return, and an asset that a
-whole-sample `active_mask` switches off, are both that case. The expanding-window fallback meets it
+whole-sample `amsk` switches off, are both that case. The expanding-window fallback meets it
 at the first observation of any such asset, so the verb this file adds cannot exist without the fix.
 =#
 @testset "an asset with no observation is NaN, and does not throw" begin
@@ -667,7 +661,7 @@ at the first observation of any such asset, so the verb this file adds cannot ex
     # The same case reached through a mask that is false for the whole sample.
     amsk = trues(size(X))
     amsk[:, 2] .= false
-    @test isnan(var(ce, randn(StableRNG(1), 40, 3) .* 0.02; active_mask = amsk)[2])
+    @test isnan(var(ce, randn(StableRNG(1), 40, 3) .* 0.02; amsk = amsk)[2])
 end
 
 #=
@@ -747,19 +741,19 @@ holds.
     amsk = trues(size(X))
     amsk[40:45, 2] .= false
     Xm = ifelse.(amsk, X, NaN)
-    got = PO.variance_series(off, Xm; active_mask = amsk)
+    got = PO.variance_series(off, Xm; amsk = amsk)
     @test all(isnan, view(got, 40:45, 2))
     @test isapprox(got[50, 2], plain_series(view(Xm, 46:50, 2:2), decay, min_obs)[end, 1];
                    rtol = 1e-12)
 end
 #=
-Issue #743. `regime_lohi_mult` validated its own ordering and was stored, but nothing read it: the
+Issue #743. `regime_mult_bounds` validated its own ordering and was stored, but nothing read it: the
 documented clamp on the regime multiplier never ran, and the shipped default `(0.7, 1.6)` bounded
 nothing. `regime_adjusted_variance` now clamps the multiplier to that range before it is squared,
 and the default moved to `nothing`, so a caller who names no bound keeps the answer this library
 always gave.
 =#
-@testset "regime_lohi_mult clamps the multiplier, and nothing leaves it alone" begin
+@testset "regime_mult_bounds clamps the multiplier, and nothing leaves it alone" begin
     rng = StableRNG(4326)
     X = randn(rng, 120, 3) .* 0.02
     X[90:end, :] .*= 5.0
@@ -780,29 +774,29 @@ always gave.
 
         clamped = RegimeAdjustedExpWeightedVariance(; decay = 0.94, min_obs = 5,
                                                     regime_min_obs = 3, regime_method = rm,
-                                                    regime_lohi_mult = (lo, hi))
+                                                    regime_mult_bounds = (lo, hi))
         expected = base .* clamp.(factor, lo, hi) .^ 2
         @test isapprox(var(clamped, X), expected; rtol = 1e-12)
 
         # An explicit `nothing` reproduces the answer the field always gave before this fix.
         off = RegimeAdjustedExpWeightedVariance(; decay = 0.94, min_obs = 5,
                                                 regime_min_obs = 3, regime_method = rm,
-                                                regime_lohi_mult = nothing)
+                                                regime_mult_bounds = nothing)
         @test isequal(var(unclamped, X), var(off, X))
     end
 
     # The clamp survives the point-in-time series path too, not only the batch read-out.
     ce = RegimeAdjustedExpWeightedVariance(; decay = 0.94, min_obs = 5, regime_min_obs = 3,
-                                           regime_lohi_mult = (lo, hi))
+                                           regime_mult_bounds = (lo, hi))
     @test isequal(PO.variance_series(ce, X)[end, :], vec(var(ce, X)))
     @test isequal(slow_series(ce, X), PO.variance_series(ce, X))
 
     @test_throws DomainError RegimeAdjustedExpWeightedVariance(;
-                                                               regime_lohi_mult = (1.1,
-                                                                                   0.9))
+                                                               regime_mult_bounds = (1.1,
+                                                                                     0.9))
     @test_throws DomainError RegimeAdjustedExpWeightedVariance(;
-                                                               regime_lohi_mult = (0.0,
-                                                                                   1.6))
+                                                               regime_mult_bounds = (0.0,
+                                                                                     1.6))
 end
 #=
 Issue #397, the docstring sweep of the family, checked each formula with numbers and found four
@@ -810,7 +804,7 @@ defects in the code: a `regime_decay` that no constructor checked, a zero parame
 method that made the multiplier `NaN` or `Inf`, a log multiplier that read the shape of its law as
 its exponent, and a method of the caller's own that failed with a `MethodError` from the fit.
 =#
-struct MyRegimeMethod397 <: PO.RegimeAdjustedMethod end
+struct MyRegimeMethod397 <: PO.AbstractRegimeAdjustedMethod end
 PO.regime_multiplier(::MyRegimeMethod397, s::Number) = sqrt(max(s, 0))
 function PO.get_regime_state(::MyRegimeMethod397, z2::AbstractVector, ::Number)
     return sum(z2) / length(z2)
@@ -821,17 +815,18 @@ end
     @test_throws DomainError RegimeAdjustedExpWeightedVariance(; regime_decay = 1.0)
     @test_throws DomainError RegimeAdjustedExpWeightedVariance(; regime_decay = 1.5)
     @test_throws DomainError RegimeAdjustedExpWeightedVariance(; regime_decay = -0.5)
-    # A zero parameter made the multiplier `NaN` or `Inf`: `x = 0` gives the digamma pole in the
-    # constant of the log method and a division by zero in the first-moment method, and `y = 0`
+    # A zero parameter made the multiplier `NaN` or `Inf`: `gamma_shape = 0` gives the digamma pole in the
+    # constant of the log method and a division by zero in the first-moment method, and `gamma_scale = 0`
     # gives `log(0)` (#397).
-    @test_throws DomainError LogRegimeAdjusted(; x = 0.0)
-    @test_throws DomainError LogRegimeAdjusted(; y = 0.0)
-    @test_throws DomainError FirstMomentRegimeAdjusted(; x = 0.0)
+    @test_throws DomainError LogRegimeAdjusted(; gamma_shape = 0.0)
+    @test_throws DomainError LogRegimeAdjusted(; gamma_scale = 0.0)
+    @test_throws DomainError FirstMomentRegimeAdjusted(; kappa = 0.0)
 
     # The log method's state is a log variance ratio whatever the law of the squares, so a ratio
-    # of four is a volatility multiplier of two. The multiplier read `exp(x * s)`, so a law with
-    # `x = 2` scaled the variance by the ratio to the fourth power (#397).
-    for method in (LogRegimeAdjusted(), LogRegimeAdjusted(; x = 2.0, y = 0.5))
+    # of four is a volatility multiplier of two. The multiplier read `exp(gamma_shape * s)`, so a law with
+    # `gamma_shape = 2` scaled the variance by the ratio to the fourth power (#397).
+    for method in
+        (LogRegimeAdjusted(), LogRegimeAdjusted(; gamma_shape = 2.0, gamma_scale = 0.5))
         @test PO.regime_multiplier(method, log(4.0)) ≈ 2.0
     end
 
@@ -891,13 +886,12 @@ carries that half, and `VERB_EXEMPT` in `test/moment_family_setup.jl` still name
 
     # The guard is the family's, and the keywords reach `var` unchanged.
     @test_throws DomainError std(ce, X; dims = 3)
-    estimation_mask = trues(size(X))
-    estimation_mask[1:20, 1] .= false
-    active_mask = trues(size(X))
-    active_mask[1:10, 2] .= false
-    @test isequal(std(ce, X; estimation_mask = estimation_mask, active_mask = active_mask),
-                  sqrt.(var(ce, X; estimation_mask = estimation_mask,
-                            active_mask = active_mask)))
+    emsk = trues(size(X))
+    emsk[1:20, 1] .= false
+    amsk = trues(size(X))
+    amsk[1:10, 2] .= false
+    @test isequal(std(ce, X; emsk = emsk, amsk = amsk),
+                  sqrt.(var(ce, X; emsk = emsk, amsk = amsk)))
 
     # An asset with too few observations is `NaN` under the root as it is under the variance.
     short = RegimeAdjustedExpWeightedVariance(; decay = 0.94, min_obs = 200,

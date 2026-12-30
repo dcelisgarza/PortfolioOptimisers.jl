@@ -135,8 +135,8 @@ The name of the family says nothing about graphs. A taxonomy depth is also a sep
   - [`resolve_separation`](@ref)
   - [`is_reachable`](@ref)
   - [`is_related`](@ref)
-  - [`HopCountAlgorithm`](@ref)
-  - [`PathLengthAlgorithm`](@ref)
+  - [`AbstractHopCountAlgorithm`](@ref)
+  - [`AbstractPathLengthAlgorithm`](@ref)
   - [`AbstractSeparationDecayAlgorithm`](@ref)
   - [`NetworkEstimator`](@ref)
   - [`Proximity`](@ref)
@@ -147,7 +147,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for all rules that compute a hop count from the network and the data.
 
-The caller usually states a [`HopCount`](@ref) budget as a [`CountOf`](@ref) of hops, or as a [`FractionOf`](@ref) of the reachable pairs to relate, but the budget can also be a rule. A subtype of `HopCountAlgorithm` is a callable struct in the `n` field. [`resolve_separation`](@ref) calls it with the network estimator and the data matrix.
+The caller usually states a [`HopCount`](@ref) budget as a [`CountOf`](@ref) of hops, or as a [`FractionOf`](@ref) of the reachable pairs to relate, but the budget can also be a rule. A subtype of `AbstractHopCountAlgorithm` is a callable struct in the `n` field. [`resolve_separation`](@ref) calls it with the network estimator and the data matrix.
 
 A rule lets the budget follow a universe whose size the caller does not know in advance. Examples are a cross-validation fold and a subproblem of a meta optimiser such as [`NestedClustered`](@ref). A [`FractionOf`](@ref) is the shipped form of such a budget, so the family ships no member, and it stays the extension point for a rule of another kind.
 
@@ -172,16 +172,16 @@ The same field also accepts a bare `Function`, which has the same requirement. T
   - [`FractionOf`](@ref)
   - [`HopCountRule`](@ref)
   - [`HopCountValue`](@ref)
-  - [`PathLengthAlgorithm`](@ref)
+  - [`AbstractPathLengthAlgorithm`](@ref)
   - [`resolve_separation`](@ref)
 """
-abstract type HopCountAlgorithm <: AbstractAlgorithm end
+abstract type AbstractHopCountAlgorithm <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for all rules that compute a path-length budget from the network and the data.
 
-This is the [`PathLength`](@ref) counterpart of [`HopCountAlgorithm`](@ref). A subtype is a callable struct in the `dmax` field. [`resolve_separation`](@ref) calls it with the network estimator, the data matrix and the structure that it built from them.
+This is the [`PathLength`](@ref) counterpart of [`AbstractHopCountAlgorithm`](@ref). A subtype is a callable struct in the `max_d` field. [`resolve_separation`](@ref) calls it with the network estimator, the data matrix and the structure that it built from them.
 
 The two families have different return types, so they are two types. The split lets [`resolve_separation`](@ref) check each return type. A hop count must be an `Integer`. A path-length budget is in the units of the distance estimator, so it can be any `Number`.
 
@@ -194,7 +194,7 @@ A subtype defines one method, the functor:
 
 `g` is the structure of [`separation_graph`](@ref). Under a [`PathLength`](@ref) its edges carry distances on both branches. The same field also accepts a bare `Function`, which has the same requirement. The constructor does not check it.
 
-A rule must return a `Number`, and `nothing` is not a `Number`. `nothing` in the `dmax` field means the observed diameter. The caller states it in place of a rule. A rule cannot ask for the diameter with `nothing`, because the field states that value already. If a rule returns `nothing` in error, [`resolve_separation`](@ref) throws an `ArgumentError` and does not give the largest ball. So [`PathLengthValue`](@ref) holds the rules and the numbers, and the field is an `Option` of it.
+A rule must return a `Number`, and `nothing` is not a `Number`. `nothing` in the `max_d` field means the observed diameter. The caller states it in place of a rule. A rule cannot ask for the diameter with `nothing`, because the field states that value already. If a rule returns `nothing` in error, [`resolve_separation`](@ref) throws an `ArgumentError` and does not give the largest ball. So [`PathLengthValue`](@ref) holds the rules and the numbers, and the field is an `Option` of it.
 
 # Related
 
@@ -202,27 +202,27 @@ A rule must return a `Number`, and `nothing` is not a `Number`. `nothing` in the
   - [`FractionOf`](@ref)
   - [`PathLengthRule`](@ref)
   - [`PathLengthValue`](@ref)
-  - [`HopCountAlgorithm`](@ref)
+  - [`AbstractHopCountAlgorithm`](@ref)
   - [`resolve_separation`](@ref)
 """
-abstract type PathLengthAlgorithm <: AbstractAlgorithm end
+abstract type AbstractPathLengthAlgorithm <: AbstractAlgorithm end
 """
-    const HopCountRule = Union{HopCountAlgorithm, Function}
+    const HopCountRule = Union{AbstractHopCountAlgorithm, Function}
 
 Alias for the forms of a hop count that are rules.
 
-Matches the two forms that [`resolve_separation`](@ref) calls and does not read: a [`HopCountAlgorithm`](@ref) and a bare `Function`. The library dispatches on it. `HopCount{<:HopCountRule}` and `HopCount{<:FractionOf}` are unresolved separations, and `HopCount{<:CountOf}` is a resolved one. A [`FractionOf`](@ref) is not a rule of this alias, because the library does not call it. [`resolve_separation`](@ref) reads it.
+Matches the two forms that [`resolve_separation`](@ref) calls and does not read: an [`AbstractHopCountAlgorithm`](@ref) and a bare `Function`. The library dispatches on it. `HopCount{<:HopCountRule}` and `HopCount{<:FractionOf}` are unresolved separations, and `HopCount{<:CountOf}` is a resolved one. A [`FractionOf`](@ref) is not a rule of this alias, because the library does not call it. [`resolve_separation`](@ref) reads it.
 
 # Related
 
-  - [`HopCountAlgorithm`](@ref)
+  - [`AbstractHopCountAlgorithm`](@ref)
   - [`HopCountValue`](@ref)
   - [`HopCount`](@ref)
   - [`resolve_separation`](@ref)
 """
-const HopCountRule = Union{HopCountAlgorithm, Function}
+const HopCountRule = Union{AbstractHopCountAlgorithm, Function}
 """
-    const HopCountValue = Union{Real_CountFraction, HopCountAlgorithm, Function}
+    const HopCountValue = Union{Real_CountFraction, AbstractHopCountAlgorithm, Function}
 
 Alias for every value that the `n` field of [`HopCount`](@ref) accepts.
 
@@ -232,13 +232,13 @@ The field accepts a [`CountOf`](@ref) of hops, a [`FractionOf`](@ref) of the rea
 
   - [`HopCount`](@ref)
   - [`HopCountRule`](@ref)
-  - [`HopCountAlgorithm`](@ref)
+  - [`AbstractHopCountAlgorithm`](@ref)
   - [`Real_CountFraction`](@ref)
   - [`PathLengthValue`](@ref)
 """
-const HopCountValue = Union{Real_CountFraction, HopCountAlgorithm, Function}
+const HopCountValue = Union{Real_CountFraction, AbstractHopCountAlgorithm, Function}
 """
-    const PathLengthRule = Union{PathLengthAlgorithm, Function}
+    const PathLengthRule = Union{AbstractPathLengthAlgorithm, Function}
 
 Alias for the forms of a path-length budget that are rules.
 
@@ -246,18 +246,18 @@ This is the [`PathLength`](@ref) counterpart of [`HopCountRule`](@ref).
 
 # Related
 
-  - [`PathLengthAlgorithm`](@ref)
+  - [`AbstractPathLengthAlgorithm`](@ref)
   - [`PathLengthValue`](@ref)
   - [`PathLength`](@ref)
   - [`resolve_separation`](@ref)
 """
-const PathLengthRule = Union{PathLengthAlgorithm, Function}
+const PathLengthRule = Union{AbstractPathLengthAlgorithm, Function}
 """
-    const PathLengthValue = Union{Number, FractionOf, PathLengthAlgorithm, Function}
+    const PathLengthValue = Union{Number, FractionOf, AbstractPathLengthAlgorithm, Function}
 
-Alias for every value that the `dmax` field of [`PathLength`](@ref) accepts, except `nothing`.
+Alias for every value that the `max_d` field of [`PathLength`](@ref) accepts, except `nothing`.
 
-This is the [`PathLength`](@ref) counterpart of [`HopCountValue`](@ref), but the field is `Option{PathLengthValue}`. `nothing` in that field means the observed diameter. It is a stated budget, and a rule cannot return it. The alias leaves `nothing` out, so the check of [`resolve_separation`](@ref) is `isa(dmax, Number)` alone.
+This is the [`PathLength`](@ref) counterpart of [`HopCountValue`](@ref), but the field is `Option{PathLengthValue}`. `nothing` in that field means the observed diameter. It is a stated budget, and a rule cannot return it. The alias leaves `nothing` out, so the check of [`resolve_separation`](@ref) is `isa(max_d, Number)` alone.
 
 A plain number is a radius in the units of the distance estimator, and not a fraction, so the field takes no plain shorthand of [`count_or_fraction`](@ref). A [`FractionOf`](@ref) states the radius that relates that fraction of the reachable pairs. The alias holds no [`CountOf`](@ref), because a count of members is no radius.
 
@@ -265,12 +265,12 @@ A plain number is a radius in the units of the distance estimator, and not a fra
 
   - [`PathLength`](@ref)
   - [`PathLengthRule`](@ref)
-  - [`PathLengthAlgorithm`](@ref)
+  - [`AbstractPathLengthAlgorithm`](@ref)
   - [`FractionOf`](@ref)
   - [`HopCountValue`](@ref)
   - [`Option`](@ref)
 """
-const PathLengthValue = Union{Number, FractionOf, PathLengthAlgorithm, Function}
+const PathLengthValue = Union{Number, FractionOf, AbstractPathLengthAlgorithm, Function}
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -296,7 +296,7 @@ The original, [graphpo1](@cite), prints the indicator as ``\\mathbb{1}_{x > 1}``
 
 A stated count keeps the number of hops constant, and the number of related pairs changes with the graph. A fraction keeps the number of related pairs near the fraction, and the number of hops changes. The strength of a downstream constraint follows the number of related pairs. A hop count is an `Integer` and a quantile is not, so the share of related pairs is near the fraction but not equal to it. On a small graph the shells are coarse, and the share can be far from it. The smallest off-diagonal hop separation is `1`, so the rounded quantile is never below one.
 
-`n` also accepts a [`HopCountAlgorithm`](@ref) or a bare `Function`. [`resolve_separation`](@ref) calls it as `n(nte, X, g; dims = dims, kwargs...)`, where `g` is the structure that the consumer built.
+`n` also accepts an [`AbstractHopCountAlgorithm`](@ref) or a bare `Function`. [`resolve_separation`](@ref) calls it as `n(nte, X, g; dims = dims, kwargs...)`, where `g` is the structure that the consumer built.
 
 After resolution, `n` is a [`CountOf`](@ref), and its `val` is an `Integer`. Three readers use `0:n.val` as a count of matrix powers, and `0:1.5` drops a power with no error. So [`resolve_separation`](@ref) checks the return value of a rule.
 
@@ -341,7 +341,7 @@ HopCount
   - [`AbstractSeparationAlgorithm`](@ref)
   - [`PathLength`](@ref)
   - [`HopCountValue`](@ref)
-  - [`HopCountAlgorithm`](@ref)
+  - [`AbstractHopCountAlgorithm`](@ref)
   - [`CountOf`](@ref)
   - [`FractionOf`](@ref)
   - [`separation_quantile`](@ref)
@@ -371,9 +371,7 @@ HopCount
         # returns it through this constructor, so the resource cap below covers a computed
         # `n` too. `CountOf` checks that the count is at least one.
         n = count_or_fraction(n)
-        if isa(n, CountOf)
-            assert_resource_cap(n.val, RESOURCE_LIMITS[].max_hop_count, :n, :max_hop_count)
-        end
+        assert_resource_cap(n, RESOURCE_LIMITS[].max_hop_count, :n, :max_hop_count)
         return new{typeof(n), typeof(rounding)}(n, rounding)
     end
 end
@@ -386,7 +384,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Separation measured as the length of the shortest weighted path between two assets.
 
-The separation between two assets is the sum of the distances along the shortest path that joins them in the network. The budget `dmax` has the same units. It is the graded counterpart of [`HopCount`](@ref). Both measure how far apart two assets are in the same structure. `HopCount` counts the edges, and `PathLength` adds their lengths.
+The separation between two assets is the sum of the distances along the shortest path that joins them in the network. The budget `max_d` has the same units. It is the graded counterpart of [`HopCount`](@ref). Both measure how far apart two assets are in the same structure. `HopCount` counts the edges, and `PathLength` adds their lengths.
 
 No published source states this separation. The library adds it. [`HopCount`](@ref) has a source, the range connection matrix of a walk length. That literature counts edges only, and states no budget in the units of a distance estimator.
 
@@ -406,21 +404,21 @@ On real data the two separations agree more than this suggests, because the dist
 
 # The budget
 
-The default `dmax = nothing` means the whole connected component. The library uses the observed diameter, which is the largest finite entry of the separation matrix. A caller cannot easily choose a summed path length in the units of an [`AbstractDistanceEstimator`](@ref), such as `dmax = 0.37`. The default reads the whole component and lets the decay make the fall-off. A caller who needs the same radius in each fold states a number.
+The default `max_d = nothing` means the whole connected component. The library uses the observed diameter, which is the largest finite entry of the separation matrix. A caller cannot easily choose a summed path length in the units of an [`AbstractDistanceEstimator`](@ref), such as `max_d = 0.37`. The default reads the whole component and lets the decay make the fall-off. A caller who needs the same radius in each fold states a number.
 
-[`separation_budget`](@ref) clamps a stated `dmax` to the observed diameter. No pair is further apart than the diameter, so the clamp removes no pair. It changes only the top of the scale of [`LinearDecay`](@ref), which is the one decay that reads the budget. With no clamp, a `dmax` far above the diameter makes the scores of [`LinearDecay`](@ref) almost constant and excludes no pair.
+[`separation_budget`](@ref) clamps a stated `max_d` to the observed diameter. No pair is further apart than the diameter, so the clamp removes no pair. It changes only the top of the scale of [`LinearDecay`](@ref), which is the one decay that reads the budget. With no clamp, a `max_d` far above the diameter makes the scores of [`LinearDecay`](@ref) almost constant and excludes no pair.
 
-[`phylogeny_matrix`](@ref) uses the budget to select pairs, not to shape a fall-off. There the default relates every reachable pair. So the phylogeny matrix of `NetworkEstimator(; sep = PathLength())` has ones at each entry off the diagonal. This is the opposite of the default `n = 1` of [`HopCount`](@ref), which gives the smallest neighbourhood. State a numeric `dmax` to select fewer pairs.
+[`phylogeny_matrix`](@ref) uses the budget to select pairs, not to shape a fall-off. There the default relates every reachable pair. So the phylogeny matrix of `NetworkEstimator(; sep = PathLength())` has ones at each entry off the diagonal. This is the opposite of the default `n = 1` of [`HopCount`](@ref), which gives the smallest neighbourhood. State a numeric `max_d` to select fewer pairs.
 
 # The budget can be a rule
 
-`dmax` also accepts a [`FractionOf`](@ref) of the reachable pairs. A fraction helps a caller who cannot state a number. `PathLength(; dmax = FractionOf(0.25))` gives the radius that relates a quarter of the reachable pairs. [`resolve_separation`](@ref) measures the path separations over the structure that the consumer built, and takes their `0.25` quantile over the reachable pairs with [`separation_quantile`](@ref), with no rounding. A caller can choose that fraction, and it means the same in each fold of a cross-validation and in each subproblem of a meta optimiser. A plain number is a radius, so the field takes no plain shorthand for a fraction, and a [`CountOf`](@ref) is no radius.
+`max_d` also accepts a [`FractionOf`](@ref) of the reachable pairs. A fraction helps a caller who cannot state a number. `PathLength(; max_d = FractionOf(0.25))` gives the radius that relates a quarter of the reachable pairs. [`resolve_separation`](@ref) measures the path separations over the structure that the consumer built, and takes their `0.25` quantile over the reachable pairs with [`separation_quantile`](@ref), with no rounding. A caller can choose that fraction, and it means the same in each fold of a cross-validation and in each subproblem of a meta optimiser. A plain number is a radius, so the field takes no plain shorthand for a fraction, and a [`CountOf`](@ref) is no radius.
 
-A fixed `dmax` and a fraction keep different quantities constant. A fixed `dmax` keeps the radius constant, and the number of related pairs changes with the graph. A fraction keeps the number constant, and the radius changes. Neither keeps both constant across folds, because each fold fits a new graph. For [`SemiDefinitePhylogeny`](@ref) and [`IntegerPhylogeny`](@ref), the strength of the constraint is the number of related pairs.
+A fixed `max_d` and a fraction keep different quantities constant. A fixed `max_d` keeps the radius constant, and the number of related pairs changes with the graph. A fraction keeps the number constant, and the radius changes. Neither keeps both constant across folds, because each fold fits a new graph. For [`SemiDefinitePhylogeny`](@ref) and [`IntegerPhylogeny`](@ref), the strength of the constraint is the number of related pairs.
 
 A hop budget moves through a small number of shell cardinalities, and it cannot stop between them. A fraction of the path length is continuous, so `FractionOf(0.3)` asks for a cardinality, and the result is close to it. This is the one real gain of the radius ball over a hop count.
 
-`dmax` also accepts a [`PathLengthAlgorithm`](@ref) or a bare `Function`. [`resolve_separation`](@ref) calls it as `dmax(nte, X, g; dims = dims, kwargs...)`.
+`max_d` also accepts an [`AbstractPathLengthAlgorithm`](@ref) or a bare `Function`. [`resolve_separation`](@ref) calls it as `max_d(nte, X, g; dims = dims, kwargs...)`.
 
 # Fields
 
@@ -429,7 +427,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     PathLength(;
-        dmax::Option{PathLengthValue} = nothing
+        max_d::Option{PathLengthValue} = nothing
     ) -> PathLength
 
 Keywords correspond to the struct's fields.
@@ -443,16 +441,16 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> PathLength()
 PathLength
-  dmax ┴ nothing
+  max_d ┴ nothing
 
-julia> PathLength(; dmax = 0.5)
+julia> PathLength(; max_d = 0.5)
 PathLength
-  dmax ┴ Float64: 0.5
+  max_d ┴ Float64: 0.5
 
-julia> PathLength(; dmax = FractionOf(0.3))
+julia> PathLength(; max_d = FractionOf(0.3))
 PathLength
-  dmax ┼ FractionOf
-       │   val ┴ Float64: 0.3
+  max_d ┼ FractionOf
+        │   val ┴ Float64: 0.3
 ```
 
 # Related
@@ -460,7 +458,7 @@ PathLength
   - [`AbstractSeparationAlgorithm`](@ref)
   - [`HopCount`](@ref)
   - [`PathLengthValue`](@ref)
-  - [`PathLengthAlgorithm`](@ref)
+  - [`AbstractPathLengthAlgorithm`](@ref)
   - [`FractionOf`](@ref)
   - [`separation_quantile`](@ref)
   - [`resolve_separation`](@ref)
@@ -474,18 +472,16 @@ PathLength
     """
     $(field_dict[:sepdmax])
     """
-    dmax
-    function PathLength(dmax::Option{PathLengthValue})
+    max_d
+    function PathLength(max_d::Option{PathLengthValue})
         # A rule is a promise about a value that does not exist yet, so there is nothing to
         # check here. `resolve_separation` checks what it returns.
-        if isa(dmax, Number)
-            @argcheck(dmax > zero(dmax), DomainError(dmax, "dmax must be > 0"))
-        end
-        return new{typeof(dmax)}(dmax)
+        assert_gt0(max_d, :max_d)
+        return new{typeof(max_d)}(max_d)
     end
 end
-function PathLength(; dmax::Option{PathLengthValue} = nothing)::PathLength
-    return PathLength(dmax)
+function PathLength(; max_d::Option{PathLengthValue} = nothing)::PathLength
+    return PathLength(max_d)
 end
 """
     is_reachable(sep::AbstractSeparationAlgorithm, d::Number)
@@ -528,15 +524,15 @@ function is_reachable(::AbstractSeparationAlgorithm, d::Number)::Bool
     return isfinite(d) && d != typemax(typeof(d))
 end
 """
-    is_related(sep::AbstractSeparationAlgorithm, d::Number, dmax::Number)
+    is_related(sep::AbstractSeparationAlgorithm, d::Number, max_d::Number)
 
-Does a separation of `d` count as related under a budget of `dmax`?
+Does a separation of `d` count as related under a budget of `max_d`?
 
-This is the one function that applies the budget to an entry of a separation matrix. A related pair is reachable, and it is not further apart than `dmax`. Each consumer that compares a separation with a budget calls this function and writes no comparison of its own. The [`PathLength`](@ref) branch of [`phylogeny_matrix`](@ref) and the [`Proximity`](@ref) method of [`phylogeny_features`](@ref) call it.
+This is the one function that applies the budget to an entry of a separation matrix. A related pair is reachable, and it is not further apart than `max_d`. Each consumer that compares a separation with a budget calls this function and writes no comparison of its own. The [`PathLength`](@ref) branch of [`phylogeny_matrix`](@ref) and the [`Proximity`](@ref) method of [`phylogeny_features`](@ref) call it.
 
 # The reachability test comes first
 
-`d <= dmax` alone is not sufficient. It rejects the two shipped sentinels only because of the two shipped budgets. [`separation_budget`](@ref) clamps a [`PathLength`](@ref) budget to the observed finite diameter, and a [`HopCount`](@ref) budget has a cap far below `typemax(Int)`. [`is_reachable`](@ref) makes the rejection part of the predicate. A budget at the largest value of its unit then still excludes an unreachable pair.
+`d <= max_d` alone is not sufficient. It rejects the two shipped sentinels only because of the two shipped budgets. [`separation_budget`](@ref) clamps a [`PathLength`](@ref) budget to the observed finite diameter, and a [`HopCount`](@ref) budget has a cap far below `typemax(Int)`. [`is_reachable`](@ref) makes the rejection part of the predicate. A budget at the largest value of its unit then still excludes an unreachable pair.
 
 # The caller must still short-circuit
 
@@ -544,15 +540,15 @@ A consumer that scores the separation must put the score inside a branch that sh
 
 # Algorithm
 
- 1. Call [`is_reachable`](@ref) on `sep` and `d`, which gives the reachability test. This test runs first, so the function rejects a sentinel at each value of `dmax`.
- 2. Compare `d` with `dmax`, which gives the budget test.
+ 1. Call [`is_reachable`](@ref) on `sep` and `d`, which gives the reachability test. This test runs first, so the function rejects a sentinel at each value of `max_d`.
+ 2. Compare `d` with `max_d`, which gives the budget test.
  3. Return `related`, the conjunction of the two tests. `&&` short-circuits, so step 2 runs only on a reachable `d`.
 
 # Arguments
 
   - `sep`: Separation algorithm, which the function passes to [`is_reachable`](@ref).
   - `d`: One entry of a separation matrix from [`separation_matrix`](@ref).
-  - `dmax`: Separation budget in scope, from [`separation_budget`](@ref). It has the units that `sep` measures in, so the two arguments come together.
+  - `max_d`: Separation budget in scope, from [`separation_budget`](@ref). It has the units that `sep` measures in, so the two arguments come together.
 
 # Returns
 
@@ -567,8 +563,8 @@ A consumer that scores the separation must put the score inside a branch that sh
   - [`phylogeny_matrix`](@ref)
   - [`phylogeny_features`](@ref)
 """
-function is_related(sep::AbstractSeparationAlgorithm, d::Number, dmax::Number)::Bool
-    return is_reachable(sep, d) && d <= dmax
+function is_related(sep::AbstractSeparationAlgorithm, d::Number, max_d::Number)::Bool
+    return is_reachable(sep, d) && d <= max_d
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -585,17 +581,17 @@ A separation decay changes a separation `d >= 0` into a score. The separation is
   - `f(0) > 0`, and `f(0)` is the largest value. A decay must put an asset at the top of its own scale. If not, the result is a structural equivalence matrix, not a proximity matrix. See "Why the diagonal includes self" of [`PhylogenyPanel`](@ref).
   - `f` is monotone non-increasing in `d`.
   - The contract does not ask `f` to reach zero. The budget truncates, and the decay does not. The consumer applies the budget, which is [`separation_budget`](@ref) of the [`AbstractSeparationAlgorithm`](@ref) in scope. The decay shapes the fall-off inside the budget. An exponential never reaches zero, so one parameter cannot set the budget and the fall-off.
-  - `f(d) >= 0` for `0 <= d <= dmax`. The score of an unreachable pair is `0`. A negative score inside the budget puts a reachable pair below an unreachable pair on the scale of the producer.
+  - `f(d) >= 0` for `0 <= d <= max_d`. The score of an unreachable pair is `0`. A negative score inside the budget puts a reachable pair below an unreachable pair on the scale of the producer.
 
 The last clause does not say that a signed score is always wrong. The feature matrix accepts signed values by decision, and [`assert_metric_domain`](@ref) checks non-negativity for each metric at the consumer. The clause applies to the producer alone. It asks for non-negativity and not strict positivity, because a decay that falls to zero says that the pair is unrelated. An unreachable pair says the same.
 
-The clause applies inside the budget alone, for two reasons. First, the sign outside the budget has no effect, because the consumer tests [`is_related`](@ref) first and does not evaluate the decay there. Second, the default of the family breaks the wider clause. [`LinearDecay`](@ref) is zero at `d = dmax + 1` and negative above it. A clause on all `d >= 0` needs a `max(0, ⋅)` floor, which is a second truncation inside the decay.
+The clause applies inside the budget alone, for two reasons. First, the sign outside the budget has no effect, because the consumer tests [`is_related`](@ref) first and does not evaluate the decay there. Second, the default of the family breaks the wider clause. [`LinearDecay`](@ref) is zero at `d = max_d + 1` and negative above it. A clause on all `d >= 0` needs a `max(0, ⋅)` floor, which is a second truncation inside the decay.
 
 So a zero in the feature matrix means that the pair is unrelated. The pair is unreachable, it is outside the budget, or the decay fell to zero. A consumer of the feature matrix cannot tell these cases apart. No shipped member gives zero inside the budget. For the shipped members, a zero means unreachable or outside the budget.
 
 # The budget is an argument, not a field
 
-[`separation_decay`](@ref) takes the budget in scope as its third argument, `dmax`. A member can ignore it, and only [`LinearDecay`](@ref) reads it, to set `f(0)`. The member does not hold the budget, so the budget and the decay cannot disagree. The [`AbstractSeparationAlgorithm`](@ref) is the one place that holds the budget. A decay algorithm cannot see the budget when the caller constructs it. [`ExponentialDecay`](@ref) sets the contrast between an asset and its neighbour with its own rate, and adds no second truncation inside the decay.
+[`separation_decay`](@ref) takes the budget in scope as its third argument, `max_d`. A member can ignore it, and only [`LinearDecay`](@ref) reads it, to set `f(0)`. The member does not hold the budget, so the budget and the decay cannot disagree. The [`AbstractSeparationAlgorithm`](@ref) is the one place that holds the budget. A decay algorithm cannot see the budget when the caller constructs it. [`ExponentialDecay`](@ref) sets the contrast between an asset and its neighbour with its own rate, and adds no second truncation inside the decay.
 
 # Enforcement
 
@@ -633,7 +629,7 @@ Where:
 
 This is the default member, and the only member that reads the budget. A direct neighbour scores ``d_{\\mathrm{max}}``, and the asset itself scores ``d_{\\mathrm{max}} + 1``.
 
-The budget truncates, and the decay does not, so the decay needs no `max(0, ⋅)` floor. On `0 <= d <= dmax` the score is strictly positive, and its smallest value is `1`.
+The budget truncates, and the decay does not, so the decay needs no `max(0, ⋅)` floor. On `0 <= d <= max_d` the score is strictly positive, and its smallest value is `1`.
 
 # Examples
 
@@ -808,10 +804,10 @@ function ReciprocalDecay(; power::Number = 1.0)::ReciprocalDecay
     return ReciprocalDecay(power)
 end
 """
-    separation_decay(dk::LinearDecay, d::Number, dmax::Number)
-    separation_decay(dk::ExponentialDecay, d::Number, dmax::Number)
-    separation_decay(dk::ReciprocalDecay, d::Number, dmax::Number)
-    separation_decay(::Nothing, d::Number, dmax::Number)
+    separation_decay(dk::LinearDecay, d::Number, max_d::Number)
+    separation_decay(dk::ExponentialDecay, d::Number, max_d::Number)
+    separation_decay(dk::ReciprocalDecay, d::Number, max_d::Number)
+    separation_decay(::Nothing, d::Number, max_d::Number)
 
 Score a separation under a decay algorithm.
 
@@ -821,24 +817,24 @@ This function is the extension contract of [`AbstractSeparationDecayAlgorithm`](
 
 This function selects a method and runs no step of its own. It dispatches on `dk`, and the selected method evaluates one closed form. The `# Mathematical definition` of each member states its form, and this docstring does not repeat it.
 
-| `dk`                       | The fall-off it selects            | Reads `dmax` |
-|:-------------------------- |:---------------------------------- |:------------ |
-| [`LinearDecay`](@ref)      | Linear to the edge of the budget   | yes          |
-| [`ExponentialDecay`](@ref) | Exponential in `rate`              | no           |
-| [`ReciprocalDecay`](@ref)  | A power of `1 + d`, set by `power` | no           |
-| `nothing`                  | Flat, ``f(d) = 1``                 | no           |
+| `dk`                       | The fall-off it selects            | Reads `max_d` |
+|:-------------------------- |:---------------------------------- |:------------- |
+| [`LinearDecay`](@ref)      | Linear to the edge of the budget   | yes           |
+| [`ExponentialDecay`](@ref) | Exponential in `rate`              | no            |
+| [`ReciprocalDecay`](@ref)  | A power of `1 + d`, set by `power` | no            |
+| `nothing`                  | Flat, ``f(d) = 1``                 | no            |
 
 [`LinearDecay`](@ref) is the only member that reads the budget. So the other three methods leave their third argument unnamed.
 
 # No decay
 
-`nothing` does not fall off at all, and it is the only decay that is not strictly decreasing. The contract asks for a monotone non-increasing function, and a constant is one. A pair outside the budget still scores `0`, because the budget truncates and the decay does not. So [`Proximity`](@ref) with `decay = nothing` gives the indicator of the neighbourhood that the budget selects, not a matrix of ones. Under [`HopCount`](@ref) it is the indicator of the `n`-hop neighbourhood, and under [`PathLength`](@ref) it is the indicator of the ball of radius `dmax`.
+`nothing` does not fall off at all, and it is the only decay that is not strictly decreasing. The contract asks for a monotone non-increasing function, and a constant is one. A pair outside the budget still scores `0`, because the budget truncates and the decay does not. So [`Proximity`](@ref) with `decay = nothing` gives the indicator of the neighbourhood that the budget selects, not a matrix of ones. Under [`HopCount`](@ref) it is the indicator of the `n`-hop neighbourhood, and under [`PathLength`](@ref) it is the indicator of the ball of radius `max_d`.
 
 # Arguments
 
   - `dk`: Separation decay algorithm, or `nothing` for no decay.
   - `d`: Separation between two assets, `d >= 0`. It is a real number, so it can be a weighted path length or a hop count.
-  - `dmax`: Separation budget in scope. Only [`LinearDecay`](@ref) reads it, and the other members ignore it.
+  - `max_d`: Separation budget in scope. Only [`LinearDecay`](@ref) reads it, and the other members ignore it.
 
 # Validation
 
@@ -846,7 +842,7 @@ This function does not check the contract, because it runs inside an `assets × 
 
 # Returns
 
-  - `f::Number`: Score for the separation. It is non-negative for `0 <= d <= dmax`. Above the budget the contract does not set the sign, and [`LinearDecay`](@ref) is negative there. The consumer tests the budget first, so it does not call this function there.
+  - `f::Number`: Score for the separation. It is non-negative for `0 <= d <= max_d`. Above the budget the contract does not set the sign, and [`LinearDecay`](@ref) is negative there. The consumer tests the budget first, so it does not call this function there.
 
 # Examples
 
@@ -881,8 +877,8 @@ julia> separation_decay.(nothing, 0:3, 3)
   - [`Proximity`](@ref)
 """
 function separation_decay end
-function separation_decay(::LinearDecay, d::Number, dmax::Number)::Number
-    return dmax + one(dmax) - d
+function separation_decay(::LinearDecay, d::Number, max_d::Number)::Number
+    return max_d + one(max_d) - d
 end
 function separation_decay(dk::ExponentialDecay, d::Number, ::Number)::Number
     return exp(-dk.rate * d)
@@ -894,10 +890,10 @@ function separation_decay(::Nothing, d::Number, ::Number)::Number
     return one(d)
 end
 """
-    assert_separation_decay(dk::AbstractSeparationDecayAlgorithm, ds, dmax::Number)
+    assert_separation_decay(dk::AbstractSeparationDecayAlgorithm, ds, max_d::Number)
     assert_separation_decay(dk::Union{LinearDecay, ExponentialDecay, ReciprocalDecay}, ds,
-                            dmax::Number)
-    assert_separation_decay(::Nothing, ds, dmax::Number)
+                            max_d::Number)
+    assert_separation_decay(::Nothing, ds, max_d::Number)
 
 Check that a separation decay satisfies its contract over the separations that the caller will score.
 
@@ -910,27 +906,27 @@ The fallback probes the decay. It evaluates [`separation_decay`](@ref) over `ds`
 
 The three shipped members and `nothing` satisfy the contract by construction, and their method does nothing. So the probe costs nothing for a shipped member, and it checks each extension.
 
-The probe is cheap where the library uses it, because `ds` is small and the loop after the probe is large. [`Proximity`](@ref) passes `0:dmax`. Under [`HopCount`](@ref), this range holds every separation that the `assets × assets` loop can score, in `dmax + 1` evaluations. Under a budget that is not an integer, the same range is a sample with a step of one. A continuum permits only a sample, and the checks below need no more.
+The probe is cheap where the library uses it, because `ds` is small and the loop after the probe is large. [`Proximity`](@ref) passes `0:max_d`. Under [`HopCount`](@ref), this range holds every separation that the `assets × assets` loop can score, in `max_d + 1` evaluations. Under a budget that is not an integer, the same range is a sample with a step of one. A continuum permits only a sample, and the checks below need no more.
 
-The non-negativity check has one more evaluation at `d = dmax`, also when `ds` does not contain `dmax`. It is the counterpart of the evaluation of `f(0)` before the loop. If the decay is monotone, `f(dmax) >= 0` gives `f(d) >= 0` for every `d` in `[0, dmax]`. So the check holds over the continuum, also when `ds` is a sample, as it is for weighted path lengths. The endpoint does not help the monotonicity check, which stays a sample.
+The non-negativity check has one more evaluation at `d = max_d`, also when `ds` does not contain `max_d`. It is the counterpart of the evaluation of `f(0)` before the loop. If the decay is monotone, `f(max_d) >= 0` gives `f(d) >= 0` for every `d` in `[0, max_d]`. So the check holds over the continuum, also when `ds` is a sample, as it is for weighted path lengths. The endpoint does not help the monotonicity check, which stays a sample.
 
 # Algorithm
 
 These are the steps of the probe in the fallback. The method on the three shipped members and on `nothing` runs none of them.
 
- 1. Score the separation `zero(dmax)` with [`separation_decay`](@ref), which gives `f0`, the top of the scale.
+ 1. Score the separation `zero(max_d)` with [`separation_decay`](@ref), which gives `f0`, the top of the scale.
  2. Check that `f0` is finite and strictly positive.
  3. If `ds` is not sorted, sort it, so that step 5 reads the separations in increasing order.
  4. Set `fp`, the score of the previous separation, to `f0`.
  5. For each `d` of `ds`, score it with [`separation_decay`](@ref), which gives `f`. Check that `f` is finite and not more than `f0`. Check that `f` is not more than `fp`. Check that `f` is non-negative. Set `fp` to `f`.
- 6. Score `dmax`, which gives `fmax`, and check that `fmax` is non-negative. This is the endpoint that the paragraph above states. Step 5 does not always reach it.
+ 6. Score `max_d`, which gives `fmax`, and check that `fmax` is non-negative. This is the endpoint that the paragraph above states. Step 5 does not always reach it.
  7. Return `nothing`.
 
 # Arguments
 
   - `dk`: Separation decay algorithm.
-  - `ds`: Separations to probe, in any order. Each separation must be in `[0, dmax]`, because the loop after the probe scores no separation outside the budget.
-  - `dmax`: Separation budget in scope. The function passes it to [`separation_decay`](@ref), and also probes it as an endpoint.
+  - `ds`: Separations to probe, in any order. Each separation must be in `[0, max_d]`, because the loop after the probe scores no separation outside the budget.
+  - `max_d`: Separation budget in scope. The function passes it to [`separation_decay`](@ref), and also probes it as an endpoint.
 
 # Validation
 
@@ -938,7 +934,7 @@ These are the steps of the probe in the fallback. The method on the three shippe
   - `f(0) > 0`.
   - `f(0) >= f(d)` for every probed `d`.
   - The probed values are monotone non-increasing in `d`.
-  - `f(d) >= 0` for every probed `d`, and at `d = dmax` whether or not it was probed.
+  - `f(d) >= 0` for every probed `d`, and at `d = max_d` whether or not it was probed.
 
 # Returns
 
@@ -951,15 +947,15 @@ These are the steps of the probe in the fallback. The method on the three shippe
   - [`Proximity`](@ref)
 """
 function assert_separation_decay(dk::AbstractSeparationDecayAlgorithm, ds,
-                                 dmax::Number)::Nothing
-    f0 = separation_decay(dk, zero(dmax), dmax)
+                                 max_d::Number)::Nothing
+    f0 = separation_decay(dk, zero(max_d), max_d)
     @argcheck(isfinite(f0) && f0 > zero(f0),
               DomainError(f0,
                           "a separation decay must score d = 0 finite and strictly positive, got $(f0) from $(typeof(dk))"))
     ds = issorted(ds) ? ds : sort!(collect(ds))
     fp = f0
     for d in ds
-        f = separation_decay(dk, d, dmax)
+        f = separation_decay(dk, d, max_d)
         @argcheck(isfinite(f) && f <= f0,
                   DomainError(f,
                               "a separation decay must be finite and maximal at d = 0, got $(f) at d = $(d) against $(f0) at d = 0 from $(typeof(dk))"))
@@ -968,16 +964,16 @@ function assert_separation_decay(dk::AbstractSeparationDecayAlgorithm, ds,
                               "a separation decay must be monotone non-increasing, got $(f) at d = $(d) from $(typeof(dk))"))
         @argcheck(f >= zero(f),
                   DomainError(f,
-                              "a separation decay must be non-negative inside the budget, got $(f) at d = $(d) against a budget of dmax = $(dmax) from $(typeof(dk))"))
+                              "a separation decay must be non-negative inside the budget, got $(f) at d = $(d) against a budget of max_d = $(max_d) from $(typeof(dk))"))
         fp = f
     end
-    # `ds` need not contain `dmax`, and a real separation makes an exhaustive `ds` impossible.
+    # `ds` need not contain `max_d`, and a real separation makes an exhaustive `ds` impossible.
     # Monotonicity is already promised, so this one endpoint closes non-negativity over the
-    # whole of `0 <= d <= dmax` -- the only clause whose domain closes from a single point.
-    fmax = separation_decay(dk, dmax, dmax)
+    # whole of `0 <= d <= max_d` -- the only clause whose domain closes from a single point.
+    fmax = separation_decay(dk, max_d, max_d)
     @argcheck(fmax >= zero(fmax),
               DomainError(fmax,
-                          "a separation decay must be non-negative inside the budget, got $(fmax) at d = $(dmax) against a budget of dmax = $(dmax) from $(typeof(dk))"))
+                          "a separation decay must be non-negative inside the budget, got $(fmax) at d = $(max_d) against a budget of max_d = $(max_d) from $(typeof(dk))"))
     return nothing
 end
 # The shipped members satisfy the contract by construction, so the probe is turned off for

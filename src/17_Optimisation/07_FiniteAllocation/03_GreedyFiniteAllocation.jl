@@ -12,7 +12,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     GreedyAllocationResult(;
-        retcode::OptimisationReturnCode,
+        retcode::AbstractOptimisationReturnCode,
         shares::VecNum,
         cost::VecNum,
         w::VecNum,
@@ -26,14 +26,14 @@ Keywords correspond to the struct's fields.
 # Related
 
   - [`GreedyAllocation`](@ref)
-  - [`FiniteAllocationOptimisationResult`](@ref)
+  - [`AbstractFiniteAllocationOptimisationResult`](@ref)
   - [`DiscreteAllocationResult`](@ref)
 
 # References
 
   - $(ref_dict[:martin2021]) Methods, page 3. $(ref_dict[:no_original_source])
 """
-@concrete struct GreedyAllocationResult <: FiniteAllocationOptimisationResult
+@concrete struct GreedyAllocationResult <: AbstractFiniteAllocationOptimisationResult
     """
     $(field_dict[:retcode])
     """
@@ -62,14 +62,14 @@ Keywords correspond to the struct's fields.
     $(field_dict[:fb_res])
     """
     fb
-    function GreedyAllocationResult(retcode::OptimisationReturnCode, shares::VecNum,
+    function GreedyAllocationResult(retcode::AbstractOptimisationReturnCode, shares::VecNum,
                                     cost::VecNum, w::VecNum, cash::Number, fees::Number,
                                     fb::Option{<:FOptE_FOpt_FbChain})
         return new{typeof(retcode), typeof(shares), typeof(cost), typeof(w), typeof(cash),
                    typeof(fees), typeof(fb)}(retcode, shares, cost, w, cash, fees, fb)
     end
 end
-function GreedyAllocationResult(; retcode::OptimisationReturnCode, shares::VecNum,
+function GreedyAllocationResult(; retcode::AbstractOptimisationReturnCode, shares::VecNum,
                                 cost::VecNum, w::VecNum, cash::Number, fees::Number,
                                 fb::Option{<:FOptE_FOpt_FbChain})::GreedyAllocationResult
     return GreedyAllocationResult(retcode, shares, cost, w, cash, fees, fb)
@@ -173,7 +173,7 @@ GreedyAllocation
 
   - [`optimise`](@ref)
   - [`GreedyAllocationResult`](@ref)
-  - [`FiniteAllocationOptimisationEstimator`](@ref)
+  - [`AbstractFiniteAllocationOptimisationEstimator`](@ref)
   - [`DiscreteAllocation`](@ref)
   - [`LotUnit`](@ref)
   - [`LotUnitEstimator`](@ref)
@@ -183,7 +183,8 @@ GreedyAllocation
 
   - $(ref_dict[:martin2021]) Methods, page 3. $(ref_dict[:no_original_source])
 """
-@propagatable @concrete struct GreedyAllocation <: FiniteAllocationOptimisationEstimator
+@propagatable @concrete struct GreedyAllocation <:
+                               AbstractFiniteAllocationOptimisationEstimator
     """
     $(field_dict[:unit])
     """
@@ -413,7 +414,7 @@ function finite_sub_allocation!(w::VecNum, p::VecNum, lu::Num_VecNum, cash::Numb
     return view(shares, idx), view(cost, idx), view(aw, idx), acash, fee
 end
 """
-    _optimise(ga::GreedyAllocation, fai::FiniteAllocationInput; kwargs...) -> GreedyAllocationResult
+    optimise_once(ga::GreedyAllocation, fai::FiniteAllocationInput; kwargs...) -> GreedyAllocationResult
 
 Run the Greedy Allocation portfolio optimisation.
 
@@ -446,7 +447,7 @@ Run the Greedy Allocation portfolio optimisation.
   - [`GreedyAllocationResult`](@ref)
   - [`FiniteAllocationInput`](@ref)
 """
-function _optimise(ga::GreedyAllocation, fai::FiniteAllocationInput; kwargs...)
+function optimise_once(ga::GreedyAllocation, fai::FiniteAllocationInput; kwargs...)
     p, cash, ca = fai.prices, fai.cash, fai.ca
     w, lbgt, sbgt, lidx, sidx, lsf, ssf = prepare_finite_allocation(fai)
     lu = allocation_lot_unit(ga.unit, ga.sets, ga.strict, fai)

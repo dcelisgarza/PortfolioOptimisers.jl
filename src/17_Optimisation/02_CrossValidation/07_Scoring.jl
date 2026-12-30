@@ -5,13 +5,13 @@ Abstract supertype of the cross-validation scorers.
 
 A scorer reads the scores of a cross-validation and selects one of the items it scored. The family has two branches:
 
-  - [`PredictionScorer`](@ref) selects one path from the population of paths that a cross-validation scheme returns.
-  - [`CrossValidationSearchScorer`](@ref) selects one candidate of a search from the matrix of its cross-validation scores.
+  - [`AbstractPredictionScorer`](@ref) selects one path from the population of paths that a cross-validation scheme returns.
+  - [`AbstractCrossValidationSearchScorer`](@ref) selects one candidate of a search from the matrix of its cross-validation scores.
 
 # Related
 
-  - [`PredictionScorer`](@ref)
-  - [`CrossValidationSearchScorer`](@ref)
+  - [`AbstractPredictionScorer`](@ref)
+  - [`AbstractCrossValidationSearchScorer`](@ref)
 """
 abstract type AbstractCrossValidationScorer <: AbstractEstimator end
 """
@@ -27,22 +27,22 @@ A subtype is callable. It takes a [`PopulationPredictionResult`](@ref) and retur
   - [`NearestQuantilePrediction`](@ref)
   - [`PredictionCrossValScorer`](@ref)
 """
-abstract type PredictionScorer <: AbstractCrossValidationScorer end
+abstract type AbstractPredictionScorer <: AbstractCrossValidationScorer end
 """
-    const PredictionCrossValScorer = Union{PredictionScorer, Function}
+    const PredictionCrossValScorer = Union{AbstractPredictionScorer, Function}
 
-Union of the values that the `scorer` field of [`NestedClustered`](@ref) and [`Stacking`](@ref) accepts: a [`PredictionScorer`](@ref) or a plain function.
+Union of the values that the `scorer` field of [`NestedClustered`](@ref) and [`Stacking`](@ref) accepts: an [`AbstractPredictionScorer`](@ref) or a plain function.
 
-The union exists so that a caller can select a path with a function and write no type. The function takes a [`PopulationPredictionResult`](@ref) and returns one of its members, as a [`PredictionScorer`](@ref) does.
+The union exists so that a caller can select a path with a function and write no type. The function takes a [`PopulationPredictionResult`](@ref) and returns one of its members, as an [`AbstractPredictionScorer`](@ref) does.
 
 # Related
 
-  - [`PredictionScorer`](@ref)
+  - [`AbstractPredictionScorer`](@ref)
   - [`NearestQuantilePrediction`](@ref)
   - [`NestedClustered`](@ref)
   - [`Stacking`](@ref)
 """
-const PredictionCrossValScorer = Union{PredictionScorer, Function}
+const PredictionCrossValScorer = Union{AbstractPredictionScorer, Function}
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -84,7 +84,7 @@ For one measure in `r`, or one scorer in `scorer`, the rule is inert, as a reduc
 
 The search takes no refit. A caller who wants the winner of value `v` fitted on the whole sample calls `optimise(res.opt[v], rd)`.
 
-The rule is a rule of [`GridSearchCrossValidation`](@ref) and [`RandomisedSearchCrossValidation`](@ref) alone. It is not a [`Scalariser`](@ref) and not a member of [`Sca_VecToScaM`](@ref). [`expected_risk`](@ref), [`NearestQuantilePrediction`](@ref) and [`FoldRiskScorer`](@ref) need one value for each sample, so their bounds refuse it.
+The rule is a rule of [`GridSearchCrossValidation`](@ref) and [`RandomisedSearchCrossValidation`](@ref) alone. It is not an [`AbstractScalariser`](@ref) and not a member of [`Sca_VecToScaM`](@ref). [`expected_risk`](@ref), [`NearestQuantilePrediction`](@ref) and [`FoldRiskScorer`](@ref) need one value for each sample, so their bounds refuse it.
 
 # Constructors
 
@@ -115,7 +115,7 @@ The per-candidate rule of the slot `r_sca` of a search: combine the risk measure
 
 A [`Sca_VecToScaM`](@ref) in `r_sca` combines the `K` measures of `r` in each fold, or in each path of a combinatorial scheme, and then the search scorer reduces the rows. `PerCandidate(sca)` takes the stages in the other order. The search keeps one score matrix for each measure, as under [`EachValue`](@ref). The search scorer reduces the rows of each matrix, and gives the value ``v_{kj}`` of measure ``k`` for candidate ``j``. Then `sca` combines the `K` values of each candidate to one. The search gives one ranking, as for one measure.
 
-For a sum, and a search scorer that is linear in the rows, such as [`HighestMeanScore`](@ref), the two orders give the same value. For [`MaximumScalariser`](@ref), [`MinimumScalariser`](@ref), [`LogSumExpScalariser`](@ref), a [`VectorToScalarMeasure`](@ref) or a function they do not. The mean over the folds of the best measure is not the best measure of the means. For one candidate, two measures and three folds:
+For a sum, and a search scorer that is linear in the rows, such as [`HighestMeanScore`](@ref), the two orders give the same value. For [`MaximumScalariser`](@ref), [`MinimumScalariser`](@ref), [`LogSumExpScalariser`](@ref), an [`AbstractVectorToScalarMeasure`](@ref) or a function they do not. The mean over the folds of the best measure is not the best measure of the means. For one candidate, two measures and three folds:
 
 ```text
             fold 1  fold 2  fold 3   mean
@@ -207,18 +207,18 @@ end
 """
     oriented_score(sca::Union{Option{<:Sca_VecToScaM}, AbstractSearchReduction},
                    r::BaseRM_VecBaseRM, p::PredRes_MultiPredRes; kwargs...)
-    oriented_score(sca::Option{<:Scalariser}, rs::VecBaseRM, X::VecNum; kwargs...)
-    oriented_score(sca::Union{VectorToScalarMeasure, Function}, rs::VecBaseRM, X::VecNum;
+    oriented_score(sca::Option{<:AbstractScalariser}, rs::VecBaseRM, X::VecNum; kwargs...)
+    oriented_score(sca::Union{AbstractVectorToScalarMeasure, Function}, rs::VecBaseRM, X::VecNum;
                    kwargs...)
     oriented_score(::AbstractSearchReduction, rs::VecBaseRM, X::VecNum; kwargs...)
     oriented_score(sca::Union{Option{<:Sca_VecToScaM}, AbstractSearchReduction},
-                   r::AbstractBaseRiskMeasure, res::OptimisationResult,
+                   r::AbstractBaseRiskMeasure, res::AbstractOptimisationResult,
                    X::Option{<:MatNum} = nothing; kwargs...)
-    oriented_score(sca::Option{<:Scalariser}, rs::VecBaseRM, res::OptimisationResult,
+    oriented_score(sca::Option{<:AbstractScalariser}, rs::VecBaseRM, res::AbstractOptimisationResult,
                    X::Option{<:MatNum} = nothing; kwargs...)
-    oriented_score(sca::Union{VectorToScalarMeasure, Function}, rs::VecBaseRM,
-                   res::OptimisationResult, X::Option{<:MatNum} = nothing; kwargs...)
-    oriented_score(::AbstractSearchReduction, rs::VecBaseRM, res::OptimisationResult,
+    oriented_score(sca::Union{AbstractVectorToScalarMeasure, Function}, rs::VecBaseRM,
+                   res::AbstractOptimisationResult, X::Option{<:MatNum} = nothing; kwargs...)
+    oriented_score(::AbstractSearchReduction, rs::VecBaseRM, res::AbstractOptimisationResult,
                    X::Option{<:MatNum} = nothing; kwargs...)
 
 Score a prediction, or a fitted result over its own training sample, under one risk measure or a vector of them, so that a higher score is always better.
@@ -253,8 +253,8 @@ One measure ignores `sca` and its scale, as [`expected_risk`](@ref) does. A sear
  1. One measure: return ``o \\, \\mathcal{R}(P)``, with ``\\mathcal{R}(P)`` from [`expected_risk`](@ref) with `kwargs`, through [`oriented_value`](@ref).
  2. A vector of a prediction: read the return series of ``P`` once with [`prediction_returns`](@ref), and score the series as in step 3.
  3. A vector of a series or of a fitted result: compute ``o_k s_k \\mathcal{R}_k(P)`` for each measure on the sample, with [`oriented_member_score`](@ref) with `kwargs`. Reduce the values by the type of `sca`:
-     1. A [`Scalariser`](@ref) or `nothing`: through [`scalarise`](@ref). `nothing` gives the sum of [`SumScalariser`](@ref).
-     2. A [`VectorToScalarMeasure`](@ref) or a function: collect the values into a vector, and apply [`vec_to_real_measure`](@ref).
+     1. An [`AbstractScalariser`](@ref) or `nothing`: through [`scalarise`](@ref). `nothing` gives the sum of [`SumScalariser`](@ref).
+     2. An [`AbstractVectorToScalarMeasure`](@ref) or a function: collect the values into a vector, and apply [`vector_to_scalar_measure`](@ref).
      3. A rule of [`AbstractSearchReduction`](@ref): collect the values into a vector, and return the vector. The search combines them later, or not at all.
 
 The reduction of step 3 is written twice, once for a series and once for a fitted result, so that each sample is a method of this function and no helper holds a part of the job. The two copies agree: each reads the members through [`oriented_member_score`](@ref), and each reduces by the type of `sca` in the same two ways. The tests of a search hold the copy for a fitted result, and the tests of a scorer of predictions and of [`FoldRiskScorer`](@ref) hold the copy for a series.
@@ -266,7 +266,7 @@ The reduction of step 3 is written twice, once for a series and once for a fitte
   - `p`: A prediction of one fold, a [`PredictionResult`](@ref), or of one path, a [`MultiPeriodPredictionResult`](@ref).
   - `res`: A fitted result.
   - `X`: In the form for a series, the return series. In the form for a fitted result, the training returns of `res`, or `nothing` to score `res` through its prior result.
-  - `sca`: The reduction of a vector. A [`VectorToScalarMeasure`](@ref) or a function must take a vector of numbers. `nothing` gives the sum of [`SumScalariser`](@ref). A rule of [`AbstractSearchReduction`](@ref) keeps each value.
+  - `sca`: The reduction of a vector. An [`AbstractVectorToScalarMeasure`](@ref) or a function must take a vector of numbers. `nothing` gives the sum of [`SumScalariser`](@ref). A rule of [`AbstractSearchReduction`](@ref) keeps each value.
   - `kwargs...`: Keyword arguments forwarded to [`expected_risk`](@ref).
 
 # Returns
@@ -305,12 +305,14 @@ end
 function oriented_score(::AbstractSearchReduction, rs::VecBaseRM, X::VecNum; kwargs...)
     return map(r -> oriented_member_score(r, X; kwargs...), rs)
 end
-function oriented_score(sca::Option{<:Scalariser}, rs::VecBaseRM, X::VecNum; kwargs...)
+function oriented_score(sca::Option{<:AbstractScalariser}, rs::VecBaseRM, X::VecNum;
+                        kwargs...)
     return scalarise(r -> oriented_member_score(r, X; kwargs...), sca, rs)
 end
-function oriented_score(sca::Union{VectorToScalarMeasure, Function}, rs::VecBaseRM,
+function oriented_score(sca::Union{AbstractVectorToScalarMeasure, Function}, rs::VecBaseRM,
                         X::VecNum; kwargs...)
-    return vec_to_real_measure(sca, map(r -> oriented_member_score(r, X; kwargs...), rs))
+    return vector_to_scalar_measure(sca,
+                                    map(r -> oriented_member_score(r, X; kwargs...), rs))
 end
 #=
 A fitted result is scored once per fold, for a train score, so the vector form passes the
@@ -319,21 +321,25 @@ through `expected_risk(r, res, X)`: the investable view, the prior result and a 
 Quantity. The box of the result on each member call is paid by a vector alone.
 =#
 function oriented_score(::Union{Option{<:Sca_VecToScaM}, AbstractSearchReduction},
-                        r::AbstractBaseRiskMeasure, res::OptimisationResult,
+                        r::AbstractBaseRiskMeasure, res::AbstractOptimisationResult,
                         X::Option{<:MatNum} = nothing; kwargs...)
     return oriented_value(r, expected_risk(r, res, X; kwargs...))
 end
-function oriented_score(sca::Option{<:Scalariser}, rs::VecBaseRM, res::OptimisationResult,
-                        X::Option{<:MatNum} = nothing; kwargs...)
+function oriented_score(sca::Option{<:AbstractScalariser}, rs::VecBaseRM,
+                        res::AbstractOptimisationResult, X::Option{<:MatNum} = nothing;
+                        kwargs...)
     return scalarise(r -> oriented_member_score(r, res, X; kwargs...), sca, rs)
 end
-function oriented_score(sca::Union{VectorToScalarMeasure, Function}, rs::VecBaseRM,
-                        res::OptimisationResult, X::Option{<:MatNum} = nothing; kwargs...)
-    return vec_to_real_measure(sca,
-                               map(r -> oriented_member_score(r, res, X; kwargs...), rs))
+function oriented_score(sca::Union{AbstractVectorToScalarMeasure, Function}, rs::VecBaseRM,
+                        res::AbstractOptimisationResult, X::Option{<:MatNum} = nothing;
+                        kwargs...)
+    return vector_to_scalar_measure(sca,
+                                    map(r -> oriented_member_score(r, res, X; kwargs...),
+                                        rs))
 end
-function oriented_score(::AbstractSearchReduction, rs::VecBaseRM, res::OptimisationResult,
-                        X::Option{<:MatNum} = nothing; kwargs...)
+function oriented_score(::AbstractSearchReduction, rs::VecBaseRM,
+                        res::AbstractOptimisationResult, X::Option{<:MatNum} = nothing;
+                        kwargs...)
     return map(r -> oriented_member_score(r, res, X; kwargs...), rs)
 end
 """
@@ -360,7 +366,7 @@ function oriented_value(r::AbstractBaseRiskMeasure, x)
 end
 """
     oriented_member_score(r::AbstractBaseRiskMeasure, X::VecNum; kwargs...)
-    oriented_member_score(r::AbstractBaseRiskMeasure, res::OptimisationResult,
+    oriented_member_score(r::AbstractBaseRiskMeasure, res::AbstractOptimisationResult,
                           X::Option{<:MatNum}; kwargs...)
 
 Score one member of a vector of risk measures on a return series, or a fitted result over its training sample, oriented so that a higher value is better and multiplied by its scale.
@@ -387,7 +393,7 @@ It is the value ``o_k s_k \\mathcal{R}_k(P)`` of [`oriented_score`](@ref), which
 function oriented_member_score(r::AbstractBaseRiskMeasure, X::VecNum; kwargs...)
     return oriented_value(r, realised_risk(nothing, r, X; kwargs...)) * r.settings.scale
 end
-function oriented_member_score(r::AbstractBaseRiskMeasure, res::OptimisationResult,
+function oriented_member_score(r::AbstractBaseRiskMeasure, res::AbstractOptimisationResult,
                                X::Option{<:MatNum}; kwargs...)
     return oriented_value(r, expected_risk(r, res, X; kwargs...)) * r.settings.scale
 end
@@ -518,12 +524,12 @@ When the population is empty, or every member has a failed fold or a risk that i
 
 # Related
 
-  - [`PredictionScorer`](@ref)
+  - [`AbstractPredictionScorer`](@ref)
   - [`PopulationPredictionResult`](@ref)
   - [`quantile_by_measure`](@ref)
   - [`ConditionalValueatRisk`](@ref)
 """
-@concrete struct NearestQuantilePrediction <: PredictionScorer
+@concrete struct NearestQuantilePrediction <: AbstractPredictionScorer
     """
     $(field_dict[:r])
     """

@@ -89,7 +89,8 @@ rel_dd(x) = cumprod(1 .+ x) ./ accumulate(max, cumprod(1 .+ x); init = one(eltyp
             @test ValueatRisk(; alpha = alpha, w = pweights(ones(T)))(x) ==
                   ValueatRisk(; alpha = alpha)(x)
             # The slack is read off the formulation.
-            @test same(ValueatRisk(; alpha = alpha, alg = MIPValueatRisk(; s = 0.015))(x),
+            @test same(ValueatRisk(; alpha = alpha,
+                                   formulation = MIPValueatRisk(; s = 0.015))(x),
                        mip_quantile(-x, alpha, 0.015))
             for beta in (alpha, 0.2)
                 @test same(ValueatRiskRange(; alpha = alpha, beta = beta)(x),
@@ -158,7 +159,7 @@ rel_dd(x) = cumprod(1 .+ x) ./ accumulate(max, cumprod(1 .+ x); init = one(eltyp
         # A slack of the old default moves the index at a non-integer alpha T once s T >= 1.
         x = collect(range(-1.0, 1.0; length = 100_000))
         @test ValueatRisk(; alpha = 0.050005)(x) == -sort(x)[5001]
-        @test ValueatRisk(; alpha = 0.050005, alg = MIPValueatRisk(; s = 1e-5))(x) ==
+        @test ValueatRisk(; alpha = 0.050005, formulation = MIPValueatRisk(; s = 1e-5))(x) ==
               -sort(x)[5002]
         # The absolute and relative drawdowns follow their definitions.
         x = [0.01, -0.02, 0.005, -0.03, 0.04, -0.01]
@@ -233,7 +234,7 @@ rel_dd(x) = cumprod(1 .+ x) ./ accumulate(max, cumprod(1 .+ x); init = one(eltyp
                            atol = 1e-12)
         end
         # The control reads the model, not how one version of HiGHS rounds its binaries: under
-        # HiGHS_jll 1.16.1 `MIPValueatRisk(; b = 1000)` at the default tolerance missed by
+        # HiGHS_jll 1.16.1 `MIPValueatRisk(; big_m = 1000)` at the default tolerance missed by
         # 4.5e-4 on one machine and by 5.2e-18 on CI (#2610). A solver at the default tolerance
         # counts a binary of 1e-6 as zero. The point below takes the exact optimum of the range,
         # raises each zero binary to 1e-6 and lowers each tail to the least value that its rows
@@ -258,7 +259,7 @@ rel_dd(x) = cumprod(1 .+ x) ./ accumulate(max, cumprod(1 .+ x); init = one(eltyp
         end
         rr = ValueatRiskRange(; alpha = 0.285, beta = 0.095)
         r = ValueatRiskRange(; alpha = 0.285, beta = 0.095,
-                             alg = MIPValueatRisk(; b = 1000))
+                             formulation = MIPValueatRisk(; big_m = 1000))
         bsol = optimise(MeanRisk(; r = r, obj = MinimumRisk(),
                                  opt = JuMPOptimiser(; pe = pr40, slv = slv)))
         @test expected_risk(rr, sol.w, X40) - loose_risk(bsol.model, sol.model) > 1e-5
@@ -283,6 +284,7 @@ rel_dd(x) = cumprod(1 .+ x) ./ accumulate(max, cumprod(1 .+ x); init = one(eltyp
         # A stated constant is kept, and it must exceed the slack.
         @test bm(m, ret, 0.5) == 0.5
         @test_throws DomainError bm(m, ret, 1e-6)
+        @test_throws "The big-M constant `big_m` must" bm(m, ret, 1e-6)
         # A free scale of the weights has no bound, so the constant is Cajas's 1000.
         m = mr(JuMPOptimiser(; pe = pr, slv = slv); obj = MaximumRatio())
         @test bm(m, ret) == 1e3
@@ -310,14 +312,14 @@ rel_dd(x) = cumprod(1 .+ x) ./ accumulate(max, cumprod(1 .+ x); init = one(eltyp
                            prefix = :shifted_) == 1e3
     end
     @testset "The constructors validate b, s and the weights" begin
-        @test_throws DomainError MIPValueatRisk(; b = -1.0)
+        @test_throws DomainError MIPValueatRisk(; big_m = -1.0)
         @test_throws DomainError MIPValueatRisk(; s = 0.0)
-        @test_throws DomainError MIPValueatRisk(; b = 1e-6, s = 1e-5)
-        @test MIPValueatRisk(; b = 10.0, s = 1e-3).b == 10.0
-        @test_throws DomainError DrawdownatRisk(; b = Inf)
+        @test_throws DomainError MIPValueatRisk(; big_m = 1e-6, s = 1e-5)
+        @test MIPValueatRisk(; big_m = 10.0, s = 1e-3).big_m == 10.0
+        @test_throws DomainError DrawdownatRisk(; big_m = Inf)
         @test_throws DomainError DrawdownatRisk(; s = -1e-5)
-        @test_throws DomainError DrawdownatRisk(; b = 1e-6, s = 1e-5)
-        @test DrawdownatRisk(; b = 10.0, s = 1e-3).s == 1e-3
+        @test_throws DomainError DrawdownatRisk(; big_m = 1e-6, s = 1e-5)
+        @test DrawdownatRisk(; big_m = 10.0, s = 1e-3).s == 1e-3
         for M in (ValueatRisk, ValueatRiskRange, DrawdownatRisk, RelativeDrawdownatRisk)
             @test_throws DomainError M(; w = pweights([1.0, -1.0]))
             @test_throws DomainError M(; alpha = 1 + eps())
@@ -345,8 +347,8 @@ rel_dd(x) = cumprod(1 .+ x) ./ accumulate(max, cumprod(1 .+ x); init = one(eltyp
                       settings = Dict("verbose" => false))
         for dist in (Normal(), TDist(5), Laplace()), alpha in (0.05, 0.2)
             alg = DistributionValueatRisk(; dist = dist)
-            for r in (ValueatRisk(; alpha = alpha, alg = alg),
-                      ValueatRiskRange(; alpha = alpha, beta = 0.1, alg = alg))
+            for r in (ValueatRisk(; alpha = alpha, formulation = alg),
+                      ValueatRiskRange(; alpha = alpha, beta = 0.1, formulation = alg))
                 sol = optimise(MeanRisk(; r = r, obj = MinimumRisk(),
                                         opt = JuMPOptimiser(; pe = pr, slv = cslv)))
                 @test isapprox(JuMP.value(sol.model[:risk]),
@@ -354,8 +356,9 @@ rel_dd(x) = cumprod(1 .+ x) ./ accumulate(max, cumprod(1 .+ x); init = one(eltyp
             end
         end
         # A negative coefficient of the standard deviation leaves the minimisation unbounded.
-        for r in (ValueatRisk(; alpha = 0.7, alg = DistributionValueatRisk()),
-                  ValueatRiskRange(; alpha = 0.3, beta = 0.8, alg = DistributionValueatRisk()))
+        for r in (ValueatRisk(; alpha = 0.7, formulation = DistributionValueatRisk()),
+                  ValueatRiskRange(; alpha = 0.3, beta = 0.8,
+                                   formulation = DistributionValueatRisk()))
             sol = optimise(MeanRisk(; r = r, obj = MinimumRisk(),
                                     opt = JuMPOptimiser(; pe = pr, slv = cslv)))
             @test sol.retcode isa OptimisationFailure
@@ -366,12 +369,14 @@ rel_dd(x) = cumprod(1 .+ x) ./ accumulate(max, cumprod(1 .+ x); init = one(eltyp
         w = fill(1 / N, N)
         sd = sqrt(dot(w, pr.sigma, w))
         r = factory(ValueatRiskRange(; alpha = 0.05, beta = 0.05,
-                                     alg = DistributionValueatRisk(; dist = Laplace())), pr)
+                                     formulation = DistributionValueatRisk(;
+                                                                           dist = Laplace())),
+                    pr)
         @test isapprox(r(w), 2 * cquantile(Laplace(0.0, 1 / sqrt(2)), 0.05) * sd)
         # The parametric measures read the weights, not a return series.
         @test !PortfolioOptimisers.supports_precomputed_returns(r)
         @test !PortfolioOptimisers.supports_precomputed_returns(factory(ValueatRisk(;
-                                                                                    alg = DistributionValueatRisk()),
+                                                                                    formulation = DistributionValueatRisk()),
                                                                         pr))
     end
     @testset "The gain tail of a generic range reads the law of the negated loss (#1822)" begin
@@ -402,27 +407,29 @@ rel_dd(x) = cumprod(1 .+ x) ./ accumulate(max, cumprod(1 .+ x); init = one(eltyp
             alg = DistributionValueatRisk(; dist = dist)
             gen = factory(GenericValueatRiskRange(;
                                                   loss = ValueatRisk(; alpha = alpha,
-                                                                     alg = alg),
+                                                                     formulation = alg),
                                                   gain = ValueatRisk(; alpha = beta,
-                                                                     alg = alg)), pr)
-            var = factory(ValueatRiskRange(; alpha = alpha, beta = beta, alg = alg), pr)
+                                                                     formulation = alg)),
+                          pr)
+            var = factory(ValueatRiskRange(; alpha = alpha, beta = beta, formulation = alg),
+                          pr)
             @test isapprox(expected_risk(gen, w, pr), expected_risk(var, w, pr))
         end
         # The gain tail of the non-centred law is `dot(mu, w) - zc * sd`, the gain tail of
         # `ValueatRiskRange`, not `dot(mu, w) + z * sd`.
         dist = Normal(0.1, 2.0)
-        vd = ValueatRisk(; alg = DistributionValueatRisk(; dist = dist))
+        vd = ValueatRisk(; formulation = DistributionValueatRisk(; dist = dist))
         g = factory(GenericValueatRiskRange(; loss = ConditionalValueatRisk(), gain = vd),
                     pr)
         zc = PO.compute_value_at_risk_cz(dist, 0.05)
         @test isapprox(g(w, pr.X),
                        ConditionalValueatRisk()(pr.X * w) + dot(pr.mu, w) - zc * sd)
         # The rebuild of the gain tail keeps a symmetric law and every returns tail as they are.
-        vs = factory(ValueatRisk(; alg = DistributionValueatRisk()), pr)
+        vs = factory(ValueatRisk(; formulation = DistributionValueatRisk()), pr)
         @test PO.gain_tail_measure(vs) === vs
         cv = ConditionalValueatRisk()
         @test PO.gain_tail_measure(cv) === cv
-        @test PO.gain_tail_measure(vd).alg.dist == Normal(-0.1, 2.0)
+        @test PO.gain_tail_measure(vd).formulation.dist == Normal(-0.1, 2.0)
         # A `GainTail` is the gain tail alone, so the range is its loss tail plus the
         # `GainTail` of its gain tail, also when the portfolio pays a fee. `factory` fills the
         # moments of the tail that it holds, and it reads no series without the weights.
@@ -465,8 +472,9 @@ rel_dd(x) = cumprod(1 .+ x) ./ accumulate(max, cumprod(1 .+ x); init = one(eltyp
         sol = optimise(MeanRisk(; r = GenericValueatRiskRange(; loss = vd, gain = vd),
                                 obj = MinimumRisk(), opt = opt))
         @test isapprox(JuMP.value(sol.model[:risk]),
-                       expected_risk(factory(ValueatRiskRange(; alg = vd.alg), pr), sol.w,
-                                     pr); rtol = 1e-6)
+                       expected_risk(factory(ValueatRiskRange(;
+                                                              formulation = vd.formulation),
+                                             pr), sol.w, pr); rtol = 1e-6)
     end
     @testset "Two parametric tails of a generic range share one cone (#1901)" begin
         rng = StableRNG(5)
@@ -479,14 +487,14 @@ rel_dd(x) = cumprod(1 .+ x) ./ accumulate(max, cumprod(1 .+ x); init = one(eltyp
         # A mean far from zero gives one tail a negative coefficient. With a cone for each
         # tail the minimisation was unbounded, and one cone makes it the minimum of the range.
         for dist in (Normal(2.0, 1.0), Normal(-2.0, 1.0), Normal(), TDist(5))
-            vd = ValueatRisk(; alg = DistributionValueatRisk(; dist = dist))
+            vd = ValueatRisk(; formulation = DistributionValueatRisk(; dist = dist))
             r = GenericValueatRiskRange(; loss = vd, gain = vd)
             sol = optimise(MeanRisk(; r = r, obj = MinimumRisk(), opt = opt))
             @test isa(sol.retcode, OptimisationSuccess)
             @test nsoc(sol.model) == 1
             @test isapprox(JuMP.value(sol.model[:risk]),
                            expected_risk(factory(r, pr), sol.w, pr); rtol = 1e-6)
-            sv = optimise(MeanRisk(; r = ValueatRiskRange(; alg = vd.alg),
+            sv = optimise(MeanRisk(; r = ValueatRiskRange(; formulation = vd.formulation),
                                    obj = MinimumRisk(), opt = opt))
             @test isapprox(JuMP.value(sol.model[:risk]), JuMP.value(sv.model[:risk]);
                            rtol = 1e-6)
@@ -497,12 +505,12 @@ rel_dd(x) = cumprod(1 .+ x) ./ accumulate(max, cumprod(1 .+ x); init = one(eltyp
         for dist in (Normal(2.0, 1.0), Normal())
             r = GenericValueatRiskRange(;
                                         loss = ValueatRisk(;
-                                                           alg = DistributionValueatRisk(;
-                                                                                         dist = dist)),
+                                                           formulation = DistributionValueatRisk(;
+                                                                                                 dist = dist)),
                                         gain = ValueatRisk(;
-                                                           alg = DistributionValueatRisk(;
-                                                                                         dist = dist,
-                                                                                         mu = zeros(6))))
+                                                           formulation = DistributionValueatRisk(;
+                                                                                                 dist = dist,
+                                                                                                 mu = zeros(6))))
             sol = optimise(MeanRisk(; r = r, obj = MinimumRisk(), opt = opt))
             @test isa(sol.retcode, OptimisationSuccess)
             @test nsoc(sol.model) == 1
@@ -515,8 +523,10 @@ rel_dd(x) = cumprod(1 .+ x) ./ accumulate(max, cumprod(1 .+ x); init = one(eltyp
         a2 = DistributionValueatRisk(; dist = dist, sigma = 2 .* pr.sigma)
         for (alg, n) in
             ((a1, 2), (DistributionValueatRisk(; dist = dist, sigma = 2 .* pr.sigma), 1))
-            r = GenericValueatRiskRange(; loss = ValueatRisk(; alpha = 0.05, alg = alg),
-                                        gain = ValueatRisk(; alpha = 0.1, alg = a2))
+            r = GenericValueatRiskRange(;
+                                        loss = ValueatRisk(; alpha = 0.05,
+                                                           formulation = alg),
+                                        gain = ValueatRisk(; alpha = 0.1, formulation = a2))
             sol = optimise(MeanRisk(; r = r, obj = MinimumRisk(), opt = opt))
             @test isa(sol.retcode, OptimisationSuccess)
             @test nsoc(sol.model) == n
@@ -524,11 +534,12 @@ rel_dd(x) = cumprod(1 .+ x) ./ accumulate(max, cumprod(1 .+ x); init = one(eltyp
                            expected_risk(factory(r, pr), sol.w, pr); rtol = 1e-6)
         end
         # The bound of a tail still bounds the value of that tail.
-        vd = ValueatRisk(; alg = DistributionValueatRisk(; dist = Normal(2.0, 1.0)))
+        vd = ValueatRisk(; formulation = DistributionValueatRisk(; dist = Normal(2.0, 1.0)))
         r = GenericValueatRiskRange(; loss = vd, gain = vd)
         sol = optimise(MeanRisk(; r = r, obj = MaximumReturn(), opt = opt))
         ub = expected_risk(factory(vd, pr), sol.w, pr) / 2
-        vb = ValueatRisk(; alg = vd.alg, settings = RiskMeasureSettings(; ub = ub))
+        vb = ValueatRisk(; formulation = vd.formulation,
+                         settings = RiskMeasureSettings(; ub = ub))
         sol = optimise(MeanRisk(; r = GenericValueatRiskRange(; loss = vb, gain = vd),
                                 obj = MaximumReturn(), opt = opt))
         @test isa(sol.retcode, OptimisationSuccess)
@@ -537,7 +548,7 @@ rel_dd(x) = cumprod(1 .+ x) ./ accumulate(max, cumprod(1 .+ x); init = one(eltyp
     @testset "The parametric quantile against the empirical one" begin
         # The parametric functor of one asset at unit weight, with the sample moments.
         function par(x, alpha)
-            r = ValueatRisk(; alpha = alpha, alg = DistributionValueatRisk())
+            r = ValueatRisk(; alpha = alpha, formulation = DistributionValueatRisk())
             return factory(r, prior(EmpiricalPrior(), reshape(x, :, 1)))([1.0])
         end
         emp(x, alpha) = ValueatRisk(; alpha = alpha)(x)

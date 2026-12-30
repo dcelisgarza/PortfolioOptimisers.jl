@@ -97,8 +97,7 @@ function graphical_lasso_fold_matrix(ce::StatsBase.CovarianceEstimator,
     kw = Base.structdiff(smp.kwargs, NamedTuple{(:strict, :robust_fits)})
     if ((!isempty(smp.pnl) || !isnothing(get(kw, :groups, nothing))) &&
         !covers_an_asset(ce, smp.X, get(smp.pnl, 1, nothing); kw...)) ||
-       !isnothing(fit_rows_message(ce, smp.X, smp.pnl...;
-                                   active_mask = get(kw, :active_mask, nothing)))
+       !isnothing(fit_rows_message(ce, smp.X, smp.pnl...; amsk = get(kw, :amsk, nothing)))
         return nothing
     end
     return try
@@ -197,8 +196,8 @@ The loss is the negative log-likelihood of a normal sample with the covariance m
 """
 function graphical_lasso_fold_losses(ce::GraphicalLassoCovariance, train::MatNum,
                                      test::MatNum, idx::VecInt, gamma::VecNum)
-    S, _ = graphical_lasso_problem(ce.pdm, ce.scale, train, idx)
-    St, _ = graphical_lasso_problem(nothing, ce.scale, test, idx)
+    S, _ = graphical_lasso_problem(ce.pdm, ce.scaler, train, idx)
+    St, _ = graphical_lasso_problem(nothing, ce.scaler, test, idx)
     S, gamma = graphical_lasso_promote(S, gamma)
     sol = graphical_lasso_start(S)
     v = LinearAlgebra.diag(S)
@@ -268,6 +267,11 @@ end
 function graphical_lasso_fold_rows(idx::VecVecInt)
     return reduce(vcat, idx)
 end
+# Each strength is a whole solve for each fold, so the default grid is shorter and narrower than
+# the default of `StrengthGrid`, which is the path of an elastic net.
+function resolve_strength_grid(::EstimatorStrengthGrid, ::GraphicalLassoCovariance)
+    return StrengthGrid(; n = 20, ratio = 1e-2)
+end
 """
     graphical_lasso_strength(strength::AbstractPenaltyStrength, ce::GraphicalLassoCovariance,
                              S::MatNum, smp) -> Tuple{Number, Option{<:StrengthCurveResult}}
@@ -287,7 +291,7 @@ For a rule that reads the matrix:
 For a [`CrossValidatedStrength`](@ref):
 
  1. Take the largest absolute entry `gmax` of `S` off the diagonal. Return it with `nothing` when it is zero, because each strength then gives the same matrix.
- 2. Build the strengths `gamma` with [`strength_grid`](@ref). The default grid holds 20 strengths from `gmax` to `gmax / 100`.
+ 2. Take the grid with [`resolve_strength_grid`](@ref), and build the strengths `gamma` with [`strength_grid`](@ref). The default grid holds 20 strengths from `gmax` to `gmax / 100`.
  3. Cut the sample to the window of the inner estimator with [`graphical_lasso_window`](@ref), and split its observations with [`calibration_folds`](@ref).
  4. For each fold, compute the two covariance matrices with [`graphical_lasso_fold_matrix`](@ref) and the assets that both hold with [`graphical_lasso_fold_assets`](@ref). Leave out a fold with no such asset or no weight.
  5. Compute the losses of the fold with [`graphical_lasso_fold_losses`](@ref). The weight of the fold is that of its test rows times its number of assets.
@@ -324,8 +328,7 @@ function graphical_lasso_strength(strength::CrossValidatedStrength,
     if iszero(gmax)
         return gmax, nothing
     end
-    gamma = strength_grid(something(strength.grid, StrengthGrid(; n = 20, ratio = 1e-2)),
-                          gmax)
+    gamma = strength_grid(resolve_strength_grid(strength.grid, ce), gmax)
     scores = graphical_lasso_fold_scores(strength.cv, ce, smp, gamma)
     if isempty(scores)
         @warn("The cross validation of a GraphicalLassoCovariance has no fold to score, because the sample is too short for its scheme, the inner estimator cannot fit a part of a fold, or no asset has a variance in both parts. The estimator uses the largest strength, which gives a diagonal matrix. Give more observations, or fewer folds.",
@@ -495,7 +498,7 @@ Score each strength on each fold of a cross validation of a graphical lasso.
   - [`graphical_lasso_strength`](@ref)
   - [`graphical_lasso_fold_losses`](@ref)
 """
-function graphical_lasso_fold_scores(cv::CrossValidationEstimator,
+function graphical_lasso_fold_scores(cv::AbstractCrossValidationEstimator,
                                      ce::GraphicalLassoCovariance,
                                      smp::GraphicalLassoSample, gamma::VecNum)
     est, smp = graphical_lasso_window(library_covariance_estimator(ce.ce), smp)

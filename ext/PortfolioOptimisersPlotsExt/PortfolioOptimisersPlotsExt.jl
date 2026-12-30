@@ -8,8 +8,8 @@ import PortfolioOptimisers: ArrNum, VecNum, MatNum, Arr3Num, Option, VecNum_VecV
                             RegE_Reg, AbstractCentralityEstimator,
                             AbstractClustersEstimator, AbstractClusteringResult,
                             AbstractBaseRiskMeasure, BaseRM_VecBaseRM, VecBaseRM,
-                            Scalariser, SumScalariser, measure_label, extract_pr,
-                            relevant_assets, extract_fees, OptimisationResult,
+                            AbstractScalariser, SumScalariser, measure_label, extract_pr,
+                            relevant_assets, extract_fees, AbstractOptimisationResult,
                             finite_magnitudes, finite_symmetric_clim, finite_columns,
                             factor_plot_prior, investable_plot_view, plot_returns_data,
                             result_investable_mask, investable_weights_view,
@@ -38,7 +38,8 @@ function result_axis_names(imsk::Option{<:BitVector}, pr, nx::Option{<:AbstractV
         findall(imsk)
     end
 end
-function result_prior_view(res::OptimisationResult, nx::Option{<:AbstractVector} = nothing)
+function result_prior_view(res::AbstractOptimisationResult,
+                           nx::Option{<:AbstractVector} = nothing)
     imsk, _, pr, _, nx = result_investable_view(res, nothing, nothing, nx)
     return pr, result_axis_names(imsk, pr, nx)
 end

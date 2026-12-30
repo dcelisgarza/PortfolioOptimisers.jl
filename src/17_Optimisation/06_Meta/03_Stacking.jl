@@ -9,7 +9,7 @@ No method of the library dispatches on this type, so a subtype implements no met
 
 # Related
 
-  - [`NonFiniteAllocationOptimisationEstimator`](@ref)
+  - [`AbstractNonFiniteAllocationOptimisationEstimator`](@ref)
   - [`Stacking`](@ref)
   - [`StackingResult`](@ref)
 
@@ -17,7 +17,8 @@ No method of the library dispatches on this type, so a subtype implements no met
 
   - $(ref_dict[:wolpert1992])
 """
-abstract type BaseStackingOptimisationEstimator <: NonFiniteAllocationOptimisationEstimator end
+abstract type AbstractBaseStackingOptimisationEstimator <:
+              AbstractNonFiniteAllocationOptimisationEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -35,8 +36,8 @@ $(DocStringExtensions.FIELDS)
         pr::Option{<:AbstractPriorResult},
         wb::Option{<:WeightBounds},
         fees::Option{<:Fees},
-        resi::AbstractVector{<:NonFiniteAllocationOptimisationResult},
-        reso::OptimisationResult,
+        resi::AbstractVector{<:AbstractNonFiniteAllocationOptimisationResult},
+        reso::AbstractOptimisationResult,
         cv::Option{<:OptCVE_Onl},
         scorer::Option{<:PredictionCrossValScorer},
         retcode::OptRetCode_VecOptRetCode,
@@ -46,12 +47,12 @@ $(DocStringExtensions.FIELDS)
         fb::Option{<:OptE_Opt_FbChain}
     ) -> StackingResult
 
-Keywords correspond to the struct's fields. The keyword constructor expands `w` from the assets of the Investable Mask `imsk` onto the full asset universe, through [`expand_investable_weights`](@ref). An asset outside the mask gets a zero weight. [`_optimise`](@ref) returns through this constructor. The positional constructor does not expand `w`, so [`set_retcode`](@ref) and [`factory`](@ref) rebuild a result and do not expand it a second time.
+Keywords correspond to the struct's fields. The keyword constructor expands `w` from the assets of the Investable Mask `imsk` onto the full asset universe, through [`expand_investable_weights`](@ref). An asset outside the mask gets a zero weight. [`optimise_once`](@ref) returns through this constructor. The positional constructor does not expand `w`, so [`set_retcode`](@ref) and [`factory`](@ref) rebuild a result and do not expand it a second time.
 
 # Related
 
   - [`Stacking`](@ref)
-  - [`NonFiniteAllocationOptimisationResult`](@ref)
+  - [`AbstractNonFiniteAllocationOptimisationResult`](@ref)
   - [`NestedClusteredResult`](@ref)
   - [`combination_weights`](@ref)
   - [`expand_investable_weights`](@ref)
@@ -60,7 +61,7 @@ Keywords correspond to the struct's fields. The keyword constructor expands `w` 
 
   - $(ref_dict[:wolpert1992])
 """
-@concrete struct StackingResult <: NonJuMPOptimisationResult
+@concrete struct StackingResult <: AbstractNonJuMPOptimisationResult
     """
     $(field_dict[:pr])
     """
@@ -111,8 +112,8 @@ Keywords correspond to the struct's fields. The keyword constructor expands `w` 
     fb
     function StackingResult(pr::Option{<:AbstractPriorResult}, wb::Option{<:WeightBounds},
                             fees::Option{<:Fees},
-                            resi::AbstractVector{<:NonFiniteAllocationOptimisationResult},
-                            reso::OptimisationResult, cv::Option{<:OptCVE_Onl},
+                            resi::AbstractVector{<:AbstractNonFiniteAllocationOptimisationResult},
+                            reso::AbstractOptimisationResult, cv::Option{<:OptCVE_Onl},
                             scorer::Option{<:PredictionCrossValScorer},
                             retcode::OptRetCode_VecOptRetCode, w::VecNum_VecVecNum,
                             wl::Option{<:WL_VecWL}, imsk::Option{<:BitVector},
@@ -125,8 +126,8 @@ Keywords correspond to the struct's fields. The keyword constructor expands `w` 
 end
 function StackingResult(; pr::Option{<:AbstractPriorResult}, wb::Option{<:WeightBounds},
                         fees::Option{<:Fees},
-                        resi::AbstractVector{<:NonFiniteAllocationOptimisationResult},
-                        reso::OptimisationResult, cv::Option{<:OptCVE_Onl},
+                        resi::AbstractVector{<:AbstractNonFiniteAllocationOptimisationResult},
+                        reso::AbstractOptimisationResult, cv::Option{<:OptCVE_Onl},
                         scorer::Option{<:PredictionCrossValScorer},
                         retcode::OptRetCode_VecOptRetCode, w::VecNum_VecVecNum,
                         wl::Option{<:WL_VecWL} = nothing,
@@ -291,7 +292,7 @@ $(DocStringExtensions.FIELDS)
         opto::OptE_TD,
         cv::Option{<:OptCVE_Onl} = nothing,
         scorer::Option{<:PredictionCrossValScorer} = nothing,
-        wf::TD{<:WeightFinaliser} = IterativeWeightFinaliser(),
+        wf::TD{<:AbstractWeightFinaliser} = IterativeWeightFinaliser(),
         min_solved::TD{<:Real_CountFraction} = FractionOf(1),
         ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(),
         fb::TDO_Option{<:OptE_Opt} = nothing,
@@ -364,7 +365,7 @@ $(val_dict[:count_fraction_grid])
 
   - [`optimise`](@ref)
   - [`StackingResult`](@ref)
-  - [`BaseStackingOptimisationEstimator`](@ref)
+  - [`AbstractBaseStackingOptimisationEstimator`](@ref)
   - [`NestedClustered`](@ref)
   - [`combination_weights`](@ref)
   - [`predict_outer_returns`](@ref)
@@ -376,7 +377,7 @@ $(val_dict[:count_fraction_grid])
 
   - $(ref_dict[:wolpert1992])
 """
-@propagatable @concrete struct Stacking <: BaseStackingOptimisationEstimator
+@propagatable @concrete struct Stacking <: AbstractBaseStackingOptimisationEstimator
     """
     $(field_dict[:pe])
     """
@@ -446,9 +447,10 @@ $(val_dict[:count_fraction_grid])
                       scale::TD_Option{<:VecNum},
                       opti::Union{VecOptE_Opt_TD, TD_VecOptE_Opt}, opto::OptE_TD,
                       cv::Option{<:OptCVE_Onl}, scorer::Option{<:PredictionCrossValScorer},
-                      wf::TD{<:WeightFinaliser}, min_solved::TD{<:Real_CountFraction},
-                      ex::FLoops.Transducers.Executor, fb::TDO_Option{<:OptE_Opt},
-                      strict::Bool, pcol::AbstractPanelCollapseAlgorithm,
+                      wf::TD{<:AbstractWeightFinaliser},
+                      min_solved::TD{<:Real_CountFraction}, ex::FLoops.Transducers.Executor,
+                      fb::TDO_Option{<:OptE_Opt}, strict::Bool,
+                      pcol::AbstractPanelCollapseAlgorithm,
                       cache::Option{<:ReturnsBufferState})
         assert_meta_scorer(cv, scorer)
         min_solved = count_or_fraction(min_solved)
@@ -505,7 +507,7 @@ function Stacking(; pe::Onl{<:TD{<:PrE_Pr}} = EmpiricalPrior(),
                   opti::Union{AbstractVector, TD_VecOptE_Opt}, opto::OptE_TD,
                   cv::Option{<:OptCVE_Onl} = nothing,
                   scorer::Option{<:PredictionCrossValScorer} = nothing,
-                  wf::TD{<:WeightFinaliser} = IterativeWeightFinaliser(),
+                  wf::TD{<:AbstractWeightFinaliser} = IterativeWeightFinaliser(),
                   min_solved::TD{<:Real_CountFraction} = FractionOf(1),
                   ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(),
                   fb::TDO_Option{<:OptE_Opt} = nothing, strict::Bool = false,
@@ -519,7 +521,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Refuse a precomputed result among the inner optimisers of a [`Stacking`](@ref) that a [`NestedClustered`](@ref) holds.
 
-[`NestedClustered`](@ref) solves its inner optimiser on each cluster, and its outer optimiser on the synthetic assets of the clusters. So a `Stacking` inside it runs on a universe that it does not know in advance. A [`NonFiniteAllocationOptimisationResult`](@ref) holds weights over the universe of its own solve, so it cannot give the returns of a synthetic asset on a new universe. A `Stacking` that runs alone accepts a result in `opti`.
+[`NestedClustered`](@ref) solves its inner optimiser on each cluster, and its outer optimiser on the synthetic assets of the clusters. So a `Stacking` inside it runs on a universe that it does not know in advance. An [`AbstractNonFiniteAllocationOptimisationResult`](@ref) holds weights over the universe of its own solve, so it cannot give the returns of a synthetic asset on a new universe. A `Stacking` that runs alone accepts a result in `opti`.
 
 [`assert_special_nco_requirements`](@ref) calls this method on `opti`, and on each entry and the `default` of a schedule in `opti`.
 
@@ -529,7 +531,7 @@ Refuse a precomputed result among the inner optimisers of a [`Stacking`](@ref) t
 
 # Validation
 
-  - No element of `opti` is a [`NonFiniteAllocationOptimisationResult`](@ref). The method throws an `ArgumentError` otherwise.
+  - No element of `opti` is an [`AbstractNonFiniteAllocationOptimisationResult`](@ref). The method throws an `ArgumentError` otherwise.
 
 # Returns
 
@@ -539,11 +541,11 @@ Refuse a precomputed result among the inner optimisers of a [`Stacking`](@ref) t
 
   - [`Stacking`](@ref)
   - [`assert_special_nco_requirements`](@ref)
-  - [`NonFiniteAllocationOptimisationResult`](@ref)
+  - [`AbstractNonFiniteAllocationOptimisationResult`](@ref)
 """
 function assert_special_nco_requirements_stacking_opti(opti::AbstractVector)::Nothing
-    @argcheck(!any(x -> isa(x, NonFiniteAllocationOptimisationResult), opti),
-              ArgumentError("opti cannot contain NonFiniteAllocationOptimisationResult elements"))
+    @argcheck(!any(x -> isa(x, AbstractNonFiniteAllocationOptimisationResult), opti),
+              ArgumentError("opti cannot contain AbstractNonFiniteAllocationOptimisationResult elements"))
     return nothing
 end
 function assert_special_nco_requirements(opt::Stacking)::Nothing
@@ -675,7 +677,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Replace each [`TimeDependent`](@ref) field of a [`Stacking`](@ref) with its static default.
 
-The method does not recurse into the optimisers that `opt` holds. The inner cross-validation of `opt` resolves the element schedules of `opti` for each fold, and each full-sample inner solve resets its own schedules in its own [`_optimise`](@ref). An element schedule of `opti` stays in place, because `opti` is then a vector and not a schedule. A field schedule of `opti` binds `:outermost`, and the method replaces it with its `default`.
+The method does not recurse into the optimisers that `opt` holds. The inner cross-validation of `opt` resolves the element schedules of `opti` for each fold, and each full-sample inner solve resets its own schedules in its own [`optimise_once`](@ref). An element schedule of `opti` stays in place, because `opti` is then a vector and not a schedule. A field schedule of `opti` binds `:outermost`, and the method replaces it with its `default`.
 
 # Arguments
 
@@ -766,10 +768,10 @@ Run the stacking optimisation.
 
   - [`Stacking`](@ref)
   - [`optimise`](@ref)
-  - [`_optimise`](@ref)
+  - [`optimise_once`](@ref)
 """
-function _optimise(st::Stacking, rd::Option{<:ReturnsResult}; str_names::Bool = false,
-                   save::Bool = true, rmsk::Option{BitVector} = nothing, kwargs...)
+function optimise_once(st::Stacking, rd::Option{<:ReturnsResult}; str_names::Bool = false,
+                       save::Bool = true, rmsk::Option{BitVector} = nothing, kwargs...)
     st = reset_time_dependent_estimator(st)
     pr = prior(st.pe, rd)
     # A weight and a fee take the element type of the returns.
@@ -804,16 +806,16 @@ function _optimise(st::Stacking, rd::Option{<:ReturnsResult}; str_names::Bool = 
     _, pr, st, rdr = investable_reduction(pr, st, rd, imsk)
     rwf = distance_reader_call(fit_finaliser_readers, wf, pr, rdr, st.strict)
     if rwf isa DistanceReaderRefusalError
-        return _optimise(rebuild_struct(st0, (; pe = pr0)), rd; str_names = str_names,
-                         save = save,
-                         rmsk = distance_reader_refusal_mask(rwf, imsk, rd, st0.strict),
-                         kwargs...)
+        return optimise_once(rebuild_struct(st0, (; pe = pr0)), rd; str_names = str_names,
+                             save = save,
+                             rmsk = distance_reader_refusal_mask(rwf, imsk, rd, st0.strict),
+                             kwargs...)
     end
     X = pr.X
     opti = st.opti
     Ni = length(opti)
     wi = zeros(Tf, size(X, 2), Ni)
-    resi = Vector{NonFiniteAllocationOptimisationResult}(undef, Ni)
+    resi = Vector{AbstractNonFiniteAllocationOptimisationResult}(undef, Ni)
     FLoops.@floop st.ex for (i, opt) in pairs(opti)
         res = batch_optimise(opt, rdr; str_names = str_names, save = save, kwargs...)
         #! Support efficient frontier?

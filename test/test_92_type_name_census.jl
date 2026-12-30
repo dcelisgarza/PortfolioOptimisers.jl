@@ -25,7 +25,7 @@ end
     `src/01_Base/08_TypeAliases.jl`, such as `VecNum`, follow their own short form.
 
     THE WORDS. A name splits at each `_` and at each capital letter that starts a word, so
-    `ExpWeightedMean` is `Exp`, `Weighted`, `Mean`, and `GerberIQEpsilonEstimator` is `Gerber`,
+    `ExpWeightedMean` is `Exp`, `Weighted`, `Mean`, and `AbstractGerberIQEpsilonEstimator` is `Gerber`,
     `IQ`, `Epsilon`, `Estimator`. A name fails when one of its words is in `SHORT_FORMS`, the
     short forms that #2769 removed and the common ones of the same kind.
 
@@ -74,10 +74,11 @@ end
         endswith(f, ".jl") && push!(files, relpath(joinpath(r, f), root))
     end
     sort!(files)
-    population = Set{String}()
+    population, abstract_types = Set{String}(), Set{String}()
     for f in files
         CH.walk_ast(CH.parse_file(f; root)) do e
             e.head in (:struct, :abstract) && push!(population, CH.definition_name(e))
+            e.head === :abstract && push!(abstract_types, CH.definition_name(e))
             return nothing
         end
     end
@@ -104,6 +105,13 @@ end
                      `src/23_Aliases.jl`.""" offenders
         end
         @test offenders == String[]
+    end
+
+    # A reader takes `RiskMeasure` for a type to construct, so an abstract type states that it is
+    # one (#2882). No name is exempt.
+    @testset "the name of an abstract type starts with Abstract" begin
+        @test length(abstract_types) > 200
+        @test sort!([n for n in abstract_types if !startswith(n, "Abstract")]) == String[]
     end
 
     @testset "each entry of the keep list is still flagged" begin

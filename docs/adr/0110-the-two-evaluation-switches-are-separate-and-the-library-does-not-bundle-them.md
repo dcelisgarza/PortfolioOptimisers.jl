@@ -179,3 +179,12 @@ source that drifts its held weights in another way is a new sibling of `TargetWe
 The docstring of `AbstractPreviousWeightsSource` holds the same table, and the schemes link it.
 Recorded by [#1860](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/1860), under
 ADR 0222.
+
+## Amendment (2026-12-29): the rule that follows the Weight Drift has a name (#2923)
+
+The amendment of 2026-10-07 gave `pws = nothing` the meaning *follow `wd`*. That rule is now
+`DriftDependentWeights()`, the default of `pws`, and the slot refuses `nothing`. It is a rule and not a
+Previous-Weights Source: called with the Weight Drift, it returns `TargetWeights()` when the
+scheme has none, and `DriftedWeights()` otherwise. The numbers of every pair stay the same. The rows of
+the tables above that read `nothing` for `pws` read `DriftDependentWeights()`. `wd` keeps
+`nothing`, because a scheme with no drift skips a step.

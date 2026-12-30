@@ -235,7 +235,7 @@ Writes an [`L1UncertaintySet`](@ref) fitted on the Investable Mask back onto the
 
 The expansion is the inverse of [`port_opt_view`](@ref). The view slices `sd` and `mu` by the asset index, and keeps the radius. So the view removes all of the frame outside the mask, and it gives back the fitted set. The radius is one budget for the total error over the assets that the set covers, so it passes through.
 
-The scale `sd` is geometry. The set is the norm ball with the map ``\\mathrm{diag}(\\boldsymbol{\\sigma})``, so the frame is zero and not `NaN`, as the zero row of the map of a [`NormBallUncertaintySet`](@ref). A zero scale fixes the entry at its estimate, so the set moves nothing on an asset that the prior did not estimate. The worst case ``\\epsilon \\lVert \\boldsymbol{\\sigma} \\odot \\boldsymbol{w} \\rVert_{\\infty}`` then reads only the assets inside the mask. A `sd` of `nothing` holds no entry for an asset, so it passes through, and the view gives back `nothing`. The centre `mu` is the full `pr.mu`, with its `NaN` entries, as the centre `val` of the other sets.
+The scale `sd` is geometry. The set is the norm ball with the map ``\\mathrm{diag}(\\boldsymbol{\\sigma})``, so the frame is zero and not `NaN`, as the zero row of the map of a [`NormBallUncertaintySet`](@ref). A zero scale fixes the entry at its estimate, so the set moves nothing on an asset that the prior did not estimate. The worst case ``\\epsilon \\lVert \\boldsymbol{\\sigma} \\odot \\boldsymbol{w} \\rVert_{\\infty}`` then reads only the assets inside the mask. A `sd` of `nothing` holds no entry for an asset, so it passes through, and the view gives back `nothing`. The centre `mu` is the full `pr.mu`, with its `NaN` entries, as the centre `centre` of the other sets.
 
 # Algorithm
 
@@ -488,7 +488,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     L1UncertaintySetAlgorithm(;
-        method::Num_UcSEps = ActiveAssetsUncertaintyAlgorithm(),
+        radius::Num_UcSEps = ActiveAssetsUncertaintyAlgorithm(),
         scaled::Bool = false,
         paired::Bool = false
     ) -> L1UncertaintySetAlgorithm
@@ -497,14 +497,14 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `method` is a `Number`: `isfinite(method)` and `method >= 0`.
+  - If `radius` is a `Number`: `isfinite(radius)` and `radius >= 0`.
 
 # Examples
 
 ```jldoctest
 julia> L1UncertaintySetAlgorithm()
 L1UncertaintySetAlgorithm
-  method ┼ ActiveAssetsUncertaintyAlgorithm
+  radius ┼ ActiveAssetsUncertaintyAlgorithm
          │     active ┼ FractionOf
          │            │   val ┴ Float64: 0.2
          │   rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
@@ -519,7 +519,7 @@ L1UncertaintySetAlgorithm
   - [`ActiveAssetsUncertaintyAlgorithm`](@ref)
   - [`CharacteristicUncertaintySet`](@ref)
   - [`AbstractUncertaintySetAlgorithm`](@ref)
-  - [`l1_resolve_eps`](@ref): the function that reads `method` and `paired` and returns the radius.
+  - [`l1_resolve_eps`](@ref): the function that reads `radius` and `paired` and returns the radius.
 
 # References
 
@@ -529,28 +529,25 @@ L1UncertaintySetAlgorithm
     """
     $(field_dict[:method_l1_ucs])
     """
-    method
+    radius
     """
     $(field_dict[:scaled_ucs])
     """
     scaled
     """
-    `paired`: Selects the closed form that calibrates the radius when `method` is an [`AbstractUncertaintyEpsAlgorithm`](@ref). The number of assets that a radius activates depends on the signs that the problem lets the weights take. An uncertainty set cannot read the problem, so the caller must state it. `false` selects the long-only ladder, for a problem with `w >= 0` and `bgt = 1`, as in Corollaries 4 and 11 of [quintile](@cite). `true` selects the paired ladder, for a dollar-neutral problem with `bgt = 0` and `sbgt = 1/2`. In that problem the assets become active in pairs of one long asset and one short asset, as in Corollary 7. The wrong value gives a wrong radius, but the optimisation stays correct. `paired` has no effect when `method` is a number.
+    `paired`: Selects the closed form that calibrates the radius when `radius` is an [`AbstractUncertaintyEpsAlgorithm`](@ref). The number of assets that a radius activates depends on the signs that the problem lets the weights take. An uncertainty set cannot read the problem, so the caller must state it. `false` selects the long-only ladder, for a problem with `w >= 0` and `bgt = 1`, as in Corollaries 4 and 11 of [quintile](@cite). `true` selects the paired ladder, for a dollar-neutral problem with `bgt = 0` and `sbgt = 1/2`. In that problem the assets become active in pairs of one long asset and one short asset, as in Corollary 7. The wrong value gives a wrong radius, but the optimisation stays correct. `paired` has no effect when `radius` is a number.
     """
     paired
-    function L1UncertaintySetAlgorithm(method::Num_UcSEps, scaled::Bool, paired::Bool)
-        if isa(method, Number)
-            @argcheck(isfinite(method) && method >= zero(method),
-                      DomainError(method, "method must be finite and >= 0"))
-        end
-        return new{typeof(method), typeof(scaled), typeof(paired)}(method, scaled, paired)
+    function L1UncertaintySetAlgorithm(radius::Num_UcSEps, scaled::Bool, paired::Bool)
+        assert_nonempty_nonneg_finite_val(radius, :radius)
+        return new{typeof(radius), typeof(scaled), typeof(paired)}(radius, scaled, paired)
     end
 end
 function L1UncertaintySetAlgorithm(;
-                                   method::Num_UcSEps = ActiveAssetsUncertaintyAlgorithm(),
+                                   radius::Num_UcSEps = ActiveAssetsUncertaintyAlgorithm(),
                                    scaled::Bool = false,
                                    paired::Bool = false)::L1UncertaintySetAlgorithm
-    return L1UncertaintySetAlgorithm(method, scaled, paired)
+    return L1UncertaintySetAlgorithm(radius, scaled, paired)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -566,8 +563,8 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     SignedL1UncertaintySetAlgorithm(;
-        mp::Num_UcSEps = ActiveAssetsUncertaintyAlgorithm(),
-        mm::Num_UcSEps = ActiveAssetsUncertaintyAlgorithm(),
+        radius_pos::Num_UcSEps = ActiveAssetsUncertaintyAlgorithm(),
+        radius_neg::Num_UcSEps = ActiveAssetsUncertaintyAlgorithm(),
         scaled::Bool = true
     ) -> SignedL1UncertaintySetAlgorithm
 
@@ -575,23 +572,23 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - If `mp` is a `Number`: `isfinite(mp)` and `mp >= 0`.
-  - If `mm` is a `Number`: `isfinite(mm)` and `mm >= 0`.
+  - If `radius_pos` is a `Number`: `isfinite(radius_pos)` and `radius_pos >= 0`.
+  - If `radius_neg` is a `Number`: `isfinite(radius_neg)` and `radius_neg >= 0`.
 
 # Examples
 
 ```jldoctest
 julia> SignedL1UncertaintySetAlgorithm()
 SignedL1UncertaintySetAlgorithm
-      mp ┼ ActiveAssetsUncertaintyAlgorithm
-         │     active ┼ FractionOf
-         │            │   val ┴ Float64: 0.2
-         │   rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
-      mm ┼ ActiveAssetsUncertaintyAlgorithm
-         │     active ┼ FractionOf
-         │            │   val ┴ Float64: 0.2
-         │   rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
-  scaled ┴ Bool: true
+  radius_pos ┼ ActiveAssetsUncertaintyAlgorithm
+             │     active ┼ FractionOf
+             │            │   val ┴ Float64: 0.2
+             │   rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
+  radius_neg ┼ ActiveAssetsUncertaintyAlgorithm
+             │     active ┼ FractionOf
+             │            │   val ┴ Float64: 0.2
+             │   rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
+      scaled ┴ Bool: true
 ```
 
 # Related
@@ -601,7 +598,7 @@ SignedL1UncertaintySetAlgorithm
   - [`ActiveAssetsUncertaintyAlgorithm`](@ref)
   - [`CharacteristicUncertaintySet`](@ref)
   - [`AbstractUncertaintySetAlgorithm`](@ref)
-  - [`l1_resolve_eps`](@ref): the function that reads `mp` and `mm` and returns each radius.
+  - [`l1_resolve_eps`](@ref): the function that reads `radius_pos` and `radius_neg` and returns each radius.
 
 # References
 
@@ -611,32 +608,29 @@ SignedL1UncertaintySetAlgorithm
     """
     $(field_dict[:mp_ucs])
     """
-    mp
+    radius_pos
     """
     $(field_dict[:mm_ucs])
     """
-    mm
+    radius_neg
     """
     $(field_dict[:scaled_ucs])
     """
     scaled
-    function SignedL1UncertaintySetAlgorithm(mp::Num_UcSEps, mm::Num_UcSEps, scaled::Bool)
-        if isa(mp, Number)
-            @argcheck(isfinite(mp) && mp >= zero(mp),
-                      DomainError(mp, "mp must be finite and >= 0"))
-        end
-        if isa(mm, Number)
-            @argcheck(isfinite(mm) && mm >= zero(mm),
-                      DomainError(mm, "mm must be finite and >= 0"))
-        end
-        return new{typeof(mp), typeof(mm), typeof(scaled)}(mp, mm, scaled)
+    function SignedL1UncertaintySetAlgorithm(radius_pos::Num_UcSEps, radius_neg::Num_UcSEps,
+                                             scaled::Bool)
+        assert_nonempty_nonneg_finite_val(radius_pos, :radius_pos)
+        assert_nonempty_nonneg_finite_val(radius_neg, :radius_neg)
+        return new{typeof(radius_pos), typeof(radius_neg), typeof(scaled)}(radius_pos,
+                                                                           radius_neg,
+                                                                           scaled)
     end
 end
 function SignedL1UncertaintySetAlgorithm(;
-                                         mp::Num_UcSEps = ActiveAssetsUncertaintyAlgorithm(),
-                                         mm::Num_UcSEps = ActiveAssetsUncertaintyAlgorithm(),
+                                         radius_pos::Num_UcSEps = ActiveAssetsUncertaintyAlgorithm(),
+                                         radius_neg::Num_UcSEps = ActiveAssetsUncertaintyAlgorithm(),
                                          scaled::Bool = true)::SignedL1UncertaintySetAlgorithm
-    return SignedL1UncertaintySetAlgorithm(mp, mm, scaled)
+    return SignedL1UncertaintySetAlgorithm(radius_pos, radius_neg, scaled)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -659,14 +653,14 @@ $(DocStringExtensions.FIELDS)
 
     CharacteristicUncertaintySet(;
         pe::Option{<:AbstractLowOrderPriorEstimator} = EmpiricalPrior(),
-        alg::AbstractUncertaintySetAlgorithm = L1UncertaintySetAlgorithm()
+        shape::AbstractUncertaintySetAlgorithm = L1UncertaintySetAlgorithm()
     ) -> CharacteristicUncertaintySet
 
 Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - `alg` must be an [`L1UncertaintySetAlgorithm`](@ref) or a [`SignedL1UncertaintySetAlgorithm`](@ref).
+  - `shape` must be an [`L1UncertaintySetAlgorithm`](@ref) or a [`SignedL1UncertaintySetAlgorithm`](@ref).
   - [`ucs`](@ref) and [`sigma_ucs`](@ref) always throw an `ArgumentError` on this estimator. The ``\\ell_1`` ball bounds a characteristic vector, and [quintile](@cite) defines no covariance analogue. So neither function has a covariance set to return.
 
 # Examples
@@ -705,21 +699,21 @@ L1UncertaintySet
     """
     pe
     """
-    `alg`: Shape algorithm, an [`L1UncertaintySetAlgorithm`](@ref) or a [`SignedL1UncertaintySetAlgorithm`](@ref).
+    `shape`: Shape algorithm, an [`L1UncertaintySetAlgorithm`](@ref) or a [`SignedL1UncertaintySetAlgorithm`](@ref).
     """
-    alg
+    shape
     function CharacteristicUncertaintySet(pe::Option{<:AbstractLowOrderPriorEstimator},
-                                          alg::AbstractUncertaintySetAlgorithm)
-        @argcheck(isa(alg,
+                                          shape::AbstractUncertaintySetAlgorithm)
+        @argcheck(isa(shape,
                       Union{L1UncertaintySetAlgorithm, SignedL1UncertaintySetAlgorithm}),
-                  ArgumentError("alg must be an L1UncertaintySetAlgorithm or a SignedL1UncertaintySetAlgorithm, got $(typeof(alg))"))
-        return new{typeof(pe), typeof(alg)}(pe, alg)
+                  ArgumentError("shape must be an L1UncertaintySetAlgorithm or a SignedL1UncertaintySetAlgorithm, got $(typeof(shape))"))
+        return new{typeof(pe), typeof(shape)}(pe, shape)
     end
 end
 function CharacteristicUncertaintySet(;
                                       pe::Option{<:AbstractLowOrderPriorEstimator} = EmpiricalPrior(),
-                                      alg::AbstractUncertaintySetAlgorithm = L1UncertaintySetAlgorithm())::CharacteristicUncertaintySet
-    return CharacteristicUncertaintySet(pe, alg)
+                                      shape::AbstractUncertaintySetAlgorithm = L1UncertaintySetAlgorithm())::CharacteristicUncertaintySet
+    return CharacteristicUncertaintySet(pe, shape)
 end
 """
     l1_activation_ladder(mu::VecNum, sd::Option{<:VecNum})
@@ -1102,7 +1096,7 @@ end
 
 Fits an ``\\ell_1`` uncertainty set on the characteristic vector, from returns data or from a Prior Result.
 
-The two signatures are the two routes of a set with a `pe` field, and the two routes end in the same steps. The returns-data method fits `ue.pe` once through [`ucs_prior`](@ref), which throws an `ArgumentError` when `ue.pe` is `nothing`. The method then gives the Prior Result to the prior-result method of the same set with `pe = nothing`. That method selects the shape of the set by dispatch on `alg`.
+The two signatures are the two routes of a set with a `pe` field, and the two routes end in the same steps. The returns-data method fits `ue.pe` once through [`ucs_prior`](@ref), which throws an `ArgumentError` when `ue.pe` is `nothing`. The method then gives the Prior Result to the prior-result method of the same set with `pe = nothing`. That method selects the shape of the set by dispatch on `shape`.
 
 The prior-result method has a definition only for a set whose `pe` is `nothing`. Inside an optimiser, `pr` is the prior that the optimiser solves on. So the Radius Calibration reads the same `mu` as the objective.
 
@@ -1114,15 +1108,15 @@ The returns-data method does step 1, and then it calls the prior-result method. 
 
  1. Fit the prior `pr` with [`ucs_prior`](@ref) on `ue.pe`, `X` and `F`. Call the prior-result method of the set with `pe = nothing`.
  2. Reduce the Prior Result `pr` to the Investable Mask with [`investable_ucs_reduction`](@ref) to get `prr`. Inside an optimiser, `pr` is already reduced, and the step changes nothing. Outside an optimiser, on a prior fitted on a point-in-time Asset Panel, the step makes the reduction that an optimiser makes. The ranking then reads no `NaN`.
- 3. Read `alg = ue.alg`, the shape algorithm.
+ 3. Read `shape = ue.shape`, the shape algorithm.
  4. If `alg.scaled` is `true`, take `sd = sqrt.(diag(prr.sigma))`, the scaling of each asset. Else, take `sd = nothing`.
  5. Take `idx = sortperm(prr.mu; rev = true)`, the ranking that sorts the characteristic in non-increasing order. Apply it to `prr.mu` and to `sd`.
  6. Find the radii with [`l1_resolve_eps`](@ref) on the sorted vectors. Build the set from the radii, with `mu = prr.mu` and `sd` in the order of the universe.
  7. Write the set back onto the full universe with [`expand_investable_ucs`](@ref), and return it. A set fitted outside an optimiser then covers the same assets as the prior. A view of the set at the mask gives the reduced fit again.
 
-For an [`L1UncertaintySetAlgorithm`](@ref), step 6 finds the radius `eps` from `alg.method` and `alg.paired`, and builds an [`L1UncertaintySet`](@ref).
+For an [`L1UncertaintySetAlgorithm`](@ref), step 6 finds the radius `eps` from `alg.radius` and `alg.paired`, and builds an [`L1UncertaintySet`](@ref).
 
-For a [`SignedL1UncertaintySetAlgorithm`](@ref), step 6 finds two radii on two ladders, and builds a [`SignedL1UncertaintySet`](@ref). `en` comes from `alg.mm` on the sorted ranking. `ep` comes from `alg.mp` on the reversed, negated ranking, which is the bottom of the same ranking. Corollary 13 of [quintile](@cite) states this construction. Both calls pass `paired = false`, because the construction sets both ladders. The consumer multiplies `en` by ``[\\max_i (\\sigma_i w_i)]_{+}``, and `ep` by ``[\\max_i (-\\sigma_i w_i)]_{+}``. So `en` is the radius for the long leg and `ep` is the radius for the short leg, and each leg matches the end of the ranking that its calibration read.
+For a [`SignedL1UncertaintySetAlgorithm`](@ref), step 6 finds two radii on two ladders, and builds a [`SignedL1UncertaintySet`](@ref). `en` comes from `alg.radius_neg` on the sorted ranking. `ep` comes from `alg.radius_pos` on the reversed, negated ranking, which is the bottom of the same ranking. Corollary 13 of [quintile](@cite) states this construction. Both calls pass `paired = false`, because the construction sets both ladders. The consumer multiplies `en` by ``[\\max_i (\\sigma_i w_i)]_{+}``, and `ep` by ``[\\max_i (-\\sigma_i w_i)]_{+}``. So `en` is the radius for the long leg and `ep` is the radius for the short leg, and each leg matches the end of the ranking that its calibration read.
 
 # Arguments
 
@@ -1146,7 +1140,7 @@ julia> X = [0.1875 0.09375 0.0625
 
 julia> alg = SignedL1UncertaintySetAlgorithm(; scaled = false);
 
-julia> mu_ucs(CharacteristicUncertaintySet(; alg = alg), X)
+julia> mu_ucs(CharacteristicUncertaintySet(; shape = alg), X)
 SignedL1UncertaintySet
   ep ┼ Float64: 0.015625
   en ┼ Float64: 0.03125
@@ -1175,10 +1169,10 @@ end
 function mu_ucs(ue::CharacteristicUncertaintySet{Nothing, <:L1UncertaintySetAlgorithm},
                 pr::AbstractPriorResult; rd = nothing, kwargs...)
     imsk, prr, _ = investable_ucs_reduction(pr, rd)
-    alg = ue.alg
+    alg = ue.shape
     sd = alg.scaled ? sqrt.(LinearAlgebra.diag(prr.sigma)) : nothing
     idx = sortperm(prr.mu; rev = true)
-    eps = l1_resolve_eps(alg.method, prr.mu[idx], alg.scaled ? sd[idx] : nothing,
+    eps = l1_resolve_eps(alg.radius, prr.mu[idx], alg.scaled ? sd[idx] : nothing,
                          alg.paired)
     return expand_investable_ucs(L1UncertaintySet(; eps = eps, sd = sd, mu = prr.mu), imsk,
                                  pr)
@@ -1187,7 +1181,7 @@ function mu_ucs(ue::CharacteristicUncertaintySet{Nothing,
                                                  <:SignedL1UncertaintySetAlgorithm},
                 pr::AbstractPriorResult; rd = nothing, kwargs...)
     imsk, prr, _ = investable_ucs_reduction(pr, rd)
-    alg = ue.alg
+    alg = ue.shape
     sd = alg.scaled ? sqrt.(LinearAlgebra.diag(prr.sigma)) : nothing
     idx = sortperm(prr.mu; rev = true)
     mus = prr.mu[idx]
@@ -1195,8 +1189,9 @@ function mu_ucs(ue::CharacteristicUncertaintySet{Nothing,
     # en governs the long leg, calibrated against the top of the ranking; ep governs the
     # short leg, calibrated against the bottom — i.e. the top of the reversed, negated
     # ranking, which is the same ladder read from the other end (Corollary 13).
-    en = l1_resolve_eps(alg.mm, mus, sds, false)
-    ep = l1_resolve_eps(alg.mp, reverse(-mus), alg.scaled ? reverse(sds) : nothing, false)
+    en = l1_resolve_eps(alg.radius_neg, mus, sds, false)
+    ep = l1_resolve_eps(alg.radius_pos, reverse(-mus), alg.scaled ? reverse(sds) : nothing,
+                        false)
     return expand_investable_ucs(SignedL1UncertaintySet(; ep = ep, en = en, sd = sd,
                                                         mu = prr.mu), imsk, pr)
 end

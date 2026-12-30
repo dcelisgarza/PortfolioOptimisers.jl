@@ -126,7 +126,7 @@ function clusterise(nte::NetworkClustersEstimator{<:NetworkEstimator{<:Any, <:An
     P = zeros(eltype(D), size(D))
     # The distance is the tree branch's selecting quantity, and it is in hand already for
     # the power sum below, so the shared routine is entered at its two-argument form.
-    G = calc_weighted_adjacency_graph(nte.nte.alg, D)
+    G = calc_weighted_adjacency_graph(nte.nte.graph, D)
     A = calc_weighted_adjacency(G)
     # `n` is read as a matrix-power count rather than as a budget: a separation member that
     # measures something other than hops has no `n`, and fails here rather than silently
@@ -163,7 +163,7 @@ The fourth type parameter is bound to [`HopCount`](@ref), so a [`PathLength`](@r
 
 # Algorithm
 
- 1. Compute the correlation matrix and the distance matrix `D` from `X` with `nte.nte.de` and `nte.nte.ce`. Check `D` against the domain of `nte.nte.alg` with [`assert_similarity_domain`](@ref).
+ 1. Compute the correlation matrix and the distance matrix `D` from `X` with `nte.nte.de` and `nte.nte.ce`. Check `D` against the domain of `nte.nte.graph` with [`assert_similarity_domain`](@ref).
  2. Convert the pair to the similarity matrix `S` with [`distance_to_similarity`](@ref).
  3. Build the triangulated maximally filtered graph `G` over `S` with the entry point of [`calc_weighted_adjacency_graph`](@ref) that takes `alg`. Read its weighted adjacency matrix `Rpm` with [`calc_weighted_adjacency`](@ref).
  4. Resolve `nte.nte.sep` with [`resolve_separation`](@ref), against the structure that [`separation_graph`](@ref) makes from `G`. Read the hop count `n` from the resolved separation.
@@ -181,7 +181,7 @@ The fourth type parameter is bound to [`HopCount`](@ref), so a [`PathLength`](@r
 
   - `kwargs` holds no `branchorder`, the keyword of the earlier release. Raises a [`ConflictingArgumentError`](@ref) through [`assert_no_branchorder_keyword`](@ref).
   - No diagonal entry of `D` is `NaN`. Raises a [`DistanceReaderRefusalError`](@ref) that names the columns of the assets that the reader could not estimate. A fit catches it and drops those assets.
-  - Throws a `DomainError` if `D` leaves the domain of `nte.nte.alg`, through [`assert_similarity_domain`](@ref).
+  - Throws a `DomainError` if `D` leaves the domain of `nte.nte.graph`, through [`assert_similarity_domain`](@ref).
   - Throws a `DomainError` if a zero weight removes an edge of the triangulated maximally filtered graph, through [`assert_pmfg_weights`](@ref).
 
 # Returns
@@ -206,11 +206,11 @@ function clusterise(nte::NetworkClustersEstimator{<:NetworkEstimator{<:Any, <:An
     assert_no_branchorder_keyword(kwargs)
     S, D = cor_and_dist(nte.nte.de, nte.nte.ce, X; dims = dims, kwargs...)
     assert_distance_reader_rows(D)
-    assert_similarity_domain(nte.nte.alg, nte.nte.de, D)
+    assert_similarity_domain(nte.nte.graph, nte.nte.de, D)
     P = zeros(eltype(D), size(D))
-    S = distance_to_similarity(nte.nte.alg; S = S, D = D)
+    S = distance_to_similarity(nte.nte.graph; S = S, D = D)
     # The similarity is the PMFG branch's selecting quantity. See the tree method.
-    G = calc_weighted_adjacency_graph(nte.nte.alg, S)
+    G = calc_weighted_adjacency_graph(nte.nte.graph, S)
     Rpm = calc_weighted_adjacency(G)
     # See the tree method: a matrix-power count, not a budget, resolved before it is indexed
     # by, and resolved against the structure this method already built.

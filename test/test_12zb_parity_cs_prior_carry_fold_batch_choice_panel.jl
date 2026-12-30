@@ -124,7 +124,7 @@ end
                same(x.sigma, b.sigma) &&
                same(x.X, b.X) &&
                same(x.o_X, b.o_X) &&
-               same(x.fpr.X, b.fpr.X) &&
+               same(x.f_pr.X, b.f_pr.X) &&
                same(x.rr.csr.f, b.rr.csr.f) &&
                same(x.rr.vs, b.rr.vs) &&
                same(x.rr.Ms, b.rr.Ms) &&
@@ -147,7 +147,7 @@ end
     function near(x, b; tol = 1e-12, mtol = tol)
         return close_to(x.mu, b.mu; tol = mtol) &&
                all(((p, q),) -> close_to(p, q; tol = tol),
-                   ((x.sigma, b.sigma), (x.X, b.X), (x.o_X, b.o_X), (x.fpr.X, b.fpr.X),
+                   ((x.sigma, b.sigma), (x.X, b.X), (x.o_X, b.o_X), (x.f_pr.X, b.f_pr.X),
                     (x.rr.csr.f, b.rr.csr.f), (x.rr.vs, b.rr.vs), (x.rr.Ms, b.rr.Ms),
                     (x.rr.rw, b.rr.rw))) &&
                x.rr.idx == b.rr.idx
@@ -189,8 +189,9 @@ end
             cre in (CrossSectionalLinearRegression(), CrossSectionalTargetRegression())
 
             pe = CrossSectionalFactorPrior(; factors = dlf,
-                                           families = ["industry" => nothing], minra = 5,
-                                           unseen = unseen, pe = pf, cre = cre)
+                                           families = ["industry" => nothing],
+                                           min_assets = 5, unseen = unseen, pe = pf,
+                                           cre = cre)
             xs = stream(pe, dl, de)
             @test [only(dropped(x.pr)) for x in xs] ==
                   ["industry=Software"; fill("industry=Energy", length(xs) - 1)]

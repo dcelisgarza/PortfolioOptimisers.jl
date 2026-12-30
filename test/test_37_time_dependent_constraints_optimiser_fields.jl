@@ -1,14 +1,14 @@
-# TimeDependentCallable subtypes must be defined at top level. `TDCap` is a plain functor;
+# AbstractTimeDependentCallable subtypes must be defined at top level. `TDCap` is a plain functor;
 # `TDPrevWCap` declares its previous-weights requirement directly.
-struct TDCap <: PortfolioOptimisers.TimeDependentConstraintCallable
+struct TDCap <: PortfolioOptimisers.AbstractTimeDependentConstraintCallable
     hi::Float64
     lo::Float64
 end
 function (c::TDCap)(ctx::TimeDependentContext)
     return WeightBounds(; lb = 0.0,
-                        ub = c.hi - (c.hi - c.lo) * (ctx.i - 1) / max(ctx.n - 1, 1))
+                        ub = c.hi - (c.hi - c.lo) * (ctx.i - 1) / max(ctx.n_folds - 1, 1))
 end
-struct TDPrevWCap <: PortfolioOptimisers.TimeDependentConstraintCallable end
+struct TDPrevWCap <: PortfolioOptimisers.AbstractTimeDependentConstraintCallable end
 function (c::TDPrevWCap)(ctx::TimeDependentContext)
     return Threshold(; val = isnothing(ctx.w_prev) ? 0.01 : 0.05)
 end
@@ -17,15 +17,15 @@ function PortfolioOptimisers.needs_previous_weights(::TDPrevWCap)
 end
 # `TDOptCap` declares that its per-fold value is an optimiser, which is what makes a schedule
 # holding it statically admissible in an optimiser-valued field.
-struct TDOptCap <: PortfolioOptimisers.TimeDependentOptimiserCallable end
+struct TDOptCap <: PortfolioOptimisers.AbstractTimeDependentOptimiserCallable end
 function (c::TDOptCap)(ctx::TimeDependentContext)
     return isodd(ctx.i) ? EqualWeighted() : InverseVolatility()
 end
 # `TDLog` records the optimiser it picks per fold in a mutable field, keyed by the coordinates
 # recovery needs — `(path_id, i)`, so it works under multi-path schemes too. A callable
 # schedule selects nothing by index, so its per-fold decision is recoverable only if it logs
-# it; the `TimeDependentCallable` struct interface is where that logging lives (#148).
-struct TDLog{T, U} <: PortfolioOptimisers.TimeDependentOptimiserCallable
+# it; the `AbstractTimeDependentCallable` struct interface is where that logging lives (#148).
+struct TDLog{T, U} <: PortfolioOptimisers.AbstractTimeDependentOptimiserCallable
     odd::T
     even::U
     log::Vector{Tuple{Union{Int, Nothing}, Int, Symbol}}
@@ -142,7 +142,7 @@ end
         @testset "Other cross-validation schemes" begin
             sched = TimeDependent([ew, iv, ew])
             # KFold: 3 non-sequential folds.
-            @test length(cross_val_predict(sched, rd, KFold(; n = 3)).pred) == 3
+            @test length(cross_val_predict(sched, rd, KFold(; n_folds = 3)).pred) == 3
             # Combinatorial: the schedule is indexed by the fold's position in the split
             # enumeration, and predictions are regrouped into paths.
             cvc = CombinatorialCrossValidation(; n_folds = 4, n_test_folds = 2)
@@ -219,9 +219,11 @@ end
                                                                    L2Regularisation(;
                                                                                     val = 2e-4)])))
             sched = TimeDependent([ew, mrl])
-            ctx1 = TimeDependentContext(; i = 1, n = 2, rd = rd, train_idx = [1:100, 1:150],
+            ctx1 = TimeDependentContext(; i = 1, n_folds = 2, rd = rd,
+                                        train_idx = [1:100, 1:150],
                                         test_idx = [101:150, 151:200])
-            ctx2 = TimeDependentContext(; i = 2, n = 2, rd = rd, train_idx = [1:100, 1:150],
+            ctx2 = TimeDependentContext(; i = 2, n_folds = 2, rd = rd,
+                                        train_idx = [1:100, 1:150],
                                         test_idx = [101:150, 151:200])
             o1 = PortfolioOptimisers.update_time_dependent_estimator(sched, ctx1)
             o2 = PortfolioOptimisers.update_time_dependent_estimator(sched, ctx2)
@@ -270,7 +272,7 @@ end
                                            l2 = L2Regularisation(; val = 1e-3)))
         res = optimise(iv, rd)
         cvw = IndexWalkForward(100, 50)  # 2 outer folds over the 200-row sample
-        cv3 = KFold(; n = 3)
+        cv3 = KFold(; n_folds = 3)
         sex = PortfolioOptimisers.FLoops.SequentialEx()
         @testset "Construction: bind legality per position" begin
             # :nearest is legal on NestedClustered.opti — its inner CV is entered per
@@ -392,7 +394,7 @@ end
                                     mrl
                                 end, :nearest; default = mr0)
             nco = NestedClustered(; opti = obs, opto = mr0, cv = cv3, ex = sex)
-            # The fold-less reset at the top of _optimise must leave the :nearest
+            # The fold-less reset at the top of optimise_once must leave the :nearest
             # schedule in place — resetting it would swap in the default before the
             # inner CV ever saw it.
             nres = PortfolioOptimisers.reset_time_dependent_estimator(nco)
@@ -596,18 +598,18 @@ end
         pe_semi = EmpiricalPrior(;
                                  ce = PortfolioOptimisersCovariance(;
                                                                     ce = Covariance(;
-                                                                                    alg = SemiMoment())))
+                                                                                    deviation = DownsideDeviation())))
         tdpe = TimeDependent([EmpiricalPrior(), pe_semi])
         setsA = UniverseSets(; dict = Dict("nx" => rd.nx, "g1" => ["A", "B"]))
         setsB = UniverseSets(; dict = Dict("nx" => rd.nx, "g1" => ["D", "E"]))
         tdsets = TimeDependent([setsA, setsB])
         tdwf = TimeDependent([IterativeWeightFinaliser(),
-                              IterativeWeightFinaliser(; iter = 7)])
+                              IterativeWeightFinaliser(; max_iters = 7)])
         tdcle = TimeDependent([ClustersEstimator(),
                                ClustersEstimator(;
                                                  alg = HierarchicalClusteringAlgorithm(;
                                                                                        linkage = SingleLinkage()))])
-        ctx2 = TimeDependentContext(; i = 2, n = 2, rd = rd, train_idx = 1:150,
+        ctx2 = TimeDependentContext(; i = 2, n_folds = 2, rd = rd, train_idx = 1:150,
                                     test_idx = 151:200)
         @testset "Widened fields, defaults and per-fold resolution" begin
             nco = NestedClustered(; pe = tdpe, cle = tdcle, sets = tdsets, wf = tdwf,
@@ -622,14 +624,14 @@ end
             @test n2.pe == pe_semi
             @test n2.cle.alg.linkage === SingleLinkage()
             @test n2.sets === setsB
-            @test n2.wf.iter == 7
+            @test n2.wf.max_iters == 7
             st = Stacking(; pe = tdpe, sets = tdsets, wf = tdwf, opti = [mr0], opto = mr0)
             @test PortfolioOptimisers.time_dependent_fields(st) == (:pe, :sets, :wf)
             s0 = PortfolioOptimisers.reset_time_dependent_estimator(st)
             @test s0.pe == EmpiricalPrior() && isnothing(s0.sets)
             @test s0.wf == IterativeWeightFinaliser()
             s2 = PortfolioOptimisers.update_time_dependent_estimator(st, ctx2)
-            @test s2.pe == pe_semi && s2.sets === setsB && s2.wf.iter == 7
+            @test s2.pe == pe_semi && s2.sets === setsB && s2.wf.max_iters == 7
             sr = SubsetResampling(; pe = tdpe, sets = tdsets, wf = tdwf, opt = ew,
                                   subset_size = 3, n_subsets = 2)
             @test PortfolioOptimisers.time_dependent_fields(sr) == (:pe, :sets, :wf)
@@ -637,7 +639,7 @@ end
             @test sr0.pe == EmpiricalPrior() && isnothing(sr0.sets)
             @test sr0.wf == IterativeWeightFinaliser()
             sr2 = PortfolioOptimisers.update_time_dependent_estimator(sr, ctx2)
-            @test sr2.pe == pe_semi && sr2.sets === setsB && sr2.wf.iter == 7
+            @test sr2.pe == pe_semi && sr2.sets === setsB && sr2.wf.max_iters == 7
             # The always-carrying fields stay `TD`, not `TD_Option`.
             @test_throws TypeError NestedClustered(; opti = mr0, opto = mr0, pe = nothing)
             @test_throws TypeError Stacking(; opti = [mr0], opto = mr0, wf = nothing)
@@ -690,7 +692,7 @@ end
             fbn = TimeDependent([ew, iv], :nearest)
             jopt = JuMPOptimiser(; slv = slv)
             @test_throws ArgumentError MeanRisk(; opt = jopt, fb = fbn)
-            @test_throws ArgumentError NearOptimalCentering(; opt = jopt, fb = fbn)
+            @test_throws ArgumentError NearOptimalCentring(; opt = jopt, fb = fbn)
             @test_throws ArgumentError RiskBudgeting(; opt = jopt, fb = fbn)
             @test_throws ArgumentError RelaxedRiskBudgeting(; opt = jopt, fb = fbn)
             @test_throws ArgumentError FactorRiskContribution(; opt = jopt, fb = fbn)
@@ -717,7 +719,7 @@ end
             # The scheme-independent linchpin: entry i is fold i, resolved purely from ctx.i —
             # this is what makes `val[i]` the recovery answer for every vector schedule.
             sched = TimeDependent([ew, iv, ew])
-            mkctx = i -> TimeDependentContext(; i = i, n = 3, rd = rd,
+            mkctx = i -> TimeDependentContext(; i = i, n_folds = 3, rd = rd,
                                               train_idx = [[1], [2], [3]],
                                               test_idx = [[1], [2], [3]])
             for i in 1:3
@@ -741,7 +743,7 @@ end
             return n
         end
         @testset "KFold" begin
-            @test assert_fold_is_pred(KFold(; n = 4)) == 4
+            @test assert_fold_is_pred(KFold(; n_folds = 4)) == 4
         end
         @testset "WalkForward" begin
             # All walk-forward variants share one fold loop; IndexWalkForward stands in.
@@ -755,7 +757,7 @@ end
             # too: MR keeps rows contiguous, combinatorial accepts the boundary-return
             # approximation over its non-contiguous training rows.
             mkpipe = step -> Pipeline(steps = (EmpiricalPrior(), step))
-            @test assert_fold_is_pred(KFold(; n = 3), mkpipe) == 3
+            @test assert_fold_is_pred(KFold(; n_folds = 3), mkpipe) == 3
             @test assert_fold_is_pred(IndexWalkForward(100, 50), mkpipe) == 2
             # Combinatorial: split->entry recovery holds for a pipeline schedule too.
             ccv = CombinatorialCrossValidation(; n_folds = 4, n_test_folds = 2)

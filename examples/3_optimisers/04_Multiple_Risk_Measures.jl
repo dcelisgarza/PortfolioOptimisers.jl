@@ -96,9 +96,9 @@ pr = prior(HighOrderPriorEstimator(), rd.X)
 ces = [PortfolioOptimisersCovariance(;
                                      mp = MatrixProcessing(;
                                                            dn = Denoise(;
-                                                                        alg = SpectralDenoise()))),
+                                                                        noise = SpectralDenoise()))),
        PortfolioOptimisersCovariance(; ce = GerberCovariance()),
-       PortfolioOptimisersCovariance(; ce = SmythBrobyCovariance(; alg = SmythBroby1())),
+       PortfolioOptimisersCovariance(; ce = SmythBrobyCovariance(; stat = SmythBroby1())),
        PortfolioOptimisersCovariance(; ce = MutualInformationCovariance()),
        PortfolioOptimisersCovariance(; ce = DistanceCovariance())]
 #=
@@ -155,7 +155,7 @@ pretty_table(DataFrame(:assets => rd.nx, :dn => results[1].w, :gerber1 => result
 #=
 ### 3.2 Different weights and scalarisers
 
-`MeanRisk`, [`NearOptimalCentering`](@ref), [`RiskBudgeting`](@ref),
+`MeanRisk`, [`NearOptimalCentring`](@ref), [`RiskBudgeting`](@ref),
 [`FactorRiskContribution`](@ref), [`HierarchicalRiskParity`](@ref) and
 [`HierarchicalEqualRiskContribution`](@ref) each take a vector of risk measures. You can give
 each measure its own weight, and choose one of four scalarisers to combine them.
@@ -305,7 +305,7 @@ The `MaximumScalariser` portfolio has the same weights as the negative skewness 
 negative skewness is larger than the variance, so the maximum always picks the negative skewness
 and the minimum always picks the variance. [`HierarchicalRiskParity`](@ref) applies its
 scalariser at each split of the tree, so the same effect can happen there.
-[`NearOptimalCentering`](@ref) computes the risk bounds of its frontier with the scalariser, and
+[`NearOptimalCentring`](@ref) computes the risk bounds of its frontier with the scalariser, and
 `MaximumScalariser` takes the maximum at each end of the frontier separately. A different measure can
 then set each bound.
 

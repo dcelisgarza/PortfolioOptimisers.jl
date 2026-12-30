@@ -157,10 +157,10 @@ end
     ev = factory(EntropicValueatRisk(), _pr1836, _slv1836)
     sd = factory(StandardDeviation(), _pr1836)
     # Before the fix, the ratio raised an `ArgumentError` that named `risk_input_kind`.
-    for inner in (RiskRatio(; r1 = ev, r2 = sd),
+    for inner in (RiskRatio(; num = ev, den = sd),
                   RiskTrackingRiskMeasure(; tr = WeightsTracking(; w = wb2), r = ev),
                   RiskTrackingRiskMeasure(; tr = WeightsTracking(; w = wb2), r = ev,
-                                          alg = DependentVariableTracking()))
+                                          tracking = DependentVariableTracking()))
         t = RiskTrackingRiskMeasure(; tr = WeightsTracking(; w = wb), r = inner)
         q = PO.worst_case_distribution(t, _w1836, _X1836, fees)
         @test q[1] isa Tuple

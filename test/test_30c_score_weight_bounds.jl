@@ -8,7 +8,7 @@
     Q = 100 .* rand(rng, T, N)
     Q[:, 5] .= NaN # an asset with no observed volume
     pnl = asset_panel([NumericPanelInput(; name = "volume", vals = Q,
-                                         alg = ForwardPanelFill())]; amsk = trues(T, N),
+                                         fill = ForwardPanelFill())]; amsk = trues(T, N),
                       emsk = trues(T, N))
     nx = string.('A':'E')
     rd = ReturnsResult(; nx = nx, X = X, pnl = pnl)
@@ -265,8 +265,9 @@
         @test isnothing(PO.rows_needed(sset))
         @test PO.resolve_allocation_set(sset, N, false, Float64).wb === swb
         held = (:warn, r"Held Step at 1")
-        opt = OnlinePortfolioSelection(; alg = PassiveAggressiveMeanReversion(), set = sset)
-        free = optimise(OnlinePortfolioSelection(; alg = PassiveAggressiveMeanReversion()),
+        opt = OnlinePortfolioSelection(; rule = PassiveAggressiveMeanReversion(),
+                                       set = sset)
+        free = optimise(OnlinePortfolioSelection(; rule = PassiveAggressiveMeanReversion()),
                         rdx).w
         o = opt
         binds = 0
@@ -290,7 +291,7 @@
         @test !isapprox(res.w, free; atol = 1e-2)
         # The entropic geometry clips at the floor of the bound of the step, and the online
         # fold still equals the Causal Pass.
-        eg = OnlinePortfolioSelection(; alg = ExponentiatedGradient(; eta = 5.0),
+        eg = OnlinePortfolioSelection(; rule = ExponentiatedGradient(; eta = 5.0),
                                       set = sset)
         reg = @test_logs held optimise(eg, rdx)
         o = eg
@@ -301,15 +302,15 @@
         @test all(reg.w .<= step_cap(rdx, T0, v) .+ 1e-6)
         @test !isapprox(reg.w,
                         optimise(OnlinePortfolioSelection(;
-                                                          alg = ExponentiatedGradient(;
-                                                                                      eta = 5.0)),
+                                                          rule = ExponentiatedGradient(;
+                                                                                       eta = 5.0)),
                                  rdx).w; atol = 1e-2)
         # A negative floor of the bound of the step is refused under the entropic geometry.
         neg = ProgrammeAllocationSet(; slv = slv,
                                      wb = ScoreWeightBounds(; score = sc, val = v,
                                                             wb = WeightBounds(-0.5, 1)))
         @test_logs held @test_throws DomainError optimise(OnlinePortfolioSelection(;
-                                                                                   alg = ExponentiatedGradient(),
+                                                                                   rule = ExponentiatedGradient(),
                                                                                    set = neg),
                                                           rdx)
         # A leader on every row with the bound on the set equals the batch fit with the
@@ -318,15 +319,15 @@
                                    opt = JuMPOptimiser(; pe = EmpiricalPrior(), slv = slv,
                                                        ret = LogarithmicReturn(), kw...))
         lead = @test_logs held optimise(OnlinePortfolioSelection(;
-                                                                 alg = FollowTheLeader(;
-                                                                                       opt = logopt()),
+                                                                 rule = FollowTheLeader(;
+                                                                                        opt = logopt()),
                                                                  set = sset), rdx)
         # Two programmes of one optimum, so each solve has its own error, near 1e-6.
         @test isapprox(lead.w, optimise(logopt(; wb = swb), rdx).w; atol = 1e-5)
         @test !isapprox(lead.w,
                         optimise(OnlinePortfolioSelection(;
-                                                          alg = FollowTheLeader(;
-                                                                                opt = logopt())),
+                                                          rule = FollowTheLeader(;
+                                                                                 opt = logopt())),
                                  rdx).w; atol = 1e-2)
         # The read-out scores the rows that the head holds at the assets active at the
         # last row.

@@ -197,7 +197,7 @@ than `scard`.
 res_set_1 = optimise(MeanRisk(; r = ConditionalValueatRisk(), obj = MinimumRisk(),
                               opt = JuMPOptimiser(; pe = pr, slv = mip_slv, scard = 1,
                                                   smtx = AssetSetsMatrixEstimator(;
-                                                                                  val = "clusters1"),
+                                                                                  group = "clusters1"),
                                                   sets = sets)), rd)
 
 res_set_2 = optimise(MeanRisk(; r = ConditionalValueatRisk(), obj = MaximumRatio(; rf = rf),
@@ -207,7 +207,7 @@ res_set_2 = optimise(MeanRisk(; r = ConditionalValueatRisk(), obj = MaximumRatio
                                                   wb = WeightBounds(; lb = -1, ub = 1),
                                                   sbgt = 1, bgt = nothing,
                                                   smtx = AssetSetsMatrixEstimator(;
-                                                                                  val = "clusters1"),
+                                                                                  group = "clusters1"),
                                                   sets = sets)), rd)
 
 set_exposure = res_set_2.smtx * res_set_2.w
@@ -243,7 +243,7 @@ res_sg_1 = optimise(MeanRisk(;
                                                                                      val = [:(ux_industries ==
                                                                                               4)]),
                                                  sgmtx = AssetSetsMatrixEstimator(;
-                                                                                  val = "nx_industries"))),
+                                                                                  group = "nx_industries"))),
                     rd)
 
 res_sg_2 = optimise(MeanRisk(;
@@ -265,7 +265,7 @@ res_sg_2 = optimise(MeanRisk(;
                                                                                              :(ux_industries <=
                                                                                                6)])],
                                                  sgmtx = [AssetSetsMatrixEstimator(;
-                                                                                   val = "nx_industries")],
+                                                                                   group = "nx_industries")],
                                                  sets = sets)), rd)
 
 group_exposure_1 = res_sg_1.sgmtx * res_sg_1.w

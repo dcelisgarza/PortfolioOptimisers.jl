@@ -146,7 +146,7 @@ panel that a [`ReturnsResult`](@ref) then holds. A [`NumericPanelInput`](@ref) h
 reported quantity. [`panel_input`](@ref) reads the sector classification off a
 [`UniverseSets`](@ref) and returns a [`CategoricalPanelInput`](@ref).
 
-Every input takes a fill policy, and the default `alg = nothing` refuses a blank. That is
+Every input takes a fill policy, and the default `fill = nothing` refuses a blank. That is
 the right default, because a blank that reaches the panel becomes a zero in the matrix, and a
 zero in a standardised column is the mean rather than a gap. The build asks you what a gap
 means instead.
@@ -161,13 +161,13 @@ sets = UniverseSets(; xkey = "nx",
                     dict = Dict("nx" => rd0.nx, "nx_sector" => [sector[a] for a in rd0.nx]))
 
 inputs = [[NumericPanelInput(; name = f, vals = zfields[f],
-                             alg = ConstantPanelFill(; val = 0.0)) for f in raw_fields];
+                             fill = ConstantPanelFill(; val = 0.0)) for f in raw_fields];
           panel_input(sets, "nx_sector")]
 pnl = asset_panel(inputs)
 
 directional_refusal = try
     asset_panel([NumericPanelInput(; name = "log_mcap", vals = zfields["log_mcap"],
-                                   alg = ForwardPanelFill())])
+                                   fill = ForwardPanelFill())])
     "no error"
 catch err
     sprint(showerror, err)
@@ -209,7 +209,7 @@ The panel is data and the selector is a setting, so the six runs below read one 
 
 rd = ReturnsResult(; nx = rd0.nx, X = rd0.X, ts = rd0.ts, pnl = pnl)
 
-onc = OptimalNumberClusters(; alg = 4)
+onc = OptimalNumberClusters(; k = 4)
 hierarchies = ["Correlation (no panel)" => nothing, "Every field" => FeatureDistance(),
                "Sector only" => FeatureDistance(; sel = ["sector"]),
                "Value and quality" =>
@@ -369,7 +369,7 @@ The observation axis brings two things with it.
 
   - [`ForwardPanelFill`](@ref) is now allowed, and it is the policy that is safe across a fold,
     because it only carries a value forward in time.
-  - The [`FeatureDistance`](@ref) needs a rule, `alg`, that turns the stack of periods into one
+  - The [`FeatureDistance`](@ref) needs a rule, `collapse`, that turns the stack of periods into one
     distance matrix.
 =#
 
@@ -381,10 +381,10 @@ end
 drift[1:5, 1:2] .= NaN
 
 pnl_tv = asset_panel([NumericPanelInput(; name = "book_to_price", vals = drift,
-                                        alg = ForwardPanelFill()),
+                                        fill = ForwardPanelFill()),
                       NumericPanelInput(; name = "log_mcap",
                                         vals = repeat(transpose(zfields["log_mcap"]), T),
-                                        alg = ConstantPanelFill(; val = 0.0)),
+                                        fill = ConstantPanelFill(; val = 0.0)),
                       panel_input(sets, "nx_sector")])
 rd_tv = ReturnsResult(; nx = rd0.nx, X = rd0.X, ts = rd0.ts, pnl = pnl_tv)
 
@@ -422,7 +422,7 @@ static panel of section 7.
 
 collapse_rows = DataFrame()
 for alg in (LastRow(), AggregateFeatures(), AggregateDistances(), StackObservations())
-    de = FeatureDistance(; alg = alg)
+    de = FeatureDistance(; collapse = alg)
     clr = clusterise(ClustersEstimator(; de = de, onc = onc), rd_tv)
     append!(collapse_rows,
             DataFrame("Collapse" => string(nameof(typeof(alg))), "Clusters chosen" => clr.k,
@@ -458,7 +458,7 @@ fields, so the shape of the input is not the only difference between the two row
 
   - [`asset_panel`](@ref) is where the panel is built. It takes the raw table, blanks and all,
     and returns the [`AssetPanel`](@ref) a [`ReturnsResult`](@ref) holds.
-  - A fill policy is compulsory. The default `alg = nothing` refuses a blank rather than let it
+  - A fill policy is compulsory. The default `fill = nothing` refuses a blank rather than let it
     become a zero in the matrix. A static input takes [`ConstantPanelFill`](@ref), and the two
     directional policies need an observation axis and are refused without one.
   - You standardise the table, before the panel is built. The default [`ChordDistance`](@ref)

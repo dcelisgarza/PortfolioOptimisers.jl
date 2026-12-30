@@ -220,7 +220,7 @@ A fit that warmed up on the first observations keeps fewer than the caller's ser
   - [`factor_attribution`](@ref)
   - [`AlignedAttributionBlock`](@ref)
   - [`attribution_lag`](@ref)
-  - [`cs_regression_data`](@ref)
+  - [`cross_sectional_regression_data`](@ref)
 """
 function attribution_align(blk::AttributionBlock, T::Integer)
     lag, f = blk.lag, blk.f
@@ -1371,7 +1371,7 @@ end
 
 Return the exposures and the change of one observation after the columns that its fit dropped.
 
-Under [`DependentColumnDrop`](@ref) the fit solved the kept columns and gave each dropped factor a return of zero by the rule. So the function zeroes the dropped columns of the exposures, and composes the change of the observation with the selection of the kept columns through [`cs_dropped_change`](@ref). [`attribution_return_map`](@ref) then reads the kept columns, and [`attribution_changed_map`](@ref) gives a dropped factor a zero row, as it gives an Unseen Member.
+Under [`DependentColumnDrop`](@ref) the fit solved the kept columns and gave each dropped factor a return of zero by the rule. So the function zeroes the dropped columns of the exposures, and composes the change of the observation with the selection of the kept columns through [`cross_sectional_dropped_change`](@ref). [`attribution_return_map`](@ref) then reads the kept columns, and [`attribution_changed_map`](@ref) gives a dropped factor a zero row, as it gives an Unseen Member.
 
 # Arguments
 
@@ -1390,7 +1390,7 @@ Under [`DependentColumnDrop`](@ref) the fit solved the kept columns and gave eac
 
   - [`ChangedDesign`](@ref)
   - [`attribution_error_pass`](@ref)
-  - [`cs_dropped_design`](@ref)
+  - [`cross_sectional_dropped_design`](@ref)
   - [`attribution_changed_map`](@ref)
 """
 function attribution_dropped_observation(::Nothing, Bt::MatNum,
@@ -1410,7 +1410,7 @@ function attribution_dropped_observation(dc::AbstractMatrix{Bool}, Bt::MatNum,
     Bd[:, view(keep, d)] .= zero(eltype(Bd))
     # A decomposition leaves a `Rational` type, as a square root does.
     Tp = typeof(sqrt(one(real(eltype(Bt)))))
-    return ChangedDesign(Bd, cs_dropped_change(Pt, d, keep, nr, Tp))
+    return ChangedDesign(Bd, cross_sectional_dropped_change(Pt, d, keep, nr, Tp))
 end
 """
     attribution_raw_map(fcb::Nothing, L::MatNum, keep::AbstractVector{<:Integer}, nr::Integer,

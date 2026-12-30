@@ -1,16 +1,17 @@
 ```@meta
-Description = "Naive optimisation, private API of PortfolioOptimisers.jl: NaiveOptimisationEstimator, is_time_dependent, reset_time_dependent_estimator, …"
+Description = "Naive optimisation, private API of PortfolioOptimisers.jl: AbstractNaiveOptimisationEstimator, is_time_dependent, reset_time_dependent_estimator, …"
 ```
 
 # Naive optimisation: private API
 
 ```@docs
-NaiveOptimisationEstimator
-is_time_dependent(opt::NaiveOptimisationEstimator)
-reset_time_dependent_estimator(opt::NaiveOptimisationEstimator)
-assert_internal_optimiser(::NaiveOptimisationEstimator)
-assert_external_optimiser(::NaiveOptimisationEstimator)
+AbstractNaiveOptimisationEstimator
+is_time_dependent(opt::AbstractNaiveOptimisationEstimator)
+reset_time_dependent_estimator(opt::AbstractNaiveOptimisationEstimator)
+assert_internal_optimiser(::AbstractNaiveOptimisationEstimator)
+assert_external_optimiser(::AbstractNaiveOptimisationEstimator)
 naive_optimiser_td_defaults
+assert_name_keyed_sets
 assert_external_optimiser(opt::InverseVolatility)
 CoverFixedPointFit
 cover_fixed_point

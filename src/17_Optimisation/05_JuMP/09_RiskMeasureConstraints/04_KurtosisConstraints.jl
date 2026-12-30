@@ -157,7 +157,7 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Bound the epigraph of the square root of the kurtosis, and add the risk expression of the formulation that `r.alg` selects.
+Bound the epigraph of the square root of the kurtosis, and add the risk expression of the formulation that `r.formulation` selects.
 
 Both formulations of [`set_risk_constraints!`](@ref) for [`Kurtosis`](@ref) end with this call. The bound acts on ``g`` under every formulation, and on the epigraph `bound` with the scale ``k`` under a unit budget. Under [`SOCRiskExpression`](@ref) the risk expression is ``g``, in the units of the square root of the fourth moment, and `settings.ub` is in the same units. Under the other three the risk expression is in the units of the fourth moment, and the bound row reads the square root of `settings.ub`. [`set_variance_risk_bounds_and_expression!`](@ref) adds the bound row, and adds the risk expression to `risk_vec`.
 
@@ -200,7 +200,7 @@ The relation of ``\\lVert \\boldsymbol{x}_{kt} \\rVert_2^2`` to the fourth momen
 # Arguments
 
   - $(arg_dict[:model])
-  - `r::Kurtosis`: The measure, read for `alg` and `settings`.
+  - `r::Kurtosis`: The measure, read for `formulation` and `settings`.
   - $(arg_dict[:opt_rjumpe])
   - `sqrt_kurtosis_risk::JuMP.AbstractJuMPScalar`: ``g``.
   - `x_kurt`: ``\\boldsymbol{x}_{kt}``. The methods for [`SOCRiskExpression`](@ref) and [`SquaredSOCRiskExpression`](@ref) do not read it.
@@ -351,7 +351,7 @@ $(val_dict[:relax])
 
   - $(arg_dict[:model])
   - $(arg_dict[:ci])
-  - `r::Kurtosis`: The measure, read for `kt`, `N`, `alg` and `settings`.
+  - `r::Kurtosis`: The measure, read for `kt`, `N`, `formulation` and `settings`.
   - $(arg_dict[:opt_rjumpe])
   - `pr::AbstractPriorResult`: The prior result. It supplies `kt` when the measure states none.
 
@@ -387,7 +387,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
                                opt::RiskConstraintOwner, pr::AbstractPriorResult, args...;
                                term::RiskMeasureSettings = r.settings,
                                prefix::Symbol = Symbol(""), kwargs...)
-    assert_high_order_quantity(r.kt, pr, :Kurtosis, :kt, :CokurtosisEstimator)
+    assert_high_order_quantity(r.kt, pr, :Kurtosis, :kt, :AbstractCokurtosisEstimator)
     sc = get_constraint_scale(model)
     N = length(get_w(model, prefix))
     Nf = clamp(r.N, 1, N) * N
@@ -493,7 +493,7 @@ $(val_dict[:relax])
 
   - $(arg_dict[:model])
   - $(arg_dict[:ci])
-  - `r::Kurtosis`: The measure, read for `kt`, `mtx_sqrt`, `alg` and `settings`.
+  - `r::Kurtosis`: The measure, read for `kt`, `mtx_sqrt`, `formulation` and `settings`.
   - $(arg_dict[:opt_rjumpe])
   - `pr::AbstractPriorResult`: The prior result. It supplies `kt` when the measure states none.
 
@@ -529,7 +529,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
                                opt::RiskConstraintOwner, pr::AbstractPriorResult, args...;
                                term::RiskMeasureSettings = r.settings,
                                prefix::Symbol = Symbol(""), kwargs...)
-    assert_high_order_quantity(r.kt, pr, :Kurtosis, :kt, :CokurtosisEstimator)
+    assert_high_order_quantity(r.kt, pr, :Kurtosis, :kt, :AbstractCokurtosisEstimator)
     sc = get_constraint_scale(model)
     L2, S2 = dup_elim_sum_selector(pr, length(get_w(model, prefix)))[2:3]
     G = if isnothing(r.kt)

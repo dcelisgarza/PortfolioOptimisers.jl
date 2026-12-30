@@ -1,12 +1,12 @@
 ```@meta
-Description = "Bootstrap Uncertainty Sets, public API of PortfolioOptimisers.jl: BootstrapUncertaintySetEstimator, ARCHBootstrapSet, StationaryBootstrap, …"
+Description = "Bootstrap Uncertainty Sets, public API of PortfolioOptimisers.jl: AbstractBootstrapUncertaintySetEstimator, AbstractARCHBootstrapSet, StationaryBootstrap, …"
 ```
 
 # Bootstrap Uncertainty Sets
 
 ```@docs
-BootstrapUncertaintySetEstimator
-ARCHBootstrapSet
+AbstractBootstrapUncertaintySetEstimator
+AbstractARCHBootstrapSet
 StationaryBootstrap
 CircularBootstrap
 MovingBootstrap

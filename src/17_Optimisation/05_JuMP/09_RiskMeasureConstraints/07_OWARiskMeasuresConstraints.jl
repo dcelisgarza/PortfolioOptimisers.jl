@@ -700,9 +700,9 @@ to `model`.
 
 The exact formulation orders the sample with a `T × T` block of constraints. This one drops
 that block. It keeps only the properties of the OWA weight vector that any ordering leaves
-unchanged — the minimum, the maximum, the sum, and one p-norm for each entry of `r.alg.p` —
+unchanged — the minimum, the maximum, the sum, and one p-norm for each entry of `r.formulation.p` —
 and it writes each p-norm as a power cone. The cost falls to `T × M` variables, where `M` is
-the length of `r.alg.p`.
+the length of `r.formulation.p`.
 
 Every permutation of the weight vector satisfies those properties, so the feasible set is a
 superset of the exact one and the risk is an upper bound on the exact OWA risk. The gap
@@ -744,14 +744,14 @@ Where:
 
   - ``\\boldsymbol{\\omega}``: Is the OWA weight vector, `r.owa` if it is a vector, `r.owa(T)` if it is a callable.
   - ``\\hat{\\boldsymbol{r}}``: Is the vector of net portfolio returns, negated when `loss` is `false`.
-  - ``S``: Is the set of p-norm orders, `r.alg.p`, or the empty set when at most one entry of ``\\boldsymbol{\\omega}`` lies strictly between its minimum and its maximum. `## Relaxation` gives the reason.
+  - ``S``: Is the set of p-norm orders, `r.formulation.p`, or the empty set when at most one entry of ``\\boldsymbol{\\omega}`` lies strictly between its minimum and its maximum. `## Relaxation` gives the reason.
   - ``t``: Is the scalar auxiliary variable, `owa_t`.
   - ``\\boldsymbol{\\nu},\\, \\boldsymbol{\\eta}``: Are the `T × 1` non-negative auxiliary variables, `owa_nu` and `owa_eta`.
   - ``\\boldsymbol{\\varepsilon},\\, \\boldsymbol{\\psi}``: Are the `T × M` auxiliary variables, `owa_epsilon` and `owa_psi`.
   - ``\\boldsymbol{\\zeta},\\, \\boldsymbol{y}``: Are the `M × 1` auxiliary variables, `owa_z` and `owa_y`.
   - ``\\mathcal{P}_{3}^{\\alpha,\\, 1-\\alpha}``: Is the three-dimensional power cone.
   - ``T``: Is the total number of observations.
-  - ``M``: Is the number of p-norm orders, `length(r.alg.p)`.
+  - ``M``: Is the number of p-norm orders, `length(r.formulation.p)`.
 
 # JuMP formulation
 
@@ -831,8 +831,8 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
     net_X = set_net_portfolio_returns!(model, X; prefix = prefix)
     w = checked_observation_weights(nothing_scalar_array_selector(r.w, pr.w), X)
     owa_w = owa_model_form(r.owa, w, get_T(model), :owa)
-    aowa_risk = set_approximate_owa!(model, i, net_X, owa_w, w, r.alg.p; loss = loss,
-                                     prefix = prefix)
+    aowa_risk = set_approximate_owa!(model, i, net_X, owa_w, w, r.formulation.p;
+                                     loss = loss, prefix = prefix)
     set_risk_bounds_and_expression!(model, opt, aowa_risk, r.settings, :aowa_risk_, i;
                                     prefix = prefix)
     return aowa_risk
@@ -848,7 +848,7 @@ formulation to `model`.
 # Algorithm
 
  1. Check `owa_lo` and `owa_hi` with [`owa_weights`](@ref), under their own names. Each tail checks its weights again, but under the name `owa` of the tail.
- 2. Build the two tails, register their sum under `aowa_range_risk_` and bound it, as steps 1 to 5 of the method of `set_risk_constraints!` for a [`RangeRiskMeasure`](@ref) do. This copy of the steps agrees with that method, but it records no owner of a frontier entry, because the tails hold no bound.
+ 2. Build the two tails, register their sum under `aowa_range_risk_` and bound it, as steps 1 to 5 of the method of `set_risk_constraints!` for an [`AbstractRangeRiskMeasure`](@ref) do. This copy of the steps agrees with that method, but it records no owner of a frontier entry, because the tails hold no bound.
 
 # Arguments
 
@@ -878,7 +878,7 @@ formulation to `model`.
   - [`ApproximateOrderedWeightsArray`](@ref)
   - [`range_tails`](@ref)
   - [`range_risk_key`](@ref)
-  - [`RangeRiskMeasure`](@ref)
+  - [`AbstractRangeRiskMeasure`](@ref)
 """
 function set_risk_constraints!(model::JuMP.Model, i::Any,
                                r::OrderedWeightsArrayRange{<:Any, <:Any, <:Any, <:Any,
@@ -1142,7 +1142,7 @@ Where:
   - ``\\boldsymbol{\\omega}``: Is the OWA weight vector, `r.owa` if it is a vector, `r.owa(T)` if it is a callable.
   - ``\\hat{\\boldsymbol{r}}``: Is the vector of net portfolio returns.
   - ``s``: Is the largest absolute asset return.
-  - ``K``: Is the number of comparators of `r.alg.merge` for `T` values.
+  - ``K``: Is the number of comparators of `r.formulation.merge` for `T` values.
   - ``a(k),\\, b(k)``: Are the two values that comparator ``k`` reads.
   - ``l(k),\\, h(k)``: Are the smaller and the larger value that comparator ``k`` writes.
   - ``\\boldsymbol{z}_{\\mathrm{in}},\\, \\boldsymbol{z}_{\\mathrm{out}}``: Are the values that the network reads and the last value that it writes to each position, in ascending position.
@@ -1198,8 +1198,8 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
     owa_w = loss ? owa_w : -reverse(owa_w)
     keys = (; z = :sowa_z_, eq = :csowa_eq_, a = :csowa_a_, b = :csowa_b_,
             risk = :sowa_risk_)
-    sowa_risk = set_sorting_network_owa!(model, i, r.alg, pr.X, owa_w, keys; term = term,
-                                         prefix = prefix)
+    sowa_risk = set_sorting_network_owa!(model, i, r.formulation, pr.X, owa_w, keys;
+                                         term = term, prefix = prefix)
     set_risk_bounds_and_expression!(model, opt, sowa_risk, r.settings, :sowa_risk_, i;
                                     prefix = prefix)
     return sowa_risk
@@ -1279,7 +1279,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
     owa_w = loss ? owa_lo - owa_hi : reverse(owa_hi - owa_lo)
     keys = (; z = :sowa_range_z_, eq = :csowa_range_eq_, a = :csowa_range_a_,
             b = :csowa_range_b_, risk = :sowa_range_risk_)
-    sowa_range_risk = set_sorting_network_owa!(model, i, r.alg, pr.X, owa_w, keys;
+    sowa_range_risk = set_sorting_network_owa!(model, i, r.formulation, pr.X, owa_w, keys;
                                                term = term, prefix = prefix)
     set_risk_bounds_and_expression!(model, opt, sowa_range_risk, r.settings,
                                     :sowa_range_risk_, i; prefix = prefix)

@@ -5,7 +5,7 @@ Abstract supertype for the pair formulations of the mean distance of a [`Brownia
 
 A pair formulation holds one distance variable ``d_{p}`` for each pair ``p = (i, j)`` of observations with ``i > j``, and a member of this family selects the rows that bound each one from below, ``d_{p} \\geq |x_i - x_j|``. The mean distance of the model is then ``\\frac{2}{T^{2}} \\sum_{p} d_{p}``. Observation weights that differ give each pair the product of its two normalised weights in place of ``1 / T^{2}``. An observation of weight zero has no pair. Both members state the same feasible set, so both give the same optimum and the same risk. They differ in the type and the number of rows that the solver reads. The risk expression increases in each ``d_{p}``, so the rows are tight when the objective minimises the risk. The model costs ``T (T - 1) / 2`` variables, so [`SortingNetworkOrderedWeightsArray`](@ref) is the default formulation of the mean distance. [`set_brownian_distance_mean!`](@ref) states the rows and the relaxation.
 
-All concrete types implementing a pair formulation should subtype `BrownianDistanceVarianceFormulation`.
+All concrete types implementing a pair formulation should subtype `AbstractBrownianDistanceVarianceFormulation`.
 
 # Related
 
@@ -15,7 +15,7 @@ All concrete types implementing a pair formulation should subtype `BrownianDista
   - [`BrownianDistanceVariance`](@ref)
   - [`set_brownian_distance_mean!`](@ref)
 """
-abstract type BrownianDistanceVarianceFormulation <: AbstractAlgorithm end
+abstract type AbstractBrownianDistanceVarianceFormulation <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -42,12 +42,12 @@ The cone states ``D_{ij} \\geq |x_i - x_j|``.
 
 # Related
 
-  - [`BrownianDistanceVarianceFormulation`](@ref)
+  - [`AbstractBrownianDistanceVarianceFormulation`](@ref)
   - [`InequalityBrownianDistanceVariance`](@ref)
   - [`BrownianDistanceVariance`](@ref)
   - [`set_brownian_distance_mean!`](@ref)
 """
-struct NormOneConeBrownianDistanceVariance <: BrownianDistanceVarianceFormulation end
+struct NormOneConeBrownianDistanceVariance <: AbstractBrownianDistanceVarianceFormulation end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -74,12 +74,12 @@ Together the two inequalities state ``D_{ij} \\geq |x_i - x_j|``.
 
 # Related
 
-  - [`BrownianDistanceVarianceFormulation`](@ref)
+  - [`AbstractBrownianDistanceVarianceFormulation`](@ref)
   - [`NormOneConeBrownianDistanceVariance`](@ref)
   - [`BrownianDistanceVariance`](@ref)
   - [`set_brownian_distance_mean!`](@ref)
 """
-struct InequalityBrownianDistanceVariance <: BrownianDistanceVarianceFormulation end
+struct InequalityBrownianDistanceVariance <: AbstractBrownianDistanceVarianceFormulation end
 """
     const BDVarRkFormulations = Union{RSOCRiskExpression, QuadraticRiskExpression, SquaredSOCRiskExpression}
 
@@ -97,22 +97,22 @@ All three report the bound itself, not a root, so the model reports the value of
 const BDVarRkFormulations = Union{RSOCRiskExpression, QuadraticRiskExpression,
                                   SquaredSOCRiskExpression}
 """
-    const BDVarMeanDistanceFormulations = Union{BrownianDistanceVarianceFormulation,
+    const BDVarMeanDistanceFormulations = Union{AbstractBrownianDistanceVarianceFormulation,
                                                 ExactOrderedWeightsArray,
                                                 SortingNetworkOrderedWeightsArray}
 
 Groups the formulations that [`BrownianDistanceVariance`](@ref) accepts for the rows of its mean distance.
 
-The mean pairwise distance of the returns is an ordered weighted average with nondecreasing weights, see [`brownian_distance_owa_weights`](@ref). So the two exact OWA formulations state it as they state any convex OWA, beside the two pair formulations of [`BrownianDistanceVarianceFormulation`](@ref). Under observation weights that differ, [`SortingNetworkOrderedWeightsArray`](@ref) has no exact form and raises, and the other three members stay exact. [`ApproximateOrderedWeightsArray`](@ref) is not a member, because it approximates the OWA. [`set_brownian_distance_mean!`](@ref) states the rows of each member.
+The mean pairwise distance of the returns is an ordered weighted average with nondecreasing weights, see [`brownian_distance_owa_weights`](@ref). So the two exact OWA formulations state it as they state any convex OWA, beside the two pair formulations of [`AbstractBrownianDistanceVarianceFormulation`](@ref). Under observation weights that differ, [`SortingNetworkOrderedWeightsArray`](@ref) has no exact form and raises, and the other three members stay exact. [`ApproximateOrderedWeightsArray`](@ref) is not a member, because it approximates the OWA. [`set_brownian_distance_mean!`](@ref) states the rows of each member.
 
 # Related
 
-  - [`BrownianDistanceVarianceFormulation`](@ref)
+  - [`AbstractBrownianDistanceVarianceFormulation`](@ref)
   - [`ExactOrderedWeightsArray`](@ref)
   - [`SortingNetworkOrderedWeightsArray`](@ref)
   - [`BrownianDistanceVariance`](@ref)
 """
-const BDVarMeanDistanceFormulations = Union{BrownianDistanceVarianceFormulation,
+const BDVarMeanDistanceFormulations = Union{AbstractBrownianDistanceVarianceFormulation,
                                             ExactOrderedWeightsArray,
                                             SortingNetworkOrderedWeightsArray}
 """
@@ -205,20 +205,20 @@ Where:
 
 Neither average holds a bias correction, so each type of weights gives the same value. The scale of the weights has no effect, and an observation of weight zero has none either. `StatsBase.FrequencyWeights` thus give the value of the sample with each observation repeated.
 
-The functor and [`set_risk_constraints!`](@ref) compute the same bound, so a reported figure and the objective the optimiser minimised are the same quantity. The model states the closed form. The variance term reads the returns directly, and only the mean distance needs rows, which `alg2` selects.
+The functor and [`set_risk_constraints!`](@ref) compute the same bound, so a reported figure and the objective the optimiser minimised are the same quantity. The model states the closed form. The variance term reads the returns directly, and only the mean distance needs rows, which `mean_distance` selects.
 
 !!! info
 
-    `alg2` sets the size of the model, and `alg1` sets how the solver reads the two squares. Measured with Clarabel on 5 assets and ``T`` from 50 to 300, under [`MeanRisk`](@ref) with [`MinimumRisk`](@ref), [`MaximumRatio`](@ref) and [`MaximumReturn`](@ref) with a bound, and under [`RiskBudgeting`](@ref), and on 20 assets at ``T = 300`` and ``T = 600``:
+    `mean_distance` sets the size of the model, and `formulation` sets how the solver reads the two squares. Measured with Clarabel on 5 assets and ``T`` from 50 to 300, under [`MeanRisk`](@ref) with [`MinimumRisk`](@ref), [`MaximumRatio`](@ref) and [`MaximumReturn`](@ref) with a bound, and under [`RiskBudgeting`](@ref), and on 20 assets at ``T = 300`` and ``T = 600``:
 
       - The default, [`QuadraticRiskExpression`](@ref) with [`SortingNetworkOrderedWeightsArray`](@ref), solved to `OPTIMAL` in every case on 5 assets at the default tolerances of Clarabel. Its model grows as ``T \\log^{2} T``, so it is the choice for a long sample, and when you do not know the problem. The solve time grows faster than the model: on 20 assets a solve under [`MinimumRisk`](@ref) took 4 s at ``T = 300`` and 60 s at ``T = 600``.
       - [`RSOCRiskExpression`](@ref) gave the same optimum, and at `tol_gap_abs = tol_gap_rel = tol_feas = 1e-11` it was the only expression with `OPTIMAL` in every case on 5 assets with no bound under [`RiskBudgeting`](@ref), where [`QuadraticRiskExpression`](@ref) stopped at `ALMOST_OPTIMAL` in 3 cases of [`RiskBudgeting`](@ref). At the default tolerances its weights were less accurate: up to `3.7e-4` from the optimum with the sorting network, against `1.0e-4` for [`QuadraticRiskExpression`](@ref). Choose it with tight tolerances.
       - [`SquaredSOCRiskExpression`](@ref) gave the same optimum, but under [`RiskBudgeting`](@ref) without a bound it stopped at `SLOW_PROGRESS` in some cases.
       - The pair formulations, [`InequalityBrownianDistanceVariance`](@ref) and [`NormOneConeBrownianDistanceVariance`](@ref), add ``T (T - 1) / 2`` variables, and each of their rows reads every asset. They gave the most accurate weights at the default tolerances, within `8e-5` of the optimum under [`MinimumRisk`](@ref) and within `1.2e-5` under [`MaximumReturn`](@ref) with a bound, with [`InequalityBrownianDistanceVariance`](@ref). On 5 assets they solved as fast as the sorting network or faster. On 20 assets they were slower at ``T = 300``, 10 s against 4 s with [`QuadraticRiskExpression`](@ref), and they used twice the memory at ``T = 600``, 2.8 GB against 1.3 GB. Choose them for a short sample with few assets. Clarabel has no norm-one cone, so [`InequalityBrownianDistanceVariance`](@ref) is the smaller of the two there.
       - [`ExactOrderedWeightsArray`](@ref) adds ``T^{2}`` rows. At `1e-11` it stopped at `ALMOST_OPTIMAL` more often than the sorting network, and with [`RSOCRiskExpression`](@ref) under [`RiskBudgeting`](@ref) it stopped at `SLOW_PROGRESS`.
-      - [`QuadraticRiskExpression`](@ref) with a linear formulation in `alg2` and no bound gives a quadratic programme with linear rows, so a solver with no cones can take it.
+      - [`QuadraticRiskExpression`](@ref) with a linear formulation in `mean_distance` and no bound gives a quadratic programme with linear rows, so a solver with no cones can take it.
 
-    The default formulation refuses observation weights that differ, and the model then needs another `alg2`. [`ExactOrderedWeightsArray`](@ref) and [`InequalityBrownianDistanceVariance`](@ref) then state the same rows, two for each pair of observations of positive weight. The rows of the first read one variable for each return, and the rows of the second read every asset. Prefer the first one: on 20 assets at ``T = 150`` with [`MinimumRisk`](@ref) it solved in 0.4 s, and the second in 1.1 s.
+    The default formulation refuses observation weights that differ, and the model then needs another `mean_distance`. [`ExactOrderedWeightsArray`](@ref) and [`InequalityBrownianDistanceVariance`](@ref) then state the same rows, two for each pair of observations of positive weight. The rows of the first read one variable for each return, and the rows of the second read every asset. Prefer the first one: on 20 assets at ``T = 150`` with [`MinimumRisk`](@ref) it solved in 0.4 s, and the second in 1.1 s.
 
     Under [`RiskBudgeting`](@ref) with a bound in `settings.ub`, Clarabel stopped at `SLOW_PROGRESS` in 30 of 36 cases, after the first few steps, and every formulation stopped in some of them. The row of the logarithm of that optimiser adds exponential cones, and Clarabel changes its scaling of those cones when a step is shorter than `min_switch_step_length`, `0.1` by default. With `"min_switch_step_length" => 1e-3` in the settings of the solver, all 36 cases solved, and the risk was within `1.1e-6` of the reference.
 
@@ -231,8 +231,8 @@ $(DocStringExtensions.FIELDS)
     BrownianDistanceVariance(;
         settings::RiskMeasureSettings = RiskMeasureSettings(),
         w::Option{<:ObsWeights} = nothing,
-        alg1::BDVarRkFormulations = QuadraticRiskExpression(),
-        alg2::BDVarMeanDistanceFormulations = SortingNetworkOrderedWeightsArray()
+        formulation::BDVarRkFormulations = QuadraticRiskExpression(),
+        mean_distance::BDVarMeanDistanceFormulations = SortingNetworkOrderedWeightsArray()
     ) -> BrownianDistanceVariance
 
 Keywords correspond to the struct's fields.
@@ -268,15 +268,15 @@ Computes ``\\mathrm{BDVar}(\\boldsymbol{x})``, the upper bound on the distance v
 ```jldoctest
 julia> BrownianDistanceVariance()
 BrownianDistanceVariance
-  settings ┼ RiskMeasureSettings
-           │   scale ┼ Float64: 1.0
-           │      ub ┼ nothing
-           │     rke ┴ Bool: true
-         w ┼ nothing
-      alg1 ┼ QuadraticRiskExpression()
-      alg2 ┼ SortingNetworkOrderedWeightsArray
-           │      merge ┼ BitonicMerge()
-           │   ordering ┴ ComparatorOrdering()
+       settings ┼ RiskMeasureSettings
+                │   scale ┼ Float64: 1.0
+                │      ub ┼ nothing
+                │     rke ┴ Bool: true
+              w ┼ nothing
+    formulation ┼ QuadraticRiskExpression()
+  mean_distance ┼ SortingNetworkOrderedWeightsArray
+                │      merge ┼ BitonicMerge()
+                │   ordering ┴ ComparatorOrdering()
 ```
 
 The value under frequency weights is that of the repeated sample.
@@ -293,7 +293,7 @@ true
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`BDVarRkFormulations`](@ref)
   - [`BDVarMeanDistanceFormulations`](@ref)
@@ -307,7 +307,7 @@ true
   - $(ref_dict[:szekely2007])
   - $(ref_dict[:bdvar])
 """
-@propagatable @concrete struct BrownianDistanceVariance <: RiskMeasure
+@propagatable @concrete struct BrownianDistanceVariance <: AbstractRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -317,26 +317,29 @@ true
     """
     @pprop @wprop w
     """
-    $(field_dict[:alg1])
+    $(field_dict[:alg])
     """
-    alg1
+    formulation
     """
-    $(field_dict[:alg2])
+    Formulation of the rows that bound the mean distance, a member of [`BDVarMeanDistanceFormulations`](@ref).
     """
-    alg2
+    mean_distance
     function BrownianDistanceVariance(settings::RiskMeasureSettings,
-                                      w::Option{<:ObsWeights}, alg1::BDVarRkFormulations,
-                                      alg2::BDVarMeanDistanceFormulations)
+                                      w::Option{<:ObsWeights},
+                                      formulation::BDVarRkFormulations,
+                                      mean_distance::BDVarMeanDistanceFormulations)
         assert_nonempty_nonneg_finite_val(w, :w)
-        return new{typeof(settings), typeof(w), typeof(alg1), typeof(alg2)}(settings, w,
-                                                                            alg1, alg2)
+        return new{typeof(settings), typeof(w), typeof(formulation), typeof(mean_distance)}(settings,
+                                                                                            w,
+                                                                                            formulation,
+                                                                                            mean_distance)
     end
 end
 function BrownianDistanceVariance(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                                   w::Option{<:ObsWeights} = nothing,
-                                  alg1::BDVarRkFormulations = QuadraticRiskExpression(),
-                                  alg2::BDVarMeanDistanceFormulations = SortingNetworkOrderedWeightsArray())::BrownianDistanceVariance
-    return BrownianDistanceVariance(settings, w, alg1, alg2)
+                                  formulation::BDVarRkFormulations = QuadraticRiskExpression(),
+                                  mean_distance::BDVarMeanDistanceFormulations = SortingNetworkOrderedWeightsArray())::BrownianDistanceVariance
+    return BrownianDistanceVariance(settings, w, formulation, mean_distance)
 end
 function (r::BrownianDistanceVariance)(x::VecNum)
     return brownian_distance_variance(x, brownian_distance_weights(r.w, x))

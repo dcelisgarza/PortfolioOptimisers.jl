@@ -84,7 +84,7 @@ julia> TurnoverRiskMeasure(; w = [0.5, 0.25, 0.25])([0.25, 0.5, 0.25])
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`Turnover`](@ref)
   - [`TrackingRiskMeasure`](@ref)
@@ -95,7 +95,7 @@ julia> TurnoverRiskMeasure(; w = [0.5, 0.25, 0.25])([0.25, 0.5, 0.25])
 
   - $(ref_dict[:cajas2025]) Section 9.1, Equation 9.10. $(ref_dict[:no_original_source])
 """
-@propagatable @concrete struct TurnoverRiskMeasure <: RiskMeasure
+@propagatable @concrete struct TurnoverRiskMeasure <: AbstractRiskMeasure
     """
     $(field_dict[:settings_rm])
     """

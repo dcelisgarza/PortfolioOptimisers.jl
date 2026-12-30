@@ -7,7 +7,7 @@ The constructor of the block reads them when it checks each entry of a schedule,
 
 # Returns
 
-  - `NamedTuple`: The default of `wb`.
+  - `NamedTuple`: The defaults of `big_m` and `wb`.
 
 # Related
 
@@ -16,7 +16,7 @@ The constructor of the block reads them when it checks each entry of a schedule,
   - [`assert_time_dependent_substitution`](@ref)
 """
 function constraint_block_td_defaults()::NamedTuple
-    return (; wb = WeightBounds())
+    return (; big_m = BoundBigM(), wb = WeightBounds())
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -56,7 +56,7 @@ $(DocStringExtensions.FIELDS)
         ple::TD_Option{<:Union{PlCE_PlC, AbstractVector}} = nothing,
         ccnt::TD_Option{<:JuMPConstr_VecJuMPConstr} = nothing,
         cobj::TD_Option{<:JuMPObj_VecJuMPObj} = nothing,
-        ss::TD_Option{<:Num_BoundBigM} = nothing,
+        big_m::TD{<:Num_BoundBigM} = BoundBigM(),
         card::TD_Option{<:Real_CountFraction} = nothing,
         scard::TD_Option{<:Union{Real_CountFraction, AbstractVector}} = nothing,
         l2c::TD_Option{<:Num_NormCeilCal} = nothing,
@@ -203,7 +203,7 @@ FractionOf
     """
     $(field_dict[:ss])
     """
-    ss
+    big_m
     """
     $(field_dict[:card])
     """
@@ -262,7 +262,7 @@ FractionOf
                              ple::TD_Option{<:PlCE_PlC_VecPlCE_PlC},
                              ccnt::TD_Option{<:JuMPConstr_VecJuMPConstr},
                              cobj::TD_Option{<:JuMPObj_VecJuMPObj},
-                             ss::TD_Option{<:Num_BoundBigM},
+                             big_m::TD{<:Num_BoundBigM},
                              card::TD_Option{<:Real_CountFraction},
                              scard::TD_Option{<:Real_CountFraction_VecReal_CountFraction},
                              l2c::TD_Option{<:Num_NormCeilCal},
@@ -308,21 +308,22 @@ FractionOf
         assert_time_dependent_substitution(ConstraintBlock,
                                            (; wb, sbgt, gbgt, lt, st, lcse, cte, gcarde,
                                             sgcarde, smtx, sgmtx, slt, sst, sglt, sgst,
-                                            conc, tn, sets, tr, ple, ccnt, cobj, ss, card,
-                                            scard, l2c, lpc, linfc, l1, l2, lp, linf, xbgt),
-                                           constraint_block_td_defaults())
+                                            conc, tn, sets, tr, ple, ccnt, cobj, big_m,
+                                            card, scard, l2c, lpc, linfc, l1, l2, lp, linf,
+                                            xbgt), constraint_block_td_defaults())
         return new{typeof(wb), typeof(sbgt), typeof(gbgt), typeof(lt), typeof(st),
                    typeof(lcse), typeof(cte), typeof(gcarde), typeof(sgcarde), typeof(smtx),
                    typeof(sgmtx), typeof(slt), typeof(sst), typeof(sglt), typeof(sgst),
                    typeof(conc), typeof(tn), typeof(sets), typeof(tr), typeof(ple),
-                   typeof(ccnt), typeof(cobj), typeof(ss), typeof(card), typeof(scard),
+                   typeof(ccnt), typeof(cobj), typeof(big_m), typeof(card), typeof(scard),
                    typeof(l2c), typeof(lpc), typeof(linfc), typeof(l1), typeof(l2),
                    typeof(lp), typeof(linf), typeof(xbgt)}(wb, sbgt, gbgt, lt, st, lcse,
                                                            cte, gcarde, sgcarde, smtx,
                                                            sgmtx, slt, sst, sglt, sgst,
                                                            conc, tn, sets, tr, ple, ccnt,
-                                                           cobj, ss, card, scard, l2c, lpc,
-                                                           linfc, l1, l2, lp, linf, xbgt)
+                                                           cobj, big_m, card, scard, l2c,
+                                                           lpc, linfc, l1, l2, lp, linf,
+                                                           xbgt)
     end
 end
 function ConstraintBlock(; wb::TD_Option{<:WbE_Wb} = WeightBounds(),
@@ -347,7 +348,7 @@ function ConstraintBlock(; wb::TD_Option{<:WbE_Wb} = WeightBounds(),
                          ple::TD_Option{<:Union{PlCE_PlC, AbstractVector}} = nothing,
                          ccnt::TD_Option{<:JuMPConstr_VecJuMPConstr} = nothing,
                          cobj::TD_Option{<:JuMPObj_VecJuMPObj} = nothing,
-                         ss::TD_Option{<:Num_BoundBigM} = nothing,
+                         big_m::TD{<:Num_BoundBigM} = BoundBigM(),
                          card::TD_Option{<:Real_CountFraction} = nothing,
                          scard::TD_Option{<:Union{Real_CountFraction, AbstractVector}} = nothing,
                          l2c::TD_Option{<:Num_NormCeilCal} = nothing,
@@ -369,9 +370,9 @@ function ConstraintBlock(; wb::TD_Option{<:WbE_Wb} = WeightBounds(),
                            narrow_mixed_vector(sgst, Option{<:BtE_Bt}, :sgst),
                            narrow_mixed_vector(conc, CnlE_Cnl, :conc),
                            narrow_mixed_vector(tn, TnE_Tn, :tn), sets, tr,
-                           narrow_mixed_vector(ple, PlCE_PlC, :ple), ccnt, cobj, ss, card,
-                           narrow_mixed_vector(scard, Real_CountFraction, :scard), l2c, lpc,
-                           linfc, l1, l2, lp, linf, xbgt)
+                           narrow_mixed_vector(ple, PlCE_PlC, :ple), ccnt, cobj, big_m,
+                           card, narrow_mixed_vector(scard, Real_CountFraction, :scard),
+                           l2c, lpc, linfc, l1, l2, lp, linf, xbgt)
 end
 """
     constraint_block(cbe::Nothing; slots...) -> ConstraintBlock
@@ -635,7 +636,7 @@ The Result holds three kinds of data:
 
  1. The prior result `pr` and the rows `rd` of its block. A block with no prior holds `nothing` in both. A block on a precomputed prior holds `nothing` in `rd`, because the solve holds no rows. The block of a JuMP head holds the `pr` of the [`ResolvedJuMPOptimiser`](@ref), and the rows that [`investable_reduction`](@ref) viewed at the Investable Mask. The block builder reads `pr` for the tracking errors. The block of a [`ProgrammeAllocationSet`](@ref) holds the prior that the set fits on its own rows. The risk ceilings, the return floor and the tracking benchmark of the set read that prior and those rows.
  2. The resolved slots. Each field holds the result of the slot of the block, and the five slots that change their name take the `r` of a result: `lcse` gives `lcsr`, `cte` gives `ctr`, `gcarde` gives `gcardr`, `sgcarde` gives `sgcardr` and `ple` gives `plr`. A Calibration Rule in `l2c`, `lpc`, `linfc`, `l1`, `l2`, `lp` or `linf` is resolved to its value. A [`CountOf`](@ref) or a [`FractionOf`](@ref) in `card` or `scard` is resolved to its number.
- 3. The settings that need no resolution: `ss`, `xbgt`, `sbgt`, `gbgt`, `ccnt` and `cobj`.
+ 3. The settings that need no resolution: `big_m`, `xbgt`, `sbgt`, `gbgt`, `ccnt` and `cobj`.
 
 The tracking errors `tr` and the names `sets` are not fields. The builder of the tracking errors binds them to the rows of the Result, and no builder reads `sets`.
 
@@ -661,7 +662,7 @@ $(DocStringExtensions.FIELDS)
                             l1::Option{<:Number}, l2::Option{<:L2Reg_VecL2Reg},
                             lp::Option{<:LpReg_VecLpReg}, linf::Option{<:Number},
                             card::Option{<:Integer}, scard::Option{<:Int_VecInt},
-                            ss::Option{<:Num_BoundBigM}, xbgt::Bool, sbgt::Option{<:Num_BgtRg},
+                            big_m::Num_BoundBigM, xbgt::Bool, sbgt::Option{<:Num_BgtRg},
                             gbgt::Option{<:Num_BgtRg},
                             ccnt::Option{<:JuMPConstr_VecJuMPConstr},
                             cobj::Option{<:JuMPObj_VecJuMPObj}) -> ResolvedConstraintBlock
@@ -792,7 +793,7 @@ Builds the Result from the values of stage 2 and the slots of the block that sta
     """
     $(field_dict[:ss])
     """
-    ss
+    big_m
     """
     $(field_dict[:xbgt])
     """
@@ -832,7 +833,7 @@ Builds the Result from the values of stage 2 and the slots of the block that sta
                                      l1::Option{<:Number}, l2::Option{<:L2Reg_VecL2Reg},
                                      lp::Option{<:LpReg_VecLpReg}, linf::Option{<:Number},
                                      card::Option{<:Integer}, scard::Option{<:Int_VecInt},
-                                     ss::Option{<:Num_BoundBigM}, xbgt::Bool,
+                                     big_m::Num_BoundBigM, xbgt::Bool,
                                      sbgt::Option{<:Num_BgtRg}, gbgt::Option{<:Num_BgtRg},
                                      ccnt::Option{<:JuMPConstr_VecJuMPConstr},
                                      cobj::Option{<:JuMPObj_VecJuMPObj})
@@ -841,12 +842,12 @@ Builds the Result from the values of stage 2 and the slots of the block that sta
                    typeof(sgmtx), typeof(slt), typeof(sst), typeof(sglt), typeof(sgst),
                    typeof(conc), typeof(tn), typeof(plr), typeof(l2c), typeof(lpc),
                    typeof(linfc), typeof(l1), typeof(l2), typeof(lp), typeof(linf),
-                   typeof(card), typeof(scard), typeof(ss), typeof(xbgt), typeof(sbgt),
+                   typeof(card), typeof(scard), typeof(big_m), typeof(xbgt), typeof(sbgt),
                    typeof(gbgt), typeof(ccnt), typeof(cobj)}(pr, rd, wb, lt, st, lcsr, ctr,
                                                              gcardr, sgcardr, smtx, sgmtx,
                                                              slt, sst, sglt, sgst, conc, tn,
                                                              plr, l2c, lpc, linfc, l1, l2,
-                                                             lp, linf, card, scard, ss,
+                                                             lp, linf, card, scard, big_m,
                                                              xbgt, sbgt, gbgt, ccnt, cobj)
     end
 end
@@ -866,13 +867,13 @@ function ResolvedConstraintBlock(; pr::Option{<:AbstractPriorResult},
                                  l1::Option{<:Number}, l2::Option{<:L2Reg_VecL2Reg},
                                  lp::Option{<:LpReg_VecLpReg}, linf::Option{<:Number},
                                  card::Option{<:Integer}, scard::Option{<:Int_VecInt},
-                                 ss::Option{<:Num_BoundBigM}, xbgt::Bool,
+                                 big_m::Num_BoundBigM, xbgt::Bool,
                                  sbgt::Option{<:Num_BgtRg}, gbgt::Option{<:Num_BgtRg},
                                  ccnt::Option{<:JuMPConstr_VecJuMPConstr},
                                  cobj::Option{<:JuMPObj_VecJuMPObj})::ResolvedConstraintBlock
     return ResolvedConstraintBlock(pr, rd, wb, lt, st, lcsr, ctr, gcardr, sgcardr, smtx,
                                    sgmtx, slt, sst, sglt, sgst, conc, tn, plr, l2c, lpc,
-                                   linfc, l1, l2, lp, linf, card, scard, ss, xbgt, sbgt,
+                                   linfc, l1, l2, lp, linf, card, scard, big_m, xbgt, sbgt,
                                    gbgt, ccnt, cobj)
 end
 function ResolvedConstraintBlock(cbe::ConstraintBlock; pr, rd, wb, lcsr, gcardr, ctr, plr,
@@ -887,9 +888,9 @@ function ResolvedConstraintBlock(cbe::ConstraintBlock; pr, rd, wb, lcsr, gcardr,
                                    sglt = cbe.sglt, sgst = cbe.sgst, conc = cbe.conc,
                                    tn = cbe.tn, plr = plr, l2c = l2c, lpc = lpc,
                                    linfc = linfc, l1 = l1, l2 = l2, lp = lp, linf = linf,
-                                   card = card, scard = scard, ss = cbe.ss, xbgt = cbe.xbgt,
-                                   sbgt = cbe.sbgt, gbgt = cbe.gbgt, ccnt = cbe.ccnt,
-                                   cobj = cbe.cobj)
+                                   card = card, scard = scard, big_m = cbe.big_m,
+                                   xbgt = cbe.xbgt, sbgt = cbe.sbgt, gbgt = cbe.gbgt,
+                                   ccnt = cbe.ccnt, cobj = cbe.cobj)
 end
 """
     const VecRcb = AbstractVector{<:ResolvedConstraintBlock}
@@ -1366,7 +1367,7 @@ function set_block_constraints!(model::JuMP.Model, cbr::ResolvedConstraintBlock,
     (; wb, lt, st, lcsr, ctr, gcardr, sgcardr, smtx, sgmtx, slt, sst, sglt, sgst, plr) = cbr
     # A stated constant wins. With `nothing`, a gate under a variable `k` reads the ceiling
     # that the head computes after its last row (`set_big_m_rows!`).
-    ss = cbr.ss
+    ss = cbr.big_m
     set_block_weight_constraints!(model, cbr, bgt; prefix = prefix)
     # Before every variance of the model, the tracking errors of this phase too, so a variance
     # on the weights reads the semidefinite phylogeny of every block on them (#2126).
@@ -1399,7 +1400,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Add the weight bounds and the budgets of a [`ResolvedConstraintBlock`](@ref) to a model, under the namespace of the block.
 
-This is the first step of the block builder, [`set_block_constraints!`](@ref). The centring solve of [`UnconstrainedNearOptimalCentering`](@ref) also calls it for each block after the first, because that solve keeps the bounds and the budgets of every block and no other row of a block.
+This is the first step of the block builder, [`set_block_constraints!`](@ref). The centring solve of [`UnconstrainedNearOptimalCentring`](@ref) also calls it for each block after the first, because that solve keeps the bounds and the budgets of every block and no other row of a block.
 
 # Algorithm
 

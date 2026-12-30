@@ -64,7 +64,7 @@ end
     ce = GraphicalLassoCovariance()
     @test ce.ce isa Covariance && ce.pdm isa PositiveDefinite
     @test ce.strength isa MiddleOfPath && ce.strength.ratio == 1e-2
-    @test ce.scale isa CorrelationScale && ce.penalty isa OffDiagonalPenalty
+    @test ce.scaler isa CorrelationScaler && ce.penalty isa OffDiagonalPenalty
     @test GLP.diagonal_penalty(OffDiagonalPenalty(), 0.3) == 0.0
     @test GLP.diagonal_penalty(FullMatrixPenalty(), 0.3) == 0.3
     @test ce.alg isa CoordinateDescent && isnothing(ce.cache)
@@ -80,7 +80,16 @@ end
     @test_throws DomainError StrengthGrid(; ratio = 1.0)
     @test_throws DomainError StrengthGrid(; ratio = 0.0)
     cvs = CrossValidatedStrength()
-    @test cvs.cv isa KFold && cvs.sel isa LowestError && isnothing(cvs.grid)
+    @test cvs.cv isa KFold && cvs.sel isa LowestError
+    # The default grid is the one of the estimator that holds the rule.
+    @test cvs.grid === EstimatorStrengthGrid()
+    @test GLP.resolve_strength_grid(cvs.grid, GraphicalLassoCovariance()) ==
+          StrengthGrid(; n = 20, ratio = 1e-2)
+    @test GLP.resolve_strength_grid(StrengthGrid(), GraphicalLassoCovariance()) ==
+          StrengthGrid()
+    # An estimator that states no default grid refuses the default.
+    @test_throws ArgumentError GLP.resolve_strength_grid(cvs.grid, Covariance())
+    @test_throws TypeError CrossValidatedStrength(; grid = nothing)
     @test_throws ArgumentError CrossValidatedStrength(;
                                                       cv = DateWalkForward(10, 5;
                                                                            period = Day(1)))
@@ -145,7 +154,7 @@ end
     end
     # On the covariances the entry moves by the strength itself.
     C = cov(X)
-    fit = gl_fit(X, 0.3 * abs(C[1, 2]); scale = nothing)
+    fit = gl_fit(X, 0.3 * abs(C[1, 2]); scaler = nothing)
     @test isapprox(fit.sigma[1, 2], 0.7 * C[1, 2]; rtol = 1e-12)
     # At and above the largest entry the estimate is diagonal.
     X = gl_sample(StableRNG(12), 80, 6)
@@ -160,15 +169,15 @@ end
     d = [1.0, 10.0, 0.1, 3.0, 1.0, 100.0]
     ce = GraphicalLassoCovariance()
     @test isapprox(cov(ce, X .* d'), cov(ce, X) .* (d .* d'); rtol = 1e-8)
-    @test !isapprox(cov(GraphicalLassoCovariance(; scale = nothing), X .* d'),
-                    cov(GraphicalLassoCovariance(; scale = nothing), X) .* (d .* d');
+    @test !isapprox(cov(GraphicalLassoCovariance(; scaler = nothing), X .* d'),
+                    cov(GraphicalLassoCovariance(; scaler = nothing), X) .* (d .* d');
                     rtol = 1e-3)
 end
 
 @testset "Graphical lasso: a conic solver" begin
     X = gl_sample(StableRNG(13), 40, 6)
     C = cov(X) .* 1e4
-    for (S, g, kw) in ((cor(X), 0.1, (;)), (C, 0.1 * gl_offmax(C), (; scale = nothing)))
+    for (S, g, kw) in ((cor(X), 0.1, (;)), (C, 0.1 * gl_offmax(C), (; scaler = nothing)))
         N = size(S, 1)
         model = Model(Clarabel.Optimizer)
         set_silent(model)
@@ -234,13 +243,13 @@ end
                                                                         strength = Base.invokelatest(GLNaNStrength)),
                                                X)
     # A scale of the user.
-    @eval struct GLUnitScale <: GLP.AbstractPenaltyScale end
+    @eval struct GLUnitScale <: GLP.AbstractPenaltyScaler end
     @eval GLP.penalty_scale(::GLUnitScale, sigma::AbstractMatrix) = ones(size(sigma, 1))
     a = Base.invokelatest(cov,
                           GraphicalLassoCovariance(;
-                                                   scale = Base.invokelatest(GLUnitScale)),
+                                                   scaler = Base.invokelatest(GLUnitScale)),
                           X)
-    @test a == cov(GraphicalLassoCovariance(; scale = nothing), X)
+    @test a == cov(GraphicalLassoCovariance(; scaler = nothing), X)
 end
 
 @testset "Graphical lasso: number types, constant assets and gaps" begin
@@ -373,9 +382,9 @@ end
     X = gl_sample(StableRNG(23), 30, 12)
     C, S = cov(X), cor(X)
     # The problem is that of the default penalty on `S + gamma I`, and `W` keeps its bounds.
-    for (scale, S0) in ((CorrelationScale(), S), (nothing, C)), r in (0.5, 0.1)
+    for (scale, S0) in ((CorrelationScaler(), S), (nothing, C)), r in (0.5, 0.1)
         g = r * gl_offmax(S0)
-        fit = graphical_lasso(full(; scale = scale, strength = FixedStrength(; gamma = g)),
+        fit = graphical_lasso(full(; scaler = scale, strength = FixedStrength(; gamma = g)),
                               X)
         d = isnothing(scale) ? ones(12) : sqrt.(diag(C))
         W, Th = fit.sigma ./ (d .* d'), fit.theta .* (d .* d')
@@ -406,7 +415,7 @@ end
     end
     # On the covariances the problem gives it the variance `gamma` and the precision `1 / gamma`.
     raw(pen, c = Covariance(); kw...) = GraphicalLassoCovariance(; ce = c, penalty = pen,
-                                                                 scale = nothing, kw...)
+                                                                 scaler = nothing, kw...)
     fz, f0 = graphical_lasso(raw(FullMatrixPenalty()), Xc), graphical_lasso(raw(keep), Xc)
     @test fz.sigma[5, 5] == fz.gamma && fz.theta[5, 5] == inv(fz.gamma)
     @test iszero(fz.sigma[5, k]) && iszero(fz.sigma[k, 5]) && iszero(fz.theta[5, k])
@@ -463,13 +472,13 @@ end
     shift(x; kw...) = GraphicalLassoCovariance(; penalty = Base.invokelatest(GLShift, x),
                                                kw...)
     @test Base.invokelatest(var, shift(0.2), X) ≈ 1.2 .* var(X; dims = 1)
-    cvs = CrossValidatedStrength(; cv = KFold(; n = 3))
+    cvs = CrossValidatedStrength(; cv = KFold(; n_folds = 3))
     for x in (-0.1, NaN, Inf), kw in ((;), (; strength = cvs))
         @test_throws Exception Base.invokelatest(cov, shift(x; kw...), X)
     end
     # A penalty of the user on the diagonal gives a constant asset the exact answer, and a method
     # of its own replaces it.
-    fs = Base.invokelatest(graphical_lasso, shift(0.2; scale = nothing), Xc)
+    fs = Base.invokelatest(graphical_lasso, shift(0.2; scaler = nothing), Xc)
     @test fs.sigma[5, 5] == 0.2 && fs.theta[5, 5] == inv(0.2)
     @test iszero(fs.sigma[5, k]) &&
           isapprox(diag(fs.sigma)[k], diag(C) .+ 0.2; rtol = 1e-12)
@@ -539,7 +548,7 @@ end
     end
     # The cross validation adds the penalty in each fold.
     grid = StrengthGrid(; n = 5, ratio = 0.05)
-    cv = KFold(; n = 3)
+    cv = KFold(; n_folds = 3)
     fc = graphical_lasso(full(; strength = CrossValidatedStrength(; cv = cv, grid = grid)),
                          X)
     sp = split(cv, ReturnsResult(; nx = string.(1:12), X = X))
@@ -576,7 +585,7 @@ end
     T, N = 101, 6
     X = gl_sample(StableRNG(19), T, N)
     grid = StrengthGrid(; n = 6, ratio = 0.05)
-    cv = KFold(; n = 5)
+    cv = KFold(; n_folds = 5)
     strength = CrossValidatedStrength(; cv = cv, grid = grid)
     ce = GraphicalLassoCovariance(; strength = strength)
     fit = graphical_lasso(ce, X)
@@ -637,7 +646,8 @@ end
                   Covariance(; ce = TylerCovariance(), w = w))
         cr = GraphicalLassoCovariance(; ce = inner,
                                       strength = CrossValidatedStrength(;
-                                                                        cv = KFold(; n = 5)))
+                                                                        cv = KFold(;
+                                                                                   n_folds = 5)))
         fs = @test_logs (:warn, r"no fold to score") match_mode = :any graphical_lasso(cr,
                                                                                        X[1:30,
                                                                                          :])
@@ -663,9 +673,9 @@ end
     for inner in (Covariance(), GerberCovariance()),
         pen in (OffDiagonalPenalty(), FullMatrixPenalty(),
                 FullMatrixPenalty(; constant = UnpenalisedConstantAsset())),
-        scale in (nothing, CorrelationScale())
+        scale in (nothing, CorrelationScaler())
 
-        cc = GraphicalLassoCovariance(; ce = inner, penalty = pen, scale = scale,
+        cc = GraphicalLassoCovariance(; ce = inner, penalty = pen, scaler = scale,
                                       strength = strength)
         fc, fr = graphical_lasso(cc, hcat(X[:, 1:2], fill(3e-4, T), X[:, 3:N])),
                  graphical_lasso(cc, X)
@@ -687,7 +697,7 @@ end
     T, N = 120, 5
     X = gl_sample(StableRNG(24), T, N)
     X[1:60, :] .*= randn(StableRNG(25), 60) # The rows outside the window have another law.
-    strength = CrossValidatedStrength(; cv = KFold(; n = 4),
+    strength = CrossValidatedStrength(; cv = KFold(; n_folds = 4),
                                       grid = StrengthGrid(; n = 6, ratio = 0.05))
     gl(c) = GraphicalLassoCovariance(; ce = c, strength = strength)
     win(c = Covariance(); kw...) = WindowedCovariance(; ce = c, kw...)
@@ -751,7 +761,7 @@ end
     X[1:45, 5] .= NaN
     pnl = AssetPanel(; amsk = isfinite.(X), emsk = isfinite.(X))
     grid = StrengthGrid(; n = 4, ratio = 0.1)
-    st = CrossValidatedStrength(; cv = KFold(; n = 4), grid = grid)
+    st = CrossValidatedStrength(; cv = KFold(; n_folds = 4), grid = grid)
     cvg = GraphicalLassoCovariance(; ce = Covariance(; cvg = CoveragePolicy()),
                                    strength = st)
     for args in ((X,), (X, pnl))
@@ -768,7 +778,9 @@ end
     Xs[61:T, 1] .= NaN
     Xs[1:51, 2] .= NaN
     cs = GraphicalLassoCovariance(; ce = Covariance(; cvg = CoveragePolicy()),
-                                  strength = CrossValidatedStrength(; cv = KFold(; n = 5),
+                                  strength = CrossValidatedStrength(;
+                                                                    cv = KFold(;
+                                                                               n_folds = 5),
                                                                     grid = grid))
     for args in ((Xs,), (Xs, AssetPanel(; amsk = trues(size(Xs)), emsk = isfinite.(Xs))))
         fs = graphical_lasso(cs, args...; strict = true)

@@ -65,16 +65,16 @@ function rrs_solve(alg; rba = AssetRiskBudgeting(), R = nothing, kwargs...)
         ArithmeticReturn(; settings = JuMPReturnsSettings(; lb = R))
     end
     opt = JuMPOptimiser(; pe = RRS_PR, slv = RRS_SLV, ret = ret, kwargs...)
-    return optimise(RelaxedRiskBudgeting(; opt = opt, rba = rba, alg = alg), RRS_RD)
+    return optimise(RelaxedRiskBudgeting(; opt = opt, rba = rba, relaxation = alg), RRS_RD)
 end
 
 @testset "RelaxedRiskBudgeting sweep: Models (A), (B) and (C) of gambetakwon2020" begin
     mu_rp = dot(RRS_PR.mu, rrs_oracle(:A))
     cases = ((BasicRelaxedRiskBudgeting(), :A, 1.0),
              (RegularisedRelaxedRiskBudgeting(), :B, 1.0),
-             (RegularisedPenalisedRelaxedRiskBudgeting(; p = 0.2), :C, 0.2),
+             (RegularisedPenalisedRelaxedRiskBudgeting(; pen = 0.2), :C, 0.2),
              (RegularisedPenalisedRelaxedRiskBudgeting(), :C, 1.0),
-             (RegularisedPenalisedRelaxedRiskBudgeting(; p = 5), :C, 5.0))
+             (RegularisedPenalisedRelaxedRiskBudgeting(; pen = 5), :C, 5.0))
     # Without a target return every model gives the equal contributions. With the target
     # return of equation 16, Models (B) and (C) at lambda = 5 leave the portfolio of
     # Model (A), so a regulating term that misses the factor n fails here.
@@ -88,7 +88,7 @@ end
     end
     wa = rrs_solve(BasicRelaxedRiskBudgeting(); R = 1.2 * mu_rp).w
     wb = rrs_solve(RegularisedRelaxedRiskBudgeting(); R = 1.2 * mu_rp).w
-    wc = rrs_solve(RegularisedPenalisedRelaxedRiskBudgeting(; p = 5); R = 1.2 * mu_rp).w
+    wc = rrs_solve(RegularisedPenalisedRelaxedRiskBudgeting(; pen = 5); R = 1.2 * mu_rp).w
     @test maximum(abs, wb - wa) > 1e-2
     @test maximum(abs, wc - wa) > 1e-2
 end
@@ -118,15 +118,15 @@ end
           wb = WeightBounds(; lb = nothing, ub = nothing))
     # The objective of RiskBudgeting is a variance of 2.4e-4, and Clarabel reads an
     # absolute gap on a cost below one. At so = 1 the solve stops 1.3e-5 short of the
-    # budget under flag = false (#1906). At so = 1000 the largest share error is below
+    # budget under off_factor = nothing (#1906). At so = 1000 the largest share error is below
     # 5e-7 in each form. The warning of RiskBudgeting states the measured grid.
     opt = JuMPOptimiser(; pe = RRS_PR, slv = RRS_SLV, so = 1000, kw...)
     rv = factory(Variance(), RRS_PR, RRS_SLV)
     algs = (BasicRelaxedRiskBudgeting(), RegularisedRelaxedRiskBudgeting(),
             RegularisedPenalisedRelaxedRiskBudgeting())
-    for (flag, hedge) in ((false, false), (true, false), (true, true))
-        rba = FactorRiskBudgeting(; re = rr, rkb = RiskBudget(; val = b), flag = flag,
-                                  hedge = hedge)
+    for off_factor in (nothing, FreeOffFactor(), HedgedOffFactor())
+        rba = FactorRiskBudgeting(; re = rr, rkb = RiskBudget(; val = b),
+                                  off_factor = off_factor)
         rb = optimise(RiskBudgeting(; opt = opt, r = Variance(), rba = rba), RRS_RD)
         for alg in algs
             res = rrs_solve(alg; rba = rba, kw...)
@@ -137,9 +137,9 @@ end
             zeta = value.(res.model[:zeta])
             # The factor terms x_j zeta_j are the Euler contributions of the factors. The
             # row crrp holds to the feasibility tolerance of the solver, 6.2e-8 on an entry
-            # of 9.2e-5 under hedge = true, so the shares agree to 4.7e-4 there.
+            # of 9.2e-5 under HedgedOffFactor(), so the shares agree to 4.7e-4 there.
             @test isapprox(x .* zeta / sigma2, rkc[1:2] / sigma2; atol = 1e-3)
-            if flag && !hedge
+            if isa(off_factor, FreeOffFactor)
                 # The off-factor contribution c_2 takes no budget, so the objective of
                 # Model (A) falls below zero, and the optimum is not the one of
                 # RiskBudgeting.
@@ -163,8 +163,8 @@ end
 end
 
 @testset "RelaxedRiskBudgeting sweep: validation" begin
-    @test_throws DomainError RegularisedPenalisedRelaxedRiskBudgeting(; p = 0)
-    @test_throws DomainError RegularisedPenalisedRelaxedRiskBudgeting(; p = Inf)
+    @test_throws DomainError RegularisedPenalisedRelaxedRiskBudgeting(; pen = 0)
+    @test_throws DomainError RegularisedPenalisedRelaxedRiskBudgeting(; pen = Inf)
     @test_throws IsEmptyError RelaxedRiskBudgeting(; opt = JuMPOptimiser(; slv = RRS_SLV),
-                                                   wi = Float64[])
+                                                   w_ini = Float64[])
 end

@@ -84,7 +84,7 @@ Prefix()
 
   - [`AbstractSampleSelector`](@ref)
   - [`FollowTheLeader`](@ref)
-  - [`LastRows`](@ref): the sample of the last `W` periods, which equals this sample while ``t \\leq W``.
+  - [`LastRows`](@ref): the sample of the last `window` periods, which equals this sample while ``t \\leq W``.
 
 # References
 
@@ -100,9 +100,9 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Selects the last `W` periods, the sample of the successive variable rebalanced portfolio.
+Selects the last `window` periods, the sample of the successive variable rebalanced portfolio.
 
-Under the default log-optimal estimator the leader is the best constant rebalanced portfolio of a moving window. [gaivoronski2000](@citet) call the rule the successive variable rebalanced portfolio. Before `W` periods exist the sample is every period so far, as in [gaivoronski2000](@cite).
+Under the default log-optimal estimator the leader is the best constant rebalanced portfolio of a moving window. [gaivoronski2000](@citet) call the rule the successive variable rebalanced portfolio. Before `window` periods exist the sample is every period so far, as in [gaivoronski2000](@cite).
 
 # Mathematical definition
 
@@ -115,7 +115,7 @@ C_t &= \\left\\lbrace \\max(1,\\, t - W + 1), \\ldots, t \\right\\rbrace\\,.
 Where:
 
   - $(math_dict[:C_t_sample])
-  - ``W``: Window of the sample, the `W` field.
+  - ``W``: Window of the sample, the `window` field.
   - $(math_dict[:t_period])
 
 # Fields
@@ -124,20 +124,20 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    LastRows(; W::Integer = 30) -> LastRows
+    LastRows(; window::Integer = 30) -> LastRows
 
 Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - `W >= 1`. A `DomainError` is thrown otherwise.
+  - `window >= 1`. A `DomainError` is thrown otherwise.
 
 # Examples
 
 ```jldoctest
 julia> LastRows()
 LastRows
-  W ┴ Int64: 30
+  window ┴ Int64: 30
 ```
 
 # Related
@@ -154,21 +154,21 @@ LastRows
     """
     The number of rows of the window.
     """
-    W
-    function LastRows(W::Integer)
-        @argcheck(W >= 1, DomainError(W, "W must be at least 1"))
-        return new{typeof(W)}(W)
+    window
+    function LastRows(window::Integer)
+        @argcheck(window >= 1, DomainError(window, "window must be at least 1"))
+        return new{typeof(window)}(window)
     end
 end
-function LastRows(; W::Integer = 30)::LastRows
-    return LastRows(W)
+function LastRows(; window::Integer = 30)::LastRows
+    return LastRows(window)
 end
 function select_rows(sel::LastRows, X::AbstractMatrix)
     T = size(X, 1)
-    return max(1, T - sel.W + 1):T
+    return max(1, T - sel.window + 1):T
 end
 function rows_needed(sel::LastRows)
-    return sel.W
+    return sel.window
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -728,7 +728,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Selects the periods whose preceding window falls in the same cluster as the latest window (KMNLOG).
 
-This follows the cluster-based rule of [khedmatiazin2020](@citet). [khedmatiazin2020](@citet) cluster the windows by k-means (KMNLOG), k-medoids (KMDLOG), spectral clustering (SPCLOG) and hierarchical clustering (HRCLOG). The `clusterer` field takes one of the library's clustering estimators, which partitions the windows through a distance that it forms from them. [`KMeansAlgorithm`](@ref) and [`HierarchicalClusteringAlgorithm`](@ref) are among its algorithms. The programme of [khedmatiazin2020](@cite) holds a transaction cost, and the `fees` slot of the rule's `opt` holds that cost. Fewer than two candidates cannot be partitioned, so they give the empty sample.
+This follows the cluster-based rule of [khedmatiazin2020](@citet). [khedmatiazin2020](@citet) cluster the windows by k-means (KMNLOG), k-medoids (KMDLOG), spectral clustering (SPCLOG) and hierarchical clustering (HRCLOG). The `cle` field takes one of the library's clustering estimators, which partitions the windows through a distance that it forms from them. [`KMeansAlgorithm`](@ref) and [`HierarchicalClusteringAlgorithm`](@ref) are among its algorithms. The programme of [khedmatiazin2020](@cite) holds a transaction cost, and the `fees` slot of the rule's `opt` holds that cost. Fewer than two candidates cannot be partitioned, so they give the empty sample.
 
 # Mathematical definition
 
@@ -752,7 +752,7 @@ The steps of `matched_rows` on this selector:
 
  1. When `cands` holds fewer than two windows, return the empty vector.
  2. Lay the candidate windows and `latest` out as the columns of `M`, with `latest` in the last column.
- 3. Cluster the columns of `M` with `clusterise` on `sel.clusterer`, giving `labels`.
+ 3. Cluster the columns of `M` with `clusterise` on `sel.cle`, giving `labels`.
  4. Return the positions of the candidates whose label is the label of `latest`.
 
 # Fields
@@ -763,7 +763,7 @@ $(DocStringExtensions.FIELDS)
 
     ClusterMatch(;
         window::Integer = 5,
-        clusterer::AbstractClustersEstimator = ClustersEstimator(; alg = KMeansAlgorithm())
+        cle::AbstractClustersEstimator = ClustersEstimator(; alg = KMeansAlgorithm())
     ) -> ClusterMatch
 
 Keywords correspond to the struct's fields.
@@ -771,12 +771,12 @@ Keywords correspond to the struct's fields.
 ## Validation
 
   - `window >= 1`. A `DomainError` is thrown otherwise.
-  - `returns_source(clusterer) === nothing`: the clustering reads the windows that the selector lays out, in the frame of the head's step, so it states no source of its own, see [`assert_inner_reader`](@ref). An `ArgumentError` is thrown otherwise.
+  - `returns_source(cle) === nothing`: the clustering reads the windows that the selector lays out, in the frame of the head's step, so it states no source of its own, see [`assert_inner_reader`](@ref). An `ArgumentError` is thrown otherwise.
 
 # Examples
 
 ```jldoctest
-julia> ClusterMatch(; clusterer = ClustersEstimator()).window
+julia> ClusterMatch(; cle = ClustersEstimator()).window
 5
 ```
 
@@ -784,8 +784,8 @@ julia> ClusterMatch(; clusterer = ClustersEstimator()).window
 
   - [`AbstractPatternMatchSelector`](@ref)
   - [`FollowTheLeader`](@ref)
-  - [`ClustersEstimator`](@ref): the default clusterer.
-  - [`KMeansAlgorithm`](@ref): the default algorithm of the clusterer, KMNLOG in [khedmatiazin2020](@cite).
+  - [`ClustersEstimator`](@ref): the default cle.
+  - [`KMeansAlgorithm`](@ref): the default algorithm of the cle, KMNLOG in [khedmatiazin2020](@cite).
   - [`HierarchicalClusteringAlgorithm`](@ref): HRCLOG in [khedmatiazin2020](@cite).
 
 # References
@@ -800,17 +800,17 @@ julia> ClusterMatch(; clusterer = ClustersEstimator()).window
     """
     The clustering estimator that partitions the windows.
     """
-    clusterer
-    function ClusterMatch(window::Integer, clusterer::AbstractClustersEstimator)
+    cle
+    function ClusterMatch(window::Integer, cle::AbstractClustersEstimator)
         assert_pattern_window(window)
-        assert_inner_reader(clusterer, :clusterer, :ClusterMatch)
-        return new{typeof(window), typeof(clusterer)}(window, clusterer)
+        assert_inner_reader(cle, :cle, :ClusterMatch)
+        return new{typeof(window), typeof(cle)}(window, cle)
     end
 end
 function ClusterMatch(; window::Integer = 5,
-                      clusterer::AbstractClustersEstimator = ClustersEstimator(;
-                                                                               alg = KMeansAlgorithm()))::ClusterMatch
-    return ClusterMatch(window, clusterer)
+                      cle::AbstractClustersEstimator = ClustersEstimator(;
+                                                                         alg = KMeansAlgorithm()))::ClusterMatch
+    return ClusterMatch(window, cle)
 end
 function matched_rows(sel::ClusterMatch, ::AbstractMatrix, cands::AbstractVector,
                       latest::AbstractVector)
@@ -823,7 +823,7 @@ function matched_rows(sel::ClusterMatch, ::AbstractMatrix, cands::AbstractVector
         M[:, j] .= c
     end
     M[:, n + 1] .= latest
-    labels = Clustering.assignments(clusterise(sel.clusterer, M; dims = 1))
+    labels = Clustering.assignments(clusterise(sel.cle, M; dims = 1))
     return findall(==(labels[n + 1]), view(labels, 1:n))
 end
 export Prefix, LastRows, HistogramMatch, KernelMatch, NearestNeighbourMatch,

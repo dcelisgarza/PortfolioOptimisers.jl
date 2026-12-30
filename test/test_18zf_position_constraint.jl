@@ -367,7 +367,7 @@ using PortfolioOptimisers, Test, Clarabel, HiGHS, Pajarito, StableRNGs, JuMP, Li
             PO.set_weight_constraints!(m, lo, 1, nothing)
             rows!(m, pc, :lcs_ineq_, :lcs_eq_; wb = lsv, prefix = :b_)
             PO.set_mip_constraints!(m, lsv, card, nothing, nothing, nothing, nothing,
-                                    nothing, nothing, true; prefix = :b_)
+                                    nothing, BoundBigM(), true; prefix = :b_)
             @test all(k -> haskey(m, k),
                       (:b_xbgt_lw_ub, :b_xbgt_sw_ub, :b_xbgt_lw_eq, :b_xbgt_sw_eq))
             @test !haskey(m, :xbgt_lw_ub)
@@ -401,7 +401,7 @@ using PortfolioOptimisers, Test, Clarabel, HiGHS, Pajarito, StableRNGs, JuMP, Li
                                 sbgt = BudgetRange(; lb = 0.0, ub = 0.3), lcse = lcse)
             return optimise(RiskBudgeting(; r = StandardDeviation(), opt = opt,
                                           rba = AssetRiskBudgeting(;
-                                                                   alg = MixedIntegerRiskBudgeting())),
+                                                                   formulation = MixedIntegerRiskBudgeting())),
                             rd)
         end
         free = rb(nothing)
@@ -412,8 +412,8 @@ using PortfolioOptimisers, Test, Clarabel, HiGHS, Pajarito, StableRNGs, JuMP, Li
         function noc(lcse)
             opt = JuMPOptimiser(; slv = cslv, sets = sets, wb = ls,
                                 sbgt = BudgetRange(; lb = 0.0, ub = 0.5), lcse = lcse)
-            return optimise(NearOptimalCentering(; r = StandardDeviation(), opt = opt,
-                                                 alg = ConstrainedNearOptimalCentering()),
+            return optimise(NearOptimalCentring(; r = StandardDeviation(), opt = opt,
+                                                constraints = ConstrainedNearOptimalCentring()),
                             rd)
         end
         @test gross(noc(nothing).w, tech) > 0.2 + 1e-3
@@ -433,7 +433,8 @@ using PortfolioOptimisers, Test, Clarabel, HiGHS, Pajarito, StableRNGs, JuMP, Li
                         opt = JuMPOptimiser(; slv = cslv, wb = WeightBounds(; ub = 0.6)))
         function ftl(s)
             return optimise(PO.OnlinePortfolioSelection(;
-                                                        alg = FollowTheLeader(; opt = lead),
+                                                        rule = FollowTheLeader(;
+                                                                               opt = lead),
                                                         set = s), rd).w
         end
         @test ftl(set(nothing))[1] > 0.5
@@ -447,8 +448,8 @@ using PortfolioOptimisers, Test, Clarabel, HiGHS, Pajarito, StableRNGs, JuMP, Li
                                        lcse = pce(lce("tech >= 0.9")), kw...)
             return with_logger(NullLogger()) do
                 return optimise(PO.OnlinePortfolioSelection(;
-                                                            alg = FollowTheLeader(;
-                                                                                  opt = plead),
+                                                            rule = FollowTheLeader(;
+                                                                                   opt = plead),
                                                             set = s), rd).w
             end
         end
@@ -557,20 +558,20 @@ using PortfolioOptimisers, Test, Clarabel, HiGHS, Pajarito, StableRNGs, JuMP, Li
 
     @testset "A concentration limit reads the short positions" begin
         cl = ConcentrationLimit(; t = 0.1, c = 0.2, s = 0.3, pos = ShortPosition(),
-                                alg = SumLargestConcentration())
+                                formulation = SumLargestConcentration())
         kw = (; bgt = 1, sbgt = BudgetRange(; lb = 0.0, ub = 0.6))
         @test maximum(x -> max(-x, 0), solve(nothing; kw...).w) > 0.3
         res = solve(nothing; conc = cl, kw...)
         @test ok(res) && maximum(x -> max(-x, 0), res.w) <= 0.2 + tol
         cm = concentration_margins(cl, res.w; tol = 1e-5)
-        @test cm.x == max.(-res.w, 0) && all(cm.cap .<= tol) && cm.total <= tol
+        @test cm.position == max.(-res.w, 0) && all(cm.cap .<= tol) && cm.total <= tol
         # On a long-only book the rule sees no position.
         wb = WeightBounds(; lb = 0.0, ub = 1.0)
         lo = solve(nothing; wb = wb, bgt = 1, conc = cl)
         @test isapprox(lo.w, solve(nothing; wb = wb, bgt = 1).w; atol = 1e-5)
         @test maximum(lo.w) > 0.2 + tol
         gr = ConcentrationLimit(; t = 0.1, c = 0.4, s = 1.0,
-                                alg = SumLargestConcentration())
+                                formulation = SumLargestConcentration())
         @test maximum(solve(nothing; wb = wb, bgt = 1, conc = gr).w) <= 0.4 + tol
         exact = ConcentrationLimit(; t = 0.1, c = 0.2, s = 0.3, pos = ShortPosition())
         @test ok(solve(nothing; wb = wb, bgt = 1, conc = exact, slv = hslv))

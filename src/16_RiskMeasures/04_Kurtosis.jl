@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Measures the fourth central moment of the portfolio returns, or its square root, from the cokurtosis matrix `kt`.
 
-The moment is the quadratic form of ``\\boldsymbol{w} \\otimes \\boldsymbol{w}`` in ``\\mathbf{K}``. It is not divided by the square of the variance, so it is not the kurtosis coefficient, and it is not an excess kurtosis. `alg` selects the quantity that the measure reports: [`SOCRiskExpression`](@ref) reports ``\\sqrt{m_4}``, and each of the [`QuadSecondMomentFormulations`](@ref) reports ``m_4``. The functor and the model read the same matrix, so [`expected_risk`](@ref) gives the value that a bound of the measure holds.
+The moment is the quadratic form of ``\\boldsymbol{w} \\otimes \\boldsymbol{w}`` in ``\\mathbf{K}``. It is not divided by the square of the variance, so it is not the kurtosis coefficient, and it is not an excess kurtosis. `formulation` selects the quantity that the measure reports: [`SOCRiskExpression`](@ref) reports ``\\sqrt{m_4}``, and each of the [`QuadSecondMomentFormulations`](@ref) reports ``m_4``. The functor and the model read the same matrix, so [`expected_risk`](@ref) gives the value that a bound of the measure holds.
 
 [`set_risk_constraints!`](@ref) states the model, and neither model is exact. When `N` is `nothing`, the model is problem 13 of [pkurt](@cite), which replaces ``\\boldsymbol{w} \\boldsymbol{w}^\\intercal`` with a lifted matrix and drops the condition that the lift has rank one. When `N` is an integer, the model is the sum of squared quadratic forms of [pkurtapprox](@cite), and a larger `N` is more accurate and more expensive. The library calls the first model the exact formulation and the second the approximate formulation, because only the second truncates the cokurtosis. The `## Relaxation` of each method states the gap.
 
@@ -13,7 +13,7 @@ The moment is the quadratic form of ``\\boldsymbol{w} \\otimes \\boldsymbol{w}``
 
 !!! info
 
-    The matrix states the moment, so the centre, the observation weights and the tail of the moment belong to the estimator that makes the matrix. A semi-moment needs a lower semi-cokurtosis, such as `kt = Cokurtosis(; alg = SemiMoment())`, and a weighted moment needs a weighted cokurtosis, such as `kt = Cokurtosis(; w = w)`. A lower semi-cokurtosis gives the heuristic of Section 3.1 of [pkurt](@cite). It clips the deviations of each asset, not the deviations of the portfolio, so its moment is not the semi-moment of the portfolio returns. The measures that compute a fourth moment from the returns are [`HighOrderMoment`](@ref) with [`FourthMoment`](@ref), which gives ``m_4``, and [`LowOrderMoment`](@ref) with [`EvenMoment`](@ref) at `p = 2`, which gives ``\\sqrt{m_4}``. Each takes observation weights, a Moment Target and a [`SemiMoment`](@ref) of its own.
+    The matrix states the moment, so the centre, the observation weights and the tail of the moment belong to the estimator that makes the matrix. A semi-moment needs a lower semi-cokurtosis, such as `kt = Cokurtosis(; deviation = DownsideDeviation())`, and a weighted moment needs a weighted cokurtosis, such as `kt = Cokurtosis(; w = w)`. A lower semi-cokurtosis gives the heuristic of Section 3.1 of [pkurt](@cite). It clips the deviations of each asset, not the deviations of the portfolio, so its moment is not the semi-moment of the portfolio returns. The measures that compute a fourth moment from the returns are [`HighOrderMoment`](@ref) with [`FourthMoment`](@ref), which gives ``m_4``, and [`LowOrderMoment`](@ref) with [`EvenMoment`](@ref) at `p = 2`, which gives ``\\sqrt{m_4}``. Each takes observation weights, a Moment Target and a [`DownsideDeviation`](@ref) of its own.
 
 # Mathematical definition
 
@@ -44,7 +44,7 @@ $(DocStringExtensions.FIELDS)
         settings::RiskMeasureSettings = RiskMeasureSettings(),
         kt::Option{<:KtSlot} = nothing,
         N::Option{<:Integer} = nothing,
-        alg::SecondMomentFormulation = SOCRiskExpression(),
+        formulation::AbstractSecondMomentFormulation = SOCRiskExpression(),
         mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot(),
     ) -> Kurtosis
 
@@ -57,7 +57,7 @@ Keywords correspond to the struct's fields.
 
 !!! info
 
-    `kt` also admits a [`CokurtosisEstimator`](@ref) or an [`AbstractPriorEstimator`](@ref), which [`resolve_deferred_quantities`](@ref) resolves against the prior of the optimisation. The measure carries one deferrable slot, so it takes no `pe`.
+    `kt` also admits an [`AbstractCokurtosisEstimator`](@ref) or an [`AbstractPriorEstimator`](@ref), which [`resolve_deferred_quantities`](@ref) resolves against the prior of the optimisation. The measure carries one deferrable slot, so it takes no `pe`.
 
 # Functor
 
@@ -74,14 +74,14 @@ Computes ``\\sqrt{m_4(\\boldsymbol{w})}`` or ``m_4(\\boldsymbol{w})`` from the m
 ```jldoctest
 julia> Kurtosis()
 Kurtosis
-  settings ┼ RiskMeasureSettings
-           │   scale ┼ Float64: 1.0
-           │      ub ┼ nothing
-           │     rke ┴ Bool: true
-        kt ┼ nothing
-         N ┼ nothing
-       alg ┼ SOCRiskExpression()
-  mtx_sqrt ┴ EigenFallbackSquareRoot()
+     settings ┼ RiskMeasureSettings
+              │   scale ┼ Float64: 1.0
+              │      ub ┼ nothing
+              │     rke ┴ Bool: true
+           kt ┼ nothing
+            N ┼ nothing
+  formulation ┼ SOCRiskExpression()
+     mtx_sqrt ┴ EigenFallbackSquareRoot()
 
 julia> X = [0.02 -0.01; -0.01 0.03; 0.03 -0.02; -0.04 0.01; 0.01 0.02];
 
@@ -90,7 +90,7 @@ julia> w = [0.6, 0.4];
 julia> Kurtosis(; kt = cokurtosis(Cokurtosis(), X))(w)
 0.00025455401627160726
 
-julia> LowOrderMoment(; alg = EvenMoment())(w, X)
+julia> LowOrderMoment(; moment = EvenMoment())(w, X)
 0.00025455401627159604
 ```
 
@@ -98,7 +98,7 @@ The sample cokurtosis about the mean of each asset gives the root of the fourth 
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`HighOrderPrior`](@ref)
   - [`LowOrderPrior`](@ref)
@@ -117,7 +117,7 @@ The sample cokurtosis about the mean of each asset gives the root of the fourth 
   - $(ref_dict[:pkurt]) Section 2, Equation 4, and Section 3.1, Problem 13.
   - $(ref_dict[:pkurtapprox])
 """
-@concrete struct Kurtosis <: RiskMeasure
+@concrete struct Kurtosis <: AbstractRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -133,13 +133,13 @@ The sample cokurtosis about the mean of each asset gives the root of the fourth 
     """
     $(field_dict[:alg])
     """
-    alg
+    formulation
     """
     Square-root algorithm of the projected co-kurtosis matrix ``\\mathbf{S}_2 \\mathbf{K} \\mathbf{S}_2^\\intercal`` that the exact formulation reads, or `nothing` for the plain Cholesky factor, which raises a [`SingularFitError`](@ref) on a matrix that is not positive definite. A sample co-kurtosis of ``T`` observations has rank at most ``T``, so the projected matrix is singular when ``N(N+1)/2 > T`` and no matrix processing repairs it. The default takes the square root of the eigendecomposition of such a matrix. [`matrix_square_root`](@ref) states each algorithm. The approximate formulation reads no square root.
     """
     mtx_sqrt
     function Kurtosis(settings::RiskMeasureSettings, kt::Option{<:KtSlot},
-                      N::Option{<:Integer}, alg::SecondMomentFormulation,
+                      N::Option{<:Integer}, formulation::AbstractSecondMomentFormulation,
                       mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm})
         if isa(kt, MatNum)
             @argcheck(!isempty(kt), IsEmptyError("kt cannot be empty"))
@@ -148,18 +148,15 @@ The sample cokurtosis about the mean of each asset gives the root of the fourth 
         if !isnothing(N)
             @argcheck(N > zero(N), DomainError(N, "N must be positive"))
         end
-        return new{typeof(settings), typeof(kt), typeof(N), typeof(alg), typeof(mtx_sqrt)}(settings,
-                                                                                           kt,
-                                                                                           N,
-                                                                                           alg,
-                                                                                           mtx_sqrt)
+        return new{typeof(settings), typeof(kt), typeof(N), typeof(formulation),
+                   typeof(mtx_sqrt)}(settings, kt, N, formulation, mtx_sqrt)
     end
 end
 function Kurtosis(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                   kt::Option{<:KtSlot} = nothing, N::Option{<:Integer} = nothing,
-                  alg::SecondMomentFormulation = SOCRiskExpression(),
+                  formulation::AbstractSecondMomentFormulation = SOCRiskExpression(),
                   mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot())::Kurtosis
-    return Kurtosis(settings, kt, N, alg, mtx_sqrt)
+    return Kurtosis(settings, kt, N, formulation, mtx_sqrt)
 end
 function (r::Kurtosis{<:Any, <:Any, <:Any, <:SOCRiskExpression})(w::VecNum)
     return sqrt(portfolio_fourth_moment(r.kt, w))
@@ -202,7 +199,7 @@ Create an instance of [`Kurtosis`](@ref) that holds its cokurtosis matrix, from 
 
  1. Resolve a **Deferred Quantity** in `kt` with [`resolve_deferred_quantities`](@ref), giving `r`.
  2. Select `kt` with [`nothing_scalar_array_selector`](@ref). A measure that states a matrix keeps it, and a measure whose `kt` is `nothing` takes `pr.kt`.
- 3. Rebuild `r` with `kt`, with [`rebuild_struct`](@ref). The `settings`, `N`, `alg` and `mtx_sqrt` of `r` do not change.
+ 3. Rebuild `r` with `kt`, with [`rebuild_struct`](@ref). The `settings`, `N`, `formulation` and `mtx_sqrt` of `r` do not change.
 
 # Related
 

@@ -184,7 +184,7 @@ res_test = fit(pipe_imp, PricesResult(; X = Xm[501:end], span = span[501:end, :]
 j = findfirst(==(:AAPL), res_train["gap_fill"].nx)
 k = findfirst(==(:AAPL), res_test["gap_fill"].nx)
 fills = DataFrame(; window = ["train (1:500)", "test (501:end)"],
-                  aapl_fill = [res_train["gap_fill"].v[j], res_test["gap_fill"].v[k]])
+                  aapl_fill = [res_train["gap_fill"].vals[j], res_test["gap_fill"].vals[k]])
 pretty_table(fills)
 
 #=
@@ -496,7 +496,7 @@ as [`GreedyAllocation`](@ref) or [`DiscreteAllocation`](@ref), turns weights int
 the last prices. [`WeightsToShares`](@ref) is that allocator as the last step of a pipeline, so one
 `fit` goes from price data to share counts. It reads the target weights of the `opt` slot and the
 last price of the `prices` slot, and writes the finite allocation Result to the `allocation` slot.
-`alg` is the allocator, `GreedyAllocation()` by default, and `cash` is the money to invest.
+`allocator` is the allocator, `GreedyAllocation()` by default, and `cash` is the money to invest.
 
 We invest 10 000 in the inverse-volatility portfolio.
 =#

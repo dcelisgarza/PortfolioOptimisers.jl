@@ -18,8 +18,8 @@ using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra,
                 LinearMoment(; k = 4), owa_cvar,
                 OrderedWeightsArrayConditionalValueatRisk(; alpha = 0.13),
                 OrderedWeightsArrayConditionalValueatRisk(; alpha = 1.0), owa_tg,
-                OrderedWeightsArrayTailGini(; alpha = 0.3), owa_wr, owa_rg, owa_cvarrg,
-                owa_tgrg, reverse ∘ owa_tg, owa_gmd(T), S -> owa_cvar(S, 0.21))
+                OrderedWeightsArrayTailGini(; alpha = 0.3), owa_wr, owa_rg, owa_cvar_rg,
+                owa_tg_rg, reverse ∘ owa_tg, owa_gmd(T), S -> owa_cvar(S, 0.21))
     @testset "The Gini mean difference by hand" begin
         y = [0.03, -0.01, 0.02]
         p = [0.5, 0.2, 0.3]
@@ -50,7 +50,7 @@ using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra,
         end
         @test OrderedWeightsArray(; owa = owa_cvar, w = aw)(x) ≈
               ConditionalValueatRisk(; w = aw)(x)
-        @test OrderedWeightsArray(; owa = owa_cvarrg, w = aw)(x) ≈
+        @test OrderedWeightsArray(; owa = owa_cvar_rg, w = aw)(x) ≈
               ConditionalValueatRiskRange(; w = aw)(x)
         # The tail Gini is the sum of the CVaR over its levels.
         alphas, q = PO.tail_gini_levels(1e-4, 0.3, 20)
@@ -58,7 +58,7 @@ using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra,
               sum(c * ConditionalValueatRisk(; alpha = a, w = aw)(x)
                   for (a, c) in zip(alphas, q))
         @test OrderedWeightsArray(; owa = owa_tg, w = aw)(x) ≈ OWA_TG(; w = aw)(x)
-        @test OrderedWeightsArray(; owa = owa_tgrg, w = aw)(x) ≈ OWA_TG_RG(; w = aw)(x)
+        @test OrderedWeightsArray(; owa = owa_tg_rg, w = aw)(x) ≈ OWA_TG_RG(; w = aw)(x)
         # An observation of weight zero is not a worst or a best return.
         y = copy(x)
         y[3], y[9] = -1.0, 1.0
@@ -82,8 +82,8 @@ using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra,
         @test OWA_CVaR_RG(; alpha = 1, beta = 1, w = aw)(x) ≈ 0 atol = 1e-12
         v = [-1; zeros(Int, T - 2); 1]
         for alg in (exact, ApproximateOrderedWeightsArray())
-            @test OrderedWeightsArray(; owa = v, w = aw, alg = alg)(x) ≈
-                  OrderedWeightsArray(; owa = float.(v), w = aw, alg = alg)(x)
+            @test OrderedWeightsArray(; owa = v, w = aw, formulation = alg)(x) ≈
+                  OrderedWeightsArray(; owa = float.(v), w = aw, formulation = alg)(x)
         end
         @test OrderedWeightsArrayRange(; owa_lo = v, w = aw)(x) ≈
               OrderedWeightsArrayRange(; owa_lo = float.(v), w = aw)(x)
@@ -143,7 +143,7 @@ using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra,
         slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
                      settings = Dict("verbose" => false),
                      check_sol = (; allow_local = true, allow_almost = true))
-        lm = LinearMoment(; method = OWAJuMP(; slv = slv), k = 5)
+        lm = LinearMoment(; weighting = OWAJuMP(; slv = slv), k = 5)
         for f in ([3, 1, 2, 4], [2, 2, 2, 2])
             @test OrderedWeightsArray(; owa = lm, w = FrequencyWeights(f))(y) ≈
                   OrderedWeightsArray(; owa = lm)(reduce(vcat, fill.(y, f)))
@@ -226,7 +226,7 @@ using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra,
         # The polynomial takes the value of the interpolant at each whole place.
         for k in 3:8, m in (k, k + 1, 25)
             b = lm(k, polynomial)
-            d = PO.owa_moment_polynomial(PO.owa_moment_coefficients(b.method, m, k),
+            d = PO.owa_moment_polynomial(PO.owa_moment_coefficients(b.weighting, m, k),
                                          float(m))
             @test [d.g(i / m) for i in 1:m] ≈ cumsum(b(m))
         end
@@ -246,7 +246,7 @@ using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra,
                      settings = Dict("verbose" => false),
                      check_sol = (; allow_local = true, allow_almost = true))
         for alg in (MaximumEntropy(), MinimumSumSquares(), MinimumSquaredDistance())
-            jm = OWAJuMP(; slv = slv, alg = alg)
+            jm = OWAJuMP(; slv = slv, obj = alg)
             a, b = PO.owa_moment_coefficients(jm, 9, 5),
                    PO.owa_moment_coefficients(jm, 10, 5)
             @test sum(a) ≈ 1 rtol = 1e-6
@@ -301,7 +301,7 @@ using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra,
         # The vector is sorted at each element type, so the sorting network takes it. Equal
         # weights beside each other are one number, and not two that differ by a last bit.
         for F in (Float32, Float64, BigFloat), TS in (24, T, 60), c in (0.5, 2),
-            f in (owa_gmd, owa_rg, owa_cvar, owa_tg, owa_tgrg, LinearMoment(; k = 3),
+            f in (owa_gmd, owa_rg, owa_cvar, owa_tg, owa_tg_rg, LinearMoment(; k = 3),
                   LinearMoment(; k = 4), S -> owa_l_moment_crm(S; k = 3))
 
             hs = FrequencyWeights(fill(F(c), TS))
@@ -342,7 +342,7 @@ using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra,
         # The positional constructors take the weights before the formulation.
         rs = RiskMeasureSettings(; scale = 2.0)
         @test OrderedWeightsArray(rs, owa_tg, aw, exact).w === aw
-        @test OrderedWeightsArrayRange(rs, owa_tg, nothing, aw, exact).w === aw
+        @test OrderedWeightsArrayRange(rs, owa_tg, ReversedOWAWeights(), aw, exact).w === aw
         @test_throws PO.IsEmptyError OrderedWeightsArray(rs, Float64[], aw, exact)
         X = randn(rng, T, 3) ./ 50
         pr = LowOrderPrior(; X = X, mu = vec(mean(X; dims = 1)), sigma = cov(X), w = aw)
@@ -436,7 +436,7 @@ using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra,
                  ((; kw...) -> OrderedWeightsArrayRange(; owa_lo = owa_gmd, kw...), (;),
                   0.02))
         for (f, kw, gap) in cases
-            re, ra = f(; kw..., alg = exact), f(; kw...)
+            re, ra = f(; kw..., formulation = exact), f(; kw...)
             rw = PO.factory(re, opt.pe)
             se, sa, s0 = solve(re, opt), solve(ra, opt), solve(re, opt0)
             @test isa(se.retcode, OptimisationSuccess) &&
@@ -449,21 +449,21 @@ using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra,
             @test -1e-4 <= ga <= gap
             @test rw(X * sa.w) >= best * (1 - 1e-5)
             # The weights of the measure give the same model as those of the prior.
-            @test solve(f(; kw..., alg = exact, w = w), opt0).w ≈ se.w rtol = 1e-4
+            @test solve(f(; kw..., formulation = exact, w = w), opt0).w ≈ se.w rtol = 1e-4
             if f !== OWA_WR
                 @test !isapprox(s0.w, se.w; rtol = 1e-3)
                 @test rw(X * s0.w) > best * (1 + 1e-4)
             end
             @test_throws "takes no observation weights that differ" solve(f(; kw...,
-                                                                            alg = SortingNetworkOrderedWeightsArray()),
+                                                                            formulation = SortingNetworkOrderedWeightsArray()),
                                                                           opt)
         end
         # The exact optimum of the CVaR is that of the measure with its own programme.
-        @test solve(OWA_CVaR(; alpha = 0.13, alg = exact), opt).w ≈
+        @test solve(OWA_CVaR(; alpha = 0.13, formulation = exact), opt).w ≈
               solve(ConditionalValueatRisk(; alpha = 0.13), opt).w rtol = 1e-3
         @testset "The rules for a count that is not whole" begin
             lm(rule, alg; k = 3, kw...) = OWA_LMoment(; k = k, fractional_count = rule,
-                                                      alg = alg, kw...)
+                                                      formulation = alg, kw...)
             for rule in (NeighbourMeanCount(), RoundedCount())
                 r = lm(rule, exact)
                 s = solve(r, opt)
@@ -477,8 +477,8 @@ using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra,
             for alg in (exact, apx, net)
                 @test_throws bad solve(lm(PolynomialCount(), alg), opt)
                 @test_throws bad solve(lm(PolynomialCount(), alg; w = hw), opt0)
-                @test_throws bad solve(OrderedWeightsArrayRange(; owa_lo = pl, alg = alg),
-                                       opt)
+                @test_throws bad solve(OrderedWeightsArrayRange(; owa_lo = pl,
+                                                                formulation = alg), opt)
             end
             # Order two and whole counts have the programme of the other rules.
             cw = FrequencyWeights([isodd(t) ? 2 : 1 for t in 1:TX])
@@ -492,7 +492,7 @@ using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra,
                 alg in (exact, ApproximateOrderedWeightsArray(),
                         SortingNetworkOrderedWeightsArray()), f in (OWA_GMD, OWA_TG_RG)
 
-                r = f(; alg = alg)
+                r = f(; formulation = alg)
                 a, b = solve(r, mkopt(e)), solve(r, opt0)
                 @test num_variables(a.model) == num_variables(b.model)
                 @test a.w ≈ b.w rtol = 1e-6
@@ -501,7 +501,7 @@ using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra,
         @testset "Weights that hold a range" begin
             for alg in (exact, ApproximateOrderedWeightsArray())
                 a, b = map((aweights(1:TX), aweights(collect(1:TX)))) do v
-                    return solve(OrderedWeightsArray(; alg = alg, w = v), opt0)
+                    return solve(OrderedWeightsArray(; formulation = alg, w = v), opt0)
                 end
                 @test isa(a.retcode, OptimisationSuccess)
                 @test a.w ≈ b.w rtol = 1e-10
@@ -511,10 +511,9 @@ using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra,
             # A model with the measure on the negated returns is the measure of `-X`.
             wp = collect(range(0.1, 0.3; length = N))
             for alg in (exact, ApproximateOrderedWeightsArray()),
-                r in
-                (OWA_CVaR(; alpha = 0.13, alg = alg, w = w), OWA_WR(; alg = alg, w = w),
-                 OWA_RG(; alg = alg, w = w),
-                 OWA_CVaR_RG(; alpha = 0.13, beta = 0.3, alg = alg, w = w))
+                r in (OWA_CVaR(; alpha = 0.13, formulation = alg, w = w),
+                      OWA_WR(; formulation = alg, w = w), OWA_RG(; formulation = alg, w = w),
+                      OWA_CVaR_RG(; alpha = 0.13, beta = 0.3, formulation = alg, w = w))
 
                 m = JuMP.Model(Clarabel.Optimizer)
                 set_silent(m)

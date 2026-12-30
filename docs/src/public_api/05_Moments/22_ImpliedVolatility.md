@@ -1,11 +1,11 @@
 ```@meta
-Description = "Implied Volatility, public API of PortfolioOptimisers.jl: ImpliedVolatilityAlgorithm, ImpliedVolatilityRegression, ImpliedVolatilityPremium, …"
+Description = "Implied Volatility, public API of PortfolioOptimisers.jl: AbstractImpliedVolatilityAlgorithm, ImpliedVolatilityRegression, ImpliedVolatilityPremium, …"
 ```
 
 # Implied Volatility
 
 ```@docs
-ImpliedVolatilityAlgorithm
+AbstractImpliedVolatilityAlgorithm
 ImpliedVolatilityRegression
 ImpliedVolatilityPremium
 ImpliedVolatility

@@ -244,3 +244,11 @@ reason that this ADR states.
 On the collapse case the floor holds `k` at `1e-4` to `1.3e-5` and the gross exposure at `5.0e4`,
 with `OPTIMAL`. A `k` on the floor is the signal that no portfolio of that orthant meets the
 budget. The healthy complementary orthant of the same model fixes `k = 0.459` and is unchanged.
+
+## Amendment (2026-12-29): the floor of the scale is a rule (#2923)
+
+The rule that `min_k = nothing` selected is now `ScaleFloorEstimate()`, the default of the field on
+`MaximumRatio` and on `RiskBudgeting`, and the slot refuses `nothing`. Each head calls it with its own
+inputs, so the two formulas and their numbers do not change. A stated number is still used as
+written, and it must be finite and not negative. `min_k = Inf` passed the constructor before, and it
+left no feasible scale.

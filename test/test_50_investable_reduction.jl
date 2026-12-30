@@ -131,7 +131,7 @@ end
     # and of `rd`, so every family that reaches `JuMPOptimisationResult` expands.
     for est in (RiskBudgeting(; opt = JuMPOptimiser(; pe = prn, slv = slv)),
                 RelaxedRiskBudgeting(; opt = JuMPOptimiser(; pe = prn, slv = slv)),
-                NearOptimalCentering(; opt = JuMPOptimiser(; pe = prn, slv = slv)))
+                NearOptimalCentring(; opt = JuMPOptimiser(; pe = prn, slv = slv)))
         res = optimise(est, rd)
         @test isa(res.retcode, PortfolioOptimisers.OptimisationSuccess)
         @test length(res.w) == N
@@ -219,10 +219,10 @@ end
     @test rdo.nf == nf
     @test size(rdo.F, 2) == length(nf)
     # And the head-side view, which reduces what the bundle does not carry.
-    mr = MeanRisk(; wi = collect(1:N) ./ sum(1:N), opt = opt)
+    mr = MeanRisk(; w_ini = collect(1:N) ./ sum(1:N), opt = opt)
     mro, rdo = PortfolioOptimisers.investable_view(mr, rd, prn, imsk)
-    @test length(mro.wi) == length(keep)
-    @test mro.wi == (collect(1:N) ./ sum(1:N))[keep]
+    @test length(mro.w_ini) == length(keep)
+    @test mro.w_ini == (collect(1:N) ./ sum(1:N))[keep]
     @test size(rdo.X, 2) == length(keep)
     # The `nothing` method leaves both alone.
     mro, rdo = PortfolioOptimisers.investable_view(mr, rd, pr, nothing)
@@ -984,7 +984,7 @@ end
 
     # The factor block sits on the factor axis, which the reduction does not touch, and the
     # two routes to the low order factor prior are still the same object.
-    @test hop.fpr.pr === hop.pr.fpr
+    @test hop.f_pr.pr === hop.pr.f_pr
     @test hop.f_kt == hok.f_kt
     @test hop.f_sk == hok.f_sk
     @test hop.f_V == hok.f_V
@@ -1088,7 +1088,7 @@ epview = LinearConstraintEstimator(; val = "a == 0.001")
     @test shed_pair(["a", "c"], ["d", "e"], String[], led) == (["a", "c"], ["d", "e"])
     @test length(led) == 3
     # The mean divides by the SURVIVING count, so the row still computes what its
-    # right-hand side asserts. `bl_flag = true` is the mean expansion.
+    # right-hand side asserts. `group_mean = true` is the mean expansion.
     sred = UniverseSets(;
                         dict = Dict("nx" => nx[keep], "ni" => [nx[k]],
                                     "grp" => [nx[1], nx[k], nx[2]]))
@@ -1678,7 +1678,7 @@ end
     @test isapprox(bg.mu[keep], bo.mu; rtol = 1e-12)
     @test isapprox(bg.sigma[keep, keep], bo.sigma; rtol = 1e-12)
     # The factor block is not expanded, because the reduction never touched the factor axis.
-    @test bg.fpr.mu == bo.fpr.mu
+    @test bg.f_pr.mu == bo.f_pr.mu
     # The wrapper forwards the residual declaration of its wrapped estimator (#1912). The
     # high order factor prior takes the residual block off the covariance before it forms
     # the residual cokurtosis, so the cokurtosis does not depend on whether the wrapped
@@ -1731,7 +1731,7 @@ end
                                             sets = setsdf), rddf)
     @test ag.mu[keep] == ao.mu
     @test ag.sigma[keep, keep] == ao.sigma
-    @test ag.fpr.mu == ao.fpr.mu
+    @test ag.f_pr.mu == ao.f_pr.mu
     @test ag.rr.M[keep, :] == ao.rr.M
     @test isnan(ag.mu[k])
     @test size(ag.X) == (T, N)
@@ -1796,8 +1796,8 @@ end
     fo = prior(EmpiricalPrior(), F)
     @test pa.mu[keep] ≈ ao.mu
     @test pa.sigma[keep, keep] ≈ ao.sigma
-    @test pa.fpr.mu ≈ fo.mu
-    @test pa.fpr.sigma ≈ fo.sigma
+    @test pa.f_pr.mu ≈ fo.mu
+    @test pa.f_pr.sigma ≈ fo.sigma
     @test !isapprox(pa.sigma[keep, keep], (1 + inv(T)) * ao.sigma)
     # Views that resolve to rows do move the answer off this stack.
     @test !isapprox(ref.sigma[keep, keep], ao.sigma)
@@ -2048,7 +2048,7 @@ end
 
 @testset "A precomputed fallback result ends the chain as the answer" begin
     # The `fb` field of an estimator admits a precomputed result. `optimise` called
-    # `_optimise` on it and raised a MethodError, because no method solves a result.
+    # `optimise_once` on it and raised a MethodError, because no method solves a result.
     rd3 = ReturnsResult(; nx = ["A", "B", "C"], X = randn(StableRNG(3), 10, 3))
     pre = optimise(EqualWeighted(), rd3)
     slv0 = Solver(; name = :none, solver = nothing)
@@ -2167,14 +2167,14 @@ end
                                                           mu_views = epv)),
                   # The single-stage solve of each entropy pooling prior has its own guard.
                   EntropyPoolingPrior(; pe = wpe, sets = sw, mu_views = epv,
-                                      alg = H0_EntropyPooling()) =>
+                                      stages = H0_EntropyPooling()) =>
                       PO.Online(EntropyPoolingPrior(; pe = wpe, sets = sw, mu_views = epv,
-                                                    alg = H0_EntropyPooling())),
+                                                    stages = H0_EntropyPooling())),
                   MeucciEntropyPoolingPrior(; pe = wpe, sets = sw, mu_views = epv,
-                                            alg = H0_EntropyPooling()) =>
+                                            stages = H0_EntropyPooling()) =>
                       PO.Online(MeucciEntropyPoolingPrior(; pe = wpe, sets = sw,
                                                           mu_views = epv,
-                                                          alg = H0_EntropyPooling())),
+                                                          stages = H0_EntropyPooling())),
                   # A prior that reads the regression of a wrapped prior meets a `NaN`
                   # estimate with no regression, so it checks the estimate first.
                   HighOrderFactorPriorEstimator(; pe = abl) =>
@@ -2286,7 +2286,7 @@ end
                                   pes = [EntropyPoolingPrior(; pe = wpe, sets = sw,
                                                              mu_views = epv),
                                          EntropyPoolingPrior(; sets = sw, mu_views = epv)],
-                                  pe2 = EmpiricalPrior())
+                                  pe = EmpiricalPrior())
         pr = with_logger(NullLogger()) do
             return prior(opp, rdw)
         end
@@ -2300,7 +2300,7 @@ end
         # back.
         opn = OpinionPoolingPrior(;
                                   pes = [EntropyPoolingPrior(; pe = wpe, sets = sw,
-                                                             mu_views = epv)], pe2 = wpe)
+                                                             mu_views = epv)], pe = wpe)
         prn = with_logger(NullLogger()) do
             return prior(opn, rdw)
         end
@@ -2465,7 +2465,7 @@ end
     pr1 = prior(fp, rd1)
     @test pr1.X == rd1.X
     @test isnothing(pr1.rr)
-    @test isnothing(pr1.fpr)
+    @test isnothing(pr1.f_pr)
     # The covariance of the `NaN` estimate is about its own `mu`, because it holds no factor
     # block to lift a location from. The location read raised a `MethodError` before.
     @test isequal(PO.forecast_location(fp, rd1), pr1.mu)
@@ -2552,8 +2552,8 @@ end
         @test pr.mu[d] ≈ pfr.mu[d] atol = 1e-15
         @test pr.sigma[d, d] ≈ pfr.sigma[d, d] atol = 1e-15
         # The factor block states no moment for f2, and the moments of the others.
-        @test findall(isnan, pr.fpr.mu) == [2]
-        @test pr.fpr.mu[[1, 3]] ≈ pfr.fpr.mu[[1, 3]] atol = 1e-15
+        @test findall(isnan, pr.f_pr.mu) == [2]
+        @test pr.f_pr.mu[[1, 3]] ≈ pfr.f_pr.mu[[1, 3]] atol = 1e-15
     end
     # The joint system of the augmented prior holds the determined assets and the ready
     # factors, so it equals the same prior over those assets and factors alone. The view on
@@ -2572,8 +2572,8 @@ end
     @test findall(isnan, pra.mu) == [2, 3]
     @test pra.mu[d] ≈ prd.mu atol = 1e-15
     @test pra.sigma[d, d] ≈ prd.sigma atol = 1e-15
-    @test isequal(pra.fpr.mu[[1, 3]], prd.fpr.mu)
-    @test isnan(pra.fpr.mu[2])
+    @test isequal(pra.f_pr.mu[[1, 3]], prd.f_pr.mu)
+    @test isnan(pra.f_pr.mu[2])
     # A view on a factor with no moment has no prior to update, so the fit drops it with a
     # warning, and the result is the one without that view.
     bl_factor_logs(f) = begin
@@ -2811,9 +2811,10 @@ end
     # cause, so `optimise` falls back. The previous release raised the error from `optimise`.
     rd4 = ReturnsResult(; nx = nx, X = X[1:4, :])
     rd1 = ReturnsResult(; nx = nx, X = X[1:1, :])
-    ivc = ImpliedVolatility(; alg = ImpliedVolatilityRegression(; ws = 5), ppy = 252)
+    ivc = ImpliedVolatility(; predictor = ImpliedVolatilityRegression(; window = 5),
+                            ppy = 252)
     rdi = ReturnsResult(; nx = nx, X = X[1:20, :], iv = abs.(X[1:20, :]) .+ 0.2)
-    bop = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya())
+    bop = ShrunkExpectedReturns(; shr = BodnarOkhrinParolya())
     # A limit that reads the shape of the window and the configuration alone (#2612): the
     # small-sample factors of the default MCD have no positive value for 8 rows of 5 assets
     # (the reweighted one) and 6 rows (the raw one), a fixed Tyler intensity of 0.1 needs more
@@ -2821,7 +2822,7 @@ end
     rd8 = ReturnsResult(; nx = nx, X = X[1:8, :])
     rd6 = ReturnsResult(; nx = nx, X = X[1:6, :])
     tpen = TylerCovariance(;
-                           shr = TylerShrinkage(; alg = PenalisedShrinkage(),
+                           shr = TylerShrinkage(; form = PenalisedShrinkage(),
                                                 intensity = 0.1))
     tnone = TylerCovariance(; shr = TylerShrinkage(; intensity = 0.0))
     # A fit with no fixed centre solves the location too, so a fixed intensity meets the
@@ -2829,10 +2830,10 @@ end
     # centre is 1 - 4/5 and the bound of the joint fit is 1 - 3/5. An intensity of 0.2 is
     # above the first by one ulp, and 0.3 is between the two.
     tlow = TylerCovariance(;
-                           shr = TylerShrinkage(; alg = PenalisedShrinkage(),
+                           shr = TylerShrinkage(; form = PenalisedShrinkage(),
                                                 intensity = 0.2))
     tmid = TylerCovariance(;
-                           shr = TylerShrinkage(; alg = PenalisedShrinkage(),
+                           shr = TylerShrinkage(; form = PenalisedShrinkage(),
                                                 intensity = 0.3))
     srk = SCovariance(; rho = RockeRho(; arp = 0.45))
     srs = SCovariance(; alg = RobustStartS())
@@ -2865,7 +2866,7 @@ end
              ("DistanceCovariance", EmpiricalPrior(; ce = DistanceCovariance()), rd1,
               r"length\(v1\)"),
              ("ImpliedVolatility", EmpiricalPrior(; ce = ivc), rdi,
-              r"ImpliedVolatilityRegression.ws"),
+              r"ImpliedVolatilityRegression.window"),
              ("a horizon", EmpiricalPrior(; ce = TylerCovariance(), horizon = 5), rd4,
               r"observations of positive weight"),
              ("the reweighted MCD factor",
@@ -3070,7 +3071,7 @@ end
     reso = @test_logs((:warn,
                        r"Held Step at 5: a graph reader of the Allocation Set cannot fit the rows of the window"),
                       match_mode = :any,
-                      optimise(OnlinePortfolioSelection(; alg = ExponentiatedGradient(),
+                      optimise(OnlinePortfolioSelection(; rule = ExponentiatedGradient(),
                                                         set = seto), rro))
     @test isa(reso.retcode, OptimisationSuccess)
     @test all(isfinite, reso.w) && sum(reso.w) ≈ 1
@@ -3129,12 +3130,12 @@ end
     rdw = ReturnsResult(; nx = nx, X = X[1:10, :])
     wce = RegimeAdjustedExpWeightedCovariance(; centring = PreCentred())
     cases = (("James-Stein over one row", ShrunkExpectedReturns(), rd1),
-             ("Bayes-Stein over one row", ShrunkExpectedReturns(; alg = BayesStein()), rd1),
+             ("Bayes-Stein over one row", ShrunkExpectedReturns(; shr = BayesStein()), rd1),
              ("James-Stein in a warm-up", ShrunkExpectedReturns(; ce = wce), rdw),
              ("Bayes-Stein in a warm-up",
-              ShrunkExpectedReturns(; ce = wce, alg = BayesStein()), rdw),
+              ShrunkExpectedReturns(; ce = wce, shr = BayesStein()), rdw),
              ("Bodnar-Okhrin-Parolya in a warm-up",
-              ShrunkExpectedReturns(; ce = wce, alg = BodnarOkhrinParolya()), rdw))
+              ShrunkExpectedReturns(; ce = wce, shr = BodnarOkhrinParolya()), rdw))
     @testset "$(name)" for (name, me, r) in cases
         mu = mean(me, r.X)
         @test size(mu) == (1, N)
@@ -3156,7 +3157,7 @@ end
     end
     # A finite covariance keeps the shrunk mean finite.
     @test all(isfinite, mean(ShrunkExpectedReturns(), X))
-    @test all(isfinite, mean(ShrunkExpectedReturns(; alg = BayesStein()), X))
+    @test all(isfinite, mean(ShrunkExpectedReturns(; shr = BayesStein()), X))
 end
 @testset "The deterministic S start fits two observations of one asset, so a prior over them prices the asset (#2618)" begin
     PO = PortfolioOptimisers
@@ -3198,7 +3199,7 @@ end
     # `prior`, from the fold and from `optimise`. A windowed estimator fits its inner
     # estimator over the rows of its window, and the limit read the whole returns. Each prior
     # now reads the limit over the rows that the fit reads, and gives the `NaN` estimate.
-    bop = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya())
+    bop = ShrunkExpectedReturns(; shr = BodnarOkhrinParolya())
     rme = RobustExpectedReturns()
     rd4 = ReturnsResult(; nx = nx, X = X[1:4, :], nf = nf, F = F[1:4, :])
     rd8 = ReturnsResult(; nx = nx, X = X[1:8, :], nf = nf, F = F[1:8, :])
@@ -3272,7 +3273,7 @@ end
     @test isnothing(PO.fit_rows_message(WindowedCovariance(; ce = TylerCovariance(),
                                                            window = 20), X[1:30, :]))
     @test isnothing(PO.fit_rows_message(WindowedCovariance(; ce = TylerCovariance()), X))
-    @test isnothing(PO.fit_rows_message(wtc, X; active_mask = trues(size(X)))) ==
+    @test isnothing(PO.fit_rows_message(wtc, X; amsk = trues(size(X)))) ==
           isnothing(PO.fit_rows_message(TylerCovariance(), X[(end - 3):end, :]))
     @test isnothing(PO.high_order_rows_message(nothing, nothing, X[1:2, :], nothing))
     # The limit counts the weights of the window alone, as the fit does, for the weights of the

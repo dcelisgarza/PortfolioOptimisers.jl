@@ -58,7 +58,7 @@ function observation_law(ce::StatsBase.CovarianceEstimator, state::SampleBufferS
                            implied_volatility_buffer_kwargs(state)..., kwargs...)
 end
 # As in the count, `ce.w` replaces the weights of `ce.ce` when it is set.
-function observation_law(ce::Covariance, X::MatNum; mean = nothing, active_mask = nothing,
+function observation_law(ce::Covariance, X::MatNum; mean = nothing, amsk = nothing,
                          kwargs...)
     return if isnothing(ce.w)
         observation_law(ce.ce, X; kwargs...)

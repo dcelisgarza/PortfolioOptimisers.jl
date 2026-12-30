@@ -82,7 +82,7 @@ function set_tracking_error_constraints!(model::JuMP.Model, i::Integer,
     wb = tracking_benchmark(tr.tr, X)
     err = tr.err
     T = size(X, 1)
-    f = err * norm_factor(tr.alg, T)
+    f = err * norm_factor(tr.norm, T)
     t_tr = state_set!(model, prefix, :t_tr_, i, JuMP.@variable(model))
     tr = state_set!(model, prefix, :tr_, i,
                     JuMP.@expression(model,
@@ -102,7 +102,7 @@ Both norms share one cone, which bounds ``\\lVert \\mathbf{X}\\boldsymbol{w} - \
 
 # Arguments
 
-  - `f`: The [`NormError`](@ref) the tracking error carries.
+  - `f`: The [`AbstractNormError`](@ref) the tracking error carries.
   - `err::Number`: Tracking error tolerance.
   - `T::Integer`: Number of observations.
 
@@ -135,7 +135,7 @@ function set_tracking_error_constraints!(model::JuMP.Model, i::Integer,
     net_X = set_net_portfolio_returns!(model, X; prefix = prefix)
     wb = tracking_benchmark(tr.tr, X)
     err = tr.err
-    f = tracking_error_soc_factor(tr.alg, err, size(X, 1))
+    f = tracking_error_soc_factor(tr.norm, err, size(X, 1))
     t_tr = state_set!(model, prefix, :t_tr_, i, JuMP.@variable(model))
     tr = state_set!(model, prefix, :tr_, i,
                     JuMP.@expression(model,
@@ -150,9 +150,9 @@ function set_tracking_error_constraints!(model::JuMP.Model, i::Integer,
                                          pr::AbstractPriorResult,
                                          tr::TrackingError{<:Any, <:Any, <:LpNorm}, args...;
                                          prefix::Symbol = Symbol(""), kwargs...)
-    @argcheck(tr.alg.p > 1,
-              DomainError(tr.alg.p,
-                          "`LpNorm.p` is $(tr.alg.p), and the tracking error is the `p`-norm of the deviation, which the model states with a power cone of exponent `1 / p`, so `1 < p` must hold. State a value greater than `1`."))
+    @argcheck(tr.norm.p > 1,
+              DomainError(tr.norm.p,
+                          "`LpNorm.p` is $(tr.norm.p), and the tracking error is the `p`-norm of the deviation, which the model states with a power cone of exponent `1 / p`, so `1 < p` must hold. State a value greater than `1`."))
     X = pr.X
     k = get_k(model)
     sc = get_constraint_scale(model)
@@ -160,8 +160,8 @@ function set_tracking_error_constraints!(model::JuMP.Model, i::Integer,
     wb = tracking_benchmark(tr.tr, X)
     T = size(X, 1)
     err = tr.err
-    p_inv = inv(tr.alg.p)
-    f = err * norm_factor(tr.alg, T)
+    p_inv = inv(tr.norm.p)
+    f = err * norm_factor(tr.norm, T)
     t_tr = state_set!(model, prefix, :t_tr_, i, JuMP.@variable(model))
     r_tr = state_set!(model, prefix, :r_tr_, i, JuMP.@variable(model, [1:T]))
     tr = state_set!(model, prefix, :tr_, i,
@@ -188,7 +188,7 @@ function set_tracking_error_constraints!(model::JuMP.Model, i::Integer,
     wb = tracking_benchmark(tr.tr, X)
     T = size(X, 1)
     err = tr.err
-    f = err * norm_factor(tr.alg, T)
+    f = err * norm_factor(tr.norm, T)
     t_tr = state_set!(model, prefix, :t_tr_, i, JuMP.@variable(model))
     tr = state_set!(model, prefix, :tr_, i,
                     JuMP.@expression(model,
@@ -205,7 +205,7 @@ function set_tracking_error_constraints!(model::JuMP.Model, i::Integer,
                                          pr::AbstractPriorResult,
                                          tr::RiskTrackingError{<:Any, <:Any, <:Any,
                                                                <:IndependentVariableTracking},
-                                         opt::Union{JuMPOptimisationEstimator,
+                                         opt::Union{AbstractJuMPOptimisationEstimator,
                                                     ProgrammeBlockOwner},
                                          pl::Option{<:PlC_VecPlC}, fees::Option{<:Fees},
                                          args...; prefix::Symbol = Symbol(""), kwargs...)
@@ -230,7 +230,7 @@ function set_tracking_error_constraints!(model::JuMP.Model, i::Integer,
                                          pr::AbstractPriorResult,
                                          tr::RiskTrackingError{<:Any, <:Any, <:Any,
                                                                <:DependentVariableTracking},
-                                         opt::Union{JuMPOptimisationEstimator,
+                                         opt::Union{AbstractJuMPOptimisationEstimator,
                                                     ProgrammeBlockOwner},
                                          pl::Option{<:PlC_VecPlC}, fees::Option{<:Fees},
                                          args...; prefix::Symbol = Symbol(""), kwargs...)

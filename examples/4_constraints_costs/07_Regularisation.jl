@@ -94,7 +94,7 @@ We use the same coefficient, `4e-4`, for every regularisation, so you can compar
     values of the weights. It pushes small weights to zero, so the portfolio holds fewer assets.
   - L2 regularisation, [`L2Regularisation`](@ref), adds a penalty proportional to the 2-norm of
     the weights, the square root of the sum of their squares. It penalises large weights and
-    spreads the portfolio over more assets. Other values of its `alg` penalise the square of the
+    spreads the portfolio over more assets. Other values of its `formulation` penalise the square of the
     2-norm, which is the Ridge penalty.
   - Lp regularisation, [`LpRegularisation`](@ref), adds a penalty proportional to the p-norm of
     the weights, for a finite `p` greater than 1.
@@ -151,8 +151,8 @@ r = Variance()
 plot_stacked_area_composition(ress[1].w, rd.nx; xlabel = "Portfolios", ylabel = "Weight",
                               title = "No regularisation", legend = :outerright)
 # Frontier with no regularisation.
-plot_measures(ress[1].w, pr; x = r, y = ExpectedReturn(; rt = ress[1].ret),
-              c = ExpectedReturnRiskRatio(; rt = ress[1].ret, rk = r, rf = 4.2 / 100 / 252),
+plot_measures(ress[1].w, pr; x = r, y = ExpectedReturn(; ret = ress[1].ret),
+              c = ExpectedReturnRiskRatio(; ret = ress[1].ret, r = r, rf = 4.2 / 100 / 252),
               title = "No regularisation", xlabel = "Variance",
               ylabel = "Arithmetic Return", colorbar_title = "\nReturn/Risk Ratio",
               right_margin = 6Plots.mm)
@@ -161,8 +161,8 @@ plot_measures(ress[1].w, pr; x = r, y = ExpectedReturn(; rt = ress[1].ret),
 plot_stacked_area_composition(ress[2].w, rd.nx; xlabel = "Portfolios", ylabel = "Weight",
                               title = "L1 regularisation", legend = :outerright)
 # Frontier with L1 regularisation. It is not smooth, because assets enter and leave the portfolio along it.
-plot_measures(ress[2].w, pr; x = r, y = ExpectedReturn(; rt = ress[2].ret),
-              c = ExpectedReturnRiskRatio(; rt = ress[1].ret, rk = r, rf = 4.2 / 100 / 252),
+plot_measures(ress[2].w, pr; x = r, y = ExpectedReturn(; ret = ress[2].ret),
+              c = ExpectedReturnRiskRatio(; ret = ress[1].ret, r = r, rf = 4.2 / 100 / 252),
               title = "L1 regularisation", xlabel = "Variance",
               ylabel = "Arithmetic Return", colorbar_title = "\nReturn/Risk Ratio",
               right_margin = 6Plots.mm)
@@ -171,8 +171,8 @@ plot_measures(ress[2].w, pr; x = r, y = ExpectedReturn(; rt = ress[2].ret),
 plot_stacked_area_composition(ress[3].w, rd.nx; xlabel = "Portfolios", ylabel = "Weight",
                               title = "L2 regularisation", legend = :outerright)
 # Frontier with L2 regularisation.
-plot_measures(ress[3].w, pr; x = r, y = ExpectedReturn(; rt = ress[3].ret),
-              c = ExpectedReturnRiskRatio(; rt = ress[1].ret, rk = r, rf = 4.2 / 100 / 252),
+plot_measures(ress[3].w, pr; x = r, y = ExpectedReturn(; ret = ress[3].ret),
+              c = ExpectedReturnRiskRatio(; ret = ress[1].ret, r = r, rf = 4.2 / 100 / 252),
               title = "L2 regularisation", xlabel = "Variance",
               ylabel = "Arithmetic Return", colorbar_title = "\nReturn/Risk Ratio",
               right_margin = 6Plots.mm)
@@ -181,8 +181,8 @@ plot_measures(ress[3].w, pr; x = r, y = ExpectedReturn(; rt = ress[3].ret),
 plot_stacked_area_composition(ress[4].w, rd.nx; xlabel = "Portfolios", ylabel = "Weight",
                               title = "Lp (p = 5) regularisation", legend = :outerright)
 # Frontier with Lp regularisation, p = 5.
-plot_measures(ress[4].w, pr; x = r, y = ExpectedReturn(; rt = ress[4].ret),
-              c = ExpectedReturnRiskRatio(; rt = ress[1].ret, rk = r, rf = 4.2 / 100 / 252),
+plot_measures(ress[4].w, pr; x = r, y = ExpectedReturn(; ret = ress[4].ret),
+              c = ExpectedReturnRiskRatio(; ret = ress[1].ret, r = r, rf = 4.2 / 100 / 252),
               title = "Lp (p = 5) regularisation", xlabel = "Variance",
               ylabel = "Arithmetic Return", colorbar_title = "\nReturn/Risk Ratio",
               right_margin = 6Plots.mm)
@@ -191,8 +191,8 @@ plot_measures(ress[4].w, pr; x = r, y = ExpectedReturn(; rt = ress[4].ret),
 plot_stacked_area_composition(ress[5].w, rd.nx; xlabel = "Portfolios", ylabel = "Weight",
                               title = "L-Inf regularisation", legend = :outerright)
 # Frontier with L-Inf regularisation.
-plot_measures(ress[5].w, pr; x = r, y = ExpectedReturn(; rt = ress[5].ret),
-              c = ExpectedReturnRiskRatio(; rt = ress[1].ret, rk = r, rf = 4.2 / 100 / 252),
+plot_measures(ress[5].w, pr; x = r, y = ExpectedReturn(; ret = ress[5].ret),
+              c = ExpectedReturnRiskRatio(; ret = ress[1].ret, r = r, rf = 4.2 / 100 / 252),
               title = "L-Inf regularisation", xlabel = "Variance",
               ylabel = "Arithmetic Return", colorbar_title = "\nReturn/Risk Ratio",
               right_margin = 6Plots.mm)

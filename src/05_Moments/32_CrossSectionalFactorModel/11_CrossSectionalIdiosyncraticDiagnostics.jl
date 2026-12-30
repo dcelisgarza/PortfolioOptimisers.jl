@@ -611,21 +611,21 @@ It does the work of [`idio_vol_ic`](@ref) and of [`idio_vol_residual_dependence`
  1. Check that `eps` is not empty, that `vs` has its size, and that it has more than one observation.
  2. Compute the predicted volatility `sig` with [`idio_predicted_volatility`](@ref).
  3. For each observation `t` but the last, fill `a` with row `t` of `sig`. Fill `b` with the absolute idiosyncratic returns of observation `t + 1`. When `standardise` is `true`, divide each entry of `b` by the volatility predicted at observation `t`, through [`standardised_idio_value`](@ref).
- 4. Correlate `a` and `b` with [`cs_spearman_correlation`](@ref) under `min_count = 5` and `ties`, giving entry `t` of `c`.
+ 4. Correlate `a` and `b` with [`cross_sectional_spearman_correlation`](@ref) under `min_count = 5` and `ties`, giving entry `t` of `c`.
 
 # Arguments
 
   - `eps`: Idiosyncratic return history `observations × assets`.
   - `vs`: Idiosyncratic variance history `observations × assets`.
   - `standardise`: Divide the absolute return of observation ``t + 1`` by the volatility predicted at observation ``t``.
-  - $(arg_dict[:cs_ties])
+  - $(arg_dict[:cross_sectional_ties])
 
 # Validation
 
   - `!isempty(eps)`.
   - `size(vs) == size(eps)`.
   - `size(eps, 1) > 1`.
-  - The rules of [`cs_ranks`](@ref).
+  - The rules of [`cross_sectional_ranks`](@ref).
 
 # Returns
 
@@ -635,7 +635,7 @@ It does the work of [`idio_vol_ic`](@ref) and of [`idio_vol_residual_dependence`
 
   - [`idio_vol_ic`](@ref)
   - [`idio_vol_residual_dependence`](@ref)
-  - [`cs_spearman_correlation`](@ref)
+  - [`cross_sectional_spearman_correlation`](@ref)
   - [`idio_predicted_volatility`](@ref)
 """
 function idio_vol_dependence(eps::MatNum, vs::MatNum, standardise::Bool, ties::Symbol)
@@ -656,7 +656,7 @@ function idio_vol_dependence(eps::MatNum, vs::MatNum, standardise::Bool, ties::S
             m = abs(Tf(eps[t + 1, i]))
             b[i] = standardise ? standardised_idio_value(m, Tf(vs[t, i])) : m
         end
-        c[t] = cs_spearman_correlation(a, b; min_count = 5, ties = ties)
+        c[t] = cross_sectional_spearman_correlation(a, b; min_count = 5, ties = ties)
     end
     return c
 end
@@ -694,14 +694,14 @@ The correlation is not defined over fewer than five common finite assets.
   - `eps`: Idiosyncratic return history `observations × assets`.
   - `vs`: Idiosyncratic variance history `observations × assets`.
   - `csfm`: A cross-sectional factor model block.
-  - $(arg_dict[:cs_ties])
+  - $(arg_dict[:cross_sectional_ties])
 
 # Validation
 
   - `!isempty(eps)`, `size(vs) == size(eps)` and `size(eps, 1) > 1`.
   - `csfm.csr` is not `nothing`, else the verb raises an `IsNothingError` that names `csr`.
   - `csfm.vs` is not `nothing`, else the verb raises an `IsNothingError` that names `vs`.
-  - The rules of [`cs_ranks`](@ref).
+  - The rules of [`cross_sectional_ranks`](@ref).
 
 # Returns
 
@@ -759,14 +759,14 @@ The correlation is not defined over fewer than five common finite assets.
   - `eps`: Idiosyncratic return history `observations × assets`.
   - `vs`: Idiosyncratic variance history `observations × assets`.
   - `csfm`: A cross-sectional factor model block.
-  - $(arg_dict[:cs_ties])
+  - $(arg_dict[:cross_sectional_ties])
 
 # Validation
 
   - `!isempty(eps)`, `size(vs) == size(eps)` and `size(eps, 1) > 1`.
   - `csfm.csr` is not `nothing`, else the verb raises an `IsNothingError` that names `csr`.
   - `csfm.vs` is not `nothing`, else the verb raises an `IsNothingError` that names `vs`.
-  - The rules of [`cs_ranks`](@ref).
+  - The rules of [`cross_sectional_ranks`](@ref).
 
 # Returns
 
@@ -1038,7 +1038,7 @@ The group reads the residual of the fit against the variance the fit predicted f
 
 A pair that the `h1` field of the regression marks has a leverage of one: the design fitted its return exactly, so its residual is zero by construction and its variance under the design is zero too. Its standardised return is ``0 / 0``, which is not defined, so the verb writes `NaN` over its residual and every verb of the group leaves the pair out. The verb writes `NaN` over its variance too, as [`forecast_idiosyncratic_variances`](@ref) does, because a variance that read such residuals is not a forecast of the next return: under `ahead = true` the first unmarked row after a marked row would divide by it, and [`idio_vol_ic`](@ref) would rank it. An active asset with no return keeps the variance of its last residual. When that residual is of a marked pair, [`leverage_one_variances`](@ref) writes `NaN` over that variance too. At any other pair with a variance of zero, [`standardised_idio_value`](@ref) answers `NaN`.
 
-A block whose `variance_l1mask` is [`MaskedLeverageOne`](@ref) keeps each finite variance, because it rests on true residuals.
+A block whose `variance_leverage_one_mask` is [`MaskedLeverageOne`](@ref) keeps each finite variance, because it rests on true residuals.
 
 # Arguments
 
@@ -1046,7 +1046,7 @@ A block whose `variance_l1mask` is [`MaskedLeverageOne`](@ref) keeps each finite
   - `csr`: The `csr` field of the block, or `nothing`.
   - `vs`: The `vs` field of the block, or `nothing`.
   - `am`: The `amr` field of the block, or `nothing` when every asset is active.
-  - `rule`: The `variance_l1mask` field of the block.
+  - `rule`: The `variance_leverage_one_mask` field of the block.
 
 # Validation
 
@@ -1068,7 +1068,8 @@ A block whose `variance_l1mask` is [`MaskedLeverageOne`](@ref) keeps each finite
   - [`idio_vol_ic`](@ref)
 """
 function idio_diagnostic_data(csfm::CrossSectionalFactorModel)
-    return idio_diagnostic_data(csfm.csr, csfm.vs, csfm.amr, csfm.variance_l1mask)
+    return idio_diagnostic_data(csfm.csr, csfm.vs, csfm.amr,
+                                csfm.variance_leverage_one_mask)
 end
 function idio_diagnostic_data(::Nothing, ::Option{<:MatNum},
                               ::Option{<:AbstractMatrix{Bool}}, ::AbstractLeverageOneMask)

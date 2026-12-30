@@ -17,7 +17,7 @@ Each subtype selects the cones that bound the variable ``\\psi`` of the model. T
 
   - $(ref_dict[:gambetakwon2020]) Section 3.
 """
-abstract type RelaxedRiskBudgetingAlgorithm <: OptimisationAlgorithm end
+abstract type AbstractRelaxedRiskBudgetingAlgorithm <: AbstractOptimisationAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -27,7 +27,7 @@ The objective of this model is zero exactly when the contributions meet the budg
 
 # Related
 
-  - [`RelaxedRiskBudgetingAlgorithm`](@ref)
+  - [`AbstractRelaxedRiskBudgetingAlgorithm`](@ref)
   - [`RegularisedRelaxedRiskBudgeting`](@ref)
   - [`RegularisedPenalisedRelaxedRiskBudgeting`](@ref)
   - [`RelaxedRiskBudgeting`](@ref)
@@ -37,7 +37,7 @@ The objective of this model is zero exactly when the contributions meet the budg
   - $(ref_dict[:gambetakwon2020]) Model (0), Equations 5 to 11, and Model (A), Equations 12 to 17. $(ref_dict[:no_original_source])
   - $(ref_dict[:mausserromanko2014])
 """
-struct BasicRelaxedRiskBudgeting <: RelaxedRiskBudgetingAlgorithm end
+struct BasicRelaxedRiskBudgeting <: AbstractRelaxedRiskBudgetingAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -47,7 +47,7 @@ The term raises the price of the standard deviation in the objective, so the mod
 
 # Related
 
-  - [`RelaxedRiskBudgetingAlgorithm`](@ref)
+  - [`AbstractRelaxedRiskBudgetingAlgorithm`](@ref)
   - [`BasicRelaxedRiskBudgeting`](@ref)
   - [`RegularisedPenalisedRelaxedRiskBudgeting`](@ref)
   - [`RelaxedRiskBudgeting`](@ref)
@@ -56,13 +56,13 @@ The term raises the price of the standard deviation in the objective, so the mod
 
   - $(ref_dict[:gambetakwon2020]) Section 3.2, Model (B), Equations 21 to 27.
 """
-struct RegularisedRelaxedRiskBudgeting <: RelaxedRiskBudgetingAlgorithm end
+struct RegularisedRelaxedRiskBudgeting <: AbstractRelaxedRiskBudgetingAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Selects Model (C) of [`RelaxedRiskBudgeting`](@ref), where the variances of the single assets, times the penalty `p`, bound the regulating term ``\\rho``.
+Selects Model (C) of [`RelaxedRiskBudgeting`](@ref), where the variances of the single assets, times the penalty `pen`, bound the regulating term ``\\rho``.
 
-The term reads the diagonal of the covariance matrix, and not the whole matrix as Model (B) does. So it limits the weight of an asset of high variance. Section 3.3 of [gambetakwon2020](@cite) uses this to keep the contributions nearer to the budget than Model (B) does. A larger `p` gives the term more strength. The objective is not zero at the budget, so the solution can leave the budget also when no other row binds.
+The term reads the diagonal of the covariance matrix, and not the whole matrix as Model (B) does. So it limits the weight of an asset of high variance. Section 3.3 of [gambetakwon2020](@cite) uses this to keep the contributions nearer to the budget than Model (B) does. A larger `pen` gives the term more strength. The objective is not zero at the budget, so the solution can leave the budget also when no other row binds.
 
 # Fields
 
@@ -71,18 +71,18 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     RegularisedPenalisedRelaxedRiskBudgeting(;
-        p::Number = 1.0
+        pen::Number = 1.0
     ) -> RegularisedPenalisedRelaxedRiskBudgeting
 
 Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - `isfinite(p)` and `p > 0`. Otherwise a `DomainError` names `p`.
+  - `isfinite(pen)` and `pen > 0`. Otherwise a `DomainError` names `pen`.
 
 # Related
 
-  - [`RelaxedRiskBudgetingAlgorithm`](@ref)
+  - [`AbstractRelaxedRiskBudgetingAlgorithm`](@ref)
   - [`BasicRelaxedRiskBudgeting`](@ref)
   - [`RegularisedRelaxedRiskBudgeting`](@ref)
   - [`RelaxedRiskBudgeting`](@ref)
@@ -91,19 +91,21 @@ Keywords correspond to the struct's fields.
 
   - $(ref_dict[:gambetakwon2020]) Section 3.3, Equations 28 and 30, and Section 3.4, Model (C), Equations 31 to 37.
 """
-@concrete struct RegularisedPenalisedRelaxedRiskBudgeting <: RelaxedRiskBudgetingAlgorithm
+@concrete struct RegularisedPenalisedRelaxedRiskBudgeting <:
+                 AbstractRelaxedRiskBudgetingAlgorithm
     """
     Penalty ``\\lambda`` of the regulating term. It multiplies ``\\boldsymbol{w}^\\intercal \\mathbf{\\Theta} \\boldsymbol{w}``, the variances of the single assets times the squares of their weights.
     """
-    p
-    function RegularisedPenalisedRelaxedRiskBudgeting(p::Number)
-        @argcheck(isfinite(p) && p > zero(p), DomainError(p, "p must be finite and > 0"))
-        return new{typeof(p)}(p)
+    pen
+    function RegularisedPenalisedRelaxedRiskBudgeting(pen::Number)
+        @argcheck(isfinite(pen) && pen > zero(pen),
+                  DomainError(pen, "pen must be finite and > 0"))
+        return new{typeof(pen)}(pen)
     end
 end
 function RegularisedPenalisedRelaxedRiskBudgeting(;
-                                                  p::Number = 1.0)::RegularisedPenalisedRelaxedRiskBudgeting
-    return RegularisedPenalisedRelaxedRiskBudgeting(p)
+                                                  pen::Number = 1.0)::RegularisedPenalisedRelaxedRiskBudgeting
+    return RegularisedPenalisedRelaxedRiskBudgeting(pen)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -130,7 +132,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Optimises the portfolio whose assets, or whose factors, take stated shares of the variance, through a model of second-order cones.
 
-`rba` selects the budget, `alg` selects the model, and `opt` gives the prior, the solver and every other constraint. The model reads the covariance matrix alone and resolves no risk measure, so its result carries no `r`. Model (A) gives the risk budgeting portfolio when no row of `opt` binds at that portfolio. A row that binds, such as a target return, moves the contributions away from the budget. Models (B) and (C) can leave the budget also when no row binds. [`RiskBudgeting`](@ref) states the budget as a row of the logarithm, and it reads any risk measure.
+`rba` selects the budget, `relaxation` selects the model, and `opt` gives the prior, the solver and every other constraint. The model reads the covariance matrix alone and resolves no risk measure, so its result carries no `r`. Model (A) gives the risk budgeting portfolio when no row of `opt` binds at that portfolio. A row that binds, such as a target return, moves the contributions away from the budget. Models (B) and (C) can leave the budget also when no row binds. [`RiskBudgeting`](@ref) states the budget as a row of the logarithm, and it reads any risk measure.
 
 # Mathematical definition
 
@@ -145,7 +147,7 @@ The risk budgeting condition asks that each asset contribute the share ``b_{i}``
 \\end{align}
 ```
 
-The model in `alg` adds the cones that bound ``\\psi``. Model (A), [`BasicRelaxedRiskBudgeting`](@ref), adds one:
+The model in `relaxation` adds the cones that bound ``\\psi``. Model (A), [`BasicRelaxedRiskBudgeting`](@ref), adds one:
 
 ```math
 \\begin{align}
@@ -179,7 +181,7 @@ Where:
   - $(math_dict[:G_cov_factor]) It is the `chol` of the prior, or the transpose of the square root of ``\\mathbf{\\Sigma}`` that [`matrix_square_root`](@ref) takes under `mtx_sqrt`.
   - ``\\mathbf{\\Sigma}``: Covariance matrix of the prior.
   - ``\\rho``: Regulating term of Models (B) and (C).
-  - ``\\lambda``: Penalty `p` of [`RegularisedPenalisedRelaxedRiskBudgeting`](@ref).
+  - ``\\lambda``: Penalty `pen` of [`RegularisedPenalisedRelaxedRiskBudgeting`](@ref).
   - ``\\mathbf{\\Theta}``: Diagonal matrix of the variances of the single assets.
 
 ## Factor risk budgeting
@@ -188,14 +190,14 @@ With a [`FactorRiskBudgeting`](@ref) the budget is over the factor weights ``\\b
 
 ```math
 \\begin{align}
-\\boldsymbol{w} &= \\begin{cases} \\mathbf{B}_{1} \\boldsymbol{w}_{1} & \\text{if } \\texttt{flag} = \\texttt{false}\\,, \\\\ \\mathbf{B}_{1} \\boldsymbol{w}_{1} + \\mathbf{B}_{2} \\boldsymbol{w}_{2} & \\text{if } \\texttt{flag} = \\texttt{true}\\,, \\end{cases} \\\\
+\\boldsymbol{w} &= \\begin{cases} \\mathbf{B}_{1} \\boldsymbol{w}_{1} & \\text{if } \\texttt{off\\_factor} = \\texttt{nothing}\\,, \\\\ \\mathbf{B}_{1} \\boldsymbol{w}_{1} + \\mathbf{B}_{2} \\boldsymbol{w}_{2} & \\text{otherwise}\\,, \\end{cases} \\\\
 \\boldsymbol{\\zeta} &= \\mathbf{B}_{1}^\\intercal \\mathbf{\\Sigma} \\boldsymbol{w}\\,, \\qquad \\psi \\geq \\lVert \\mathbf{G} \\boldsymbol{w} \\rVert_{2} \\quad \\text{in Model (A)}\\,.
 \\end{align}
 ```
 
-So ``[\\boldsymbol{w}_{1}]_{j} \\zeta_{j}`` is the Euler contribution of factor ``j`` to ``\\boldsymbol{w}^\\intercal \\mathbf{\\Sigma} \\boldsymbol{w}``, the value that [`factor_risk_contribution`](@ref) reports. With `flag = true` the variance splits into the factor contributions and the off-factor contribution ``c_{2} = \\boldsymbol{w}_{2}^\\intercal \\mathbf{B}_{2}^\\intercal \\mathbf{\\Sigma} \\boldsymbol{w}``, which takes no budget. The chain of Model (A) then gives ``\\gamma^{2} \\leq \\boldsymbol{w}^\\intercal \\mathbf{\\Sigma} \\boldsymbol{w} - c_{2}``. So the objective can fall below zero by the term ``c_{2}``, and in general its optimum is not the optimum of [`RiskBudgeting`](@ref). The penalty of Model (C) reads the decision vector, ``\\boldsymbol{w}_{1}``, or ``\\boldsymbol{w}_{1}`` followed by ``\\boldsymbol{w}_{2}``, with the covariance ``\\mathbf{P}^\\intercal \\mathbf{\\Sigma} \\mathbf{P}`` of its basis ``\\mathbf{P}``.
+So ``[\\boldsymbol{w}_{1}]_{j} \\zeta_{j}`` is the Euler contribution of factor ``j`` to ``\\boldsymbol{w}^\\intercal \\mathbf{\\Sigma} \\boldsymbol{w}``, the value that [`factor_risk_contribution`](@ref) reports. When `off_factor` is not `nothing`, the variance splits into the factor contributions and the off-factor contribution ``c_{2} = \\boldsymbol{w}_{2}^\\intercal \\mathbf{B}_{2}^\\intercal \\mathbf{\\Sigma} \\boldsymbol{w}``, which takes no budget. The chain of Model (A) then gives ``\\gamma^{2} \\leq \\boldsymbol{w}^\\intercal \\mathbf{\\Sigma} \\boldsymbol{w} - c_{2}``. So the objective can fall below zero by the term ``c_{2}``, and in general its optimum is not the optimum of [`RiskBudgeting`](@ref). The penalty of Model (C) reads the decision vector, ``\\boldsymbol{w}_{1}``, or ``\\boldsymbol{w}_{1}`` followed by ``\\boldsymbol{w}_{2}``, with the covariance ``\\mathbf{P}^\\intercal \\mathbf{\\Sigma} \\mathbf{P}`` of its basis ``\\mathbf{P}``.
 
-With `hedge = true` the model adds the rows ``\\mathbf{B}_{2}^\\intercal \\mathbf{\\Sigma} \\boldsymbol{w} = \\boldsymbol{0}``. They are the first-order condition of the variance in ``\\boldsymbol{w}_{2}``, so ``c_{2} = 0``, and the model is the model above on the factor covariance ``(\\mathbf{B}^\\intercal \\mathbf{\\Sigma}^{-1} \\mathbf{B})^{-1}``. Model (A) is then exact: when no other row binds, its optimum is the optimum of [`RiskBudgeting`](@ref) under [`Variance`](@ref). The cost is that the weights lie in a subspace of dimension ``N_{f}``, so a weight bound that the free off-factor weights meet can make the model infeasible.
+With [`HedgedOffFactor`](@ref) the model adds the rows ``\\mathbf{B}_{2}^\\intercal \\mathbf{\\Sigma} \\boldsymbol{w} = \\boldsymbol{0}``. They are the first-order condition of the variance in ``\\boldsymbol{w}_{2}``, so ``c_{2} = 0``, and the model is the model above on the factor covariance ``(\\mathbf{B}^\\intercal \\mathbf{\\Sigma}^{-1} \\mathbf{B})^{-1}``. Model (A) is then exact: when no other row binds, its optimum is the optimum of [`RiskBudgeting`](@ref) under [`Variance`](@ref). The cost is that the weights lie in a subspace of dimension ``N_{f}``, so a weight bound that the free off-factor weights meet can make the model infeasible.
 
 Where:
 
@@ -204,7 +206,7 @@ Where:
   - $(math_dict[:B_loadings]) It is `rr.L`.
   - ``\\mathbf{B}_{1}``: Factor basis, the pseudoinverse of ``\\mathbf{B}^\\intercal``.
   - ``\\mathbf{B}_{2}``: Off-factor basis, an orthonormal basis of the null space of ``\\mathbf{B}^\\intercal``.
-  - ``\\mathbf{P}``: Basis of the decision vector, ``\\mathbf{B}_{1}``, or ``[\\mathbf{B}_{1} \\; \\mathbf{B}_{2}]`` when `flag = true`.
+  - ``\\mathbf{P}``: Basis of the decision vector, ``\\mathbf{B}_{1}``, or ``[\\mathbf{B}_{1} \\; \\mathbf{B}_{2}]`` when `off_factor` is not `nothing`.
   - ``c_{2}``: Off-factor contribution to the variance.
 
 # Fields
@@ -215,18 +217,18 @@ $(DocStringExtensions.FIELDS)
 
     RelaxedRiskBudgeting(;
         opt::JuMPOptimiser,
-        rba::TD{<:RiskBudgetingAlgorithm} = AssetRiskBudgeting(),
-        wi::TD_Option{<:VecNum} = nothing,
-        alg::RelaxedRiskBudgetingAlgorithm = BasicRelaxedRiskBudgeting(),
+        rba::TD{<:AbstractRiskBudgetingAlgorithm} = AssetRiskBudgeting(),
+        w_ini::TD_Option{<:VecNum} = nothing,
+        relaxation::AbstractRelaxedRiskBudgetingAlgorithm = BasicRelaxedRiskBudgeting(),
         fb::TDO_Option{<:OptE_Opt} = nothing,
         mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot()
     ) -> RelaxedRiskBudgeting
 
-Keywords correspond to the struct's fields. A field of the type [`TD`](@ref), [`TD_Option`](@ref) or [`TDO_Option`](@ref) can hold a [`TimeDependent`](@ref) schedule in place of a static value. The budgeting algorithm with its budget, the initial weights and the fallback define the problem, so a cross-validation fold loop resolves them for each fold. An `optimise` outside a fold loop uses the static default of each field. The default of `wi` and of `fb` is `nothing`. The model `alg` and the square-root algorithm `mtx_sqrt` control the formulation, and they cannot hold a schedule.
+Keywords correspond to the struct's fields. A field of the type [`TD`](@ref), [`TD_Option`](@ref) or [`TDO_Option`](@ref) can hold a [`TimeDependent`](@ref) schedule in place of a static value. The budgeting algorithm with its budget, the initial weights and the fallback define the problem, so a cross-validation fold loop resolves them for each fold. An `optimise` outside a fold loop uses the static default of each field. The default of `w_ini` and of `fb` is `nothing`. The model `relaxation` and the square-root algorithm `mtx_sqrt` control the formulation, and they cannot hold a schedule.
 
 ## Validation
 
-  - If `wi` is provided: `!isempty(wi)`. Otherwise an `IsEmptyError`.
+  - If `w_ini` is provided: `!isempty(w_ini)`. Otherwise an `IsEmptyError`.
   - A schedule in `fb`: `bind !== :nearest`.
   - A part that states no source and reads the raw returns, beside a part that states `x_src = ExcessSource()`, logs one warning that names its path, see [`warn_raw_readers`](@ref). The constructor then builds the estimator as configured.
 
@@ -244,8 +246,8 @@ Keywords correspond to the struct's fields. A field of the type [`TD`](@ref), [`
   - The method reads the returns matrix `X` as its third argument. When `opt.pe` holds a prior result, the method uses `opt.pe.X` in place of `X`. So the views of the children read the observations of the prior, and not the matrix of the caller.
   - `opt` recurses through [`port_opt_view`](@ref) with that matrix. `rba` recurses with the indices alone.
   - `fb` recurses through [`view_child`](@ref) with that matrix.
-  - `wi` is sliced to the selected assets.
-  - `alg` and `mtx_sqrt` pass unchanged.
+  - `w_ini` is sliced to the selected assets.
+  - `relaxation` and `mtx_sqrt` pass unchanged.
 
 ## Observation weight parameters
 
@@ -259,9 +261,9 @@ Keywords correspond to the struct's fields. A field of the type [`TD`](@ref), [`
 
   - [`optimise`](@ref)
   - [`RelaxedRiskBudgetingResult`](@ref)
-  - [`JuMPOptimisationEstimator`](@ref)
+  - [`AbstractJuMPOptimisationEstimator`](@ref)
   - [`RiskBudgeting`](@ref)
-  - [`RelaxedRiskBudgetingAlgorithm`](@ref)
+  - [`AbstractRelaxedRiskBudgetingAlgorithm`](@ref)
   - [`AssetRiskBudgeting`](@ref)
   - [`FactorRiskBudgeting`](@ref)
   - [`factory`](@ref)
@@ -276,7 +278,7 @@ Keywords correspond to the struct's fields. A field of the type [`TD`](@ref), [`
   - $(ref_dict[:cajas2025]) Section 10.1.2, Equations 10.5 and 10.6, for the rotated cone with a general budget.
   - $(ref_dict[:roncalliweisang2012]) Problem 8 and Section 4.1.1, for the budget over the factors.
 """
-@propagatable @concrete struct RelaxedRiskBudgeting <: JuMPOptimisationEstimator
+@propagatable @concrete struct RelaxedRiskBudgeting <: AbstractJuMPOptimisationEstimator
     """
     $(field_dict[:opt_jmp])
     """
@@ -288,11 +290,11 @@ Keywords correspond to the struct's fields. A field of the type [`TD`](@ref), [`
     """
     $(field_dict[:wi])
     """
-    wi
+    w_ini
     """
-    Model of the relaxation, a [`RelaxedRiskBudgetingAlgorithm`](@ref).
+    Model of the relaxation, an [`AbstractRelaxedRiskBudgetingAlgorithm`](@ref).
     """
-    alg
+    relaxation
     """
     $(field_dict[:fb])
     """
@@ -301,30 +303,32 @@ Keywords correspond to the struct's fields. A field of the type [`TD`](@ref), [`
     Square-root algorithm of the covariance matrix that the cones read, when the prior carries no `chol`, or `nothing` for the plain Cholesky factor, which raises a [`SingularFitError`](@ref) on a matrix that is not positive definite. The default takes the square root of the eigendecomposition of a singular positive semidefinite matrix. [`matrix_square_root`](@ref) states each algorithm.
     """
     mtx_sqrt
-    function RelaxedRiskBudgeting(opt::JuMPOptimiser, rba::TD{<:RiskBudgetingAlgorithm},
-                                  wi::TD_Option{<:VecNum},
-                                  alg::RelaxedRiskBudgetingAlgorithm,
+    function RelaxedRiskBudgeting(opt::JuMPOptimiser,
+                                  rba::TD{<:AbstractRiskBudgetingAlgorithm},
+                                  w_ini::TD_Option{<:VecNum},
+                                  relaxation::AbstractRelaxedRiskBudgetingAlgorithm,
                                   fb::TDO_Option{<:OptE_Opt},
                                   mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm})
         assert_no_nearest_bind_optimiser_schedule(fb, :fb, :RelaxedRiskBudgeting)
-        if isa(wi, VecNum)
-            @argcheck(!isempty(wi), IsEmptyError("wi cannot be empty"))
+        if isa(w_ini, VecNum)
+            @argcheck(!isempty(w_ini), IsEmptyError("w_ini cannot be empty"))
         end
-        assert_time_dependent_substitution(RelaxedRiskBudgeting, (; opt, rba, wi, alg, fb),
+        assert_time_dependent_substitution(RelaxedRiskBudgeting,
+                                           (; opt, rba, w_ini, relaxation, fb),
                                            relaxed_risk_budgeting_td_defaults())
-        est = new{typeof(opt), typeof(rba), typeof(wi), typeof(alg), typeof(fb),
-                  typeof(mtx_sqrt)}(opt, rba, wi, alg, fb, mtx_sqrt)
+        est = new{typeof(opt), typeof(rba), typeof(w_ini), typeof(relaxation), typeof(fb),
+                  typeof(mtx_sqrt)}(opt, rba, w_ini, relaxation, fb, mtx_sqrt)
         warn_raw_readers(est)
         return est
     end
 end
 function RelaxedRiskBudgeting(; opt::JuMPOptimiser,
-                              rba::TD{<:RiskBudgetingAlgorithm} = AssetRiskBudgeting(),
-                              wi::TD_Option{<:VecNum} = nothing,
-                              alg::RelaxedRiskBudgetingAlgorithm = BasicRelaxedRiskBudgeting(),
+                              rba::TD{<:AbstractRiskBudgetingAlgorithm} = AssetRiskBudgeting(),
+                              w_ini::TD_Option{<:VecNum} = nothing,
+                              relaxation::AbstractRelaxedRiskBudgetingAlgorithm = BasicRelaxedRiskBudgeting(),
                               fb::TDO_Option{<:OptE_Opt} = nothing,
                               mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot())::RelaxedRiskBudgeting
-    return RelaxedRiskBudgeting(opt, rba, wi, alg, fb, mtx_sqrt)
+    return RelaxedRiskBudgeting(opt, rba, w_ini, relaxation, fb, mtx_sqrt)
 end
 function time_dependent_field_defaults(::RelaxedRiskBudgeting)::NamedTuple
     return relaxed_risk_budgeting_td_defaults()
@@ -334,7 +338,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Holds the solution, the budget and the fallback chain of a relaxed risk budgeting optimisation.
 
-[`optimise`](@ref) returns it for a [`RelaxedRiskBudgeting`](@ref). The model reads the covariance matrix of the prior and resolves no risk measure, so the result has no `r`, and it is a [`NonRiskJuMPOptimisationResult`](@ref). A name that is not a field resolves through `rbr` first, so `res.rkb` is the budget of the model. Every other name, and the property `w`, then resolves through `jr`, the [`JuMPOptimisationResult`](@ref) that the result holds.
+[`optimise`](@ref) returns it for a [`RelaxedRiskBudgeting`](@ref). The model reads the covariance matrix of the prior and resolves no risk measure, so the result has no `r`, and it is an [`AbstractNonRiskJuMPOptimisationResult`](@ref). A name that is not a field resolves through `rbr` first, so `res.rkb` is the budget of the model. Every other name, and the property `w`, then resolves through `jr`, the [`JuMPOptimisationResult`](@ref) that the result holds.
 
 # Fields
 
@@ -354,10 +358,10 @@ Keywords correspond to the struct's fields.
 
   - [`RelaxedRiskBudgeting`](@ref)
   - [`RiskBudgetingResult`](@ref)
-  - [`NonRiskJuMPOptimisationResult`](@ref)
+  - [`AbstractNonRiskJuMPOptimisationResult`](@ref)
   - [`JuMPOptimisationResult`](@ref)
 """
-@concrete struct RelaxedRiskBudgetingResult <: NonRiskJuMPOptimisationResult
+@concrete struct RelaxedRiskBudgetingResult <: AbstractNonRiskJuMPOptimisationResult
     """
     The [`JuMPOptimisationResult`](@ref) that holds the resolved bundle of the optimiser, the return code, the solution and the model.
     """
@@ -464,9 +468,10 @@ function port_opt_view(rrb::RelaxedRiskBudgeting, i, X::MatNum,
     X = isa(rrb.opt.pe, AbstractPriorResult) ? rrb.opt.pe.X : X
     opt = port_opt_view(rrb.opt, i, X)
     rba = port_opt_view(rrb.rba, i)
-    wi = nothing_scalar_array_view(rrb.wi, i)
-    return RelaxedRiskBudgeting(; opt = opt, rba = rba, wi = wi, alg = rrb.alg,
-                                fb = view_child(rrb.fb, i, X), mtx_sqrt = rrb.mtx_sqrt)
+    wi = nothing_scalar_array_view(rrb.w_ini, i)
+    return RelaxedRiskBudgeting(; opt = opt, rba = rba, w_ini = wi,
+                                relaxation = rrb.relaxation, fb = view_child(rrb.fb, i, X),
+                                mtx_sqrt = rrb.mtx_sqrt)
 end
 function non_investable_universe(rrb::RelaxedRiskBudgeting,
                                  ni::VecStr)::RelaxedRiskBudgeting
@@ -503,15 +508,15 @@ Where:
   - ``n``: Number of entries of the budget.
   - ``\\mathbf{G} \\boldsymbol{w}``: The vector `Gw`, whose norm is the standard deviation of the portfolio.
   - ``\\boldsymbol{z}``, ``\\mathbf{\\Sigma}_{z}``: The decision vector `z` and its covariance matrix `sigma_z`.
-  - ``\\lambda``: Penalty `alg.p`.
+  - ``\\lambda``: Penalty `alg.pen`.
 
 # Arguments
 
-  - `alg`: The model, a [`RelaxedRiskBudgetingAlgorithm`](@ref).
+  - `alg`: The model, an [`AbstractRelaxedRiskBudgetingAlgorithm`](@ref).
   - $(arg_dict[:model])
   - `n`: Number of entries of the budget.
   - `Gw`: The covariance factor times the weights. Its norm is the standard deviation of the portfolio.
-  - `z`: The decision vector that the penalty of Model (C) reads. It is the weights for [`AssetRiskBudgeting`](@ref). For [`FactorRiskBudgeting`](@ref) it is the factor weights, followed by the off-factor weights when `flag = true`.
+  - `z`: The decision vector that the penalty of Model (C) reads. It is the weights for [`AssetRiskBudgeting`](@ref). For [`FactorRiskBudgeting`](@ref) it is the factor weights, followed by the off-factor weights when `off_factor` is not `nothing`.
   - `sigma_z`: Covariance matrix of `z`.
 
 # Returns
@@ -520,7 +525,7 @@ Where:
 
 # Related
 
-  - [`RelaxedRiskBudgetingAlgorithm`](@ref)
+  - [`AbstractRelaxedRiskBudgetingAlgorithm`](@ref)
   - [`_set_relaxed_risk_budgeting_constraints!`](@ref)
   - [`RelaxedRiskBudgeting`](@ref)
 """
@@ -552,7 +557,7 @@ function set_relaxed_risk_budgeting_alg_constraints!(alg::RegularisedPenalisedRe
                                                      sigma_z::MatNum)
     sc = get_constraint_scale(model)
     psi = shared_get(model, :psi)
-    theta = sqrt.(n * alg.p * LinearAlgebra.diag(sigma_z))
+    theta = sqrt.(n * alg.pen * LinearAlgebra.diag(sigma_z))
     JuMP.@variable(model, rho >= 0)
     JuMP.@constraint(model, creg_pen_rrp_soc_1,
                      [sc * psi; sc * Gw; sc * rho] in JuMP.SecondOrderCone())
@@ -566,13 +571,13 @@ end
 
 Add the variables, the cones of the budget and the cones on ``\\psi`` of a [`RelaxedRiskBudgeting`](@ref) to the model.
 
-Each budgeted weight ``x_{i}`` takes one cone with its marginal risk ``\\zeta_{i} = [\\mathbf{A} \\boldsymbol{w}]_{i}``, so ``x_{i} \\zeta_{i}`` is its contribution to the variance. The function then takes the covariance factor ``\\mathbf{G}`` of `sigma`, and adds the cones of `rrb.alg` through [`set_relaxed_risk_budgeting_alg_constraints!`](@ref). The callers pass these values:
+Each budgeted weight ``x_{i}`` takes one cone with its marginal risk ``\\zeta_{i} = [\\mathbf{A} \\boldsymbol{w}]_{i}``, so ``x_{i} \\zeta_{i}`` is its contribution to the variance. The function then takes the covariance factor ``\\mathbf{G}`` of `sigma`, and adds the cones of `rrb.relaxation` through [`set_relaxed_risk_budgeting_alg_constraints!`](@ref). The callers pass these values:
 
-| Caller                                        | `x`            | `A`                                                          | `w`            | `sigma`                                                      |
-|:--------------------------------------------- |:-------------- |:------------------------------------------------------------ |:-------------- |:------------------------------------------------------------ |
-| [`AssetRiskBudgeting`](@ref)                  | asset weights  | ``\\mathbf{\\Sigma}``                                        | asset weights  | ``\\mathbf{\\Sigma}``                                        |
-| [`FactorRiskBudgeting`](@ref), `flag = false` | factor weights | ``\\mathbf{B}_1^\\intercal \\mathbf{\\Sigma} \\mathbf{B}_1`` | factor weights | ``\\mathbf{B}_1^\\intercal \\mathbf{\\Sigma} \\mathbf{B}_1`` |
-| [`FactorRiskBudgeting`](@ref), `flag = true`  | factor weights | ``\\mathbf{B}_1^\\intercal \\mathbf{\\Sigma}``               | asset weights  | ``\\mathbf{\\Sigma}``                                        |
+| Caller                                                | `x`            | `A`                                                          | `w`            | `sigma`                                                      |
+|:----------------------------------------------------- |:-------------- |:------------------------------------------------------------ |:-------------- |:------------------------------------------------------------ |
+| [`AssetRiskBudgeting`](@ref)                          | asset weights  | ``\\mathbf{\\Sigma}``                                        | asset weights  | ``\\mathbf{\\Sigma}``                                        |
+| [`FactorRiskBudgeting`](@ref), `off_factor = nothing` | factor weights | ``\\mathbf{B}_1^\\intercal \\mathbf{\\Sigma} \\mathbf{B}_1`` | factor weights | ``\\mathbf{B}_1^\\intercal \\mathbf{\\Sigma} \\mathbf{B}_1`` |
+| [`FactorRiskBudgeting`](@ref), another `off_factor`   | factor weights | ``\\mathbf{B}_1^\\intercal \\mathbf{\\Sigma}``               | asset weights  | ``\\mathbf{\\Sigma}``                                        |
 
 # JuMP formulation
 
@@ -604,20 +609,20 @@ Where:
 
 $(val_dict[:relax])
 
-  - The row `crrp_soc[i]` holds `gamma` at or **below** ``\\min_{i} \\sqrt{x_{i} \\zeta_{i} / b_{i}}``, and the cones of `rrb.alg` hold `psi` at or **above** the standard deviation of the portfolio. So `risk` lies at or above the gap between the standard deviation and the least scaled contribution.
+  - The row `crrp_soc[i]` holds `gamma` at or **below** ``\\min_{i} \\sqrt{x_{i} \\zeta_{i} / b_{i}}``, and the cones of `rrb.relaxation` hold `psi` at or **above** the standard deviation of the portfolio. So `risk` lies at or above the gap between the standard deviation and the least scaled contribution.
   - For [`BasicRelaxedRiskBudgeting`](@ref), with no off-factor weights, the bound is tight, and `risk` is zero, exactly when ``x_{i} \\zeta_{i} = b_{i} \\boldsymbol{w}^\\intercal \\mathbf{\\Sigma} \\boldsymbol{w}`` for every ``i``. The minimum reaches it when no other row of the model binds at that portfolio.
   - For the regularised models, `psi` also bounds the regulating term, so the bound is not tight. At a portfolio that meets the budget, `risk` is at least ``(\\sqrt{n + 1} - 1)`` times the standard deviation in Model (B).
 
 # Arguments
 
   - $(arg_dict[:model])
-  - `rrb::RelaxedRiskBudgeting`: The optimiser. The function reads its budget, `alg`, `mtx_sqrt` and `opt.strict`.
+  - `rrb::RelaxedRiskBudgeting`: The optimiser. The function reads its budget, `relaxation`, `mtx_sqrt` and `opt.strict`.
   - `x::VecJuMPScalar`: The budgeted weights, one entry for each entry of the budget.
   - `A::MatNum`: The matrix that maps `w` to the marginal risks of `x`.
   - `w::VecJuMPScalar`: The weights whose standard deviation the cones on ``\\psi`` read.
   - `sigma::MatNum`: Covariance matrix of `w`.
   - `chol::Option{<:MatNum}`: Covariance factor of `sigma`, with `chol' * chol == sigma`. When it is `nothing`, the function takes the transpose of the square root of `sigma` that [`matrix_square_root`](@ref) gives under `rrb.mtx_sqrt`.
-  - `z::VecJuMPScalar`: The decision vector that the penalty of [`RegularisedPenalisedRelaxedRiskBudgeting`](@ref) reads: `w`, or the factor weights followed by the off-factor weights when `flag = true`.
+  - `z::VecJuMPScalar`: The decision vector that the penalty of [`RegularisedPenalisedRelaxedRiskBudgeting`](@ref) reads: `w`, or the factor weights followed by the off-factor weights when `off_factor` is not `nothing`.
   - `sigma_z::MatNum`: Covariance matrix of `z`.
 
 # Validation
@@ -662,7 +667,7 @@ function _set_relaxed_risk_budgeting_constraints!(model::JuMP.Model,
                       sc * (2 * gamma * sqrt(rb[i]))
                       sc * (x[i] - zeta[i])] in JuMP.SecondOrderCone())
     G = isnothing(chol) ? transpose(matrix_square_root(rrb.mtx_sqrt, sigma)) : chol
-    set_relaxed_risk_budgeting_alg_constraints!(rrb.alg, model, N, G * w, z, sigma_z)
+    set_relaxed_risk_budgeting_alg_constraints!(rrb.relaxation, model, N, G * w, z, sigma_z)
     return rkb
 end
 """
@@ -719,8 +724,7 @@ function set_relaxed_risk_budgeting_constraints!(model::JuMP.Model,
                                                  pr::AbstractPriorResult, wb::WeightBounds,
                                                  rd::Option{<:ReturnsResult})
     b1, b2, rr = set_factor_risk_contribution_constraints!(model, rrb.rba.re, rd, pr,
-                                                           rrb.rba.flag, rrb.wi;
-                                                           hedge = rrb.rba.hedge)
+                                                           rrb.rba.off_factor, rrb.w_ini)
     w1 = shared_get(model, :w1)
     rkb = if isnothing(b2)
         sigma_f = Matrix(LinearAlgebra.Symmetric(rr.L \ pr.sigma * b1))
@@ -746,7 +750,7 @@ function set_relaxed_risk_budgeting_constraints!(model::JuMP.Model,
                                                                            <:Any, <:Any},
                                                  pr::AbstractPriorResult, wb::WeightBounds,
                                                  args...)
-    set_w!(model, pr.X, rrb.wi)
+    set_w!(model, pr.X, rrb.w_ini)
     assert_long_only_weight_bounds(wb)
     w = get_w(model)
     rkb = _set_relaxed_risk_budgeting_constraints!(model, rrb, w, pr.sigma, w, pr.sigma,
@@ -754,7 +758,7 @@ function set_relaxed_risk_budgeting_constraints!(model::JuMP.Model,
     return ResolvedAssetRiskBudgeting(; rkb = rkb)
 end
 """
-    _optimise(rrb::RelaxedRiskBudgeting, rd::Option{<:ReturnsResult} = nothing;
+    optimise_once(rrb::RelaxedRiskBudgeting, rd::Option{<:ReturnsResult} = nothing;
               str_names::Bool = false, save::Bool = true, blocks::Tuple = (),
               kwargs...) -> RelaxedRiskBudgetingResult
 
@@ -794,9 +798,9 @@ Build the model of a [`RelaxedRiskBudgeting`](@ref), solve it, and return its re
   - [`set_relaxed_risk_budgeting_constraints!`](@ref)
   - [`RelaxedRiskBudgetingResult`](@ref)
 """
-function _optimise(rrb::RelaxedRiskBudgeting, rd::Option{<:ReturnsResult} = nothing;
-                   str_names::Bool = false, save::Bool = true, blocks::Tuple = (),
-                   kwargs...)
+function optimise_once(rrb::RelaxedRiskBudgeting, rd::Option{<:ReturnsResult} = nothing;
+                       str_names::Bool = false, save::Bool = true, blocks::Tuple = (),
+                       kwargs...)
     rrb = reset_time_dependent_estimator(rrb)
     attrs = resolve_jump_optimiser(rrb.opt, rd; blocks = blocks, kwargs...)
     # The bundle reduced what it carries. The head carries the rest — an initial weight

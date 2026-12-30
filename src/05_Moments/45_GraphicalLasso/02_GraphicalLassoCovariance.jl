@@ -3,11 +3,11 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the rules that rescale the assets before a graphical lasso.
 
-The `scale` field of [`GraphicalLassoCovariance`](@ref) holds the rule. The estimator divides each covariance by the scales of its two assets, solves the problem, and multiplies the solution by the scales again. The scale sets how much the penalty weighs on each pair.
+The `scaler` field of [`GraphicalLassoCovariance`](@ref) holds the rule. The estimator divides each covariance by the scales of its two assets, solves the problem, and multiplies the solution by the scales again. The scale sets how much the penalty weighs on each pair.
 
 # Interfaces
 
-To add a rule, subtype `AbstractPenaltyScale`, keep its parameters in the fields of the struct, and add the method below.
+To add a rule, subtype `AbstractPenaltyScaler`, keep its parameters in the fields of the struct, and add the method below.
 
 ## `penalty_scale`
 
@@ -24,11 +24,11 @@ To add a rule, subtype `AbstractPenaltyScale`, keep its parameters in the fields
 
 # Related
 
-  - [`CorrelationScale`](@ref)
+  - [`CorrelationScaler`](@ref)
   - [`GraphicalLassoCovariance`](@ref)
   - [`penalty_scale`](@ref)
 """
-abstract type AbstractPenaltyScale <: AbstractAlgorithm end
+abstract type AbstractPenaltyScaler <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -39,19 +39,19 @@ The solution then moves with the units of each asset, as a covariance matrix doe
 # Examples
 
 ```jldoctest
-julia> CorrelationScale()
-CorrelationScale()
+julia> CorrelationScaler()
+CorrelationScaler()
 ```
 
 # Related
 
-  - [`AbstractPenaltyScale`](@ref)
+  - [`AbstractPenaltyScaler`](@ref)
   - [`GraphicalLassoCovariance`](@ref)
   - [`penalty_scale`](@ref)
 """
-struct CorrelationScale <: AbstractPenaltyScale end
+struct CorrelationScaler <: AbstractPenaltyScaler end
 """
-    penalty_scale(scale::CorrelationScale, sigma::MatNum) -> VecNum
+    penalty_scale(scale::CorrelationScaler, sigma::MatNum) -> VecNum
     penalty_scale(scale::Nothing, sigma::MatNum) -> VecNum
 
 Return the scale of each asset for the penalty of a graphical lasso.
@@ -60,7 +60,7 @@ Return the scale of each asset for the penalty of a graphical lasso.
 
 The method that Julia selects is the algorithm.
 
- 1. [`CorrelationScale`](@ref): the square roots of the diagonal of `sigma`.
+ 1. [`CorrelationScaler`](@ref): the square roots of the diagonal of `sigma`.
  2. `nothing`: a vector of ones, which leaves the covariances as they are.
 
 # Arguments
@@ -74,10 +74,10 @@ The method that Julia selects is the algorithm.
 
 # Related
 
-  - [`AbstractPenaltyScale`](@ref)
+  - [`AbstractPenaltyScaler`](@ref)
   - [`GraphicalLassoCovariance`](@ref)
 """
-function penalty_scale(::CorrelationScale, sigma::MatNum)
+function penalty_scale(::CorrelationScaler, sigma::MatNum)
     return sqrt.(LinearAlgebra.diag(sigma))
 end
 function penalty_scale(::Nothing, sigma::MatNum)
@@ -265,9 +265,9 @@ $(DocStringExtensions.TYPEDEF)
 
 Penalises every entry of the precision matrix, with the diagonal.
 
-The problem is that of [`OffDiagonalPenalty`](@ref) on ``\\mathbf{S} + \\gamma \\mathbf{I}``. Each variance rises by the strength times the square of the scale of its asset. Under a [`CorrelationScale`](@ref) it is ``1 + \\gamma`` times the variance of the inner estimator. The higher variances lower the loss out of sample when the sample is short for its number of assets.
+The problem is that of [`OffDiagonalPenalty`](@ref) on ``\\mathbf{S} + \\gamma \\mathbf{I}``. Each variance rises by the strength times the square of the scale of its asset. Under a [`CorrelationScaler`](@ref) it is ``1 + \\gamma`` times the variance of the inner estimator. The higher variances lower the loss out of sample when the sample is short for its number of assets.
 
-`constant` sets the variance of an asset whose own variance is zero. It has an effect when the asset has a scale, as with `scale = nothing`. Under a [`CorrelationScale`](@ref) the scale of the asset is zero, and ``1 + \\gamma`` times zero is zero, so each rule keeps the variance of zero.
+`constant` sets the variance of an asset whose own variance is zero. It has an effect when the asset has a scale, as with `scaler = nothing`. Under a [`CorrelationScaler`](@ref) the scale of the asset is zero, and ``1 + \\gamma`` times zero is zero, so each rule keeps the variance of zero.
 
 # Fields
 
@@ -385,7 +385,7 @@ Where:
   - ``\\mathbf{\\Theta}``: Precision matrix of the scaled assets.
   - ``\\hat{\\mathbf{\\Sigma}}``: Covariance matrix of `ce`.
   - ``\\mathbf{\\Sigma}``: Covariance matrix of the estimator.
-  - ``d_{i}``: Scale of asset ``i``, which `scale` sets.
+  - ``d_{i}``: Scale of asset ``i``, which `scaler` sets.
 
 The inverse ``\\mathbf{W} = \\hat{\\mathbf{\\Theta}}^{-1}`` obeys the conditions of the optimum. On the diagonal, ``W_{i i} = S_{i i} + \\delta``. Off it, ``W_{i j} = S_{i j} + \\gamma \\operatorname{sign}(\\hat{\\Theta}_{i j})`` for an entry that is not zero, and ``\\lvert W_{i j} - S_{i j} \\rvert \\leq \\gamma`` for a zero. For two assets, ``W_{1 2} = \\operatorname{sign}(S_{1 2}) \\max(\\lvert S_{1 2} \\rvert - \\gamma, 0)``. Every pair is zero at and above ``\\gamma_{\\max} = \\max_{i \\neq j} \\lvert S_{i j} \\rvert``, and the estimate is then diagonal.
 
@@ -399,7 +399,7 @@ $(DocStringExtensions.FIELDS)
         ce::StatsBase.CovarianceEstimator = Covariance(),
         pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
         strength::AbstractPenaltyStrength = MiddleOfPath(; ratio = 1e-2),
-        scale::Option{<:AbstractPenaltyScale} = CorrelationScale(),
+        scaler::Option{<:AbstractPenaltyScaler} = CorrelationScaler(),
         penalty::AbstractMatrixPenalty = OffDiagonalPenalty(),
         alg::CoordinateDescent = CoordinateDescent(),
         gap_tol::Real = 1e-12,
@@ -446,7 +446,7 @@ julia> count(iszero, graphical_lasso(ce, X).theta)
 # Related
 
   - [`AbstractPenaltyStrength`](@ref)
-  - [`AbstractPenaltyScale`](@ref)
+  - [`AbstractPenaltyScaler`](@ref)
   - [`AbstractMatrixPenalty`](@ref)
   - [`GraphicalLassoResult`](@ref)
   - [`graphical_lasso`](@ref)
@@ -475,7 +475,7 @@ julia> count(iszero, graphical_lasso(ce, X).theta)
     """
     The rule that scales the assets before the penalty applies, or `nothing` to penalise the covariances as they are.
     """
-    scale
+    scaler
     """
     The rule that states whether the diagonal of the precision matrix takes the penalty.
     """
@@ -499,7 +499,7 @@ julia> count(iszero, graphical_lasso(ce, X).theta)
     function GraphicalLassoCovariance(ce::StatsBase.CovarianceEstimator,
                                       pdm::Option{<:AbstractPositiveDefiniteEstimator},
                                       strength::AbstractPenaltyStrength,
-                                      scale::Option{<:AbstractPenaltyScale},
+                                      scaler::Option{<:AbstractPenaltyScaler},
                                       penalty::AbstractMatrixPenalty,
                                       alg::CoordinateDescent, gap_tol::Real,
                                       max_iters::Integer,
@@ -508,7 +508,7 @@ julia> count(iszero, graphical_lasso(ce, X).theta)
         @argcheck(gap_tol >= zero(gap_tol),
                   DomainError(gap_tol, "gap_tol must not be negative"))
         @argcheck(max_iters >= 1, DomainError(max_iters, "max_iters must be at least 1"))
-        fs = (ce, pdm, strength, scale, penalty, alg, gap_tol, max_iters, cache)
+        fs = (ce, pdm, strength, scaler, penalty, alg, gap_tol, max_iters, cache)
         return new{map(typeof, fs)...}(fs...)
     end
 end
@@ -516,12 +516,12 @@ function GraphicalLassoCovariance(; ce::StatsBase.CovarianceEstimator = Covarian
                                   pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
                                   strength::AbstractPenaltyStrength = MiddleOfPath(;
                                                                                    ratio = 1e-2),
-                                  scale::Option{<:AbstractPenaltyScale} = CorrelationScale(),
+                                  scaler::Option{<:AbstractPenaltyScaler} = CorrelationScaler(),
                                   penalty::AbstractMatrixPenalty = OffDiagonalPenalty(),
                                   alg::CoordinateDescent = CoordinateDescent(),
                                   gap_tol::Real = 1e-12, max_iters::Integer = 1_000,
                                   cache::Option{<:AbstractPartialFitState} = nothing)::GraphicalLassoCovariance
-    return GraphicalLassoCovariance(ce, pdm, strength, scale, penalty, alg, gap_tol,
+    return GraphicalLassoCovariance(ce, pdm, strength, scaler, penalty, alg, gap_tol,
                                     max_iters, cache)
 end
 """
@@ -546,7 +546,7 @@ Renders every field of a [`GraphicalLassoCovariance`](@ref) except `cache`.
   - [`set_show_nothing_fields!`](@ref)
 """
 function show_fields(::GraphicalLassoCovariance)
-    return (:ce, :pdm, :strength, :scale, :penalty, :alg, :gap_tol, :max_iters)
+    return (:ce, :pdm, :strength, :scaler, :penalty, :alg, :gap_tol, :max_iters)
 end
 """
     const GraphicalLassoCovariance_NoCache = GraphicalLassoCovariance{<:Any, <:Any, <:Any, <:Any, <:Any, <:Any,
@@ -694,7 +694,7 @@ Repair and scale the block of a covariance matrix that a graphical lasso solves.
   - [`GraphicalLassoCovariance`](@ref)
 """
 function graphical_lasso_problem(pdm::Option{<:AbstractPositiveDefiniteEstimator},
-                                 scale::Option{<:AbstractPenaltyScale}, sigma::MatNum,
+                                 scale::Option{<:AbstractPenaltyScaler}, sigma::MatNum,
                                  idx::VecInt)
     block = sigma[idx, idx]
     assert_finite_block(block)
@@ -773,7 +773,7 @@ function graphical_lasso_fit!(ce::GraphicalLassoCovariance, sigma::MatNum,
     S, d = if isempty(idx)
         sigma[idx, idx], zeros(eltype(sigma), 0)
     else
-        graphical_lasso_problem(ce.pdm, ce.scale, sigma, idx)
+        graphical_lasso_problem(ce.pdm, ce.scaler, sigma, idx)
     end
     g, curve = graphical_lasso_strength(ce.strength, ce, S, smp)
     @argcheck(isfinite(g) && g >= zero(g),
@@ -867,7 +867,7 @@ function graphical_lasso_constant!(sigma::MatNum, theta::MatNum,
         return nothing
     end
     k = findall(isfinite, s)
-    d = penalty_scale(ce.scale, sigma[k, k])
+    d = penalty_scale(ce.scaler, sigma[k, k])
     assert_nonempty_nonneg_finite_val(d, :d)
     for (j, dj) in zip(k, d)
         if iszero(s[j])
@@ -1289,9 +1289,8 @@ function assert_centre_rows(ce::GraphicalLassoCovariance, X::MatNum, dims::Int,
 end
 function fixed_centre_rows_message(ce::GraphicalLassoCovariance, X::MatNum,
                                    pnl::Option{<:AssetPanel},
-                                   active_mask::Option{<:AbstractMatrix{<:Bool}},
-                                   off_hull::Bool)
-    return fixed_centre_rows_message(ce.ce, X, pnl, active_mask, off_hull)
+                                   amsk::Option{<:AbstractMatrix{<:Bool}}, off_hull::Bool)
+    return fixed_centre_rows_message(ce.ce, X, pnl, amsk, off_hull)
 end
 function fold_mask_keywords(ce::GraphicalLassoCovariance, amsk, emsk)
     return fold_mask_keywords(ce.ce, amsk, emsk)
@@ -1326,7 +1325,7 @@ function robust_fit_keywords(ce::GraphicalLassoCovariance)
     return robust_fit_keywords(ce.ce)
 end
 
-export CorrelationScale, FullMatrixPenalty, GraphicalLassoCovariance, OffDiagonalPenalty,
+export CorrelationScaler, FullMatrixPenalty, GraphicalLassoCovariance, OffDiagonalPenalty,
        PenalisedConstantAsset, UnpenalisedConstantAsset, graphical_lasso
-public AbstractConstantAssetRule, AbstractMatrixPenalty, AbstractPenaltyScale,
+public AbstractConstantAssetRule, AbstractMatrixPenalty, AbstractPenaltyScaler,
        GraphicalLassoResult, constant_asset_variance, diagonal_penalty, penalty_scale

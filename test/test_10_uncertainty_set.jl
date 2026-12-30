@@ -12,12 +12,12 @@ struct Ticket776PriorUCS <: PortfolioOptimisers.AbstractPriorUncertaintySetEstim
 struct Ticket776BarePriorUCS <: PortfolioOptimisers.AbstractPriorUncertaintySetEstimator end
 function PortfolioOptimisers.mu_ucs(::Ticket776PriorUCS,
                                     pr::PortfolioOptimisers.AbstractPriorResult; kwargs...)
-    return BoxUncertaintySet(; lb = pr.mu .- 1, ub = pr.mu .+ 1, val = pr.mu)
+    return BoxUncertaintySet(; lb = pr.mu .- 1, ub = pr.mu .+ 1, centre = pr.mu)
 end
 function PortfolioOptimisers.sigma_ucs(::Ticket776PriorUCS,
                                        pr::PortfolioOptimisers.AbstractPriorResult;
                                        kwargs...)
-    return BoxUncertaintySet(; lb = pr.sigma .- 1, ub = pr.sigma .+ 1, val = pr.sigma)
+    return BoxUncertaintySet(; lb = pr.sigma .- 1, ub = pr.sigma .+ 1, centre = pr.sigma)
 end
 function PortfolioOptimisers.ucs(ue::Ticket776PriorUCS,
                                  pr::PortfolioOptimisers.AbstractPriorResult; kwargs...)
@@ -55,9 +55,9 @@ end
             @test SignedL1UncertaintySet(; ep = 0.1, en = 0.2).en == 0.2
             @test_throws DomainError SignedL1UncertaintySet(; ep = -0.1, en = 0.2)
             @test_throws DomainError SignedL1UncertaintySet(; ep = 0.1, en = -0.2)
-            @test_throws DomainError L1UncertaintySetAlgorithm(; method = -1.0)
-            @test_throws DomainError SignedL1UncertaintySetAlgorithm(; mp = -1.0)
-            @test_throws DomainError SignedL1UncertaintySetAlgorithm(; mm = -1.0)
+            @test_throws DomainError L1UncertaintySetAlgorithm(; radius = -1.0)
+            @test_throws DomainError SignedL1UncertaintySetAlgorithm(; radius_pos = -1.0)
+            @test_throws DomainError SignedL1UncertaintySetAlgorithm(; radius_neg = -1.0)
             @test_throws DomainError ActiveAssetsUncertaintyAlgorithm(; active = 0)
             @test_throws DomainError ActiveAssetsUncertaintyAlgorithm(; active = 0.0)
             @test_throws DomainError ActiveAssetsUncertaintyAlgorithm(; active = 1.0)
@@ -145,7 +145,7 @@ end
             end
             # alg must be one of the two L1 shapes.
             @test_throws ArgumentError CharacteristicUncertaintySet(;
-                                                                    alg = BoxUncertaintySetAlgorithm())
+                                                                    shape = BoxUncertaintySetAlgorithm())
         end
         @testset "Mean-only: ucs and sigma_ucs throw" begin
             # The l1 ball bounds a characteristic vector; the paper defines no covariance
@@ -159,29 +159,29 @@ end
         end
         @testset "Explicit radius passes through" begin
             ue = CharacteristicUncertaintySet(;
-                                              alg = L1UncertaintySetAlgorithm(;
-                                                                              method = 0.0123))
+                                              shape = L1UncertaintySetAlgorithm(;
+                                                                                radius = 0.0123))
             s = mu_ucs(ue, rdl1)
             @test s.eps == 0.0123
             @test isnothing(s.sd)
             ues = CharacteristicUncertaintySet(;
-                                               alg = SignedL1UncertaintySetAlgorithm(;
-                                                                                     mp = 0.02,
-                                                                                     mm = 0.03,
-                                                                                     scaled = false))
+                                               shape = SignedL1UncertaintySetAlgorithm(;
+                                                                                       radius_pos = 0.02,
+                                                                                       radius_neg = 0.03,
+                                                                                       scaled = false))
             ss = mu_ucs(ues, rdl1)
             @test (ss.ep, ss.en) == (0.02, 0.03)
         end
         @testset "scaled toggles the sigma scaling (S vs A1)" begin
             unscaled = mu_ucs(CharacteristicUncertaintySet(;
-                                                           alg = L1UncertaintySetAlgorithm(;
-                                                                                           method = 0.01,
-                                                                                           scaled = false)),
+                                                           shape = L1UncertaintySetAlgorithm(;
+                                                                                             radius = 0.01,
+                                                                                             scaled = false)),
                               rdl1)
             scaled = mu_ucs(CharacteristicUncertaintySet(;
-                                                         alg = L1UncertaintySetAlgorithm(;
-                                                                                         method = 0.01,
-                                                                                         scaled = true)),
+                                                         shape = L1UncertaintySetAlgorithm(;
+                                                                                           radius = 0.01,
+                                                                                           scaled = true)),
                             rdl1)
             @test isnothing(unscaled.sd)
             @test isapprox(scaled.sd, sd_hat)
@@ -190,32 +190,32 @@ end
             # active as a count and as a fraction of the universe must agree.
             for q in 1:(N - 1)
                 ue = CharacteristicUncertaintySet(;
-                                                  alg = L1UncertaintySetAlgorithm(;
-                                                                                  method = ActiveAssetsUncertaintyAlgorithm(;
-                                                                                                                            active = q)))
+                                                  shape = L1UncertaintySetAlgorithm(;
+                                                                                    radius = ActiveAssetsUncertaintyAlgorithm(;
+                                                                                                                              active = q)))
                 @test isapprox(mu_ucs(ue, rdl1).eps, (g(q) + g(q + 1)) / 2)
             end
             frac = mu_ucs(CharacteristicUncertaintySet(;
-                                                       alg = L1UncertaintySetAlgorithm(;
-                                                                                       method = ActiveAssetsUncertaintyAlgorithm(;
-                                                                                                                                 active = 0.2))),
+                                                       shape = L1UncertaintySetAlgorithm(;
+                                                                                         radius = ActiveAssetsUncertaintyAlgorithm(;
+                                                                                                                                   active = 0.2))),
                           rdl1)
             @test isapprox(frac.eps, (g(4) + g(5)) / 2)
             # Top of the ladder: any radius above g(N) activates everything, so the
             # calibration continues the final increment rather than sitting on the boundary.
             top = mu_ucs(CharacteristicUncertaintySet(;
-                                                      alg = L1UncertaintySetAlgorithm(;
-                                                                                      method = ActiveAssetsUncertaintyAlgorithm(;
-                                                                                                                                active = N))),
+                                                      shape = L1UncertaintySetAlgorithm(;
+                                                                                        radius = ActiveAssetsUncertaintyAlgorithm(;
+                                                                                                                                  active = N))),
                          rdl1)
             @test top.eps > g(N)
         end
         @testset "Corollary 11: scaled calibration uses the volatility-adjusted ladder" begin
             ue = CharacteristicUncertaintySet(;
-                                              alg = L1UncertaintySetAlgorithm(;
-                                                                              method = ActiveAssetsUncertaintyAlgorithm(;
-                                                                                                                        active = 4),
-                                                                              scaled = true))
+                                              shape = L1UncertaintySetAlgorithm(;
+                                                                                radius = ActiveAssetsUncertaintyAlgorithm(;
+                                                                                                                          active = 4),
+                                                                                scaled = true))
             s = mu_ucs(ue, rdl1)
             @test isapprox(s.eps, (gs(4) + gs(5)) / 2)
             # The scaled ladder is a genuinely different one.
@@ -226,17 +226,17 @@ end
                    sum(mu_t[N - m + 1] - mu_t[N - j + 1] for j in 1:m)
             # active counts assets; each paired ladder entry activates two.
             ue = CharacteristicUncertaintySet(;
-                                              alg = L1UncertaintySetAlgorithm(;
-                                                                              method = ActiveAssetsUncertaintyAlgorithm(;
-                                                                                                                        active = 8),
-                                                                              paired = true))
+                                              shape = L1UncertaintySetAlgorithm(;
+                                                                                radius = ActiveAssetsUncertaintyAlgorithm(;
+                                                                                                                          active = 8),
+                                                                                paired = true))
             @test isapprox(mu_ucs(ue, rdl1).eps, (f(4) + f(5)) / 2)
             # The paired ladder differs from the long-only one.
             unpaired = CharacteristicUncertaintySet(;
-                                                    alg = L1UncertaintySetAlgorithm(;
-                                                                                    method = ActiveAssetsUncertaintyAlgorithm(;
-                                                                                                                              active = 8),
-                                                                                    paired = false))
+                                                    shape = L1UncertaintySetAlgorithm(;
+                                                                                      radius = ActiveAssetsUncertaintyAlgorithm(;
+                                                                                                                                active = 8),
+                                                                                      paired = false))
             @test !isapprox(mu_ucs(ue, rdl1).eps, mu_ucs(unpaired, rdl1).eps)
         end
         @testset "Ties across the cut are rejected, not silently mis-calibrated" begin
@@ -246,9 +246,9 @@ end
             Xt[:, 2] .= Xt[:, 1]                      # assets 1 and 2 now identical
             rdt = ReturnsResult(; X = Xt, nx = string.("A", 1:N))
             ue = CharacteristicUncertaintySet(;
-                                              alg = L1UncertaintySetAlgorithm(;
-                                                                              method = ActiveAssetsUncertaintyAlgorithm(;
-                                                                                                                        active = 1)))
+                                              shape = L1UncertaintySetAlgorithm(;
+                                                                                radius = ActiveAssetsUncertaintyAlgorithm(;
+                                                                                                                          active = 1)))
             @test_throws DomainError mu_ucs(ue, rdt)
         end
         @testset "The ladder starts at zero and never falls (#579)" begin
@@ -269,10 +269,10 @@ end
                          settings = Dict("verbose" => false))
             function solve_long_only(q, scaled)
                 ue = CharacteristicUncertaintySet(;
-                                                  alg = L1UncertaintySetAlgorithm(;
-                                                                                  method = ActiveAssetsUncertaintyAlgorithm(;
-                                                                                                                            active = q),
-                                                                                  scaled = scaled))
+                                                  shape = L1UncertaintySetAlgorithm(;
+                                                                                    radius = ActiveAssetsUncertaintyAlgorithm(;
+                                                                                                                              active = q),
+                                                                                    scaled = scaled))
                 opt = JuMPOptimiser(; slv = slv, bgt = 1.0,
                                     wb = WeightBounds(; lb = 0.0, ub = 1.0),
                                     ret = ArithmeticReturn(; ucs = ue))
@@ -292,10 +292,10 @@ end
             # The paired ladder activates the same count, split into two equal legs.
             function solve_paired(active)
                 ue = CharacteristicUncertaintySet(;
-                                                  alg = L1UncertaintySetAlgorithm(;
-                                                                                  method = ActiveAssetsUncertaintyAlgorithm(;
-                                                                                                                            active = active),
-                                                                                  paired = true))
+                                                  shape = L1UncertaintySetAlgorithm(;
+                                                                                    radius = ActiveAssetsUncertaintyAlgorithm(;
+                                                                                                                              active = active),
+                                                                                    paired = true))
                 opt = JuMPOptimiser(; slv = slv, bgt = 0.0, sbgt = 0.5,
                                     wb = WeightBounds(; lb = -1.0, ub = 1.0),
                                     ret = ArithmeticReturn(; ucs = ue))
@@ -318,8 +318,8 @@ end
             @test_throws Exception PortfolioOptimisers.l1_eps_from_ladder(alg, Float64[], 1)
             # A paired calibration needs a pair.
             @test_throws ArgumentError mu_ucs(CharacteristicUncertaintySet(;
-                                                                           alg = L1UncertaintySetAlgorithm(;
-                                                                                                           paired = true)),
+                                                                           shape = L1UncertaintySetAlgorithm(;
+                                                                                                             paired = true)),
                                               ReturnsResult(; X = X[:, 1:1], nx = ["A1"]))
             # A number is a passthrough on both resolution routes.
             @test PortfolioOptimisers.l1_eps_from_ladder(0.5) == 0.5
@@ -332,10 +332,10 @@ end
             No = N + 1
             rdo = ReturnsResult(; X = hcat(X, X[:, 1] .+ 0.001), nx = string.("B", 1:No))
             eps_of(a) = mu_ucs(CharacteristicUncertaintySet(;
-                                                            alg = L1UncertaintySetAlgorithm(;
-                                                                                            method = ActiveAssetsUncertaintyAlgorithm(;
-                                                                                                                                      active = a),
-                                                                                            paired = true)),
+                                                            shape = L1UncertaintySetAlgorithm(;
+                                                                                              radius = ActiveAssetsUncertaintyAlgorithm(;
+                                                                                                                                        active = a),
+                                                                                              paired = true)),
                                rdo).eps
             @test eps_of(2 * (No ÷ 2)) == eps_of(No) == eps_of(2 * No)
         end
@@ -343,10 +343,10 @@ end
             # Both targets name pairs, and one mode rounds an odd count and the matching
             # fraction, so the two name the same number of pairs. An exact half rounds up.
             paired_eps(a) = mu_ucs(CharacteristicUncertaintySet(;
-                                                                alg = L1UncertaintySetAlgorithm(;
-                                                                                                method = ActiveAssetsUncertaintyAlgorithm(;
-                                                                                                                                          active = a),
-                                                                                                paired = true)),
+                                                                shape = L1UncertaintySetAlgorithm(;
+                                                                                                  radius = ActiveAssetsUncertaintyAlgorithm(;
+                                                                                                                                            active = a),
+                                                                                                  paired = true)),
                                    rdl1).eps
             @test paired_eps(4) == paired_eps(4 / N)
             @test paired_eps(8) == paired_eps(8 / N)
@@ -358,12 +358,12 @@ end
         rng = StableRNG(123456789)
         ues = [DeltaUncertaintySet(;),
                NormalUncertaintySet(; pe = EmpiricalPrior(), rng = rng,
-                                    alg = BoxUncertaintySetAlgorithm(), seed = 987654321),
-               ARCHUncertaintySet(; alg = BoxUncertaintySetAlgorithm(), rng = rng,
+                                    shape = BoxUncertaintySetAlgorithm(), seed = 987654321),
+               ARCHUncertaintySet(; shape = BoxUncertaintySetAlgorithm(), rng = rng,
                                   bootstrap = StationaryBootstrap(), seed = 987654321),
-               ARCHUncertaintySet(; alg = BoxUncertaintySetAlgorithm(), rng = rng,
+               ARCHUncertaintySet(; shape = BoxUncertaintySetAlgorithm(), rng = rng,
                                   bootstrap = MovingBootstrap(), seed = 987654321),
-               ARCHUncertaintySet(; alg = BoxUncertaintySetAlgorithm(), rng = rng,
+               ARCHUncertaintySet(; shape = BoxUncertaintySetAlgorithm(), rng = rng,
                                   bootstrap = CircularBootstrap(), seed = 987654321)]
         df = CSV.read(joinpath(@__DIR__, "assets/BoxUncertaintySet.csv.gz"), DataFrame)
         for (i, ue) in pairs(ues)
@@ -415,16 +415,16 @@ end
         mu_set = mu_ucs(ue, X)
         @test all(iszero, mu_set.lb)
         @test (mu_set.ub .- mu_set.lb) ./ 2 ≈ dmu .* abs.(pr.mu)
-        @test mu_set.val == pr.mu
+        @test mu_set.centre == pr.mu
         @test pr.mu[2] < 0
         half = (mu_set.ub .- mu_set.lb) ./ 2
-        @test mu_set.val[2] - half[2] < mu_set.val[2] < mu_set.val[2] + half[2]
+        @test mu_set.centre[2] - half[2] < mu_set.centre[2] < mu_set.centre[2] + half[2]
         # The covariance axis writes absolute bounds. They order entry by entry, on a
         # negative entry as much as on a positive one.
         sigma_set = sigma_ucs(ue, X)
         @test sigma_set.lb ≈ pr.sigma .- dsigma .* abs.(pr.sigma)
         @test sigma_set.ub ≈ pr.sigma .+ dsigma .* abs.(pr.sigma)
-        @test sigma_set.val == pr.sigma
+        @test sigma_set.centre == pr.sigma
         @test all(sigma_set.lb .<= pr.sigma .<= sigma_set.ub)
         @test any(pr.sigma .< 0)
         @test diag(sigma_set.ub) ≈ (1 + dsigma) .* diag(pr.sigma)
@@ -458,37 +458,37 @@ end
     @testset "Ellipsoidal Uncertainty sets" begin
         rng = StableRNG(123456789)
         ues = [NormalUncertaintySet(; pe = EmpiricalPrior(), rng = rng, seed = 987654321,
-                                    alg = EllipsoidalUncertaintySetAlgorithm(;
-                                                                             diagonal = true,
-                                                                             method = NormalKUncertaintyAlgorithm())),
+                                    shape = EllipsoidalUncertaintySetAlgorithm(;
+                                                                               diagonal = true,
+                                                                               radius = NormalKUncertaintyAlgorithm())),
                NormalUncertaintySet(; pe = EmpiricalPrior(), rng = rng, seed = 987654321,
-                                    alg = EllipsoidalUncertaintySetAlgorithm(;
-                                                                             diagonal = false,
-                                                                             method = GeneralKUncertaintyAlgorithm())),
+                                    shape = EllipsoidalUncertaintySetAlgorithm(;
+                                                                               diagonal = false,
+                                                                               radius = GeneralKUncertaintyAlgorithm())),
                NormalUncertaintySet(; pe = EmpiricalPrior(), rng = rng, seed = 987654321,
-                                    alg = EllipsoidalUncertaintySetAlgorithm(;
-                                                                             diagonal = true,
-                                                                             method = ChiSquaredKUncertaintyAlgorithm())),
+                                    shape = EllipsoidalUncertaintySetAlgorithm(;
+                                                                               diagonal = true,
+                                                                               radius = ChiSquaredKUncertaintyAlgorithm())),
                NormalUncertaintySet(; pe = EmpiricalPrior(), rng = rng, seed = 987654321,
-                                    alg = EllipsoidalUncertaintySetAlgorithm(;
-                                                                             diagonal = true,
-                                                                             method = 10)),
+                                    shape = EllipsoidalUncertaintySetAlgorithm(;
+                                                                               diagonal = true,
+                                                                               radius = 10)),
                ARCHUncertaintySet(;
-                                  alg = EllipsoidalUncertaintySetAlgorithm(;
-                                                                           diagonal = true,
-                                                                           method = NormalKUncertaintyAlgorithm()),
+                                  shape = EllipsoidalUncertaintySetAlgorithm(;
+                                                                             diagonal = true,
+                                                                             radius = NormalKUncertaintyAlgorithm()),
                                   rng = rng, seed = 987654321,
                                   bootstrap = StationaryBootstrap()),
                ARCHUncertaintySet(;
-                                  alg = EllipsoidalUncertaintySetAlgorithm(;
-                                                                           diagonal = false,
-                                                                           method = GeneralKUncertaintyAlgorithm()),
+                                  shape = EllipsoidalUncertaintySetAlgorithm(;
+                                                                             diagonal = false,
+                                                                             radius = GeneralKUncertaintyAlgorithm()),
                                   rng = rng, seed = 987654321,
                                   bootstrap = MovingBootstrap()),
                ARCHUncertaintySet(;
-                                  alg = EllipsoidalUncertaintySetAlgorithm(;
-                                                                           diagonal = true,
-                                                                           method = ChiSquaredKUncertaintyAlgorithm()),
+                                  shape = EllipsoidalUncertaintySetAlgorithm(;
+                                                                             diagonal = true,
+                                                                             radius = ChiSquaredKUncertaintyAlgorithm()),
                                   rng = rng, seed = 987654321,
                                   bootstrap = CircularBootstrap())]
         df = CSV.read(joinpath(@__DIR__, "assets/EllipsoidalUncertaintySet.csv.gz"),
@@ -588,9 +588,10 @@ end
         # ChiSq: the degrees of freedom is the DIMENSION of the ellipsoid, so the two axes
         # must disagree, and n_sim must not enter at all.
         chisq = EllipsoidalUncertaintySetAlgorithm(;
-                                                   method = ChiSquaredKUncertaintyAlgorithm(),
+                                                   radius = ChiSquaredKUncertaintyAlgorithm(),
                                                    diagonal = true)
-        mu_set, sigma_set = ucs(NormalUncertaintySet(; alg = chisq, q = q, seed = 1), X)
+        mu_set, sigma_set = ucs(NormalUncertaintySet(; shape = chisq, alpha = q, seed = 1),
+                                X)
         @test isapprox(mu_set.k,
                        sqrt(PortfolioOptimisers.Distributions.cquantile(PortfolioOptimisers.Distributions.Chisq(N),
                                                                         q)))
@@ -599,8 +600,8 @@ end
                                                                         q)))
         @test mu_set.k != sigma_set.k
         for n_sim in (10, 5000)
-            other = ucs(NormalUncertaintySet(; alg = chisq, q = q, seed = 1, n_sim = n_sim),
-                        X)
+            other = ucs(NormalUncertaintySet(; shape = chisq, alpha = q, seed = 1,
+                                             n_sim = n_sim), X)
             @test other[1].k == mu_set.k
             @test other[2].k == sigma_set.k
         end
@@ -608,9 +609,9 @@ end
         # NormalK on the mean axis: the empirical radius of a normal sample must land on the
         # chi-squared closed form, which is the same quantity computed two ways.
         normalk = EllipsoidalUncertaintySetAlgorithm(;
-                                                     method = NormalKUncertaintyAlgorithm(),
+                                                     radius = NormalKUncertaintyAlgorithm(),
                                                      diagonal = false)
-        k_emp = mu_ucs(NormalUncertaintySet(; alg = normalk, q = q, seed = 1,
+        k_emp = mu_ucs(NormalUncertaintySet(; shape = normalk, alpha = q, seed = 1,
                                             n_sim = 20_000), X).k
         @test isapprox(k_emp,
                        sqrt(PortfolioOptimisers.Distributions.cquantile(PortfolioOptimisers.Distributions.Chisq(N),
@@ -622,20 +623,21 @@ end
     @testset "A set carries the quantity it bounds (ADR 0050)" begin
         pr_ref = prior(EmpiricalPrior(), rd.X)
         @testset "The field is optional and validated" begin
-            @test isnothing(BoxUncertaintySet(; lb = [0.1, 0.2], ub = [0.3, 0.4]).val)
-            @test BoxUncertaintySet(; lb = [0.1, 0.2], ub = [0.3, 0.4], val = [1.0, 2.0]).val ==
-                  [1.0, 2.0]
+            @test isnothing(BoxUncertaintySet(; lb = [0.1, 0.2], ub = [0.3, 0.4]).centre)
+            @test BoxUncertaintySet(; lb = [0.1, 0.2], ub = [0.3, 0.4],
+                                    centre = [1.0, 2.0]).centre == [1.0, 2.0]
             @test_throws DimensionMismatch BoxUncertaintySet(; lb = [0.1, 0.2],
                                                              ub = [0.3, 0.4],
-                                                             val = [1.0, 2.0, 3.0])
+                                                             centre = [1.0, 2.0, 3.0])
             @test isnothing(EllipsoidalUncertaintySet(; sigma = [1.0 0.0; 0.0 1.0], k = 2.0,
-                                                      class = MuUncertaintySetClass()).val)
+                                                      class = MuUncertaintySetClass()).centre)
             @test_throws DimensionMismatch EllipsoidalUncertaintySet(;
                                                                      sigma = [1.0 0.0;
                                                                               0.0 1.0],
                                                                      k = 2.0,
                                                                      class = MuUncertaintySetClass(),
-                                                                     val = [1.0, 2.0, 3.0])
+                                                                     centre = [1.0, 2.0,
+                                                                               3.0])
             @test isnothing(L1UncertaintySet(; eps = 0.1).mu)
             @test L1UncertaintySet(; eps = 0.1, mu = [1.0, 2.0]).mu == [1.0, 2.0]
             @test_throws DimensionMismatch L1UncertaintySet(; eps = 0.1, sd = [1.0, 2.0],
@@ -646,37 +648,37 @@ end
                                                                   sd = [1.0, 2.0],
                                                                   mu = [1.0, 2.0, 3.0])
             # The pre-fix positional arities still construct, and carry nothing.
-            @test isnothing(BoxUncertaintySet([0.1, 0.2], [0.3, 0.4]).val)
+            @test isnothing(BoxUncertaintySet([0.1, 0.2], [0.3, 0.4]).centre)
             @test isnothing(EllipsoidalUncertaintySet([1.0 0.0; 0.0 1.0], 2.0,
-                                                      MuUncertaintySetClass()).val)
+                                                      MuUncertaintySetClass()).centre)
             @test isnothing(L1UncertaintySet(0.1, nothing).mu)
             @test isnothing(SignedL1UncertaintySet(0.1, 0.2, nothing).mu)
         end
         @testset "Every producer populates it" begin
             rng = StableRNG(123456789)
             ues = [DeltaUncertaintySet(;),
-                   NormalUncertaintySet(; rng = rng, alg = BoxUncertaintySetAlgorithm(),
+                   NormalUncertaintySet(; rng = rng, shape = BoxUncertaintySetAlgorithm(),
                                         seed = 987654321),
                    NormalUncertaintySet(; rng = rng, seed = 987654321,
-                                        alg = EllipsoidalUncertaintySetAlgorithm(;
-                                                                                 method = ChiSquaredKUncertaintyAlgorithm())),
-                   ARCHUncertaintySet(; alg = BoxUncertaintySetAlgorithm(), rng = rng,
+                                        shape = EllipsoidalUncertaintySetAlgorithm(;
+                                                                                   radius = ChiSquaredKUncertaintyAlgorithm())),
+                   ARCHUncertaintySet(; shape = BoxUncertaintySetAlgorithm(), rng = rng,
                                       bootstrap = StationaryBootstrap(), seed = 987654321),
                    ARCHUncertaintySet(;
-                                      alg = EllipsoidalUncertaintySetAlgorithm(;
-                                                                               method = ChiSquaredKUncertaintyAlgorithm()),
+                                      shape = EllipsoidalUncertaintySetAlgorithm(;
+                                                                                 radius = ChiSquaredKUncertaintyAlgorithm()),
                                       rng = rng, bootstrap = CircularBootstrap(),
                                       seed = 987654321)]
             for ue in ues
                 mu_set, sigma_set = ucs(ue, rd.X)
-                @test mu_set.val == pr_ref.mu
-                @test sigma_set.val == pr_ref.sigma
-                @test mu_ucs(ue, rd.X).val == pr_ref.mu
-                @test sigma_ucs(ue, rd.X).val == pr_ref.sigma
+                @test mu_set.centre == pr_ref.mu
+                @test sigma_set.centre == pr_ref.sigma
+                @test mu_ucs(ue, rd.X).centre == pr_ref.mu
+                @test sigma_ucs(ue, rd.X).centre == pr_ref.sigma
             end
             # The l1 family is mean-only, so the field is the characteristic vector itself.
             for alg in (L1UncertaintySetAlgorithm(), SignedL1UncertaintySetAlgorithm())
-                @test mu_ucs(CharacteristicUncertaintySet(; alg = alg), rd.X).mu ==
+                @test mu_ucs(CharacteristicUncertaintySet(; shape = alg), rd.X).mu ==
                       pr_ref.mu
             end
         end
@@ -692,7 +694,7 @@ end
                                                                              sigma = shape,
                                                                              k = 1.5,
                                                                              class = SigmaUncertaintySetClass(),
-                                                                             val = A),
+                                                                             centre = A),
                                              sigma = B)
             bare_a = UncertaintySetVariance(;
                                             ucs = EllipsoidalUncertaintySet(; sigma = shape,
@@ -711,7 +713,7 @@ end
             box_carried = UncertaintySetVariance(;
                                                  ucs = BoxUncertaintySet(; lb = A - abs.(A),
                                                                          ub = A + abs.(A),
-                                                                         val = A),
+                                                                         centre = A),
                                                  sigma = B)
             box_bare = UncertaintySetVariance(;
                                               ucs = BoxUncertaintySet(; lb = A - abs.(A),
@@ -723,22 +725,23 @@ end
             i = [1, 3, 5]
             lbv, ubv, valv = pr_ref.mu .- 0.1, pr_ref.mu .+ 0.1, pr_ref.mu
             bv = PortfolioOptimisers.port_opt_view(BoxUncertaintySet(; lb = lbv, ub = ubv,
-                                                                     val = valv), i)
-            @test bv.val == valv[i]
+                                                                     centre = valv), i)
+            @test bv.centre == valv[i]
             bm = PortfolioOptimisers.port_opt_view(BoxUncertaintySet(;
                                                                      lb = pr_ref.sigma .-
                                                                           0.1,
                                                                      ub = pr_ref.sigma .+
                                                                           0.1,
-                                                                     val = pr_ref.sigma), i)
-            @test bm.val == pr_ref.sigma[i, i]
+                                                                     centre = pr_ref.sigma),
+                                                   i)
+            @test bm.centre == pr_ref.sigma[i, i]
             ev = PortfolioOptimisers.port_opt_view(EllipsoidalUncertaintySet(;
                                                                              sigma = pr_ref.sigma,
                                                                              k = 1.5,
                                                                              class = MuUncertaintySetClass(),
-                                                                             val = pr_ref.mu),
+                                                                             centre = pr_ref.mu),
                                                    i)
-            @test ev.val == pr_ref.mu[i]
+            @test ev.centre == pr_ref.mu[i]
             # On the covariance ellipsoid the carried value takes the asset index, while
             # the shape matrix takes the fourth-moment index.
             N = size(pr_ref.sigma, 1)
@@ -746,9 +749,9 @@ end
                                                                              sigma = LinearAlgebra.Diagonal(ones(N^2)),
                                                                              k = 1.5,
                                                                              class = SigmaUncertaintySetClass(),
-                                                                             val = pr_ref.sigma),
+                                                                             centre = pr_ref.sigma),
                                                    i)
-            @test em.val == pr_ref.sigma[i, i]
+            @test em.centre == pr_ref.sigma[i, i]
             @test size(em.sigma, 1) == length(i)^2
             l1v = PortfolioOptimisers.port_opt_view(L1UncertaintySet(; eps = 0.1,
                                                                      sd = sqrt.(LinearAlgebra.diag(pr_ref.sigma)),
@@ -867,7 +870,7 @@ end
                                                      SigmaUncertaintySetClass())
             @test ed.k ≈ k_amb
             for d in (false, true)
-                alg = NormBallUncertaintySetAlgorithm(; method = km, diagonal = d)
+                alg = NormBallUncertaintySetAlgorithm(; radius = km, diagonal = d)
                 nb = PortfolioOptimisers.norm_ball_set(alg, 0.05, nothing, S,
                                                        SigmaUncertaintySetClass())
                 @test nb.kappa ≈ (d ? k_amb : k_free)
@@ -897,18 +900,18 @@ end
             km = ChiSquaredKUncertaintyAlgorithm()
             quant(m) = sqrt(quantile(Distributions.Chisq(m), 0.95))
             for d in (false, true)
-                ell = EllipsoidalUncertaintySetAlgorithm(; method = km, diagonal = d)
-                nb = NormBallUncertaintySetAlgorithm(; method = km, diagonal = d)
+                ell = EllipsoidalUncertaintySetAlgorithm(; radius = km, diagonal = d)
+                nb = NormBallUncertaintySetAlgorithm(; radius = km, diagonal = d)
                 want = (quant(N), quant(d ? N^2 : N * (N + 1) ÷ 2))
                 # 200 resamples, so the limit of `M - 1` does not bind.
-                for ue in (NormalUncertaintySet(; alg = ell),
-                           ARCHUncertaintySet(; alg = ell, n_sim = 200, seed = 1))
+                for ue in (NormalUncertaintySet(; shape = ell),
+                           ARCHUncertaintySet(; shape = ell, n_sim = 200, seed = 1))
                     sc, s = ucs(ue, Yc), ucs(ue, Y)
                     @test sc[1].k ≈ s[1].k ≈ want[1]
                     @test sc[2].k ≈ s[2].k ≈ want[2]
                     @test mu_ucs(ue, Yc).k == sc[1].k && sigma_ucs(ue, Yc).k == sc[2].k
                 end
-                sc = ucs(NormalUncertaintySet(; alg = nb), Yc)
+                sc = ucs(NormalUncertaintySet(; shape = nb), Yc)
                 @test sc[1].kappa ≈ want[1]
                 @test sc[2].kappa ≈ want[2]
             end
@@ -934,15 +937,16 @@ end
             N, T = 5, 120
             A = randn(rng, N, N) * 0.01
             X = randn(rng, T, N) * transpose(A)
-            ell(km) = EllipsoidalUncertaintySetAlgorithm(; method = km, diagonal = false)
+            ell(km) = EllipsoidalUncertaintySetAlgorithm(; radius = km, diagonal = false)
             sc = sigma_ucs(NormalUncertaintySet(;
-                                                alg = ell(ChiSquaredKUncertaintyAlgorithm())),
+                                                shape = ell(ChiSquaredKUncertaintyAlgorithm())),
                            X)
             # The radius at N^2 = 25, the side of the shape, given as a number.
             sa = sigma_ucs(NormalUncertaintySet(;
-                                                alg = ell(sqrt(quantile(Distributions.Chisq(25),
-                                                                        0.95)))), X)
-            sn = sigma_ucs(NormalUncertaintySet(; alg = ell(NormalKUncertaintyAlgorithm()),
+                                                shape = ell(sqrt(quantile(Distributions.Chisq(25),
+                                                                          0.95)))), X)
+            sn = sigma_ucs(NormalUncertaintySet(;
+                                                shape = ell(NormalKUncertaintyAlgorithm()),
                                                 n_sim = 20_000, rng = StableRNG(7)), X)
             @test sc.sigma == sa.sigma == sn.sigma
             @test sc.k ≈ sqrt(quantile(Distributions.Chisq(15), 0.95))
@@ -952,7 +956,7 @@ end
             @test sa.k / sn.k > 1.15
             # The coverage of each radius on errors drawn from the fitted covariance, one
             # sample covariance of T normal returns at a time.
-            Σ = sc.val
+            Σ = sc.centre
             L = LinearAlgebra.cholesky(LinearAlgebra.Symmetric(Σ)).L
             d2 = map(1:20_000) do _
                 E = Statistics.cov(randn(rng, T, N) * transpose(L)) - Σ
@@ -1058,8 +1062,8 @@ end
             for (method, invariant) in ((GeneralKUncertaintyAlgorithm(), true),
                                         (ChiSquaredKUncertaintyAlgorithm(), false),
                                         (NormalKUncertaintyAlgorithm(), false))
-                alg = EllipsoidalUncertaintySetAlgorithm(; method = method, diagonal = true)
-                ue = NormalUncertaintySet(; alg = alg, n_sim = 200, seed = 42)
+                alg = EllipsoidalUncertaintySetAlgorithm(; radius = method, diagonal = true)
+                ue = NormalUncertaintySet(; shape = alg, n_sim = 200, seed = 42)
                 mu_full, sigma_full = ucs(ue, Xf)
                 mu_sub, sigma_sub = ucs(ue, Xs)
                 mv = PortfolioOptimisers.port_opt_view(mu_full, i)
@@ -1085,12 +1089,12 @@ end
             rng = StableRNG(1357)
             Xd = randn(rng, 300, 4) * 0.01
             alg = EllipsoidalUncertaintySetAlgorithm(;
-                                                     method = ChiSquaredKUncertaintyAlgorithm())
-            ue = NormalUncertaintySet(; alg = alg, seed = 11, n_sim = 500)
+                                                     radius = ChiSquaredKUncertaintyAlgorithm())
+            ue = NormalUncertaintySet(; shape = alg, seed = 11, n_sim = 500)
             # The shape is dispatched on the prior-result arm (#1015): the returns-data
             # arm is one method per verb, and hands the fitted prior to the arm of the
             # same set without its prior.
-            ue0 = NormalUncertaintySet(; pe = nothing, alg = alg, seed = 11, n_sim = 500)
+            ue0 = NormalUncertaintySet(; pe = nothing, shape = alg, seed = 11, n_sim = 500)
             for f in (ucs, mu_ucs, sigma_ucs)
                 @test length(methods(f, (typeof(ue), Matrix{Float64}))) == 1
                 ms = methods(f, (typeof(ue0), typeof(prior(EmpiricalPrior(), Xd))))
@@ -1113,8 +1117,8 @@ end
             # A plain number and the general algorithm take the same route.
             for method in (GeneralKUncertaintyAlgorithm(), 2.5)
                 uf = NormalUncertaintySet(; seed = 11,
-                                          alg = EllipsoidalUncertaintySetAlgorithm(;
-                                                                                   method = method))
+                                          shape = EllipsoidalUncertaintySetAlgorithm(;
+                                                                                     radius = method))
                 mf, sf = ucs(uf, Xd)
                 @test mf.k == mu_ucs(uf, Xd).k
                 @test sf.k == sigma_ucs(uf, Xd).k
@@ -1183,20 +1187,20 @@ end
             rng = StableRNG(4242)
             N = 3
             Xd = randn(rng, 400, N) * 0.01
-            ue = NormalUncertaintySet(; alg = BoxUncertaintySetAlgorithm(), q = 0.05,
+            ue = NormalUncertaintySet(; shape = BoxUncertaintySetAlgorithm(), alpha = 0.05,
                                       n_sim = 4_000, seed = 1)
             pr_b = prior(ue.pe, Xd)
             Tb, sigma_mu, q = PortfolioOptimisers.normal_box_preamble(ue, pr_b, 1)
-            @test q == ue.q * 0.5
+            @test q == ue.alpha * 0.5
             @test Tb == size(Xd, 1)
             mset, sset = ucs(ue, Xd)
             # The mean box writes a WIDTH: the lower bound is zero, and the half-width
             # the consumer reads is z_{1 - q/2} times the standard error.
-            z = Distributions.cquantile(Distributions.Normal(), ue.q * 0.5)
+            z = Distributions.cquantile(Distributions.Normal(), ue.alpha * 0.5)
             @test all(iszero, mset.lb)
             @test mset.ub ≈ 2 * z * sqrt.(diag(sigma_mu))
             @test (mset.ub - mset.lb) * 0.5 ≈ z * sqrt.(diag(sigma_mu))
-            @test mset.val == pr_b.mu
+            @test mset.centre == pr_b.mu
             # The covariance bounds bracket the point estimate, and the two `posdef!`
             # calls move a bound that is already positive definite by nothing.
             @test all(sset.lb .<= pr_b.sigma .<= sset.ub)
@@ -1205,21 +1209,21 @@ end
             lb1 = copy(sset.lb)
             PortfolioOptimisers.posdef!(ue.pdm, lb1)
             @test lb1 == sset.lb
-            # The ellipsoidal route passes `ue.q` UNDIVIDED, because a radius cuts only
+            # The ellipsoidal route passes `ue.alpha` UNDIVIDED, because a radius cuts only
             # the upper tail of a distance that cannot be negative. Both routes therefore
             # cover 1 - q: the box one entry at a time, the ellipsoid jointly.
             sigma_mu_e = sigma_mu
-            k = PortfolioOptimisers.k_ucs(ChiSquaredKUncertaintyAlgorithm(), ue.q, nothing,
-                                          sigma_mu_e, size(sigma_mu_e, 1))
+            k = PortfolioOptimisers.k_ucs(ChiSquaredKUncertaintyAlgorithm(), ue.alpha,
+                                          nothing, sigma_mu_e, size(sigma_mu_e, 1))
             E = cholesky(Symmetric(sigma_mu_e)).L * randn(StableRNG(9), N, 100_000)
             d2 = vec(sum(E .* (sigma_mu_e \ E); dims = 1))
-            @test isapprox(mean(d2 .<= k^2), 1 - ue.q; atol = 5e-3)
+            @test isapprox(mean(d2 .<= k^2), 1 - ue.alpha; atol = 5e-3)
             sd = sqrt.(diag(sigma_mu_e))
             for i in 1:N
-                @test isapprox(mean(abs.(E[i, :]) .<= z * sd[i]), 1 - ue.q; atol = 5e-3)
+                @test isapprox(mean(abs.(E[i, :]) .<= z * sd[i]), 1 - ue.alpha; atol = 5e-3)
             end
             # The per-entry box is not a joint region: over N entries it covers less.
-            @test mean(vec(all(abs.(E) .<= z .* sd; dims = 1))) < 1 - ue.q
+            @test mean(vec(all(abs.(E) .<= z .* sd; dims = 1))) < 1 - ue.alpha
         end
         @testset "The projections can cross the covariance bounds, and `pdm = nothing` cannot (#2344)" begin
             # The case that the warning of `NormalUncertaintySet` documents. Each bound is
@@ -1262,16 +1266,17 @@ end
             rng = StableRNG(2468)
             N, T = 3, 400
             Xd = randn(rng, T, N) * 0.01
-            base = NormalUncertaintySet(; alg = BoxUncertaintySetAlgorithm(), q = 0.05,
-                                        n_sim = 2_000, seed = 3)
+            base = NormalUncertaintySet(; shape = BoxUncertaintySetAlgorithm(),
+                                        alpha = 0.05, n_sim = 2_000, seed = 3)
             pr_s = prior(base.pe, Xd)
             @test pr_s.eoc == (nothing, nothing)
             @test PortfolioOptimisers.choose_scaling_parameter(base, pr_s, 1) == size(Xd, 1)
             @test PortfolioOptimisers.choose_scaling_parameter(base, pr_s, 2) == size(Xd, 1)
             # The estimator's own `ens` wins over the row count, and a prior that reports
             # fewer effective observations widens the set: the width scales as T^(-1/2).
-            quarter = NormalUncertaintySet(; alg = BoxUncertaintySetAlgorithm(), q = 0.05,
-                                           n_sim = 2_000, seed = 3, ens = T / 4)
+            quarter = NormalUncertaintySet(; shape = BoxUncertaintySetAlgorithm(),
+                                           alpha = 0.05, n_sim = 2_000, seed = 3,
+                                           ens = T / 4)
             @test PortfolioOptimisers.choose_scaling_parameter(quarter, pr_s, 1) == T / 4
             m1, _ = ucs(base, Xd)
             m2, _ = ucs(quarter, Xd)
@@ -1288,8 +1293,9 @@ end
             # A joint box reads each count for its own half, so it equals the two
             # single boxes over the same prior. A set with no prior of its own reads the
             # prior result that it is given.
-            onpr = NormalUncertaintySet(; pe = nothing, alg = BoxUncertaintySetAlgorithm(),
-                                        q = 0.05, n_sim = 2_000, seed = 3)
+            onpr = NormalUncertaintySet(; pe = nothing,
+                                        shape = BoxUncertaintySetAlgorithm(), alpha = 0.05,
+                                        n_sim = 2_000, seed = 3)
             mj, sj = ucs(onpr, pr_eoc)
             mb = mu_ucs(onpr, pr_eoc)
             sb = sigma_ucs(onpr, pr_eoc)
@@ -1312,9 +1318,9 @@ end
             Xd = randn(rng, 260, 5) * 0.01
             Fd = randn(rng, 260, 2) * 0.01
             alg = EllipsoidalUncertaintySetAlgorithm(;
-                                                     method = NormalKUncertaintyAlgorithm(),
+                                                     radius = NormalKUncertaintyAlgorithm(),
                                                      diagonal = false)
-            ue = NormalUncertaintySet(; pe = FactorPrior(), alg = alg, n_sim = 200,
+            ue = NormalUncertaintySet(; pe = FactorPrior(), shape = alg, n_sim = 200,
                                       seed = 4242)
             m_pair, s_pair = ucs(ue, Xd, Fd)
             m_alone = mu_ucs(ue, Xd, Fd)
@@ -1332,9 +1338,9 @@ end
             Xd = randn(rng, 260, 5) * 0.01
             Fd = randn(rng, 260, 2) * 0.01
             alg = EllipsoidalUncertaintySetAlgorithm(;
-                                                     method = NormalKUncertaintyAlgorithm(),
+                                                     radius = NormalKUncertaintyAlgorithm(),
                                                      diagonal = false)
-            ue = NormalUncertaintySet(; pe = FactorPrior(), alg = alg, n_sim = 200,
+            ue = NormalUncertaintySet(; pe = FactorPrior(), shape = alg, n_sim = 200,
                                       seed = 4242)
             m_pair, s_pair = ucs(ue, Xd, Fd)
             @test m_pair.k == mu_ucs(ue, Xd, Fd).k
@@ -1342,7 +1348,7 @@ end
             # The box route resolves its own generator inside `sigma_normal_box_set`,
             # so there the two entry points agree entry for entry.
             ub = NormalUncertaintySet(; pe = FactorPrior(),
-                                      alg = BoxUncertaintySetAlgorithm(), n_sim = 200,
+                                      shape = BoxUncertaintySetAlgorithm(), n_sim = 200,
                                       seed = 4242)
             _, b_pair = ucs(ub, Xd, Fd)
             b_alone = sigma_ucs(ub, Xd, Fd)
@@ -1399,8 +1405,8 @@ end
             # zero and the radius stays finite, so the set is empty rather than an error.
             uee = ARCHUncertaintySet(; bootstrap = CircularBootstrap(), block_size = Tb + 1,
                                      n_sim = 20, seed = 987654321,
-                                     alg = EllipsoidalUncertaintySetAlgorithm(;
-                                                                              diagonal = false))
+                                     shape = EllipsoidalUncertaintySetAlgorithm(;
+                                                                                diagonal = false))
             emu, _ = ucs(uee, Xb)
             @test maximum(abs, emu.sigma) < 1e-30
             @test isfinite(emu.k)
@@ -1495,18 +1501,18 @@ end
             @test t1.lb != sigma_ucs(un, Xb).lb
         end
         @testset "The centre comes from pe and the width from me, so they can disagree" begin
-            # `val` is the prior's point estimate and the bounds are quantiles of the
+            # `centre` is the prior's point estimate and the bounds are quantiles of the
             # refits, so a box need not contain its own centre.
             ue = ARCHUncertaintySet(; pe = EmpiricalPrior(), me = MedianExpectedReturns(),
                                     n_sim = 250, seed = 987654321, block_size = 3)
             mset = mu_ucs(ue, Xb)
-            @test any(.!(mset.lb .<= mset.val .<= mset.ub))
+            @test any(.!(mset.lb .<= mset.centre .<= mset.ub))
             # The prior's own mean estimator agrees with the refits, and then it does not.
             agree = ARCHUncertaintySet(; pe = EmpiricalPrior(),
                                        me = SimpleExpectedReturns(), n_sim = 250,
                                        seed = 987654321, block_size = 3)
             aset = mu_ucs(agree, Xb)
-            @test all(aset.lb .<= aset.val .<= aset.ub)
+            @test all(aset.lb .<= aset.centre .<= aset.ub)
         end
         @testset "ce fits the resamples and the deviations, so it enters twice" begin
             # Dropping the bias correction divides by `n` instead of `n - 1`, so the move
@@ -1520,9 +1526,9 @@ end
                                                                                                                                corrected = false))))
             alg = EllipsoidalUncertaintySetAlgorithm(; diagonal = false)
             uA = ARCHUncertaintySet(; ce = corrected, n_sim = n_sim, seed = 987654321,
-                                    alg = alg)
+                                    shape = alg)
             uB = ARCHUncertaintySet(; ce = uncorrected, n_sim = n_sim, seed = 987654321,
-                                    alg = alg)
+                                    shape = alg)
             # Inside every resample: the resampled covariances move by `(T - 1) / T`.
             sigA = PortfolioOptimisers.sigma_bootstrap_generator(uA, Xb)
             sigB = PortfolioOptimisers.sigma_bootstrap_generator(uB, Xb)
@@ -1563,12 +1569,13 @@ end
         @testset "Result construction and validation" begin
             @test ucsc.kappa == 2.0
             @test ucsc.C == Cc
-            @test isnothing(ucsc.val)
+            @test isnothing(ucsc.centre)
             # A set with no `R` has no row in it (ADR 0189). The positional constructor
             # takes every field.
             Vc = Matrix(1.0 * LinearAlgebra.I(length(Cc)))
-            ucs4 = CompactCovarianceUncertaintySet(; kappa = 2.0, C = Cc, Q = Qc, val = Vc)
-            @test ucs4.val == Vc
+            ucs4 = CompactCovarianceUncertaintySet(; kappa = 2.0, C = Cc, Q = Qc,
+                                                   centre = Vc)
+            @test ucs4.centre == Vc
             @test size(ucs4.R) == (0, size(Qc, 2))
             @test_throws MethodError CompactCovarianceUncertaintySet(2.0, Cc, Qc, Vc)
             @test_throws DomainError CompactCovarianceUncertaintySet(; kappa = -1.0, C = Cc,
@@ -1593,11 +1600,13 @@ end
             @test_throws DimensionMismatch CompactCovarianceUncertaintySet(; kappa = 1.0,
                                                                            C = [1.0, 1.0],
                                                                            Q = zeros(2, 1),
-                                                                           val = ones(3, 3))
+                                                                           centre = ones(3,
+                                                                                         3))
             @test_throws DimensionMismatch CompactCovarianceUncertaintySet(; kappa = 1.0,
                                                                            C = [1.0, 1.0],
                                                                            Q = zeros(2, 1),
-                                                                           val = ones(2, 3))
+                                                                           centre = ones(2,
+                                                                                         3))
             # A fitted set has no row in `R`, and `R` must be finite with one column per
             # column of `Q`.
             @test size(ucsc.R) == (0, Kc)
@@ -1701,10 +1710,10 @@ end
             @test size(PortfolioOptimisers.port_opt_view(ucsz, 1:Nc).R, 1) == 0
             ucs0 = CompactCovarianceUncertaintySet(; kappa = 2.0, C = Cc, Q = zeros(Nc, 0))
             @test size(PortfolioOptimisers.port_opt_view(ucs0, iv).R) == (0, 0)
-            # `val` is a covariance, so it is sliced on both axes.
+            # `centre` is a covariance, so it is sliced on both axes.
             ucsv = CompactCovarianceUncertaintySet(; kappa = 2.0, C = Cc, Q = Qc,
-                                                   val = sigmac)
-            @test PortfolioOptimisers.port_opt_view(ucsv, iv).val == sigmac[iv, iv]
+                                                   centre = sigmac)
+            @test PortfolioOptimisers.port_opt_view(ucsv, iv).centre == sigmac[iv, iv]
             # Issue 663: `i` holds the indices the view keeps, as a vector, a range or a
             # mask, and the three forms give one set.
             imv = falses(Nc)
@@ -1790,7 +1799,7 @@ end
         @testset "The carried covariance wins over the fallback (ADR 0050)" begin
             sigma2 = sigmac * 4
             ucsw = CompactCovarianceUncertaintySet(; kappa = 2.0, C = Cc, Q = Qc,
-                                                   val = sigma2)
+                                                   centre = sigma2)
             @test isapprox(PortfolioOptimisers.ucs_variance(ucsw, sigmac, wc),
                            PortfolioOptimisers.ucs_variance(ucsc, sigma2, wc))
         end
@@ -1839,7 +1848,7 @@ end
             @test ucs.L === Ln
             @test ucs.p == 2
             @test ucs.class === mu_tag
-            @test isnothing(ucs.val)
+            @test isnothing(ucs.centre)
             @test isa(NormBallUncertaintySet(2.0, Ln, 3, mu_tag, nothing),
                       NormBallUncertaintySet)
             # The three admitted edges: a radius of zero, a map with no column, and the
@@ -1866,7 +1875,7 @@ end
                                                           class = mu_tag)
             @test_throws DimensionMismatch NormBallUncertaintySet(; kappa = 1.0, L = Ln,
                                                                   class = mu_tag,
-                                                                  val = ones(Nn + 1))
+                                                                  centre = ones(Nn + 1))
             # The covariance tag needs a perfect square of rows and a square centre.
             @test_throws DimensionMismatch NormBallUncertaintySet(; kappa = 1.0,
                                                                   L = zeros(Nn^2 + 1, 1),
@@ -1874,11 +1883,21 @@ end
             @test_throws DimensionMismatch NormBallUncertaintySet(; kappa = 1.0,
                                                                   L = zeros(Nn^2, 1),
                                                                   class = sg_tag,
-                                                                  val = ones(Nn^2))
+                                                                  centre = ones(Nn^2))
+            # The messages name the keyword (#2882).
+            @test_throws "centre must be a square matrix" NormBallUncertaintySet(;
+                                                                                 kappa = 1.0,
+                                                                                 L = zeros(Nn^2,
+                                                                                           1),
+                                                                                 class = sg_tag,
+                                                                                 centre = ones(Nn^2))
+            @test_throws "centre" NormBallUncertaintySet(; kappa = 1.0, L = zeros(Nn^2, 1),
+                                                         class = sg_tag,
+                                                         centre = ones(1, Nn^2))
             @test NormBallUncertaintySet(; kappa = 1.0, L = zeros(Nn^2, 1), class = sg_tag,
-                                         val = sigman).val === sigman
+                                         centre = sigman).centre === sigman
             @test NormBallUncertaintySet(; kappa = 1.0, L = Ln, class = mu_tag,
-                                         val = mun).val === mun
+                                         centre = mun).centre === mun
             # The axis tags lost the word ellipsoidal, because a norm ball of order one is
             # no ellipsoid and the tag names the axis alone.
             @test !isdefined(PortfolioOptimisers, :MuEllipsoidalUncertaintySet)
@@ -1923,11 +1942,12 @@ end
             @test nbe.kappa == ell.k
             @test nbe.p == 2
             @test nbe.class === ell.class
-            @test isnothing(nbe.val)
+            @test isnothing(nbe.centre)
             @test isapprox(nbe.L * transpose(nbe.L), Sm)
             @test NormBallUncertaintySet(EllipsoidalUncertaintySet(; sigma = Sm, k = 2.0,
                                                                    class = mu_tag,
-                                                                   val = mun)).val === mun
+                                                                   centre = mun)).centre ===
+                  mun
             rese = solve_ret(ell)
             resb = solve_ret(nbe)
             @test isapprox(resb.w, rese.w; rtol = 1e-5, atol = 1e-6)
@@ -1943,13 +1963,13 @@ end
             # factor.
             ells = sigma_ucs(NormalUncertaintySet(; pe = EmpiricalPrior(),
                                                   rng = StableRNG(7),
-                                                  alg = EllipsoidalUncertaintySetAlgorithm()),
+                                                  shape = EllipsoidalUncertaintySetAlgorithm()),
                              rdn)
             @test isa(ells.class, SigmaUncertaintySetClass)
             nbs = NormBallUncertaintySet(ells)
             @test size(nbs.L) == (Nn^2, Nn^2)
             @test isa(nbs.class, SigmaUncertaintySetClass)
-            @test nbs.val === ells.val
+            @test nbs.centre === ells.centre
             ress = solve_var(ells)
             resv = solve_var(nbs)
             @test isa(resv.retcode, PortfolioOptimisers.OptimisationSuccess)
@@ -1995,13 +2015,13 @@ end
             wfull = zeros(Nn)
             wfull[iv] = wn[iv]
             ucs = NormBallUncertaintySet(; kappa = 2.0, L = Ln, p = 3, class = mu_tag,
-                                         val = mun)
+                                         centre = mun)
             v = PortfolioOptimisers.port_opt_view(ucs, iv)
             @test v.kappa == ucs.kappa
             @test v.p == ucs.p
             @test v.class === ucs.class
             @test v.L == Ln[iv, :]
-            @test v.val == mun[iv]
+            @test v.centre == mun[iv]
             # The penalty of the projected set on the cluster's weights equals the penalty
             # of the whole set on the same weights padded with zeros.
             @test isapprox(norm(transpose(v.L) * wn[iv], dualq(3)),
@@ -2010,9 +2030,9 @@ end
             # slices the centre on both axes.
             Ls = randn(rngn, Nn^2, 2)
             us = NormBallUncertaintySet(; kappa = 2.0, L = Ls, p = 1.5, class = sg_tag,
-                                        val = sigman)
+                                        centre = sigman)
             vs = PortfolioOptimisers.port_opt_view(us, iv)
-            @test vs.val == sigman[iv, iv]
+            @test vs.centre == sigman[iv, iv]
             @test size(vs.L, 1) == length(iv)^2
             @test vs.L == Ls[PortfolioOptimisers.fourth_moment_index_generator(Nn, iv), :]
             @test isapprox(PortfolioOptimisers.ucs_variance(vs, sigman[iv, iv], wn[iv]),
@@ -2069,7 +2089,7 @@ end
         end
         @testset "The carried centre wins over the fallback (ADR 0050)" begin
             nbv = NormBallUncertaintySet(; kappa = 1.0, L = Ln, class = mu_tag,
-                                         val = 3 * mun)
+                                         centre = 3 * mun)
             resv = solve_ret(nbv)
             want = dot(3 * mun, resv.w) - norm(transpose(Ln) * resv.w, 2)
             @test isapprox(PortfolioOptimisers.JuMP.value(resv.model[ret_key]), want;
@@ -2077,7 +2097,7 @@ end
             Ls = randn(rngn, Nn^2, 2)
             us = NormBallUncertaintySet(; kappa = 2.0, L = Ls, class = sg_tag)
             usw = NormBallUncertaintySet(; kappa = 2.0, L = Ls, class = sg_tag,
-                                         val = 4 * sigman)
+                                         centre = 4 * sigman)
             @test isapprox(PortfolioOptimisers.ucs_variance(usw, sigman, wn),
                            PortfolioOptimisers.ucs_variance(us, 4 * sigman, wn))
         end
@@ -2112,16 +2132,16 @@ end
         @testset "The algorithm member and its validation" begin
             alg = NormBallUncertaintySetAlgorithm()
             @test isa(alg, PortfolioOptimisers.AbstractUncertaintySetAlgorithm)
-            @test isa(alg.method, ChiSquaredKUncertaintyAlgorithm)
+            @test isa(alg.radius, ChiSquaredKUncertaintyAlgorithm)
             @test alg.diagonal
             @test alg.p == 2
-            alg2 = NormBallUncertaintySetAlgorithm(; method = NormalKUncertaintyAlgorithm(),
+            alg2 = NormBallUncertaintySetAlgorithm(; radius = NormalKUncertaintyAlgorithm(),
                                                    diagonal = false, p = Inf)
-            @test isa(alg2.method, NormalKUncertaintyAlgorithm)
+            @test isa(alg2.radius, NormalKUncertaintyAlgorithm)
             @test !alg2.diagonal
             @test isinf(alg2.p)
             @test isa(NormBallUncertaintySetAlgorithm(; p = 1), Any)
-            @test isa(NormBallUncertaintySetAlgorithm(; method = 3.0).method, Number)
+            @test isa(NormBallUncertaintySetAlgorithm(; radius = 3.0).radius, Number)
             @test_throws DomainError NormBallUncertaintySetAlgorithm(; p = 0.5)
             @test_throws DomainError NormBallUncertaintySetAlgorithm(; p = NaN)
         end
@@ -2203,14 +2223,14 @@ end
                  GeneralKUncertaintyAlgorithm())
 
                 un = NormalUncertaintySet(;
-                                          alg = NormBallUncertaintySetAlgorithm(;
-                                                                                method = method,
-                                                                                diagonal = diagonal),
+                                          shape = NormBallUncertaintySetAlgorithm(;
+                                                                                  radius = method,
+                                                                                  diagonal = diagonal),
                                           n_sim = 200, seed = 42)
                 ue = NormalUncertaintySet(;
-                                          alg = EllipsoidalUncertaintySetAlgorithm(;
-                                                                                   method = method,
-                                                                                   diagonal = diagonal),
+                                          shape = EllipsoidalUncertaintySetAlgorithm(;
+                                                                                     radius = method,
+                                                                                     diagonal = diagonal),
                                           n_sim = 200, seed = 42)
                 mb, sb = ucs(un, X730)
                 me, se = ucs(ue, X730)
@@ -2225,8 +2245,8 @@ end
                 @test isapprox(sb.kappa, se.k; rtol = 1e-8)
                 @test isapprox(mb.L * transpose(mb.L), Matrix(me.sigma))
                 @test isapprox(sb.L * transpose(sb.L), Matrix(se.sigma))
-                @test mb.val == me.val
-                @test sb.val == se.val
+                @test mb.centre == me.centre
+                @test sb.centre == se.centre
                 # The single-axis verbs return the same sets the pair does, because both
                 # walk the same stream from the same seed.
                 @test isapprox(mu_ucs(un, X730).kappa, mu_ucs(ue, X730).k; rtol = 1e-8)
@@ -2235,9 +2255,9 @@ end
             end
         end
         @testset "The Normal norm ball reaches the ellipsoid's weights on both axes" begin
-            un = NormalUncertaintySet(; alg = NormBallUncertaintySetAlgorithm(), seed = 1,
+            un = NormalUncertaintySet(; shape = NormBallUncertaintySetAlgorithm(), seed = 1,
                                       n_sim = 50)
-            ue = NormalUncertaintySet(; alg = EllipsoidalUncertaintySetAlgorithm(),
+            ue = NormalUncertaintySet(; shape = EllipsoidalUncertaintySetAlgorithm(),
                                       seed = 1, n_sim = 50)
             @test isapprox(ret730(mu_ucs(un, rd730)).w, ret730(mu_ucs(ue, rd730)).w;
                            rtol = 1e-5, atol = 1e-6)
@@ -2248,12 +2268,12 @@ end
         end
         @testset "The bootstrap mean axis is full rank, so it is the ellipsoid" begin
             ub = ARCHUncertaintySet(;
-                                    alg = NormBallUncertaintySetAlgorithm(;
-                                                                          diagonal = false),
+                                    shape = NormBallUncertaintySetAlgorithm(;
+                                                                            diagonal = false),
                                     n_sim = 30, seed = 7)
             ueb = ARCHUncertaintySet(;
-                                     alg = EllipsoidalUncertaintySetAlgorithm(;
-                                                                              diagonal = false),
+                                     shape = EllipsoidalUncertaintySetAlgorithm(;
+                                                                                diagonal = false),
                                      n_sim = 30, seed = 7)
             mb = mu_ucs(ub, X730)
             me = mu_ucs(ueb, X730)
@@ -2274,12 +2294,12 @@ end
             # 7 < N(N+1)/2 = 10.
             for n_sim in (30, 12, 8)
                 ub = ARCHUncertaintySet(;
-                                        alg = NormBallUncertaintySetAlgorithm(;
-                                                                              diagonal = false),
+                                        shape = NormBallUncertaintySetAlgorithm(;
+                                                                                diagonal = false),
                                         n_sim = n_sim, seed = 7)
                 ueb = ARCHUncertaintySet(;
-                                         alg = EllipsoidalUncertaintySetAlgorithm(;
-                                                                                  diagonal = false),
+                                         shape = EllipsoidalUncertaintySetAlgorithm(;
+                                                                                    diagonal = false),
                                          n_sim = n_sim, seed = 7)
                 pr730 = prior(ub.pe, X730)
                 sigmas = PortfolioOptimisers.sigma_bootstrap_generator(ub, pr730.X)
@@ -2294,10 +2314,10 @@ end
                 @test maximum(abs, sb.L * transpose(sb.L) - cov(Xd)) <
                       1e-12 * maximum(abs, cov(Xd))
                 @test rank(sb.L) == min(n_sim - 1, div(N730 * (N730 + 1), 2))
-                @test sb.kappa == sqrt(cquantile(Chisq(rank(sb.L)), ub.q))
+                @test sb.kappa == sqrt(cquantile(Chisq(rank(sb.L)), ub.alpha))
                 @test se.k ==
                       sqrt(cquantile(Chisq(min(n_sim - 1, div(N730 * (N730 + 1), 2))),
-                                     ueb.q))
+                                     ueb.alpha))
                 @test se.k == sb.kappa
                 # The ellipsoid's shape is not the sample's own second moment, because the
                 # sample is rank deficient and the default matrix processing repairs it.
@@ -2315,9 +2335,9 @@ end
                         NormBallUncertaintySetAlgorithm(; diagonal = false),
                         NormBallUncertaintySetAlgorithm())
                 msg = "one resample has no covariance"
-                @test_throws msg ARCHUncertaintySet(; alg = alg, n_sim = 1)
-                @test_throws DomainError ARCHUncertaintySet(; alg = alg, n_sim = 1)
-                ms, ss = ucs(ARCHUncertaintySet(; alg = alg, n_sim = 2, seed = 7), X730)
+                @test_throws msg ARCHUncertaintySet(; shape = alg, n_sim = 1)
+                @test_throws DomainError ARCHUncertaintySet(; shape = alg, n_sim = 1)
+                ms, ss = ucs(ARCHUncertaintySet(; shape = alg, n_sim = 2, seed = 7), X730)
                 for s in (ms, ss)
                     @test isfinite(hasproperty(s, :k) ? s.k : s.kappa)
                 end
@@ -2327,26 +2347,26 @@ end
             @test all(isfinite, sb.lb) && all(isfinite, sb.ub)
         end
         @testset "The bootstrap pair and the two single-axis verbs agree under a seed" begin
-            ub = ARCHUncertaintySet(; alg = NormBallUncertaintySetAlgorithm(), n_sim = 20,
+            ub = ARCHUncertaintySet(; shape = NormBallUncertaintySetAlgorithm(), n_sim = 20,
                                     seed = 11)
             mp, sp = ucs(ub, X730)
             @test mp.kappa == mu_ucs(ub, X730).kappa
             @test sp.kappa == sigma_ucs(ub, X730).kappa
             @test Matrix(mp.L) == Matrix(mu_ucs(ub, X730).L)
             @test Matrix(sp.L) == Matrix(sigma_ucs(ub, X730).L)
-            @test mp.val == prior(ub.pe, X730).mu
+            @test mp.centre == prior(ub.pe, X730).mu
         end
         @testset "The norm order reaches the set, and a bootstrap set solves" begin
             ub = ARCHUncertaintySet(;
-                                    alg = NormBallUncertaintySetAlgorithm(; p = 1,
-                                                                          diagonal = false),
+                                    shape = NormBallUncertaintySetAlgorithm(; p = 1,
+                                                                            diagonal = false),
                                     n_sim = 20, seed = 3)
             mb = mu_ucs(ub, X730)
             @test mb.p == 1
             resb = ret730(mb)
             @test isa(resb.retcode, PortfolioOptimisers.OptimisationSuccess)
             # The worst case is the radius times the dual norm of the map's transpose.
-            want = dot(mb.val, resb.w) -
+            want = dot(mb.centre, resb.w) -
                    mb.kappa * norm(transpose(Matrix(mb.L)) * resb.w,
                                    PortfolioOptimisers.dual_norm_order(mb.p))
             key730 = PortfolioOptimisers.state_key(Symbol(""), :ret_, 1)
@@ -2382,17 +2402,18 @@ end
         @testset "A prior-reading estimator drops the returns" begin
             ue = Ticket776PriorUCS()
             # The fit reads `pr`, so the built set is the two-argument set exactly.
-            @test isapprox(mu_ucs(ue, rd776, pr776).val, pr776.mu)
-            @test isapprox(mu_ucs(ue, rd776, pr776).val, mu_ucs(ue, pr776).val)
-            @test isapprox(sigma_ucs(ue, rd776, pr776).val, pr776.sigma)
+            @test isapprox(mu_ucs(ue, rd776, pr776).centre, pr776.mu)
+            @test isapprox(mu_ucs(ue, rd776, pr776).centre, mu_ucs(ue, pr776).centre)
+            @test isapprox(sigma_ucs(ue, rd776, pr776).centre, pr776.sigma)
             m3, s3 = ucs(ue, rd776, pr776)
-            @test isapprox(m3.val, pr776.mu)
-            @test isapprox(s3.val, pr776.sigma)
+            @test isapprox(m3.centre, pr776.mu)
+            @test isapprox(s3.centre, pr776.sigma)
             # A different prior gives a different set, which is what "reads the prior" means.
-            @test !isapprox(mu_ucs(ue, rd776, pr776b).val, mu_ucs(ue, rd776, pr776).val)
+            @test !isapprox(mu_ucs(ue, rd776, pr776b).centre,
+                            mu_ucs(ue, rd776, pr776).centre)
             # The returns are never read: an empty container reaches no guard of the
             # returns-data base, because the base is not the method that runs.
-            @test isapprox(mu_ucs(ue, ReturnsResult(), pr776).val, pr776.mu)
+            @test isapprox(mu_ucs(ue, ReturnsResult(), pr776).centre, pr776.mu)
         end
 
         @testset "A built set passes through the three-argument form" begin
@@ -2483,19 +2504,19 @@ end
                  ("normal box", NormalUncertaintySet(; seed = 3, n_sim = 100),
                   NormalUncertaintySet(; pe = nothing, seed = 3, n_sim = 100)),
                  ("normal ellipsoid",
-                  NormalUncertaintySet(; seed = 3, n_sim = 100, alg = ell),
-                  NormalUncertaintySet(; pe = nothing, seed = 3, n_sim = 100, alg = ell)),
+                  NormalUncertaintySet(; seed = 3, n_sim = 100, shape = ell),
+                  NormalUncertaintySet(; pe = nothing, seed = 3, n_sim = 100, shape = ell)),
                  ("normal norm ball",
-                  NormalUncertaintySet(; seed = 3, n_sim = 100, alg = nb),
-                  NormalUncertaintySet(; pe = nothing, seed = 3, n_sim = 100, alg = nb)),
+                  NormalUncertaintySet(; seed = 3, n_sim = 100, shape = nb),
+                  NormalUncertaintySet(; pe = nothing, seed = 3, n_sim = 100, shape = nb)),
                  ("bootstrap box", ARCHUncertaintySet(; seed = 3, n_sim = 50),
                   ARCHUncertaintySet(; pe = nothing, seed = 3, n_sim = 50)),
                  ("bootstrap ellipsoid",
-                  ARCHUncertaintySet(; seed = 3, n_sim = 50, alg = ell),
-                  ARCHUncertaintySet(; pe = nothing, seed = 3, n_sim = 50, alg = ell)),
+                  ARCHUncertaintySet(; seed = 3, n_sim = 50, shape = ell),
+                  ARCHUncertaintySet(; pe = nothing, seed = 3, n_sim = 50, shape = ell)),
                  ("bootstrap norm ball",
-                  ARCHUncertaintySet(; seed = 3, n_sim = 50, alg = nb),
-                  ARCHUncertaintySet(; pe = nothing, seed = 3, n_sim = 50, alg = nb)))
+                  ARCHUncertaintySet(; seed = 3, n_sim = 50, shape = nb),
+                  ARCHUncertaintySet(; pe = nothing, seed = 3, n_sim = 50, shape = nb)))
 
         @testset "The default is unchanged, and `nothing` is opt-in" begin
             for ue in (DeltaUncertaintySet(), NormalUncertaintySet(), ARCHUncertaintySet(),
@@ -2534,7 +2555,7 @@ end
                 @test !feq(mu_ucs(none, rd1015, pr1015b), mu_ucs(none, rd1015, pr1015))
                 @test feq(mu_ucs(own, rd1015, pr1015b), mu_ucs(own, rd1015, pr1015))
                 # The centre is the prior's own.
-                @test mu_ucs(none, pr1015).val === pr1015.mu
+                @test mu_ucs(none, pr1015).centre === pr1015.mu
             end
             c_own = CharacteristicUncertaintySet()
             c_none = CharacteristicUncertaintySet(; pe = nothing)
@@ -2542,9 +2563,9 @@ end
             @test feq(mu_ucs(c_none, rd1015, pr1015), mu_ucs(c_none, pr1015))
             @test !feq(mu_ucs(c_none, pr1015b), mu_ucs(c_none, pr1015))
             s_none = CharacteristicUncertaintySet(; pe = nothing,
-                                                  alg = SignedL1UncertaintySetAlgorithm())
+                                                  shape = SignedL1UncertaintySetAlgorithm())
             @test feq(mu_ucs(CharacteristicUncertaintySet(;
-                                                          alg = SignedL1UncertaintySetAlgorithm()),
+                                                          shape = SignedL1UncertaintySetAlgorithm()),
                              X1015), mu_ucs(s_none, pr1015))
             # The mean-only family refuses the pair and the covariance half on both routes.
             @test_throws ArgumentError ucs(c_none, pr1015)
@@ -2556,9 +2577,9 @@ end
         @testset "The returns-data form refuses a set with no prior, by name" begin
             for ue in
                 (DeltaUncertaintySet(; pe = nothing), NormalUncertaintySet(; pe = nothing),
-                 NormalUncertaintySet(; pe = nothing, alg = ell),
+                 NormalUncertaintySet(; pe = nothing, shape = ell),
                  ARCHUncertaintySet(; pe = nothing),
-                 ARCHUncertaintySet(; pe = nothing, alg = nb))
+                 ARCHUncertaintySet(; pe = nothing, shape = nb))
                 for verb in (ucs, mu_ucs, sigma_ucs)
                     err = try
                         verb(ue, X1015)
@@ -2655,20 +2676,20 @@ include(joinpath(@__DIR__, "test06c_setup.jl"))
         return size(set.lb, 1) == N &&
                all(isnan, view(set.lb, .!msk)) &&
                all(isnan, view(set.ub, .!msk)) &&
-               set.val === prp.mu
+               set.centre === prp.mu
     end
     function frame_is_right(set::BoxUncertaintySet{<:AbstractMatrix, <:AbstractMatrix})
         return size(set.lb) == (N, N) &&
                all(isnan, view(set.lb, .!msk, :)) &&
                all(isnan, view(set.ub, :, .!msk)) &&
-               set.val === prp.sigma
+               set.centre === prp.sigma
     end
     function frame_is_right(set::EllipsoidalUncertaintySet{<:Any, <:Any,
                                                            <:MuUncertaintySetClass})
         return size(set.sigma) == (N, N) &&
                all(iszero, view(set.sigma, .!msk, :)) &&
                all(iszero, view(set.sigma, :, .!msk)) &&
-               set.val === prp.mu
+               set.centre === prp.mu
     end
     function frame_is_right(set::EllipsoidalUncertaintySet{<:Any, <:Any,
                                                            <:SigmaUncertaintySetClass})
@@ -2676,14 +2697,14 @@ include(joinpath(@__DIR__, "test06c_setup.jl"))
         return size(set.sigma) == (N^2, N^2) &&
                all(iszero, view(set.sigma, off, :)) &&
                all(iszero, view(set.sigma, :, off)) &&
-               set.val === prp.sigma
+               set.centre === prp.sigma
     end
     function frame_is_right(set::NormBallUncertaintySet{<:Any, <:Any, <:Any,
                                                         <:MuUncertaintySetClass})
         return size(set.L, 1) == N &&
                all(iszero, view(set.L, .!msk, :)) &&
                all(isfinite, set.L) &&
-               set.val === prp.mu
+               set.centre === prp.mu
     end
     function frame_is_right(set::NormBallUncertaintySet{<:Any, <:Any, <:Any,
                                                         <:SigmaUncertaintySetClass})
@@ -2691,7 +2712,7 @@ include(joinpath(@__DIR__, "test06c_setup.jl"))
         return size(set.L, 1) == N^2 &&
                all(iszero, view(set.L, off, :)) &&
                all(isfinite, set.L) &&
-               set.val === prp.sigma
+               set.centre === prp.sigma
     end
     # An l1 set is the norm ball with the map diag(sd), so its scale is geometry and carries
     # zero, and its centre `mu` is the prior's own mean. A `nothing` scale passes through.
@@ -2705,27 +2726,27 @@ include(joinpath(@__DIR__, "test06c_setup.jl"))
     # `seed` pins the draws, so the two fits on the same reduced inputs are identical.
     families = ["Delta" => (pe -> DeltaUncertaintySet(; pe = pe)),
                 "Normal box" => (pe -> NormalUncertaintySet(; pe = pe,
-                                                            alg = BoxUncertaintySetAlgorithm(),
+                                                            shape = BoxUncertaintySetAlgorithm(),
                                                             n_sim = 100, seed = 1063)),
                 "Normal ellipsoid" => (pe -> NormalUncertaintySet(; pe = pe,
-                                                                  alg = EllipsoidalUncertaintySetAlgorithm(),
+                                                                  shape = EllipsoidalUncertaintySetAlgorithm(),
                                                                   n_sim = 100, seed = 1063)),
                 "Normal ellipsoid, sampled radius" =>
                     (pe -> NormalUncertaintySet(; pe = pe,
-                                                alg = EllipsoidalUncertaintySetAlgorithm(;
-                                                                                         method = NormalKUncertaintyAlgorithm()),
+                                                shape = EllipsoidalUncertaintySetAlgorithm(;
+                                                                                           radius = NormalKUncertaintyAlgorithm()),
                                                 n_sim = 100, seed = 1063)),
                 "Normal norm ball" => (pe -> NormalUncertaintySet(; pe = pe,
-                                                                  alg = NormBallUncertaintySetAlgorithm(),
+                                                                  shape = NormBallUncertaintySetAlgorithm(),
                                                                   n_sim = 100, seed = 1063)),
-                "ARCH box" =>
-                    (pe -> ARCHUncertaintySet(; pe = pe, alg = BoxUncertaintySetAlgorithm(),
-                                              n_sim = 100, seed = 1063)),
+                "ARCH box" => (pe -> ARCHUncertaintySet(; pe = pe,
+                                                        shape = BoxUncertaintySetAlgorithm(),
+                                                        n_sim = 100, seed = 1063)),
                 "ARCH ellipsoid" => (pe -> ARCHUncertaintySet(; pe = pe,
-                                                              alg = EllipsoidalUncertaintySetAlgorithm(),
+                                                              shape = EllipsoidalUncertaintySetAlgorithm(),
                                                               n_sim = 100, seed = 1063)),
                 "ARCH norm ball" => (pe -> ARCHUncertaintySet(; pe = pe,
-                                                              alg = NormBallUncertaintySetAlgorithm(),
+                                                              shape = NormBallUncertaintySetAlgorithm(),
                                                               n_sim = 100, seed = 1063))]
     for (name, build) in families
         @testset "$(name)" begin
@@ -2747,8 +2768,8 @@ include(joinpath(@__DIR__, "test06c_setup.jl"))
             mu_x, sg_x = ucs(build(EmpiricalPrior()), rdp)
             @test view_recovers(mu_x, mu_r)
             @test view_recovers(sg_x, sg_r)
-            @test size(mu_x.val, 1) == N
-            @test isequal(mu_x.val, prp.mu)
+            @test size(mu_x.centre, 1) == N
+            @test isequal(mu_x.centre, prp.mu)
         end
     end
     # Issue #1812. The characteristic family is mean-only, so it takes `mu_ucs` alone. Before
@@ -2761,7 +2782,7 @@ include(joinpath(@__DIR__, "test06c_setup.jl"))
                    "signed l1, scaled" => SignedL1UncertaintySetAlgorithm()]
     for (name, alg) in l1_families
         @testset "Characteristic $(name)" begin
-            ue = CharacteristicUncertaintySet(; pe = nothing, alg = alg)
+            ue = CharacteristicUncertaintySet(; pe = nothing, shape = alg)
             mu_f = mu_ucs(ue, prp)
             @test frame_is_right(mu_f)
             @test isnothing(mu_f.sd) == !alg.scaled
@@ -2771,7 +2792,7 @@ include(joinpath(@__DIR__, "test06c_setup.jl"))
             for n in (:eps, :ep, :en)
                 hasproperty(mu_r, n) && @test getproperty(mu_f, n) == getproperty(mu_r, n)
             end
-            mu_x = mu_ucs(CharacteristicUncertaintySet(; alg = alg), rdp)
+            mu_x = mu_ucs(CharacteristicUncertaintySet(; shape = alg), rdp)
             @test view_recovers(mu_x, mu_r)
             @test isequal(mu_x.mu, prp.mu)
         end
@@ -2805,8 +2826,8 @@ include(joinpath(@__DIR__, "test06c_setup.jl"))
         ue = DeltaUncertaintySet(; pe = nothing)
         mu_r, sg_r = ucs(ue, prr)
         @test isnothing(PO.investable_mask(prr))
-        @test mu_r.val === prr.mu
-        @test sg_r.val === prr.sigma
+        @test mu_r.centre === prr.mu
+        @test sg_r.centre === prr.sigma
         @test size(mu_r.lb, 1) == count(msk)
         @test all(isfinite, mu_r.ub)
     end

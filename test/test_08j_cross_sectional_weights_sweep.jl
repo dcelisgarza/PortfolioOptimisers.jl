@@ -56,8 +56,9 @@ end
         for (p, lambda, ratio, wins) in cases
             alg = BlendedInverseVarianceWeights(; p = p, lambda = lambda, ratio = ratio,
                                                 wins = wins)
-            W0 = PO.cs_weights_initial(alg, CSWS_MCAP, CSWS_MASK)
-            W1 = PO.cs_weights_refine(alg, W0, CSWS_EPS, SimpleVariance(), CSWS_MASK)
+            W0 = PO.cross_sectional_weights_initial(alg, CSWS_MCAP, CSWS_MASK)
+            W1 = PO.cross_sectional_weights_refine(alg, W0, CSWS_EPS, SimpleVariance(),
+                                                   CSWS_MASK)
             @test isapprox(W1,
                            csws_oracle(CSWS_EPS, CSWS_MCAP, CSWS_MASK, p, lambda, ratio,
                                        wins); rtol = 1e-12)
@@ -73,8 +74,9 @@ end
         @test !isapprox(tight[3:end, :], loose[3:end, :]; rtol = 1e-3)
         # An observation with no variance estimate takes the capitalisation weights alone.
         alg = BlendedInverseVarianceWeights(; lambda = 1.0)
-        W0 = PO.cs_weights_initial(alg, CSWS_MCAP, CSWS_MASK)
-        W1 = PO.cs_weights_refine(alg, W0, CSWS_EPS, SimpleVariance(), CSWS_MASK)
+        W0 = PO.cross_sectional_weights_initial(alg, CSWS_MCAP, CSWS_MASK)
+        W1 = PO.cross_sectional_weights_refine(alg, W0, CSWS_EPS, SimpleVariance(),
+                                               CSWS_MASK)
         @test W1[1:2, :] ≈ W0[1:2, :] ./ sum(W0[1:2, :]; dims = 2)
     end
 
@@ -88,8 +90,8 @@ end
         mask[:, i] .= true
         h1 = falses(T, N)
         h1[4:T, i] .= true
-        refine(alg, W0, eps, ve, m; kw...) = PO.cs_weights_refine(alg, W0, eps, ve, m;
-                                                                  kw...)
+        refine(alg, W0, eps, ve, m; kw...) = PO.cross_sectional_weights_refine(alg, W0, eps,
+                                                                               ve, m; kw...)
         share(W0) = W0 ./ sum(W0; dims = 2)
         sv = SimpleVariance(; cvg = CoveragePolicy())
         for lambda in (0.3, 0.5, 1.0), s in (0.0, 1e-5, 1e-3, 1e-1)
@@ -97,7 +99,7 @@ end
             eps = copy(CSWS_EPS)
             eps[1:3, i] = s .* [1, -1, 2]
             eps[4:T, i] .= 0
-            W0 = PO.cs_weights_initial(alg, CSWS_MCAP, mask)
+            W0 = PO.cross_sectional_weights_initial(alg, CSWS_MCAP, mask)
             W1 = refine(alg, W0, eps, sv, mask; h1 = h1)
             Wo = refine(alg, W0[:, o], eps[:, o], sv, mask[:, o])
             g = share(W0)[4:T, i]
@@ -122,7 +124,7 @@ end
         end
         # A blend coefficient of zero gives the capitalisation weights, with a mark too.
         alg = BlendedInverseVarianceWeights(; lambda = 0.0)
-        W0 = PO.cs_weights_initial(alg, CSWS_MCAP, mask)
+        W0 = PO.cross_sectional_weights_initial(alg, CSWS_MCAP, mask)
         @test refine(alg, W0, CSWS_EPS, sv, mask; h1 = h1) ≈ share(W0) rtol = 1e-13
         # After the marks the variance is that of the residuals with the gaps written by hand.
         alg = BlendedInverseVarianceWeights(; lambda = 0.5)
@@ -134,7 +136,7 @@ end
         h1[4:5, i] .= true
         gaps = copy(eps)
         gaps[4:5, i] .= NaN
-        W0 = PO.cs_weights_initial(alg, CSWS_MCAP, mask)
+        W0 = PO.cross_sectional_weights_initial(alg, CSWS_MCAP, mask)
         W1 = refine(alg, W0, eps, ve, mask; h1 = h1)
         Wo = refine(alg, W0[:, o], eps[:, o], ve, mask[:, o])
         plain = refine(alg, W0, eps, ve, mask)
@@ -185,17 +187,17 @@ end
 
             alg = BlendedInverseVarianceWeights(; lambda = lambda,
                                                 inverse_variance_fill = fill)
-            W0 = PO.cs_weights_initial(alg, CSWS_MCAP, mask)
+            W0 = PO.cross_sectional_weights_initial(alg, CSWS_MCAP, mask)
             g = W0 ./ sum(W0; dims = 2)
-            W1 = PO.cs_weights_refine(alg, W0, eps, ve, mask; h1 = h1)
-            Wo = PO.cs_weights_refine(alg, W0[:, o], eps[:, o], ve, mask[:, o])
+            W1 = PO.cross_sectional_weights_refine(alg, W0, eps, ve, mask; h1 = h1)
+            Wo = PO.cross_sectional_weights_refine(alg, W0[:, o], eps[:, o], ve, mask[:, o])
             whole = isa(fill, CapitalisationInverseVarianceFill) ? last : 4
             @test W1[1:whole, i] ≈ g[1:whole, i] rtol = 1e-13
             @test W1[1:whole, o] ≈ (1 .- g[1:whole, i]) .* Wo[1:whole, :] rtol = 1e-13
             @test W1[(whole + 1):last, i] ≈ (1 - lambda) .* g[(whole + 1):last, i] atol = 1e-15
             @test all(isapprox(1; rtol = 1e-13), sum(W1; dims = 2))
             # With a variance, the row is the blend of the residuals with the gaps by hand.
-            byhand = PO.cs_weights_refine(alg, W0, gaps, ve, mask)
+            byhand = PO.cross_sectional_weights_refine(alg, W0, gaps, ve, mask)
             @test W1[(last + 1):T, :] == byhand[(last + 1):T, :]
         end
     end
@@ -208,7 +210,7 @@ end
             alg = BlendedInverseVarianceWeights(; p = 1.0, lambda = lambda, ratio = 100.0,
                                                 wins = (0.0, 1.0),
                                                 inverse_variance_fill = fill)
-            return PO.cs_weights_blend(alg, cap, copy(IV), trues(1, 4), h1)
+            return PO.cross_sectional_weights_blend(alg, cap, copy(IV), trues(1, 4), h1)
         end
         g = [0.1 0.2 0.3 0.4]
         # Asset 1 has no variance. It keeps 0.1, and the others share 0.9 in the ratios 1, 1 and 2
@@ -277,9 +279,9 @@ end
 
             alg = BlendedInverseVarianceWeights(; lambda = lambda,
                                                 inverse_variance_fill = fill)
-            W0 = PO.cs_weights_initial(alg, mcap, mask)
+            W0 = PO.cross_sectional_weights_initial(alg, mcap, mask)
             g = W0 ./ sum(W0; dims = 2)
-            W1 = PO.cs_weights_refine(alg, W0, eps, ve, mask; h1 = h1)
+            W1 = PO.cross_sectional_weights_refine(alg, W0, eps, ve, mask; h1 = h1)
             c = isa(fill, CapitalisationInverseVarianceFill) ? 1 : 1 - lambda
             for t in 5:6
                 @test W1[t, [i, j]] ≈ [c * g[t, i], c * g[t, i]] atol = 1e-15
@@ -292,7 +294,8 @@ end
             # Each of the two has a variance from row 7 on.
             gaps = copy(eps)
             gaps[1:4, i] .= NaN
-            @test W1[7:T, :] == PO.cs_weights_refine(alg, W0, gaps, ve, mask)[7:T, :]
+            @test W1[7:T, :] ==
+                  PO.cross_sectional_weights_refine(alg, W0, gaps, ve, mask)[7:T, :]
         end
     end
 
@@ -327,9 +330,10 @@ end
             active[5, i] = listed
             alg = BlendedInverseVarianceWeights(; lambda = lambda,
                                                 inverse_variance_fill = fill)
-            W0 = PO.cs_weights_initial(alg, CSWS_MCAP, mask)
+            W0 = PO.cross_sectional_weights_initial(alg, CSWS_MCAP, mask)
             g = W0[8, i] / sum(W0[8, :])
-            W1 = PO.cs_weights_refine(alg, W0, eps, ve, mask; h1 = h1, active_mask = active)
+            W1 = PO.cross_sectional_weights_refine(alg, W0, eps, ve, mask; h1 = h1,
+                                                   amsk = active)
             c = isa(fill, CapitalisationInverseVarianceFill) ? 1 : 1 - lambda
             @test W1[8, i] ≈ c * g atol = 1e-15
             @test sum(W1[8, :]) ≈ 1 rtol = 1e-13
@@ -355,15 +359,16 @@ end
 
             alg = BlendedInverseVarianceWeights(; lambda = lambda,
                                                 inverse_variance_fill = fill)
-            W0 = PO.cs_weights_initial(alg, CSWS_MCAP, mask)
+            W0 = PO.cross_sectional_weights_initial(alg, CSWS_MCAP, mask)
             g = W0 ./ sum(W0; dims = 2)
             function refine(rows, m, am, c = 1:N)
                 h1 = falses(T, N)
                 h1[rows, i] .= true
                 E = copy(eps)
                 E[rows, i] .= 0
-                return PO.cs_weights_refine(alg, W0[:, c], E[:, c], ve, m[:, c];
-                                            h1 = h1[:, c], active_mask = am[:, c])
+                return PO.cross_sectional_weights_refine(alg, W0[:, c], E[:, c], ve,
+                                                         m[:, c]; h1 = h1[:, c],
+                                                         amsk = am[:, c])
             end
             # Listed again beside a sibling: no variance, so the weight of the rule.
             W1 = refine(4:5, mask, active)
@@ -402,7 +407,7 @@ end
         eps = copy(CSWS_EPS)
         eps[8, i] = NaN
         gones = ([NaN, NaN], [0.013, NaN], [0.0, 0.0])
-        simple(alg) = SimpleVariance(; cvg = CoveragePolicy(; alg = alg))
+        simple(alg) = SimpleVariance(; cvg = CoveragePolicy(; delist = alg))
         cases = ((simple(DecayCoverage()), true),
                  (simple(ExpireCoverage(; after = 1)), true),
                  (simple(ResetCoverage()), false),
@@ -423,20 +428,22 @@ end
             E[rows, i] .= 0
             G = copy(E)
             G[rows, i] .= NaN
-            @test isfinite(PO.variance_series(ve, G; active_mask = active)[8, i]) == keeps
+            @test isfinite(PO.variance_series(ve, G; amsk = active)[8, i]) == keeps
             alg = BlendedInverseVarianceWeights(; lambda = lambda,
                                                 inverse_variance_fill = fill)
-            W0 = PO.cs_weights_initial(alg, CSWS_MCAP, mask)
+            W0 = PO.cross_sectional_weights_initial(alg, CSWS_MCAP, mask)
             g = W0 ./ sum(W0; dims = 2)
-            W1 = PO.cs_weights_refine(alg, W0, E, ve, mask; h1 = h1, active_mask = active)
+            W1 = PO.cross_sectional_weights_refine(alg, W0, E, ve, mask; h1 = h1,
+                                                   amsk = active)
             @test all(isapprox(1; rtol = 1e-13), sum(W1; dims = 2))
             if alone
-                Wo = PO.cs_weights_refine(alg, W0[:, o], E[:, o], ve, mask[:, o];
-                                          active_mask = active[:, o])
+                Wo = PO.cross_sectional_weights_refine(alg, W0[:, o], E[:, o], ve,
+                                                       mask[:, o]; amsk = active[:, o])
                 @test W1[9, i] ≈ g[9, i] rtol = 1e-14
                 @test W1[9, o] ≈ (1 - g[9, i]) .* Wo[9, :] rtol = 1e-13
             elseif keeps
-                byhand = PO.cs_weights_refine(alg, W0, G, ve, mask; active_mask = active)
+                byhand = PO.cross_sectional_weights_refine(alg, W0, G, ve, mask;
+                                                           amsk = active)
                 @test W1[9, :] == byhand[9, :]
                 @test iszero(lambda) || !isapprox(W1[9, i], g[9, i]; rtol = 1e-3)
             else
@@ -464,7 +471,7 @@ end
             CompositeExposure(; descriptors = [Passthrough(; field = k)], outlier = nothing,
                               scoring = nothing)
         function fit(j, ks, lambda; cre = CrossSectionalLinearRegression())
-            return prior(CrossSectionalFactorPrior(; minra = 5, cre = cre,
+            return prior(CrossSectionalFactorPrior(; min_assets = 5, cre = cre,
                                                    wa = BlendedInverseVarianceWeights(;
                                                                                       lambda = lambda),
                                                    factors = ["market" =>
@@ -490,9 +497,12 @@ end
     @testset "A row of zero capitalisations returns NaN for its eligible pairs" begin
         alg = BlendedInverseVarianceWeights(; lambda = 0.5)
         mask = [true true false; true true true; true true true]
-        W0 = PO.cs_weights_initial(alg, [0.0 0.0 1.0; 4.0 9.0 1.0; 1.0 1.0 1.0], mask)
-        W1 = PO.cs_weights_refine(alg, W0, [1.0 2.0 0.5; 3.0 6.0 1.0; 2.0 4.0 3.0],
-                                  SimpleVariance(), mask)
+        W0 = PO.cross_sectional_weights_initial(alg,
+                                                [0.0 0.0 1.0; 4.0 9.0 1.0; 1.0 1.0 1.0],
+                                                mask)
+        W1 = PO.cross_sectional_weights_refine(alg, W0,
+                                               [1.0 2.0 0.5; 3.0 6.0 1.0; 2.0 4.0 3.0],
+                                               SimpleVariance(), mask)
         @test all(isnan, W1[1, 1:2])
         @test W1[1, 3] == 0
         @test all(isfinite, W1[2:3, :])

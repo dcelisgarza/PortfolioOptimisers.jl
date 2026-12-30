@@ -406,8 +406,9 @@ julia> rd = ReturnsResult(; nx = ["A", "B", "C"],
 
 julia> base = Blend(; members = [EqualWeighted(), InverseVolatility()]);
 
-julia> gs = GridSearchCrossValidation(["scale" => [[1, 0], [0, 1], [1, 1]]]; cv = KFold(; n = 2),
-                                      r = ConditionalValueatRisk(), n_best = 2);
+julia> gs = GridSearchCrossValidation(["scale" => [[1, 0], [0, 1], [1, 1]]];
+                                      cv = KFold(; n_folds = 2), r = ConditionalValueatRisk(),
+                                      n_best = 2);
 
 julia> res = search_cross_validation(base, gs, rd);
 

@@ -72,12 +72,13 @@ julia> PortfolioOptimisers.half_life_min_obs(0.5)
 # Related
 
   - [`half_life_decay`](@ref)
+  - [`HalfLifeWarmup`](@ref)
   - [`ExpWeightedMean`](@ref)
   - [`ExpWeightedVolatility`](@ref)
 """
 function half_life_min_obs(half_life::Real, sym::Sym_Str = :half_life)::Int
     assert_nonempty_gt0_finite_val(half_life, sym)
-    return max(1, ceil(Int, half_life))
+    return half_life_count(HalfLifeWarmup(; rounding = RoundUp), half_life)
 end
 """
     assert_ew_decay(decay::Real) -> nothing

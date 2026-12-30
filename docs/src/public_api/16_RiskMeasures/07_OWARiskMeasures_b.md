@@ -17,6 +17,7 @@ PortfolioOptimisers.AbstractSortingNetworkOrdering
 ComparatorOrdering
 WireOrdering
 PortfolioOptimisers.sorting_network_columns
+ReversedOWAWeights
 OrderedWeightsArrayRange
 ```
 

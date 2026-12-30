@@ -16,7 +16,7 @@ steps. Both sides read the same formula-built inputs, so no random stream is sha
 =#
 include(joinpath(@__DIR__, "parity_harness.jl"))
 # The four fields of a `MeanTestResult`, in their order, for a test that reads them all.
-mean_test_values(r) = (r.t_stat, r.p_value, r.mean_ci_lower, r.mean_ci_upper)
+mean_test_values(r) = (r.t_stat, r.p_value, r.mean_ci_lb, r.mean_ci_ub)
 # A caller's covariance estimator with no location of its own, for the fallback. A struct is
 # declared at the top level because a testset body is a local scope.
 struct NoLocationCovariance <: PortfolioOptimisers.AbstractCovarianceEstimator end
@@ -249,9 +249,8 @@ end
         # Under a policy the batch centre is the fold's: each asset's own available-case
         # mean, the diagonal of the per-pair centre.
         cp = Covariance(; cvg = CoveragePolicy())
-        cb = po.forecast_location(cp, Xg[1:60, :]; active_mask = amsk[1:60, :])
-        co = po.forecast_location(po.partial_fit!(cp, Xg[1:60, :];
-                                                  active_mask = amsk[1:60, :]))
+        cb = po.forecast_location(cp, Xg[1:60, :]; amsk = amsk[1:60, :])
+        co = po.forecast_location(po.partial_fit!(cp, Xg[1:60, :]; amsk = amsk[1:60, :]))
         @test cb == co
         @test cb[3] ≈ mean(Xg[31:60, 3])
         @test cb[1] ≈ mean(Xg[1:60, 1])
@@ -307,11 +306,11 @@ end
         fp = FactorPrior(;
                          pe = EmpiricalPrior(;
                                              me = ShrunkExpectedReturns(;
-                                                                        alg = BayesStein())))
-        fpr = prior(fp, rdfv)
-        cf = fpr.rr.M * vec(mean(Fm[1:60, :]; dims = 1)) + fpr.rr.b
+                                                                        shr = BayesStein())))
+        f_pr = prior(fp, rdfv)
+        cf = f_pr.rr.M * vec(mean(Fm[1:60, :]; dims = 1)) + f_pr.rr.b
         @test po.forecast_location(fp, rdfv) ≈ cf
-        @test maximum(abs, cf - fpr.mu) > 1e-7
+        @test maximum(abs, cf - f_pr.mu) > 1e-7
         @test po.forecast_location(HighOrderFactorPriorEstimator(; pe = fp), rdfv) ≈ cf
         @test po.forecast_location(FactorPrior(), rdfv) == prior(FactorPrior(), rdfv).mu
         # A posterior forms its `sigma` about its `mu`.
@@ -422,7 +421,7 @@ end
         algs = (ImpliedVolatilityRegression(), ImpliedVolatilityPremium())
         poc(ce) = PortfolioOptimisersCovariance(; ce = ce)
         for alg in algs, ivpa in ivpas
-            ce = ImpliedVolatility(; alg = alg, ppy = 252)
+            ce = ImpliedVolatility(; predictor = alg, ppy = 252)
             r = ReturnsResult(; nx = nx, X = X, iv = iv, ivpa = ivpa, ts = ts)
             # Batch: the bare estimator answers what the prior that holds it answers.
             b = cfe(ce, r, cvb)
@@ -548,15 +547,15 @@ end
         e = @test_throws ArgumentError covariance_forecast_portfolio(a, rd, nothing)
         @test occursin("carries no benchmark", e.value.msg)
         # Two evaluations in different frames do not compare.
-        e = @test_throws ArgumentError covariance_forecast_compare(a,
-                                                                   cfe(Covariance(), rb,
-                                                                       batch_cv))
+        e = @test_throws ArgumentError covariance_forecast_comparison(a,
+                                                                      cfe(Covariance(), rb,
+                                                                          batch_cv))
         @test occursin("read different returns", e.value.msg)
         @test occursin("x_src = ExcessSource()", e.value.msg)
         # `nothing` and `DataSource()` read one frame, so their evaluations compare.
-        cmp = covariance_forecast_compare(cfe(Covariance(), rb, batch_cv),
-                                          cfe(GeneralCovariance(), rb, batch_cv;
-                                              x_src = DataSource()))
+        cmp = covariance_forecast_comparison(cfe(Covariance(), rb, batch_cv),
+                                             cfe(GeneralCovariance(), rb, batch_cv;
+                                                 x_src = DataSource()))
         @test cmp isa CovarianceForecastComparisonResult
         # The verb reads no prior, so it refuses `PriorSource()`.
         e = @test_throws ArgumentError cfe(Covariance(), rb, batch_cv;
@@ -716,9 +715,9 @@ end
         # The Gaussian bands: `1 ± z √(2 / Σ dof)`, with `Σ dof = 4 M` under the horizon
         # return and `M` for one asset's ratio.
         z = 1.959963984540054
-        @test isapprox(s.mahalanobis_band_hi, 1 + z * sqrt(2 / (4M)); rtol = 1e-12)
-        @test isapprox(s.mahalanobis_band_lo, 1 - z * sqrt(2 / (4M)); rtol = 1e-12)
-        @test isapprox(s.diagonal_band_hi, 1 + z * sqrt(2 / M); rtol = 1e-12)
+        @test isapprox(s.mahalanobis_band_ub, 1 + z * sqrt(2 / (4M)); rtol = 1e-12)
+        @test isapprox(s.mahalanobis_band_lb, 1 - z * sqrt(2 / (4M)); rtol = 1e-12)
+        @test isapprox(s.diagonal_band_ub, 1 + z * sqrt(2 / M); rtol = 1e-12)
         @test s.alpha == 0.05
         # The realised covariance has `N h` degrees of freedom per step, so its band is
         # narrower by `√h` and its exceedance threshold sits at `χ²_{N h}`.
@@ -729,7 +728,7 @@ end
                                                  cfer.frobenius, cfer.standardised_return,
                                                  cfer.portfolio_qlike, W, nothing, nothing)
         sr = covariance_forecast_summary(cfr; alpha = 0.1, levels = (0.5,))
-        @test isapprox(sr.mahalanobis_band_hi, 1 + 1.6448536269514722 * sqrt(2 / (12M));
+        @test isapprox(sr.mahalanobis_band_ub, 1 + 1.6448536269514722 * sqrt(2 / (12M));
                        rtol = 1e-12)
         @test sr.levels == (0.5,)
         @test size(sr.exceedance) == (1,)
@@ -752,7 +751,7 @@ end
         a = cfe(Covariance(), rd, bcv3; store_forecasts = true)
         b = cfe(ExpWeightedCovariance(; decay = 0.8), rd, bcv3)
         mt = WildBootstrapMeanTest(; seed = 1787)
-        cmp = covariance_forecast_compare(a, b; mt = mt)
+        cmp = covariance_forecast_comparison(a, b; mt = mt)
         @test cmp.names == ["qlike", "frobenius", "portfolio_qlike_1"]
         @test cmp.n_steps == length(a.dates)
         # On an i.i.d. panel the sample covariance is close to the truth and a fast decay
@@ -760,28 +759,28 @@ end
         @test all(cmp.mean_difference .< 0)
         @test all(cmp.t_stat .< 0)
         @test all(cmp.p_value .< 0.05)
-        @test all(cmp.mean_ci_upper .< 0)
+        @test all(cmp.mean_ci_ub .< 0)
         # Each loss is the Mean Test of its difference at a window of one step, and the
         # generator is resolved once for the call, so the losses take different draws.
         ds = [a.qlike .- b.qlike, a.frobenius .- b.frobenius,
               a.portfolio_qlike[:, 1] .- b.portfolio_qlike[:, 1]]
         rng = po.mean_test_rng(mt)
         for (i, d) in enumerate(ds)
-            @test (cmp.t_stat[i], cmp.p_value[i], cmp.mean_ci_lower[i],
-                   cmp.mean_ci_upper[i]) == mean_test_values(po.mean_test(mt, d, 1, rng))
+            @test (cmp.t_stat[i], cmp.p_value[i], cmp.mean_ci_lb[i], cmp.mean_ci_ub[i]) ==
+                  mean_test_values(po.mean_test(mt, d, 1, rng))
         end
-        @test covariance_forecast_compare(a, b; mt = mt).p_value == cmp.p_value
+        @test covariance_forecast_comparison(a, b; mt = mt).p_value == cmp.p_value
         # The rule of zero lags of Diebold and Mariano: the mean over its standard error.
-        ov = covariance_forecast_compare(a, b; mt = OverlapMeanTest())
+        ov = covariance_forecast_comparison(a, b; mt = OverlapMeanTest())
         @test ov.t_stat ≈ [mean(d) / (std(d) / sqrt(length(d))) for d in ds]
         @test ov.mean_difference == cmp.mean_difference
         # The same forecast twice: no difference, and no statistic.
-        same = covariance_forecast_compare(a, a)
+        same = covariance_forecast_comparison(a, a)
         @test all(iszero, same.mean_difference)
         @test all(isnan, same.t_stat) && all(isnan, same.p_value)
-        @test all(isnan, same.mean_ci_lower) && all(isnan, same.mean_ci_upper)
+        @test all(isnan, same.mean_ci_lb) && all(isnan, same.mean_ci_ub)
         # The sign: swapping the arguments negates the statistic, and keeps the p-value.
-        rev = covariance_forecast_compare(b, a; mt = mt)
+        rev = covariance_forecast_comparison(b, a; mt = mt)
         @test rev.t_stat ≈ -cmp.t_stat
         @test rev.p_value ≈ cmp.p_value
     end
@@ -855,17 +854,17 @@ end
         @test sg.diagonal_mean ≈ mean(dbar)
         # One step has no long-run variance, so its test is `NaN`; two steps answer.
         one_b = cfe(ExpWeightedCovariance(; decay = 0.8), rd, IndexWalkForward(T - h, h))
-        c1 = covariance_forecast_compare(one, one_b)
+        c1 = covariance_forecast_comparison(one, one_b)
         @test c1.n_steps == 1 && all(isnan, c1.p_value) && all(isfinite, c1.mean_difference)
         two = cfe(Covariance(), rd, IndexWalkForward(T - 2h, h))
         two_b = cfe(ExpWeightedCovariance(; decay = 0.8), rd, IndexWalkForward(T - 2h, h))
         @test length(two.dates) == 2
-        @test all(isfinite, covariance_forecast_compare(two, two_b).t_stat)
+        @test all(isfinite, covariance_forecast_comparison(two, two_b).t_stat)
         # A scored loss that is not finite is a defect of the data, so its test is `NaN`,
         # not a test of the other steps; the other losses keep their tests.
         bad = deepcopy(two)
         bad.qlike[1] = Inf
-        cb = covariance_forecast_compare(bad, two_b)
+        cb = covariance_forecast_comparison(bad, two_b)
         @test isinf(cb.mean_difference[1]) && isnan(cb.t_stat[1]) && isnan(cb.p_value[1])
         @test all(isfinite, cb.t_stat[2:end])
         # A step that a side did not score is missing at its position: the test reads the
@@ -972,26 +971,27 @@ end
 
         # The comparison: portfolio 1 is tested on its 59 steps, and the other losses on 60.
         mt = OverlapMeanTest()
-        cmp = covariance_forecast_compare(a, evaluation(W; c = 1.5); mt = mt)
-        cs = covariance_forecast_compare(evaluation(W; steps = 1:(M - 1)),
-                                         evaluation(W; c = 1.5, steps = 1:(M - 1)); mt = mt)
-        full = covariance_forecast_compare(g, evaluation(W; c = 1.5, out = ()); mt = mt)
+        cmp = covariance_forecast_comparison(a, evaluation(W; c = 1.5); mt = mt)
+        cs = covariance_forecast_comparison(evaluation(W; steps = 1:(M - 1)),
+                                            evaluation(W; c = 1.5, steps = 1:(M - 1));
+                                            mt = mt)
+        full = covariance_forecast_comparison(g, evaluation(W; c = 1.5, out = ()); mt = mt)
         @test cmp.n_steps == M && cs.n_steps == M - 1
-        for f in (:mean_difference, :t_stat, :p_value, :mean_ci_lower, :mean_ci_upper)
+        for f in (:mean_difference, :t_stat, :p_value, :mean_ci_lb, :mean_ci_ub)
             @test getfield(cmp, f)[3] ≈ getfield(cs, f)[3] rtol = 1e-12
             @test getfield(cmp, f)[4] ≈ getfield(full, f)[4] rtol = 1e-12
         end
         @test all(isfinite, cmp.p_value)
         # The default test reads the gap too, and a gap of one side is enough.
-        side = covariance_forecast_compare(g, evaluation(W; c = 1.5))
+        side = covariance_forecast_comparison(g, evaluation(W; c = 1.5))
         @test all(isfinite, side.p_value)
         @test side.mean_difference[3] ≈ cs.mean_difference[3] rtol = 1e-12
         # An infinite loss stays a defect, and a portfolio with no reading has no test.
-        cb = covariance_forecast_compare(bad, evaluation(W; c = 1.5); mt = mt)
+        cb = covariance_forecast_comparison(bad, evaluation(W; c = 1.5); mt = mt)
         @test isinf(cb.mean_difference[4]) && isnan(cb.p_value[4])
         @test isfinite(cb.p_value[3])
-        c0 = covariance_forecast_compare(evaluation([W; [never]]),
-                                         evaluation([W; [never]]; c = 1.5); mt = mt)
+        c0 = covariance_forecast_comparison(evaluation([W; [never]]),
+                                            evaluation([W; [never]]; c = 1.5); mt = mt)
         @test isnan(c0.mean_difference[6]) && isnan(c0.p_value[6])
         @test c0.p_value[1:5] == cmp.p_value
 
@@ -1057,14 +1057,14 @@ end
             @test se.mahalanobis_mean ≈ mean(m) rtol = 1e-14
             @test se.diagonal_mean ≈ mean(dbar) rtol = 1e-14
             M = length(m)
-            @test se.mahalanobis_band_hi - 1 ≈ z * sqrt(2 * sum(inv, nu)) / M rtol = 1e-14
-            @test 1 - se.diagonal_band_lo ≈ z * sqrt(2 * sum(inv, snu)) / M rtol = 1e-14
+            @test se.mahalanobis_band_ub - 1 ≈ z * sqrt(2 * sum(inv, nu)) / M rtol = 1e-14
+            @test 1 - se.diagonal_band_lb ≈ z * sqrt(2 * sum(inv, snu)) / M rtol = 1e-14
             # The default band is the chi-squared variance 2 / sum(nu), to the last bit.
-            @test sd.mahalanobis_band_hi == 1 + z * sqrt(2 / sum(nu))
-            @test sd.diagonal_band_lo == 1 - z * sqrt(2 / sum(snu))
+            @test sd.mahalanobis_band_ub == 1 + z * sqrt(2 / sum(nu))
+            @test sd.diagonal_band_lb == 1 - z * sqrt(2 / sum(snu))
             @test sd.mahalanobis_mean == dot(nu, m) / sum(nu)
             # The plain mean has the wider band: sum(1/nu) / M^2 >= 1 / sum(nu).
-            @test se.mahalanobis_band_hi > sd.mahalanobis_band_hi
+            @test se.mahalanobis_band_ub > sd.mahalanobis_band_ub
             # Every other column reads no weight.
             for f in (:mahalanobis_median, :mahalanobis_p5, :diagonal_p95, :bias_statistic,
                       :qlike_mean, :exceedance, :n_steps)
@@ -1225,14 +1225,14 @@ end
         @test_throws DomainError covariance_forecast_summary(r; levels = (0.95, 1.0))
         # The comparison.
         r2 = cfe(Covariance(), rd, IndexWalkForward(w, 3; expand_train = true))
-        e = @test_throws ArgumentError covariance_forecast_compare(r, r2)
+        e = @test_throws ArgumentError covariance_forecast_comparison(r, r2)
         @test occursin("do not share their steps", e.value.msg)
         r3 = cfe(Covariance(), rd, batch_cv; w = [fill(1 / N, N), fill(1 / N, N)])
-        @test_throws DimensionMismatch covariance_forecast_compare(r, r3)
+        @test_throws DimensionMismatch covariance_forecast_comparison(r, r3)
         # Two evaluations that share no scored step have no difference to test.
         r0 = deepcopy(r)
         r0.n_valid .= 0
-        e = @test_throws po.IsEmptyError covariance_forecast_compare(r0, r)
+        e = @test_throws po.IsEmptyError covariance_forecast_comparison(r0, r)
         @test occursin("share no scored step", e.value.msg)
         # The re-projection.
         e = @test_throws ArgumentError covariance_forecast_portfolio(r, rd, nothing)
@@ -1258,7 +1258,7 @@ end
         for nm in (:RealisedCovariance, :HorizonReturn, :covariance_forecast_step,
                    :covariance_forecast_evaluation, :CovarianceForecastEvaluationResult,
                    :covariance_forecast_summary, :CovarianceForecastSummaryResult,
-                   :covariance_forecast_compare, :CovarianceForecastComparisonResult,
+                   :covariance_forecast_comparison, :CovarianceForecastComparisonResult,
                    :covariance_forecast_portfolio, :CovarianceForecastStepResult,
                    :CovarianceForecastPortfolioResult)
             @test nm in names(PortfolioOptimisers)
@@ -1318,6 +1318,6 @@ end
         @test_throws DimensionMismatch bad(:exceedance, zeros(2, 3))
         @test_throws DomainError bad(:n_steps, [0, 3])
         @test_throws DomainError bad(:exceedance, fill(2.0, 2, 2))
-        @test_throws DomainError bad(:mahalanobis_band_lo, s.mahalanobis_band_hi .+ 1)
+        @test_throws DomainError bad(:mahalanobis_band_lb, s.mahalanobis_band_ub .+ 1)
     end
 end

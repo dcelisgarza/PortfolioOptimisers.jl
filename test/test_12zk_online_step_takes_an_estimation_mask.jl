@@ -111,7 +111,7 @@ using PortfolioOptimisers, Clarabel, LinearAlgebra, StableRNGs, Statistics, Test
     end
     @testset "A plain prior takes the step and stores one mask" begin
         for pe in (EmpiricalPrior(), EmpiricalPrior(; horizon = 5),
-                   EmpiricalPrior(; ce = Covariance(; alg = SemiMoment())),
+                   EmpiricalPrior(; ce = Covariance(; deviation = DownsideDeviation())),
                    HighOrderPriorEstimator())
             o = folded(pe)
             @test agrees(prior(o), prior(pe, narrow))
@@ -119,12 +119,12 @@ using PortfolioOptimisers, Clarabel, LinearAlgebra, StableRNGs, Statistics, Test
             @test isnothing(buf.M) && !isnothing(buf.A)
         end
         o = folded(EmpiricalPrior(; mask_record = RecordEstimationMask()))
-        @test PO.sample_buffer_kwargs(o.cache.buf).estimation_mask == emsk
+        @test PO.sample_buffer_kwargs(o.cache.buf).emsk == emsk
         @test agrees(prior(o), prior(EmpiricalPrior(), narrow))
         # The view and the merge keep the record.
         v = PO.port_opt_view(o, [1, 3, 4])
         @test v.mask_record === RecordEstimationMask()
-        @test PO.sample_buffer_kwargs(v.cache.buf).estimation_mask == emsk[:, [1, 3, 4]]
+        @test PO.sample_buffer_kwargs(v.cache.buf).emsk == emsk[:, [1, 3, 4]]
         @test occursin("mask_record", sprint(show, MIME"text/plain"(), o))
         @test !occursin("mask_record", sprint(show, MIME"text/plain"(), EmpiricalPrior()))
     end
@@ -142,21 +142,21 @@ using PortfolioOptimisers, Clarabel, LinearAlgebra, StableRNGs, Statistics, Test
             # Equal masks give the batch fit too.
             @test agrees(prior(folded(pe, equal)), prior(pe, equal))
             # The matrix form gives the two masks as keywords.
-            m = partial_fit!(partial_fit!(pe, Xg[1:90, :]; active_mask = amsk[1:90, :],
-                                          estimation_mask = emsk[1:90, :]), Xg[91:T, :];
-                             active_mask = amsk[91:T, :], estimation_mask = emsk[91:T, :])
+            m = partial_fit!(partial_fit!(pe, Xg[1:90, :]; amsk = amsk[1:90, :],
+                                          emsk = emsk[1:90, :]), Xg[91:T, :];
+                             amsk = amsk[91:T, :], emsk = emsk[91:T, :])
             @test agrees(prior(m), b)
         end
         # Under `dims = 2` a mask has the shape of `X`, for a square block too.
         for (pe, r) in ((EmpiricalPrior(; ce = regime), 1:T), (EmpiricalPrior(), 1:N),
                         (EmpiricalPrior(; ce = Covariance(; cvg = CoveragePolicy())), 1:N),
                         (HighOrderPriorEstimator(), 1:T))
-            kw(f) = (; active_mask = f(amsk[r, :]), estimation_mask = f(emsk[r, :]))
+            kw(f) = (; amsk = f(amsk[r, :]), emsk = f(emsk[r, :]))
             a = partial_fit!(pe, Xg[r, :]; kw(identity)...)
             b = partial_fit!(pe, permutedims(Xg[r, :]); dims = 2, kw(permutedims)...)
             ab, bb = PO.prior_returns_buffer(a), PO.prior_returns_buffer(b)
             @test isequal(PO.sample_buffer(ab), PO.sample_buffer(bb))
-            @test PO.sample_buffer_kwargs(bb).active_mask == amsk[r, :]
+            @test PO.sample_buffer_kwargs(bb).amsk == amsk[r, :]
             @test isnothing(ab.M) && isnothing(bb.M)
             pa, pb = prior(a), prior(b)
             @test agrees(pa, pb)
@@ -168,38 +168,37 @@ using PortfolioOptimisers, Clarabel, LinearAlgebra, StableRNGs, Statistics, Test
         # The matrix form records the mask by the same rule as the form of a `ReturnsResult`.
         for pe in (EmpiricalPrior(; ce = WindowedCovariance(; ce = regime, window = 80)),
                    EmpiricalPrior(; mask_record = RecordEstimationMask()))
-            o = partial_fit!(pe, permutedims(Xg); dims = 2, active_mask = permutedims(amsk),
-                             estimation_mask = permutedims(emsk))
-            @test PO.sample_buffer_kwargs(o.cache.buf).estimation_mask == emsk
+            o = partial_fit!(pe, permutedims(Xg); dims = 2, amsk = permutedims(amsk),
+                             emsk = permutedims(emsk))
+            @test PO.sample_buffer_kwargs(o.cache.buf).emsk == emsk
         end
         # The vector form records the mask by the same rule, so a stream can mix the forms.
         for ce in (Covariance(; cvg = CoveragePolicy()), regime),
             mask_record in (nothing, RecordEstimationMask()), horizon in (nothing, 5)
 
             pe = EmpiricalPrior(; ce = ce, mask_record = mask_record, horizon = horizon)
-            one(e, t) = partial_fit!(e, Xg[t, :]; active_mask = amsk[t, :],
-                                     estimation_mask = emsk[t, :])
+            one(e, t) = partial_fit!(e, Xg[t, :]; amsk = amsk[t, :], emsk = emsk[t, :])
             o = foldl(one, 1:12; init = pe)
             @test isnothing(o.cache.buf.M) == isnothing(mask_record)
-            o = partial_fit!(o, Xg[13:(T - 1), :]; active_mask = amsk[13:(T - 1), :],
-                             estimation_mask = emsk[13:(T - 1), :])
+            o = partial_fit!(o, Xg[13:(T - 1), :]; amsk = amsk[13:(T - 1), :],
+                             emsk = emsk[13:(T - 1), :])
             o = one(o, T)
             @test isnothing(o.cache.buf.M) == isnothing(mask_record)
             @test isnothing(mask_record) ||
-                  PO.sample_buffer_kwargs(o.cache.buf).estimation_mask == emsk
+                  PO.sample_buffer_kwargs(o.cache.buf).emsk == emsk
             @test agrees(prior(o), prior(pe, narrow))
         end
         # A member that does not fold reads the mask that the carry recorded.
         w = EmpiricalPrior(; ce = WindowedCovariance(; ce = regime, window = 80))
         @test !PO.supports_partial_fit(w.ce)
         ow = folded(w)
-        @test PO.sample_buffer_kwargs(ow.cache.buf).estimation_mask == emsk
+        @test PO.sample_buffer_kwargs(ow.cache.buf).emsk == emsk
         @test agrees(prior(ow), prior(w, narrow))
         # A row with a Shared Series gap leaves the estimate, with its row of each mask.
         gaps = falses(T)
         gaps[[20, 60]] .= true
         pe = EmpiricalPrior(; ce = regime)
-        o = partial_fit!(pe, Xg; gaps = gaps, active_mask = amsk, estimation_mask = emsk)
+        o = partial_fit!(pe, Xg; gaps = gaps, amsk = amsk, emsk = emsk)
         @test agrees(prior(o), prior(pe, rows(narrow, findall(!, gaps))))
     end
     @testset "The step of an optimiser records the mask for the optimisers that it holds" begin
@@ -344,7 +343,7 @@ using PortfolioOptimisers, Clarabel, LinearAlgebra, StableRNGs, Statistics, Test
         end
         # A step can hold the reader in a Pipeline of its own, in a member of a Blend, or in
         # the grid of a scorer. The owner records the mask for each of them.
-        owner_mask(p) = PO.sample_buffer_kwargs(PO.prior_returns_buffer(PO.step_estimator(p.steps[PO.pipeline_row_owner(p)]))).estimation_mask
+        owner_mask(p) = PO.sample_buffer_kwargs(PO.prior_returns_buffer(PO.step_estimator(p.steps[PO.pipeline_row_owner(p)]))).emsk
         reader = EmpiricalPrior(; ce = composite)
         inner = Pipeline(; steps = (reader, utility_head()))
         vector = Pipeline(; steps = [reader, utility_head()])
@@ -374,11 +373,11 @@ using PortfolioOptimisers, Clarabel, LinearAlgebra, StableRNGs, Statistics, Test
         @test seen[] == emsk
         @test isapprox(w, fit(pipe, narrow).ctx.opt.w; rtol = 1e-8)
         grid = [EmpiricalPrior(), reader]
-        scorer(; k...) = WeightMassScorer(; cv = KFold(; n = 3), k...)
+        scorer(; k...) = WeightMassScorer(; cv = KFold(; n_folds = 3), k...)
         for s in (scorer(; opt = inner),
-                  scorer(; opt = InverseVolatility(), p = Dict("pe" => grid)),
-                  scorer(; opt = InverseVolatility(), p = [Dict("pe" => grid)]),
-                  scorer(; opt = InverseVolatility(), p = ["pe" => grid]))
+                  scorer(; opt = InverseVolatility(), grid = Dict("pe" => grid)),
+                  scorer(; opt = InverseVolatility(), grid = [Dict("pe" => grid)]),
+                  scorer(; opt = InverseVolatility(), grid = ["pe" => grid]))
             pipe = Pipeline(;
                             steps = (ScoreSelector(; score = s,
                                                    rule = RankRule(; best = 3)),
@@ -411,11 +410,11 @@ using PortfolioOptimisers, Clarabel, LinearAlgebra, StableRNGs, Statistics, Test
         M = Matrix{Union{Missing, String}}(repeat(["b" "b" "a" "a" "a"], T))
         M[1:50, 2] .= "a"
         pnl = asset_panel([CategoricalPanelInput(; name = "issuer", vals = M,
-                                                 alg = ForwardPanelFill(; val = "none"))];
+                                                 fill = ForwardPanelFill(; val = "none"))];
                           amsk = amsk, emsk = emsk)
         rdg = ReturnsResult(; nx = nx, X = Xg, pnl = pnl)
         labels = BlockDiagonalCovariance(; ce = regime, group = "issuer", links = nothing,
-                                         weak = nothing)
+                                         min_group_cor = nothing)
         links = BlockDiagonalCovariance(; ce = regime)
         for (ce, rd) in ((labels, rdg), (links, narrow),
                          (PortfolioOptimisersCovariance(; ce = labels), rdg),
@@ -428,7 +427,8 @@ using PortfolioOptimisers, Clarabel, LinearAlgebra, StableRNGs, Statistics, Test
         end
         # A label with a plain covariance records the fields, and no member reads the mask.
         ce = BlockDiagonalCovariance(; ce = Covariance(; cvg = CoveragePolicy()),
-                                     group = "issuer", links = nothing, weak = nothing)
+                                     group = "issuer", links = nothing,
+                                     min_group_cor = nothing)
         @test isapprox(cov(folded(Online(ce), rdg)), cov(ce, Xg, pnl); rtol = 1e-10,
                        nans = true)
         # The prior carries the fields for its `ce`.
@@ -446,8 +446,8 @@ using PortfolioOptimisers, Clarabel, LinearAlgebra, StableRNGs, Statistics, Test
         me = PriorExpectedReturns(; pe = EmpiricalPrior(; ce = regime))
         @test occursin("reads the estimation mask",
                        message(() -> step_mask(OnlinePortfolioSelection(;
-                                                                        alg = ForecastReversion(;
-                                                                                                me = me)))))
+                                                                        rule = ForecastReversion(;
+                                                                                                 me = me)))))
         # The step reads the set of the fold, so a schedule of sets does not refuse the mask.
         # The question on the head alone refuses it, because a function can give any set.
         set = TimeDependent(ctx -> BoundedAllocationSet())
@@ -475,7 +475,7 @@ using PortfolioOptimisers, Clarabel, LinearAlgebra, StableRNGs, Statistics, Test
         caps = BoundedAllocationSet(;
                                     wb = WeightBounds(; lb = zeros(N),
                                                       ub = [1.0, 0.2, 0.2, 0.2, 0.2]))
-        failing(fb) = OnlinePortfolioSelection(; alg = BuyAndHold(), set = caps,
+        failing(fb) = OnlinePortfolioSelection(; rule = BuyAndHold(), set = caps,
                                                w0 = [1.0, 0.0, 0.0, 0.0, 0.0], fb = fb)
         reader = EmpiricalPrior(; ce = composite)
         utility = utility_head(reader)

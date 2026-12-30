@@ -32,7 +32,7 @@ include(joinpath(@__DIR__, "test06c_setup.jl"))
 function descriptor_hand_panel(fields::AbstractVector{<:Pair{String, <:AbstractMatrix}};
                                amsk::AbstractMatrix{Bool} = trues(size(fields[1][2])...),
                                emsk::AbstractMatrix{Bool} = amsk)
-    inputs = [NumericPanelInput(; name = n, vals = v, alg = ForwardPanelFill(; val = 0.0))
+    inputs = [NumericPanelInput(; name = n, vals = v, fill = ForwardPanelFill(; val = 0.0))
               for (n, v) in fields]
     res = asset_panel(inputs; amsk = amsk, emsk = emsk)
     T, N = size(amsk)
@@ -82,7 +82,7 @@ const DESCRIPTOR_LAG_CONSTRUCTORS = (AssetsGrowthRate, SalesGrowthRate, Issuance
         @test BookToPrice().num == "book_equity"
         @test BookToPrice().den == "market_cap"
         @test isnothing(BookToPrice().nonneg)
-        @test isnothing(BookToPrice().pos)
+        @test isnothing(BookToPrice().mask_gt0)
         @test BookToPrice().gt0 == ["market_cap"]
         @test DividendToPrice().gt0 == ["market_cap"]
         @test ForwardEarningsToPrice().gt0 == ["adj_close"]
@@ -115,7 +115,7 @@ const DESCRIPTOR_LAG_CONSTRUCTORS = (AssetsGrowthRate, SalesGrowthRate, Issuance
         @test ShareholderYield().nonneg == ["dividends_ttm"]
         @test BookLeverage().den == ["total_debt" => 1, "book_equity" => 1]
         @test MarketLeverage().den == ["total_debt" => 1, "market_cap" => 1]
-        @test isnothing(MarketLeverage().pos)
+        @test isnothing(MarketLeverage().mask_gt0)
         @test MarketLeverage().gt0 == ["market_cap"]
         @test MarketLeverage().nonneg == ["total_debt"]
         @test GrossMargin().num == ["sales_ttm" => 1, "cost_of_revenue_ttm" => -1]
@@ -170,13 +170,14 @@ const DESCRIPTOR_LAG_CONSTRUCTORS = (AssetsGrowthRate, SalesGrowthRate, Issuance
         @test_throws DomainError PanelFieldRatio(; num = ["a" => NaN], den = "b")
         # A guard must name a field the ratio reads, or a typo would pass in silence.
         @test_throws ArgumentError PanelFieldRatio(; num = "a", den = "b", nonneg = ["c"])
-        @test_throws ArgumentError PanelFieldRatio(; num = "a", den = "b", pos = ["c"])
+        @test_throws ArgumentError PanelFieldRatio(; num = "a", den = "b", mask_gt0 = ["c"])
         @test_throws IsEmptyError PanelFieldRatio(; num = "a", den = "b", nonneg = String[])
-        @test_throws IsEmptyError PanelFieldRatio(; num = "a", den = "b", pos = String[])
+        @test_throws IsEmptyError PanelFieldRatio(; num = "a", den = "b",
+                                                  mask_gt0 = String[])
         @test_throws ArgumentError PanelFieldRatio(; num = "a", den = "b", gt0 = ["c"])
         @test_throws IsEmptyError PanelFieldRatio(; num = "a", den = "b", gt0 = String[])
         # A guard may name a denominator field, and it may name a field of a combination.
-        @test PanelFieldRatio(; num = "a", den = ["a" => 1, "b" => 1], pos = ["b"]).pos ==
+        @test PanelFieldRatio(; num = "a", den = ["a" => 1, "b" => 1], mask_gt0 = ["b"]).mask_gt0 ==
               ["b"]
         @test_throws IsEmptyError PanelFieldLog(; field = "")
         @test_throws IsEmptyError Passthrough(; field = "")
@@ -253,7 +254,7 @@ end
     pint = asset_panel([NumericPanelInput(; name = "shares", vals = [10.0 20.0; 30.0 40.0]),
                         NumericPanelInput(; name = "gap",
                                           vals = Union{Missing, Float64}[10 missing; 30 40],
-                                          alg = ConstantPanelFill(; val = 0.0)),
+                                          fill = ConstantPanelFill(; val = 0.0)),
                         NumericPanelInput(; name = "f32", vals = Float32[1 2; 3 4])];
                        amsk = ami, emsk = ami)
     rdi = ReturnsResult(; nx = ["A1", "A2"], X = zeros(2, 2), pnl = pint)
@@ -358,7 +359,7 @@ end
         # `MarketLeverage()` refuses both cells through its gt0 guard instead.
         D = descriptor(PanelFieldRatio(; num = "total_debt",
                                        den = ["total_debt" => 1, "market_cap" => 1],
-                                       pos = ["market_cap"]), rd)
+                                       mask_gt0 = ["market_cap"]), rd)
         @test D[1, 1] == 1.0 / 5.0
         @test isnan(D[1, 3])
         @test isnan(D[2, 3])
@@ -727,7 +728,7 @@ end
     @test PortfolioOptimisers.ew_masked_mean(v, msk) == 3.5
     @test PortfolioOptimisers.ew_masked_weighted_mean(v, w, msk) == 4.75
 
-    @test PortfolioOptimisers.ew_volatility_input(FullMoment(), X, 0) === X
+    @test PortfolioOptimisers.ew_volatility_input(FullDeviation(), X, 0) === X
 
     Ms = zeros(Complex{Float64}, 2, 2, 2)
     PortfolioOptimisers.cross_sectional_exposure_write!(Ms, X, 1:2, 1, 1, "f")
@@ -1569,7 +1570,7 @@ function ew_hand_panel(fields::AbstractVector{<:Pair{String, <:AbstractMatrix}},
                        X::AbstractMatrix{<:Real};
                        amsk::AbstractMatrix{Bool} = trues(size(X)...),
                        emsk::AbstractMatrix{Bool} = amsk)
-    inputs = [NumericPanelInput(; name = n, vals = v, alg = ForwardPanelFill(; val = 0.0))
+    inputs = [NumericPanelInput(; name = n, vals = v, fill = ForwardPanelFill(; val = 0.0))
               for (n, v) in fields]
     res = asset_panel(inputs; amsk = amsk, emsk = emsk)
     return ReturnsResult(; nx = ["A" * string(i) for i in 1:size(X, 2)], X = X, pnl = res)
@@ -1684,13 +1685,13 @@ end
         @test vol.ce.min_obs == 40
         @test isa(vol.ce.centring, PreCentred)
         @test isnothing(vol.ce.regime_method)
-        @test isa(vol.alg, FullMoment)
+        @test isa(vol.deviation, FullDeviation)
         @test iszero(vol.mar)
 
         dvol = ExpWeightedDownsideVolatility()
         @test isa(dvol, ExpWeightedVolatility)
         @test dvol.ce.decay ≈ exp2(-inv(40.0))
-        @test isa(dvol.alg, SemiMoment)
+        @test isa(dvol.deviation, DownsideDeviation)
         @test iszero(dvol.mar)
     end
     @testset "A keyword override renames a field, and half_life fixes the two it converts" begin
@@ -1988,12 +1989,12 @@ end
                                              mar = mar); rtol = 1e-10)
         end
     end
-    @testset "The transform is the alg slot, and it reads the target" begin
-        @test PortfolioOptimisers.ew_volatility_input(FullMoment(), X, 0.5) === X
-        @test PortfolioOptimisers.ew_volatility_input(SemiMoment(), [0.1 -0.2], 0.0) ==
-              [0.0 -0.2]
-        @test PortfolioOptimisers.ew_volatility_input(SemiMoment(), [0.1 -0.2], 0.2) ==
-              [-0.1 -0.4]
+    @testset "The transform is the deviation slot, and it reads the target" begin
+        @test PortfolioOptimisers.ew_volatility_input(FullDeviation(), X, 0.5) === X
+        @test PortfolioOptimisers.ew_volatility_input(DownsideDeviation(), [0.1 -0.2],
+                                                      0.0) == [0.0 -0.2]
+        @test PortfolioOptimisers.ew_volatility_input(DownsideDeviation(), [0.1 -0.2],
+                                                      0.2) == [-0.1 -0.4]
     end
     @testset "An asset that turns inactive restarts its recursion" begin
         amsk = trues(size(X))
@@ -2356,7 +2357,7 @@ function ewb_hand_panel(X::AbstractMatrix{<:Real}, W::AbstractMatrix{<:Real};
                         emsk::AbstractMatrix{Bool} = amsk,
                         industry::Union{Nothing, <:AbstractMatrix{<:AbstractString}} = nothing)
     inputs = Any[NumericPanelInput(; name = "market_cap", vals = W,
-                                   alg = ForwardPanelFill(; val = 0.0))]
+                                   fill = ForwardPanelFill(; val = 0.0))]
     if !isnothing(industry)
         push!(inputs,
               CategoricalPanelInput(; name = "industry", vals = industry,
@@ -3135,7 +3136,7 @@ end
         for f in (xe, ObservedExposure(; xe = xe, series = "FX"))
             pe = CrossSectionalFactorPrior(; lambda = 1,
                                            factors = ["market" => ConstantExposure(),
-                                                      "fx" => f], minra = 3, bp = 0,
+                                                      "fx" => f], min_assets = 3, bp = 0,
                                            wa = MarketCapWeights(; p = 0))
             pr = prior(pe, rd)
             k = findfirst(==("fx"), pr.rr.nf)
@@ -3434,8 +3435,8 @@ end
         @test ExpWeightedResidualVolatility().ce.decay ≈ exp2(-inv(40.0))
         @test ExpWeightedResidualVolatility().ce.min_obs == 60
         @test ExpWeightedResidualVolatility().beta_decay ≈ exp2(-inv(60.0))
-        @test isa(ExpWeightedResidualVolatility().alg, FullMoment)
-        @test isa(ExpWeightedResidualDownsideVolatility().alg, SemiMoment)
+        @test isa(ExpWeightedResidualVolatility().deviation, FullDeviation)
+        @test isa(ExpWeightedResidualDownsideVolatility().deviation, DownsideDeviation)
         # A value passed for a converted field is used as it stands.
         @test ExpWeightedMarketBeta(; half_life = 2, decay = 0.9).decay == 0.9
         @test ExpWeightedMarketBeta(; half_life = 2, min_obs = 7).min_obs == 7

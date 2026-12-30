@@ -6,7 +6,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  # Weight vectors.
                  :pw => "`w`: Portfolio weights vector `assets × 1`.",#
                  :ow => "`w`: Observation weights vector `observations × 1`.",#
-                 :oow => "`w`: Optional observation weights vector `observations × 1`, or a concrete subtype of [`DynamicAbstractWeights`](@ref). If `nothing`, the computation is unweighted.",#
+                 :oow => "`w`: Optional observation weights vector `observations × 1`, or a concrete subtype of [`AbstractDynamicWeights`](@ref). If `nothing`, the computation is unweighted.",#
                  :eqw => "`w`: Optional equilibrium weights vector `assets × 1`. If `nothing`, [`equilibrium_mu`](@ref) uses equal weights.",#
                  :dep_w => "`w`: The observation weights of the statistic, a vector `observations × 1` that [`variance_observation_weights`](@ref) resolves, or `nothing` for an unweighted statistic.",#
                  :w_pin => "`w`: The observation weights under which the batch fit makes the choice that the method pins, or `nothing` when that fit is unweighted.",#
@@ -29,7 +29,8 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :ske => "`ske`: Coskewness estimator.",
                  :kte => "`kte`: Cokurtosis estimator.",
                  :de => "`de`: Distance matrix estimator.",
-                 :malg => "`alg`: Moment algorithm.",
+                 :malg => "`moment`: Moment algorithm.",
+                 :deviation_alg => "`deviation`: The deviations that the moment reads: all of them, or those below the target alone.",
                  :pf_n => "`n`: Number of observations folded into the state.",
                  :pf_mu => "`mu`: Running mean of the observations folded into the state, `assets × 1`.",
                  :pf_M2 => "`M2`: Running second central co-moment accumulator, `assets × assets`. It is the sum over the observations and not the covariance, so the call with no data divides it by `n`.",
@@ -40,9 +41,9 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :pf_cvg => "`cvg`: Optional [`CoverageCounts`](@ref), the per-cell denominators and the per-asset records of an available-case fold. It is `nothing` when the estimator holds no [`CoveragePolicy`](@ref), so the plain state costs nothing.",
                  :cvg_shared => "`shared`: Running sum of the squared deviations of each asset over the observations that it shares with each other asset. A `Ref` holds the matrix, and the fold writes it in place. The entry `[i, j]` holds the sum of asset `i` over the observations of the pair, about its mean over them. The `Ref` holds `nothing` while every asset has the same observations, because each entry is then the diagonal of the co-moment accumulator. The field is `nothing` under [`OwnRowVariance`](@ref), and in the state of a mean or a variance, which has no pairs.",
                  :corrected => "`corrected`: If `true`, the estimator applies the Bessel correction. `Statistics` or `StatsBase` applies it, with the divisor that each weight type defines.",#
-                 :mutgt => "`tgt`: Shrinkage target.",#
+                 :mutgt => "`target`: Shrinkage target.",#
                  :mu_intensity => "`intensity`: The rule that sets the interval of the shrinkage intensity. It is a member of [`AbstractShrunkExpectedReturnsIntensity`](@ref), or `nothing` for no clamp. `nothing` keeps the shrinkage and uses the raw intensity of the formula.",#
-                 :me_shrink_alg => "`alg`: The shrinkage algorithm. It holds the shrinkage target.",#
+                 :me_shrink_alg => "`shr`: The shrinkage algorithm. It holds the shrinkage target.",#
                  :me_cval => "`val`: Custom expected returns value.\n\n  - If a scalar, every asset gets this value.\n  - If a vector, each element is the value of one asset.\n  - If a callable, the estimator calls it as `val(X; dims = dims, kwargs...)`, and it must return one value per asset.",#
                  :metric => "`metric`: The metric that `Distances.pairwise` applies to the observations of each series.",#
                  :metric_args => "`args`: More positional arguments, which `Distances.pairwise` takes after the series.",#
@@ -64,7 +65,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :rf_horizon => "`horizon`: Number of forward observations the target of the fit averages over.",#
                  :rf_lag => "`lag`: Number of observations between the scored observation and the first return of its target window.",#
                  :fe_table_ppy => "`ppy`: Observations per year of the annualised columns of the table, whatever the horizon of a row is. It defaults to the `ppy` of the evaluation, so the table and the summary of one evaluation share their units. `1` gives the statistics per observation.",#
-                 :cs_ties => "`ties`: Rule that ranks the equal values of a cross-section. `:average` gives each value of a tie the mean of the positions the tie takes, so a rank correlation does not read the order of the assets, and a constant cross-section has no rank correlation. `:ordinal` gives the values of a tie consecutive positions, in the order of the asset axis. The two rules give the same ranks to a cross-section with no tie.",#
+                 :cross_sectional_ties => "`ties`: Rule that ranks the equal values of a cross-section. `:average` gives each value of a tie the mean of the positions the tie takes, so a rank correlation does not read the order of the assets, and a constant cross-section has no rank correlation. `:ordinal` gives the values of a tie consecutive positions, in the order of the asset axis. The two rules give the same ranks to a cross-section with no tie.",#
                  :cs_ic_rd => "`rd`: The returns data that the prior read, or `nothing` to reconstruct the asset returns from the fit of the block.",#
                  :idio_ahead => "`ahead`: Whether each idiosyncratic return is divided by the volatility estimated before it. `true` divides the return of observation ``t`` by the volatility of observation ``t - 1``, whose estimate has not read that return, so a variance forecast that is right gives standardised returns of unit variance, and the first observation has no standardised return. `false` divides the return by the volatility of its own observation, whose estimate has read it, which pulls every standardised return toward zero and caps its size.",#
                  :fd_nf => "`nf`: Name of each factor on the factor axis of the answer, or `nothing` when the block names no factor. The axis is the one that the verb answers on, raw or reduced.",#
@@ -72,23 +73,23 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :rf_whole_history => "`whole_history`: Whether the fit reads every observation of the returns data, with the block's histories placed into the rows they were fitted on, rather than the block's rows alone.",#
                  :crit => "`crit`: Factor selection criterion. A [`PValue`](@ref), or a `Val` of one symbol of [`STEPWISE_REGRESSION_CRITERIA`](@ref).",#
                  :r2variant => "`variant`: Name of the pseudo-``R^2`` variant a maximisation criterion reads, or `nothing` to take the default of the criterion.",#
-                 :realg => "`alg`: Regression algorithm.",#
-                 :retgt => "`tgt`: Regression model target.",#
-                 :dretgt => "`retgt`: Regression model target.",#
-                 :drtgt => "`drtgt`: Dimension reduction target.",#
+                 :realg => "`direction`: Regression algorithm.",#
+                 :target => "`target`: Regression model target.",#
+                 :dretgt => "`target`: Regression model target.",#
+                 :dr_target => "`dr_target`: Dimension reduction target.",#
                  :csrint => "`intercept`: Whether a per-observation intercept is fitted. When `false`, the regression runs through the origin of the cross-section.",
                  :csrlev => "`leverage`: Whether the fit marks the Leverage-One Pairs of each observation in the `h1` field of [`CrossSectionalRegression`](@ref), through [`cross_sectional_leverage_one`](@ref). When `false`, the fit runs no leverage check and `h1` is `nothing`, so every reader of the mask reads every residual as data.",
-                 :csalg => "`alg`: Solve algorithm, an [`AbstractCrossSectionalSolveAlgorithm`](@ref). It decides what the fit does with a rank-deficient weighted design.",#
+                 :csalg => "`solve`: Solve algorithm, an [`AbstractCrossSectionalSolveAlgorithm`](@ref). It decides what the fit does with a rank-deficient weighted design.",#
                  :mcap_p => "`p`: Exponent applied to the market capitalisation. A value of `0` needs no capitalisation matrix, because every eligible asset then takes the same weight.",#
                  ## Gerber
-                 :gerbalg => "`alg`: Gerber covariance algorithm.",#
+                 :gerbalg => "`stat`: Gerber covariance algorithm.",#
                  :gerbce => "`ce`: Gerber covariance estimator.",#
                  :stdarr => "`sd`: Standard deviation vector of `X`, shaped to be consistent with `X`.",#
                  :c1 => "`c1`: Confusion-zone threshold on the raw, uncentred return, in standard deviations of the asset. The confusion zone rejects an observation only when both assets are inside it.",#
                  :c2 => "`c2`: Indecision-zone threshold on the centred, standardised return, in standard deviations of the asset. The indecision zone rejects an observation when both assets are inside it. A centred return of exactly zero is inside the zone at every `c2`.",#
                  :c3 => "`c3`: Outer cut-off on the centred, standardised return, in standard deviations of the asset. The cut-off rejects an observation when either asset is above it.",#
                  :sbn => "`n`: Severity exponent of the Smyth-Broby contribution. The contribution of an observation is `kappa / (1 + gamma^n)`, where `gamma` is the divergence of the pair.",#
-                 :sbalg => "`alg`: Smyth-Broby covariance algorithm.",#
+                 :sbalg => "`stat`: Smyth-Broby covariance algorithm.",#
                  ## Mutual and var info
                  :bins => "`bins`: Binning algorithm or fixed number of bins.",#
                  :normalise => "`normalise`: If `true`, the result is the normalised mutual information or the normalised variation of information.",#
@@ -100,13 +101,13 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :Tobs => "`T`: Number of observations.",#
                  ## Distance
                  :dopower => "`power`: Optional integer exponent, which the distance algorithm applies entry by entry. [`Distance`](@ref) states which quantity it raises. `nothing` and `1` both give the base distance, so only `power >= 2` changes the result.",#
-                 :dalg => "`alg`: The distance algorithm.",#
+                 :dalg => "`transform`: The distance algorithm.",#
                  :dmetric => "`metric`: The metric that `Distances.pairwise` applies to the columns of the base distance matrix.",#
                  :dmetric_args => "`args`: More positional arguments, which `Distances.pairwise` takes after the base distance matrix.",#
                  :dmetric_kwargs => "`kwargs`: More keyword arguments for `Distances.pairwise`. A `dims` here replaces the default `dims = 2`.",#
                  :fdmetric => "`metric`: Distance metric applied to the rows of the feature matrix.",#
-                 :fcalg => "`alg`: Feature collapse algorithm, which reduces a window of time-varying features to one distance matrix. It has no effect on a 2-D feature matrix.",#
-                 :calg => "`alg`: Collapse algorithm, the aggregator applied along the observation axis.",#
+                 :fcalg => "`collapse`: Feature collapse algorithm, which reduces a window of time-varying features to one distance matrix. It has no effect on a 2-D feature matrix.",#
+                 :calg => "`agg`: Collapse algorithm, the aggregator applied along the observation axis.",#
                  :fdpair => "`pair`: Rule for a pair of assets with no shared active row in the window.",#
                  :fdsim => "`sim`: Similarity matrix algorithm that computes the similarity matrix from the feature distance matrix.",#
                  :fdape => "`ape`: Asset Panel producer, or `nothing` to read the panel that the returns data holds. A producer is configuration. It builds a static panel at the point of use, from the prior result and the returns of the subproblem that runs it. So a view passes it through, and a fold refits it.",#
@@ -116,8 +117,8 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :fdplc => "`placeholder`: The value that the Feature Matrix holds at a value column's cell that holds the placeholder of a blank that no fill reached, or `nothing` to keep the stored placeholder. A cell that a fill policy wrote holds data, and the Feature Matrix keeps its value. The default `NaN` shows where no data exists, so no reader takes the placeholder as data.",#
                  :bddes => "`des`: The parts of the blend, a non-empty vector of distance estimators. Each part computes its own distance matrix from the same arguments.",#
                  :bdw => "`w`: The weight of each part, one entry for each part, or `nothing` for equal weights. The kernel divides the weights by their sum. A part with weight `0` computes nothing and drops no asset.",#
-                 :bdalg => "`alg`: The blend rule, which joins the distance matrices of the parts into one.",#
-                 :bdscale => "`scale`: The scale rule that changes the units of the distance matrix of a part before the blend. One rule for every part, a vector with one rule or `nothing` for each part, or `nothing` to read each part in its own units.",#
+                 :bdalg => "`blend`: The blend rule, which joins the distance matrices of the parts into one.",#
+                 :bdscale => "`scaler`: The scale rule that changes the units of the distance matrix of a part before the blend. One rule for every part, a vector with one rule or `nothing` for each part, or `nothing` to read each part in its own units.",#
                  :bdsim => "`sim`: Similarity matrix algorithm that computes the similarity matrix from the blended distance matrix.",#
                  :bdp => "`p`: The exponent of the power mean, above `1` and not `2`, or `Inf` for the largest distance over the parts with a positive weight.",#
                  # Stats.
@@ -136,8 +137,8 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :X_sub => "`X`: Returns matrix of the subproblem, `observations × assets`.",#
                  :X_Xv => "`X`: Data matrix or vector.",#
                  :Z => "`Z`: Feature matrix, `assets × features` when `dims = 1` and `features × assets` when `dims = 2`. It can also be a 3-D array of time-varying features, whose last axis is always the observation axis: `assets × features × observations` when `dims = 1`, and `features × assets × observations` when `dims = 2`.",#
-                 :plfe => "`pl`: Structure source, always an estimator so that it refits per fold: a network estimator (a graph, whose `sep` measures the separations `alg` grades) or a clustering estimator (a partition, for which `alg` is inert). A precomputed result is not accepted -- an Estimator does not hold a Result.",#
-                 :plfalg => "`alg`: Phylogeny feature algorithm: the rule turning the source's separations into feature values. Inert for a partition source, which has no separation to grade.",#
+                 :plfe => "`pl`: Structure source, always an estimator so that it refits per fold: a network estimator (a graph, whose `sep` measures the separations `proximity` grades) or a clustering estimator (a partition, for which `proximity` is inert). A precomputed result is not accepted -- an Estimator does not hold a Result.",#
+                 :plfalg => "`proximity`: Phylogeny feature algorithm: the rule turning the source's separations into feature values. Inert for a partition source, which has no separation to grade.",#
                  :pfname => "`name`: Name of the Panel Field that the producer builds, or `nothing` for the name that the producer derives. A non-empty string replaces the derived name. The Feature Selector `sel`, [`feature_labels`](@ref) and every message read the resolved name.",#
                  :dims => "`dims`: Dimension along which the computation runs.",#
                  :rounding => "`rounding`: The `RoundingMode` that turns a real number into a count. The default `RoundNearestTiesUp` gives the nearest integer, and an exact half rounds up. `RoundDown` gives the floor, `RoundUp` gives the ceiling, and `RoundNearest` sends an exact half to the even integer. A fraction of a set rounds exactly with [`fraction_round`](@ref), so a product such as `0.575 * 100 = 57.49999999999999` does not hide a half.",#
@@ -178,6 +179,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  # Regime adjusted estimators.
                  :decay => "`decay`: Exponential decay factor for the exponentially weighted estimator.",#
                  :min_obs => "`min_obs`: Minimum number of observations required before the estimator produces a valid result.",#
+                 :ew_min_obs => "`min_obs`: Fewest valid observations of an asset with an estimate that is not `NaN`. It is a count, or a rule that takes the decay factors and returns the count. The default [`HalfLifeWarmup`](@ref) is the half-life of the decay.",#
                  :hac_lags => "`hac_lags`: Count of the lags of the Heteroskedasticity and Autocorrelation Consistent (HAC) estimate of the returned moment, or `nothing` for no lags. The lags change the moment that the estimator returns and not its regime multiplier, which reads the moment with no lags.",#
                  :hac_vol => "`hac_vol`: The volatility that standardises the deviations of the HAC correlation on the separate correlation path. [`OwnVolatility`](@ref), the default, divides each deviation by its own volatility, so the state is positive semidefinite where every asset has the same observations. [`VolatilityBeforeUpdate`](@ref) divides a row and its lags by the HAC volatility before the row, and its state need not be. It has no effect where `hac_lags` or `cor_decay` is `nothing`.",#
                  :hac_k => "`k`: Bartlett weight of each lag.",#
@@ -191,18 +193,18 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :cor_vol => "`cor_vol`: The variance that standardises each product of the separate correlation path. The variance state is seeded at zero, so in the warm-up the raw state gives the first products of the correlation more weight than the bias tables of the regime statistic assume. [`BiasCorrectedVolatility`](@ref), the default, divides the state by its weight first. `nothing` reads the raw state, the rule of the oracle. The steady state is the same under both. It has no effect where `cor_decay` is `nothing`.",#
                  :regime_method => "`regime_method`: Regime adjustment method that computes the regime statistic of each observation, or `nothing` for no regime adjustment.",#
                  :regime_decay => "`regime_decay`: Exponential decay factor of the regime state. A value above `2^(-1/138) ≈ 0.99499`, which is a regime half-life above 138 observations, makes the regime state slow to follow the variance that it corrects. After the variance changes level, the multiplier keeps correcting a mismatch that the variance has already absorbed, so it can overshoot and act erratically. The estimator gives no warning, and it computes the same recursion at every value in `(0, 1)`.",#
-                 :regime_min_obs => "`regime_min_obs`: Count of regime observations that the estimator needs before it applies the regime multiplier. Before that count the multiplier is one.",#
-                 :regime_lohi_mult => "`regime_lohi_mult`: Optional `(lo, hi)` bounds of the regime multiplier. If `nothing`, no clamp runs.",#
+                 :regime_min_obs => "`regime_min_obs`: Count of regime observations that the estimator needs before it applies the regime multiplier, or a rule that takes `decay` and returns the count. The default [`HalfLifeWarmup`](@ref) is one half of the half-life of `decay`. Before that count the multiplier is one.",#
+                 :regime_mult_bounds => "`regime_mult_bounds`: Optional `(lo, hi)` bounds of the regime multiplier. If `nothing`, no clamp runs.",#
                  :min_val => "`min_val`: Minimum threshold to prevent division by zero or degenerate estimates.",#
                  :centring => "`centring`: The location each deviation is taken from. [`EstimatedCentring`](@ref), the default, estimates the location of each asset and divides each term by the bias that the estimate puts in it, so the moment is unbiased from the second valid return whatever the mean. [`PreCentred`](@ref) takes the returns as deviations from a mean of zero. [`ZeroStartCentring`](@ref) takes the location of a recursion from zero that is not divided by its weight.",#
                  :zs_debias => "`debias`: How the mean is read out of the state of the recursion, which starts at zero. [`ZeroStartDebias`](@ref), the default, divides the state by the sum of its weights, `1 - decay^n`, so the mean of an asset with a short history is not biased toward zero. `nothing` keeps the undivided state, which shrinks that mean toward zero, by one half after one half-life.",#
                  :ra_debias => "`debias`: Whether the regime statistic corrects the bias of the estimate it reads. The inverse of an estimated variance is too large on average (Jensen's inequality). Under [`ExactDebias`](@ref), the default, the statistic skips an estimate of `n + 3` terms or fewer, for `n` directions. It divides the rest by the bias factor that its `regime_method` reads. The diagonal target also divides its sum by the factor of its law, which reads the correlation of the assets and the noise of each estimate, for the first-moment and the log methods. [`LawDebias`](@ref) divides by the law of the estimate alone, and takes the deviation as independent of the estimate. `nothing` scores the raw statistic.",#
                  :ra_lag_records => "`lag_records`: Circular buffer of the records of the recent observations, the counts, the valid assets and, for a covariance, the overlap of the locations before each one, which the exact factor of a HAC product reads. It is `nothing` under [`PreCentred`](@ref) or without HAC.",#
                  :ra_term_method => "`method`: Regime adjustment method whose moments of one term the table holds.",#
-                 :ra_x => "`x`: Shape parameter of the log regime adjustment.",#
-                 :ra_y => "`y`: Scale parameter of the log regime adjustment.",#
+                 :ra_x => "`gamma_shape`: Shape parameter of the log regime adjustment.",#
+                 :ra_y => "`gamma_scale`: Scale parameter of the log regime adjustment.",#
                  :ra_kappa => "`kappa`: Precomputed normalisation constant `digamma(x) + log(y)` for the log regime adjustment.",#
-                 :ra_norm_x => "`x`: First-moment normalisation constant for the regime adjustment.",#
+                 :ra_norm_x => "`kappa`: First-moment normalisation constant for the regime adjustment.",#
                  :ra_variance => "`variance`: Running per-asset variance vector.",#
                  :ra_X2 => "`X2`: Working array for the terms of the current observation, the squared deviations over their exact factors.",#
                  :ra_z2 => "`z2`: Standardised squared returns of the current observation, which the regime statistic reads.",#
@@ -218,10 +220,10 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :regime_target => "`regime_target`: Regime-adjustment target, which names the regime statistic of one observation and so the part of the covariance that the multiplier calibrates.",#
                  :ra_w => "`w`: Optional portfolio weights for the portfolio target, as one vector over the assets or as a matrix whose rows are portfolios. If `nothing`, the target uses inverse-volatility weights, and it makes them again at each observation from the bias-corrected covariance block before it.",#
                  :ra_recursion => "`recursion`: The rule that computes the bias factor of the Mahalanobis statistic from the level recursion over its directions. [`MeanLevelRecursion`](@ref), the default, takes the mean log-determinant of each level inside the exponential, which reads 0.2 % to 1.3 % low near the gate. [`GaussianLevelRecursion`](@ref) carries the covariance of the log-determinant of each level too, which reads within the noise of a Monte Carlo of the pre-centred law. Its nodes cost 2 s to 5.4 s for each count of assets that a fit meets, where the default costs 0.3 s to 0.9 s, and it may be removed if its gain on the forecasts of the estimator does not pay that cost.",#
-                 :ra_mahalanobis_indefinite => "`indefinite`: The rule for a covariance block that is not positive definite. Assets with different histories can give one. [`ScoreIndefiniteBlock`](@ref), the default, passes the block as it is to the ridges of `tries`. A block that no ridge factorises takes no regime update, and a small negative eigenvalue can score a large statistic. [`ClipIndefiniteBlock`](@ref) clips the eigenvalues of its correlation at zero and keeps the variances, as the report does. [`RefuseIndefiniteWarmUp`](@ref) refuses a block with a negative eigenvalue while the block is young, which `ExactDebias()` already skips.",#
+                 :ra_mahalanobis_indefinite => "`indefinite`: The rule for a covariance block that is not positive definite. Assets with different histories can give one. [`ScoreIndefiniteBlock`](@ref), the default, passes the block as it is to the ridges of `tries`. A block that no ridge factorises takes no regime update, and a small negative eigenvalue can score a large statistic. [`ClipIndefiniteBlock`](@ref) clips the eigenvalues of its correlation at zero and keeps the variances, as the report does. [`RefuseIndefiniteWarmup`](@ref) refuses a block with a negative eigenvalue while the block is young, which `ExactDebias()` already skips.",#
                  :ra_ridge_tries => "`tries`: Count of the ridges that the Cholesky factor of the block tries after the plain factor fails. The first ridge is `min_val` times the mean variance of the block, and each later ridge is `step` times the one before. A block that no ridge factorises takes no regime update.",#
                  :ra_ridge_step => "`step`: Factor of each ridge of the Cholesky factor of the block over the ridge before it, as the field `step` of [`RidgeCholeskySquareRoot`](@ref).",#
-                 :ra_indefinite => "`indefinite`: The rule for a covariance block that is not positive definite. A block of assets with different histories need not be one, and a direction with a small positive variance on it scores a large statistic. [`RefuseIndefiniteWarmUp`](@ref), the default, refuses a block with a negative eigenvalue while the block is young, and scores it once the gate that the Mahalanobis target reads under `ExactDebias()` opens for the same assets, under every `debias`. [`ClipIndefiniteBlock`](@ref) clips the eigenvalues of its correlation at zero and keeps the variances. [`ScoreIndefiniteBlock`](@ref) scores the block as it is.",#
+                 :ra_indefinite => "`indefinite`: The rule for a covariance block that is not positive definite. A block of assets with different histories need not be one, and a direction with a small positive variance on it scores a large statistic. [`RefuseIndefiniteWarmup`](@ref), the default, refuses a block with a negative eigenvalue while the block is young, and scores it once the gate that the Mahalanobis target reads under `ExactDebias()` opens for the same assets, under every `debias`. [`ClipIndefiniteBlock`](@ref) clips the eigenvalues of its correlation at zero and keeps the variances. [`ScoreIndefiniteBlock`](@ref) scores the block as it is.",#
                  :ra_covariance => "`covariance`: Running exponentially weighted covariance matrix, seeded at zero.",#
                  :ra_weight => "`weight`: Running total of the weights that each pair of assets holds in `covariance`. It takes the step of `covariance` on a unit outer product, so a pair gains weight only at an observation where both of its assets are valid. It is `nothing` where `cor_decay` carries the correlation in `cor_state`.",#
                  :ra_cor_state => "`cor_state`: Running exponentially weighted correlation state, or `nothing` where one decay governs both the variance and the correlation.",#
@@ -241,17 +243,17 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :ew_cache => "`cache`: Running state of an incremental fit, or `nothing` before the first call to [`partial_fit!`](@ref). It is the one Result this estimator holds, and its type bound is the enforcement of that exception. A fit over a matrix ignores it.",#
                  :ew_mu => "`mu`: Running exponentially weighted mean vector, seeded at zero.",#
                  :sq => "`sq`: Whether to use variance instead of volatility in the inverse weighting.",#
-                 :wfalg => "`alg`: Weight finaliser error formulation algorithm.",#
-                 :wfnorm => "`alg`: Norm of the deviation from the target weights. The programme bounds the norm itself and does not divide it, so the `ddof` of the norm has no effect.",#
+                 :wfalg => "`obj`: Weight finaliser error formulation algorithm.",#
+                 :wfnorm => "`norm`: Norm of the deviation from the target weights. The programme bounds the norm itself and does not divide it, so the `ddof` of the norm has no effect.",#
                  :wfdev => "`dev`: Whether the deviation is relative to the target weights or absolute.",#
-                 :wfpen => "`pen`: Place of the Objective Penalty in the limit at a risk of exactly zero. The default gives the exact limit.",#
+                 :wfpen => "`placement`: Place of the Objective Penalty in the limit at a risk of exactly zero. The default gives the exact limit.",#
                  :res_retcode => "`res`: Optional result or message from the solver.",#
                  :N_msc => "`N`: Number of evenly spaced values of `gamma` the monotonic Schur complement scans for its turning point, both ends included.",#
                  :alpha_dirichlet => "`alpha`: Dirichlet concentration parameter.",#
                  :opt_hier => "`opt`: Base hierarchical optimiser configuration.",#
                  :strict_opt => "`strict`: Whether a constraint that names an asset or a group that `sets` does not hold raises an error. When it is `false`, the constraint generator warns and skips the entry.",#
                  :strict_conv => "`strict`: Whether to raise an error if convergence is not achieved.",#
-                 :schalg => "`alg`: Algorithm that chooses the value of `gamma` that the allocation runs at.",#
+                 :schalg => "`gamma_rule`: Algorithm that chooses the value of `gamma` that the allocation runs at.",#
                  # Partial fit states.
                  :pf_M => "`M`: Running second-moment accumulator of the observations folded into the state, about `mu`.",
                  :pf_max_history => "`max_history`: Optional cap on the number of observations the buffer keeps. `nothing` keeps every observation folded so far. A capped buffer drops its oldest observations as new ones arrive and holds the last `max_history` of them. The call with no data reads those rows only. The cap is the window of the fit. An estimator wrapped in [`Online`](@ref) returns the batch fit over the last `max_history` observations, also when its statistic has an exact update.",#
@@ -259,9 +261,9 @@ unique_key_dict!(arg_dict, :arg_dict,
                  # The masks of a returns buffer.
                  :pf_buffer_A => "`A`: Backing matrix of the active mask, of the shape of `X`, or `nothing` when the buffer records no activity. Rows `off + 1` to `off + n` are the mask of the observations, cell for cell with them. It is fixed by the first append, and it is what lets the call with no data tell a delisting from a holiday.",#
                  :pf_buffer_M => "`M`: Backing matrix of the estimation mask, of the shape of `X`, or `nothing` when the buffer records none. It is the second per-observation mask the batch verbs take, it is carried on the same terms as `A`, and only the two regime-adjusted families read it.",#
-                 :pf_active_mask => "`active_mask`: The active mask of the block, of the shape of `X`, or `nothing`. A buffer records it for every observation it holds or for none of them.",#
-                 :pf_estimation_mask => "`estimation_mask`: The estimation mask of the block, of the shape of `X`, or `nothing`. It is carried on the same terms as `active_mask`.",#
-                 :cvg_active_mask => "`active_mask`: The active mask of `X`, of the shape of `X`, or `nothing`. When it is not `nothing`, it takes the place of the active mask of `pnl`.",#
+                 :pf_active_mask => "`amsk`: The active mask of the block, of the shape of `X`, or `nothing`. A buffer records it for every observation it holds or for none of them.",#
+                 :pf_estimation_mask => "`emsk`: The estimation mask of the block, of the shape of `X`, or `nothing`. It is carried on the same terms as `amsk`.",#
+                 :cvg_active_mask => "`amsk`: The active mask of `X`, of the shape of `X`, or `nothing`. When it is not `nothing`, it takes the place of the active mask of `pnl`.",#
                  :robust_fits => "`robust_fits`: A [`RobustFitRecord`](@ref) that makes this call and the read of the location share one robust fit, or `nothing`.",#
                  # The price gap fill.
                  :strict_span => "`strict`: If `true`, a window with a gap from a `PricesResult` that states no Listing Span raises an `ArgumentError`. If `false`, it issues a warning.",#
@@ -283,7 +285,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :mcd_alg => "`alg`: Search algorithm of the subset of the minimum covariance determinant, a subtype of [`AbstractMinimumCovarianceDeterminantAlgorithm`](@ref).",#
                  :mcd_exact_fit => "`exact_fit`: Rule for an exact fit, a subset of `h` observations that lie on a hyperplane, a subtype of [`AbstractExactFitRule`](@ref). [`DropExactFit`](@ref), the default, keeps the best subset that is not an exact fit. [`KeepExactFit`](@ref) returns the exact fit, whose covariance is singular, with its hyperplane. If `nothing`, the fit raises a [`SingularFitError`](@ref) at the first exact fit.",#
                  :mcd_exact_fit_test => "`exact_fit_test`: Test that reads whether the scatter of a subset is an exact fit, a subtype of [`AbstractExactFitTest`](@ref). [`PivotShareTest`](@ref), the default, reads the Cholesky pivots of the scatter. [`DeviationRankTest`](@ref) reads the QR factorisation of the deviations of the observations.",#
-                 :mcd_iters => "`iters`: Largest number of concentration steps from one start of the search, positive. When the steps from the best start do not converge in them, the fit keeps the last subset with a warning. It is not the `n_csteps` of [`FastMCD`](@ref), the number of steps before that search keeps its best starts.",#
+                 :mcd_iters => "`max_iters`: Largest number of concentration steps from one start of the search, positive. When the steps from the best start do not converge in them, the fit keeps the last subset with a warning. It is not the `n_csteps` of [`FastMCD`](@ref), the number of steps before that search keeps its best starts.",#
                  :mcd_alpha => "`alpha`: Subset fraction of the minimum covariance determinant, `1/2 <= alpha <= 1`. The subset holds `h` observations, `h = (n + p + 1) ÷ 2` at `alpha = 1/2` and `h = n` at `alpha = 1`. With a shrinkage, `h = ⌈alpha n⌉` and at least `n ÷ 2 + 1`.",#
                  :mcd_ssc => "`ssc`: Optional small-sample correction of the covariance. If `nothing`, the covariance gets the consistency factor alone. It is `nothing` when the fit shrinks.",#
                  :mcd_rw => "`rw`: Optional reweighting step that follows the raw fit, a subtype of [`AbstractRobustReweighting`](@ref). If `nothing`, the estimate is the raw fit.",#
@@ -292,15 +294,15 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :s_bdp => "`bdp`: Breakdown point of the S estimate, the largest share of outliers that cannot move it without bound, `0 < bdp <= 1/2`.",#
                  :s_alg => "`alg`: Search algorithm of the S estimate, a subtype of [`AbstractSAlgorithm`](@ref).",#
                  :s_degenerate => "`degenerate`: Rule for a start of the S search whose weights keep too few observations, a subtype of [`AbstractDegenerateStartRule`](@ref). [`DropDegenerateStart`](@ref), the default, drops such a start. If `nothing`, the search raises a [`SingularFitError`](@ref) at the first such start.",#
-                 :s_iters => "`iters`: Largest number of I-steps from one start of the search, positive. When the steps from the best start do not converge in them, the fit returns their last iterate with a warning.",#
-                 :scale_iters => "`scale_iters`: Largest number of steps of one M-scale of an [`SCovariance`](@ref), positive. When an M-scale that the search compares does not converge in them, the fit takes its last value with a warning. The M-scale ranks the starts of the search, so a small number can make the search keep another start.",#
+                 :s_iters => "`max_iters`: Largest number of I-steps from one start of the search, positive. When the steps from the best start do not converge in them, the fit returns their last iterate with a warning.",#
+                 :max_scale_iters => "`max_scale_iters`: Largest number of steps of one M-scale of an [`SCovariance`](@ref), positive. When an M-scale that the search compares does not converge in them, the fit takes its last value with a warning. The M-scale ranks the starts of the search, so a small number can make the search keep another start.",#
                  :s_arp => "`arp`: Asymptotic rejection probability of the Rocke rho, the share of the observations of a normal sample that get the weight zero, `0 < arp < 1`.",#
                  :s_rhs => "`rhs`: Rule for the right side of the equation of the M-scale of the bisquare rho, a subtype of [`AbstractRightSideRule`](@ref). [`FiniteSampleRightSide`](@ref) takes `bdp * (1 - p/n)`, and [`AsymptoticRightSide`](@ref) takes `bdp`.",#
                  :s_n_refine => "`n_refine`: Number of I-steps from each start before the search keeps the best starts.",#
                  :s_start_ce => "`ce`: Robust covariance estimator whose fit is the start of the S search, a subtype of [`AbstractRobustCovarianceEstimator`](@ref).",#
                  :mm_target => "`target`: Part of the estimate whose efficiency `eff` tunes the constant of the M-step, a subtype of [`AbstractEfficiencyTarget`](@ref).",#
                  :mm_eff => "`eff`: Asymptotic efficiency of the shape of the M-step at the normal model, relative to the sample covariance, `0 < eff < 1`.",#
-                 :mm_iters => "`iters`: Largest number of steps of the M-step, positive. An M-step that does not converge in them returns its last iterate with a warning.",#
+                 :mm_iters => "`max_iters`: Largest number of steps of the M-step, positive. An M-step that does not converge in them returns its last iterate with a warning.",#
                  :mm_s => "`s`: S estimator of the first part of the MM estimate, an [`SCovariance`](@ref). It gives the breakdown point and the scale.",#
                  :mm_rw => "`rw`: M-step of the second part of the MM estimate, a [`BisquareReweighting`](@ref). It gives the efficiency.",#
                  :mcd_n_starts => "`n_starts`: Number of random start subsets.",#
@@ -311,22 +313,22 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :cn_joint_fit => "`joint_fit`: Rule for a Tyler fit with no fixed centre whose joint location fails at the intensity, a subtype of [`AbstractJointFitRule`](@ref). That fit does not exist or does not converge there. [`ClimbJointFit`](@ref), the default, searches upward for an intensity at which that fit converges. If `nothing`, the fit raises a [`SingularFitError`](@ref) when that fit fails. [`MinimumCovarianceDeterminantShrinkage`](@ref) does not read it.",#
                  :oracle_fixed_fit => "`fixed_fit`: Rule for a fit at a fixed centre whose shape does not exist at the intensity, a subtype of [`AbstractFixedFitRule`](@ref). With [`PenalisedShrinkage`](@ref), the intensity is then at or below the bound of [`line_intensity_bound`](@ref). If `nothing`, the default, the fit raises a [`SingularFitError`](@ref) there. [`TakePilotIntensity`](@ref), the one rule, takes the intensity of the pilot.",#
                  :rob_intensity => "`intensity`: Shrinkage intensity, the weight of the target. A number in `[0, 1]`, or a rule that finds it from the data.",#
-                 :tyler_shr_alg => "`alg`: Form of the fixed point of the shrunk shape, a subtype of [`AbstractTylerShrinkageAlgorithm`](@ref). It states the scale on which `intensity` is read.",#
+                 :tyler_shr_alg => "`form`: Form of the fixed point of the shrunk shape, a subtype of [`AbstractTylerShrinkageAlgorithm`](@ref). It states the scale on which `intensity` is read.",#
                  :mcd_shr => "`shr`: Optional shrinkage of the scatter of each subset, a [`MinimumCovarianceDeterminantShrinkage`](@ref). If `nothing`, the scatter is not shrunk.",#
                  :tyler_shr => "`shr`: Optional shrinkage of the shape, a [`TylerShrinkage`](@ref). If `nothing`, the shape is not shrunk.",#
                  :tyler_share_test => "`share_test`: Test that reads whether a subspace through a fixed centre holds too much weight for the shape, a subtype of [`AbstractSubspaceShareTest`](@ref). [`LineShareTest`](@ref) reads the lines, and [`SubspaceShareTest`](@ref) reads every subspace. If `nothing`, the default, the fit reads the bound of [`tyler_intensity_bound`](@ref) alone. The joint location does not read it.",#
-                 :tyler_iters => "`iters`: Largest number of iterations of the fixed point of the shape, positive. A fit that does not converge in them returns its last iterate with a warning. With a joint location, a small number can also raise a [`SingularFitError`](@ref) where a larger one finds a fit. A step of a search of the shrinkage intensity whose fit does not converge can fail, which raises the intensity.",#
+                 :tyler_iters => "`max_iters`: Largest number of iterations of the fixed point of the shape, positive. A fit that does not converge in them returns its last iterate with a warning. With a joint location, a small number can also raise a [`SingularFitError`](@ref) where a larger one finds a fit. A step of a search of the shrinkage intensity whose fit does not converge can fail, which raises the intensity.",#
                  :tyler_n_steps => "`n_steps`: Number of bisection steps of a search of the shrinkage intensity, positive.",#
                  :bisect_n_steps => "`n_steps`: Number of bisection steps of the search, positive.",#
                  :rob_rho_fit => "`rho`: Shrinkage intensity of the fit, the weight of the target.",#
                  :mcd_c => "`c`: Factor of the scatter of the subset.",#
-                 :mcd_tgt => "`tgt`: Target of the shrinkage, a positive definite matrix.",#
+                 :mcd_tgt => "`target`: Target of the shrinkage, a positive definite matrix.",#
                  :mcd_X => "`X`: Data matrix in its own units, `observations × assets`.",#
                  :mcd_Z => "`Z`: Standardised data of the search, in the coordinates that turn the target into the identity matrix when the fit shrinks.",#
                  :mcd_Y => "`Y`: Data of the fit in the coordinates of the search, without the bound on the values of `Z`. It is `Z` itself when no value reaches the bound.",#
                  :mcd_loc => "`loc`: Origin of the coordinates of the search in the units of the data: the fixed centre, or the median of each column.",#
                  :mcd_scl => "`scl`: Matrix that takes the coordinates of the search to the units of the data. An observation `y` of `Y` is `loc + scl' * y` in the units of the data.",#
-                 :mcd_smp_tgt => "`tgt`: Target of the shrinkage in the units of the data, or `nothing`.",#
+                 :mcd_smp_tgt => "`target`: Target of the shrinkage in the units of the data, or `nothing`.",#
                  :mcd_smp_intensity => "`intensity`: Shrinkage intensity or its rule, or `nothing`.",#
                  :mcd_centre => "`centre`: Fixed centre of the fit, or `nothing` for a joint location.",#
                  :rob_rho => "`intensity`: Shrinkage intensity of the fit, or `nothing` for a fit with no shrinkage.",#
@@ -334,7 +336,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :rob_sigma => "`sigma`: Robust covariance matrix `assets × assets`.",#
                  :rob_d2 => "`d2`: Squared robust distance of each observation from `mu` in the metric of `sigma`, `observations × 1`. In a shrunk MCD fit, the distance of an observation of the subset comes from the fit that leaves it out.",#
                  :rob_w => "`w`: Weight of each observation in the estimate of `sigma`, `observations × 1`.",#
-                 :rob_outlier => "`outlier`: Outlier flag of each observation, `observations × 1`. An observation is an outlier when its squared distance is above the cut-off of the estimator.",#
+                 :rob_outlier => "`outliers`: Outlier flag of each observation, `observations × 1`. An observation is an outlier when its squared distance is above the cut-off of the estimator.",#
                  :rob_hyperplane => "`hyperplane`: Hyperplane of an exact fit, an [`ExactFitHyperplane`](@ref), or `nothing` when `sigma` is not the covariance of an exact fit. [`KeepExactFit`](@ref) sets it.",#
                  :efh_normal => "`normal`: Unit normal of each hyperplane that holds the observations of the exact fit, in the units of the data, `assets × k`. Its columns are orthonormal, and `k` is the dimension of the null space of the covariance.",#
                  :efh_offset => "`offset`: Offset of each hyperplane, `k × 1`. An observation `x` of the exact fit has `transpose(normal) * x == offset`, to the rounding of the fit.")

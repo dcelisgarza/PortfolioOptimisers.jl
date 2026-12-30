@@ -387,9 +387,9 @@ Each path is an inner walk-forward over a random subset of the assets. The subse
   - [`cross_val_predict(pipe::Pipeline, data::Prices_RR, cv::CVER)`](@ref)
 """
 function cross_val_predict(pipe::Pipeline_OnlPipe, data::Prices_RR, cv::MRCVR,
-                           cv_res::NonOptimisationSequentialCrossValidationResult = split(cv,
-                                                                                          data,
-                                                                                          pipe);
+                           cv_res::AbstractNonOptimisationSequentialCrossValidationResult = split(cv,
+                                                                                                  data,
+                                                                                                  pipe);
                            ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(), kwargs...)
     assert_pipeline_entry(pipe, cv)
     assert_allocation_entry(pipe, data)
@@ -451,7 +451,7 @@ function reader_coverage_flags(rd::ReturnsResult, pipe::Pipeline)::BitVector
 end
 """
     owner_coverage_flags(rd::ReturnsResult, pe::AbstractPriorEstimator, pipe::Pipeline) -> BitVector
-    owner_coverage_flags(rd::ReturnsResult, opt::OptimisationEstimator, pipe::Pipeline) -> BitVector
+    owner_coverage_flags(rd::ReturnsResult, opt::AbstractPortfolioOptimiser, pipe::Pipeline) -> BitVector
     owner_coverage_flags(rd::ReturnsResult, owner, pipe::Pipeline) -> BitVector
 
 Flag each asset of the returns data `rd` that the row owner `owner` of `pipe` can price.
@@ -484,7 +484,7 @@ function owner_coverage_flags(rd::ReturnsResult, pe::AbstractPriorEstimator,
     return window_coverage_flags(rd, optimiser_gap_source(rd, pipe, x_src), x_src,
                                  reads_factor_returns(pe), false)
 end
-function owner_coverage_flags(rd::ReturnsResult, opt::OptimisationEstimator,
+function owner_coverage_flags(rd::ReturnsResult, opt::AbstractPortfolioOptimiser,
                               pipe::Pipeline)::BitVector
     return optimiser_coverage_flags(rd, opt, false, pipe)
 end
@@ -569,7 +569,7 @@ Under an Online Scheme, the loop takes its online arm. The loop warms the pipeli
   - [`PipelineBufferState`](@ref)
 """
 function cross_val_predict(pipe::Pipeline_OnlPipe, data::Prices_RR, cv::CVER = KFold(),
-                           cv_res::CrossValidationResult = split(cv, data);
+                           cv_res::AbstractCrossValidationResult = split(cv, data);
                            ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(),
                            id = nothing)
     assert_pipeline_entry(pipe, cv)

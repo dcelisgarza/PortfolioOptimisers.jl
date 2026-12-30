@@ -27,7 +27,7 @@
     w03 = fill(inv(3), 3)
     w15 = fweights(1:15)
     ucs = sigma_ucs(NormalUncertaintySet(; pe = EmpiricalPrior(), rng = StableRNG(1),
-                                         alg = BoxUncertaintySetAlgorithm()), rd.X)
+                                         shape = BoxUncertaintySetAlgorithm()), rd.X)
 
     # Build the model the realistic way: a vector [A, Tracking(A)] so ONE model builds
     # A's keys twice — outer A at index 1 (bare), the tracking measure at index 2 (so its
@@ -35,7 +35,7 @@
     # unsupported (some measures have no `expected_risk` for DependentVariableTracking).
     function track_model(A, alg, o, wv, rdx)
         tr = WeightsTracking(; w = wv)
-        mr = MeanRisk(; r = [A, RiskTrackingRiskMeasure(; tr = tr, r = A, alg = alg)],
+        mr = MeanRisk(; r = [A, RiskTrackingRiskMeasure(; tr = tr, r = A, tracking = alg)],
                       obj = MinimumRisk(), opt = o)
         return try
             optimise(mr, rdx).model
@@ -72,10 +72,11 @@
               [:bdvariance_md_1, :bdvariance_mu_1, :bdvariance_xc_1, :bdvariance_risk_1]),
              ("BrownianDistanceVariance, weights in the pairs",
               BrownianDistanceVariance(; w = w15,
-                                       alg2 = InequalityBrownianDistanceVariance()), opt15,
-              w0, rd15, [:Dt_1, :Dx_1, :cp_bdvariance_1, :cn_bdvariance_1]),
+                                       mean_distance = InequalityBrownianDistanceVariance()),
+              opt15, w0, rd15, [:Dt_1, :Dx_1, :cp_bdvariance_1, :cn_bdvariance_1]),
              ("BrownianDistanceVariance, weights in the exact form",
-              BrownianDistanceVariance(; w = w15, alg2 = ExactOrderedWeightsArray()), opt15,
+              BrownianDistanceVariance(; w = w15,
+                                       mean_distance = ExactOrderedWeightsArray()), opt15,
               w0, rd15,
               [:bdvariance_owa_d_1, :bdvariance_owa_delta_1, :cbdvariance_owa_d_pos_1,
                :cbdvariance_owa_d_neg_1, :bdvariance_md_ub_1])]
@@ -84,7 +85,7 @@
     mr = MeanRisk(;
                   r = [VarianceSkewKurtosis(),
                        RiskTrackingRiskMeasure(; tr = tr, r = VarianceSkewKurtosis(),
-                                               alg = DependentVariableTracking())],
+                                               tracking = DependentVariableTracking())],
                   obj = MinimumRisk(), opt = opt3)
 
     @testset "[A, Tracking(A)] — $name / $(nameof(typeof(alg)))" for (name, A, o, wv, rdx,
@@ -137,7 +138,7 @@
                                                                    (IndependentVariableTracking(),
                                                                     DependentVariableTracking())
         p = trk_prefix(alg)
-        # FullMoment Kurtosis (N = nothing) caches the projected-cokurtosis Cholesky as :Gkt.
+        # FullDeviation Kurtosis (N = nothing) caches the projected-cokurtosis Cholesky as :Gkt.
         mf = track_model(Kurtosis(), alg, opt3, w03, rd3)
         if mf !== nothing
             @test haskey(mf, :Gkt)
@@ -167,9 +168,9 @@
                                                                                    DependentVariableTracking())
         base = isa(alg, IndependentVariableTracking) ? :tr_iv_ : :tr_dv_
         inner = RiskTrackingRiskMeasure(; tr = WeightsTracking(; w = w0),
-                                        r = ConditionalValueatRisk(), alg = alg)
+                                        r = ConditionalValueatRisk(), tracking = alg)
         outer = RiskTrackingRiskMeasure(; tr = WeightsTracking(; w = w0), r = inner,
-                                        alg = alg)
+                                        tracking = alg)
         m = try
             optimise(MeanRisk(; r = [outer], obj = MinimumRisk(), opt = opt), rd).model
         catch
@@ -201,11 +202,11 @@
         A5 = zeros(Int, 5, 5)
         A5[1, 2] = A5[2, 1] = 1
         optp = JuMPOptimiser(; pe = pr, slv = slv,
-                             ple = SemiDefinitePhylogeny(; A = A5, p = 0.05))
+                             ple = SemiDefinitePhylogeny(; A = A5, pen = 0.05))
         dv(r) = RiskTrackingRiskMeasure(; tr = WeightsTracking(; w = w0), r = r,
-                                        alg = DependentVariableTracking())
+                                        tracking = DependentVariableTracking())
         iv(r) = RiskTrackingRiskMeasure(; tr = WeightsTracking(; w = w0), r = r,
-                                        alg = IndependentVariableTracking())
+                                        tracking = IndependentVariableTracking())
         build(rs; obj = MinimumRisk()) = optimise(MeanRisk(; r = rs, obj = obj, opt = optp),
                                                   rd).model
         reads(m, expr, W) = issubset(keys(m[expr].terms), Set(vec(m[W])))
@@ -260,11 +261,11 @@
         # The constraint twin, a dependent `RiskTrackingError`, records the owner as well, so
         # its inner variance reads the head's `W` and builds no second one.
         rte = RiskTrackingError(; tr = WeightsTracking(; w = w0), r = Variance(), err = 1.0,
-                                alg = DependentVariableTracking())
+                                tracking = DependentVariableTracking())
         m = optimise(MeanRisk(; obj = MinimumRisk(),
                               opt = JuMPOptimiser(; pe = pr, slv = slv, tr = rte,
                                                   ple = SemiDefinitePhylogeny(; A = A5,
-                                                                              p = 0.05))),
+                                                                              pen = 0.05))),
                      rd).model
         @test m[:tr_dr_1_w_owner] === Symbol("")
         @test haskey(m, :W) && !haskey(m, :tr_dr_1_W)

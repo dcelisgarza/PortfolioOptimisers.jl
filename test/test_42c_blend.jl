@@ -388,7 +388,7 @@
         # names, for a Result, a PipelineResult and a fold of a prediction.
         @eval struct HalfTargetWeights <: PortfolioOptimisers.AbstractWeightsSource end
         @eval function PortfolioOptimisers.blend_member_output(::HalfTargetWeights,
-                                                               res::PortfolioOptimisers.NonFiniteAllocationOptimisationResult)
+                                                               res::PortfolioOptimisers.AbstractNonFiniteAllocationOptimisationResult)
             return res.retcode, res.w / 2, nothing
         end
         @eval function PortfolioOptimisers.weights_source_result(::HalfTargetWeights,
@@ -412,9 +412,11 @@
         @test length(cv.pred) == 3
         @test cv.pred[1].res.w ≈ optimise(bl, fold(1)).w
         @test cv.pred[2].res.res[2] === mems[3]
-        @test cross_val_predict(bl, rd, KFold(; n = 3)) isa MultiPeriodPredictionResult
+        @test cross_val_predict(bl, rd, KFold(; n_folds = 3)) isa
+              MultiPeriodPredictionResult
         # A fitted member cannot be viewed at a subset of the assets.
-        @test_throws ArgumentError cross_val_predict(bl, rd, KFold(; n = 2); cols = 1:8)
+        @test_throws ArgumentError cross_val_predict(bl, rd, KFold(; n_folds = 2);
+                                                     cols = 1:8)
         sc = [[1, 0], [0, 1], [1, 1]]
         bt = Blend(; members = [InverseVolatility(), EqualWeighted()],
                    scale = TimeDependent(sc))
@@ -481,7 +483,8 @@
                     members = [InverseVolatility(),
                                Blend(; members = [EqualWeighted(), InverseVolatility()])])
         gs = search_cross_validation(blm,
-                                     GridSearchCrossValidation(grid; cv = KFold(; n = 3),
+                                     GridSearchCrossValidation(grid;
+                                                               cv = KFold(; n_folds = 3),
                                                                r = ConditionalValueatRisk()),
                                      rd)
         @test size(gs.test_scores) == (3, 2)

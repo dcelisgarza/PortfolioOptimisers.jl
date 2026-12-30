@@ -135,7 +135,7 @@ The `SecondOrderDifference` and `SilhouetteScore` methods cluster the distance m
 
 [`valid_k_clusters`](@ref) has no counterpart here. It rejects a count at which the dendrogram has no valid cut. A flat partition has no dendrogram, so each method takes the `argmax` of the scores as it is.
 
-The dispersion under [`SecondOrderDifference`](@ref) is also a different quantity from the dispersion of the hierarchical branch. Here it is `onc.alg.alg` applied to the per-point costs of k-means, and not to the pairwise distances inside each cluster. The vector of costs has one entry per asset at every count, so a cluster of two assets never reduces it to one value. These are the dispersions at the counts 2 to 6 on a universe of 20 assets with two pairs of near-copies:
+The dispersion under [`SecondOrderDifference`](@ref) is also a different quantity from the dispersion of the hierarchical branch. Here it is `onc.k.measure` applied to the per-point costs of k-means, and not to the pairwise distances inside each cluster. The vector of costs has one entry per asset at every count, so a cluster of two assets never reduces it to one value. These are the dispersions at the counts 2 to 6 on a universe of 20 assets with two pairs of near-copies:
 
   - The hierarchical dispersions rise, 11.27, 26.04, 47.89, 112.96 and 114.11, and select 3.
   - The k-means dispersions fall, 6.58, 2.83, 2.57, 2.17 and 2.06, and select 2.
@@ -144,7 +144,7 @@ The dispersion under [`SecondOrderDifference`](@ref) is also a different quantit
 
 The `Integer` method runs these steps.
 
- 1. Read the stated count `onc.alg` into `k`, and the ceiling of [`cluster_count_ceiling`](@ref) into `max_k`.
+ 1. Read the stated count `onc.k` into `k`, and the ceiling of [`cluster_count_ceiling`](@ref) into `max_k`.
  2. Lower `k` to `max_k` when it is larger.
  3. Cluster `D` once at `k` into `res` with [`get_k_clusters_from_alg`](@ref).
  4. Return `res` and `k`.
@@ -156,8 +156,8 @@ The `SecondOrderDifference` and `SilhouetteScore` methods run the steps that the
   - `onc`: The estimator of the number of clusters.
 
       + `onc::OptimalNumberClusters{<:Any, <:Integer}`: Takes the stated `k`, lowered to the ceiling.
-      + `onc::OptimalNumberClusters{<:Any, <:SecondOrderDifference}`: Scores each count by the second-order difference of `onc.alg.alg` applied to the per-point costs of the run at that count, and takes the `argmax`.
-      + `onc::OptimalNumberClusters{<:Any, <:SilhouetteScore}`: Scores each count by `onc.alg.alg` applied to the vector of per-asset silhouettes, and takes the `argmax`.
+      + `onc::OptimalNumberClusters{<:Any, <:SecondOrderDifference}`: Scores each count by the second-order difference of `onc.k.measure` applied to the per-point costs of the run at that count, and takes the `argmax`.
+      + `onc::OptimalNumberClusters{<:Any, <:SilhouetteScore}`: Scores each count by `onc.k.measure` applied to the vector of per-asset silhouettes, and takes the `argmax`.
 
   - `alg`: The non-hierarchical clustering algorithm, for example [`KMeansAlgorithm`](@ref).
 
@@ -178,7 +178,7 @@ The method returns the two as a tuple. The hierarchical methods of the same name
 """
 function optimal_number_clusters(onc::OptimalNumberClusters{<:Any, <:Integer},
                                  alg::AbstractNonHierarchicalClusteringAlgorithm, D::MatNum)
-    k = onc.alg
+    k = onc.k
     max_k = cluster_count_ceiling(onc.max_k, size(D, 1))
     if k > max_k
         k = max_k
@@ -190,19 +190,19 @@ function optimal_number_clusters(onc::OptimalNumberClusters{<:Any, <:SecondOrder
                                  alg::AbstractNonHierarchicalClusteringAlgorithm, D::MatNum)
     N = size(D, 1)
     max_k = cluster_count_ceiling(onc.max_k, N)
-    centre = onc.alg.centre
+    centre = onc.k.central
     c1 = min(max_k + (centre ? 1 : 2), N)
     cluster_lvls = [get_k_clusters_from_alg(alg, D, k) for k in 1:c1]
-    measure_alg = onc.alg.alg
+    measure_alg = onc.k.measure
     W_list = Vector{eltype(D)}(undef, c1)
     W_list[1] = if centre
-        vec_to_real_measure(measure_alg, cluster_lvls[1].costs)
+        vector_to_scalar_measure(measure_alg, cluster_lvls[1].costs)
     else
         typemin(eltype(D))
     end
     for i in 2:c1
         costs = cluster_lvls[i].costs
-        W_list[i] = vec_to_real_measure(measure_alg, costs)
+        W_list[i] = vector_to_scalar_measure(measure_alg, costs)
     end
     k = if c1 > 2
         gaps = @views W_list[1:(end - 2)] .+ W_list[3:end] .- 2 .* W_list[2:(end - 1)]
@@ -219,12 +219,12 @@ function optimal_number_clusters(onc::OptimalNumberClusters{<:Any, <:SilhouetteS
                                  alg::AbstractNonHierarchicalClusteringAlgorithm, D::MatNum)
     c1 = cluster_count_ceiling(onc.max_k, size(D, 1))
     cluster_lvls = [get_k_clusters_from_alg(alg, D, k) for k in 1:c1]
-    measure_alg = onc.alg.alg
+    measure_alg = onc.k.measure
     W_list = Vector{eltype(D)}(undef, c1)
     W_list[1] = typemin(eltype(D))
     for i in 2:c1
         sl = Clustering.silhouettes(cluster_lvls[i], D)
-        W_list[i] = vec_to_real_measure(measure_alg, sl)
+        W_list[i] = vector_to_scalar_measure(measure_alg, sl)
     end
     k = all(!isfinite, W_list) ? length(W_list) : argmax(W_list)
     return cluster_lvls[k], k

@@ -252,10 +252,10 @@ end
 @testset "Every penalty reads back as its closed form" begin
     # Short positions and a utility objective make the 1-norm exceed one, so the L1 penalty
     # has something to price. All four builders act in one model, and their penalties add.
-    l2s = [L2Regularisation(; val = 1e-3, alg = SOCRiskExpression()),
-           L2Regularisation(; val = 2e-3, alg = SquaredSOCRiskExpression()),
-           L2Regularisation(; val = 3e-3, alg = QuadraticRiskExpression()),
-           L2Regularisation(; val = 4e-3, alg = RSOCRiskExpression())]
+    l2s = [L2Regularisation(; val = 1e-3, formulation = SOCRiskExpression()),
+           L2Regularisation(; val = 2e-3, formulation = SquaredSOCRiskExpression()),
+           L2Regularisation(; val = 3e-3, formulation = QuadraticRiskExpression()),
+           L2Regularisation(; val = 4e-3, formulation = RSOCRiskExpression())]
     lps = [LpRegularisation(; p = 1.5, val = 1e-3), LpRegularisation(; p = 3, val = 2e-3)]
     opt = JuMPOptimiser(; pe = pr, slv = slv, wb = WeightBounds(; lb = -1, ub = 1),
                         sbgt = 1, bgt = 1, l1 = 5e-4, linf = 2e-3, l2 = l2s, lp = lps)
@@ -348,7 +348,7 @@ end
                                            opt = JuMPOptimiser(; pe = pr, slv = slv,
                                                                l2 = L2Regularisation(;
                                                                                      val = 1e-2,
-                                                                                     alg = alg),
+                                                                                     formulation = alg),
                                                                kw...)); save = true)
         w0 = optimise(MeanRisk(; r = StandardDeviation(), obj = MaximumRatio(; ohf = ohf),
                                opt = JuMPOptimiser(; pe = pr, slv = slv, kw...))).w
@@ -710,14 +710,14 @@ end
 @testset "A variance: each formulation states the variance, and its bound is exact" begin
     ub = 1.3 * var_mv_vc
     for alg in (SquaredSOCRiskExpression(), QuadraticRiskExpression())
-        res = solve_vc(Variance(; alg = alg), MinimumRisk())
+        res = solve_vc(Variance(; formulation = alg), MinimumRisk())
         @test isapprox(value_vc(res, :variance_risk_), dot(res.w, S_vc, res.w); rtol = 1e-5)
         @test haskey(res.model, key_vc(:dev_)) && haskey(res.model, key_vc(:cdev_soc_))
         @test !haskey(res.model, :W)
         # The bound acts on `dev_` in the units of a standard deviation, which has degree one,
         # so it holds under a ratio objective for every `ohf`.
         for obj in (MaximumReturn(), MaximumRatio(), MaximumRatio(; ohf = 10.0))
-            r = solve_vc(Variance(; alg = alg, settings = ub_vc(ub)), obj)
+            r = solve_vc(Variance(; formulation = alg, settings = ub_vc(ub)), obj)
             @test isa(r.retcode, OptimisationSuccess)
             @test dot(r.w, S_vc, r.w) <= ub * (1 + 1e-5)
         end
@@ -797,14 +797,14 @@ end
                    rtol = 1e-4, atol = 1e-10)
 end
 
-@testset "The factor variance prices the off-factor weights under flag = true" begin
+@testset "The factor variance prices the off-factor weights under FreeOffFactor()" begin
     F = 0.01 * randn(StableRNG(11), 150, 3)
     Xf = F * randn(StableRNG(12), 3, N_vc) + 0.005 * randn(StableRNG(13), 150, N_vc)
     rdf = ReturnsResult(; X = Xf, nx = string.("A", 1:N_vc), F = F, nf = ["F1", "F2", "F3"])
     prf = prior(EmpiricalPrior(), rdf)
     function frc_vc(; rc = nothing)
         r = optimise(FactorRiskContribution(; r = Variance(; rc = rc), obj = MinimumRisk(),
-                                            flag = true,
+                                            off_factor = FreeOffFactor(),
                                             opt = JuMPOptimiser(; pe = prf, slv = slv_vc)),
                      rdf)
         @test isa(r.retcode, OptimisationSuccess)
@@ -1069,12 +1069,11 @@ end
     split = [MaximumDrawdown(; settings = bound_ui(ub)), MaximumDrawdown(), cvar]
     twice = [MaximumDrawdown(), MaximumDrawdown(), cvar]
     double = [MaximumDrawdown(; settings = scale_ui(2.0)), cvar]
-    noc(alg) = r -> NearOptimalCentering(; r = r, opt = opt_ui, alg = alg)
+    noc(alg) = r -> NearOptimalCentring(; r = r, opt = opt_ui, constraints = alg)
     heads = (r -> MeanRisk(; r = r, obj = MaximumRatio(), opt = opt_ui),
              r -> RiskBudgeting(; r = r, opt = opt_ui),
              r -> FactorRiskContribution(; r = r, opt = opt_ui),
-             noc(UnconstrainedNearOptimalCentering()),
-             noc(ConstrainedNearOptimalCentering()))
+             noc(UnconstrainedNearOptimalCentring()), noc(ConstrainedNearOptimalCentring()))
     for head in heads, (r1, r2) in ((split, whole), (twice, double))
         res1, res2 = optimise(head(r1), rd_ui), optimise(head(r2), rd_ui)
         @test isa(res1.retcode, OptimisationSuccess)
@@ -1093,7 +1092,7 @@ end
     end
     # The two sides of the barrier of the centring hold the same number of measures, so a
     # second equal measure does not move the weights.
-    ws = [optimise(noc(UnconstrainedNearOptimalCentering())(r), rd_ui).w
+    ws = [optimise(noc(UnconstrainedNearOptimalCentring())(r), rd_ui).w
           for r in ([MaximumDrawdown(), MaximumDrawdown()], MaximumDrawdown())]
     @test isapprox(ws[1], ws[2]; rtol = 1e-3)
 end
@@ -1115,7 +1114,7 @@ end
     track(ub) = RiskTrackingRiskMeasure(; settings = RiskMeasureSettings(; ub = ub),
                                         r = WorstRealisation(),
                                         tr = WeightsTracking(; w = fill(0.25, 4)),
-                                        alg = IndependentVariableTracking())
+                                        tracking = IndependentVariableTracking())
     res = solve_ui([track(1.0), track(2.0)])
     @test isa(res.retcode, OptimisationSuccess)
     @test length(res.model[:risk_vec]) == 2
@@ -1243,7 +1242,7 @@ end
 
 # A range of a user's own: two CVaR tails at the levels that it carries. It declares its tails and
 # its key, and it writes no builder.
-struct UserCVaRRange{T1, T2, T3} <: PortfolioOptimisers.RangeRiskMeasure
+struct UserCVaRRange{T1, T2, T3} <: PortfolioOptimisers.AbstractRangeRiskMeasure
     settings::T1
     alpha::T2
     beta::T3
@@ -1260,7 +1259,7 @@ function PortfolioOptimisers.range_tails(r::UserCVaRRange)
 end
 PortfolioOptimisers.range_risk_key(::UserCVaRRange) = :user_cvar_range_risk_
 
-@testset "A range of a user's own builds through the method for a RangeRiskMeasure" begin
+@testset "A range of a user's own builds through the method for an AbstractRangeRiskMeasure" begin
     # The declared kind answers, so `expected_risk` routes the range to its net returns.
     @test PortfolioOptimisers.risk_input_kind(UserCVaRRange(RiskMeasureSettings(), 0.05,
                                                             0.1)) ===

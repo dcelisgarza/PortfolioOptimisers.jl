@@ -7,7 +7,7 @@ include(joinpath(@__DIR__, "test18_setup.jl"))
 
 @testset "NoReturn: the shape" begin
     r = NoReturn()
-    @test isa(r, PortfolioOptimisers.JuMPReturnsEstimator)
+    @test isa(r, PortfolioOptimisers.AbstractJuMPReturnsEstimator)
     @test fieldnames(NoReturn) == (:settings,)
     @test isa(r.settings, JuMPReturnsSettings)
     @test r.settings.scale == 1.0
@@ -39,7 +39,7 @@ end
     @test !PortfolioOptimisers.zero_return_expression_flag([ArithmeticReturn(), NoReturn()])
     @test !PortfolioOptimisers.zero_return_expression_flag([NoReturn(),
                                                             LogarithmicReturn()])
-    @test !PortfolioOptimisers.zero_return_expression_flag(PortfolioOptimisers.JuMPReturnsEstimator[])
+    @test !PortfolioOptimisers.zero_return_expression_flag(PortfolioOptimisers.AbstractJuMPReturnsEstimator[])
     # The risk side quantifies the other way on its *type* half, and that is deliberate.
     @test PortfolioOptimisers.norisk_flag([Variance(), NoRisk()])
 end
@@ -94,7 +94,7 @@ end
     # A mean uncertainty set is the same argument with cones instead of variables.
     mu_set = mu_ucs(NormalUncertaintySet(; pe = EmpiricalPrior(),
                                          rng = StableRNG(987654321),
-                                         alg = BoxUncertaintySetAlgorithm()), rd.X)
+                                         shape = BoxUncertaintySetAlgorithm()), rd.X)
     res_ucs = optimise(RiskBudgeting(; r = Variance(),
                                      opt = JuMPOptimiser(; pe = pr, slv = slv,
                                                          ret = ArithmeticReturn(;
@@ -149,10 +149,9 @@ end
     # NOC is infeasible rather than degenerate: its barrier constrains
     # `exp(log_ret) <= ret - rt`, and with no return term both sides are zero. This one is a
     # *formulation* guard, so it stays at the constructor.
-    @test_throws ArgumentError NearOptimalCentering(; r = StandardDeviation(),
-                                                    opt = JuMPOptimiser(; pe = pr,
-                                                                        slv = slv,
-                                                                        ret = NoReturn()))
+    @test_throws ArgumentError NearOptimalCentring(; r = StandardDeviation(),
+                                                   opt = JuMPOptimiser(; pe = pr, slv = slv,
+                                                                       ret = NoReturn()))
     # The two permitted objectives are not refused, and they solve.
     @test isa(optimise(MeanRisk(;
                                 opt = JuMPOptimiser(; pe = pr, slv = slv, ret = NoReturn()))).retcode,
@@ -174,9 +173,9 @@ end
     @test isa(res_ratio.retcode, PortfolioOptimisers.OptimisationSuccess)
     # `StandardDeviation`, not `Variance`: NOC warns that a `JuMP.QuadExpr` risk expression
     # is not guaranteed to work in its barrier, and it fails there for every return term.
-    res_noc = optimise(NearOptimalCentering(; r = StandardDeviation(),
-                                            opt = JuMPOptimiser(; pe = pr, slv = slv,
-                                                                ret = rets)))
+    res_noc = optimise(NearOptimalCentring(; r = StandardDeviation(),
+                                           opt = JuMPOptimiser(; pe = pr, slv = slv,
+                                                               ret = rets)))
     @test isa(res_noc.retcode, PortfolioOptimisers.OptimisationSuccess)
     # The `NoReturn` contributes nothing, so the pair solves the single-term problem.
     res_one = optimise(MeanRisk(; obj = MaximumReturn(),
@@ -350,7 +349,7 @@ rke_off(; kwargs...) = RiskMeasureSettings(; rke = false, kwargs...)
                                                                              settings = rte_off),
                                                             ArithmeticReturn()])
     # An empty vector is not degenerate; it is refused separately.
-    @test !PortfolioOptimisers.zero_return_expression_flag(PortfolioOptimisers.JuMPReturnsEstimator[])
+    @test !PortfolioOptimisers.zero_return_expression_flag(PortfolioOptimisers.AbstractJuMPReturnsEstimator[])
 end
 
 @testset "Degeneracy guard: the risk predicate composes" begin
@@ -386,10 +385,9 @@ end
                                                                      ret = [all_off,
                                                                             NoReturn()])))
     # NOC's formulation guard is the same predicate, and it stays at the constructor.
-    @test_throws ArgumentError NearOptimalCentering(; r = StandardDeviation(),
-                                                    opt = JuMPOptimiser(; pe = pr,
-                                                                        slv = slv,
-                                                                        ret = all_off))
+    @test_throws ArgumentError NearOptimalCentring(; r = StandardDeviation(),
+                                                   opt = JuMPOptimiser(; pe = pr, slv = slv,
+                                                                       ret = all_off))
 end
 
 @testset "Degeneracy guard: a constraint-only return term still works" begin
@@ -474,9 +472,9 @@ end
     # comes from the swept indices, so it is valid by construction — but the check must not
     # be written so as to refuse it.
     rets = [ArithmeticReturn(), LogarithmicReturn()]
-    res = optimise(NearOptimalCentering(; r = StandardDeviation(),
-                                        opt = JuMPOptimiser(; pe = pr, slv = slv,
-                                                            ret = rets)))
+    res = optimise(NearOptimalCentring(; r = StandardDeviation(),
+                                       opt = JuMPOptimiser(; pe = pr, slv = slv,
+                                                           ret = rets)))
     @test isa(res.retcode, PortfolioOptimisers.OptimisationSuccess)
     # The frontier sweep swaps the objective on an already-built model rather than
     # reassembling, so its `MaximumElementReturn` never reaches the guard at all. Its `i`
@@ -502,11 +500,11 @@ end
                                         opt = JuMPOptimiser(; pe = pr, slv = slv))
     @test_throws ArgumentError RiskBudgeting(; r = off,
                                              opt = JuMPOptimiser(; pe = pr, slv = slv))
-    @test_throws ArgumentError NearOptimalCentering(;
-                                                    r = StandardDeviation(;
-                                                                          settings = rke_off()),
-                                                    opt = JuMPOptimiser(; pe = pr,
-                                                                        slv = slv))
+    @test_throws ArgumentError NearOptimalCentring(;
+                                                   r = StandardDeviation(;
+                                                                         settings = rke_off()),
+                                                   opt = JuMPOptimiser(; pe = pr,
+                                                                       slv = slv))
     # `MaximumReturn` never reads `:risk`, so a zero risk expression is legitimate there.
     ok = optimise(MeanRisk(; r = off, obj = MaximumReturn(),
                            opt = JuMPOptimiser(; pe = pr, slv = slv, bgt = 1.0,
@@ -571,7 +569,7 @@ end
                         rd)
     end
     kof(res) = JuMP.value(PortfolioOptimisers.get_k(res.jr.model))
-    # The floor the `nothing` rule sizes, re-derived from the same two numbers it reads.
+    # The floor the default rule sizes, re-derived from the same two numbers it reads.
     ohf = min(1e3, max(1e-3, mean(abs.(pr.mu))))
     kfloor = 1e-4 * ohf / max(ohf, maximum(pr.mu))
 
@@ -580,7 +578,7 @@ end
         # risk cap alone, and the floor is orders below it. The proof that it is inert is
         # that a floor a million times smaller gives the same answer.
         tight = ratio(1e-6)
-        loose = ratio(1e-6; obj = MaximumRatio(; kmin = kfloor * 1e-6))
+        loose = ratio(1e-6; obj = MaximumRatio(; min_k = kfloor * 1e-6))
         @test isa(tight.retcode, PortfolioOptimisers.OptimisationSuccess)
         @test kof(tight) > 1e3 * kfloor
         @test isapprox(kof(tight), kof(loose); rtol = 1e-6)
@@ -610,20 +608,37 @@ end
     @testset "The floor is caller-visible, and a `k` on it is the signal" begin
         # A floor the caller sets is used as written, which is how a model that wants the
         # old scale asks for it.
-        res = ratio(1e3; obj = MaximumRatio(; kmin = 0.05))
+        res = ratio(1e3; obj = MaximumRatio(; min_k = 0.05))
         @test isapprox(kof(res), 0.05; rtol = 1e-5)
         # And it is a floor, not a target: raising it on a model that has a tangency
         # portfolio above it leaves that answer alone.
-        @test isapprox(kof(ratio(1e-6; obj = MaximumRatio(; kmin = 0.05))),
+        @test isapprox(kof(ratio(1e-6; obj = MaximumRatio(; min_k = 0.05))),
                        kof(ratio(1e-6)); rtol = 1e-5)
     end
 
-    @testset "`kmin` is validated where `ohf` is" begin
-        @test isnothing(MaximumRatio().kmin)
-        @test MaximumRatio(; kmin = 0.5).kmin == 0.5
+    @testset "`min_k` is validated where `ohf` is" begin
+        @test MaximumRatio().min_k === ScaleFloorEstimate()
+        @test_throws TypeError MaximumRatio(; min_k = nothing)
+        @test_throws DomainError ScaleFloorEstimate(; margin = -1e-4)
+        # The rule gives the number of the formula that the model held before it.
+        for ohf in (1e-3, 1.0, 2.5), rf in (0.0, 1e-4),
+            mu in ([-1e-3, 2e-3], [0.1, 7.0], 3.0)
+
+            @test ScaleFloorEstimate()(ohf, mu, rf) ===
+                  1e-4 * ohf / max(ohf, maximum(mu) - rf)
+        end
+        # The default sets no floor in the return form, and a stated number or function does.
+        @test !PortfolioOptimisers.sets_scale_floor(ScaleFloorEstimate(), false)
+        @test PortfolioOptimisers.sets_scale_floor(ScaleFloorEstimate(), true)
+        @test PortfolioOptimisers.sets_scale_floor(0.5, false) &&
+              PortfolioOptimisers.sets_scale_floor((x...) -> 0.5, false)
+        # A stated value and a rule that returns it give one model.
+        @test kof(ratio(1e-6; obj = MaximumRatio(; min_k = (ohf, mu, rf) -> 0.05))) ==
+              kof(ratio(1e-6; obj = MaximumRatio(; min_k = 0.05)))
+        @test MaximumRatio(; min_k = 0.5).min_k == 0.5
         # A stated zero turns the floor off and keeps only `k >= 0`.
-        @test MaximumRatio(; kmin = 0.0).kmin == 0.0
-        @test_throws DomainError MaximumRatio(; kmin = -1e-8)
+        @test MaximumRatio(; min_k = 0.0).min_k == 0.0
+        @test_throws DomainError MaximumRatio(; min_k = -1e-8)
     end
 end
 
@@ -713,7 +728,7 @@ end
     `JuMPOptimiser.ret` has taken a vector of return terms since #272, and the bundle
     stores the resolved value, so `res.ret` is a vector the moment a user optimises against
     several terms. Documented example sites pass `res.ret` straight into `ExpectedReturn`,
-    and that call raised a `MethodError` until `rt` widened.
+    and that call raised a `MethodError` until `ret` widened.
     =#
 
     rng = StableRNG(1234321)
@@ -732,10 +747,10 @@ end
 
     @testset "the documented route out of a result works" begin
         # This is the call 32 documented example sites make.
-        er = ExpectedReturn(; rt = res.ret)
+        er = ExpectedReturn(; ret = res.ret)
         @test isa(expected_risk(er, res.w, pr), Number)
 
-        errr = ExpectedReturnRiskRatio(; rt = res.ret, rk = res.r, rf = 0.0)
+        errr = ExpectedReturnRiskRatio(; ret = res.ret, r = res.r, rf = 0.0)
         @test isa(expected_risk(errr, res.w, pr), Number)
 
         # And the documented tuple route.
@@ -743,11 +758,11 @@ end
         @test isfinite(rk) && isfinite(rt) && isfinite(sr)
     end
 
-    @testset "a vector `rt` sums at its terms' own scales" begin
+    @testset "a vector `ret` sums at its terms' own scales" begin
         # 1.0 + 2.0 = 3.0 times the lone term, and no scalariser is involved: the return
         # axis sums and never scalarises.
-        one_term = expected_risk(ExpectedReturn(; rt = ArithmeticReturn()), res.w, pr)
-        many = expected_risk(ExpectedReturn(; rt = rets), res.w, pr)
+        one_term = expected_risk(ExpectedReturn(; ret = ArithmeticReturn()), res.w, pr)
+        many = expected_risk(ExpectedReturn(; ret = rets), res.w, pr)
         @test many ≈ 3 * one_term
     end
 
@@ -809,8 +824,8 @@ end
     # slot takes the prior's field. No `factory` call is needed at the call site.
     rks = [Variance(), ConditionalValueatRisk()]
 
-    errr_sum = ExpectedReturnRiskRatio(; rk = rks, sca = SumScalariser())
-    errr_max = ExpectedReturnRiskRatio(; rk = rks, sca = MaximumScalariser())
+    errr_sum = ExpectedReturnRiskRatio(; r = rks, sca = SumScalariser())
+    errr_max = ExpectedReturnRiskRatio(; r = rks, sca = MaximumScalariser())
 
     v_sum = expected_risk(errr_sum, w, pr)
     v_max = expected_risk(errr_max, w, pr)
@@ -824,16 +839,16 @@ end
         # It is the only type in the family with two independent risk vectors. This testset
         # evaluates on the matrix, so it resolves the measures itself.
         rrks = factory(rks, pr)
-        r = NonOptimisationRiskRatio(; r1 = rrks, sca1 = SumScalariser(), r2 = rrks,
-                                     sca2 = MaximumScalariser())
+        r = NonOptimisationRiskRatio(; num = rrks, num_sca = SumScalariser(), den = rrks,
+                                     den_sca = MaximumScalariser())
         num = expected_risk(rrks, w, pr.X; sca = SumScalariser())
         den = expected_risk(rrks, w, pr.X; sca = MaximumScalariser())
         @test expected_risk(r, w, pr.X) ≈ num / den
         # On a precomputed series the functor divides the two scalarised risks of the series,
         # so it agrees with the matrix route at constant weights.
         rs2 = [ConditionalValueatRisk(), MaximumDrawdown()]
-        r2 = NonOptimisationRiskRatio(; r1 = rs2, sca1 = SumScalariser(), r2 = rs2,
-                                      sca2 = MaximumScalariser())
+        r2 = NonOptimisationRiskRatio(; num = rs2, num_sca = SumScalariser(), den = rs2,
+                                      den_sca = MaximumScalariser())
         @test r2(pr.X * w) ≈ expected_risk(r2, w, pr.X)
     end
 
@@ -845,9 +860,9 @@ end
         The `VecVecNum` method resolved first, so the vector twin answered where the
         singular one threw.
         =#
-        unstated = ExpectedReturnRiskRatio(; rk = Variance())
-        deferred = ExpectedReturnRiskRatio(; rk = Variance(; sigma = Covariance()))
-        stated = ExpectedReturnRiskRatio(; rk = factory(Variance(), pr))
+        unstated = ExpectedReturnRiskRatio(; r = Variance())
+        deferred = ExpectedReturnRiskRatio(; r = Variance(; sigma = Covariance()))
+        stated = ExpectedReturnRiskRatio(; r = factory(Variance(), pr))
 
         ref = expected_risk(stated, w, pr)
         # All three slot states agree: the prior supplies the same matrix each way.
@@ -1150,9 +1165,9 @@ end
         @test_throws IsNothingError expected_risk(NegativeSkewness(), w, X)
         @test occursin("`NegativeSkewness.sk`",
                        message(() -> expected_risk(NegativeSkewness(), w, X)))
-        # The parametric formulation reads `mu` and `sigma` off `alg`, and the walk reaches
-        # it through the measure's `alg` slot.
-        rv = ValueatRisk(; alg = DistributionValueatRisk())
+        # The parametric formulation reads `mu` and `sigma` off `formulation`, and the walk reaches
+        # it through the measure's `formulation` slot.
+        rv = ValueatRisk(; formulation = DistributionValueatRisk())
         @test_throws IsNothingError expected_risk(rv, w, X)
         @test occursin("`DistributionValueatRisk.mu`",
                        message(() -> expected_risk(rv, w, X)))
@@ -1218,9 +1233,10 @@ end
         # The log flag: the row's weight is divided by `1 + xᵀw`, the log-wealth gradient
         # averaged over the rows.
         lg = vec(transpose(X) * (inv(size(X, 1)) ./ (1 .+ X * w)))
-        @test isapprox(risk_gradient(MeanReturn(; flag = true), w, pr), lg; atol = 1e-15)
-        @test isapprox(risk_gradient(MeanReturn(; flag = true), w, pr),
-                       fd(MeanReturn(; flag = true)); atol = 1e-9)
+        @test isapprox(risk_gradient(MeanReturn(; log_returns = true), w, pr), lg;
+                       atol = 1e-15)
+        @test isapprox(risk_gradient(MeanReturn(; log_returns = true), w, pr),
+                       fd(MeanReturn(; log_returns = true)); atol = 1e-9)
         # Observation weights normalise to one.
         ow = StatsBase.pweights(collect(1.0:120.0))
         @test isapprox(risk_gradient(MeanReturn(; w = ow), w, pr),
@@ -1332,7 +1348,7 @@ end
         rs = [EntropicValueatRisk(), EntropicValueatRiskRange(), EntropicDrawdownatRisk(),
               RelativisticValueatRisk(), RelativisticValueatRiskRange(),
               RelativisticDrawdownatRisk(), PowerNormValueatRisk(; pn...),
-              PowerNormValueatRiskRange(; alpha = 0.2, beta = 0.2, pa = 1.5, pb = 1.5),
+              PowerNormValueatRiskRange(; alpha = 0.2, beta = 0.2, p_a = 1.5, p_b = 1.5),
               PowerNormDrawdownatRisk(; pn...), EntropicValueatRisk(; w = ow),
               RelativisticValueatRisk(; w = ow), PowerNormValueatRisk(; w = ow, pn...),
               EntropicValueatRisk(; alpha = 0), PowerNormValueatRisk()]
@@ -1391,16 +1407,16 @@ end
         quot(a, b) = (risk_gradient(a, w, pr) .* expected_risk(b, w, pr) .-
                       expected_risk(a, w, pr) .* risk_gradient(b, w, pr)) ./
                      expected_risk(b, w, pr)^2
-        @test isapprox(risk_gradient(RiskRatio(; r1 = rl, r2 = StandardDeviation()), w, pr),
-                       quot(rl, sd); rtol = 1e-6)
-        @test isapprox(risk_gradient(MeanReturnRiskRatio(; rk = rl), w, pr),
+        @test isapprox(risk_gradient(RiskRatio(; num = rl, den = StandardDeviation()), w,
+                                     pr), quot(rl, sd); rtol = 1e-6)
+        @test isapprox(risk_gradient(MeanReturnRiskRatio(; r = rl), w, pr),
                        quot(MeanReturn(), rl); rtol = 1e-6)
         top = expected_risk(rl, w, pr) >= expected_risk(ev, w, pr) ? rl : ev
-        nr = NonOptimisationRiskRatio(; r1 = [rl, ev], sca1 = MaximumScalariser(),
-                                      r2 = StandardDeviation())
+        nr = NonOptimisationRiskRatio(; num = [rl, ev], num_sca = MaximumScalariser(),
+                                      den = StandardDeviation())
         @test isapprox(risk_gradient(nr, w, pr), quot(top, sd); rtol = 1e-6)
         # A ratio of measures with no solve keeps the finite difference of its own figure.
-        r = RiskRatio(; r1 = Variance(), r2 = ConditionalValueatRisk())
+        r = RiskRatio(; num = Variance(), den = ConditionalValueatRisk())
         @test risk_gradient(r, w, pr) ==
               po.finite_difference_gradient(v -> expected_risk(r, v, pr), w, 1e-6)
         # The independent tracking measure is the risk of the active weights, so Euler's
@@ -1421,7 +1437,7 @@ end
         @test risk_gradient(t, w, pr, fees) ==
               po.finite_difference_gradient(v -> expected_risk(t, v, pr, fees), w, 1e-6)
         t = RiskTrackingRiskMeasure(; tr = WeightsTracking(; w = wb), r = rl,
-                                    alg = DependentVariableTracking())
+                                    tracking = DependentVariableTracking())
         for f in (nothing, fees)
             gfd = po.finite_difference_gradient(v -> expected_risk(t, v, pr, f), w, 1e-3)
             @test isapprox(risk_gradient(t, w, pr, f), gfd; rtol = 1e-3)
@@ -1755,16 +1771,16 @@ end
     @test isapprox(sum(rxk.w) + lc(rxk.w), 1.0; atol = 1e-8)
     @test cmin(rxk) <= 1e-8
     @test haskey(rxk.model, :cost_bgt_gd_lb)
-    # The centring model of `UnconstrainedNearOptimalCentering` runs no MIP step, so it states
+    # The centring model of `UnconstrainedNearOptimalCentring` runs no MIP step, so it states
     # the convex form of the budget and keeps the floor of the invested weights. Before R63 of
     # #1817 it held no floor under `xbgt = true`: `sum(w) + cost` was 0.869 under a floor of
     # 0.95, where `xbgt = false` held `sum(w) = 0.95`.
     bxf = BudgetCosts(; bgt = BudgetRange(; lb = 0.95, ub = 1.0), w = w0, vp = 0.01,
                       vn = 0.01, up = 0.5, un = 0.5, xbgt = true)
-    noc(bgt, s) = optimise(NearOptimalCentering(; obj = MinimumRisk(),
-                                                alg = UnconstrainedNearOptimalCentering(),
-                                                opt = JuMPOptimiser(; pe = pr, slv = s,
-                                                                    bgt = bgt)))
+    noc(bgt, s) = optimise(NearOptimalCentring(; obj = MinimumRisk(),
+                                               constraints = UnconstrainedNearOptimalCentring(),
+                                               opt = JuMPOptimiser(; pe = pr, slv = s,
+                                                                   bgt = bgt)))
     rnx = noc(bxf, mip)
     @test isa(rnx.retcode, PO.OptimisationSuccess)
     @test sum(rnx.w) >= 0.95 - 1e-6
@@ -1787,20 +1803,20 @@ end
     @test isapprox(risk_contribution(ExpectedReturn(), wc, prc), mu_rc)
     @test isapprox(sum(risk_contribution(ExpectedReturn(), wc, prc)), dot(wc, prc.mu))
     # `NoReturn` contributes nothing, with and without a fee.
-    nr = ExpectedReturn(; rt = NoReturn())
+    nr = ExpectedReturn(; ret = NoReturn())
     @test risk_contribution(nr, wc, prc) == zeros(4)
     @test risk_contribution(nr, wc, prc, fc) == zeros(4)
     # The log return has no degree, so its contribution is left as the gradient gives it.
-    lr = ExpectedReturn(; rt = LogarithmicReturn())
+    lr = ExpectedReturn(; ret = LogarithmicReturn())
     @test isapprox(risk_contribution(lr, wc, prc), log_rc; rtol = 1e-6)
     # A vector adds the contributions of its terms. `NoReturn` adds none, and the log term
     # leaves the sum unadjusted.
     @test isapprox(risk_contribution(ExpectedReturn(;
-                                                    rt = [ArithmeticReturn(), NoReturn()]),
+                                                    ret = [ArithmeticReturn(), NoReturn()]),
                                      wc, prc), mu_rc)
     @test isapprox(risk_contribution(ExpectedReturn(;
-                                                    rt = [ArithmeticReturn(),
-                                                          LogarithmicReturn()]), wc, prc),
+                                                    ret = [ArithmeticReturn(),
+                                                           LogarithmicReturn()]), wc, prc),
                    mu_rc + log_rc; rtol = 1e-6)
     # A return of degree one and a return of no degree give the same contributions above,
     # because a division by one changes nothing. Over a variance the ratio has degree
@@ -1812,7 +1828,7 @@ end
     A = dot(prc.mu, wc)
     L = sum(log1p.(Xc * wc)) / 60
     gL = Xc' * (1 ./ (1 .+ Xc * wc)) ./ 60
-    rr(rt) = ExpectedReturnRiskRatio(; rt = rt, rk = Variance())
+    rr(rt) = ExpectedReturnRiskRatio(; ret = rt, r = Variance())
     nofee = ArithmeticReturn(; settings = JuMPReturnsSettings(; fee = false))
     # Degree -1: the contributions are the gradient divided by -1, and they sum to the
     # ratio by Euler's theorem.

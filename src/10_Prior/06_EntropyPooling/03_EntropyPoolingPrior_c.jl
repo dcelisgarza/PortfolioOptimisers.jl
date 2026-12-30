@@ -126,7 +126,7 @@ function ep_tail_views!(tail_views::AbstractEntropyPoolingTailViewEstimator,
     if !isa(views, AbstractVector)
         views = [views]
     end
-    algs = ep_view_formulations(tail_views.alg, length(views), :alg)
+    algs = ep_view_formulations(tail_views.formulation, length(views), :formulation)
     for (res, algi) in zip(views, algs)
         terms = ep_view_terms(res, sets, X; strict = strict, ledger = ledger)
         if isnothing(terms)
@@ -205,7 +205,7 @@ A `prior(...)` reference in a skewness or kurtosis view reads the sample statist
 
 A view can apply a function to prior values, such as `A == sqrt(prior(A))` or `(A, B) == max(prior(A, B), 0.2)`. The function reads the prior value first, and `prior(<group>)` is the sum over the members, so `sqrt(prior(g))` is the root of that sum. The functions are those of [`allowed_functions`](@ref). The coefficient of a posterior term is a number, so `B*prior(A)` raises an `ArgumentError`. In a view whose names the universe holds, a value that is not real or not finite raises a `DomainError`. [`prior_term_value`](@ref) states the rules.
 
-At `alpha = 1` the CVaR, the EVaR and the RLVaR are all the mean loss. The estimator writes each view of a group at that level as one linear row. The row is exact for every operator and for coefficients of both signs. Both optimisers take it, and the estimator does not read the `alg` of the group.
+At `alpha = 1` the CVaR, the EVaR and the RLVaR are all the mean loss. The estimator writes each view of a group at that level as one linear row. The row is exact for every operator and for coefficients of both signs. Both optimisers take it, and the estimator does not read the `stages` of the group.
 
 A tail view at a level below one needs auxiliary variables. The estimator writes it in the JuMP model, not as rows that multiply the posterior probabilities. This has three effects on the solver:
 
@@ -213,11 +213,11 @@ A tail view at a level below one needs auxiliary variables. The estimator writes
   - A view that needs a binary variable needs a solver for mixed-integer exponential cone programmes. Every [`IntegerConditionalValueatRiskView`](@ref) view needs a binary variable, and so does an upper bound or an equality under [`GridTailView`](@ref).
   - [`ConicRelativisticValueatRiskView`](@ref), and the dual side of a relativistic value-at-risk view under [`SequentialTailView`](@ref), write power cones. So their solver must also take the power cone, together with the exponential cone of the objective.
 
-The `alg` field of a view group selects the formulation. One formulation applies to every view of the group, and a vector gives one formulation for each view. With `nothing`, [`ep_cvar_formulation`](@ref), [`ep_evar_formulation`](@ref) and [`ep_rlvar_formulation`](@ref) select the formulation of each view, and their tables state the rules.
+The `stages` field of a view group selects the formulation. One formulation applies to every view of the group, and a vector gives one formulation for each view. With `nothing`, [`ep_cvar_formulation`](@ref), [`ep_evar_formulation`](@ref) and [`ep_rlvar_formulation`](@ref) select the formulation of each view, and their tables state the rules.
 
 A significance level is part of the statistic. The conditional value at risk at 1 % and at 10 % are two different numbers of the same series. So the level is a field of the view group, not of the estimator. `var_views`, `cvar_views`, `evar_views` and `rlvar_views` each take one [`ValueatRiskView`](@ref), [`ConditionalValueatRiskView`](@ref), [`EntropicValueatRiskView`](@ref) or [`RelativisticValueatRiskView`](@ref), or a vector of them. Each group holds the `alpha` of its equations, and a `prior(...)` reference in a group resolves to the prior value at the level of that group. A [`RelativisticValueatRiskView`](@ref) also holds a `kappa`, because the deformation parameter is also part of the statistic.
 
-A tail view group also holds `alg`, the formulation. For an [`EntropicValueatRiskView`](@ref) or a [`RelativisticValueatRiskView`](@ref), the grid formulation holds the grid of dual variables and the big-M multiplier. So a [`GridTailView`](@ref) in one group gives that group its own `pct`, `K` and `M`. [`ValueatRiskView`](@ref) has no such field. A value at risk view is linear in the posterior probabilities, so it has no formulation to select.
+A tail view group also holds `stages`, the formulation. For an [`EntropicValueatRiskView`](@ref) or a [`RelativisticValueatRiskView`](@ref), the grid formulation holds the grid of dual variables and the big-M multiplier. So a [`GridTailView`](@ref) in one group gives that group its own `pct`, `K` and `M`. [`ValueatRiskView`](@ref) has no such field. A value at risk view is linear in the posterior probabilities, so it has no formulation to select.
 
 !!! warning
 
@@ -263,7 +263,7 @@ $(DocStringExtensions.FIELDS)
         opt::NonCVaREP = OptimEntropyPooling(),
         diagnose::Option{<:Slv_VecSlv} = nothing,
         w::Option{<:ScenarioProbabilities} = nothing,
-        alg::AbstractEntropyPoolingAlgorithm = H1_EntropyPooling(),
+        stages::AbstractEntropyPoolingAlgorithm = H1_EntropyPooling(),
         cache::Option{<:AbstractPartialFitState} = nothing,
         x_src::Option{<:AbstractReturnsSource} = nothing
     ) -> EntropyPoolingPrior
@@ -278,7 +278,7 @@ Keywords correspond to the struct's fields.
   - If a view field is a vector, it must not be empty.
   - If `diagnose` is a vector, it must not be empty.
   - If `w` is not `nothing`, it must not be empty. At solve time, its length must equal the number of observations of the wrapped result.
-  - [`assert_scenario_refit`](@ref) checks that the refit under the posterior weights can state the model of `pe`. It refuses an [`OpinionPoolingPrior`](@ref) whose `pe1` is inside a factor prior or a Black-Litterman prior of `pe`.
+  - [`assert_scenario_refit`](@ref) checks that the refit under the posterior weights can state the model of `pe`. It refuses an [`OpinionPoolingPrior`](@ref) whose `data_pe` is inside a factor prior or a Black-Litterman prior of `pe`.
   - `x_src` must be `nothing`, `DataSource()` or `ExcessSource()`. [`assert_returns_source`](@ref) checks it.
   - The `x_src` of `pe` must be `nothing`, because this prior selects the returns that it reads. [`assert_inner_reader`](@ref) checks it.
 
@@ -318,21 +318,21 @@ EntropyPoolingPrior
            pe ┼ EmpiricalPrior
               │           ce ┼ PortfolioOptimisersCovariance
               │              │   ce ┼ Covariance
-              │              │      │    me ┼ SimpleExpectedReturns
-              │              │      │       │   w ┴ nothing
-              │              │      │    ce ┼ GeneralCovariance
-              │              │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-              │              │      │       │    w ┴ nothing
-              │              │      │   alg ┼ FullMoment()
-              │              │      │     w ┴ nothing
+              │              │      │          me ┼ SimpleExpectedReturns
+              │              │      │             │   w ┴ nothing
+              │              │      │          ce ┼ GeneralCovariance
+              │              │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+              │              │      │             │    w ┴ nothing
+              │              │      │   deviation ┼ FullDeviation()
+              │              │      │           w ┴ nothing
               │              │   mp ┼ MatrixProcessing
-              │              │      │     pdm ┼ PositiveDefinite
-              │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-              │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-              │              │      │      dn ┼ nothing
-              │              │      │      dt ┼ nothing
-              │              │      │     alg ┼ nothing
-              │              │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+              │              │      │      pdm ┼ PositiveDefinite
+              │              │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+              │              │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+              │              │      │       dn ┼ nothing
+              │              │      │       dt ┼ nothing
+              │              │      │   custom ┼ nothing
+              │              │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
               │           me ┼ SimpleExpectedReturns
               │              │   w ┴ nothing
               │      horizon ┼ nothing
@@ -360,15 +360,15 @@ EntropyPoolingPrior
               │    nikey ┼ String: "ni"
               │     dict ┴ Dict{String, Vector{String}}: Dict("nx" => ["A", "B", "C"])
           opt ┼ OptimEntropyPooling
-              │     args ┼ Tuple{}: ()
-              │   kwargs ┼ @NamedTuple{}: NamedTuple()
-              │      sc1 ┼ Int64: 1
-              │      sc2 ┼ Float64: 1000.0
-              │      alg ┼ ExpEntropyPooling()
-              │      err ┴ nothing
+              │        args ┼ Tuple{}: ()
+              │      kwargs ┼ @NamedTuple{}: NamedTuple()
+              │          so ┼ Int64: 1
+              │   slack_pen ┼ Float64: 1000.0
+              │         alg ┼ ExpEntropyPooling()
+              │        norm ┴ nothing
      diagnose ┼ nothing
             w ┼ nothing
-          alg ┼ H1_EntropyPooling()
+       stages ┼ H1_EntropyPooling()
         x_src ┴ nothing
 ```
 
@@ -468,7 +468,7 @@ This prior has no exact incremental recursion, and it takes the online step by a
     """
     $(field_dict[:epalg])
     """
-    alg
+    stages
     """
     $(field_dict[:pfcache])
     """
@@ -491,7 +491,7 @@ This prior has no exact incremental recursion, and it takes the online step by a
                                  sets::TD_Option{<:UniverseSets}, opt::NonCVaREP,
                                  diagnose::Option{<:Slv_VecSlv},
                                  w::Option{<:ScenarioProbabilities},
-                                 alg::AbstractEntropyPoolingAlgorithm,
+                                 stages::AbstractEntropyPoolingAlgorithm,
                                  cache::Option{<:AbstractPartialFitState},
                                  x_src::Option{<:AbstractReturnsSource})
         assert_returns_source(x_src, DATA_RETURNS_SOURCES, :EntropyPoolingPrior)
@@ -538,16 +538,17 @@ This prior has no exact incremental recursion, and it takes the online step by a
                                            (; pe, mu_views, var_views, cvar_views,
                                             evar_views, rlvar_views, sigma_views, sk_views,
                                             kt_views, cov_views, rho_views, sets, opt,
-                                            diagnose, w, alg, cache, x_src),
+                                            diagnose, w, stages, cache, x_src),
                                            time_dependent_field_defaults(EntropyPoolingPrior))
         return new{typeof(pe), typeof(mu_views), typeof(var_views), typeof(cvar_views),
                    typeof(evar_views), typeof(rlvar_views), typeof(sigma_views),
                    typeof(sk_views), typeof(kt_views), typeof(cov_views), typeof(rho_views),
-                   typeof(sets), typeof(opt), typeof(diagnose), typeof(w), typeof(alg),
+                   typeof(sets), typeof(opt), typeof(diagnose), typeof(w), typeof(stages),
                    typeof(cache), typeof(x_src)}(pe, mu_views, var_views, cvar_views,
                                                  evar_views, rlvar_views, sigma_views,
                                                  sk_views, kt_views, cov_views, rho_views,
-                                                 sets, opt, diagnose, w, alg, cache, x_src)
+                                                 sets, opt, diagnose, w, stages, cache,
+                                                 x_src)
     end
 end
 function EntropyPoolingPrior(;
@@ -566,12 +567,12 @@ function EntropyPoolingPrior(;
                              opt::NonCVaREP = OptimEntropyPooling(),
                              diagnose::Option{<:Slv_VecSlv} = nothing,
                              w::Option{<:ScenarioProbabilities} = nothing,
-                             alg::AbstractEntropyPoolingAlgorithm = H1_EntropyPooling(),
+                             stages::AbstractEntropyPoolingAlgorithm = H1_EntropyPooling(),
                              cache::Option{<:AbstractPartialFitState} = nothing,
                              x_src::Option{<:AbstractReturnsSource} = nothing)::EntropyPoolingPrior
     return EntropyPoolingPrior(pe, mu_views, var_views, cvar_views, evar_views, rlvar_views,
                                sigma_views, sk_views, kt_views, cov_views, rho_views, sets,
-                               opt, diagnose, w, alg, cache, x_src)
+                               opt, diagnose, w, stages, cache, x_src)
 end
 function time_dependent_field_defaults(::Type{<:EntropyPoolingPrior})::NamedTuple
     return (; sets = NoDefault())
@@ -589,7 +590,7 @@ The state in `cache` changes at each step of an incremental fit, and it is not p
 
 # Returns
 
-  - `fields::Tuple`: The field names to render, which is `(:pe, :mu_views, :var_views, :cvar_views, :evar_views, :rlvar_views, :sigma_views, :sk_views, :kt_views, :cov_views, :rho_views, :sets, :opt, :diagnose, :w, :alg, :x_src)`.
+  - `fields::Tuple`: The field names to render, which is `(:pe, :mu_views, :var_views, :cvar_views, :evar_views, :rlvar_views, :sigma_views, :sk_views, :kt_views, :cov_views, :rho_views, :sets, :opt, :diagnose, :w, :stages, :x_src)`.
 
 # Related
 
@@ -600,7 +601,7 @@ The state in `cache` changes at each step of an incremental fit, and it is not p
 function show_fields(::EntropyPoolingPrior)
     return (:pe, :mu_views, :var_views, :cvar_views, :evar_views, :rlvar_views,
             :sigma_views, :sk_views, :kt_views, :cov_views, :rho_views, :sets, :opt,
-            :diagnose, :w, :alg, :x_src)
+            :diagnose, :w, :stages, :x_src)
 end
 # Expose `:me` and `:ce` from the embedded prior estimator `pe` for transparent access
 # (see [`@forward_properties`](@ref)).
@@ -625,14 +626,14 @@ const VecEP = AbstractVector{<:Union{EntropyPoolingPrior, MeucciEntropyPoolingPr
 
 Compute the entropy pooling prior moments of the asset returns, with moment views and tail views.
 
-`prior` orients the data along `dims` and calls [`ep_prior`](@ref), which dispatches on the entropy pooling algorithm `pe.alg`. [`H0_EntropyPooling`](@ref) applies every view in one optimisation. [`StagedEP`](@ref), the union of [`H1_EntropyPooling`](@ref) and [`H2_EntropyPooling`](@ref), applies the views in stages, from the lower moments to the higher moments.
+`prior` orients the data along `dims` and calls [`ep_prior`](@ref), which dispatches on the entropy pooling algorithm `pe.stages`. [`H0_EntropyPooling`](@ref) applies every view in one optimisation. [`StagedEP`](@ref), the union of [`H1_EntropyPooling`](@ref) and [`H2_EntropyPooling`](@ref), applies the views in stages, from the lower moments to the higher moments.
 
 # Algorithm
 
  1. Set each [`TimeDependent`](@ref) schedule that a fold loop did not resolve to its value outside every fold loop, with [`reset_time_dependent_fit`](@ref). Inside a fold, that function refuses such a schedule. Then orient `X` and `F` to observations by assets with [`dims_oriented`](@ref), so every step below reads one observation in each row. Orient the keywords with [`dims_oriented_keywords`](@ref).
  2. When `pe.sets` is set, check that the length of its asset universe is equal to the number of columns of `X`, with [`assert_ep_views_axis`](@ref).
  3. When `pe.w` has no entry above zero, see [`has_positive_weight`](@ref), no scenario carries a prior probability, so the fit has no value. Return the `NaN` estimate with [`warned_no_asset_prior`](@ref), which names the cause, as a weighted moment fit does, see [`fit_observation_weights`](@ref). A solve over the result falls back.
- 4. Dispatch on `pe.alg` through [`ep_prior`](@ref), and return the [`LowOrderPrior`](@ref) that it makes.
+ 4. Dispatch on `pe.stages` through [`ep_prior`](@ref), and return the [`LowOrderPrior`](@ref) that it makes.
 
 # Arguments
 
@@ -673,7 +674,7 @@ function prior(pe::EntropyPoolingPrior, X::MatNum, F::Option{<:MatNum} = nothing
         return warned_no_asset_prior("EntropyPoolingPrior", NO_POSITIVE_WEIGHT_MESSAGE,
                                      @log_id(), X)
     end
-    return ep_prior(pe.alg, pe, X, F, pnl; strict = strict, kwargs...)
+    return ep_prior(pe.stages, pe, X, F, pnl; strict = strict, kwargs...)
 end
 """
     assert_ep_cvar_levels(opt::NonCVaREP, cvar_views::Option{<:CVV_VecCVV})
@@ -772,13 +773,13 @@ Compute the entropy pooling prior moments of the asset returns, with the views a
  8. Steps 6 and 7 solve from `w0` under [`H1_EntropyPooling`](@ref), and from the `w1` of the stage before under [`H2_EntropyPooling`](@ref).
  9. Report the departed assets and the views that they removed, with [`announce_ep_departures`](@ref).
 10. Calculate the effective number of scenarios `ens`, the exponential of the entropy of `w1`. Calculate `kld`, the Kullback-Leibler divergence of `w1` from `w0`.
-11. Return a [`LowOrderPrior`](@ref) that holds the moments of the last refit, `w1`, `ens` and `kld`. The factor block `fpr` comes from that refit with no change.
+11. Return a [`LowOrderPrior`](@ref) that holds the moments of the last refit, `w1`, `ens` and `kld`. The factor block `f_pr` comes from that refit with no change.
 
 Under `strict = false`, every row of every family can drop, and a stage then states no view. The test reads the rows that the stages hold, not the fields that the caller set. So such a fit returns the prior. Then `w1` is `w0`, `kld` is zero, and no refit runs.
 
 # Arguments
 
-  - `alg`: Staged entropy pooling algorithm, which [`prior`](@ref) reads from `pe.alg`.
+  - `alg`: Staged entropy pooling algorithm, which [`prior`](@ref) reads from `pe.stages`.
 
       + `::H1_EntropyPooling`: Each stage solves from the prior probabilities `w0`.
       + `::H2_EntropyPooling`: Each stage solves from the weights of the stage before.
@@ -913,11 +914,11 @@ function ep_prior(alg::StagedEP, pe::EntropyPoolingPrior, X::MatNum, F::Option{<
     announce_ep_departures(ni, led, isempty(epc) && isempty(tvs) && !isempty(led))
     # The factor block is the refit prior's, forwarded whole, on the same reasoning as the
     # note at the same step in `MeucciEntropyPoolingPrior`'s `ep_prior`.
-    (; X, o_X, mu, sigma, chol, eoc, rr, fpr, ss_gaps) = pr
+    (; X, o_X, mu, sigma, chol, eoc, rr, f_pr, ss_gaps) = pr
     ens = exp(StatsBase.entropy(w1))
     kld = StatsBase.kldivergence(w1, w0)
     return LowOrderPrior(; X = X, o_X = o_X, mu = mu, sigma = sigma, chol = chol, w = w1,
-                         ens = ens, eoc = eoc, kld = kld, rr = rr, fpr = fpr,
+                         ens = ens, eoc = eoc, kld = kld, rr = rr, f_pr = f_pr,
                          ss_gaps = ss_gaps, pc = opinion_pooling_cache(pr))
 end
 """
@@ -940,11 +941,11 @@ Compute the entropy pooling prior moments of the asset returns, with every view 
  7. Report the departed assets and the views that they removed, with [`announce_ep_departures`](@ref).
  8. When `epc` or `tvs` is not empty, solve the whole set one time from `w0` with [`entropy_pooling`](@ref) into `w1`, and refit `pr` under `w1`. Under `strict = false`, every row of every family can drop, and the view set then states no view. Then `w1` is `w0`, `kld` is zero, and no refit runs.
  9. Calculate the effective number of scenarios `ens`, the exponential of the entropy of `w1`. Calculate `kld`, the Kullback-Leibler divergence of `w1` from `w0`.
-10. Return a [`LowOrderPrior`](@ref) that holds the moments of the refit, `w1`, `ens` and `kld`. The factor block `fpr` comes from that refit with no change.
+10. Return a [`LowOrderPrior`](@ref) that holds the moments of the refit, `w1`, `ens` and `kld`. The factor block `f_pr` comes from that refit with no change.
 
 # Arguments
 
-  - `alg`: Single-shot entropy pooling algorithm, which [`prior`](@ref) reads from `pe.alg`.
+  - `alg`: Single-shot entropy pooling algorithm, which [`prior`](@ref) reads from `pe.stages`.
   - `pe`: Entropy pooling prior estimator.
   - `X`: Asset returns matrix, already oriented.
   - `F`: Optional factor returns matrix, already oriented.
@@ -1024,11 +1025,11 @@ function ep_prior(alg::H0_EntropyPooling, pe::EntropyPoolingPrior, X::MatNum,
     end
     # The factor block is the refit prior's, forwarded whole, on the same reasoning as the
     # note at the same step in `MeucciEntropyPoolingPrior`'s `ep_prior`.
-    (; X, o_X, mu, sigma, chol, eoc, rr, fpr, ss_gaps) = pr
+    (; X, o_X, mu, sigma, chol, eoc, rr, f_pr, ss_gaps) = pr
     ens = exp(StatsBase.entropy(w1))
     kld = StatsBase.kldivergence(w1, w0)
     return LowOrderPrior(; X = X, o_X = o_X, mu = mu, sigma = sigma, chol = chol, w = w1,
-                         ens = ens, eoc = eoc, kld = kld, rr = rr, fpr = fpr,
+                         ens = ens, eoc = eoc, kld = kld, rr = rr, f_pr = f_pr,
                          ss_gaps = ss_gaps, pc = opinion_pooling_cache(pr))
 end
 function factor_residual_config(pe::EntropyPoolingPrior)
@@ -1126,7 +1127,7 @@ A method that solves its views builds the same result in its own body. The metho
 
 # Returns
 
-  - `pr::LowOrderPrior`: The fields `X`, `o_X`, `mu`, `sigma`, `chol`, `eoc`, `rr`, `fpr` and `ss_gaps` of `pr`. The new fields are the probabilities `w1` under `w`, and the exponential of the entropy of `w1` under `ens`. The Kullback-Leibler divergence of `w1` from `w0` goes under `kld`, and the cache of an opinion pool of `pr` under `pc`.
+  - `pr::LowOrderPrior`: The fields `X`, `o_X`, `mu`, `sigma`, `chol`, `eoc`, `rr`, `f_pr` and `ss_gaps` of `pr`. The new fields are the probabilities `w1` under `w`, and the exponential of the entropy of `w1` under `ens`. The Kullback-Leibler divergence of `w1` from `w0` goes under `kld`, and the cache of an opinion pool of `pr` under `pc`.
 
 # Related
 
@@ -1137,11 +1138,11 @@ A method that solves its views builds the same result in its own body. The metho
   - [`MeucciEntropyPoolingPrior`](@ref)
 """
 function ep_posterior_result(pr::AbstractPriorResult, w1::VecNum, w0::VecNum)
-    (; X, o_X, mu, sigma, chol, eoc, rr, fpr, ss_gaps) = pr
+    (; X, o_X, mu, sigma, chol, eoc, rr, f_pr, ss_gaps) = pr
     ens = exp(StatsBase.entropy(w1))
     kld = StatsBase.kldivergence(w1, w0)
     return LowOrderPrior(; X = X, o_X = o_X, mu = mu, sigma = sigma, chol = chol, w = w1,
-                         ens = ens, eoc = eoc, kld = kld, rr = rr, fpr = fpr,
+                         ens = ens, eoc = eoc, kld = kld, rr = rr, f_pr = f_pr,
                          ss_gaps = ss_gaps, pc = opinion_pooling_cache(pr))
 end
 """
@@ -1229,15 +1230,15 @@ The result `pr` of the fit that the views read travels down with `pe`, and each 
 The method that Julia selects is the algorithm.
 
  1. Any other prior: return [`factory`](@ref) of `pe` under `w`. Its rows are the returns, which no weight moves.
- 2. A [`FactorPrior`](@ref) or a [`FactorBlackLittermanPrior`](@ref): replace `pe.pe` with this function of `pe.pe` under `w` on the factor returns `F` alone and on the factor prior `pr.fpr` of the fit, as the fit of `pe` fits `pe.pe`, and keep every other field. The two factor priors keep `re` and `ve`.
+ 2. A [`FactorPrior`](@ref) or a [`FactorBlackLittermanPrior`](@ref): replace `pe.pe` with this function of `pe.pe` under `w` on the factor returns `F` alone and on the factor prior `pr.f_pr` of the fit, as the fit of `pe` fits `pe.pe`, and keep every other field. The two factor priors keep `re` and `ve`.
  3. A [`BlackLittermanPrior`](@ref) or a [`BayesianBlackLittermanPrior`](@ref): replace `pe.pe` with this function of `pe.pe` under `w` on `pr`, `X`, `F` and `pnl`. Their `pe` is their only weighted field, and their result forwards every field of the result of `pe.pe`.
- 4. An [`AugmentedBlackLittermanPrior`](@ref): replace the asset prior `a_pe` with this function of it on `pr`, `X` and `pnl`, and the factor prior `f_pe` with this function of it on `pr.fpr` and `F` alone, each under `w`. Keep `re`. Its result keeps the cache of the pool in `a_pe`, and its `fpr` the cache of the pool in `f_pe`.
+ 4. An [`AugmentedBlackLittermanPrior`](@ref): replace the asset prior `a_pe` with this function of it on `pr`, `X` and `pnl`, and the factor prior `f_pe` with this function of it on `pr.f_pr` and `F` alone, each under `w`. Keep `re`. Its result keeps the cache of the pool in `a_pe`, and its `f_pr` the cache of the pool in `f_pe`.
  5. A nested entropy pooling prior: return this function of the estimator that fits its model, `pe.pe`, on `pr`, under [`prior_probability_factory`](@ref) of `pe.w` when the caller set one, which puts `pe.w` on the rows that each weighted field reads. Its result forwards the fields of the result of `pe.pe` that a cache reads. Its posterior is already the prior probabilities of the entropy pooling prior that embeds it, so its views are already in `w`. A call to [`factory`](@ref) gives it `w` as its own prior probabilities, and it then solves its views again. This holds for an entropy pooling prior of the factors in step 2 too.
- 6. An [`OpinionPoolingPrior`](@ref): read the pooled weights `wp` from the cache of `pr`, or pool the opinions on `X` with [`opinion_pooling_weights`](@ref) when `pr` holds no cache. Its own fit fits `pe.pe2` under `wp`. Return this function of [`factory`](@ref) of `pe.pe2` under `wp`, under `w`, on `pr`. The posterior of the pool is already in the prior probabilities of the entropy pooling prior, so [`factory`](@ref) of the pool under `w` pooled its opinions again from `w`, and a [`FactorPrior`](@ref) around it read the factor moments of other weights.
+ 6. An [`OpinionPoolingPrior`](@ref): read the pooled weights `wp` from the cache of `pr`, or pool the opinions on `X` with [`opinion_pooling_weights`](@ref) when `pr` holds no cache. Its own fit fits `pe.pe` under `wp`. Return this function of [`factory`](@ref) of `pe.pe` under `wp`, under `w`, on `pr`. The posterior of the pool is already in the prior probabilities of the entropy pooling prior, so [`factory`](@ref) of the pool under `w` pooled its opinions again from `w`, and a [`FactorPrior`](@ref) around it read the factor moments of other weights.
  7. An [`EmpiricalPrior`](@ref): return [`factory`](@ref) of `pe` under [`scenario_weights`](@ref) of `w` on the rows of `X`. A Scenario Cap keeps the last rows as scenarios, and `w` weighs these alone. Its moment estimators read every row, so the rows that the cap removed take a zero weight, and the posterior moments are those of the scenarios under `w`. Without a cap, `w` weighs every row and passes unchanged.
  8. A [`CrossSectionalFactorPrior`](@ref): take the factor returns of `pe.pe` from the block of `pr` with [`cross_sectional_cached_scenarios`](@ref) when [`cross_sectional_cached_block`](@ref) finds a cache, and with [`cross_sectional_factor_scenarios`](@ref) on `X`, `F` and `pnl` otherwise. Replace `pe.pe` with this function of `pe.pe` under `w` on these factor returns alone, as the fit of `pe` fits `pe.pe`, and keep every other field. The regression, the weights of the cross-sectional fit, the residual block and the Return Forecast keep the weights of the fit that the views read, so the scenarios of the refit are the scenarios of that fit. A Scenario Cap in `pe.pe` keeps the last factor returns as scenarios, and step 7 gives a zero weight to the rows that it removed.
 
-Every step recurses through this function and never through [`factory`](@ref) of a prior that reweights scenarios, so no entropy pooling constructor reads `w` and normalises it a second time. Each step gives a nested prior the rows that the fit of `pe` gives it, so a pool computes `wp` on the rows of the fit that the views read. A pool with `pe1` refits on the rows of `pe1`, and no estimator that is fitted on `X` states that model. [`assert_scenario_model`](@ref) refuses such a pool when the entropy pooling prior is built, and [`scenario_prior`](@ref) refits a pool that the entropy pooling prior holds directly.
+Every step recurses through this function and never through [`factory`](@ref) of a prior that reweights scenarios, so no entropy pooling constructor reads `w` and normalises it a second time. Each step gives a nested prior the rows that the fit of `pe` gives it, so a pool computes `wp` on the rows of the fit that the views read. A pool with `data_pe` refits on the rows of `data_pe`, and no estimator that is fitted on `X` states that model. [`assert_scenario_model`](@ref) refuses such a pool when the entropy pooling prior is built, and [`scenario_prior`](@ref) refits a pool that the entropy pooling prior holds directly.
 
 # Arguments
 
@@ -1312,7 +1313,7 @@ end
 
 Return the result of the factor prior of a fit, which a prior that holds a factor prior gives to [`scenario_factory`](@ref) of that factor prior.
 
-A [`FactorPrior`](@ref) and a [`FactorBlackLittermanPrior`](@ref) fit their factor prior `pe.pe` on the factor returns, and their result carries the result of that fit in `fpr`. So a cache that the factor prior stores reaches the refit of the factor prior through `fpr`.
+A [`FactorPrior`](@ref) and a [`FactorBlackLittermanPrior`](@ref) fit their factor prior `pe.pe` on the factor returns, and their result carries the result of that fit in `f_pr`. So a cache that the factor prior stores reaches the refit of the factor prior through `f_pr`.
 
 # Arguments
 
@@ -1320,7 +1321,7 @@ A [`FactorPrior`](@ref) and a [`FactorBlackLittermanPrior`](@ref) fit their fact
 
 # Returns
 
-  - `fpr::Option{<:AbstractPriorResult}`: `pr.fpr` of a [`LowOrderPrior`](@ref), and `nothing` for no result or a result of any other type.
+  - `f_pr::Option{<:AbstractPriorResult}`: `pr.f_pr` of a [`LowOrderPrior`](@ref), and `nothing` for no result or a result of any other type.
 
 # Related
 
@@ -1331,7 +1332,7 @@ function scenario_factor_result(::Option{<:AbstractPriorResult})::Nothing
     return nothing
 end
 function scenario_factor_result(pr::LowOrderPrior)
-    return pr.fpr
+    return pr.f_pr
 end
 """
     scenario_prior(pe::AbstractPriorEstimator, w, pr::Option{<:AbstractPriorResult},
@@ -1364,7 +1365,7 @@ The method that Julia selects is the algorithm.
  1. Any other prior: fit [`scenario_factory`](@ref) of `pe` under `w` on `pr`, `X`, `F` and `pnl`.
  2. A nested entropy pooling prior: apply this function to the estimator that fits its model, on `pr`, as step 5 of [`scenario_factory`](@ref) does. This method exists because that model can be an [`OpinionPoolingPrior`](@ref).
  3. A [`BlackLittermanPrior`](@ref) or a [`BayesianBlackLittermanPrior`](@ref): refit `pe.pe` with this function under `w` on `pr`, and blend the views into its result, with [`bl_posterior`](@ref) or [`bbl_posterior`](@ref). The result of the fit forwards every field of the result of `pe.pe`, so `pr` holds the cache of `pe.pe`. It is step 1 for this prior, with the refit of `pe.pe` through this function.
- 4. An [`OpinionPoolingPrior`](@ref): take the rows of `pe.pe1` when it is set, and the returns otherwise, as its own fit does, and the pooled weights `wp` of the opinions with [`opinion_pooling_weights`](@ref), under which its own fit fits `pe.pe2`. A `pr` whose cache holds the rows and the pooled weights gives both, so neither `pe.pe1` nor an opinion runs again. Apply this function to [`factory`](@ref) of `pe.pe2` under `wp`, under `w`, on those rows and on `pr`. The opinions run for `wp` alone, and their views do not reach the result.
+ 4. An [`OpinionPoolingPrior`](@ref): take the rows of `pe.data_pe` when it is set, and the returns otherwise, as its own fit does, and the pooled weights `wp` of the opinions with [`opinion_pooling_weights`](@ref), under which its own fit fits `pe.pe`. A `pr` whose cache holds the rows and the pooled weights gives both, so neither `pe.data_pe` nor an opinion runs again. Apply this function to [`factory`](@ref) of `pe.pe` under `wp`, under `w`, on those rows and on `pr`. The opinions run for `wp` alone, and their views do not reach the result.
  5. A [`CrossSectionalFactorPrior`](@ref): when [`cross_sectional_cached_block`](@ref) finds a cache on `pr`, take the factor returns of the block with [`cross_sectional_cached_scenarios`](@ref), fit [`scenario_factory`](@ref) of `pe.pe` under `w` on them with [`cross_sectional_factor_moments`](@ref), split the Return Forecast of the block with [`cross_sectional_forecast_split`](@ref), and build the result with [`cross_sectional_moment_prior`](@ref) on the block, the scenarios `pr.X` and the base-currency returns `pr.o_X` of the fit. It runs no regression. With no cache, fit the regression once with [`cross_sectional_factor_scenarios`](@ref), fit the factor prior on its factor returns in the same way, and assemble the result from the stage with [`cross_sectional_assemble`](@ref) under `cache_reg`.
 
 # Arguments
@@ -1464,7 +1465,7 @@ The method that Julia selects is the algorithm.
  4. A [`BlackLittermanPrior`](@ref), a [`BayesianBlackLittermanPrior`](@ref) or a nested entropy pooling prior: take [`factory`](@ref) of `pe` under `w`, and replace its `pe` with this function of `pe.pe` under `w` on `X`, `F` and `pnl`, or on the `n` rows.
  5. An [`AugmentedBlackLittermanPrior`](@ref): take [`factory`](@ref) of `pe` under [`scenario_weights`](@ref) of `w` on the rows of `X`. Replace `a_pe` with this function of it on `X` and `pnl`, and `f_pe` with this function of it on the number of rows of `F`.
  6. A [`CrossSectionalFactorPrior`](@ref): take the rows `rw` after the Descriptor warm-up with [`cross_sectional_exposure_stage`](@ref), and check them against the exposure lag with [`cross_sectional_lag_rows_message`](@ref). When the rows are too few for the lag, return `pe`, because the prior gives the `NaN` estimate, which reads no weight. The regression answers `n = length(rw) - pe.lag` factor returns. Take [`factory`](@ref) of `pe` under [`scenario_weights`](@ref) of `w` on the `n` rows, which the regression, the residual block and every other weighted field read. Replace its `pe` with this function of `pe.pe` under `w` on the `n` rows.
- 7. An [`OpinionPoolingPrior`](@ref): take [`factory`](@ref) of `pe` under `w`, which gives `w` to the opinions and to `pe2` on the scenarios of the pool. When `pe1` is set, replace it with this function of `pe1` under `w` on `X`, `F` and `pnl`, or on the `n` rows, because a Scenario Cap in `pe1` keeps fewer rows than it reads.
+ 7. An [`OpinionPoolingPrior`](@ref): take [`factory`](@ref) of `pe` under `w`, which gives `w` to the opinions and to `pe` on the scenarios of the pool. When `data_pe` is set, replace it with this function of `data_pe` under `w` on `X`, `F` and `pnl`, or on the `n` rows, because a Scenario Cap in `data_pe` keeps fewer rows than it reads.
 
 # Arguments
 
@@ -1540,7 +1541,7 @@ end
 
 Check that [`scenario_factory`](@ref) can state the model of `pe` as one estimator.
 
-[`scenario_factory`](@ref) returns the estimator that the refit of an entropy pooling prior fits on the rows of `pe`. An [`OpinionPoolingPrior`](@ref) with `pe1` refits `pe2` on the rows of `pe1`, which differ from the rows of `pe`, so no such estimator states its model. A [`LowDimensionEnsemblePrior`](@ref) reads no observation weights, so its refit under the posterior weights is the fit under the prior probabilities, and the views do not reach its moments. The check walks the priors that [`scenario_factory`](@ref) walks, and refuses each of the two, so the entropy pooling prior fails when it is built and not at the refit.
+[`scenario_factory`](@ref) returns the estimator that the refit of an entropy pooling prior fits on the rows of `pe`. An [`OpinionPoolingPrior`](@ref) with `data_pe` refits `pe` on the rows of `data_pe`, which differ from the rows of `pe`, so no such estimator states its model. A [`LowDimensionEnsemblePrior`](@ref) reads no observation weights, so its refit under the posterior weights is the fit under the prior probabilities, and the views do not reach its moments. The check walks the priors that [`scenario_factory`](@ref) walks, and refuses each of the two, so the entropy pooling prior fails when it is built and not at the refit.
 
 # Algorithm
 
@@ -1549,7 +1550,7 @@ The method that Julia selects is the algorithm.
  1. Any other prior: return `nothing`.
  2. A prior that [`scenario_factory`](@ref) rebuilds around `pe.pe`: apply this function to `pe.pe`.
  3. An [`AugmentedBlackLittermanPrior`](@ref): apply this function to `pe.a_pe` and to `pe.f_pe`.
- 4. An [`OpinionPoolingPrior`](@ref): check that `pe.pe1` is `nothing`, and apply this function to `pe.pe2`.
+ 4. An [`OpinionPoolingPrior`](@ref): check that `pe.data_pe` is `nothing`, and apply this function to `pe.pe`.
  5. A [`LowDimensionEnsemblePrior`](@ref): throw.
 
 # Arguments
@@ -1558,7 +1559,7 @@ The method that Julia selects is the algorithm.
 
 # Validation
 
-  - Every [`OpinionPoolingPrior`](@ref) that the walk meets has no `pe1`. Otherwise the function throws an `ArgumentError`.
+  - Every [`OpinionPoolingPrior`](@ref) that the walk meets has no `data_pe`. Otherwise the function throws an `ArgumentError`.
   - The walk meets no [`LowDimensionEnsemblePrior`](@ref). Otherwise the function throws an `ArgumentError`.
 
 # Returns
@@ -1590,7 +1591,7 @@ end
 
 Check that [`scenario_prior`](@ref) can refit `pe`, the prior that an entropy pooling prior embeds, under its posterior weights.
 
-The constructors of [`EntropyPoolingPrior`](@ref) and [`MeucciEntropyPoolingPrior`](@ref) call this on their `pe`. The check walks the priors that [`scenario_prior`](@ref) walks, and applies [`assert_scenario_model`](@ref) where [`scenario_prior`](@ref) calls [`scenario_factory`](@ref). [`scenario_prior`](@ref) refits a pool that the entropy pooling prior holds directly on the rows of its `pe1`, so this function lets such a pool keep its `pe1`.
+The constructors of [`EntropyPoolingPrior`](@ref) and [`MeucciEntropyPoolingPrior`](@ref) call this on their `pe`. The check walks the priors that [`scenario_prior`](@ref) walks, and applies [`assert_scenario_model`](@ref) where [`scenario_prior`](@ref) calls [`scenario_factory`](@ref). [`scenario_prior`](@ref) refits a pool that the entropy pooling prior holds directly on the rows of its `data_pe`, so this function lets such a pool keep its `data_pe`.
 
 # Algorithm
 
@@ -1598,7 +1599,7 @@ The method that Julia selects is the algorithm.
 
  1. Any other prior: apply [`assert_scenario_model`](@ref) to `pe`.
  2. A nested entropy pooling prior: apply this function to `pe.pe`.
- 3. An [`OpinionPoolingPrior`](@ref): apply this function to `pe.pe2`.
+ 3. An [`OpinionPoolingPrior`](@ref): apply this function to `pe.pe`.
 
 # Arguments
 

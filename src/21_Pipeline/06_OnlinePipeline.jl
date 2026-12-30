@@ -321,7 +321,7 @@ function resolve_step_schedules(f, p::Pipeline)
     end
     # A `PipelineStep` cannot hold a precomputed result, so the bare result takes its place,
     # and the entry check then refuses it by the name of the step.
-    step = isa(est, OptimisationResult) ? est : rewrap_step(step, est)
+    step = isa(est, AbstractOptimisationResult) ? est : rewrap_step(step, est)
     return rebuild_step_estimator(f, p, (; steps = replace_step(p.steps, step, k))), entries
 end
 """
@@ -488,10 +488,10 @@ function assert_online_owner(td::TimeDependent, name::AbstractString)
     foreach(x -> assert_online_owner(x, name), schedule_entries(td))
     return nothing
 end
-function assert_online_owner(res::OptimisationResult, name::AbstractString)
+function assert_online_owner(res::AbstractOptimisationResult, name::AbstractString)
     return throw(ArgumentError("the `$(name)` step is a `TimeDependent` schedule that owns the rows of the online step, because no prior step precedes it, and one of its entries is a precomputed `$(typeof(res).name.name)`: a result holds no rows, so `fit(pipe)` has no `ReturnsResult` to fit the other steps over. Put a prior step before the schedule, whose rows `fit(pipe)` reads, or refit every fold with a batch scheme, such as `IndexWalkForward`."))
 end
-function assert_online_owner(opt::OptimisationEstimator, ::AbstractString)
+function assert_online_owner(opt::AbstractPortfolioOptimiser, ::AbstractString)
     return assert_online_entry(opt)
 end
 function assert_online_owner(o::Online, name::AbstractString)
@@ -862,7 +862,7 @@ end
 """
     fold_pipeline_owner(pe::AbstractPriorEstimator, cache, rd::ReturnsResult,
                         gsrc::Option{<:ExcessSource}, emsk::Bool)
-    fold_pipeline_owner(opt::OptimisationEstimator, cache, rd::ReturnsResult,
+    fold_pipeline_owner(opt::AbstractPortfolioOptimiser, cache, rd::ReturnsResult,
                         gsrc::Option{<:ExcessSource}, emsk::Bool)
     fold_pipeline_owner(opt::OnlinePortfolioSelection, cache, rd::ReturnsResult,
                         gsrc::Option{<:ExcessSource}, emsk::Bool)
@@ -922,7 +922,7 @@ function fold_pipeline_owner(pe::AbstractPriorEstimator,
            fold_context(cache, rd, rows.max_history, own_returns, own_factors,
                         !reads_exogenous_series(pe), emsk)
 end
-function fold_pipeline_owner(opt::OptimisationEstimator, ::Nothing, rd::ReturnsResult,
+function fold_pipeline_owner(opt::AbstractPortfolioOptimiser, ::Nothing, rd::ReturnsResult,
                              gsrc::Option{<:ExcessSource}, emsk::Bool)
     return fold_optimiser(opt, rd, gsrc, emsk), nothing
 end
@@ -1031,7 +1031,7 @@ function fit_pipeline_from_state(pipe::Pipeline, cache::Option{<:ReturnsBufferSt
 end
 """
     pipeline_returns_result(pe::AbstractPriorEstimator, cache::ReturnsBufferState, name)
-    pipeline_returns_result(opt::OptimisationEstimator, ::Nothing, name)
+    pipeline_returns_result(opt::AbstractPortfolioOptimiser, ::Nothing, name)
     pipeline_returns_result(owner, ::Nothing, name)
 
 Rebuilds the [`ReturnsResult`](@ref) of the observations that a [`Pipeline`](@ref) folded, from its row owner.
@@ -1052,7 +1052,7 @@ function pipeline_returns_result(pe::AbstractPriorEstimator, cache::ReturnsBuffe
                                  ::AbstractString)
     return returns_result(cache, prior_returns_buffer(pe))
 end
-function pipeline_returns_result(opt::OptimisationEstimator, ::Nothing,
+function pipeline_returns_result(opt::AbstractPortfolioOptimiser, ::Nothing,
                                  name::AbstractString)
     @argcheck(!isnothing(online_entry_state(opt)),
               ArgumentError("`fit(pipe)` with no data reads the state the online step wrote, and the `$(name)` step, the row owner, has taken no step. Fold observations with `partial_fit!(pipe, data)` first, or pass the data to `fit(pipe, data)`."))
@@ -1102,7 +1102,7 @@ function fit_data_step_from_state(est::PriceGapFill, rd0::ReturnsResult,
     res = fit_preprocessing(est)
     cur = rd0.nx[idx]
     keep = findall(n -> string(n) in cur, res.nx)
-    return rebuild_struct(res, (; nx = res.nx[keep], v = res.v[keep])), idx
+    return rebuild_struct(res, (; nx = res.nx[keep], vals = res.vals[keep])), idx
 end
 function fit_data_step_from_state(est::Union{MissingDataFilter, PriceJumpFilter},
                                   rd0::ReturnsResult, idx::AbstractVector{<:Integer})
@@ -1124,7 +1124,7 @@ function fit_data_step_from_state(sel::AbstractAssetSelector, rd0::ReturnsResult
 end
 """
     fit_owner_from_state(pe::AbstractPriorEstimator, idx, X0::MatNum, ctx::PipelineContext)
-    fit_owner_from_state(opt::OptimisationEstimator, idx, X0::MatNum, ctx::PipelineContext)
+    fit_owner_from_state(opt::AbstractPortfolioOptimiser, idx, X0::MatNum, ctx::PipelineContext)
 
 Reads the row owner of a folded [`Pipeline`](@ref) out over the surviving assets, and writes its slot.
 
@@ -1149,7 +1149,7 @@ function fit_owner_from_state(pe::AbstractPriorEstimator, idx, X0::MatNum,
               ArgumentError("the `$(typeof(pe).name.name)` owning the rows read out over $(length(pr.mu)) assets where $(length(idx)) survive the universe steps before it: its state has no asset view, so a selection that moves between two steps cannot be expressed as a view of it. Put the universe steps after the prior, or hold a prior whose state `port_opt_view` slices."))
     return pr, set_slot(ctx, :prior, pr)
 end
-function fit_owner_from_state(opt::OptimisationEstimator, idx, X0::MatNum,
+function fit_owner_from_state(opt::AbstractPortfolioOptimiser, idx, X0::MatNum,
                               ctx::PipelineContext)
     opt = inject_context(view_owner(opt, idx, X0), ctx)
     res = optimise(opt)

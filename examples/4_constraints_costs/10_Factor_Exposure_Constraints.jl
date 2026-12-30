@@ -512,26 +512,26 @@ returns, not a vector of benchmark weights, and the return series of a factor is
 To track a factor, pass the column, which is already in the units of the factor.
 
 ```julia
-TrackingError(; tr = ReturnsTracking(; w = view(rd.F, :, 1)), err = 0.05)
+TrackingError(; tr = ReturnsTracking(; B = view(rd.F, :, 1)), err = 0.05)
 ```
 
 ## 12. Near-optimal centering and pipelines
 
 ### Near-optimal centering
 
-The default algorithm of [`NearOptimalCentering`](@ref),
-[`UnconstrainedNearOptimalCentering`](@ref), builds its centering model from the weight bounds,
+The default algorithm of [`NearOptimalCentring`](@ref),
+[`UnconstrainedNearOptimalCentring`](@ref), builds its centering model from the weight bounds,
 the budgets, the risk and the return. It drops the linear constraints, for asset mandates and for
 factor mandates. The portfolios that set the target of the centering still use them, but the
 reported weights under the default need not satisfy a factor mandate. Use
-[`ConstrainedNearOptimalCentering`](@ref) when the mandate must bind. We solve with it under the
+[`ConstrainedNearOptimalCentring`](@ref) when the mandate must bind. We solve with it under the
 momentum floor and print the momentum exposure.
 =#
 
-res_noc = optimise(NearOptimalCentering(; obj = MinimumRisk(),
-                                        alg = ConstrainedNearOptimalCentering(),
-                                        opt = JuMPOptimiser(; pe = FactorPrior(), slv = slv,
-                                                            sets = sets, lcse = ece)), rd)
+res_noc = optimise(NearOptimalCentring(; obj = MinimumRisk(),
+                                       constraints = ConstrainedNearOptimalCentring(),
+                                       opt = JuMPOptimiser(; pe = FactorPrior(), slv = slv,
+                                                           sets = sets, lcse = ece)), rd)
 
 exposures(res_noc)[1]
 
@@ -588,10 +588,10 @@ plot_stacked_bar_composition(results, rd; xticks = (1:length(labels), labels))
 #src     hand-written against the FIRST half's loadings realises 38.18% momentum against a 10%
 #src     cap — it does not bind at all — while the re-based one lands on 10.0%. That is the
 #src     argument for the whole feature, and it wanted measuring rather than asserting.
-#src - FINDING (not blocking, not documented): `UnconstrainedNearOptimalCentering` — the default
+#src - FINDING (not blocking, not documented): `UnconstrainedNearOptimalCentring` — the default
 #src   NOC algorithm — does not converge on this slice at all (Clarabel SLOW_PROGRESS in the
-#src   centering model, `noc_opt failed`), with or without any `lcse`. So §12 shows only the
-#src   `ConstrainedNearOptimalCentering` path, which solves and binds at 20.0%. The prose states
+#src   centering model, `noc_retcode failed`), with or without any `lcse`. So §12 shows only the
+#src   `ConstrainedNearOptimalCentring` path, which solves and binds at 20.0%. The prose states
 #src   the constraint-dropping caveat without running the failing solve; a page that demonstrated
 #src   it would be demonstrating a solver failure, not the caveat.
 #src - FINDING: the third diagnosis (§10, "a row the loadings annihilate") could NOT be produced

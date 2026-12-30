@@ -40,8 +40,8 @@ PortfolioOptimisers.deferred_slots(x::DeclaresWithoutResolving) = (; mu = x.mu)
     @test !isa(nothing, PO.DeferredQuantity)
     @test !isa([0.1, 0.2], PO.DeferredQuantity)
     @test !isa([1.0 0.0; 0.0 1.0], PO.DeferredQuantity)
-    @test !isa(MedianCentering(), PO.DeferredQuantity)
-    @test !isa(MeanCentering(), PO.DeferredQuantity)
+    @test !isa(MedianCentring(), PO.DeferredQuantity)
+    @test !isa(MeanCentring(), PO.DeferredQuantity)
 
     # Each field bound admits its own value shape and its own estimator family, plus a
     # prior estimator, which is the only occupant that can reach the factor returns.
@@ -61,7 +61,7 @@ PortfolioOptimisers.deferred_slots(x::DeclaresWithoutResolving) = (; mu = x.mu)
     @test !isa(Cokurtosis(), PO.SkSlot)
 
     # `MedianAbsoluteDeviation.mu` is the widened slot plus its two centring strategies.
-    @test isa(MedianCentering(), PO.MedAbsDevMu) && isa(MeanCentering(), PO.MedAbsDevMu)
+    @test isa(MedianCentring(), PO.MedAbsDevMu) && isa(MeanCentring(), PO.MedAbsDevMu)
     @test isa(MedianExpectedReturns(), PO.MedAbsDevMu) && isa([0.1, 0.2], PO.MedAbsDevMu)
     @test !isa(nothing, PO.MedAbsDevMu)
 end
@@ -94,7 +94,7 @@ end
     # prior fallback still applies on top of the kernel.
     @test PO.resolve_slot(nothing, :mu, pr) === nothing
     @test PO.resolve_slot(pr.mu, :mu, pr) === pr.mu
-    @test PO.resolve_slot(MedianCentering(), :mu, pr) === MedianCentering()
+    @test PO.resolve_slot(MedianCentring(), :mu, pr) === MedianCentring()
 
     # The two high-order families. A cokurtosis estimator gives its tensor. A coskewness
     # estimator gives the pair `(sk, V)` plus the processor that built `V`, because `V` is
@@ -172,9 +172,8 @@ end
 
     # `MedianAbsoluteDeviation.mu` is never *filled* by the prior — only an occupant of the
     # field resolves. A bare measure keeps median-centring inside an optimiser.
-    @test factory(MedianAbsoluteDeviation(), pr).mu === MedianCentering()
-    @test factory(MedianAbsoluteDeviation(; mu = MeanCentering()), pr).mu ===
-          MeanCentering()
+    @test factory(MedianAbsoluteDeviation(), pr).mu === MedianCentring()
+    @test factory(MedianAbsoluteDeviation(; mu = MeanCentring()), pr).mu === MeanCentring()
 end
 
 @testset "Deferred Quantity: `sigma` binds `chol`" begin
@@ -285,21 +284,21 @@ end
     pr = prior(FactorPrior(), X, F)
 
     # The factor returns are the carrier's factor block. No moment estimator takes them.
-    @test PO.deferred_factors(pr) === pr.fpr.X
+    @test PO.deferred_factors(pr) === pr.f_pr.X
     @test isnothing(PO.deferred_factors(prior(EmpiricalPrior(), X)))
 
     # A prior estimator in the slot is refit on the caller's own returns and factors, and
     # supplies the sparse factorisation that belongs with the covariance it produced. The
     # returns are `pr.original_X`, not `pr.X`: `FactorPrior` overwrote `X` with the
     # reconstruction, and a factor prior cannot regress that against the same factors.
-    ref = prior(FactorPrior(), pr.original_X, pr.fpr.X)
+    ref = prior(FactorPrior(), pr.original_X, pr.f_pr.X)
     f = factory(Variance(; sigma = FactorPrior()), pr)
     @test f.sigma ≈ ref.sigma
     @test f.chol ≈ ref.chol
     @test !isnothing(f.chol)
 
     # The reconstruction is a different matrix, so the refusal to use it is observable.
-    @test !isapprox(f.sigma, prior(FactorPrior(), pr.X, pr.fpr.X).sigma)
+    @test !isapprox(f.sigma, prior(FactorPrior(), pr.X, pr.f_pr.X).sigma)
 end
 
 @testset "Deferred Quantity: the fit is on the caller's returns" begin
@@ -405,23 +404,23 @@ end
     # The median is not linear, so `median(w'X) != w' * median(X)`. A centring strategy and
     # a median estimator are different quantities, not two spellings of one.
     deferred = factory(MedianAbsoluteDeviation(; mu = MedianExpectedReturns()), pr)(w, X)
-    centred = MedianAbsoluteDeviation(; mu = MedianCentering())(w, X)
+    centred = MedianAbsoluteDeviation(; mu = MedianCentring())(w, X)
     @test deferred != centred
 
-    # `MeanCentering()` centres on the mean of the net series. A resolved vector is gross,
+    # `MeanCentring()` centres on the mean of the net series. A resolved vector is gross,
     # and the target subtracts the mean fee, so it is the net mean. The two agree by
     # linearity, with or without fees (#1320).
     fees = Fees(; l = 0.02)
     resolved = factory(MedianAbsoluteDeviation(; mu = SimpleExpectedReturns()), pr)
-    @test resolved(w, X, fees) ≈ MedianAbsoluteDeviation(; mu = MeanCentering())(w, X, fees)
-    @test resolved(w, X) ≈ MedianAbsoluteDeviation(; mu = MeanCentering())(w, X)
+    @test resolved(w, X, fees) ≈ MedianAbsoluteDeviation(; mu = MeanCentring())(w, X, fees)
+    @test resolved(w, X) ≈ MedianAbsoluteDeviation(; mu = MeanCentring())(w, X)
 
     # Neither interface the widening touches needs a new method. `weight_independent_target`
     # is correct before and after resolution: an unresolved estimator resolves to a
     # per-asset vector, which is weight-dependent, and so is the vector it becomes.
     @test !PO.weight_independent_target(MedianExpectedReturns())
     @test !PO.weight_independent_target(resolved.mu)
-    @test PO.weight_independent_target(MedianCentering())
+    @test PO.weight_independent_target(MedianCentring())
     @test !PO.supports_precomputed_returns(LowOrderMoment(; mu = MedianExpectedReturns()))
 
     # `nothing_scalar_array_view` already covers every estimator family, including the
@@ -429,7 +428,7 @@ end
     # `AbstractEstimator`.
     for e in
         (SimpleExpectedReturns(), MedianExpectedReturns(), PortfolioOptimisersCovariance(),
-         Coskewness(), Cokurtosis(), EmpiricalPrior(), MedianCentering())
+         Coskewness(), Cokurtosis(), EmpiricalPrior(), MedianCentring())
         @test PO.nothing_scalar_array_view(e, 1:3) === e
         @test PO.port_opt_view(e, 1:3) == e
     end
@@ -634,24 +633,25 @@ end
     lop = prior(EmpiricalPrior(), X)
 
     # The `JuMP` builders never call `factory`, so `set_risk_constraints!` resolves. The
-    # quantities live one level below the wrapper, on `alg`.
+    # quantities live one level below the wrapper, on `formulation`.
     r = PO.resolve_deferred_quantities(ValueatRisk(;
-                                                   alg = DistributionValueatRisk(;
-                                                                                 pe = EmpiricalPrior())),
+                                                   formulation = DistributionValueatRisk(;
+                                                                                         pe = EmpiricalPrior())),
                                        lop)
-    @test r.alg.mu ≈ lop.mu
-    @test r.alg.sigma ≈ lop.sigma
-    @test isnothing(r.alg.pe)
+    @test r.formulation.mu ≈ lop.mu
+    @test r.formulation.sigma ≈ lop.sigma
+    @test isnothing(r.formulation.pe)
 
     r = PO.resolve_deferred_quantities(ValueatRiskRange(;
-                                                        alg = DistributionValueatRisk(;
-                                                                                      pe = EmpiricalPrior())),
+                                                        formulation = DistributionValueatRisk(;
+                                                                                              pe = EmpiricalPrior())),
                                        lop)
-    @test r.alg.mu ≈ lop.mu
-    @test r.alg.sigma ≈ lop.sigma
+    @test r.formulation.mu ≈ lop.mu
+    @test r.formulation.sigma ≈ lop.sigma
 
     # `MIPValueatRisk` defers nothing, so the recursion is inert for it.
-    @test PO.resolve_deferred_quantities(ValueatRisk(), lop).alg === MIPValueatRisk()
+    @test PO.resolve_deferred_quantities(ValueatRisk(), lop).formulation ===
+          MIPValueatRisk()
 end
 
 @testset "Deferred Quantity: the fan-out crosses a view and fits the subset" begin
@@ -780,7 +780,7 @@ end
     @test r.mp === hop.skmp
 
     # The processor is read off the estimator by a per-type method, because the
-    # `CoskewnessEstimator` interface does not require an `mp` field.
+    # `AbstractCoskewnessEstimator` interface does not require an `mp` field.
     @test PO.coskewness_processor(Coskewness(; mp = mp)) === mp
 
     # Coskewness needs only a returns matrix, so it resolves against a low-order prior,
@@ -934,9 +934,9 @@ end
 
     # The bare measure under a low-order prior still refuses, and the message names the
     # three ways out rather than only the prior it wanted.
-    for (r, quantity, est) in ((Kurtosis(), "kt", "CokurtosisEstimator"),
-                               (NegativeSkewness(), "sk", "CoskewnessEstimator"),
-                               (VarianceSkewKurtosis(), "sk", "CoskewnessEstimator"))
+    for (r, quantity, est) in ((Kurtosis(), "kt", "AbstractCokurtosisEstimator"),
+                               (NegativeSkewness(), "sk", "AbstractCoskewnessEstimator"),
+                               (VarianceSkewKurtosis(), "sk", "AbstractCoskewnessEstimator"))
         err = try
             low(r)
         catch e
@@ -1111,14 +1111,15 @@ end
     @test r.sigma ≈ cov(ce, X)
     @test factory(UncertaintySetVariance(; sigma = ce), lop).sigma ≈ cov(ce, X)
 
-    ell = sigma_ucs(NormalUncertaintySet(; alg = EllipsoidalUncertaintySetAlgorithm()), rd)
-    @test !isnothing(ell.val)
+    ell = sigma_ucs(NormalUncertaintySet(; shape = EllipsoidalUncertaintySetAlgorithm()),
+                    rd)
+    @test !isnothing(ell.centre)
     @test PO.ucs_variance(ell, r.sigma, w) ≈ PO.ucs_variance(ell, lop.sigma .* 3, w)
 
-    # The box covariance route builds its worst case from the bounds alone, so `val` is
+    # The box covariance route builds its worst case from the bounds alone, so `centre` is
     # populated and never read, and the resolved `sigma` is inert there too.
-    box = sigma_ucs(NormalUncertaintySet(; alg = BoxUncertaintySetAlgorithm()), rd)
-    @test !isnothing(box.val)
+    box = sigma_ucs(NormalUncertaintySet(; shape = BoxUncertaintySetAlgorithm()), rd)
+    @test !isnothing(box.centre)
     @test PO.ucs_variance(box, r.sigma, w) == PO.ucs_variance(box, lop.sigma .* 3, w)
 end
 
@@ -1159,10 +1160,12 @@ consumer resolves and the kernel refuses.
                                          sk = Skewness(; sk = Coskewness()),
                                          kt = Kurtosis(; kt = Cokurtosis())), pr),
                    (ValueatRisk(;
-                                alg = PortfolioOptimisers.DistributionValueatRisk(; mu = me, sigma = ce)), pr),
+                                formulation = PortfolioOptimisers.DistributionValueatRisk(; mu = me,
+                                                                                          sigma = ce)),
+                    pr),
                    (ValueatRiskRange(;
-                                     alg = PortfolioOptimisers.DistributionValueatRisk(;
-                                                                                       pe = EmpiricalPrior())),
+                                     formulation = PortfolioOptimisers.DistributionValueatRisk(;
+                                                                                               pe = EmpiricalPrior())),
                     pr))
         @test expected_risk(r, w, p) ≈ expected_risk(factory(r, p), w, p.X)
     end
@@ -1219,13 +1222,15 @@ end
                              (Skewness(; sk = HighOrderPriorEstimator()), "Skewness", "sk"),
                              (NegativeSkewness(; sk = Coskewness()), "NegativeSkewness", "sk"),
                              (VarianceSkewKurtosis(; pe = HighOrderPriorEstimator()), "VarianceSkewKurtosis", "pe"),
-                             (ValueatRisk(; alg = PortfolioOptimisers.DistributionValueatRisk(; mu = me)),
+                             (ValueatRisk(; formulation = PortfolioOptimisers.DistributionValueatRisk(; mu = me)),
                               "DistributionValueatRisk", "mu"),
-                             (ValueatRiskRange(; alg = PortfolioOptimisers.DistributionValueatRisk(; sigma = ce)),
+                             (ValueatRiskRange(;
+                                               formulation = PortfolioOptimisers.DistributionValueatRisk(;
+                                                                                                         sigma = ce)),
                               "DistributionValueatRisk", "sigma"),
                              (ValueatRisk(;
-                                          alg = PortfolioOptimisers.DistributionValueatRisk(;
-                                                                                            pe = EmpiricalPrior())),
+                                          formulation = PortfolioOptimisers.DistributionValueatRisk(;
+                                                                                                    pe = EmpiricalPrior())),
                               "DistributionValueatRisk", "pe"))
         err = try
             expected_risk(r, w, X)
@@ -1255,12 +1260,14 @@ end
     @test_throws ArgumentError PortfolioOptimisers.rolling_window_measure(Variance(;
                                                                                    sigma = ce),
                                                                           w, X, nothing, 50)
-    @test_throws ArgumentError expected_risk(RiskRatio(; r1 = Variance(; sigma = ce),
-                                                       r2 = ConditionalValueatRisk()), w, X)
+    @test_throws ArgumentError expected_risk(RiskRatio(; num = Variance(; sigma = ce),
+                                                       den = ConditionalValueatRisk()), w,
+                                             X)
 
     # A slot that holds an Estimator by design is not a Deferred Quantity, so a measure that
     # carries one is evaluated rather than refused.
-    @test isa(expected_risk(LowOrderMoment(; alg = SecondMoment(; ve = SimpleVariance())),
+    @test isa(expected_risk(LowOrderMoment(;
+                                           moment = SecondMoment(; ve = SimpleVariance())),
                             w, X), Number)
     @test isa(expected_risk(ThirdCentralMoment(; ve = SimpleVariance()), w, X), Number)
 
@@ -1272,7 +1279,7 @@ end
                   :ve)
     @test isa(expected_risk(UncertaintySetVariance(; sigma = cov(X)), w, X), Number)
     @test isa(expected_risk(MedianAbsoluteDeviation(), w, X), Number)
-    @test isa(expected_risk(MedianAbsoluteDeviation(; mu = MeanCentering()), w, X), Number)
+    @test isa(expected_risk(MedianAbsoluteDeviation(; mu = MeanCentring()), w, X), Number)
 end
 
 @testset "Deferred Quantity: the value-level seam fits once, not once per difference" begin
@@ -1345,10 +1352,10 @@ end
 
     # A container declares its children in `deferred_slots` and writes no forwarding method.
     # `ValueatRisk` and `ValueatRiskRange` had one and lost it, so this is the regression.
-    v = R(ValueatRisk(; alg = DistributionValueatRisk(; sigma = ce)), lop)
-    @test v.alg.sigma ≈ lop.sigma
-    vr = R(ValueatRiskRange(; alg = DistributionValueatRisk(; sigma = ce)), lop)
-    @test vr.alg.sigma ≈ lop.sigma
+    v = R(ValueatRisk(; formulation = DistributionValueatRisk(; sigma = ce)), lop)
+    @test v.formulation.sigma ≈ lop.sigma
+    vr = R(ValueatRiskRange(; formulation = DistributionValueatRisk(; sigma = ce)), lop)
+    @test vr.formulation.sigma ≈ lop.sigma
 
     # The four containers that never wrote one now resolve the same way.
     t = R(RiskTrackingRiskMeasure(; tr = WeightsTracking(; w = fill(0.2, 5)),
@@ -1360,39 +1367,39 @@ end
 
     g = R(GenericValueatRiskRange(;
                                   loss = ValueatRisk(;
-                                                     alg = DistributionValueatRisk(;
-                                                                                   sigma = ce)),
+                                                     formulation = DistributionValueatRisk(;
+                                                                                           sigma = ce)),
                                   gain = ValueatRisk(;
-                                                     alg = DistributionValueatRisk(;
-                                                                                   mu = me))),
+                                                     formulation = DistributionValueatRisk(;
+                                                                                           mu = me))),
           lop)
-    @test g.loss.alg.sigma ≈ lop.sigma
-    @test g.gain.alg.mu ≈ lop.mu
+    @test g.loss.formulation.sigma ≈ lop.sigma
+    @test g.gain.formulation.mu ≈ lop.mu
 
-    rr = R(RiskRatio(; r1 = Variance(; sigma = ce), r2 = LowOrderMoment(; mu = me)), lop)
-    @test rr.r1.sigma ≈ lop.sigma
-    @test rr.r2.mu ≈ lop.mu
+    rr = R(RiskRatio(; num = Variance(; sigma = ce), den = LowOrderMoment(; mu = me)), lop)
+    @test rr.num.sigma ≈ lop.sigma
+    @test rr.den.mu ≈ lop.mu
 
-    er = R(ExpectedReturn(; rt = ArithmeticReturn(; mu = me)), lop)
-    @test er.rt.mu ≈ lop.mu
+    er = R(ExpectedReturn(; ret = ArithmeticReturn(; mu = me)), lop)
+    @test er.ret.mu ≈ lop.mu
 
-    mrr = R(MeanReturnRiskRatio(; rk = Variance(; sigma = ce)), lop)
-    @test mrr.rk.sigma ≈ lop.sigma
+    mrr = R(MeanReturnRiskRatio(; r = Variance(; sigma = ce)), lop)
+    @test mrr.r.sigma ≈ lop.sigma
 
     # A vector slot resolves element by element, which is the rule that the array method of
     # `factory` already applies on the other path.
-    nrr = R(NonOptimisationRiskRatio(; r1 = [Variance(; sigma = ce), StandardDeviation()],
-                                     r2 = [LowOrderMoment(; mu = me)]), lop)
-    @test nrr.r1[1].sigma ≈ lop.sigma
-    @test isnothing(nrr.r1[2].sigma)
-    @test nrr.r2[1].mu ≈ lop.mu
+    nrr = R(NonOptimisationRiskRatio(; num = [Variance(; sigma = ce), StandardDeviation()],
+                                     den = [LowOrderMoment(; mu = me)]), lop)
+    @test nrr.num[1].sigma ≈ lop.sigma
+    @test isnothing(nrr.num[2].sigma)
+    @test nrr.den[1].mu ≈ lop.mu
 
-    errr = R(ExpectedReturnRiskRatio(; rt = [ArithmeticReturn(; mu = me)],
-                                     rk = [Variance(; sigma = ce),
-                                           LowOrderMoment(; mu = me)]), lop)
-    @test errr.rt[1].mu ≈ lop.mu
-    @test errr.rk[1].sigma ≈ lop.sigma
-    @test errr.rk[2].mu ≈ lop.mu
+    errr = R(ExpectedReturnRiskRatio(; ret = [ArithmeticReturn(; mu = me)],
+                                     r = [Variance(; sigma = ce),
+                                          LowOrderMoment(; mu = me)]), lop)
+    @test errr.ret[1].mu ≈ lop.mu
+    @test errr.r[1].sigma ≈ lop.sigma
+    @test errr.r[2].mu ≈ lop.mu
 
     # A container whose children resolved to themselves is returned unchanged, so the common
     # case allocates nothing.
@@ -1454,7 +1461,7 @@ end
     declarations = union(firstargs(PO.deferred_slots), firstargs(PO.calibration_slots))
     @test isempty(setdiff(resolvers, declarations))
 
-    # `ArithmeticReturn` was the one violation, and it is reachable now: `ExpectedReturn.rt`
+    # `ArithmeticReturn` was the one violation, and it is reachable now: `ExpectedReturn.ret`
     # carries it into the value-level check.
     @test ArithmeticReturn in resolvers
     @test ArithmeticReturn in declarations
@@ -1491,8 +1498,8 @@ end
     # not, so the refusal landed several frames down instead of naming the slot.
     err = try
         PO.assert_resolved_slots(NonOptimisationRiskRatio(;
-                                                          r1 = [StandardDeviation(;
-                                                                                  sigma = ce)]))
+                                                          num = [StandardDeviation(;
+                                                                                   sigma = ce)]))
     catch e
         e
     end
@@ -1500,23 +1507,23 @@ end
     @test occursin("`StandardDeviation.sigma`", sprint(showerror, err))
 
     @test_throws ArgumentError PO.assert_resolved_slots(ExpectedReturnRiskRatio(;
-                                                                                rk = [ConditionalValueatRisk(),
-                                                                                      Variance(;
-                                                                                               sigma = ce)]))
+                                                                                r = [ConditionalValueatRisk(),
+                                                                                     Variance(;
+                                                                                              sigma = ce)]))
     @test_throws ArgumentError PO.assert_resolved_slots(ExpectedReturn(;
-                                                                       rt = [ArithmeticReturn(;
-                                                                                              mu = SimpleExpectedReturns())]))
+                                                                       ret = [ArithmeticReturn(;
+                                                                                               mu = SimpleExpectedReturns())]))
     # A vector of measures that state nothing passes the check and evaluates. The two axes
     # hold measures a bare returns matrix can evaluate; `StandardDeviation()` is not one,
     # because it needs a `sigma` that this entry point does not carry, and since #1079 the
     # same walk refuses that by name too.
     @test isnothing(PO.assert_resolved_slots(NonOptimisationRiskRatio(;
-                                                                      r1 = [ConditionalValueatRisk()])))
+                                                                      num = [ConditionalValueatRisk()])))
     @test_throws IsNothingError PO.assert_resolved_slots(NonOptimisationRiskRatio(;
-                                                                                  r1 = [StandardDeviation()]))
-    @test isa(expected_risk(NonOptimisationRiskRatio(; r1 = [ConditionalValueatRisk()],
-                                                     r2 = [ConditionalValueatRisk(;
-                                                                                  alpha = 0.1)]),
+                                                                                  num = [StandardDeviation()]))
+    @test isa(expected_risk(NonOptimisationRiskRatio(; num = [ConditionalValueatRisk()],
+                                                     den = [ConditionalValueatRisk(;
+                                                                                   alpha = 0.1)]),
                             w, X), Number)
 end
 
@@ -1570,7 +1577,7 @@ end
 
     pool = filter(owned,
                   vcat(PO.traverse_concrete_subtypes(PO.AbstractBaseRiskMeasure),
-                       PO.traverse_concrete_subtypes(PO.JuMPReturnsEstimator)))
+                       PO.traverse_concrete_subtypes(PO.AbstractJuMPReturnsEstimator)))
     undeclared = String[]
     unbounded = String[]
     for T in pool
@@ -1628,7 +1635,7 @@ end
 
 # A measure of a user holds its slots and a fan-out estimator, and reaches the general
 # `fan_out_pe`, because neither shipped measure that fans out is this type.
-struct FanOutProbe{T1, T2} <: PO.RiskMeasure
+struct FanOutProbe{T1, T2} <: PO.AbstractRiskMeasure
     mu::T1
     pe::T2
 end
@@ -1695,7 +1702,7 @@ end
               Variance(; sigma = Covariance(; me = rme)), MinimumRisk(), ArithmeticReturn(),
               rows),
              ("LowOrderMoment, a Bodnar-Okhrin-Parolya mean",
-              LowOrderMoment(; mu = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya())),
+              LowOrderMoment(; mu = ShrunkExpectedReturns(; shr = BodnarOkhrinParolya())),
               MinimumRisk(), ArithmeticReturn(), rows),
              ("LowOrderMoment, RobustExpectedReturns", LowOrderMoment(; mu = rme),
               MinimumRisk(), ArithmeticReturn(), rows),
@@ -1708,7 +1715,9 @@ end
               NegativeSkewness(; sk = Coskewness(; me = rme)), MinimumRisk(),
               ArithmeticReturn(), rows),
              ("ValueatRisk, a DistributionValueatRisk sigma",
-              ValueatRisk(; alg = DistributionValueatRisk(; sigma = TylerCovariance())),
+              ValueatRisk(;
+                          formulation = DistributionValueatRisk(;
+                                                                sigma = TylerCovariance())),
               MinimumRisk(), ArithmeticReturn(), rows),
              ("Variance, a prior estimator", Variance(; sigma = tyler_prior), MinimumRisk(),
               ArithmeticReturn(), priced),
@@ -1755,7 +1764,7 @@ end
                         ts = Date(2020, 1, 1) .+ Day.(0:11))
     for r in (ceil_r,
               Variance(; sigma = tyler_prior, settings = RiskMeasureSettings(; ub = 1e-3)))
-        reso = optimise(OnlinePortfolioSelection(; alg = ExponentiatedGradient(),
+        reso = optimise(OnlinePortfolioSelection(; rule = ExponentiatedGradient(),
                                                  set = ProgrammeAllocationSet(; slv = slv,
                                                                               r = r)), rdo)
         @test isa(reso.retcode, OptimisationSuccess)

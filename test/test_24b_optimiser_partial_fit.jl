@@ -154,7 +154,7 @@ end
             # `RiskBudgeting` is the knife edge of the family: two solves of the same
             # programme differ by 1.3e-5 in one weight on Julia 1.13 whatever Clarabel
             # tolerance is set, so it takes the width it measures.
-            solved = isa(opt, po.JuMPOptimisationEstimator) ||
+            solved = isa(opt, po.AbstractJuMPOptimisationEstimator) ||
                      isa(opt, NestedClustered) ||
                      isa(opt, SubsetResampling)
             atol = isa(opt, RiskBudgeting) ? 5e-5 : (solved ? 1e-5 : 1e-10)
@@ -191,7 +191,7 @@ end
             o = step(opt, r, t)
             # The context gives back the raw rows, field by field.
             @test same_fields(po.returns_result(o), b)
-            solved = isa(opt, po.JuMPOptimisationEstimator) ||
+            solved = isa(opt, po.AbstractJuMPOptimisationEstimator) ||
                      isa(opt, NestedClustered) ||
                      isa(opt, SubsetResampling)
             @test isapprox(optimise(o).w, optimise(opt, b).w; atol = solved ? 1e-5 : 1e-10)
@@ -366,7 +366,7 @@ end
         rdi = ReturnsResult(; nx = nx, X = X, ts = ts, iv = ivm, ivpa = 1.1)
         rdiv = ReturnsResult(; nx = nx, X = X, ts = ts, iv = ivm, ivpa = ivv)
         ivr = ImpliedVolatility(; ppy = 252)
-        ivp = ImpliedVolatility(; ppy = 252, alg = ImpliedVolatilityPremium())
+        ivp = ImpliedVolatility(; ppy = 252, predictor = ImpliedVolatilityPremium())
         hopt(pe) = HierarchicalOptimiser(; pe = pe)
         # The regression needs more than four windows of 20 rows (#1796), and 101 rows
         # leave one row that no window covers.
@@ -478,8 +478,8 @@ end
     @testset "A returns tracking series: the step refuses it, a batch fit checks its length (#1656)" begin
         t = 40
         bv = X[1:t, :] * fill(inv(N), N)
-        te = TrackingError(; tr = ReturnsTracking(; w = bv), err = 0.01)
-        trm = TrackingRiskMeasure(; tr = ReturnsTracking(; w = bv))
+        te = TrackingError(; tr = ReturnsTracking(; B = bv), err = 0.01)
+        trm = TrackingRiskMeasure(; tr = ReturnsTracking(; B = bv))
         mk(pe) = MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv, tr = te))
         # A batch fit over the rows of the series solves.
         @test isa(optimise(mk(EmpiricalPrior()), rows(rdv, 1:t)).retcode,
@@ -544,7 +544,7 @@ end
         @test isapprox(expected_risk(te, wd, b), err; rtol = 1e-5)
         @test !isapprox(wd, w0; atol = 1e-3)
         @test isapprox(wd,
-                       optimise(MeanRisk(; opt = jopt(ReturnsTracking(; w = bw[1:t]), err)),
+                       optimise(MeanRisk(; opt = jopt(ReturnsTracking(; B = bw[1:t]), err)),
                                 b).w; atol = 1e-8)
         # The step binds the rows of its buffer, expanding and under `max_history`.
         @test isapprox(optimise(step(mr, rdb, t)).w, wd; atol = 1e-6)
@@ -568,13 +568,13 @@ end
                        rtol = 1e-5)
         @test isapprox(optimise(step(mh, rdh, t)).w, wh; atol = 1e-6)
         # A tracking measure in the objective, and every other head that reads one.
-        rt = ReturnsTracking(; w = bw[1:t])
+        rt = ReturnsTracking(; B = bw[1:t])
         jt(tr) = jopt(tr, 0.002)
         heads = (mrr, tr -> RiskBudgeting(; opt = jt(tr)),
                  tr -> RelaxedRiskBudgeting(; opt = jt(tr)),
-                 tr -> NearOptimalCentering(; r = TrackingRiskMeasure(; tr = tr),
-                                            opt = JuMPOptimiser(; pe = EmpiricalPrior(),
-                                                                slv = slv)),
+                 tr -> NearOptimalCentring(; r = TrackingRiskMeasure(; tr = tr),
+                                           opt = JuMPOptimiser(; pe = EmpiricalPrior(),
+                                                               slv = slv)),
                  tr -> MeanRisk(;
                                 r = TrackingRiskMeasure(; tr = tr,
                                                         settings = RiskMeasureSettings(;
@@ -617,7 +617,7 @@ end
                   for (x, y) in zip(pb.pred, pn.pred))
         rcv = IndexWalkForward(40, 20)
         pr = cross_val_predict(mrr(DataBenchmarkTracking()), rdb, rcv)
-        own = [optimise(mrr(ReturnsTracking(; w = bw[tr])), rows(rdb, tr)).w
+        own = [optimise(mrr(ReturnsTracking(; B = bw[tr])), rows(rdb, tr)).w
                for tr in split(rcv, rdb).train_idx]
         @test length(own) == length(pr.pred) > 1
         @test all(isapprox(x.res.w, y; atol = 1e-8) for (x, y) in zip(pr.pred, own))
@@ -625,20 +625,20 @@ end
         # each fold, so the loop refuses it before the folds run. A schedule of one series
         # per fold aligns each fold, and one fold is one batch fit.
         refusal = try
-            cross_val_predict(mrr(ReturnsTracking(; w = bw[1:40])), rdb, rcv)
+            cross_val_predict(mrr(ReturnsTracking(; B = bw[1:40])), rdb, rcv)
         catch e
             e
         end
         @test isa(refusal, ArgumentError)
         @test occursin("at `r.tr`", refusal.msg) &&
               occursin("DataBenchmarkTracking", refusal.msg)
-        tds = TimeDependent([TrackingRiskMeasure(; tr = ReturnsTracking(; w = bw[tr]))
+        tds = TimeDependent([TrackingRiskMeasure(; tr = ReturnsTracking(; B = bw[tr]))
                              for tr in split(rcv, rdb).train_idx])
         pt = cross_val_predict(MeanRisk(; r = tds,
                                         opt = JuMPOptimiser(; pe = EmpiricalPrior(),
                                                             slv = slv)), rdb, rcv)
         @test all(isapprox(x.res.w, y; atol = 1e-8) for (x, y) in zip(pt.pred, own))
-        @test length(cross_val_predict(mrr(ReturnsTracking(; w = bw[1:100])), rdb,
+        @test length(cross_val_predict(mrr(ReturnsTracking(; B = bw[1:100])), rdb,
                                        IndexWalkForward(100, 20)).pred) == 1
     end
 
@@ -900,13 +900,13 @@ end
             # prior's `mu`, the own-`pe` set on the empirical one, which is ADR 0050's
             # example 11 without the hand-arranged `me`.
             bf = rows(rdf, 1:t)
-            fpr = optimise(mk(FactorPrior(), non_m, non_s), bf).pr
-            @test mu_ucs(non_m, bf, fpr).val === fpr.mu
-            @test mu_ucs(own_m, bf, fpr).val == prior(EmpiricalPrior(), bf).mu
+            f_pr = optimise(mk(FactorPrior(), non_m, non_s), bf).pr
+            @test mu_ucs(non_m, bf, f_pr).centre === f_pr.mu
+            @test mu_ucs(own_m, bf, f_pr).centre == prior(EmpiricalPrior(), bf).mu
             # An intercept regression reproduces the mean, so the two priors part on the
             # covariance, which is what the variance set is calibrated on.
-            @test sigma_ucs(non_s, bf, fpr).val === fpr.sigma
-            @test !isapprox(fpr.sigma, prior(EmpiricalPrior(), bf).sigma)
+            @test sigma_ucs(non_s, bf, f_pr).centre === f_pr.sigma
+            @test !isapprox(f_pr.sigma, prior(EmpiricalPrior(), bf).sigma)
         end
 
         @testset "After t steps, an own-pe set through the read-out is the batch set, bit for bit" begin
@@ -945,7 +945,7 @@ end
             @test isapprox(so[1].ub, sb[1].ub; rtol = 1e-8)
             @test isapprox(so[2].lb, sb[2].lb; rtol = 1e-8)
             @test isapprox(so[2].ub, sb[2].ub; rtol = 1e-8)
-            @test so[1].val === ro.pr.mu
+            @test so[1].centre === ro.pr.mu
             mo, mb = mu_ucs(non_m, ro.pr), mu_ucs(non_m, rb.pr)
             @test isapprox(mo.ub, mb.ub; rtol = 1e-10)
         end

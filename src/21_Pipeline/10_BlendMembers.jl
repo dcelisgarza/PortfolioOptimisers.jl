@@ -5,7 +5,7 @@ function assert_blend_member(p::Pipeline)::Nothing
 end
 function assert_blend_member(res::PipelineResult)::Nothing
     opt = getfield(res, :ctx).opt
-    @argcheck(isa(opt, OptimisationResult),
+    @argcheck(isa(opt, AbstractOptimisationResult),
               ArgumentError("a PipelineResult member of a Blend must hold the Result of an optimisation step, so that the Blend can read its weights, but its :opt slot holds a $(typeof(opt))"))
     return assert_blend_member(opt)
 end

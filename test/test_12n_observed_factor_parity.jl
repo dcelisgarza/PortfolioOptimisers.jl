@@ -57,17 +57,17 @@ end
         pr = prior(CrossSectionalFactorPrior(; lambda = 1, factors = factors,
                                              families = fam, pe = EmpiricalPrior()), fx.rd)
         F = ccy_asset("$(nm)FactorReturns")
-        @test size(pr.fpr.X) == size(F) == (119, 8)
+        @test size(pr.f_pr.X) == size(F) == (119, 8)
         # Measured cell by cell, Plain and Family: maxrel 9.5e-13 and 3.2e-13 (factor
         # returns), 1.7e-14 and 1.7e-14 (factor mean), 6.9e-15 and 3.4e-15 (factor
         # covariance), 5.4e-15 and 1.9e-13 (`mu`). A CI host can double a cell, so the
         # factor returns read five times their measure.
-        @test parity_compare(pr.fpr.X, F; rtol = 5e-12, name = "$(nm) factor returns").ok
+        @test parity_compare(pr.f_pr.X, F; rtol = 5e-12, name = "$(nm) factor returns").ok
         # The Currency Factors carry the observed returns, and no regression touched them.
-        @test pr.fpr.X[:, 6:8] == fx.R[2:end, :]
-        @test parity_compare(pr.fpr.mu, vec(ccy_asset("$(nm)FactorMu"));
+        @test pr.f_pr.X[:, 6:8] == fx.R[2:end, :]
+        @test parity_compare(pr.f_pr.mu, vec(ccy_asset("$(nm)FactorMu"));
                              name = "$(nm) factor mean").ok
-        @test parity_compare(pr.fpr.sigma, ccy_asset("$(nm)FactorCov");
+        @test parity_compare(pr.f_pr.sigma, ccy_asset("$(nm)FactorCov");
                              name = "$(nm) factor covariance").ok
         @test parity_compare(pr.mu, vec(ccy_asset("$(nm)Mu")); name = "$(nm) mu").ok
         # The loadings of the currency columns are the Currency Exposure. Measured bit-equal,
@@ -89,9 +89,9 @@ end
         # 6.1e-15 and 2.5e-14 (factor covariance), 1.1e-13 and 1.4e-14 (`mu`), 6.8e-16 and
         # 1.1e-15 (idiosyncratic variance). The files of an older oracle gave 7.4e-15 to
         # 3.9e-13, the rounding of that oracle (#1762).
-        @test parity_compare(pr.fpr.mu, vec(ccy_asset("$(nm)DefaultFactorMu"));
+        @test parity_compare(pr.f_pr.mu, vec(ccy_asset("$(nm)DefaultFactorMu"));
                              name = "$(nm) default factor mean").ok
-        @test parity_compare(pr.fpr.sigma, ccy_asset("$(nm)DefaultFactorCov");
+        @test parity_compare(pr.f_pr.sigma, ccy_asset("$(nm)DefaultFactorCov");
                              name = "$(nm) default factor covariance").ok
         @test parity_compare(pr.mu, vec(ccy_asset("$(nm)DefaultMu"));
                              name = "$(nm) default mu").ok
@@ -125,11 +125,11 @@ end
         # reads (#2134). The fixture holds no relisted asset, so the restart of an inactive
         # asset moves none of the stored numbers. Measured maxrel 4.3e-16 (alpha), 9.9e-15
         # (factor mean) and 1.4e-14 (`mu`).
-        @test parity_compare(pr.rr.rf.mu, load("Alpha"); name = "alpha").ok
-        @test parity_compare(pr.fpr.mu, load("FactorMu"); name = "factor mu").ok
+        @test parity_compare(pr.rr.forecast.mu, load("Alpha"); name = "alpha").ok
+        @test parity_compare(pr.f_pr.mu, load("FactorMu"); name = "factor mu").ok
         @test parity_compare(pr.mu, load("Mu"); name = "mu").ok
         # The forecast of the base-currency returns differs, so the prior does not read `X`.
-        @test !(pr.rr.rf.mu ≈ return_forecast(rfe, fx.rd, pr.rr).mu)
+        @test !(pr.rr.forecast.mu ≈ return_forecast(rfe, fx.rd, pr.rr).mu)
     end
 
     # Every cluster and every subset estimates its own factors. The factors here are
@@ -139,14 +139,15 @@ end
                                    factors = ["style1" => ccy_pass("style1", "style"),
                                               "style2" => ccy_pass("style2", "style"),
                                               "market" => ConstantExposure(),
-                                              "currency" => CurrencyExposure()], minra = 3)
+                                              "currency" => CurrencyExposure()],
+                                   min_assets = 3)
     slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
                  settings = Dict("verbose" => false))
     inner = MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv))
 
     @testset "Every cluster of a NestedClustered fits its own currency factors" begin
         # The clustering reads the fitted rows of the prior. A clustering of the raw returns
-        # gives a cluster with fewer than `minra` eligible assets at most observations (#1689).
+        # gives a cluster with fewer than `min_assets` eligible assets at most observations (#1689).
         res = optimise(NestedClustered(; pe = pe,
                                        cle = ClustersEstimator(; x_src = PriorSource()),
                                        opti = inner, opto = EqualWeighted()), fx.rd)
@@ -201,23 +202,23 @@ end
 
     cres = (("PseudoInverseFallback", CrossSectionalLinearRegression()),
             ("RankDeficiencyRefusal",
-             CrossSectionalLinearRegression(; alg = RankDeficiencyRefusal())))
+             CrossSectionalLinearRegression(; solve = RankDeficiencyRefusal())))
     @testset "An Empty Factor has no return, mean or variance, $(nm)" for (nm, cre) in cres
         pr = prior(CrossSectionalFactorPrior(; lambda = 1, factors = fac3, cre = cre,
-                                             minra = 5), rd2)
+                                             min_assets = 5), rd2)
         # The empty factors keep their place on every axis of the factor model.
         @test pr.rr.nf == ["ind1", "ind2", "ind3", "style1"]
-        @test all(iszero, pr.fpr.X[:, [1, 3]])
-        @test all(iszero, pr.fpr.mu[[1, 3]])
-        @test all(iszero, pr.fpr.sigma[[1, 3], :]) && all(iszero, pr.fpr.sigma[:, [1, 3]])
+        @test all(iszero, pr.f_pr.X[:, [1, 3]])
+        @test all(iszero, pr.f_pr.mu[[1, 3]])
+        @test all(iszero, pr.f_pr.sigma[[1, 3], :]) && all(iszero, pr.f_pr.sigma[:, [1, 3]])
         @test all(isfinite, pr.mu) && all(isfinite, pr.sigma) && all(isfinite, pr.chol)
         # An empty factor adds nothing to the fit, so the prior equals the one fitted on the
         # other factors alone.
         prl = prior(CrossSectionalFactorPrior(; lambda = 1, factors = fac3[[2, 4]],
-                                              cre = cre, minra = 5), rd2)
-        @test pr.fpr.X[:, [2, 4]] == prl.fpr.X
-        @test pr.fpr.mu[[2, 4]] == prl.fpr.mu
-        @test pr.fpr.sigma[[2, 4], [2, 4]] == prl.fpr.sigma
+                                              cre = cre, min_assets = 5), rd2)
+        @test pr.f_pr.X[:, [2, 4]] == prl.f_pr.X
+        @test pr.f_pr.mu[[2, 4]] == prl.f_pr.mu
+        @test pr.f_pr.sigma[[2, 4], [2, 4]] == prl.f_pr.sigma
         @test pr.mu ≈ prl.mu rtol = 1e-12
         @test pr.sigma ≈ prl.sigma rtol = 1e-12
         @test transpose(pr.chol) * pr.chol ≈ pr.sigma rtol = 1e-10
@@ -225,11 +226,11 @@ end
 
     @testset "An Empty Factor inside a constrained Factor Family" begin
         pr = prior(CrossSectionalFactorPrior(; lambda = 1, factors = fac3,
-                                             families = ["industry" => nothing], minra = 5),
-                   rd2)
+                                             families = ["industry" => nothing],
+                                             min_assets = 5), rd2)
         @test length(pr.rr.nf) == 4
         @test all(isfinite, pr.mu) && all(isfinite, pr.sigma)
-        @test all(isfinite, pr.fpr.sigma)
+        @test all(isfinite, pr.f_pr.sigma)
     end
 
     @testset "An exposure at a pair of zero weight does not make a factor live" begin
@@ -266,7 +267,7 @@ end
     end
 
     @testset "A NestedClustered over the industry factors fits every cluster (#1372)" begin
-        pei = CrossSectionalFactorPrior(; lambda = 1, factors = fac3, minra = 3)
+        pei = CrossSectionalFactorPrior(; lambda = 1, factors = fac3, min_assets = 3)
         innr = MeanRisk(; opt = JuMPOptimiser(; pe = pei, slv = slv))
         res = optimise(NestedClustered(; pe = pei,
                                        cle = ClustersEstimator(; x_src = PriorSource()),
@@ -353,13 +354,13 @@ end
                                              pe = EmpiricalPrior(), ve = PARITY_VE), rd)
         @test pr.rr.nf == ["ind1", "ind2", "ind3", "style1", "style2", "macro"]
         F = mac_asset("PlainFactorReturns")
-        @test size(pr.fpr.X) == size(F) == (150, 6)
+        @test size(pr.f_pr.X) == size(F) == (150, 6)
         # A small factor return carries the round-off of the regression: measured maxrel
         # 6.3e-13 cell by cell since #2132, and 1.2e-12 before. The CI hosts move such a cell
         # by a factor of two, so the tolerance leaves a factor of four.
-        @test parity_compare(pr.fpr.X, F; rtol = 5e-12, name = "macro factor returns").ok
+        @test parity_compare(pr.f_pr.X, F; rtol = 5e-12, name = "macro factor returns").ok
         # Measured maxrel 2.5e-14 (factor covariance), 3.8e-15 (loadings) and 3.6e-14 (`mu`).
-        @test parity_compare(pr.fpr.sigma, mac_asset("PlainFactorCov");
+        @test parity_compare(pr.f_pr.sigma, mac_asset("PlainFactorCov");
                              name = "macro factor covariance").ok
         @test parity_compare(pr.rr.M, mac_asset("PlainLoadings"); name = "macro loadings").ok
         @test parity_compare(pr.mu, vec(mac_asset("PlainMu")); name = "macro mu").ok
@@ -381,9 +382,9 @@ end
         # off-diagonal entry of the factor covariance is a cancellation of two factors near
         # zero correlation: measured maxrel 4.4e-14 since #2132, and 8.0e-13 before. The CI
         # hosts move such a cell by a factor of two, so the tolerance leaves a factor of six.
-        @test parity_compare(pr.fpr.mu, vec(mac_asset("CurrencyDefaultFactorMu"));
+        @test parity_compare(pr.f_pr.mu, vec(mac_asset("CurrencyDefaultFactorMu"));
                              name = "macro currency factor mean").ok
-        @test parity_compare(pr.fpr.sigma, mac_asset("CurrencyDefaultFactorCov");
+        @test parity_compare(pr.f_pr.sigma, mac_asset("CurrencyDefaultFactorCov");
                              rtol = 5e-12, name = "macro currency factor covariance").ok
         @test parity_compare(pr.rr.M, mac_asset("CurrencyDefaultLoadings");
                              name = "macro currency loadings").ok

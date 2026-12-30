@@ -405,6 +405,44 @@ end
     end
 
     #=
+    A red of the JET gate prints the reports behind its number, and the scheduled job writes them in
+    an issue. No green run calls either function, so a read of a field that `Reviewed` does not
+    have shows only on the first red. `jet.jl` loads JET and `triage.jl` loads each gate, so the
+    test evaluates the definitions alone, taken out of the source.
+    =#
+    @testset "a JET report prints its run, line, kind and message" begin
+        defname(e) = e
+        function defname(e::Expr)
+            e.head === :macrocall && return defname(e.args[end])
+            e.head === :struct && return defname(e.args[2])
+            e.head === :block && return nothing
+            return isempty(e.args) ? nothing : defname(e.args[1])
+        end
+        seam = Module(:ReportSeam)
+        Core.eval(seam, :(const CodeHealth = $(GateScopeSeam.CodeHealth)))
+        for (file, names) in ("jet.jl" => [:print_reports],
+                              "triage.jl" => [:REPORTS_SHOWN, :Breach, :Candidate, :report_table])
+            text = read(joinpath(@__DIR__, "..", "code_health", file), String)
+            defs = filter(e -> isa(e, Expr) && defname(e) in names,
+                          Meta.parseall(text).args)
+            @test length(defs) == length(names)
+            foreach(e -> Core.eval(seam, e), defs)
+        end
+        r = GateScopeSeam.CodeHealth.Reviewed("main", "no matching method", "f(::Int)\n| x",
+                                              7)
+        out = tempname()
+        redirect_stdio(; stdout = out) do
+            return Core.eval(seam,
+                             :(print_reports((; reviewed = Dict("src/a.jl" => [$r])),
+                                             "main", "src/a.jl")))
+        end
+        @test read(out, String) == "    line 7: no matching method: f(::Int)\n      | x\n"
+        table = Core.eval(seam,
+                          :(report_table(Candidate("src/a.jl", [], [], [$r], [], 0.0))))
+        @test endswith(table, "| main | 7 | `no matching method` | f(::Int) \\| x |\n")
+    end
+
+    #=
     `run_script` is the one flow of every gate, and it names the falls of a `check`. The note
     passes a green check and leaves the verdict of a red one as it is. A check whose provenance does
     not match names no fall, because the numbers came from the wrong tools. The stubs stand in for

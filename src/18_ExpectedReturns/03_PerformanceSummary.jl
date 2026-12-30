@@ -7,7 +7,7 @@ The headline performance statistics of one or more realised return series.
 
 # Entries and shape
 
-Each **entry** is one series. Three keys name it: `names` is the candidate, `paths` is the path of a population, and `members` is the member of a prediction whose optimiser gives many portfolios. A key that does not apply is `nothing`. Each entry also carries its own `n_periods`, `date0` and `date1`, so the entries can cover different rows. No figure pairs two series.
+Each **entry** is one series. Three keys name it: `names` is the candidate, `paths` is the path of a population, and `members` is the member of a prediction whose optimiser gives many portfolios. A key that does not apply is `nothing`. Each entry also carries its own `n_periods`, `ts_first` and `ts_last`, so the entries can cover different rows. No figure pairs two series.
 
 The shape follows the **type** of the input of [`performance_summary`](@ref), and never the count at run time. An input that holds exactly one series gives one scalar in each field of an entry. Every other input gives one vector entry for each series, in the order candidate, then path, then member. `ppy`, `alpha`, `compound`, `rf`, `constant` and `measures` are one value for the whole summary.
 
@@ -24,14 +24,14 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     PerformanceSummaryResult(
-        names, paths, members, date0, date1, n_periods, ppy, alpha, compound, rf,
+        names, paths, members, ts_first, ts_last, n_periods, ppy, alpha, compound, rf,
         constant, ann_return, ann_volatility, sharpe, sharpe_stderr,
         sortino, calmar, max_drawdown, cvar,
-        excess_ret, tracking_error, information_ratio, turnover, n_eff,
+        excess_return, tracking_error, information_ratio, turnover, n_eff,
         long_exposure, short_exposure, gross_exposure, net_exposure, measures, risk
     ) -> PerformanceSummaryResult
     PerformanceSummaryResult(; names = nothing, paths = nothing, members = nothing,
-                             date0 = nothing, date1 = nothing,
+                             ts_first = nothing, ts_last = nothing,
                              n_periods::Union{Integer, VecInt}, ppy::Number,
                              alpha::Number, compound::Bool, rf::Number,
                              constant::AbstractConstantSeriesRule,
@@ -39,7 +39,7 @@ $(DocStringExtensions.FIELDS)
                              sharpe::Num_VecNum, sharpe_stderr::Num_VecNum,
                              sortino::Num_VecNum, calmar::Num_VecNum,
                              max_drawdown::Num_VecNum, cvar::Num_VecNum,
-                             excess_ret::Num_VecNum, tracking_error::Num_VecNum,
+                             excess_return::Num_VecNum, tracking_error::Num_VecNum,
                              information_ratio::Num_VecNum, turnover::Num_VecNum,
                              n_eff::Num_VecNum, long_exposure::Num_VecNum,
                              short_exposure::Num_VecNum, gross_exposure::Num_VecNum,
@@ -79,13 +79,13 @@ summary of many entries is `nothing` at each entry.
     """
     members
     """
-    `date0`: First timestamp of the series of each entry, or `nothing` when the input carries no timestamps.
+    `ts_first`: First timestamp of the series of each entry, or `nothing` when the input carries no timestamps.
     """
-    date0
+    ts_first
     """
-    `date1`: Last timestamp of the series of each entry, or `nothing` when the input carries no timestamps.
+    `ts_last`: Last timestamp of the series of each entry, or `nothing` when the input carries no timestamps.
     """
-    date1
+    ts_last
     """
     $(field_dict[:ps_n_periods])
     """
@@ -143,15 +143,15 @@ summary of many entries is `nothing` at each entry.
     """
     cvar
     """
-    `excess_ret`: Annualised arithmetic mean of `ret - benchmark`. It is `NaN` when no benchmark is given.
+    `excess_return`: Annualised arithmetic mean of `ret - benchmark`. It is `NaN` when no benchmark is given.
     """
-    excess_ret
+    excess_return
     """
     `tracking_error`: Annualised sample standard deviation of `ret - benchmark`. It is `NaN` when no benchmark is given.
     """
     tracking_error
     """
-    `information_ratio`: `excess_ret / tracking_error`. It is `NaN` when no benchmark is given, or when the tracking error is zero or `NaN`.
+    `information_ratio`: `excess_return / tracking_error`. It is `NaN` when no benchmark is given, or when the tracking error is zero or `NaN`.
     """
     information_ratio
     """
@@ -186,7 +186,7 @@ summary of many entries is `nothing` at each entry.
     `risk`: The value of each extra risk measure on the net series of each entry, a `NamedTuple` with the names of `measures`. Each value is the value of [`expected_risk_from_returns`](@ref), with the sign of its measure, and `NaN` for a series with a `NaN`.
     """
     risk
-    function PerformanceSummaryResult(names, paths, members, date0, date1,
+    function PerformanceSummaryResult(names, paths, members, ts_first, ts_last,
                                       n_periods::Union{Integer, VecInt}, ppy::Number,
                                       alpha::Number, compound::Bool, rf::Number,
                                       constant::AbstractConstantSeriesRule,
@@ -194,25 +194,25 @@ summary of many entries is `nothing` at each entry.
                                       sharpe::Num_VecNum, sharpe_stderr::Num_VecNum,
                                       sortino::Num_VecNum, calmar::Num_VecNum,
                                       max_drawdown::Num_VecNum, cvar::Num_VecNum,
-                                      excess_ret::Num_VecNum, tracking_error::Num_VecNum,
+                                      excess_return::Num_VecNum, tracking_error::Num_VecNum,
                                       information_ratio::Num_VecNum, turnover::Num_VecNum,
                                       n_eff::Num_VecNum, long_exposure::Num_VecNum,
                                       short_exposure::Num_VecNum,
                                       gross_exposure::Num_VecNum, net_exposure::Num_VecNum,
                                       measures::NamedTuple, risk::NamedTuple)
-        ps = new{typeof(names), typeof(paths), typeof(members), typeof(date0),
-                 typeof(date1), typeof(n_periods), typeof(ppy), typeof(alpha),
+        ps = new{typeof(names), typeof(paths), typeof(members), typeof(ts_first),
+                 typeof(ts_last), typeof(n_periods), typeof(ppy), typeof(alpha),
                  typeof(compound), typeof(rf), typeof(constant), typeof(ann_return),
                  typeof(ann_volatility), typeof(sharpe), typeof(sharpe_stderr),
                  typeof(sortino), typeof(calmar), typeof(max_drawdown), typeof(cvar),
-                 typeof(excess_ret), typeof(tracking_error), typeof(information_ratio),
+                 typeof(excess_return), typeof(tracking_error), typeof(information_ratio),
                  typeof(turnover), typeof(n_eff), typeof(long_exposure),
                  typeof(short_exposure), typeof(gross_exposure), typeof(net_exposure),
-                 typeof(measures), typeof(risk)}(names, paths, members, date0, date1,
+                 typeof(measures), typeof(risk)}(names, paths, members, ts_first, ts_last,
                                                  n_periods, ppy, alpha, compound, rf,
                                                  constant, ann_return, ann_volatility,
                                                  sharpe, sharpe_stderr, sortino, calmar,
-                                                 max_drawdown, cvar, excess_ret,
+                                                 max_drawdown, cvar, excess_return,
                                                  tracking_error, information_ratio,
                                                  turnover, n_eff, long_exposure,
                                                  short_exposure, gross_exposure,
@@ -222,7 +222,7 @@ summary of many entries is `nothing` at each entry.
     end
 end
 function PerformanceSummaryResult(; names = nothing, paths = nothing, members = nothing,
-                                  date0 = nothing, date1 = nothing,
+                                  ts_first = nothing, ts_last = nothing,
                                   n_periods::Union{Integer, VecInt}, ppy::Number,
                                   alpha::Number, compound::Bool, rf::Number,
                                   constant::AbstractConstantSeriesRule,
@@ -230,7 +230,7 @@ function PerformanceSummaryResult(; names = nothing, paths = nothing, members = 
                                   sharpe::Num_VecNum, sharpe_stderr::Num_VecNum,
                                   sortino::Num_VecNum, calmar::Num_VecNum,
                                   max_drawdown::Num_VecNum, cvar::Num_VecNum,
-                                  excess_ret::Num_VecNum, tracking_error::Num_VecNum,
+                                  excess_return::Num_VecNum, tracking_error::Num_VecNum,
                                   information_ratio::Num_VecNum, turnover::Num_VecNum,
                                   n_eff::Num_VecNum, long_exposure::Num_VecNum,
                                   short_exposure::Num_VecNum, gross_exposure::Num_VecNum,
@@ -239,12 +239,13 @@ function PerformanceSummaryResult(; names = nothing, paths = nothing, members = 
     # An omitted key or date of a summary of many entries is `nothing` at each entry.
     entries(v) = isnothing(v) && !isa(n_periods, Integer) ? fill(v, length(n_periods)) : v
     return PerformanceSummaryResult(entries(names), entries(paths), entries(members),
-                                    entries(date0), entries(date1), n_periods, ppy, alpha,
-                                    compound, rf, constant, ann_return, ann_volatility,
-                                    sharpe, sharpe_stderr, sortino, calmar, max_drawdown,
-                                    cvar, excess_ret, tracking_error, information_ratio,
-                                    turnover, n_eff, long_exposure, short_exposure,
-                                    gross_exposure, net_exposure, measures, risk)
+                                    entries(ts_first), entries(ts_last), n_periods, ppy,
+                                    alpha, compound, rf, constant, ann_return,
+                                    ann_volatility, sharpe, sharpe_stderr, sortino, calmar,
+                                    max_drawdown, cvar, excess_return, tracking_error,
+                                    information_ratio, turnover, n_eff, long_exposure,
+                                    short_exposure, gross_exposure, net_exposure, measures,
+                                    risk)
 end
 """
     assert_performance_summary_fields(ps::PerformanceSummaryResult)
@@ -289,10 +290,11 @@ function assert_performance_summary_fields(ps::PerformanceSummaryResult)::Nothin
     # A key of one entry is any value, such as the vector `id` of a path.
     keyed = v -> isnothing(n) || (isa(v, AbstractVector) && length(v) === n)
     # Each field is read by its name, in a tuple, so the compiler unrolls the checks.
-    entry = (ps.date0, ps.date1, ps.n_periods, ps.ann_return, ps.ann_volatility, ps.sharpe,
-             ps.sharpe_stderr, ps.sortino, ps.calmar, ps.max_drawdown, ps.cvar,
-             ps.excess_ret, ps.tracking_error, ps.information_ratio, ps.turnover, ps.n_eff,
-             ps.long_exposure, ps.short_exposure, ps.gross_exposure, ps.net_exposure)
+    entry = (ps.ts_first, ps.ts_last, ps.n_periods, ps.ann_return, ps.ann_volatility,
+             ps.sharpe, ps.sharpe_stderr, ps.sortino, ps.calmar, ps.max_drawdown, ps.cvar,
+             ps.excess_return, ps.tracking_error, ps.information_ratio, ps.turnover,
+             ps.n_eff, ps.long_exposure, ps.short_exposure, ps.gross_exposure,
+             ps.net_exposure)
     @argcheck(all(keyed, (ps.names, ps.paths, ps.members)) &&
               all(shaped, entry) &&
               all(shaped, values(ps.risk)),
@@ -319,14 +321,14 @@ end
     performance_summary(w::Union{ArrNum, VecVecNum}, rd::ReturnsResult,
                         fees::Option{<:Fees} = nothing; strict::Bool = false,
                         kwargs...) -> PerformanceSummaryResult
-    performance_summary(res::OptimisationResult, rd::ReturnsResult; strict::Bool = false,
+    performance_summary(res::AbstractOptimisationResult, rd::ReturnsResult; strict::Bool = false,
                         kwargs...) -> PerformanceSummaryResult
     performance_summary(pred::PredRes_MultiPredRes; kwargs...) -> PerformanceSummaryResult
     performance_summary(ppred::PopulationPredictionResult;
                         kwargs...) -> PerformanceSummaryResult
     performance_summary(rets::AbstractVector{<:VecNum}; names = nothing,
                         kwargs...) -> PerformanceSummaryResult
-    performance_summary(ress::AbstractVector{<:OptimisationResult}, rd::ReturnsResult;
+    performance_summary(ress::AbstractVector{<:AbstractOptimisationResult}, rd::ReturnsResult;
                         names = nothing, strict::Bool = false,
                         kwargs...) -> PerformanceSummaryResult
     performance_summary(preds::AbstractVector{<:AbstractPredictionResult};
@@ -338,28 +340,28 @@ This verb is the one summary of a realised series. It summarises one series, the
 
 # The shape follows the type of the input
 
-An input that holds exactly one series gives scalar fields. These inputs are a bare series, weights with returns, one [`OptimisationResult`](@ref) with a [`ReturnsResult`](@ref), and a [`PredictionResult`](@ref) or a [`MultiPeriodPredictionResult`](@ref) that holds one series. Every other input gives one vector entry for each series:
+An input that holds exactly one series gives scalar fields. These inputs are a bare series, weights with returns, one [`AbstractOptimisationResult`](@ref) with a [`ReturnsResult`](@ref), and a [`PredictionResult`](@ref) or a [`MultiPeriodPredictionResult`](@ref) that holds one series. Every other input gives one vector entry for each series:
 
-  - Weights in a `VecVecNum`, and an [`OptimisationResult`](@ref) that holds one weight vector for each member, give one entry for each member.
+  - Weights in a `VecVecNum`, and an [`AbstractOptimisationResult`](@ref) that holds one weight vector for each member, give one entry for each member.
   - A prediction that holds one series for each member gives one entry for each member. Each member reads its own series, its own benchmark series, its own turnover and its own weights.
   - A [`PopulationPredictionResult`](@ref) gives one entry for each path, keyed by the `id` of the path. Each figure of a path is a point estimate, and the column of a figure is its distribution over the paths. The summary does no reduction over the paths, because a reduction of a ratio is not the ratio of a reduction. A caller takes `median(ps.sharpe)` or `DataFrames.describe(DataFrame(ps))`.
   - A vector of inputs gives the entries of each input in turn, keyed by the name of the candidate. A vector of one input gives vectors of length one.
 
-The entries can cover different rows, and the summary does not refuse them. No figure pairs two series, so `n_periods`, `date0` and `date1` show the difference. This is different from [`forecast_evaluation_summary`](@ref), whose figures pair the forecasts.
+The entries can cover different rows, and the summary does not refuse them. No figure pairs two series, so `n_periods`, `ts_first` and `ts_last` show the difference. This is different from [`forecast_evaluation_summary`](@ref), whose figures pair the forecasts.
 
 # Inputs of the figures
 
 The methods that take weights and returns first make the net returns with [`calc_net_returns`](@ref). So the summary of a portfolio includes its fees.
 
-Those methods, and the methods that take an [`OptimisationResult`](@ref) and a [`ReturnsResult`](@ref), read a gap in the returns as [`predict(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref) does. [`filter_held_gaps`](@ref) sets every return that is not finite to zero, once, before the net returns are formed. So a late listing or an early delisting in the universe does not make the series `NaN`. A gap at a zero weight gives no message. A Held Gap, a gap at a weight that is not zero, contributes zero with a warning, or raises an `ArgumentError` under `strict = true`. The weights, and so `n_eff` and the exposures, do not change. The filter reads every return one time for each input, and it copies the matrix only when the matrix holds a gap. A prediction is already filtered, so its methods take no `strict`.
+Those methods, and the methods that take an [`AbstractOptimisationResult`](@ref) and a [`ReturnsResult`](@ref), read a gap in the returns as [`predict(res::AbstractNonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref) does. [`filter_held_gaps`](@ref) sets every return that is not finite to zero, once, before the net returns are formed. So a late listing or an early delisting in the universe does not make the series `NaN`. A gap at a zero weight gives no message. A Held Gap, a gap at a weight that is not zero, contributes zero with a warning, or raises an `ArgumentError` under `strict = true`. The weights, and so `n_eff` and the exposures, do not change. The filter reads every return one time for each input, and it copies the matrix only when the matrix holds a gap. A prediction is already filtered, so its methods take no `strict`.
 
 Every method takes a `benchmark`, a second return series over the same periods, and gives the three excess statistics against it. When no benchmark is given, the three are `NaN`. A given `benchmark` applies to every entry, and its length is checked against each entry. On a method that takes a prediction, `benchmark` defaults to the benchmark of the rows that the prediction scored, which [`regret_benchmark`](@ref) reads, one series for each member. So a prediction over returns data with a `B` gives the three statistics with no keyword, and `benchmark = nothing` turns them off. The other methods hold no prediction, and they read no `B`.
 
-Each fold collapsed a benchmark matrix with its own weights, as [`collapse_benchmark`](@ref) states. Against such a benchmark, `excess_ret` is the return of ``(\\boldsymbol{X} - \\boldsymbol{B}) \\boldsymbol{w}``. That is the active return against the same weights in the benchmark assets, and not the excess over one index.
+Each fold collapsed a benchmark matrix with its own weights, as [`collapse_benchmark`](@ref) states. Against such a benchmark, `excess_return` is the return of ``(\\boldsymbol{X} - \\boldsymbol{B}) \\boldsymbol{w}``. That is the active return against the same weights in the benchmark assets, and not the excess over one index.
 
 A method that takes a prediction also gives the **turnover** of the held path, the mean trade at a rebalance of a multi-period result. At `test_size = 1`, a rebalance is a period. A bare series, a single fold and a result of one fold record no rebalance, so their turnover is `NaN`.
 
-The **effective number of assets** `n_eff` reads the weights of the entry with [`number_effective_assets`](@ref). Weights, and one [`OptimisationResult`](@ref) on its investable view, give the value of their weights. A path gives the mean over its folds of the value of each fold target, and a weight path the mean over its rows. The mean weight vector of a path is not used, because when the folds hold different assets, its value is larger than the value of any fold. A bare series holds no weights, so its `n_eff` is `NaN`. The risk contribution of each asset is not a figure of the summary, because its axis is the asset. [`risk_contribution`](@ref) gives it.
+The **effective number of assets** `n_eff` reads the weights of the entry with [`number_effective_assets`](@ref). Weights, and one [`AbstractOptimisationResult`](@ref) on its investable view, give the value of their weights. A path gives the mean over its folds of the value of each fold target, and a weight path the mean over its rows. The mean weight vector of a path is not used, because when the folds hold different assets, its value is larger than the value of any fold. A bare series holds no weights, so its `n_eff` is `NaN`. The risk contribution of each asset is not a figure of the summary, because its axis is the asset. [`risk_contribution`](@ref) gives it.
 
 The four **exposures** read the same weights as `n_eff`, and they take the mean in the same way. `long_exposure` and `short_exposure` are the sizes of the two sides of the book, and both are not negative. `gross_exposure` is their sum and `net_exposure` their difference. A long-only book with a budget of one has `1`, `0`, `1` and `1`. A 130/30 book has `1.3`, `0.3`, `1.6` and `1`, and a dollar-neutral book has a `net_exposure` of zero. [`weight_statistics`](@ref) computes `n_eff` and the four exposures of one weight vector.
 
@@ -367,7 +369,7 @@ The four **exposures** read the same weights as `n_eff`, and they take the mean 
 
 The keyword `measures` takes a vector of pairs `name::Symbol => r::AbstractBaseRiskMeasure`. The value of each measure on each entry is [`realised_risk`](@ref) on the same net series as the headline figures, with the sign of the measure. `ps.risk.name` reads it, and [`bigger_is_better`](@ref) gives its orientation. A name, and not the type of a measure, keys each value, because two CVaR levels have one type.
 
-A measure that cannot read a series is refused at entry, before any figure is computed. [`supports_precomputed_returns`](@ref) is `false` for such a measure, for example a [`Variance`](@ref), a [`StandardDeviation`](@ref) or a [`TurnoverRiskMeasure`](@ref). [`expected_risk`](@ref) on weights and a prior evaluates it. The refusal holds for every input, so an [`OptimisationResult`](@ref) and a prediction give the same value for the same series.
+A measure that cannot read a series is refused at entry, before any figure is computed. [`supports_precomputed_returns`](@ref) is `false` for such a measure, for example a [`Variance`](@ref), a [`StandardDeviation`](@ref) or a [`TurnoverRiskMeasure`](@ref). [`expected_risk`](@ref) on weights and a prior evaluates it. The refusal holds for every input, so an [`AbstractOptimisationResult`](@ref) and a prediction give the same value for the same series.
 
 # The risk-free rate
 
@@ -460,11 +462,11 @@ Every method checks its keywords with [`SummaryOptions`](@ref) first, so no figu
  6. Build the cumulative wealth series with [`cumulative_returns`](@ref), and take its drawdown path with [`drawdowns`](@ref). Read `max_dd`, the minimum of that path. Divide `ann_ret` by the absolute value of `max_dd`, to get `calmar`. When `max_dd` is not negative, `calmar` is `NaN`.
  7. Compute [`ConditionalValueatRisk`](@ref) at `alpha` on `ret` with [`realised_risk`](@ref), and change its sign, to get `cvar_val` in return space.
  8. Make the Sharpe ratio per period `sr_p`, from `m - rf` and `s`. Correct its variance `var_sr` for the sample skewness and the sample excess kurtosis of `ret`. Annualise the square root, to get `sharpe_se`. When `var_sr` is not positive, `sharpe_se` is `NaN`.
- 9. Compute the three excess statistics with [`excess_statistics`](@ref). With a `benchmark`, the function checks its length and takes `e = ret - benchmark`. It annualises the mean and the standard deviation of `e`, read as in step 2 at the scale of `ret` and `benchmark`, to get `excess_ret` and `tracking_error`. It divides them, to get `information_ratio`, which is `NaN` when `tracking_error` is not positive. With no benchmark, all three are `NaN`.
+ 9. Compute the three excess statistics with [`excess_statistics`](@ref). With a `benchmark`, the function checks its length and takes `e = ret - benchmark`. It annualises the mean and the standard deviation of `e`, read as in step 2 at the scale of `ret` and `benchmark`, to get `excess_return` and `tracking_error`. It divides them, to get `information_ratio`, which is `NaN` when `tracking_error` is not positive. With no benchmark, all three are `NaN`.
 10. Take the turnover that the entry carries, from [`held_path_turnover`](@ref). A `nothing` from that function, and every input that holds no prediction, gives a `NaN`.
 11. Take the effective number of assets and the four exposures that the entry carries, with [`entry_weight_statistics`](@ref). An entry with no weights gives a `NaN` for each.
 12. Evaluate each extra measure on `ret` with [`realised_risk`](@ref), to get `risk`.
-13. Read `date0` and `date1` from the timestamps of the entry with [`series_dates`](@ref). Put the keys, the inputs and the statistics into a [`PerformanceSummaryResult`](@ref).
+13. Read `ts_first` and `ts_last` from the timestamps of the entry with [`series_dates`](@ref). Put the keys, the inputs and the statistics into a [`PerformanceSummaryResult`](@ref).
 
 # Arguments
 
@@ -472,8 +474,8 @@ Every method checks its keywords with [`SummaryOptions`](@ref) first, so no figu
   - `w`: Portfolio weights, a weight path `observations × assets`, or one weight vector for each member.
   - $(arg_dict[:X])
   - `fees`: Optional transaction fees.
-  - `rd`: [`ReturnsResult`](@ref) that holds the asset returns. Its `ts` gives `date0` and `date1`.
-  - `res`: An [`OptimisationResult`](@ref). [`result_investable_view`](@ref) puts its weights and fees, and the `rd` of the caller, on the investable universe of the result.
+  - `rd`: [`ReturnsResult`](@ref) that holds the asset returns. Its `ts` gives `ts_first` and `ts_last`.
+  - `res`: An [`AbstractOptimisationResult`](@ref). [`result_investable_view`](@ref) puts its weights and fees, and the `rd` of the caller, on the investable universe of the result.
   - `pred`: A prediction result, from [`predict`](@ref) or [`cross_val_predict`](@ref).
   - `ppred`: A population of paths.
   - `rets`, `ress`, `preds`: A vector of candidates. Each element of `preds` can be a single prediction, a multi-period prediction or a population.
@@ -536,7 +538,7 @@ end
 
 Compute the three excess statistics of [`performance_summary`](@ref) against a benchmark series, or give three `NaN` values when no benchmark is given.
 
-The closed forms are the `excess_ret`, `tracking_error` and `information_ratio` rows of the `# Mathematical definition` of [`performance_summary`](@ref).
+The closed forms are the `excess_return`, `tracking_error` and `information_ratio` rows of the `# Mathematical definition` of [`performance_summary`](@ref).
 
 # Arguments
 
@@ -552,7 +554,7 @@ The closed forms are the `excess_ret`, `tracking_error` and `information_ratio` 
 
 # Returns
 
-  - `(excess_ret, tracking_error, information_ratio)`: Annualised mean and standard deviation of `ret - benchmark`, and their ratio. The ratio is `NaN` when the tracking error is not positive, that is when the tracking error is zero or `NaN`. An excess series that is constant to the round-off of its terms, under `constant`, has a tracking error of zero. When the two series have different number types, the round-off is that of the shorter one.
+  - `(excess_return, tracking_error, information_ratio)`: Annualised mean and standard deviation of `ret - benchmark`, and their ratio. The ratio is `NaN` when the tracking error is not positive, that is when the tracking error is zero or `NaN`. An excess series that is constant to the round-off of its terms, under `constant`, has a tracking error of zero. When the two series have different number types, the round-off is that of the shorter one.
 
 # Related
 
@@ -562,9 +564,10 @@ The closed forms are the `excess_ret`, `tracking_error` and `information_ratio` 
 function excess_statistics(::VecNum, ::Nothing, ann::Number, m::Number,
                            ::AbstractConstantSeriesRule)
     # Each `NaN` takes the number type the statistic takes with a benchmark.
-    excess_ret = oftype(m * ann, NaN)
+    excess_return = oftype(m * ann, NaN)
     tracking_error = oftype(m * sqrt(ann), NaN)
-    return excess_ret, tracking_error, oftype(one(excess_ret) / one(tracking_error), NaN)
+    return excess_return, tracking_error,
+           oftype(one(excess_return) / one(tracking_error), NaN)
 end
 function excess_statistics(ret::VecNum, benchmark::VecNum, ann::Number, ::Number,
                            constant::AbstractConstantSeriesRule)
@@ -579,14 +582,14 @@ function excess_statistics(ret::VecNum, benchmark::VecNum, ann::Number, ::Number
     u = round_off_unit(typeof(c))
     v = max(round_off_unit(typeof(mr)), round_off_unit(typeof(mb)))
     me, se = sample_mean_std(e, v > u ? c * (v / u) : c; constant = constant)
-    excess_ret = me * ann
+    excess_return = me * ann
     tracking_error = se * sqrt(ann)
     information_ratio = if tracking_error > zero(tracking_error)
-        excess_ret / tracking_error
+        excess_return / tracking_error
     else
-        oftype(one(excess_ret) / one(tracking_error), NaN)
+        oftype(one(excess_return) / one(tracking_error), NaN)
     end
-    return excess_ret, tracking_error, information_ratio
+    return excess_return, tracking_error, information_ratio
 end
 """
     held_path_turnover(pred::PredictionResult, j::Integer = 1)
@@ -870,7 +873,7 @@ function summarise_entries(e::SummaryEntry, opts::SummaryOptions)::PerformanceSu
     ddev = sqrt(mean(abs2, neg_ret) * ann)
     sortino = ddev > zero(ddev) ? ann_ex / ddev : oftype(one(ann_ex) / one(ddev), NaN)
     cret = cumulative_returns(ret, compound)
-    dd_series = drawdowns(cret, compound; cX = true)
+    dd_series = drawdowns(cret, compound; cumulative = true)
     max_dd = minimum(dd_series)
     calmar = if max_dd < zero(max_dd)
         ann_ret / abs(max_dd)
@@ -889,15 +892,17 @@ function summarise_entries(e::SummaryEntry, opts::SummaryOptions)::PerformanceSu
     else
         oftype(sqrt(one(var_sr) * one(ann)), NaN)
     end
-    excess_ret, tracking_error, information_ratio = excess_statistics(ret, e.benchmark, ann,
-                                                                      m, opts.constant)
+    excess_return, tracking_error, information_ratio = excess_statistics(ret, e.benchmark,
+                                                                         ann, m,
+                                                                         opts.constant)
     risk = map(r -> realised_risk(nothing, r, ret), opts.measures)
-    date0, date1 = series_dates(e.ts)
+    ts_first, ts_last = series_dates(e.ts)
     ws = entry_weight_statistics(e.ws, oftype(ann_ret, NaN))
-    return PerformanceSummaryResult(e.name, e.path, e.member, date0, date1, T, ann, alpha,
-                                    compound, opts.rf, opts.constant, ann_ret, ann_vol,
-                                    sharpe, sharpe_se, sortino, calmar, max_dd, cvar_val,
-                                    excess_ret, tracking_error, information_ratio,
+    return PerformanceSummaryResult(e.name, e.path, e.member, ts_first, ts_last, T, ann,
+                                    alpha, compound, opts.rf, opts.constant, ann_ret,
+                                    ann_vol, sharpe, sharpe_se, sortino, calmar, max_dd,
+                                    cvar_val, excess_return, tracking_error,
+                                    information_ratio,
                                     something(e.turnover, oftype(ann_ret, NaN)), ws.n_eff,
                                     ws.long_exposure, ws.short_exposure, ws.gross_exposure,
                                     ws.net_exposure, opts.measures, risk)
@@ -922,11 +927,11 @@ The columns of the table of a [`PerformanceSummaryResult`](@ref), each with the 
   - [`summary_measures`](@ref)
 """
 function performance_summary_columns()
-    return (; name = :names, path = :paths, member = :members, date0 = :date0,
-            date1 = :date1, n_periods = :n_periods, ann_return = :ann_return,
+    return (; name = :names, path = :paths, member = :members, ts_first = :ts_first,
+            ts_last = :ts_last, n_periods = :n_periods, ann_return = :ann_return,
             ann_volatility = :ann_volatility, sharpe = :sharpe,
             sharpe_stderr = :sharpe_stderr, sortino = :sortino, calmar = :calmar,
-            max_drawdown = :max_drawdown, cvar = :cvar, excess_ret = :excess_ret,
+            max_drawdown = :max_drawdown, cvar = :cvar, excess_return = :excess_return,
             tracking_error = :tracking_error, information_ratio = :information_ratio,
             turnover = :turnover, n_eff = :n_eff, long_exposure = :long_exposure,
             short_exposure = :short_exposure, gross_exposure = :gross_exposure,
@@ -1048,7 +1053,7 @@ The first and the last timestamp of the series of an entry, or two `nothing` val
 
 # Returns
 
-  - `(date0, date1)`: The first and the last timestamp, or `(nothing, nothing)`.
+  - `(ts_first, ts_last)`: The first and the last timestamp, or `(nothing, nothing)`.
 
 # Related
 
@@ -1218,7 +1223,7 @@ end
                   ts::Option{<:AbstractVector} = nothing, nx::Option{<:VecStr} = nothing)
     input_entries(bm::Option{<:Some}, w::Union{ArrNum, VecVecNum}, rd::ReturnsResult,
                   fees::Option{<:Fees}, strict::Bool)
-    input_entries(bm::Option{<:Some}, res::OptimisationResult, rd::ReturnsResult,
+    input_entries(bm::Option{<:Some}, res::AbstractOptimisationResult, rd::ReturnsResult,
                   strict::Bool)
     input_entries(bm::Option{<:Some}, pred::PredRes_MultiPredRes, path = nothing)
     input_entries(bm::Option{<:Some}, ret::VecNum, ts::Option{<:AbstractVector},
@@ -1229,7 +1234,7 @@ end
 
 The entries of one input of [`performance_summary`](@ref): one entry for an input that holds one series, and a vector of entries otherwise.
 
-A bare series holds no weights. Weights give their net returns through [`calc_net_returns`](@ref), and their effective number of assets and their exposures through [`weight_statistics`](@ref). A `VecVecNum` gives one entry for each member. [`filter_held_gaps`](@ref) sets the gaps of `X` to zero first, once for all the members, so one message names the Held Gaps of every member. An [`OptimisationResult`](@ref) reads its weights, its returns, its fee and its asset names on its investable universe through [`result_investable_view`](@ref).
+A bare series holds no weights. Weights give their net returns through [`calc_net_returns`](@ref), and their effective number of assets and their exposures through [`weight_statistics`](@ref). A `VecVecNum` gives one entry for each member. [`filter_held_gaps`](@ref) sets the gaps of `X` to zero first, once for all the members, so one message names the Held Gaps of every member. An [`AbstractOptimisationResult`](@ref) reads its weights, its returns, its fee and its asset names on its investable universe through [`result_investable_view`](@ref).
 
 A prediction gives one entry when it holds one series, and one entry for each member when its optimiser gives many portfolios. Its method reads the series with [`regret_series`](@ref) and the benchmark of its rows with [`regret_benchmark`](@ref), and the method for the type of the series makes the entries. It does not read the first member alone: each member reads its own series, its own benchmark series through [`member_vector`](@ref), its own turnover through [`held_path_turnover`](@ref) and its own weights through [`prediction_weight_statistics`](@ref).
 
@@ -1296,8 +1301,8 @@ function input_entries(bm::Option{<:Some}, w::Union{ArrNum, VecVecNum}, rd::Retu
                        fees::Option{<:Fees}, strict::Bool)
     return input_entries(bm, w, rd.X, fees, strict, rd.ts, rd.nx)
 end
-function input_entries(bm::Option{<:Some}, res::OptimisationResult, rd::ReturnsResult,
-                       strict::Bool)
+function input_entries(bm::Option{<:Some}, res::AbstractOptimisationResult,
+                       rd::ReturnsResult, strict::Bool)
     _, w, X, fees, nx = result_investable_view(res, rd.X, nothing, rd.nx)
     return input_entries(bm, w, X, fees, strict, rd.ts, nx)
 end
@@ -1393,7 +1398,7 @@ function stack_summaries(rs::AbstractVector{<:PerformanceSummaryResult},
     # wider one, so the columns of the measures take one number type.
     risk = NamedTuple{ks}(Tuple(promoted_entries([r.risk[k] for r in rs]) for k in ks))
     return PerformanceSummaryResult(col(Val(:names)), col(Val(:paths)), col(Val(:members)),
-                                    col(Val(:date0)), col(Val(:date1)),
+                                    col(Val(:ts_first)), col(Val(:ts_last)),
                                     col(Val(:n_periods)), opts.ppy, opts.alpha,
                                     opts.compound, opts.rf, opts.constant,
                                     col(Val(:ann_return)), col(Val(:ann_volatility)),
@@ -1401,7 +1406,7 @@ function stack_summaries(rs::AbstractVector{<:PerformanceSummaryResult},
                                     col(Val(:sortino)), col(Val(:calmar)),
                                     col(Val(:max_drawdown)),
                                     promoted_entries(col(Val(:cvar))),
-                                    col(Val(:excess_ret)), col(Val(:tracking_error)),
+                                    col(Val(:excess_return)), col(Val(:tracking_error)),
                                     col(Val(:information_ratio)), col(Val(:turnover)),
                                     col(Val(:n_eff)), col(Val(:long_exposure)),
                                     col(Val(:short_exposure)), col(Val(:gross_exposure)),
@@ -1448,7 +1453,7 @@ Summarise a vector of candidates of [`performance_summary`](@ref), one candidate
   - `kwargs`: The keywords of the call.
   - `names`: One name for each candidate, or `nothing`.
   - `xs`: The candidates.
-  - `args...`: The arguments that each candidate shares, such as the `rd` of a vector of [`OptimisationResult`](@ref).
+  - `args...`: The arguments that each candidate shares, such as the `rd` of a vector of [`AbstractOptimisationResult`](@ref).
 
 # Validation
 
@@ -1488,7 +1493,7 @@ function performance_summary(w::Union{ArrNum, VecVecNum}, rd::ReturnsResult,
                              kwargs...)::PerformanceSummaryResult
     return summarise_input(kwargs, w, rd, fees, strict)
 end
-function performance_summary(res::OptimisationResult, rd::ReturnsResult;
+function performance_summary(res::AbstractOptimisationResult, rd::ReturnsResult;
                              strict::Bool = false, kwargs...)::PerformanceSummaryResult
     return summarise_input(kwargs, res, rd, strict)
 end
@@ -1504,8 +1509,8 @@ function performance_summary(rets::AbstractVector{<:VecNum}; names = nothing,
                              kwargs...)::PerformanceSummaryResult
     return candidate_summary(kwargs, names, rets)
 end
-function performance_summary(ress::AbstractVector{<:OptimisationResult}, rd::ReturnsResult;
-                             names = nothing, strict::Bool = false,
+function performance_summary(ress::AbstractVector{<:AbstractOptimisationResult},
+                             rd::ReturnsResult; names = nothing, strict::Bool = false,
                              kwargs...)::PerformanceSummaryResult
     return candidate_summary(kwargs, names, ress, rd, strict)
 end
@@ -1518,7 +1523,7 @@ end
 
 Write a [`PerformanceSummaryResult`](@ref) as a table, with one row for each entry.
 
-A summary of one series gives one row. The columns are the columns of [`performance_summary_columns`](@ref), in that order: the three keys `:name`, `:path` and `:member`, then `:date0`, `:date1` and `:n_periods`, then the twelve released figures in the order of the struct, then `:n_eff`, `:long_exposure`, `:short_exposure`, `:gross_exposure` and `:net_exposure`. One column for each extra measure follows, named by its key, in the order of `measures`. `ppy`, `alpha`, `compound`, `rf` and `constant` are one value for the whole summary, so they are table-level metadata, and `DataFrames.metadata(df, "rf")` reads one.
+A summary of one series gives one row. The columns are the columns of [`performance_summary_columns`](@ref), in that order: the three keys `:name`, `:path` and `:member`, then `:ts_first`, `:ts_last` and `:n_periods`, then the twelve released figures in the order of the struct, then `:n_eff`, `:long_exposure`, `:short_exposure`, `:gross_exposure` and `:net_exposure`. One column for each extra measure follows, named by its key, in the order of `measures`. `ppy`, `alpha`, `compound`, `rf` and `constant` are one value for the whole summary, so they are table-level metadata, and `DataFrames.metadata(df, "rf")` reads one.
 
 # Algorithm
 

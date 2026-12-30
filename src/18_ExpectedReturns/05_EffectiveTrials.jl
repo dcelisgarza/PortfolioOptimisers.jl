@@ -851,12 +851,12 @@ function number_effective_trials(est::MatchedMaximumTrials, R::MatNum;
 end
 """
     deflated_sharpe_ratio(x::VecNum_MatNum, R::MatNum; rf::Number = 0,
-                          ntrials::Union{Number, AbstractEffectiveTrialsEstimator} = MatchedMaximumTrials(),
+                          n_trials::Union{Number, AbstractEffectiveTrialsEstimator} = MatchedMaximumTrials(),
                           constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
 
 Compute the Deflated Sharpe Ratio of the best of several trials from the returns of every trial.
 
-The method computes the Sharpe ratio of each trial, counts the trials with `ntrials`, and gives both to the method that reads the Sharpe ratios. One rule `constant` decides which trials have a Sharpe ratio, for the dispersion and for the count. The default count draws random numbers. Two calls differ a little, unless the estimator holds a `seed`. Every quantity is per period, and `x` and `R` must have one frequency.
+The method computes the Sharpe ratio of each trial, counts the trials with `n_trials`, and gives both to the method that reads the Sharpe ratios. One rule `constant` decides which trials have a Sharpe ratio, for the dispersion and for the count. The default count draws random numbers. Two calls differ a little, unless the estimator holds a `seed`. Every quantity is per period, and `x` and `R` must have one frequency.
 
 # Algorithm
 
@@ -870,7 +870,7 @@ The method computes the Sharpe ratio of each trial, counts the trials with `ntri
   - $(arg_dict[:sr_x]) It holds the selected trial. Every column of a matrix meets the same benchmark.
   - $(arg_dict[:R_trials]) The selected trial is one of them.
   - $(arg_dict[:rf]) It defaults to `0`, in the frequency of `x`.
-  - `ntrials`: An estimator of the family of [`AbstractEffectiveTrialsEstimator`](@ref), or the number of independent trials. It defaults to [`MatchedMaximumTrials`](@ref), the count that belongs to the dispersion across the trials. [`AllTrials`](@ref) counts each trial.
+  - `n_trials`: An estimator of the family of [`AbstractEffectiveTrialsEstimator`](@ref), or the number of independent trials. It defaults to [`MatchedMaximumTrials`](@ref), the count that belongs to the dispersion across the trials. [`AllTrials`](@ref) counts each trial.
   - $(arg_dict[:constant_series])
 
 # Validation
@@ -893,7 +893,7 @@ julia> R = [0.012 0.010; -0.004 0.002; 0.007 -0.003; 0.015 0.004; -0.011 0.001; 
 julia> round(deflated_sharpe_ratio(R[:, 1], R); digits = 4)
 0.7516
 
-julia> round(deflated_sharpe_ratio(R[:, 1], R; ntrials = AllTrials()); digits = 4)
+julia> round(deflated_sharpe_ratio(R[:, 1], R; n_trials = AllTrials()); digits = 4)
 0.7695
 ```
 
@@ -910,15 +910,15 @@ julia> round(deflated_sharpe_ratio(R[:, 1], R; ntrials = AllTrials()); digits = 
   - $(ref_dict[:bailey2014deflated]) Equation 2.
 """
 function deflated_sharpe_ratio(x::VecNum_MatNum, R::MatNum; rf::Number = 0,
-                               ntrials::Union{Number, AbstractEffectiveTrialsEstimator} = MatchedMaximumTrials(),
+                               n_trials::Union{Number, AbstractEffectiveTrialsEstimator} = MatchedMaximumTrials(),
                                constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     @argcheck(!any(isinf, R), IsNonFiniteError("R must not hold an infinite entry"))
     @argcheck(isfinite(rf), IsNonFiniteError("rf must be finite, got $rf"))
     # The square root of the variance and the risk-free rate widen the type of the returns.
     Tf = promote_type(typeof(sqrt(one(eltype(R)))), typeof(rf))
     srs = Tf[sharpe_ratio_moments(r, rf; constant = constant)[2] for r in eachcol(R)]
-    n = number_effective_trials(ntrials, R; constant = constant)
-    return deflated_sharpe_ratio(x, srs; rf = rf, ntrials = n, constant = constant)
+    n = number_effective_trials(n_trials, R; constant = constant)
+    return deflated_sharpe_ratio(x, srs; rf = rf, n_trials = n, constant = constant)
 end
 
 export MatchedMaximumTrials, AllTrials, MeanCorrelationTrials, NyholtTrials, LiJiTrials,

@@ -449,11 +449,11 @@ function entropy_pooling(w::VecNum, epc::AbstractDict,
     for key in sort!(collect(keys(epc)))
         val = epc[key]
         s = length(val[2])
-        #! A `:feq` dual variable is boxed by `sc2`, so `sc2 == 0` pins it to zero and the
-        #! fix carries no weight. That is what a primal penalty of weight `sc2` means, and
+        #! A `:feq` dual variable is boxed by `slack_pen`, so `slack_pen == 0` pins it to zero and the
+        #! fix carries no weight. That is what a primal penalty of weight `slack_pen` means, and
         #! it is what the JuMP route gives. `Optim` cannot start inside a box of zero
         #! width, so the block is left out rather than boxed to a point.
-        if key == :feq && iszero(opt.sc2)
+        if key == :feq && iszero(opt.slack_pen)
             continue
         end
         push!(blocks, val)
@@ -462,16 +462,16 @@ function entropy_pooling(w::VecNum, epc::AbstractDict,
         elseif key == :ineq || key == :cvar_ineq
             zero(eltype(w)), typemax(eltype(w))
         elseif key == :feq
-            -opt.sc2, opt.sc2
+            -opt.slack_pen, opt.slack_pen
         else
             throw(KeyError("Unknown key $(key) in epc."))
         end
         push!(wbs, repeat([lo hi], s))
     end
     A, B, wb = reduce(vcat, first.(blocks)), reduce(vcat, last.(blocks)), reduce(vcat, wbs)
-    #! `wb` bounds a `:feq` dual variable by `sc2`, and the constructor admits any
-    #! `sc2 >= 0`. An unclamped start of `factor` therefore sits outside the box whenever
-    #! `sc2 < 1/sqrt(T)`, and `Optim` raises an opaque `ArgumentError` instead of solving.
+    #! `wb` bounds a `:feq` dual variable by `slack_pen`, and the constructor admits any
+    #! `slack_pen >= 0`. An unclamped start of `factor` therefore sits outside the box whenever
+    #! `slack_pen < 1/sqrt(T)`, and `Optim` raises an opaque `ArgumentError` instead of solving.
     #! The box is halved before the clamp because `Optim` also refuses a start that sits
     #! *on* a boundary. Halving leaves the infinite bounds and the `:ineq` zero untouched.
     x0 = clamp.(fill(factor, size(A, 1)), view(wb, :, 1) / 2, view(wb, :, 2) / 2)
@@ -499,11 +499,11 @@ function entropy_pooling(w::VecNum, epc::AbstractDict,
     end
     function f(x)
         common_op(x)
-        return opt.sc1 * (sum(y) + LinearAlgebra.dot(x, B))
+        return opt.so * (sum(y) + LinearAlgebra.dot(x, B))
     end
     function g!(G, x)
         common_op(x)
-        G .= opt.sc1 .* grad
+        G .= opt.so .* grad
         return G
     end
     #! Start: Optim.jl's Fminbox() initial_mu! with default mu0 is broken. Use this until it's fixed.
@@ -551,11 +551,11 @@ function entropy_pooling(w::VecNum, epc::AbstractDict,
     for key in sort!(collect(keys(epc)))
         val = epc[key]
         s = length(val[2])
-        #! A `:feq` dual variable is boxed by `sc2`, so `sc2 == 0` pins it to zero and the
-        #! fix carries no weight. That is what a primal penalty of weight `sc2` means, and
+        #! A `:feq` dual variable is boxed by `slack_pen`, so `slack_pen == 0` pins it to zero and the
+        #! fix carries no weight. That is what a primal penalty of weight `slack_pen` means, and
         #! it is what the JuMP route gives. `Optim` cannot start inside a box of zero
         #! width, so the block is left out rather than boxed to a point.
-        if key == :feq && iszero(opt.sc2)
+        if key == :feq && iszero(opt.slack_pen)
             continue
         end
         push!(blocks, val)
@@ -564,7 +564,7 @@ function entropy_pooling(w::VecNum, epc::AbstractDict,
         elseif key == :ineq || key == :cvar_ineq
             zero(eltype(w)), typemax(eltype(w))
         elseif key == :feq
-            -opt.sc2, opt.sc2
+            -opt.slack_pen, opt.slack_pen
         else
             throw(KeyError("Unknown key $(key) in epc."))
         end
@@ -576,9 +576,9 @@ function entropy_pooling(w::VecNum, epc::AbstractDict,
     #! finite there. The difference `log(y) - log_p` is `NaN` there, and the solve then
     #! stopped at its start and reported success.
     log_p = log.(w)
-    #! `wb` bounds a `:feq` dual variable by `sc2`, and the constructor admits any
-    #! `sc2 >= 0`. An unclamped start of `factor` therefore sits outside the box whenever
-    #! `sc2 < 1/sqrt(T)`, and `Optim` raises an opaque `ArgumentError` instead of solving.
+    #! `wb` bounds a `:feq` dual variable by `slack_pen`, and the constructor admits any
+    #! `slack_pen >= 0`. An unclamped start of `factor` therefore sits outside the box whenever
+    #! `slack_pen < 1/sqrt(T)`, and `Optim` raises an opaque `ArgumentError` instead of solving.
     #! The box is halved before the clamp because `Optim` also refuses a start that sits
     #! *on* a boundary. Halving leaves the infinite bounds and the `:ineq` zero untouched.
     x0 = clamp.(fill(factor, size(A, 1)), view(wb, :, 1) / 2, view(wb, :, 2) / 2)
@@ -603,11 +603,11 @@ function entropy_pooling(w::VecNum, epc::AbstractDict,
     end
     function f(x)
         common_op(x)
-        return opt.sc1 * (LinearAlgebra.dot(x, grad) - LinearAlgebra.dot(y, log_r))
+        return opt.so * (LinearAlgebra.dot(x, grad) - LinearAlgebra.dot(y, log_r))
     end
     function g!(G, x)
         common_op(x)
-        G .= opt.sc1 .* grad
+        G .= opt.so .* grad
         return G
     end
     #! Start: Optim.jl's Fminbox() initial_mu! with default mu0 is broken. Use this until it's fixed.

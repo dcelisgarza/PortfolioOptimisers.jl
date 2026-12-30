@@ -1,5 +1,5 @@
 ```@meta
-Description = "Optimisation types, public API of PortfolioOptimisers.jl: AbstractOptimisationEstimator, OptimisationEstimator, NonFiniteAllocationOptimisationEstimator, …"
+Description = "Optimisation types, public API of PortfolioOptimisers.jl: AbstractOptimisationEstimator, AbstractPortfolioOptimiser, …"
 ```
 
 # Optimisation types
@@ -8,17 +8,17 @@ Every optimiser has a full type name, and many also have a short alias, which th
 
 ```@docs
 AbstractOptimisationEstimator
-OptimisationEstimator
-NonFiniteAllocationOptimisationEstimator
+AbstractPortfolioOptimiser
+AbstractNonFiniteAllocationOptimisationEstimator
 OptimisationSuccess
 OptimisationFailure
-factory(res::NonFiniteAllocationOptimisationResult, fb::Option{<:OptE_Opt_FbChain})
+factory(res::AbstractNonFiniteAllocationOptimisationResult, fb::Option{<:OptE_Opt_FbChain})
 factory(opt::OptE_Opt, ::Any)
-BaseOptimisationEstimator
-OptimisationAlgorithm
-OptimisationResult
-NonFiniteAllocationOptimisationResult
-OptimisationReturnCode
-OptimisationModelResult
+AbstractBaseOptimisationEstimator
+AbstractOptimisationAlgorithm
+AbstractOptimisationResult
+AbstractNonFiniteAllocationOptimisationResult
+AbstractOptimisationReturnCode
+AbstractOptimisationModelResult
 needs_previous_weights(::OptE_Opt)
 ```

@@ -25,11 +25,11 @@ function grid_fixture(fx; base_usd::Bool = false)
     loc = nanout(fx.loc)
     loc[h...] = NaN
     extra = asset_panel([NumericPanelInput(; name = "macro_beta", vals = beta,
-                                           alg = ForwardPanelFill(; val = 0.0)),
+                                           fill = ForwardPanelFill(; val = 0.0)),
                          NumericPanelInput(; name = "local_returns", vals = loc,
-                                           alg = ForwardPanelFill(; val = 0.0)),
+                                           fill = ForwardPanelFill(; val = 0.0)),
                          NumericPanelInput(; name = "custom_mu", vals = cmu,
-                                           alg = ForwardPanelFill(; val = 0.0))];
+                                           fill = ForwardPanelFill(; val = 0.0))];
                         amsk = amsk, emsk = fx.emsk)
     pnl = AssetPanel(; pf = [rd.pnl.pf; extra.pf], amsk = rd.pnl.amsk, emsk = rd.pnl.emsk)
     E = copy(rd.E)
@@ -54,11 +54,11 @@ const GRID_PE = EmpiricalPrior(; me = ExpWeightedExpectedReturns(),
                                ce = RegimeAdjustedExpWeightedCovariance(;
                                                                         centring = PreCentred(),
                                                                         debias = nothing,
-                                                                        regime_lohi_mult = (0.7,
-                                                                                            1.6)))
+                                                                        regime_mult_bounds = (0.7,
+                                                                                              1.6)))
 const GRID_VE = RegimeAdjustedExpWeightedVariance(; centring = PreCentred(),
                                                   debias = nothing,
-                                                  regime_lohi_mult = (0.7, 1.6),
+                                                  regime_mult_bounds = (0.7, 1.6),
                                                   min_val = 1e-12)
 
 function grid_config(name::AbstractString, rd::ReturnsResult)
@@ -77,7 +77,7 @@ function grid_config(name::AbstractString, rd::ReturnsResult)
     # The oracle hands its factor prior the return that the regression states for a factor
     # that no asset of the observation loads on, so every case states the unmasked rule. The
     # default reads that return as a gap (#2439), which test_12zh checks.
-    kw = (; factors = base, minra = 5, pe = GRID_PE, ve = GRID_VE,
+    kw = (; factors = base, min_assets = 5, pe = GRID_PE, ve = GRID_VE,
           unseen = SolvedUnseenMember(), ufmask = UnmaskedUnfittedReturn())
     cfg = if name == "Base"
         kw
@@ -94,13 +94,13 @@ function grid_config(name::AbstractString, rd::ReturnsResult)
     elseif name == "ScoredBp0"
         (; grid_config("ScoredBp1", rd)..., bp = 0.0)
     elseif name == "MinraNone"
-        (; kw..., minra = nothing)
+        (; kw..., min_assets = nothing)
     elseif name == "Minra10"
-        (; kw..., minra = 10)
+        (; kw..., min_assets = 10)
     elseif name == "Minra11"
-        (; kw..., minra = 11)
+        (; kw..., min_assets = 11)
     elseif name == "Target"
-        (; kw..., cre = CrossSectionalTargetRegression(; tgt = LinearModel()))
+        (; kw..., cre = CrossSectionalTargetRegression(; target = LinearModel()))
     elseif name == "Blend"
         (; kw...,
          wa = BlendedInverseVarianceWeights(; lambda = 0.5, ratio = 3.0,

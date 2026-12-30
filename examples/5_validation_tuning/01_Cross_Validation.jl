@@ -91,7 +91,7 @@ You can make the [`KFold`](@ref) indices without an optimisation. With 5 folds, 
 year of 252 rows.
 =#
 
-kfold = KFold(; n = 5)
+kfold = KFold(; n_folds = 5)
 
 #=
 To show the splits, we make them with [`split`](@ref). `cross_val_predict` makes them itself,
@@ -120,7 +120,7 @@ plot_weight_stability(kfold_pred)
 # The turnover of the portfolio between consecutive folds.
 plot_turnover(kfold_pred)
 # The score of every fold, here the second moment, which is the variance.
-plot_cv_scores(LowOrderMoment(; alg = SecondMoment()), kfold_pred)
+plot_cv_scores(LowOrderMoment(; moment = SecondMoment()), kfold_pred)
 
 #=
 The result is a [`MultiPeriodPredictionResult`](@ref). Its field `pred` is a vector of
@@ -151,8 +151,8 @@ prediction: [`StandardDeviation`](@ref), [`Variance`](@ref), [`UncertaintySetVar
 target `mu` is a vector per asset, or a ratio that uses one of these. Most of them have a
 replacement.
 
-  - For the variance, use [`LowOrderMoment`](@ref) with `alg = SecondMoment()`. For the
-    standard deviation, use it with `alg = SecondMoment(; alg2 = SOCRiskExpression())`.
+  - For the variance, use [`LowOrderMoment`](@ref) with `moment = SecondMoment()`. For the
+    standard deviation, use it with `moment = SecondMoment(; formulation = SOCRiskExpression())`.
   - For [`NegativeSkewness`](@ref), use [`HighOrderMoment`](@ref) or
     [`ThirdCentralMoment`](@ref). [`Skewness`](@ref) and [`Kurtosis`](@ref) read the weights
     too, so the list above names them.
@@ -162,7 +162,7 @@ replacement.
 We compute the variance.
 =#
 
-println("KFold(5) prediction variance = $(expected_risk(LowOrderMoment(; alg = SecondMoment()), kfold_pred))")
+println("KFold(5) prediction variance = $(expected_risk(LowOrderMoment(; moment = SecondMoment()), kfold_pred))")
 
 #=
 ### 2.2 Combinatorial
@@ -210,7 +210,7 @@ cfold_pred = cross_val_predict(mr, rd, cfold)
 #=
 Every one of the 66 paths is an out-of-sample prediction. To score the model, you pick one path
 or summarise them. The median path is a common choice, because outliers do not move it. You
-can pick a path with your own function or with a subtype of [`PredictionScorer`](@ref).
+can pick a path with your own function or with a subtype of [`AbstractPredictionScorer`](@ref).
 [`NearestQuantilePrediction`](@ref) computes a measure on all the paths, finds a quantile of the
 values, by default the median, and returns the first path whose value is nearest to it. It
 leaves out paths whose optimisation failed or whose measure is not finite.
@@ -221,8 +221,8 @@ not by the standard deviation, so it is not a Sharpe ratio.
 
 ratio_scorer = NearestQuantilePrediction(;
                                          r = MeanReturnRiskRatio(;
-                                                                 rk = LowOrderMoment(;
-                                                                                     alg = SecondMoment())))
+                                                                 r = LowOrderMoment(;
+                                                                                    moment = SecondMoment())))
 
 #=
 A scorer is a callable object. It takes the population of paths and returns the path it picks.
@@ -249,8 +249,8 @@ scorer only when no path failed.
 =#
 
 mean_var_ratios = expected_risk(MeanReturnRiskRatio(;
-                                                    rk = LowOrderMoment(;
-                                                                        alg = SecondMoment())),
+                                                    r = LowOrderMoment(;
+                                                                       moment = SecondMoment())),
                                 cfold_pred)
 argmin(abs.(mean_var_ratios .- median(mean_var_ratios))) == median_pred.id
 
@@ -266,7 +266,7 @@ plot_weight_stability(cfold_pred)
 the ratio depends on which folds form the path.
 =#
 
-plot_cv_scores(MeanReturnRiskRatio(; rk = LowOrderMoment(; alg = SecondMoment())),
+plot_cv_scores(MeanReturnRiskRatio(; r = LowOrderMoment(; moment = SecondMoment())),
                cfold_pred)
 
 #=
@@ -274,7 +274,7 @@ Any measure that scores a return series works in the scorer. We now pick the med
 variance.
 =#
 
-variance_scorer = NearestQuantilePrediction(; r = LowOrderMoment(; alg = SecondMoment()))
+variance_scorer = NearestQuantilePrediction(; r = LowOrderMoment(; moment = SecondMoment()))
 median_pred_min_variance = variance_scorer(cfold_pred)
 
 #=

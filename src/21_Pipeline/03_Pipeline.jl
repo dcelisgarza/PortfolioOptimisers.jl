@@ -187,7 +187,8 @@ function assert_step_declarations(ests)::Nothing
     families = Union{AbstractPricesPreprocessingEstimator,
                      AbstractReturnsPreprocessingEstimator, AbstractPriorEstimator,
                      AbstractPhylogenyEstimator, AbstractUncertaintySetEstimator,
-                     AbstractConstraintEstimator, OptimisationEstimator, WeightsToShares}
+                     AbstractConstraintEstimator, AbstractPortfolioOptimiser,
+                     WeightsToShares}
     foreach_step(ests) do e, i
         est = isa(e, PipelineStep) ? e.est : e
         if isa(est, AbstractUncertaintySetEstimator)
@@ -974,7 +975,7 @@ This function is the pipeline half of the routing. It turns the slots into a fla
   - [`constraint_targets`](@ref)
   - [`fit`](@ref)
 """
-function inject_context(opt::OptimisationEstimator, ctx::PipelineContext)
+function inject_context(opt::AbstractPortfolioOptimiser, ctx::PipelineContext)
     if !isnothing(ctx.prior)
         opt = pipe_route(opt, Val(:pe), ctx.prior)
     end
@@ -998,14 +999,14 @@ function inject_context(opt::OptimisationEstimator, ctx::PipelineContext)
     return opt
 end
 # A context that holds no prior, phylogeny, uncertainty set or constraint routes nothing.
-function inject_context(opt::OptimisationEstimator,
+function inject_context(opt::AbstractPortfolioOptimiser,
                         ::PipelineContext{<:Any, <:Any, Nothing, Nothing, Nothing, Nothing})
     return opt
 end
 """
     maybe_inject_step(est, ::PipelineContext) = est
-    maybe_inject_step(opt::OptimisationEstimator, ctx::PipelineContext)
-    maybe_inject_step(ps::PipelineStep{<:OptimisationEstimator}, ctx::PipelineContext)
+    maybe_inject_step(opt::AbstractPortfolioOptimiser, ctx::PipelineContext)
+    maybe_inject_step(ps::PipelineStep{<:AbstractPortfolioOptimiser}, ctx::PipelineContext)
 
 Return the step that runs, with the Pipeline Context injected when the step is an optimiser.
 
@@ -1025,7 +1026,7 @@ A step that is not an optimiser runs unchanged. An optimiser takes the context t
   - `ps′`: The pipeline step with the injected optimiser.
 """
 maybe_inject_step(est, ::PipelineContext) = est
-function maybe_inject_step(opt::OptimisationEstimator, ctx::PipelineContext)
+function maybe_inject_step(opt::AbstractPortfolioOptimiser, ctx::PipelineContext)
     return inject_context(opt, ctx)
 end
 """
@@ -1054,14 +1055,16 @@ The predict-only fold of a mixed [`TimeDependent`](@ref) schedule puts a result 
   - [`inject_context`](@ref)
   - [`run_step`](@ref)
 """
-function maybe_inject_step(res::NonFiniteAllocationOptimisationResult, ctx::PipelineContext)
+function maybe_inject_step(res::AbstractNonFiniteAllocationOptimisationResult,
+                           ctx::PipelineContext)
     @argcheck(isnothing(ctx.uncertainty),
               ArgumentError("cannot route uncertainty sets into a $(Base.typename(typeof(res)).wrapper): a precomputed optimisation result is already solved, so a computed uncertainty set would be silently dropped"))
     @argcheck(isnothing(ctx.constraints),
               ArgumentError("cannot route constraint results into a $(Base.typename(typeof(res)).wrapper): a precomputed optimisation result is already solved, so computed constraints would be silently dropped"))
     return res
 end
-function maybe_inject_step(ps::PipelineStep{<:OptimisationEstimator}, ctx::PipelineContext)
+function maybe_inject_step(ps::PipelineStep{<:AbstractPortfolioOptimiser},
+                           ctx::PipelineContext)
     return rebuild_struct(ps, (; est = inject_context(ps.est, ctx)))
 end
 """
@@ -1304,7 +1307,7 @@ A vector of index vectors predicts on each window and returns one result per win
 
 # Keyword Arguments
 
-  - `wd`, `hwd`, `fa`, `store_weight_path`, `strict`, `w_prev`: The keywords of [`predict(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref), passed on.
+  - `wd`, `hwd`, `fa`, `store_weight_path`, `strict`, `w_prev`: The keywords of [`predict(res::AbstractNonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref), passed on.
 
 # Validation
 
@@ -1321,7 +1324,7 @@ A vector of index vectors predicts on each window and returns one result per win
   - [`PipelineResult`](@ref)
   - [`apply_fitted_steps`](@ref)
   - [`port_opt_view`](@ref)
-  - [`predict(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref)
+  - [`predict(res::AbstractNonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref)
 """
 function StatsAPI.predict(res::PipelineResult, data::AbstractPricesResult,
                           test_idx = Colon(), cols = Colon();
@@ -1455,7 +1458,7 @@ function run_step(p::Pipeline, ctx::PipelineContext, ::Option{PipelineStep} = no
     return res, set_slot(ctx, slot, getproperty(getfield(res, :ctx), slot))
 end
 function optimise(::AbstractPipelineEstimator, args...; kwargs...)
-    return throw(ArgumentError("a Pipeline is a workflow, not an OptimisationEstimator: fit it with fit(pipeline, data). Wrapping a Pipeline inside a meta-optimiser is not supported, except as a member of a Blend, which fits it on the data that it reads."))
+    return throw(ArgumentError("a Pipeline is a workflow, not an AbstractPortfolioOptimiser: fit it with fit(pipeline, data). Wrapping a Pipeline inside a meta-optimiser is not supported, except as a member of a Blend, which fits it on the data that it reads."))
 end
 
 export Pipeline, PipelineResult

@@ -47,7 +47,7 @@ Where:
 # Keyword arguments
 
   - `loss::Bool`: If `true` (default), the measure is applied to the net portfolio returns;
-    if `false`, to their negation. The method of `set_risk_constraints!` for a [`RangeRiskMeasure`](@ref)
+    if `false`, to their negation. The method of `set_risk_constraints!` for an [`AbstractRangeRiskMeasure`](@ref)
     sets it to `false` to build the gain tail of [`ConditionalValueatRiskRange`](@ref).
   - `prefix::Symbol`: Model State namespace (default: empty, i.e. the bare key).
 
@@ -96,7 +96,7 @@ Where:
 
   - $(arg_dict[:model])
   - $(arg_dict[:ci])
-  - `r::RiskMeasure`: The tail risk measure, read for `settings`.
+  - `r::AbstractRiskMeasure`: The tail risk measure, read for `settings`.
   - $(arg_dict[:opt_rjumpe])
   - `series`: The per-observation return series from [`risk_series`](@ref).
   - `wi`: The observation weights of the measure, or of the prior when the measure states none, already resolved and checked by [`checked_observation_weights`](@ref) in the caller. `nothing` gives every observation a row.
@@ -120,7 +120,7 @@ Where:
   - [`set_power_norm_risk_constraints!`](@ref)
   - [`set_risk_bounds_and_expression!`](@ref)
 """
-function set_worst_loss_constraints!(model::JuMP.Model, i::Any, r::RiskMeasure,
+function set_worst_loss_constraints!(model::JuMP.Model, i::Any, r::AbstractRiskMeasure,
                                      opt::RiskConstraintOwner, series, wi, keys::NamedTuple;
                                      prefix::Symbol = Symbol(""))
     sc = get_constraint_scale(model)
@@ -161,7 +161,7 @@ Where:
 
   - $(arg_dict[:model])
   - $(arg_dict[:ci])
-  - `r::RiskMeasure`: The tail risk measure, read for `settings`.
+  - `r::AbstractRiskMeasure`: The tail risk measure, read for `settings`.
   - $(arg_dict[:opt_rjumpe])
   - `series`: The per-observation return series from [`risk_series`](@ref).
   - `wi`: The observation weights of the measure, or of the prior when the measure states none, already resolved and checked by [`checked_observation_weights`](@ref) in the caller. `nothing` gives each observation the same weight.
@@ -181,7 +181,7 @@ Where:
   - [`set_power_norm_risk_constraints!`](@ref)
   - [`set_risk_bounds_and_expression!`](@ref)
 """
-function set_mean_loss_constraints!(model::JuMP.Model, i::Any, r::RiskMeasure,
+function set_mean_loss_constraints!(model::JuMP.Model, i::Any, r::AbstractRiskMeasure,
                                     opt::RiskConstraintOwner, series, wi, keys::NamedTuple;
                                     prefix::Symbol = Symbol(""))
     risk = if isnothing(wi)
@@ -212,7 +212,7 @@ linearisation is exact at level one too, but the mean loss needs no variable and
 
   - $(arg_dict[:model])
   - $(arg_dict[:ci])
-  - `r::RiskMeasure`: The conditional risk measure, read for `alpha`, `w` and `settings`.
+  - `r::AbstractRiskMeasure`: The conditional risk measure, read for `alpha`, `w` and `settings`.
   - $(arg_dict[:opt_rjumpe])
   - $(arg_dict[:pr_X])
   - `series`: The per-observation return series from [`risk_series`](@ref).
@@ -232,8 +232,8 @@ linearisation is exact at level one too, but the mean loss needs no variable and
   - [`risk_series`](@ref)
   - [`set_risk_bounds_and_expression!`](@ref)
 """
-function set_conditional_risk_constraints!(model::JuMP.Model, i::Any, r::RiskMeasure,
-                                           opt::RiskConstraintOwner,
+function set_conditional_risk_constraints!(model::JuMP.Model, i::Any,
+                                           r::AbstractRiskMeasure, opt::RiskConstraintOwner,
                                            pr::AbstractPriorResult, series, T::Int,
                                            keys::NamedTuple; prefix::Symbol = Symbol(""))
     wi = nothing_scalar_array_selector(r.w, pr.w)
@@ -294,7 +294,7 @@ a nested prefix rather than allowed to collide with those of the loss tail.
 # Keyword arguments
 
   - `loss::Bool`: If `true` (default), the measure is applied to the net portfolio returns;
-    if `false`, to their negation. The method of `set_risk_constraints!` for a [`RangeRiskMeasure`](@ref)
+    if `false`, to their negation. The method of `set_risk_constraints!` for an [`AbstractRangeRiskMeasure`](@ref)
     sets it to `false` to build the gain tail of
     [`DistributionallyRobustConditionalValueatRiskRange`](@ref).
   - `prefix::Symbol`: Model State namespace (default: empty, i.e. the bare key).
@@ -373,7 +373,7 @@ The norm holds entry by entry and does not read ``t``. Let every entry of ``\\ma
 
 Let ``P_{kt}`` be the left side of piece ``k``, and write ``s_{t} = P_{1t} + e_{t}`` with ``e_{t} \\geq \\max(0, P_{2t} - P_{1t})``. The first piece then enters the objective through the weighted means of the series and of the rows of ``\\mathbf{A}``. One row for each observation remains.
 
-At ``\\alpha = 1`` the coefficient ``b_{2}`` is zero, and ``b_{1} = l`` is positive. The first piece falls with ``\\tau`` and the second does not read it, so the infimum over ``\\tau`` leaves the second piece alone. The loss is then ``-(1 + l) \\hat{r}_{t}``, and [`set_robust_mean_loss!`](@ref) writes its worst mean, with no ``\\tau``, no exceedance and no use of `alg`.
+At ``\\alpha = 1`` the coefficient ``b_{2}`` is zero, and ``b_{1} = l`` is positive. The first piece falls with ``\\tau`` and the second does not read it, so the infimum over ``\\tau`` leaves the second piece alone. The loss is then ``-(1 + l) \\hat{r}_{t}``, and [`set_robust_mean_loss!`](@ref) writes its worst mean, with no ``\\tau``, no exceedance and no use of `formulation`.
 
 At ``\\alpha = 0`` the programme is the limit of the general one as ``\\alpha`` falls. It is the worst mean of the loss ``-\\hat{r}_{t}``, plus ``l`` times the largest loss that [`set_robust_worst_loss!`](@ref) writes. A short position has no finite value when ``\\varepsilon > 0``, so the model then holds ``\\boldsymbol{w} \\geq \\boldsymbol{0}``. A constraint that forces a short makes the model infeasible.
 
@@ -412,8 +412,8 @@ Where:
 
   - $(arg_dict[:model])
   - $(arg_dict[:ci])
-  - `r::RiskMeasure`: The robust conditional risk measure, read for `alpha`, `l`, `r`, `w`,
-    `alg` and `settings`.
+  - `r::AbstractRiskMeasure`: The robust conditional risk measure, read for `alpha`, `l`, `r`, `w`,
+    `formulation` and `settings`.
   - $(arg_dict[:opt_rjumpe])
   - $(arg_dict[:pr_X])
   - `w`: The portfolio weight variables, read under the *outer* prefix.
@@ -439,7 +439,8 @@ Where:
   - [`risk_series`](@ref)
   - [`set_risk_bounds_and_expression!`](@ref)
 """
-function set_dr_conditional_risk_constraints!(model::JuMP.Model, i::Any, r::RiskMeasure,
+function set_dr_conditional_risk_constraints!(model::JuMP.Model, i::Any,
+                                              r::AbstractRiskMeasure,
                                               opt::RiskConstraintOwner,
                                               pr::AbstractPriorResult, w, series, ambiguity,
                                               keys::NamedTuple; prefix::Symbol = Symbol(""))
@@ -506,19 +507,19 @@ Where:
 
 ## Expressions
 
-  - `pa` (the name in `keys.pa`): ``\\tilde{\\mathbf{A}}``, ``T \\times N``, registered only for a sample outside the support.
+  - `p_a` (the name in `keys.p_a`): ``\\tilde{\\mathbf{A}}``, ``T \\times N``, registered only for a sample outside the support.
   - `ps` (the name in `keys.ps`): ``\\tilde{\\boldsymbol{y}}``, ``T \\times 1``, registered only for a sample outside the support.
 
 # Arguments
 
   - $(arg_dict[:model])
   - $(arg_dict[:ci])
-  - `r::RiskMeasure`: The robust conditional risk measure, read for `r`.
+  - `r::AbstractRiskMeasure`: The robust conditional risk measure, read for `r`.
   - `w`: The portfolio weight variables, read under the *outer* prefix.
   - `series`: The per-observation return series from [`risk_series`](@ref).
   - `ambiguity`: The `T × N` matrix the ambiguity ball is measured against.
   - `wi`: The checked observation weights, or `nothing` for none.
-  - `keys::NamedTuple`: Bare Model State entry names, read for `pa` and `ps`.
+  - `keys::NamedTuple`: Bare Model State entry names, read for `p_a` and `ps`.
   - `prefix::Symbol`: Model State namespace (default: empty, i.e. the bare key).
 
 # Validation
@@ -535,8 +536,8 @@ Where:
   - [`set_dr_conditional_risk_constraints!`](@ref)
   - [`set_dr_conditional_compact_constraints!`](@ref)
 """
-function set_robust_tail_projection!(model::JuMP.Model, i::Any, r::RiskMeasure, w, series,
-                                     ambiguity, wi, keys::NamedTuple;
+function set_robust_tail_projection!(model::JuMP.Model, i::Any, r::AbstractRiskMeasure, w,
+                                     series, ambiguity, wi, keys::NamedTuple;
                                      prefix::Symbol = Symbol(""))
     if all(x -> x >= zero(x), ambiguity)
         return series, ambiguity, r.r
@@ -573,7 +574,7 @@ Where:
 
 # Arguments
 
-  - `r::RiskMeasure`: The robust conditional risk measure, read for `alpha` and `l`.
+  - `r::AbstractRiskMeasure`: The robust conditional risk measure, read for `alpha` and `l`.
 
 # Returns
 
@@ -584,7 +585,7 @@ Where:
   - [`set_dr_conditional_risk_constraints!`](@ref)
   - [`set_dr_conditional_compact_constraints!`](@ref)
 """
-function robust_tail_pieces(r::RiskMeasure)
+function robust_tail_pieces(r::AbstractRiskMeasure)
     alpha = r.alpha
     b1 = r.l
     return (-one(alpha), b1, -one(alpha) - b1 * inv(alpha), b1 * (one(alpha) - inv(alpha)))
@@ -594,7 +595,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Write the compact linear form of the Wasserstein-robust conditional programme, and return its mean term.
 
-[`set_dr_conditional_risk_constraints!`](@ref) calls it on the matrix that [`set_robust_tail_projection!`](@ref) returns. That matrix has no negative entry, so the form is exact: the `# Mathematical definition` of that function derives it. Each piece takes one non-negative vector of `N` entries in place of a `T × N` matrix. Its infinity norm becomes two linear rows of `N` entries. The exceedance of the second piece over the first is the one row for each observation. The row reads the difference of the two dual vectors through [`set_robust_tail_difference!`](@ref), in the form that `alg` states.
+[`set_dr_conditional_risk_constraints!`](@ref) calls it on the matrix that [`set_robust_tail_projection!`](@ref) returns. That matrix has no negative entry, so the form is exact: the `# Mathematical definition` of that function derives it. Each piece takes one non-negative vector of `N` entries in place of a `T × N` matrix. Its infinity norm becomes two linear rows of `N` entries. The exceedance of the second piece over the first is the one row for each observation. The row reads the difference of the two dual vectors through [`set_robust_tail_difference!`](@ref), in the form that `formulation` states.
 
 # JuMP formulation
 
@@ -605,7 +606,7 @@ Write the compact linear form of the Wasserstein-robust conditional programme, a
   - `gu` (the name in `keys.gu`): created, ``\\boldsymbol{\\gamma}_{1} \\geq \\boldsymbol{0}``, ``N \\times 1``.
   - `gv` (the name in `keys.gv`): created, ``\\boldsymbol{\\gamma}_{2} \\geq \\boldsymbol{0}``, ``N \\times 1``.
   - `e` (the name in `keys.e`): created, ``\\boldsymbol{e} \\geq \\boldsymbol{0}``, ``T \\times 1``.
-  - The variables of `alg`, which [`set_robust_tail_difference!`](@ref) states.
+  - The variables of `formulation`, which [`set_robust_tail_difference!`](@ref) states.
 
 ## Constraints
 
@@ -614,7 +615,7 @@ Write the compact linear form of the Wasserstein-robust conditional programme, a
   - `cgv_lb` (the name in `keys.cgv_lb`): ``s_c \\left(\\boldsymbol{\\gamma}_{2} + a_{2} \\boldsymbol{w} + \\lambda\\right) \\geq 0``
   - `cgv_ub` (the name in `keys.cgv_ub`): ``s_c \\left(\\boldsymbol{\\gamma}_{2} + a_{2} \\boldsymbol{w} - \\lambda\\right) \\leq 0``
   - `ce` (the name in `keys.ce`): ``s_c \\left((b_{2} - b_{1}) \\tau + (a_{2} - a_{1}) \\hat{r}_{t} + \\boldsymbol{A}_{t}^{\\intercal} \\boldsymbol{d} - e_{t}\\right) \\leq 0``, ``t = 1, \\ldots, T``
-  - The rows of `alg`, which [`set_robust_tail_difference!`](@ref) states.
+  - The rows of `formulation`, which [`set_robust_tail_difference!`](@ref) states.
 
 Where:
 
@@ -631,13 +632,13 @@ Where:
 
   - $(arg_dict[:model])
   - $(arg_dict[:ci])
-  - `r::RiskMeasure`: The robust conditional risk measure, read for `alpha`, `l` and `alg`. The field `alg` is the [`RobustTailFormulation`](@ref) of the difference of the dual vectors.
+  - `r::AbstractRiskMeasure`: The robust conditional risk measure, read for `alpha`, `l` and `formulation`. The field `formulation` is the [`AbstractRobustTailFormulation`](@ref) of the difference of the dual vectors.
   - `w`: The portfolio weight variables, read under the *outer* prefix.
   - `series`: The per-observation return series from [`risk_series`](@ref).
   - `ambiguity`: The `T × N` matrix the ambiguity ball is measured against, with no negative entry.
   - `wi`: The checked observation weights, or `nothing` for none.
   - `lb`, `tau`: The variables ``\\lambda`` and ``\\tau``.
-  - `keys::NamedTuple`: Bare Model State entry names, read for `gu`, `gv`, `e`, `cgu_lb`, `cgu_ub`, `cgv_lb`, `cgv_ub`, `ce` and the names that `alg` reads.
+  - `keys::NamedTuple`: Bare Model State entry names, read for `gu`, `gv`, `e`, `cgu_lb`, `cgu_ub`, `cgv_lb`, `cgv_ub`, `ce` and the names that `formulation` reads.
   - `prefix::Symbol`: Model State namespace (default: empty, i.e. the bare key).
 
 # Returns
@@ -651,11 +652,11 @@ Where:
   - [`set_robust_tail_piece!`](@ref): the vector and the two rows of each piece.
   - [`robust_tail_means`](@ref)
   - [`set_robust_tail_difference!`](@ref)
-  - [`RobustTailFormulation`](@ref)
+  - [`AbstractRobustTailFormulation`](@ref)
 """
-function set_dr_conditional_compact_constraints!(model::JuMP.Model, i::Any, r::RiskMeasure,
-                                                 w, series, ambiguity, wi, lb, tau,
-                                                 keys::NamedTuple;
+function set_dr_conditional_compact_constraints!(model::JuMP.Model, i::Any,
+                                                 r::AbstractRiskMeasure, w, series,
+                                                 ambiguity, wi, lb, tau, keys::NamedTuple;
                                                  prefix::Symbol = Symbol(""))
     sc = get_constraint_scale(model)
     a1, b1, a2, b2 = robust_tail_pieces(r)
@@ -667,7 +668,7 @@ function set_dr_conditional_compact_constraints!(model::JuMP.Model, i::Any, r::R
                                 (; g = keys.gv, lb = keys.cgv_lb, ub = keys.cgv_ub);
                                 prefix = prefix)
     e = state_set!(model, prefix, keys.e, i, JuMP.@variable(model, [1:T], lower_bound = 0))
-    d = set_robust_tail_difference!(model, i, r.alg, gu, gv, keys; prefix = prefix)
+    d = set_robust_tail_difference!(model, i, r.formulation, gu, gv, keys; prefix = prefix)
     state_set!(model, prefix, keys.ce, i,
                JuMP.@constraint(model,
                                 sc * ((b2 - b1) * tau .+
@@ -972,7 +973,7 @@ Where:
 
   - $(arg_dict[:model])
   - $(arg_dict[:ci])
-  - `r::RiskMeasure`: The robust conditional risk measure, read for `alpha` and `l`.
+  - `r::AbstractRiskMeasure`: The robust conditional risk measure, read for `alpha` and `l`.
   - `series`: The per-observation return series, after the projection of [`set_robust_tail_projection!`](@ref).
   - `wi`: The checked observation weights, or `nothing` for none.
   - `tau`: The variable ``\\tau``.
@@ -990,7 +991,7 @@ Where:
   - [`robust_tail_pieces`](@ref)
 """
 function set_dr_conditional_empirical_constraints!(model::JuMP.Model, i::Any,
-                                                   r::RiskMeasure, series, wi, tau,
+                                                   r::AbstractRiskMeasure, series, wi, tau,
                                                    keys::NamedTuple;
                                                    prefix::Symbol = Symbol(""))
     sc = get_constraint_scale(model)
@@ -1008,7 +1009,7 @@ function set_dr_conditional_empirical_constraints!(model::JuMP.Model, i::Any,
     return JuMP.@expression(model, b1 * tau + a1 * mseries + me)
 end
 """
-    set_robust_tail_difference!(model::JuMP.Model, i::Any, alg::RobustTailFormulation,
+    set_robust_tail_difference!(model::JuMP.Model, i::Any, alg::AbstractRobustTailFormulation,
                                 gu::AbstractVector, gv::AbstractVector, keys::NamedTuple;
                                 prefix::Symbol = Symbol(""))
 
@@ -1041,7 +1042,7 @@ Where:
 
   - $(arg_dict[:model])
   - $(arg_dict[:ci])
-  - `alg::RobustTailFormulation`: The formulation of the difference.
+  - `alg::AbstractRobustTailFormulation`: The formulation of the difference.
   - `gu::AbstractVector`: The dual vector ``\\boldsymbol{\\gamma}_{1}``, ``N \\times 1``.
   - `gv::AbstractVector`: The dual vector ``\\boldsymbol{\\gamma}_{2}``, ``N \\times 1``.
   - `keys::NamedTuple`: Bare Model State entry names, read for `gd` and `cgd`.
@@ -1053,7 +1054,7 @@ Where:
 
 # Related
 
-  - [`RobustTailFormulation`](@ref)
+  - [`AbstractRobustTailFormulation`](@ref)
   - [`InlineDifferenceRobustTail`](@ref)
   - [`AuxiliaryDifferenceRobustTail`](@ref)
   - [`set_dr_conditional_compact_constraints!`](@ref)

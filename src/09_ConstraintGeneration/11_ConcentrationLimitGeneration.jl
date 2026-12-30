@@ -119,9 +119,9 @@ States a [`ConcentrationLimit`](@ref) exactly, with one binary for each position
 
 The binary says that the position is over the threshold `t`. The feasible set is the rule itself, see the mathematical definition of [`ConcentrationLimit`](@ref). It is the default form. It needs a solver that takes integer variables.
 
-The rule holds to the tolerance of the solver. A solver takes a binary at ``\\epsilon`` as zero when ``\\epsilon`` is under its integrality tolerance. Under a constant budget, a position with such a binary can be at ``t + (c - t) \\epsilon``. Under a ratio objective or a [`RiskBudgeting`](@ref) head, the gate multiplies ``\\epsilon`` by the big-M constant `ss` of the block, see [`declare_mip_gate!`](@ref). So the position can be at ``t + (c - t) M_s \\epsilon / k``. With ``M_s = 1000``, ``\\epsilon = 10^{-6}`` and ``k = 1``, the excess is 0.005 % of the book under 5/10/40. The sum of the rule is a step, so a check with no tolerance then counts the whole position. Use one of these remedies:
+The rule holds to the tolerance of the solver. A solver takes a binary at ``\\epsilon`` as zero when ``\\epsilon`` is under its integrality tolerance. Under a constant budget, a position with such a binary can be at ``t + (c - t) \\epsilon``. Under a ratio objective or a [`RiskBudgeting`](@ref) head, the gate multiplies ``\\epsilon`` by the big-M constant `big_m` of the block, see [`declare_mip_gate!`](@ref). So the position can be at ``t + (c - t) M_s \\epsilon / k``. With ``M_s = 1000``, ``\\epsilon = 10^{-6}`` and ``k = 1``, the excess is 0.005 % of the book under 5/10/40. The sum of the rule is a step, so a check with no tolerance then counts the whole position. Use one of these remedies:
 
-  - A smaller constant, such as `ss = 10` in the block. It must stay above the `k` of the solution.
+  - A smaller constant, such as `big_m = 10` in the block. It must stay above the `k` of the solution.
   - A smaller integrality tolerance in the settings of the solver.
   - A threshold `t` a little under the limit of the mandate.
   - A `tol` at the size of the excess in [`concentration_margins`](@ref), for a check that accepts the excess.
@@ -241,7 +241,7 @@ Configures a concentration rule, whose positions can be written as issuer names 
 
 A concentration rule caps each position at `c`, and limits the sum of the positions over the threshold `t` to `s`. The UCITS rule, the "5/10/40 rule" of Art. 52(2) of Directive 2009/65/EC, is the default: a fund holds at most 10 % of its assets in one issuer, and the issuers over 5 % sum to at most 40 %. The weight bounds give the cap alone. The limit of the sum depends on which positions are over `t`, so no linear constraint gives it.
 
-[`concentration_limit_constraints`](@ref) resolves the estimator to a [`ConcentrationLimit`](@ref). It reads the positions from `set`. With `set = nothing`, each asset is its own position. An [`AssetSetsMatrixEstimator`](@ref) groups the assets by a key of `sets.dict`, such as the issuer of each asset. Then the cap is on the issuer, which is what the directive states, and two share classes of one issuer are one position.
+[`concentration_limit_constraints`](@ref) resolves the estimator to a [`ConcentrationLimit`](@ref). It reads the positions from `smtx`. With `smtx = nothing`, each asset is its own position. An [`AssetSetsMatrixEstimator`](@ref) groups the assets by a key of `sets.dict`, such as the issuer of each asset. Then the cap is on the issuer, which is what the directive states, and two share classes of one issuer are one position.
 
 The exceptions of Art. 52(3) to 52(5) of the directive are more rules, not more fields of one rule. The field `on` of [`AssetSetsMatrixEstimator`](@ref) gives each rule its issuers. A vector of rules goes in the slot `conc` of [`ConstraintBlock`](@ref), and the group constraints give the limit of a government issuer.
 
@@ -252,11 +252,11 @@ sets = UniverseSets(;
                                 "ucits_standard" => ["C1", "C2"],
                                 "ucits_covered" => ["K1"]))
 conc = [ConcentrationLimitEstimator(;
-                                    set = AssetSetsMatrixEstimator(; val = "nx_issuer",
-                                                                   on = "ucits_standard")),
+                                    smtx = AssetSetsMatrixEstimator(; group = "nx_issuer",
+                                                                    on = "ucits_standard")),
         ConcentrationLimitEstimator(; c = 0.25, s = 0.8,
-                                    set = AssetSetsMatrixEstimator(; val = "nx_issuer",
-                                                                   on = "ucits_covered"))]
+                                    smtx = AssetSetsMatrixEstimator(; group = "nx_issuer",
+                                                                    on = "ucits_covered"))]
 lcse = LinearConstraintEstimator(; val = "G1 <= 0.35")
 ```
 
@@ -272,9 +272,9 @@ $(DocStringExtensions.FIELDS)
         t::Number = 0.05,
         c::Number = 0.1,
         s::Number = 0.4,
-        set::Option{<:MatNum_ASetMatE} = nothing,
+        smtx::Option{<:MatNum_ASetMatE} = nothing,
         pos::AbstractPositionReading = GrossPosition(),
-        alg::AbstractConcentrationAlgorithm = ExactConcentration()
+        formulation::AbstractConcentrationAlgorithm = ExactConcentration()
     ) -> ConcentrationLimitEstimator
 
 Keywords correspond to the struct's fields.
@@ -287,21 +287,21 @@ Keywords correspond to the struct's fields.
 
 [`port_opt_view`](@ref) takes the view of these `@vprop` fields at the selected indices:
 
-  - `set`: A membership matrix keeps the columns of the selected assets. An [`AssetSetsMatrixEstimator`](@ref) stays unchanged, and it resolves against the universe of the view.
+  - `smtx`: A membership matrix keeps the columns of the selected assets. An [`AssetSetsMatrixEstimator`](@ref) stays unchanged, and it resolves against the universe of the view.
 
 # Examples
 
 ```jldoctest
-julia> ConcentrationLimitEstimator(; set = AssetSetsMatrixEstimator(; val = "nx_issuer"))
+julia> ConcentrationLimitEstimator(; smtx = AssetSetsMatrixEstimator(; group = "nx_issuer"))
 ConcentrationLimitEstimator
-    t ┼ Float64: 0.05
-    c ┼ Float64: 0.1
-    s ┼ Float64: 0.4
-  set ┼ AssetSetsMatrixEstimator
-      │   val ┼ String: "nx_issuer"
-      │    on ┴ nothing
-  pos ┼ GrossPosition()
-  alg ┴ ExactConcentration()
+            t ┼ Float64: 0.05
+            c ┼ Float64: 0.1
+            s ┼ Float64: 0.4
+         smtx ┼ AssetSetsMatrixEstimator
+              │   group ┼ String: "nx_issuer"
+              │      on ┴ nothing
+          pos ┼ GrossPosition()
+  formulation ┴ ExactConcentration()
 ```
 
 # Related
@@ -330,7 +330,7 @@ ConcentrationLimitEstimator
     """
     $(field_dict[:cnl_set])
     """
-    @vprop set
+    @vprop smtx
     """
     $(field_dict[:cnl_pos])
     """
@@ -338,32 +338,28 @@ ConcentrationLimitEstimator
     """
     $(field_dict[:cnl_alg])
     """
-    alg
+    formulation
     function ConcentrationLimitEstimator(t::Number, c::Number, s::Number,
-                                         set::Option{<:MatNum_ASetMatE},
+                                         smtx::Option{<:MatNum_ASetMatE},
                                          pos::AbstractPositionReading,
-                                         alg::AbstractConcentrationAlgorithm)::ConcentrationLimitEstimator
+                                         formulation::AbstractConcentrationAlgorithm)::ConcentrationLimitEstimator
         assert_concentration_limit(t, c, s)
-        return new{typeof(t), typeof(c), typeof(s), typeof(set), typeof(pos), typeof(alg)}(t,
-                                                                                           c,
-                                                                                           s,
-                                                                                           set,
-                                                                                           pos,
-                                                                                           alg)
+        return new{typeof(t), typeof(c), typeof(s), typeof(smtx), typeof(pos),
+                   typeof(formulation)}(t, c, s, smtx, pos, formulation)
     end
 end
 function ConcentrationLimitEstimator(; t::Number = 0.05, c::Number = 0.1, s::Number = 0.4,
-                                     set::Option{<:MatNum_ASetMatE} = nothing,
+                                     smtx::Option{<:MatNum_ASetMatE} = nothing,
                                      pos::AbstractPositionReading = GrossPosition(),
-                                     alg::AbstractConcentrationAlgorithm = ExactConcentration())::ConcentrationLimitEstimator
-    return ConcentrationLimitEstimator(t, c, s, set, pos, alg)
+                                     formulation::AbstractConcentrationAlgorithm = ExactConcentration())::ConcentrationLimitEstimator
+    return ConcentrationLimitEstimator(t, c, s, smtx, pos, formulation)
 end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Caps each position at `c`, and limits the sum of the positions over the threshold `t` to `s`.
 
-This is the resolved form of [`ConcentrationLimitEstimator`](@ref), whose docstring states the rule and the directive that it comes from. The positions are the rows of `set`, or the assets when `set` is `nothing`. The slot `conc` of [`ConstraintBlock`](@ref) takes one rule or a vector of rules, and [`set_concentration_constraints!`](@ref) adds each rule to the model.
+This is the resolved form of [`ConcentrationLimitEstimator`](@ref), whose docstring states the rule and the directive that it comes from. The positions are the rows of `smtx`, or the assets when `smtx` is `nothing`. The slot `conc` of [`ConstraintBlock`](@ref) takes one rule or a vector of rules, and [`set_concentration_constraints!`](@ref) adds each rule to the model.
 
 # Mathematical definition
 
@@ -379,7 +375,7 @@ y_j &\\geq x_j - c\\,(1 - z_j)\\,,\\quad y_j \\geq 0\\,, \\\\
 
 Where:
 
-  - ``x_j``: Position ``j``, row ``j`` of `set` times the reading of the weights that `pos` gives.
+  - ``x_j``: Position ``j``, row ``j`` of `smtx` times the reading of the weights that `pos` gives.
   - ``z_j``: Binary that says that position ``j`` is over ``t``.
   - ``y_j``: The part of position ``j`` that counts towards the sum.
   - ``t``, ``c``, ``s``: The threshold, the cap and the limit of the sum.
@@ -399,9 +395,9 @@ $(DocStringExtensions.FIELDS)
         t::Number = 0.05,
         c::Number = 0.1,
         s::Number = 0.4,
-        set::Option{<:MatNum} = nothing,
+        smtx::Option{<:MatNum} = nothing,
         pos::AbstractPositionReading = GrossPosition(),
-        alg::AbstractConcentrationAlgorithm = ExactConcentration()
+        formulation::AbstractConcentrationAlgorithm = ExactConcentration()
     ) -> ConcentrationLimit
 
 Keywords correspond to the struct's fields.
@@ -414,19 +410,19 @@ Keywords correspond to the struct's fields.
 
 [`port_opt_view`](@ref) takes the view of these `@vprop` fields at the selected indices:
 
-  - `set`: The membership matrix keeps the columns of the selected assets.
+  - `smtx`: The membership matrix keeps the columns of the selected assets.
 
 # Examples
 
 ```jldoctest
-julia> ConcentrationLimit(; set = [1 1 0; 0 0 1])
+julia> ConcentrationLimit(; smtx = [1 1 0; 0 0 1])
 ConcentrationLimit
-    t ┼ Float64: 0.05
-    c ┼ Float64: 0.1
-    s ┼ Float64: 0.4
-  set ┼ 2×3 Matrix{Int64}
-  pos ┼ GrossPosition()
-  alg ┴ ExactConcentration()
+            t ┼ Float64: 0.05
+            c ┼ Float64: 0.1
+            s ┼ Float64: 0.4
+         smtx ┼ 2×3 Matrix{Int64}
+          pos ┼ GrossPosition()
+  formulation ┴ ExactConcentration()
 ```
 
 # Related
@@ -453,7 +449,7 @@ ConcentrationLimit
     """
     $(field_dict[:cnl_res_set])
     """
-    @vprop set
+    @vprop smtx
     """
     $(field_dict[:cnl_pos])
     """
@@ -461,24 +457,20 @@ ConcentrationLimit
     """
     $(field_dict[:cnl_alg])
     """
-    alg
-    function ConcentrationLimit(t::Number, c::Number, s::Number, set::Option{<:MatNum},
+    formulation
+    function ConcentrationLimit(t::Number, c::Number, s::Number, smtx::Option{<:MatNum},
                                 pos::AbstractPositionReading,
-                                alg::AbstractConcentrationAlgorithm)::ConcentrationLimit
+                                formulation::AbstractConcentrationAlgorithm)::ConcentrationLimit
         assert_concentration_limit(t, c, s)
-        return new{typeof(t), typeof(c), typeof(s), typeof(set), typeof(pos), typeof(alg)}(t,
-                                                                                           c,
-                                                                                           s,
-                                                                                           set,
-                                                                                           pos,
-                                                                                           alg)
+        return new{typeof(t), typeof(c), typeof(s), typeof(smtx), typeof(pos),
+                   typeof(formulation)}(t, c, s, smtx, pos, formulation)
     end
 end
 function ConcentrationLimit(; t::Number = 0.05, c::Number = 0.1, s::Number = 0.4,
-                            set::Option{<:MatNum} = nothing,
+                            smtx::Option{<:MatNum} = nothing,
                             pos::AbstractPositionReading = GrossPosition(),
-                            alg::AbstractConcentrationAlgorithm = ExactConcentration())::ConcentrationLimit
-    return ConcentrationLimit(t, c, s, set, pos, alg)
+                            formulation::AbstractConcentrationAlgorithm = ExactConcentration())::ConcentrationLimit
+    return ConcentrationLimit(t, c, s, smtx, pos, formulation)
 end
 """
     const CnlE_Cnl = Union{ConcentrationLimit, ConcentrationLimitEstimator}
@@ -542,27 +534,27 @@ const Cnl_VecCnl = Union{ConcentrationLimit, AbstractVector{<:ConcentrationLimit
 
 Resolve a concentration rule, or a vector of rules, against a universe.
 
-The method for a [`ConcentrationLimit`](@ref) or `nothing` returns its input unchanged. The method for a [`ConcentrationLimitEstimator`](@ref) resolves its `set` with [`asset_sets_matrix`](@ref), and keeps the other fields. The method for a vector resolves each entry and keeps the order.
+The method for a [`ConcentrationLimit`](@ref) or `nothing` returns its input unchanged. The method for a [`ConcentrationLimitEstimator`](@ref) resolves its `smtx` with [`asset_sets_matrix`](@ref), and keeps the other fields. The method for a vector resolves each entry and keeps the order.
 
 The block resolves the rule at stage 1, [`resolve_constraint_block_names`](@ref), before the reduction to the Investable Mask. So the matrix has one column for each asset of the caller, and the view at the mask keeps the columns of the investable assets, as it does for `smtx`.
 
 # Algorithm
 
- 1. Resolve `cl.set` with `asset_sets_matrix(cl.set, sets; strict = strict)`. `nothing` and a matrix stay unchanged.
- 2. When `cl.set` is an estimator with names in `on`, drop each row that holds no asset, with [`drop_empty_rows`](@ref). Such a position is always zero, so it limits nothing, and no binary is necessary for it.
+ 1. Resolve `cl.smtx` with `asset_sets_matrix(cl.smtx, sets; strict = strict)`. `nothing` and a matrix stay unchanged.
+ 2. When `cl.smtx` is an estimator with names in `on`, drop each row that holds no asset, with [`drop_empty_rows`](@ref). Such a position is always zero, so it limits nothing, and no binary is necessary for it.
  3. Return a [`ConcentrationLimit`](@ref) with the resolved matrix and the other fields of `cl`.
 
 # Arguments
 
   - `cl`: The rule, or a vector of rules.
-  - `sets`: A [`UniverseSets`](@ref) that holds the asset universe and the groups. A rule whose `set` holds no estimator does not read it, so it can be `nothing`.
+  - `sets`: A [`UniverseSets`](@ref) that holds the asset universe and the groups. A rule whose `smtx` holds no estimator does not read it, so it can be `nothing`.
   - $(arg_dict[:strict])
   - `args...`, `kwargs...`: More arguments, which the method for a resolved rule ignores, and which the method for a vector gives to the method of each entry.
 
 # Validation
 
-  - `sets` is not `nothing` when `cl.set` is an [`AssetSetsMatrixEstimator`](@ref). An [`IsNothingError`](@ref) is thrown otherwise.
-  - The rules of [`asset_sets_matrix`](@ref) for an [`AssetSetsMatrixEstimator`](@ref) in `cl.set`.
+  - `sets` is not `nothing` when `cl.smtx` is an [`AssetSetsMatrixEstimator`](@ref). An [`IsNothingError`](@ref) is thrown otherwise.
+  - The rules of [`asset_sets_matrix`](@ref) for an [`AssetSetsMatrixEstimator`](@ref) in `cl.smtx`.
 
 # Returns
 
@@ -574,9 +566,9 @@ The block resolves the rule at stage 1, [`resolve_constraint_block_names`](@ref)
 julia> sets = UniverseSets(;
                            dict = Dict("nx" => ["A1", "A2", "B"], "nx_issuer" => ["A", "A", "B"]));
 
-julia> cl = ConcentrationLimitEstimator(; set = AssetSetsMatrixEstimator(; val = "nx_issuer"));
+julia> cl = ConcentrationLimitEstimator(; smtx = AssetSetsMatrixEstimator(; group = "nx_issuer"));
 
-julia> concentration_limit_constraints(cl, sets).set
+julia> concentration_limit_constraints(cl, sets).smtx
 2×3 transpose(::BitMatrix) with eltype Bool:
  1  1  0
  0  0  1
@@ -598,13 +590,13 @@ function concentration_limit_constraints(cl::ConcentrationLimitEstimator,
                                          sets::Option{<:UniverseSets}; strict::Bool = false,
                                          kwargs...)::ConcentrationLimit
     @argcheck(!(isnothing(sets) && name_keyed(cl)),
-              IsNothingError("sets cannot be nothing when the `set` of a concentration rule is an `AssetSetsMatrixEstimator`: it names a key of `sets.dict`, and only a UniverseSets resolves it"))
-    set = asset_sets_matrix(cl.set, sets; strict = strict)
-    if name_keyed(cl) && !isnothing(cl.set.on)
+              IsNothingError("sets cannot be nothing when the `smtx` of a concentration rule is an `AssetSetsMatrixEstimator`: it names a key of `sets.dict`, and only a UniverseSets resolves it"))
+    set = asset_sets_matrix(cl.smtx, sets; strict = strict)
+    if name_keyed(cl) && !isnothing(cl.smtx.on)
         set = drop_empty_rows(set)
     end
-    return ConcentrationLimit(; t = cl.t, c = cl.c, s = cl.s, set = set, pos = cl.pos,
-                              alg = cl.alg)
+    return ConcentrationLimit(; t = cl.t, c = cl.c, s = cl.s, smtx = set, pos = cl.pos,
+                              formulation = cl.formulation)
 end
 function concentration_limit_constraints(cl::VecCnlE_Cnl, sets::Option{<:UniverseSets};
                                          kwargs...)
@@ -615,7 +607,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Holds the margins of a weight vector against one concentration rule.
 
-[`concentration_margins`](@ref) makes it. A margin `<= 0` passes, so a book meets the rule when every entry of `cap` is `<= 0` and `total <= 0`. A positive margin is the excess over the rule. A position counts towards the sum only when it is over the threshold by more than the keyword `tol` of that function. The check reads the rule itself, the form of [`ExactConcentration`](@ref), whatever the field `alg` of the rule holds.
+[`concentration_margins`](@ref) makes it. A margin `<= 0` passes, so a book meets the rule when every entry of `cap` is `<= 0` and `total <= 0`. A positive margin is the excess over the rule. A position counts towards the sum only when it is over the threshold by more than the keyword `tol` of that function. The check reads the rule itself, the form of [`ExactConcentration`](@ref), whatever the field `formulation` of the rule holds.
 
 # Fields
 
@@ -624,7 +616,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     ConcentrationMargins(;
-        x::VecNum,
+        position::VecNum,
         cap::VecNum,
         total::Number
     ) -> ConcentrationMargins
@@ -633,7 +625,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - `length(x) == length(cap)`.
+  - `length(position) == length(cap)`.
 
 # Related
 
@@ -644,7 +636,7 @@ Keywords correspond to the struct's fields.
     """
     $(field_dict[:cnm_x])
     """
-    x
+    position
     """
     $(field_dict[:cnm_cap])
     """
@@ -653,15 +645,16 @@ Keywords correspond to the struct's fields.
     $(field_dict[:cnm_total])
     """
     total
-    function ConcentrationMargins(x::VecNum, cap::VecNum,
+    function ConcentrationMargins(position::VecNum, cap::VecNum,
                                   total::Number)::ConcentrationMargins
-        @argcheck(length(x) == length(cap),
-                  DimensionMismatch("x and cap must have the same length:\nlength(x) => $(length(x))\nlength(cap) => $(length(cap))"))
-        return new{typeof(x), typeof(cap), typeof(total)}(x, cap, total)
+        @argcheck(length(position) == length(cap),
+                  DimensionMismatch("position and cap must have the same length:\nlength(position) => $(length(position))\nlength(cap) => $(length(cap))"))
+        return new{typeof(position), typeof(cap), typeof(total)}(position, cap, total)
     end
 end
-function ConcentrationMargins(; x::VecNum, cap::VecNum, total::Number)::ConcentrationMargins
-    return ConcentrationMargins(x, cap, total)
+function ConcentrationMargins(; position::VecNum, cap::VecNum,
+                              total::Number)::ConcentrationMargins
+    return ConcentrationMargins(position, cap, total)
 end
 """
     position_reading(pos::AbstractPositionReading, w::AbstractVector, lw::AbstractVector,
@@ -799,7 +792,7 @@ The check serves the mandate check of a book from any optimiser. The clustering 
 
 Where:
 
-  - ``x_j``: Position ``j``, row ``j`` of `set` times the reading of the weights that [`position_reading`](@ref) gives for `pos`.
+  - ``x_j``: Position ``j``, row ``j`` of `smtx` times the reading of the weights that [`position_reading`](@ref) gives for `pos`.
   - ``t``, ``c``, ``s``: The threshold, the cap and the limit of the sum.
   - ``\\tau``: The tolerance `tol`.
 
@@ -823,7 +816,7 @@ The sum is a step: a position that passes ``t + \\tau`` adds its whole size, and
 # Validation
 
   - The rules of [`concentration_limit_constraints`](@ref) for an estimator.
-  - The width of `cl.set` is `length(w)`. A `DimensionMismatch` is thrown otherwise.
+  - The width of `cl.smtx` is `length(w)`. A `DimensionMismatch` is thrown otherwise.
 
 # Returns
 
@@ -854,9 +847,9 @@ function concentration_margins(cl::ConcentrationLimit, w::VecNum;
                                kwargs...)::ConcentrationMargins
     z = zero(eltype(w))
     v = position_reading(cl.pos, w, max.(w, z), max.(-w, z))
-    x = concentration_positions(cl.set, v)
+    x = concentration_positions(cl.smtx, v)
     total = sum(xi for xi in x if xi > cl.t + tol; init = zero(eltype(x))) - cl.s
-    return ConcentrationMargins(; x = x, cap = x .- cl.c, total = total)
+    return ConcentrationMargins(; position = x, cap = x .- cl.c, total = total)
 end
 function concentration_margins(cl::ConcentrationLimitEstimator, w::VecNum;
                                sets::Option{<:UniverseSets} = nothing, strict::Bool = false,

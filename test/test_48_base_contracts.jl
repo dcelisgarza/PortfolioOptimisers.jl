@@ -57,12 +57,12 @@ end
 @define_pretty_show(PSHook)
 show_fields(::PSHook) = (:keep,)
 
-# A `DynamicAbstractWeights` with no `get_observation_weights` method of its own. The whole
+# An `AbstractDynamicWeights` with no `get_observation_weights` method of its own. The whole
 # point of the type is that the unimplemented shape raises rather than computing unweighted.
-struct NoWeightsProbe <: PortfolioOptimisers.DynamicAbstractWeights end
+struct NoWeightsProbe <: PortfolioOptimisers.AbstractDynamicWeights end
 # A decay that halves the weight of each older observation. It counts the observations that it
 # reads, so on an observed sample it ages each observation by the observations that the fit reads.
-struct HalvingWeightsProbe <: PortfolioOptimisers.DynamicAbstractWeights end
+struct HalvingWeightsProbe <: PortfolioOptimisers.AbstractDynamicWeights end
 function PortfolioOptimisers.get_observation_weights(::HalvingWeightsProbe,
                                                      X::PortfolioOptimisers.VecNum;
                                                      kwargs...)
@@ -591,6 +591,42 @@ end
         @test_throws BoundsError obj[0]
     end
 end
+@testset "A slot of a value or of a rule: one helper, and a check that is a method" begin
+    pe = PortfolioOptimisers
+    # A value comes back as it is, and a rule is called with the arguments of the slot.
+    v = [1.0, 2.0]
+    @test pe.resolve_value(3, 7) === 3
+    @test pe.resolve_value(v, 7) === v
+    @test pe.resolve_value(n -> 2n, 7) == 14
+    @test pe.resolve_value(SquareRootClusterCeiling(), 50) == floor(Int, sqrt(50))
+    # A check on the number of the slot checks nothing on a rule, which has no number yet.
+    for rule in (identity, SquareRootClusterCeiling(), HalfLifeWarmup())
+        @test isnothing(pe.assert_gt0(rule, :x))
+        @test isnothing(pe.assert_nonempty(rule, :x))
+        @test isnothing(pe.assert_least_count(rule, 2, "x"))
+        @test isnothing(pe.assert_resource_cap(rule, 1, :x, :max_x))
+        @test !pe.states_zero(rule)
+    end
+    @test pe.states_zero(0) && pe.states_zero(0.0) && !pe.states_zero(0.5)
+    # A `CountOf` states a count, so the checks read it, and a `FractionOf` has none yet.
+    @test isnothing(pe.assert_least_count(CountOf(2), 2, "x"))
+    @test_throws DomainError pe.assert_least_count(CountOf(1), 2, "x")
+    @test isnothing(pe.assert_least_count(FractionOf(0.5), 2, "x"))
+    @test isnothing(pe.assert_least_count(nothing, 2, "x"))
+    @test_throws DomainError pe.assert_least_count(1, 2, "x")
+    @test isnothing(pe.assert_resource_cap(CountOf(3), 3, :x, :max_x))
+    @test_throws DomainError pe.assert_resource_cap(CountOf(4), 3, :x, :max_x)
+    # A radius is a number, or the rule that sizes it. A `Bool` is neither.
+    @test isnothing(pe.assert_radius_not_bool(0.0, :kappa))
+    @test isnothing(pe.assert_radius_not_bool(VarianceFraction(), :kappa))
+    @test_throws ArgumentError pe.assert_radius_not_bool(true, :kappa)
+    # The range check of the constructors reads a number, and a rule has none yet.
+    @test isnothing(pe.assert_nonempty_nonneg_finite_val(VarianceFraction(), :kappa))
+    @test_throws DomainError OrthogonalUncertaintySet(; kappa = -1.0)
+    @test_throws ArgumentError OrthogonalUncertaintySet(; kappa = true)
+    @test_throws ArgumentError EllipsoidalUncertaintySet(; sigma = [1.0;;], k = true,
+                                                         class = pe.MuUncertaintySetClass())
+end
 @testset "assert_gt0 over each of its five shapes" begin
     pe = PortfolioOptimisers
     # The guard is one verb over five containers, and each states the predicate it failed.
@@ -918,7 +954,7 @@ end
     @test_throws DomainError pe.assert_cardinality_cap(gt0, [0, FractionOf(0.5)], :scard)
     @test_throws pe.IsEmptyError pe.assert_cardinality_cap(gt0, Int[], :scard)
 end
-@testset "norm_factor and norm_error carry the units of the alg" begin
+@testset "norm_factor and norm_error carry the units of the norm" begin
     pe = PortfolioOptimisers
     a, b = [0.5, 0.5], [0.2, 0.9]
     # With no observation count there is nothing to normalise by, whatever the alg.
@@ -971,7 +1007,7 @@ end
     end
     @test err isa pe.ObservationWeightsError
     @test occursin("no `get_observation_weights` method for the given input", err.msg)
-    @test occursin("NoWeightsProbe is a DynamicAbstractWeights", err.msg)
+    @test occursin("NoWeightsProbe is an AbstractDynamicWeights", err.msg)
     merr = try
         pe.get_observation_weights(NoWeightsProbe(), ones(3, 10))
         nothing
@@ -1313,7 +1349,7 @@ end
     @test pe.observation_count(partial_fit!(RegimeAdjustedExpWeightedCovariance(), X)) == 10
     act = trues(10, 3)
     act[5:6, 1] .= false
-    ew = partial_fit!(ExpWeightedCovariance(), X; active_mask = act)
+    ew = partial_fit!(ExpWeightedCovariance(), X; amsk = act)
     @test pe.observation_count(ew) == 10
     # A fold of the copy does not count in the original.
     st = copy(ew.cache)
@@ -1370,11 +1406,11 @@ end
     # `GeneralCovariance` folds an inactive cell as a `NaN`, as `Covariance` does.
     amsk = trues(size(X))
     amsk[60:end, 2] .= false
-    fg = partial_fit!(gc, permutedims(X); dims = 2, active_mask = permutedims(amsk))
-    @test isapprox(cov(fg), cov(partial_fit!(Covariance(), X; active_mask = amsk));
-                   rtol = 1e-12, nans = true)
+    fg = partial_fit!(gc, permutedims(X); dims = 2, amsk = permutedims(amsk))
+    @test isapprox(cov(fg), cov(partial_fit!(Covariance(), X; amsk = amsk)); rtol = 1e-12,
+                   nans = true)
     @test isnan(cov(fg)[2, 2]) && isfinite(cov(fg)[1, 3])
-    @test_throws DimensionMismatch partial_fit!(gc, X; active_mask = amsk[1:5, :])
+    @test_throws DimensionMismatch partial_fit!(gc, X; amsk = amsk[1:5, :])
     pnl = AssetPanel(; amsk = amsk, emsk = amsk)
     rd = ReturnsResult(; nx = ["a", "b", "c"], X = X, pnl = pnl)
     ep = EmpiricalPrior(; ce = gc)
@@ -1473,8 +1509,8 @@ end
 end
 # Stand-ins for a member of each family that states no method of its own (#1893).
 struct NoCountRule1893 <: PortfolioOptimisers.AbstractObservationCountAlgorithm end
-struct PlainCoskewness1893 <: PortfolioOptimisers.CoskewnessEstimator end
-struct PlainCokurtosis1893 <: PortfolioOptimisers.CokurtosisEstimator end
+struct PlainCoskewness1893 <: PortfolioOptimisers.AbstractCoskewnessEstimator end
+struct PlainCokurtosis1893 <: PortfolioOptimisers.AbstractCokurtosisEstimator end
 @testset "A Gerber IQ count rule, and the count of each moment of a prior (#1893)" begin
     using Statistics
     pe = PortfolioOptimisers
@@ -1538,9 +1574,9 @@ struct PlainCokurtosis1893 <: PortfolioOptimisers.CokurtosisEstimator end
         @test pe.effective_observation_count(StandardDeviationExpectedReturns(), X) === T
         # Each forward takes the keywords of the fit (#1915).
         @test pe.effective_observation_count(VarianceExpectedReturns(; ce = ew), X;
-                                             active_mask = nothing) == Ts
+                                             amsk = nothing) == Ts
         @test pe.effective_observation_count(StandardDeviationExpectedReturns(; ce = ew), X;
-                                             active_mask = nothing) == Ts
+                                             amsk = nothing) == Ts
         @test pe.effective_observation_count(WindowedExpectedReturns(; me = em,
                                                                      window = 50), X) ≈
               pe.exp_weighted_kish_count(0.98, 50)
@@ -1615,7 +1651,7 @@ struct PlainCokurtosis1893 <: PortfolioOptimisers.CokurtosisEstimator end
         Tf = pe.effective_observation_count(ew, F)
         @test prf.eoc == (nothing, Tf)
         @test prf.sigma ≈
-              pe.sample_matrix_processing!(dn, M * prf.fpr.sigma * transpose(M), prf.X, Tf)
+              pe.sample_matrix_processing!(dn, M * prf.f_pr.sigma * transpose(M), prf.X, Tf)
         # The default `tau` of Black-Litterman is one over the count of the prior mean.
         sets = UniverseSets(; dict = Dict("nx" => ["A$i" for i in 1:N]))
         views = LinearConstraintEstimator(; val = "A1 == 0.002")
@@ -1636,7 +1672,7 @@ struct PlainCokurtosis1893 <: PortfolioOptimisers.CokurtosisEstimator end
         kM = kron(hf.rr.M, hf.rr.M)
         @test getfield(hf, :eoc)[2] ≈ kish
         @test hf.kt ≈
-              pe.sample_matrix_processing!(dn, kM * hf.fpr.kt * transpose(kM), hf.X, kish)
+              pe.sample_matrix_processing!(dn, kM * hf.f_pr.kt * transpose(kM), hf.X, kish)
     end
     @testset "A shrunk mean shrinks by the count of its mean (R16 of #1817)" begin
         # Frequency weights `f` on `X` are the unweighted fit on `X` with row `t` repeated
@@ -1645,11 +1681,11 @@ struct PlainCokurtosis1893 <: PortfolioOptimisers.CokurtosisEstimator end
         f = rand(StableRNG(4), 1:3, T)
         fw = StatsBase.fweights(f)
         Xe = reduce(vcat, [repeat(X[t:t, :], f[t]) for t in 1:T])
-        for alg in (JamesStein(), JamesStein(; tgt = MeanSquaredError()), BayesStein(),
+        for alg in (JamesStein(), JamesStein(; target = MeanSquaredError()), BayesStein(),
                     BodnarOkhrinParolya())
             wme = ShrunkExpectedReturns(; me = SimpleExpectedReturns(; w = fw),
-                                        ce = Covariance(; w = fw), alg = alg)
-            ume = ShrunkExpectedReturns(; alg = alg)
+                                        ce = Covariance(; w = fw), shr = alg)
+            ume = ShrunkExpectedReturns(; shr = alg)
             @test mean(wme, X) ≈ mean(ume, Xe) rtol = 1e-12
             @test vec(mean(wme, Matrix(transpose(X)); dims = 2)) ≈ vec(mean(wme, X)) rtol = 1e-14
         end
@@ -1721,7 +1757,7 @@ PortfolioOptimisers.needs_factor_returns(::CountingPrior1913) = false
 end
 # Weights with a half-life that the keywords of the fit set, so a count that drops the keywords
 # reads other weights than the fit (#1915).
-struct KeywordWeights1915 <: PortfolioOptimisers.DynamicAbstractWeights end
+struct KeywordWeights1915 <: PortfolioOptimisers.AbstractDynamicWeights end
 function PortfolioOptimisers.get_observation_weights(::KeywordWeights1915,
                                                      X::PortfolioOptimisers.MatNum;
                                                      dims::Int = 1, hl = 40, kwargs...)
@@ -1773,10 +1809,9 @@ end
             @test pe.effective_observation_count(est, X) ≈ wcount(X, 40)
             @test pe.effective_observation_count(est, X; hl = 20) ≈ wcount(X, 20)
         end
-        # The fit takes `mean` and `active_mask` by name, and the weights read the others.
+        # The fit takes `mean` and `amsk` by name, and the weights read the others.
         @test pe.effective_observation_count(Covariance(; w = kw), X; mean = m,
-                                             active_mask = trues(T, N), hl = 20) ≈
-              wcount(X, 20)
+                                             amsk = trues(T, N), hl = 20) ≈ wcount(X, 20)
         # A window resolves its weights over the rows that it keeps, with the keywords.
         for est in (WindowedCovariance(; ce = Covariance(), w = kw, window = 100),
                     WindowedExpectedReturns(; me = SimpleExpectedReturns(), w = kw, window = 100),
@@ -1791,7 +1826,7 @@ end
         S = Matrix(cov(cw, X; hl = 20))
         @test S ≈ cov(Covariance(; w = pe.get_observation_weights(kw, X; hl = 20)), X)
         @test cov(pc, X; hl = 20) ≈ denoised(S, wcount(X, 20))
-        @test cov(pc, X; active_mask = trues(T, N), hl = 20) ≈ denoised(S, wcount(X, 20))
+        @test cov(pc, X; amsk = trues(T, N), hl = 20) ≈ denoised(S, wcount(X, 20))
         # A prior gives its keywords to the fits of its moments, and so to their counts.
         ep = EmpiricalPrior(; me = SimpleExpectedReturns(; w = kw),
                             ce = Covariance(; w = kw))

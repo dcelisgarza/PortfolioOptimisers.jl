@@ -99,12 +99,12 @@ end
                 ce = MinimumCovarianceDeterminant(; rw = rw,
                                                   shr = MinimumCovarianceDeterminantShrinkage(;
                                                                                               intensity,
-                                                                                              tgt))
+                                                                                              target = tgt))
                 r = StatsAPI.fit(ce, X)
                 @test isposdef(r.sigma)
                 @test issymmetric(r.sigma)
-                @test bad ⊆ findall(r.outlier)
-                @test count(r.outlier) <= length(bad) + 8
+                @test bad ⊆ findall(r.outliers)
+                @test count(r.outliers) <= length(bad) + 8
                 @test all(iszero, r.w[bad])
                 @test relerr(r.sigma, S) < relerr(cov(X), S) / 5
                 @test cov(ce, X) == r.sigma
@@ -118,7 +118,7 @@ end
             @test relerr(cov(full, X), S) < relerr(cov(raw, X), S)
             fm = MinimumCovarianceDeterminant(; alg = FastMCD(; seed = 1, n_starts = 60),
                                               shr = MinimumCovarianceDeterminantShrinkage())
-            @test bad ⊆ findall(StatsAPI.fit(fm, X).outlier)
+            @test bad ⊆ findall(StatsAPI.fit(fm, X).outliers)
             # One outlier row: Tyler's shape does not resist a cluster of them.
             Y, = shrinkage_test_sample(StableRNG(seed), 50, 70, 0)
             Y[7, :] .+= 10 .* vec(std(Y; dims = 1)) .* sign.(randn(StableRNG(seed), 70))
@@ -127,12 +127,12 @@ end
                 (OracleIntensity(), AsymptoticIntensity(), SphericityIntensity(),
                  ConditionNumberIntensity(), 0.6)
 
-                ce = TylerCovariance(; shr = TylerShrinkage(; alg, intensity))
+                ce = TylerCovariance(; shr = TylerShrinkage(; form = alg, intensity))
                 r = StatsAPI.fit(ce, Y)
                 @test isposdef(r.sigma)
                 @test issymmetric(r.sigma)
-                @test r.outlier[7]
-                @test count(r.outlier) <= 8
+                @test r.outliers[7]
+                @test count(r.outliers) <= 8
                 @test cov(ce, Y) == r.sigma
                 @test 0 < r.intensity <= 1
                 @test r.w[7] < median(r.w)
@@ -147,7 +147,7 @@ end
                          (ScaledIdentityTarget(), Matrix(mean(s .^ 2) * I, 30, 30)))
             ce = MinimumCovarianceDeterminant(; alpha = 0.75, rw = nothing,
                                               shr = MinimumCovarianceDeterminantShrinkage(;
-                                                                                          tgt,
+                                                                                          target = tgt,
                                                                                           intensity = 0.2))
             r = StatsAPI.fit(ce, X)
             idx = findall(isone, r.w)
@@ -173,21 +173,21 @@ end
         cbar = (sum(K) - 30) / (30 * 29)
         T = s .* (cbar .+ (1 - cbar) * I(30)) .* s'
         smp = POR.mcd_sample(MinimumCovarianceDeterminantShrinkage(;
-                                                                   tgt = ConstantCorrelationTarget()),
+                                                                   target = ConstantCorrelationTarget()),
                              X, nothing)
-        @test smp.tgt ≈ T
+        @test smp.target ≈ T
         # In the coordinates of the search, the target is the identity matrix.
         @test POR.shrinkage_target(T, T) === T
         L = smp.Z \ (first(POR.mcd_standardise(X, nothing)))
         @test L * L' ≈ Diagonal(inv.(s)) * T * Diagonal(inv.(s))
         # A fixed target gives the rule that builds it, and a view slices it.
-        fixed = MinimumCovarianceDeterminantShrinkage(; tgt = T, intensity = 0.2)
-        rule = MinimumCovarianceDeterminantShrinkage(; tgt = ConstantCorrelationTarget(),
+        fixed = MinimumCovarianceDeterminantShrinkage(; target = T, intensity = 0.2)
+        rule = MinimumCovarianceDeterminantShrinkage(; target = ConstantCorrelationTarget(),
                                                      intensity = 0.2)
         @test cov(MinimumCovarianceDeterminant(; shr = fixed), X) ≈
               cov(MinimumCovarianceDeterminant(; shr = rule), X)
         v = POR.port_opt_view(MinimumCovarianceDeterminant(; shr = fixed), 1:4)
-        @test v.shr.tgt == T[1:4, 1:4]
+        @test v.shr.target == T[1:4, 1:4]
         @test POR.port_opt_view(rule, 1:4) === rule
         # A given centre fixes the location, and the divisor is the size of the subset.
         m0 = vec(median(X; dims = 1))
@@ -361,8 +361,8 @@ end
         # variances.
         for alg in (TraceNormalisedShrinkage(), PenalisedShrinkage())
             r = StatsAPI.fit(TylerCovariance(; me = MedianExpectedReturns(),
-                                             shr = TylerShrinkage(; alg, intensity = 0.6)),
-                             X)
+                                             shr = TylerShrinkage(; form = alg,
+                                                                  intensity = 0.6)), X)
             v = POR.quantile_scale.(eachcol(X .- m0'), nothing, m0) .^ 2
             V = Diagonal(sqrt.(v)) *
                 POR.tyler_shape(POR.ShapeShrinkage(alg, 0.6), W, nothing, 1000) *
@@ -381,12 +381,12 @@ end
         R = cov2cor(signs(W)' * signs(W))
         cbar = (sum(R) - p) / (p * (p - 1))
         T = sqrt.(v) .* (cbar .+ (1 - cbar) * I(p)) .* sqrt.(v)'
-        est(tgt) = TylerCovariance(; shr = TylerShrinkage(; tgt, intensity = 0.5))
+        est(tgt) = TylerCovariance(; shr = TylerShrinkage(; target = tgt, intensity = 0.5))
         @test cov(est(ConstantCorrelationTarget()), X) ≈ cov(est(T), X)
         @test isapprox(cov(est(3 * T), X), cov(est(T), X); rtol = 1e-6)
         @test isapprox(cov(est(IdentityTarget()), X), cov(est(ScaledIdentityTarget()), X);
                        rtol = 1e-6)
-        @test POR.port_opt_view(est(T), 1:3).shr.tgt == T[1:3, 1:3]
+        @test POR.port_opt_view(est(T), 1:3).shr.target == T[1:3, 1:3]
         # A given variance estimator, and a full shrinkage.
         sv = cov(TylerCovariance(; ve = SimpleVariance(), shr = TylerShrinkage()), X)
         @test sqrt.(diag(sv)) ≈ vec(std(X; dims = 1))
@@ -395,7 +395,7 @@ end
         # More observations than assets and an intensity of zero: the shape of Tyler.
         Y, = shrinkage_test_sample(StableRNG(6), 200, 4, 0)
         for alg in (TraceNormalisedShrinkage(), PenalisedShrinkage())
-            z = TylerCovariance(; shr = TylerShrinkage(; alg, intensity = 0))
+            z = TylerCovariance(; shr = TylerShrinkage(; form = alg, intensity = 0))
             @test isapprox(cor(z, Y), cor(TylerCovariance(), Y); rtol = 1e-6)
         end
         # The scale of an asset that does not trade on most days.
@@ -505,7 +505,7 @@ end
             @test count(W -> !isone(POR.tyler_intensity(AsymptoticIntensity(), alg, W,
                                                         nothing, nothing, TYC)), Ws) == 0
         end
-        rhos = [first(POR.penalised_oracle(W, nothing, TYC.iters)) for W in Ws]
+        rhos = [first(POR.penalised_oracle(W, nothing, TYC.max_iters)) for W in Ws]
         @test count(>(1), rhos) == 0
         @test count(rho -> !isapprox(rho, 1; atol = 1e-12), rhos) == 0
         # The fit reports the intensity one, which a fixed intensity takes too.
@@ -514,11 +514,11 @@ end
             res = StatsAPI.fit(TylerCovariance(;
                                                shr = TylerShrinkage(;
                                                                     intensity = AsymptoticIntensity(),
-                                                                    alg = alg)), X)
+                                                                    form = alg)), X)
             @test isone(res.intensity)
             @test res.sigma ≈ StatsAPI.fit(TylerCovariance(;
                                            shr = TylerShrinkage(; intensity = 1.0,
-                                                                alg = alg)), X).sigma rtol = 1e-12
+                                                                form = alg)), X).sigma rtol = 1e-12
         end
     end
     @testset "Observation weights" begin
@@ -566,11 +566,11 @@ end
                                                                                       intensity = 0.2f0)),
              MinimumCovarianceDeterminant(;
                                           shr = MinimumCovarianceDeterminantShrinkage(;
-                                                                                      tgt = ConstantCorrelationTarget(),
+                                                                                      target = ConstantCorrelationTarget(),
                                                                                       intensity = SphericityIntensity())),
              TylerCovariance(; shr = TylerShrinkage()),
              TylerCovariance(;
-                             shr = TylerShrinkage(; alg = PenalisedShrinkage(),
+                             shr = TylerShrinkage(; form = PenalisedShrinkage(),
                                                   intensity = 0.8f0)))
             @test eltype(cov(ce, X32)) == Float32
             @test cov(ce, Matrix(X'); dims = 2) ≈ cov(ce, X)
@@ -603,7 +603,7 @@ end
         end
         wide = StatsAPI.fit(MinimumCovarianceDeterminant(;
                                                          shr = MinimumCovarianceDeterminantShrinkage(;
-                                                                                                     tgt = IdentityTarget())),
+                                                                                                     target = IdentityTarget())),
                             10 * Y)
         @test iszero(wide.intensity)
         @test relerr(wide.sigma, cov(10 * Y)) < 0.2
@@ -620,8 +620,8 @@ end
         Y = randn(StableRNG(1), 20, 4)
         @test tib(Y, nothing, false) == -4
         pen(intensity; kw...) = TylerCovariance(;
-                                                shr = TylerShrinkage(; alg = pn, intensity),
-                                                kw...)
+                                                shr = TylerShrinkage(; form = pn,
+                                                                     intensity), kw...)
         # A fixed intensity at or below the bound gets the named cause, not a singular shape.
         X4 = randn(StableRNG(7), 4, 5) ./ 100
         @test_throws "needs an intensity above 0.4" cov(pen(0.2), X4)
@@ -684,8 +684,9 @@ end
     @testset "The rule of the condition number with the joint location (#2619)" begin
         pn, tn = PenalisedShrinkage(), TraceNormalisedShrinkage()
         cn = ConditionNumberIntensity()
-        shrunk(alg; kw...) = TylerCovariance(; shr = TylerShrinkage(; alg, intensity = cn),
-                                             kw...)
+        shrunk(alg; kw...) = TylerCovariance(;
+                                             shr = TylerShrinkage(; form = alg,
+                                                                  intensity = cn), kw...)
         # The windows of the issue, n > p. At the intensity that the rule finds at the centre
         # zero, the joint location approaches an observation, and the shape is singular. The
         # rule takes a larger intensity, at which the joint fit converges and meets
@@ -759,7 +760,7 @@ end
             @test done
             @test cond(V) <= 50
             @test fit == (mu, V)
-            ce = TylerCovariance(; w, shr = TylerShrinkage(; alg = pn, intensity = cn))
+            ce = TylerCovariance(; w, shr = TylerShrinkage(; form = pn, intensity = cn))
             @test isposdef(@test_logs CLIMBS cov(ce, X))
         end
     end
@@ -813,7 +814,8 @@ end
         @test POR.tyler_intensity_bound(wt12, 10, nothing) ≈ rhoJ(wt12, 10)
         @test rhoJ(wt12, 10) ≈ 0.7713 atol = 1e-4
         pen(rho; kw...) = TylerCovariance(; w = w12, kw...,
-                                          shr = TylerShrinkage(; alg = pn, intensity = rho))
+                                          shr = TylerShrinkage(; form = pn,
+                                                               intensity = rho))
         @test_throws SingularFitError cov(pen(0.75), X12)
         @test_throws "converged on one observation" cov(pen(0.75), X12)
         @test_throws DomainError cov(pen(0.6), X12)
@@ -840,7 +842,7 @@ end
             @test minimum(d2) > sqrt(eps()) * median(d2)
             res = @test_logs CLIMBS StatsAPI.fit(TylerCovariance(; w,
                                                                  shr = TylerShrinkage(;
-                                                                                      alg = pn,
+                                                                                      form = pn,
                                                                                       intensity = cn)),
                                                  X)
             @test res.intensity == rho
@@ -848,7 +850,7 @@ end
         # A fixed intensity at which the joint location converges on one observation raises.
         X5 = randn(StableRNG(12), 5, 10) ./ 100
         w5 = eweights(1:5, 0.1)
-        ce5 = TylerCovariance(; w = w5, shr = TylerShrinkage(; alg = pn, intensity = 0.7))
+        ce5 = TylerCovariance(; w = w5, shr = TylerShrinkage(; form = pn, intensity = 0.7))
         @test_throws "converged on one observation" cov(ce5, X5)
         # The test in the metric of the fit alone decides, also with no more observations than
         # assets. On 4 x 10 the others hold the observation of the largest weight in balance in
@@ -859,14 +861,14 @@ end
         w4 = eweights(1:4, 0.3)
         for rho in (0.3, 0.5, 0.7, 0.8)
             res = @test_logs StatsAPI.fit(TylerCovariance(; w = w4,
-                                                          shr = TylerShrinkage(; alg = tn,
+                                                          shr = TylerShrinkage(; form = tn,
                                                                                intensity = rho)),
                                           X4)
             @test minimum(res.d2) < sqrt(eps()) * median(res.d2)
         end
         res = StatsAPI.fit(TylerCovariance(; w = w4,
-                                           shr = TylerShrinkage(; alg = tn, intensity = cn)),
-                           X4)
+                                           shr = TylerShrinkage(; form = tn,
+                                                                intensity = cn)), X4)
         @test res.intensity ≈ 0.394531 atol = 1e-6
         W5 = target_coordinates(X5, w5)
         @test isnothing(POR.tyler_steps(W5, w5, nothing, POR.ShapeShrinkage(pn, 0.7), 1000))
@@ -972,7 +974,7 @@ end
         # largest weight, which the others do not hold in balance in the metric of its shape.
         res = @test_logs CLIMBS StatsAPI.fit(TylerCovariance(; w = w12,
                                                              shr = TylerShrinkage(;
-                                                                                  alg = pn,
+                                                                                  form = pn,
                                                                                   intensity = cn)),
                                              X12)
         @test res.intensity >= 0.788
@@ -982,7 +984,7 @@ end
         # last iterate is read as a converged one. On 12 x 10 with `TraceNormalisedShrinkage`
         # at 0.5, the others do not hold the observation in balance, so the fixed intensity
         # raises. Before, the fit warned and returned a shape 10 % from the shape without it.
-        tn5 = TylerCovariance(; w = w12, shr = TylerShrinkage(; alg = tn, intensity = 0.5))
+        tn5 = TylerCovariance(; w = w12, shr = TylerShrinkage(; form = tn, intensity = 0.5))
         @test_throws "converged on one observation" cov(tn5, X12)
         # On 40 x 10 with `eweights(1:40, 0.5)`, the location goes to the last observation at
         # 0.8. The bound of the shape without that observation is 0.8 and some ulps, so the
@@ -1055,7 +1057,7 @@ end
             # The fits with a fixed and a free centre take an intensity below the bound. With
             # the heavy weights, the joint fit does not converge at the intensity of the pilot
             # centre, so the default rule raises it and logs that.
-            shr = TylerShrinkage(; alg = tn, intensity = cn)
+            shr = TylerShrinkage(; form = tn, intensity = cn)
             climbs = isnothing(w) ? () : (CLIMBS,)
             for (ce, logs) in
                 ((TylerCovariance(; w, me = MedianExpectedReturns(), shr), ()),
@@ -1127,9 +1129,9 @@ end
         climbs = (CLIMBS,)
         for (Z, alg, w, logs) in
             ((X, tn, nothing, ()), (X, pn, nothing, climbs), (Y, tn, wY, climbs))
-            shr = TylerShrinkage(; alg, intensity = cn)
+            shr = TylerShrinkage(; form = alg, intensity = cn)
             res = @test_logs logs... StatsAPI.fit(TylerCovariance(; w, shr), Z)
-            shr = TylerShrinkage(; alg, intensity = res.intensity)
+            shr = TylerShrinkage(; form = alg, intensity = res.intensity)
             ref = StatsAPI.fit(TylerCovariance(; w, shr), Z)
             @test res.mu == ref.mu
             @test res.sigma == ref.sigma
@@ -1146,7 +1148,7 @@ end
              (10, 5, 1, AsymptoticIntensity()), (22, 10, 4, SphericityIntensity()))
             X = randn(StableRNG(seed), n, p) ./ 100
             w = eweights(1:n, 0.3)
-            ce = TylerCovariance(; w, shr = TylerShrinkage(; alg = pn, intensity = rule))
+            ce = TylerCovariance(; w, shr = TylerShrinkage(; form = pn, intensity = rule))
             res = @test_logs StatsAPI.fit(ce, X)
             @test isposdef(res.sigma)
             @test 0 < res.intensity < 1
@@ -1187,7 +1189,7 @@ end
         X = randn(StableRNG(9), 3, 10) ./ 100
         w = eweights(1:3, 0.3)
         ce = TylerCovariance(; w,
-                             shr = TylerShrinkage(; alg = pn,
+                             shr = TylerShrinkage(; form = pn,
                                                   intensity = OracleIntensity()))
         res = @test_logs (:warn, r"did not converge") match_mode=:any StatsAPI.fit(ce, X)
         @test 0 < res.intensity < 1
@@ -1237,7 +1239,7 @@ end
         pn, tn = PenalisedShrinkage(), TraceNormalisedShrinkage()
         rule(joint_fit; kw...) = ConditionNumberIntensity(; joint_fit, kw...)
         function tyler(alg, joint_fit; kw...)
-            shr = TylerShrinkage(; alg, intensity = rule(joint_fit))
+            shr = TylerShrinkage(; form = alg, intensity = rule(joint_fit))
             return TylerCovariance(; shr, kw...)
         end
         @test ConditionNumberIntensity().joint_fit === ClimbJointFit()
@@ -1398,7 +1400,7 @@ end
         # at that intensity.
         res = StatsAPI.fit(tyler(pn, HalfJointFit()), X45)
         half = StatsAPI.fit(TylerCovariance(;
-                                            shr = TylerShrinkage(; alg = pn,
+                                            shr = TylerShrinkage(; form = pn,
                                                                  intensity = 0.5)), X45)
         @test res.intensity == half.intensity == 0.5
         @test res.mu == half.mu
@@ -1426,15 +1428,17 @@ end
             # estimate.
             me = MedianExpectedReturns(; w)
             res = StatsAPI.fit(TylerCovariance(; w, me,
-                                               shr = TylerShrinkage(; alg, intensity = cn)),
-                               X)
+                                               shr = TylerShrinkage(; form = alg,
+                                                                    intensity = cn)), X)
             num = TylerCovariance(; w, me,
-                                  shr = TylerShrinkage(; alg, intensity = res.intensity))
+                                  shr = TylerShrinkage(; form = alg,
+                                                       intensity = res.intensity))
             @test res.intensity == rho
             @test res.sigma == StatsAPI.fit(num, X).sigma
             c_rule = calls(w,
                            () -> StatsAPI.fit(TylerCovariance(; w, me,
-                                                              shr = TylerShrinkage(; alg,
+                                                              shr = TylerShrinkage(;
+                                                                                   form = alg,
                                                                                    intensity = cn)),
                                               X))
             @test c_rule ==
@@ -1450,7 +1454,7 @@ end
         @test !last(POR.tyler_steps(W, nothing, zeros(3), POR.ShapeShrinkage(pn, rho),
                                     1000))
         ce = TylerCovariance(; me = MedianExpectedReturns(),
-                             shr = TylerShrinkage(; alg = pn, intensity = cn))
+                             shr = TylerShrinkage(; form = pn, intensity = cn))
         res = @test_logs (:warn, r"did not converge") match_mode=:any StatsAPI.fit(ce, X)
         @test res.intensity == rho
         # ClimbJointFit with PenalisedShrinkage on 4 x 5: the intensity of the pilot centre is
@@ -1511,7 +1515,7 @@ end
         @test mu ≈ fill(0.2, 5)
         @test V == I
         res = StatsAPI.fit(TylerCovariance(;
-                                           shr = TylerShrinkage(; alg = pn,
+                                           shr = TylerShrinkage(; form = pn,
                                                                 intensity = tight)),
                            I5 ./ 100)
         @test res.intensity == 1
@@ -1553,7 +1557,7 @@ end
         X = randn(StableRNG(1), 2, 3) ./ 100
         med = MedianExpectedReturns()
         pen(r; kw...) = TylerCovariance(;
-                                        shr = TylerShrinkage(; alg = PenalisedShrinkage(),
+                                        shr = TylerShrinkage(; form = PenalisedShrinkage(),
                                                              intensity = r), kw...)
         W = target_coordinates(X)
         @test tib(W, nothing) ≈ 1 / 3
@@ -1721,7 +1725,7 @@ end
         # `PenalisedShrinkage` was that shape, which gave the intensity 0.9999995.
         X = shrinkage_test_sample(StableRNG(1), 250, 10, 0)[1] ./ 100
         pen(r; kw...) = TylerCovariance(;
-                                        shr = TylerShrinkage(; alg = PenalisedShrinkage(),
+                                        shr = TylerShrinkage(; form = PenalisedShrinkage(),
                                                              intensity = r), kw...)
         med = MedianExpectedReturns()
         oracle0 = StatsAPI.fit(pen(OracleIntensity()), X).intensity
@@ -1784,7 +1788,7 @@ end
         lo60 = POR.line_intensity_bound(W60, ones(250))
         med = MedianExpectedReturns()
         pen(r; kw...) = TylerCovariance(;
-                                        shr = TylerShrinkage(; alg = PenalisedShrinkage(),
+                                        shr = TylerShrinkage(; form = PenalisedShrinkage(),
                                                              intensity = r), kw...)
         pilot = TakePilotIntensity()
         @test OracleIntensity() === OracleIntensity(nothing)
@@ -1792,7 +1796,7 @@ end
         @test OracleIntensity(; fixed_fit = pilot).fixed_fit === pilot
         # The 61 equal rows give the bound 1 - 250/610 and the intensity 0.4994 of the rule,
         # below it. The default raises the error that names the bound.
-        rho60, plo = POR.penalised_oracle(W60, nothing, TYC.iters)
+        rho60, plo = POR.penalised_oracle(W60, nothing, TYC.max_iters)
         @test plo == lo60
         @test lo60 ≈ 1 - 250 / 610
         @test rho60 ≈ 0.49944 atol = 1e-5
@@ -1839,7 +1843,7 @@ end
         X = randn(StableRNG(3), 30, 4)
         rule = CentreReadingIntensity(Union{Nothing, Vector{Float64}}[], POR.TylerCounts[])
         for me in (nothing, MedianExpectedReturns())
-            ce = TylerCovariance(; me, iters = 700,
+            ce = TylerCovariance(; me, max_iters = 700,
                                  shr = TylerShrinkage(; intensity = rule, n_steps = 7))
             @test StatsAPI.fit(ce, X).intensity == 0.6
         end
@@ -1861,27 +1865,28 @@ end
         ew = eweights(1:60, 0.05)
         same(a, b) = (a.mu, a.sigma, a.intensity) == (b.mu, b.sigma, b.intensity)
         @testset "The fields" begin
-            @test TylerCovariance().iters === 1000
+            @test TylerCovariance().max_iters === 1000
             @test TylerShrinkage().n_steps === 10
             @test TylerCovariance(nothing, nothing, nothing, nothing, 20, nothing, 0.9,
-                                  nothing).iters == 20
+                                  nothing).max_iters == 20
             @test TylerShrinkage(tn, DiagonalTarget(), OracleIntensity(), 4).n_steps == 4
             for k in (0, -1)
-                @test_throws DomainError TylerCovariance(; iters = k)
+                @test_throws DomainError TylerCovariance(; max_iters = k)
                 @test_throws DomainError TylerShrinkage(; n_steps = k)
                 # Each entry of a schedule meets the rule of the field.
-                @test_throws DomainError TylerCovariance(; iters = TimeDependent([9, k]))
+                @test_throws DomainError TylerCovariance(;
+                                                         max_iters = TimeDependent([9, k]))
                 @test_throws DomainError TylerShrinkage(; n_steps = TimeDependent([9, k]))
             end
-            @test_throws TypeError TylerCovariance(; iters = 10.0)
+            @test_throws TypeError TylerCovariance(; max_iters = 10.0)
             @test_throws TypeError TylerShrinkage(; n_steps = 2.5)
         end
         @testset "A count that is too small stops the fit, with a warning" begin
             for me in (nothing, med), w in (nothing, ew),
                 shr in (nothing, TylerShrinkage(; intensity = 0.2),
-                        TylerShrinkage(; alg = pn, intensity = 0.2))
+                        TylerShrinkage(; form = pn, intensity = 0.2))
 
-                ce(k) = TylerCovariance(; me, w, shr, iters = k)
+                ce(k) = TylerCovariance(; me, w, shr, max_iters = k)
                 plain = @test_nowarn StatsAPI.fit(TylerCovariance(; me, w, shr), X)
                 # The count of the iterations that the fit needs: one less stops it.
                 k = findfirst(1:200) do j
@@ -1890,7 +1895,7 @@ end
                 end
                 @test 3 < k < 200
                 @test same((@test_nowarn StatsAPI.fit(ce(k), X)), plain)
-                cause = Regex("did not converge in $(k - 1) iterations, the field `iters`")
+                cause = Regex("did not converge in $(k - 1) iterations, the field `max_iters`")
                 @test_logs (:warn, cause) StatsAPI.fit(ce(k - 1), X)
             end
         end
@@ -1903,7 +1908,7 @@ end
                         (pn, cn(nothing))]
             for (alg, rule) in searches, me in (nothing, med), w in (nothing, ew)
                 function rho(n)
-                    shr = TylerShrinkage(; alg, intensity = rule, n_steps = n)
+                    shr = TylerShrinkage(; form = alg, intensity = rule, n_steps = n)
                     return StatsAPI.fit(TylerCovariance(; me, w, shr), X).intensity
                 end
                 ns = (3, 5, 10, 14)
@@ -1912,7 +1917,7 @@ end
                 @test r[1] > r[3]
                 @test all(x -> x[1] - r[4] <= 2.0^-x[2], zip(r, ns))
                 ten = StatsAPI.fit(TylerCovariance(; me, w,
-                                                   shr = TylerShrinkage(; alg,
+                                                   shr = TylerShrinkage(; form = alg,
                                                                         intensity = rule)),
                                    X)
                 @test r[3] == ten.intensity
@@ -1926,7 +1931,8 @@ end
                  (tn, SphericityIntensity())), me in (nothing, med)
 
                 est(n) = TylerCovariance(; me,
-                                         shr = TylerShrinkage(; alg, intensity = rule,
+                                         shr = TylerShrinkage(; form = alg,
+                                                              intensity = rule,
                                                               n_steps = n))
                 @test same(StatsAPI.fit(est(1), X), StatsAPI.fit(est(14), X))
             end
@@ -1959,14 +1965,14 @@ end
                 @test POR.tyler_intensity(rule, pn, W, nothing, zeros(8), TYC) < few < 1
             end
             # With one iteration, no fit of the search converges.
-            one_iter(jf; kw...) = TylerCovariance(; iters = 1,
+            one_iter(jf; kw...) = TylerCovariance(; max_iters = 1,
                                                   shr = TylerShrinkage(;
                                                                        intensity = ConditionNumberIntensity(;
                                                                                                             max_cond = 2,
                                                                                                             joint_fit = jf)),
                                                   kw...)
             for jf in (ClimbJointFit(), BisectJointFit())
-                @test_throws "A small `iters`" cov(one_iter(jf), X)
+                @test_throws "A small `max_iters`" cov(one_iter(jf), X)
             end
             @test_throws "does not converge at the intensity" cov(one_iter(nothing), X)
             @test_logs (:warn, r"did not converge in 1 iterations") (:info,
@@ -1987,7 +1993,7 @@ end
         end
         @testset "A vertex fit reads the count" begin
             # The joint location of the window is a vertex, so the fit solves the shape about
-            # it. With `iters = 1`, the shape takes one iteration, and one more that reads whether
+            # it. With `max_iters = 1`, the shape takes one iteration, and one more that reads whether
             # it has settled. That is not the fixed point.
             W20 = randn(StableRNG(4), 20, 2)
             W20[1:12, :] .= [0.3 0.1]
@@ -2010,8 +2016,8 @@ end
             Xv[1:35, :] .= [0.002 -0.001 0.003 0.0 0.001]
             warns = r"did not converge in 3 iterations"
             for shr in (TylerShrinkage(; intensity = 0.2),
-                        TylerShrinkage(; alg = pn, intensity = 0.8))
-                est = TylerCovariance(; shr, iters = 3)
+                        TylerShrinkage(; form = pn, intensity = 0.8))
+                est = TylerCovariance(; shr, max_iters = 3)
                 @test_logs (:warn, warns) match_mode = :any StatsAPI.fit(est, Xv)
                 @test_nowarn StatsAPI.fit(TylerCovariance(; shr), Xv)
             end
@@ -2034,7 +2040,9 @@ end
             intensity in (OracleIntensity(), AsymptoticIntensity(), SphericityIntensity(),
                           ConditionNumberIntensity(), 0.3)
 
-            r = StatsAPI.fit(TylerCovariance(; shr = TylerShrinkage(; alg, intensity)), x)
+            r = StatsAPI.fit(TylerCovariance(;
+                                             shr = TylerShrinkage(; form = alg, intensity)),
+                             x)
             @test 0 <= r.intensity <= 1
             @test only(r.sigma) ≈
                   POR.quantile_scale(vec(x) .- median(x), nothing, median(x))^2
@@ -2062,10 +2070,11 @@ end
         for tgt in (DiagonalTarget(), ConstantCorrelationTarget())
             @test_throws "no robust variance" cov(TylerCovariance(;
                                                                   shr = TylerShrinkage(;
-                                                                                       tgt)),
+                                                                                       target = tgt)),
                                                   X)
         end
-        S = cov(TylerCovariance(; shr = TylerShrinkage(; tgt = ScaledIdentityTarget())), X)
+        S = cov(TylerCovariance(; shr = TylerShrinkage(; target = ScaledIdentityTarget())),
+                X)
         @test isposdef(S)
         @test 0 < S[3, 3] < 1.5 * 0.01^2
         Y = randn(StableRNG(1), 400, 3)
@@ -2075,9 +2084,9 @@ end
                                               Y)
         near = MinimumCovarianceDeterminant(;
                                             shr = MinimumCovarianceDeterminantShrinkage(;
-                                                                                        tgt = Matrix(1.0I,
-                                                                                                     3,
-                                                                                                     3),
+                                                                                        target = Matrix(1.0I,
+                                                                                                        3,
+                                                                                                        3),
                                                                                         intensity = 0.1))
         @test isposdef(cov(near, Y))
     end
@@ -2097,13 +2106,13 @@ end
         @test_throws TypeError MinimumCovarianceDeterminantShrinkage(;
                                                                      intensity = OracleIntensity())
         @test_throws DimensionMismatch MinimumCovarianceDeterminantShrinkage(;
-                                                                             tgt = ones(2,
-                                                                                        3))
-        @test_throws DomainError TylerShrinkage(; tgt = [1.0 2.0; 2.0 1.0])
+                                                                             target = ones(2,
+                                                                                           3))
+        @test_throws DomainError TylerShrinkage(; target = [1.0 2.0; 2.0 1.0])
         @test_throws DimensionMismatch cov(MinimumCovarianceDeterminant(;
                                                                         shr = MinimumCovarianceDeterminantShrinkage(;
-                                                                                                                    tgt = [1.0 0.0;
-                                                                                                                           0.0 1.0])),
+                                                                                                                    target = [   1.0 0.0;
+                                                                                                                              0.0 1.0])),
                                            X)
         @test_throws "ssc = nothing" MinimumCovarianceDeterminant(;
                                                                   shr = MinimumCovarianceDeterminantShrinkage(),
@@ -2181,7 +2190,7 @@ end
                          match_mode = :any, prior(EmpiricalPrior(; ce = zero_mcd), X))
         @test PortfolioOptimisers.prices_no_asset(zpr)
         for alg in (TraceNormalisedShrinkage(), PenalisedShrinkage())
-            ce = TylerCovariance(; shr = TylerShrinkage(; alg, intensity = 0))
+            ce = TylerCovariance(; shr = TylerShrinkage(; form = alg, intensity = 0))
             @test_throws DomainError cov(ce, X)
             # With as many observations as assets, the shape with no shrinkage is not unique.
             @test_throws DomainError cov(ce, randn(StableRNG(1), 20, 20))
@@ -2193,7 +2202,7 @@ end
                                                                           zeros(Int, 19)])),
                                             X)
         low = TylerCovariance(;
-                              shr = TylerShrinkage(; alg = PenalisedShrinkage(),
+                              shr = TylerShrinkage(; form = PenalisedShrinkage(),
                                                    intensity = 0.2))
         @test_throws "TraceNormalisedShrinkage" cov(low, X)
         # A target rule can build a matrix that is not positive definite.
@@ -2265,7 +2274,7 @@ end
         med(v) = median(v) / quantile(POR.Distributions.Chisq(5), 0.5)
         @test rep ≈ V .* med([zeros(3); sqdist(Y, zeros(5), V)]) rtol = 1e-6
         # A fixed intensity below the bound of all the weights, 0.42.
-        low = TylerCovariance(; w, shr = TylerShrinkage(; alg = pn, intensity = 0.1))
+        low = TylerCovariance(; w, shr = TylerShrinkage(; form = pn, intensity = 0.1))
         @test isposdef(cov(low, X; mean = z(5)))
         # A prior reads the weights before the centre. A fitted centre on the heavy row.
         Z = [z(5); Y; -Y]
@@ -2316,8 +2325,8 @@ end
             # The joint location moves, so its bound reads every observation.
             @test bound(W, wt, nothing) ≥ POR.tyler_intensity_bound(wt, 5, nothing)
             ce(r) = TylerCovariance(; w = pweights(wt),
-                                    shr = TylerShrinkage(; alg = pn,
-                                                         tgt = ScaledIdentityTarget(),
+                                    shr = TylerShrinkage(; form = pn,
+                                                         target = ScaledIdentityTarget(),
                                                          intensity = r))
             @test isposdef(cov(ce(rho + 0.05), W; mean = z(5)))
             # The weights refuse what no centre admits, and the data refuse the rest.
@@ -2383,7 +2392,7 @@ end
         w = pweights([ones(20); 3; ones(9)])
         X = [zeros(20, 5); Y]
         for iters in (1000, 2)
-            ce = TylerCovariance(; w, iters, ve = SimpleVariance())
+            ce = TylerCovariance(; w, max_iters = iters, ve = SimpleVariance())
             @test isnothing(POR.fixed_centre_rows_message(ce, X, nothing, nothing, true))
             @test_throws cause cov(ce, X; mean = z(5))
         end
@@ -2420,7 +2429,7 @@ end
             x1 = reshape(x, :, 1)
             C = cov(TylerCovariance(; share_test = test), x1; mean = z(1))
             @test only(C) ≈ median(abs2.(x)) / quantile(POR.Distributions.Chisq(1), 0.5)
-            pen = TylerShrinkage(; alg = pn, intensity = 0.0)
+            pen = TylerShrinkage(; form = pn, intensity = 0.0)
             @test only(cov(TylerCovariance(; share_test = test, shr = pen), x1;
                            mean = z(1))) > 0
             @test_throws SingularFitError cov(TylerCovariance(; share_test = test),
@@ -2466,7 +2475,7 @@ end
             @test_throws DomainError cov(ce, Float32.(X))
             # The intensity zero is no shrinkage, and a positive one fixes the fit.
             for alg in (pn, tn)
-                shr(r) = TylerShrinkage(; alg, intensity = r)
+                shr(r) = TylerShrinkage(; form = alg, intensity = r)
                 @test_throws DomainError cov(TylerCovariance(; shr = shr(0.0)), X)
                 @test_throws SingularFitError cov(TylerCovariance(; shr = shr(0.0)), [X; X])
                 @test isposdef(cov(TylerCovariance(; shr = shr(0.3)), X))
@@ -2530,7 +2539,8 @@ end
             X = randn(StableRNG(seed), n, p)
             function ruled(joint_fit; kw...)
                 cn = ConditionNumberIntensity(; joint_fit)
-                return TylerCovariance(; shr = TylerShrinkage(; alg, intensity = cn), kw...)
+                return TylerCovariance(; shr = TylerShrinkage(; form = alg, intensity = cn),
+                                       kw...)
             end
             # Two pairs of the 4 x 2 window lie almost on two lines through its median, so the
             # shape there drifts for more than 200,000 iterations. The fit at the pilot centre
@@ -2601,7 +2611,7 @@ end
         # Four zero rows are the location, and two others do not fix a shape of two assets.
         X = [zeros(4, 2); 1 0.2; -0.3 1]
         for alg in (pn, tn)
-            ce(r) = TylerCovariance(; shr = TylerShrinkage(; alg, intensity = r))
+            ce(r) = TylerCovariance(; shr = TylerShrinkage(; form = alg, intensity = r))
             @test_throws SingularFitError cov(ce(0.0), X)
             @test isposdef(cov(ce(0.2), X))
         end
@@ -2633,7 +2643,7 @@ end
         end
         # The same with a fixed intensity at or below the bound off the observations, 0.62.
         for r in (0.0, 0.1, 0.3, 0.6), alg in (pn, tn)
-            shr = TylerShrinkage(; alg, intensity = r)
+            shr = TylerShrinkage(; form = alg, intensity = r)
             @test cov(TylerCovariance(; w = w(10), shr), X) ≈
                   cov(TylerCovariance(; shr), [zeros(10, 5); Y]) rtol = 1e-6
         end
@@ -2644,7 +2654,7 @@ end
         # raises, and it does not return its last iterate.
         far = [fill(10.0, 1, 5); Y]
         for iters in (1000, 3), k in (4, 6)
-            ce = TylerCovariance(; w = w(k), iters)
+            ce = TylerCovariance(; w = w(k), max_iters = iters)
             @test isnothing(POR.fit_rows_message(ce, far))
             @test_throws SingularFitError cov(ce, far)
         end
@@ -2675,14 +2685,14 @@ end
         # Fewer observations than assets. The bound is 5/6 off the observations, and 0.5 on
         # the heavy one. The cause names both.
         Z, wz = [z(8); randn(StableRNG(4), 4, 8)], fweights([3, 1, 1, 1, 1])
-        ce(r) = TylerCovariance(; w = wz, shr = TylerShrinkage(; alg = pn, intensity = r))
+        ce(r) = TylerCovariance(; w = wz, shr = TylerShrinkage(; form = pn, intensity = r))
         @test_throws DomainError cov(ce(0.45), Z)
         @test_throws "above 0.5 about every joint location" cov(ce(0.45), Z)
         @test_throws "With no observation at the centre, it is 0.83" cov(ce(0.45), Z)
         res = StatsAPI.fit(ce(0.7), Z)
         @test norm(res.mu) < 1e-6 && res.intensity == 0.7
         @test res.sigma ≈
-              cov(TylerCovariance(; shr = TylerShrinkage(; alg = pn, intensity = 0.7)),
+              cov(TylerCovariance(; shr = TylerShrinkage(; form = pn, intensity = 0.7)),
                   Z[[1, 1, 1, 2, 3, 4, 5], :]) rtol = 1e-6
         # Rows in a plane span fewer dimensions about a location on the heavy one too.
         P = Z .* [1 1 0 0 0 0 0 0]
@@ -2697,7 +2707,7 @@ end
         x1, w1 = reshape([0.01, -0.02, 0.03], :, 1), fweights([5, 1, 1])
         @test POR.tyler_intensity_bound(w1, 1, nothing) ≈ -0.4
         # The robust variance is zero too, so the shrunk fit takes a fixed target.
-        pen0 = TylerShrinkage(; alg = pn, tgt = [1.0;;], intensity = 0.0)
+        pen0 = TylerShrinkage(; form = pn, target = [1.0;;], intensity = 0.0)
         for shr in (nothing, pen0)
             one_asset(; kw...) = TylerCovariance(; w = w1, shr, ve = SimpleVariance(),
                                                  kw...)
@@ -2717,7 +2727,7 @@ end
         for rule in (ClimbJointFit(), BisectJointFit(), FixPilotCentre(), nothing),
             alg in (pn, tn), max_cond in (1000, 3)
 
-            shr = TylerShrinkage(; alg,
+            shr = TylerShrinkage(; form = alg,
                                  intensity = ConditionNumberIntensity(; max_cond,
                                                                       joint_fit = rule))
             # No rule logs, because the joint fit converges at the intensity of the pilot.
@@ -2977,7 +2987,7 @@ end
             me = isnothing(centre) ? nothing : CustomValueExpectedReturns(; val = centre)
             ce = MinimumCovarianceDeterminant(; me, alpha = 0.9,
                                               shr = MinimumCovarianceDeterminantShrinkage(;
-                                                                                          tgt = tg))
+                                                                                          target = tg))
             @test cov(ce, X) ≈ cov(ce, X0) rtol = 1e-6
         end
         # The flags of a shrunk fit: values that differ by a rounding error are no outliers.
@@ -2991,7 +3001,7 @@ end
         # A target that is not diagonal, so its root mixes the assets.
         tgt = fill(0.3, 5, 5) + 0.7I
         ve = SimpleVariance()
-        shr(alg) = TylerShrinkage(; tgt, alg, intensity = 0.5)
+        shr(alg) = TylerShrinkage(; target = tgt, form = alg, intensity = 0.5)
         fits = (TylerCovariance(; ve), TylerCovariance(; ve, me = MedianExpectedReturns()),
                 TylerCovariance(; ve, shr = shr(tn)), TylerCovariance(; ve, shr = shr(pn)))
         for seed in 1:20, noise in (1e-17, 1e-16)
@@ -3058,7 +3068,7 @@ end
             r = StableRNG(seed)
             x = 0.2 .* randn(r, 1, 3)
             X = [repeat(x, 20); randn(r, 19, 3) .+ 0.3]
-            shr = TylerShrinkage(; alg, intensity = 0.5)
+            shr = TylerShrinkage(; form = alg, intensity = 0.5)
             res = StatsAPI.fit(TylerCovariance(; w, shr), X)
             @test res.mu == vec(x)
             @test all(iszero, res.w[1:20]) && all(>(0), res.w[21:39])
@@ -3092,7 +3102,7 @@ end
         # A heavy run that the others do not hold in balance raises, as its weight does. The
         # iterations stop off the observations, and the fit returned that iterate.
         Y = randn(StableRNG(1), 19, 5)
-        ce = TylerCovariance(; iters = 3)
+        ce = TylerCovariance(; max_iters = 3)
         @test_throws SingularFitError cov(ce, [fill(10.0, 6, 5); Y])
         # Three equal rows of 22 are light enough, so the fit warns of its iterations.
         @test isposdef(@test_logs (:warn,) match_mode = :any cov(ce, [fill(10.0, 3, 5); Y]))
@@ -3166,7 +3176,8 @@ end
             X = randn(StableRNG(s), Float32, 1000, 2)
             S64 = cov(TylerCovariance(), Float64.(X))
             for (iters, rtol) in ((3, 0.05), (5, 0.03))
-                S = with_logger(() -> cov(TylerCovariance(; iters), X), NullLogger())
+                S = with_logger(() -> cov(TylerCovariance(; max_iters = iters), X),
+                                NullLogger())
                 @test isposdef(S) && isapprox(S, S64; rtol)
             end
         end
@@ -3183,7 +3194,7 @@ end
         @test isnothing(POR.settled_iterate(Y, Y[2, :], Matrix(1.0I, 3, 3), ones(3), reg,
                                             1000, false))
         X = randn(StableRNG(1), Float32, 1000, 2)
-        @test_logs (:warn,) match_mode = :any cov(TylerCovariance(; iters = 5), X)
+        @test_logs (:warn,) match_mode = :any cov(TylerCovariance(; max_iters = 5), X)
     end
     # A window on which the second asset has no return on `m` days, and no asset has one on
     # the next day.
@@ -3272,15 +3283,15 @@ end
         d2, s = POR.unit_free_distances([1.0 2; 1 4; 1 6], [1.0, 2])
         @test d2 == [0, 1, 4]
         @test s == [1, 2]
-        # Iterations that `iters` cuts short read the same rows near the location in each unit.
+        # Iterations that `max_iters` cuts short read the same rows near the location in each unit.
         X = still(StableRNG(4), Float32, 60, 36)
         for u in (1.0f0, 1.0f3)
-            @test_throws SingularFitError cov(TylerCovariance(; iters = 5),
+            @test_throws SingularFitError cov(TylerCovariance(; max_iters = 5),
                                               in_unit(X, 2, u))
         end
         # The error names the field, because more iterations can find a fit.
-        cause = r"raise the field `iters` of `TylerCovariance`.*got 5"
-        @test_throws cause cov(TylerCovariance(; iters = 5), X)
+        cause = r"raise the field `max_iters` of `TylerCovariance`.*got 5"
+        @test_throws cause cov(TylerCovariance(; max_iters = 5), X)
         # Iterations that end at a singular shape have no fit.
         @test isnothing(POR.stalled_steps(X, X[1, :], [1.0 0; 0 0], nothing, ones(60),
                                           nothing, 1))
@@ -3379,7 +3390,7 @@ end
     end
     @testset "The first refusal names both bounds" begin
         ce(r) = TylerCovariance(; w = pweights([10.0; ones(4)]),
-                                shr = TylerShrinkage(; alg = pn, intensity = r))
+                                shr = TylerShrinkage(; form = pn, intensity = r))
         X = randn(rng, 5, 5)
         err = try
             cov(ce(0.15), X; mean = z(5))
@@ -3513,7 +3524,7 @@ end
     end
     @testset "a fit" begin
         X = randn(StableRNG(3054), 40, 4)
-        for shr in (nothing, TylerShrinkage(; alg = pn), TylerShrinkage()), v in large
+        for shr in (nothing, TylerShrinkage(; form = pn), TylerShrinkage()), v in large
             ce(w) = TylerCovariance(; shr, me = MedianExpectedReturns(), w)
             @test cov(ce(aweights(v)), X) ≈ cov(ce(aweights(float.(v))), X)
         end

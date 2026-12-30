@@ -206,7 +206,7 @@ Without this check, the dual solve of such a row runs to an unbounded multiplier
   - `lhs`: Left-hand side block, one row for each view and one column for each scenario.
   - `rhs`: Right-hand side vector, one target for each row of `lhs`.
   - `key`: Sense of the block, `:eq` or `:ineq`. An `:ineq` row is `<=`.
-  - `w`: Prior probabilities of the scenarios, or `nothing` to count every scenario. A caller resolves a [`DynamicAbstractWeights`](@ref) with [`get_observation_weights`](@ref) first.
+  - `w`: Prior probabilities of the scenarios, or `nothing` to count every scenario. A caller resolves an [`AbstractDynamicWeights`](@ref) with [`get_observation_weights`](@ref) first.
   - `label`: Callable that takes the index `k` of a row and returns its view, for the error message. The method calls it only for a row that it refuses.
   - `name`: The name of the view family, for the error message.
 

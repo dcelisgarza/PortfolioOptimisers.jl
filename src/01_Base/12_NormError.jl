@@ -3,13 +3,13 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for all norm-based error algorithms.
 
-All concrete and abstract types of norm-based error algorithms, such as the second-order cone error or the norm-one error, must subtype `NormError`.
+All concrete and abstract types of norm-based error algorithms, such as the second-order cone error or the norm-one error, must subtype `AbstractNormError`.
 
 # Interfaces
 
-To implement a new norm-based error algorithm, subtype `NormError` with a struct that holds its parameters, and implement the method below.
+To implement a new norm-based error algorithm, subtype `AbstractNormError` with a struct that holds its parameters, and implement the method below.
 
-  - `norm_factor(f::NormError, T::Number) -> Number`: Returns the divisor that scales the norm. A generic method already returns `1` for `T === nothing`.
+  - `norm_factor(f::AbstractNormError, T::Number) -> Number`: Returns the divisor that scales the norm. A generic method already returns `1` for `T === nothing`.
 
 `norm_error` computes the error for a value. In the JuMP model, `set_risk_constraints!` for [`TrackingRiskMeasure`](@ref) and `set_tracking_error_constraints!` for [`TrackingError`](@ref) build the error. All three read `norm_factor`, so a new norm declares its factor once.
 
@@ -23,7 +23,7 @@ To implement a new norm-based error algorithm, subtype `NormError` with a struct
   - [`norm_error`](@ref)
   - [`norm_factor`](@ref)
 """
-abstract type NormError <: AbstractEstimator end
+abstract type AbstractNormError <: AbstractEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -75,7 +75,7 @@ L2Norm
 
 # Related
 
-  - [`NormError`](@ref)
+  - [`AbstractNormError`](@ref)
   - [`SquaredL2Norm`](@ref)
   - [`L1Norm`](@ref)
   - [`LpNorm`](@ref)
@@ -88,7 +88,7 @@ L2Norm
   - $(ref_dict[:beasley2003]) Section 3.5.1, Equation 9.
   - $(ref_dict[:cajas2025]) Section 9.2, Equation 9.16.
 """
-@concrete struct L2Norm <: NormError
+@concrete struct L2Norm <: AbstractNormError
     """
     $(field_dict[:ddof])
     """
@@ -154,7 +154,7 @@ SquaredL2Norm
 
 # Related
 
-  - [`NormError`](@ref)
+  - [`AbstractNormError`](@ref)
   - [`L2Norm`](@ref)
   - [`L1Norm`](@ref)
   - [`LpNorm`](@ref)
@@ -166,7 +166,7 @@ SquaredL2Norm
   - $(ref_dict[:rudolf1999]) Section 2, Equation 2.
   - $(ref_dict[:cajas2025]) Section 9.2, Equation 9.16.
 """
-@concrete struct SquaredL2Norm <: NormError
+@concrete struct SquaredL2Norm <: AbstractNormError
     """
     $(field_dict[:ddof])
     """
@@ -230,7 +230,7 @@ L1Norm
 
 # Related
 
-  - [`NormError`](@ref)
+  - [`AbstractNormError`](@ref)
   - [`L2Norm`](@ref)
   - [`SquaredL2Norm`](@ref)
   - [`LpNorm`](@ref)
@@ -242,7 +242,7 @@ L1Norm
   - $(ref_dict[:rudolf1999]) Section 3, Equations 5 and 7a.
   - $(ref_dict[:cajas2025]) Section 9.2, Equation 9.17.
 """
-@concrete struct L1Norm <: NormError
+@concrete struct L1Norm <: AbstractNormError
     """
     $(field_dict[:ddof])
     """
@@ -308,7 +308,7 @@ LpNorm
 
 # Related
 
-  - [`NormError`](@ref)
+  - [`AbstractNormError`](@ref)
   - [`L1Norm`](@ref)
   - [`L2Norm`](@ref)
   - [`SquaredL2Norm`](@ref)
@@ -320,7 +320,7 @@ LpNorm
 
   - $(ref_dict[:beasley2003]) Section 3.5.1, Equation 9.
 """
-@concrete struct LpNorm <: NormError
+@concrete struct LpNorm <: AbstractNormError
     """
     $(field_dict[:p_rm])
     """
@@ -371,7 +371,7 @@ LInfNorm()
 
 # Related
 
-  - [`NormError`](@ref)
+  - [`AbstractNormError`](@ref)
   - [`LpNorm`](@ref)
   - [`L1Norm`](@ref)
   - [`L2Norm`](@ref)
@@ -383,18 +383,18 @@ LInfNorm()
 
   - $(ref_dict[:rudolf1999]) Section 3, Equations 6 and 7c.
 """
-struct LInfNorm <: NormError end
+struct LInfNorm <: AbstractNormError end
 """
     norm_error(f::L2Norm, a, b, T::Option{<:Number} = nothing)
     norm_error(f::SquaredL2Norm, a, b, T::Option{<:Number} = nothing)
     norm_error(::L1Norm, a, b, T::Option{<:Number} = nothing)
     norm_error(f::LpNorm, a, b, T::Option{<:Number} = nothing)
     norm_error(f::LInfNorm, a, b, T::Option{<:Number} = nothing)
-    norm_error(f::Option{<:NormError}, a, T::Option{<:Number} = nothing)
+    norm_error(f::Option{<:AbstractNormError}, a, T::Option{<:Number} = nothing)
 
 Compute the norm-based tracking error between a portfolio vector and a benchmark vector, of weights or of returns.
 
-`norm_error` takes the norm that `f` selects, and divides it by the [`norm_factor`](@ref) that the same `f` declares. Each [`NormError`](@ref) subtype names one pair of a norm and a factor. The three-argument form takes the norm of `a - b`. The two-argument form takes the norm of `a` alone, for a caller that already holds the deviation vector. In that form, `f = nothing` means an unweighted L2 norm.
+`norm_error` takes the norm that `f` selects, and divides it by the [`norm_factor`](@ref) that the same `f` declares. Each [`AbstractNormError`](@ref) subtype names one pair of a norm and a factor. The three-argument form takes the norm of `a - b`. The two-argument form takes the norm of `a` alone, for a caller that already holds the deviation vector. In that form, `f = nothing` means an unweighted L2 norm.
 
 # Mathematical definition
 
@@ -430,7 +430,7 @@ The method that Julia selects on the type of `f` is the algorithm, and every met
 
 # Arguments
 
-  - `f`: The norm-based error algorithm, a [`NormError`](@ref) subtype.
+  - `f`: The norm-based error algorithm, an [`AbstractNormError`](@ref) subtype.
   - `a`: The portfolio vector, or the deviation vector in the two-argument form.
   - `b`: The benchmark vector.
   - `T`: The optional number of observations.
@@ -451,7 +451,7 @@ julia> PortfolioOptimisers.norm_error(L1Norm(), [0.5, 0.5], [0.6, 0.4], 2)
 
 # Related
 
-  - [`NormError`](@ref)
+  - [`AbstractNormError`](@ref)
   - [`L1Norm`](@ref)
   - [`L2Norm`](@ref)
   - [`SquaredL2Norm`](@ref)
@@ -462,11 +462,11 @@ julia> PortfolioOptimisers.norm_error(L1Norm(), [0.5, 0.5], [0.6, 0.4], 2)
 """
 function norm_error end
 """
-    norm_factor(f::Union{Nothing, NormError}, T::Option{<:Number})
+    norm_factor(f::Union{Nothing, AbstractNormError}, T::Option{<:Number})
 
 Compute the denominator that scales a norm in [`norm_error`](@ref).
 
-This function is the one place that turns the optional observation count `T` into a divisor. [`norm_error`](@ref) and both JuMP models read it. Each [`NormError`](@ref) declares its own factor. The case `T === nothing` is a method, and not a branch inside a method. An earlier branch let `ifelse` evaluate `T - f.ddof` when `T` was `nothing`.
+This function is the one place that turns the optional observation count `T` into a divisor. [`norm_error`](@ref) and both JuMP models read it. Each [`AbstractNormError`](@ref) declares its own factor. The case `T === nothing` is a method, and not a branch inside a method. An earlier branch let `ifelse` evaluate `T - f.ddof` when `T` was `nothing`.
 
 # Algorithm
 
@@ -481,7 +481,7 @@ The method that Julia selects on the types of `f` and `T` is the algorithm. A `T
 
 # Arguments
 
-  - `f`: The norm-based error algorithm, a [`NormError`](@ref) subtype. `nothing` means an unweighted L2 norm.
+  - `f`: The norm-based error algorithm, an [`AbstractNormError`](@ref) subtype. `nothing` means an unweighted L2 norm.
   - `T`: The optional number of observations.
 
 # Returns
@@ -501,10 +501,10 @@ julia> PortfolioOptimisers.norm_factor(LInfNorm(), nothing)
 # Related
 
   - [`norm_error`](@ref)
-  - [`NormError`](@ref)
+  - [`AbstractNormError`](@ref)
   - [`Option`](@ref)
 """
-function norm_factor(::Union{Nothing, NormError}, ::Nothing)
+function norm_factor(::Union{Nothing, AbstractNormError}, ::Nothing)
     return 1
 end
 function norm_factor(::Nothing, T::Number)
@@ -567,4 +567,4 @@ function norm_error(f::LInfNorm, a, T::Option{<:Number} = nothing)
 end
 
 export L2Norm, SquaredL2Norm, L1Norm, LpNorm, LInfNorm
-public NormError, norm_factor
+public AbstractNormError, norm_factor

@@ -122,7 +122,7 @@ function mark_sdp_phylogeny!(model::JuMP.Model, plgs::Option{<:PlC_VecPlC};
     return nothing
 end
 """
-    mark_risk_minimised!(model::JuMP.Model, obj::ObjectiveFunction)
+    mark_risk_minimised!(model::JuMP.Model, obj::AbstractObjectiveFunction)
 
 Mark `risk_minimised` when the objective `obj` minimises the risk term.
 
@@ -148,7 +148,7 @@ Mark `risk_minimised` when the objective `obj` minimises the risk term.
   - [`set_sdp_phylogeny_constraints!`](@ref)
   - [`set_sdp_frc_phylogeny_constraints!`](@ref)
 """
-function mark_risk_minimised!(::JuMP.Model, ::ObjectiveFunction)
+function mark_risk_minimised!(::JuMP.Model, ::AbstractObjectiveFunction)
     return nothing
 end
 function mark_risk_minimised!(model::JuMP.Model, ::MinimumRisk)
@@ -256,7 +256,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Add the positive semidefinite (PSD) cone that lifts the decision vector of a [`FactorRiskContribution`](@ref) to a matrix variable.
 
-It is [`set_sdp_constraints!`](@ref) on the decision vector ``\\boldsymbol{z}``. That vector is the factor weights ``\\boldsymbol{w}_1`` when `flag = false`, and the factor weights followed by the off-factor weights ``\\boldsymbol{w}_2`` when `flag = true`. A second call returns the first call's matrix and adds nothing.
+It is [`set_sdp_constraints!`](@ref) on the decision vector ``\\boldsymbol{z}``. That vector is the factor weights ``\\boldsymbol{w}_1`` when `off_factor = nothing`, and the factor weights followed by the off-factor weights ``\\boldsymbol{w}_2`` otherwise. A second call returns the first call's matrix and adds nothing.
 
 The lift covers the whole decision vector because the asset weights are ``\\mathbf{P} \\boldsymbol{z}``, with ``\\mathbf{P}`` the basis of [`set_factor_risk_contribution_constraints!`](@ref). So ``\\mathrm{tr}(\\mathbf{P}^\\intercal \\mathbf{\\Sigma} \\mathbf{P} \\mathbf{W}_z)`` is the variance of the asset weights at rank one. A lift of ``\\boldsymbol{w}_1`` alone gives the variance of ``\\mathbf{B}_1 \\boldsymbol{w}_1`` only, and omits the off-factor weights. The leading ``N_f \\times N_f`` block of ``\\mathbf{W}_z`` is a lift of ``\\boldsymbol{w}_1`` by itself, because a principal submatrix of a PSD matrix is PSD. The factor phylogeny reads that block.
 
@@ -274,7 +274,7 @@ Where:
 
   - ``\\mathbf{M}_z``: The bordered ``(N_z + 1) \\times (N_z + 1)`` matrix.
   - ``\\mathbf{W}_z``: The symmetric ``N_z \\times N_z`` lifted matrix of the decision vector.
-  - ``\\boldsymbol{z}``: The decision vector, of length ``N_z``. ``N_z = N_f`` when `flag = false`, and ``N_z = N`` when `flag = true`.
+  - ``\\boldsymbol{z}``: The decision vector, of length ``N_z``. ``N_z = N_f`` when `off_factor = nothing`, and ``N_z = N`` otherwise.
   - $(math_dict[:w_1_factor])
   - $(math_dict[:w_2_off_factor])
   - $(math_dict[:k_budget])
@@ -330,7 +330,7 @@ function set_sdp_frc_constraints!(model::JuMP.Model)
     return frc_W
 end
 """
-    set_sdp_lift_corner!(model::JuMP.Model, obj::ObjectiveFunction, pr::AbstractPriorResult)
+    set_sdp_lift_corner!(model::JuMP.Model, obj::AbstractObjectiveFunction, pr::AbstractPriorResult)
 
 Register `sdp_corner`, the corner that a lifted variance takes under [`MaximumRatio`](@ref) when its `corner` is `nothing`.
 
@@ -370,7 +370,8 @@ Where:
   - [`set_maximum_ratio_normalisation!`](@ref)
   - [`maximum_ratio_normalisation`](@ref)
 """
-function set_sdp_lift_corner!(::JuMP.Model, ::ObjectiveFunction, ::AbstractPriorResult)
+function set_sdp_lift_corner!(::JuMP.Model, ::AbstractObjectiveFunction,
+                              ::AbstractPriorResult)
     return nothing
 end
 function set_sdp_lift_corner!(model::JuMP.Model, obj::MaximumRatio, pr::AbstractPriorResult)
@@ -383,17 +384,17 @@ function set_sdp_lift_corner!(model::JuMP.Model, obj::MaximumRatio, pr::Abstract
     return nothing
 end
 """
-    sdp_objective_lift_flag(model::JuMP.Model, ratio_alg::RatioFormulation,
+    sdp_objective_lift_flag(model::JuMP.Model, ratio_formulation::AbstractRatioFormulation,
                             settings::RiskMeasureSettings)
 
 Return `true` when a lifted variance states its objective term on the lift with a constant corner, [`set_sdp_objective_lift!`](@ref).
 
-The term needs that lift only when it is a positive term of the objective of a [`MaximumRatio`](@ref): `ratio_alg` is [`SquareRootRatio`](@ref), the head registered `sdp_corner` with [`set_sdp_lift_corner!`](@ref), `settings.rke` is `true` and `settings.scale > 0`. Under every other objective ``k`` is the constant ``1``, and the two lifts are one matrix. A bound needs degree one, so it reads the lift with the corner ``k``. A term with a negative scale is maximised, and only a bound holds a lifted matrix from above. [`LinearRatio`](@ref) gives `false`.
+The term needs that lift only when it is a positive term of the objective of a [`MaximumRatio`](@ref): `ratio_formulation` is [`SquareRootRatio`](@ref), the head registered `sdp_corner` with [`set_sdp_lift_corner!`](@ref), `settings.rke` is `true` and `settings.scale > 0`. Under every other objective ``k`` is the constant ``1``, and the two lifts are one matrix. A bound needs degree one, so it reads the lift with the corner ``k``. A term with a negative scale is maximised, and only a bound holds a lifted matrix from above. [`LinearRatio`](@ref) gives `false`.
 
 # Arguments
 
   - $(arg_dict[:model])
-  - `ratio_alg`: The `ratio_alg` of the measure.
+  - `ratio_formulation`: The `ratio_formulation` of the measure.
   - `settings`: The settings of the term that holds the measure, which are the settings of its range when the measure is a tail.
 
 # Returns
@@ -549,7 +550,7 @@ Where:
 
   - ``\\mathbf{M}_c``: The bordered ``(N_z + 1) \\times (N_z + 1)`` matrix.
   - ``\\mathbf{W}_c``: The symmetric ``N_z \\times N_z`` lifted matrix of the objective.
-  - ``\\boldsymbol{z}``: The decision vector, the factor weights, followed by the off-factor weights when `flag = true`.
+  - ``\\boldsymbol{z}``: The decision vector, the factor weights, followed by the off-factor weights when `off_factor` is not `nothing`.
   - ``c``: The corner, `corner` when it is a number and the `sdp_corner` of [`set_sdp_lift_corner!`](@ref) when it is `nothing`.
 
 # JuMP formulation
@@ -702,7 +703,7 @@ function set_sdp_phylogeny_constraints!(model::JuMP.Model, plgs::Option{<:PlC_Ve
         A = pl.A
         state_set!(model, prefix, :sdp_plg_, i, JuMP.@constraint(model, sc * A ⊙ W == 0))
         if !held
-            p = pl.p
+            p = pl.pen
             plp = state_set!(model, prefix, :sdp_plg_p_, i,
                              JuMP.@expression(model, p * LinearAlgebra.tr(W)))
             add_to_objective_penalty!(model, plp)
@@ -741,7 +742,7 @@ It is [`set_sdp_phylogeny_constraints!`](@ref) on the factor weights, with the s
 
 Where:
 
-  - ``\\mathbf{W}_f``: The leading ``N_f \\times N_f`` block of `frc_W`, the lifted matrix of the factor weights, ``\\mathbf{W}_f \\succeq \\boldsymbol{w}_1\\boldsymbol{w}_1^\\intercal / k``. It is the whole of `frc_W` when `flag = false`.
+  - ``\\mathbf{W}_f``: The leading ``N_f \\times N_f`` block of `frc_W`, the lifted matrix of the factor weights, ``\\mathbf{W}_f \\succeq \\boldsymbol{w}_1\\boldsymbol{w}_1^\\intercal / k``. It is the whole of `frc_W` when `off_factor = nothing`.
   - $(math_dict[:w_1_factor])
   - ``\\mathbf{A}``: The relatedness matrix of the entry over the factors, symmetric with a zero diagonal.
   - ``p``: The penalty of the entry.
@@ -779,7 +780,7 @@ function set_sdp_frc_phylogeny_constraints!(model::JuMP.Model,
         return nothing
     end
     sc = get_constraint_scale(model)
-    # The lift covers the off-factor weights under `flag = true`. The rows and the penalty
+    # The lift covers the off-factor weights when the model has them. The rows and the penalty
     # read its factor block alone.
     Nf = length(shared_get(model, :w1))
     lp = nested_prefix(Symbol(""), :lift_)
@@ -798,7 +799,7 @@ function set_sdp_frc_phylogeny_constraints!(model::JuMP.Model,
         state_set!(model, Symbol(""), :frc_sdp_plg_, i,
                    JuMP.@constraint(model, sc * A ⊙ W == 0))
         if !held
-            p = pl.p
+            p = pl.pen
             plp = state_set!(model, Symbol(""), :frc_sdp_plg_p_, i,
                              JuMP.@expression(model, p * LinearAlgebra.tr(W)))
             add_to_objective_penalty!(model, plp)

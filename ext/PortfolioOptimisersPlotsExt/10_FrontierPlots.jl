@@ -2,8 +2,8 @@
 ## Portfolio dashboard (multi-panel composite)
 ## ────────────────────────────────────────────────────────────────────────────
 
-function PortfolioOptimisers.plot_portfolio_dashboard(res::OptimisationResult, rd::Pr_RR;
-                                                      ts = 1:size(rd.X, 1),
+function PortfolioOptimisers.plot_portfolio_dashboard(res::AbstractOptimisationResult,
+                                                      rd::Pr_RR; ts = 1:size(rd.X, 1),
                                                       nx = 1:size(rd.X, 2),
                                                       r::PortfolioOptimisers.BaseRM_VecBaseRM = Variance(),
                                                       compound::Bool = false,
@@ -14,7 +14,7 @@ function PortfolioOptimisers.plot_portfolio_dashboard(res::OptimisationResult, r
                                                       alpha::Number = 0.05,
                                                       kappa::Number = 0.3,
                                                       rw::Option{<:ObsWeights} = nothing,
-                                                      sca::Option{<:Scalariser} = nothing,
+                                                      sca::Option{<:AbstractScalariser} = nothing,
                                                       strict::Bool = false, kwargs...)
     _, w, rd, fees, nx = result_investable_view(res, rd, nothing, nx)
     if isa(rd, ReturnsResult)
@@ -44,13 +44,13 @@ end
 ## Efficient frontier
 ## ────────────────────────────────────────────────────────────────────────────
 
-function PortfolioOptimisers.plot_efficient_frontier(res_vec::AbstractVector{<:OptimisationResult},
+function PortfolioOptimisers.plot_efficient_frontier(res_vec::AbstractVector{<:AbstractOptimisationResult},
                                                      pr::Pr_RR;
                                                      x::PortfolioOptimisers.BaseRM_VecBaseRM = Variance(),
                                                      y::PortfolioOptimisers.BaseRM_VecBaseRM = ExpectedReturn(),
                                                      c::PortfolioOptimisers.BaseRM_VecBaseRM = ExpectedReturnRiskRatio(;
-                                                                                                                       rk = x,
-                                                                                                                       rt = ArithmeticReturn(),
+                                                                                                                       r = x,
+                                                                                                                       ret = ArithmeticReturn(),
                                                                                                                        rf = 0),
                                                      slv::Option{<:Slv_VecSlv} = nothing,
                                                      fees::Option{<:Fees} = nothing,
@@ -105,13 +105,13 @@ function efficient_frontier_plot(xr::VecNum, yr::VecNum, cr::VecNum, xname::Abst
     end
     return plt
 end
-function PortfolioOptimisers.plot_efficient_frontier(res_vec::AbstractVector{<:OptimisationResult},
+function PortfolioOptimisers.plot_efficient_frontier(res_vec::AbstractVector{<:AbstractOptimisationResult},
                                                      ::ReturnsResult;
                                                      x::PortfolioOptimisers.BaseRM_VecBaseRM = Variance(),
                                                      y::PortfolioOptimisers.BaseRM_VecBaseRM = ExpectedReturn(),
                                                      c::PortfolioOptimisers.BaseRM_VecBaseRM = ExpectedReturnRiskRatio(;
-                                                                                                                       rk = x,
-                                                                                                                       rt = ArithmeticReturn(),
+                                                                                                                       r = x,
+                                                                                                                       ret = ArithmeticReturn(),
                                                                                                                        rf = 0),
                                                      slv::Option{<:Slv_VecSlv} = nothing,
                                                      fees::Option{<:Fees} = nothing,
@@ -151,8 +151,8 @@ function PortfolioOptimisers.plot_efficient_frontier(w::VecVecNum, pr::Pr_RR;
                                                      x::PortfolioOptimisers.BaseRM_VecBaseRM = Variance(),
                                                      y::PortfolioOptimisers.BaseRM_VecBaseRM = ExpectedReturn(),
                                                      c::PortfolioOptimisers.BaseRM_VecBaseRM = ExpectedReturnRiskRatio(;
-                                                                                                                       rk = x,
-                                                                                                                       rt = ArithmeticReturn(),
+                                                                                                                       r = x,
+                                                                                                                       ret = ArithmeticReturn(),
                                                                                                                        rf = 0),
                                                      slv::Option{<:Slv_VecSlv} = nothing,
                                                      fees::Option{<:Fees} = nothing,
@@ -176,7 +176,8 @@ function PortfolioOptimisers.plot_efficient_frontier(w::VecVecNum, pr::Pr_RR;
                                    measure_label(c); min_risk = min_risk,
                                    max_score = max_score, kwargs...)
 end
-function PortfolioOptimisers.plot_efficient_frontier(res::OptimisationResult, pr::Pr_RR;
+function PortfolioOptimisers.plot_efficient_frontier(res::AbstractOptimisationResult,
+                                                     pr::Pr_RR;
                                                      fees::Option{<:Fees} = nothing,
                                                      kwargs...)
     imsk, w, pr, fees = result_investable_view(res, pr, fees)
@@ -186,7 +187,7 @@ function PortfolioOptimisers.plot_efficient_frontier(res::OptimisationResult, pr
                                                                               nothing),
                                                        kwargs...)
 end
-function PortfolioOptimisers.plot_efficient_frontier(res::OptimisationResult,
+function PortfolioOptimisers.plot_efficient_frontier(res::AbstractOptimisationResult,
                                                      ::ReturnsResult;
                                                      fees::Option{<:Fees} = nothing,
                                                      kwargs...)

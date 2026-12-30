@@ -49,14 +49,14 @@
     rf = 4.2 / 100 / 252
     algs = [BasicRelaxedRiskBudgeting(), RegularisedRelaxedRiskBudgeting(),
             RegularisedPenalisedRelaxedRiskBudgeting(),
-            RegularisedPenalisedRelaxedRiskBudgeting(; p = 50)]
+            RegularisedPenalisedRelaxedRiskBudgeting(; pen = 50)]
     @testset "Asset Risk Budgeting" begin
         df = CSV.read(joinpath(@__DIR__, "./assets/RelaxedAssetRiskBudgeting1.csv.gz"),
                       DataFrame)
         r = factory(StandardDeviation(), pr, slv)
         for (i, alg) in enumerate(algs)
             opt = JuMPOptimiser(; pe = pr, slv = slv)
-            rb = RelaxedRiskBudgeting(; opt = opt, alg = alg)
+            rb = RelaxedRiskBudgeting(; opt = opt, relaxation = alg)
             res = optimise(rb)
             @test isa(res.retcode, OptimisationSuccess)
             rkc = risk_contribution(r, res.w, pr.X)
@@ -97,7 +97,7 @@
                                       rba = AssetRiskBudgeting(;
                                                                rkb = RiskBudget(;
                                                                                 val = 20:-1:1)),
-                                      alg = alg)
+                                      relaxation = alg)
             res = optimise(rb)
             @test isa(res.retcode, OptimisationSuccess)
             rkc = risk_contribution(r, res.w, pr.X)
@@ -127,7 +127,7 @@
             @test success
         end
 
-        res = optimise(RelaxedRiskBudgeting(; wi = w0,
+        res = optimise(RelaxedRiskBudgeting(; w_ini = w0,
                                             opt = JuMPOptimiser(; pe = pr,
                                                                 slv = Solver(;
                                                                              solver = Clarabel.Optimizer,
@@ -147,7 +147,7 @@
                             wb = WeightBounds(; lb = nothing, ub = nothing))
         rr = regression(StepwiseRegression(), rd)
         for (i, alg) in enumerate(algs)
-            rb = RelaxedRiskBudgeting(; opt = opt, alg = alg,
+            rb = RelaxedRiskBudgeting(; opt = opt, relaxation = alg,
                                       rba = FactorRiskBudgeting(; re = rr))
             res = optimise(rb, rd)
             rkc = factor_risk_contribution(factory(r, pr, slv), res.w, pr.X;
@@ -175,7 +175,7 @@
         df = CSV.read(joinpath(@__DIR__, "./assets/RelaxedFactorRiskBudgeting2.csv.gz"),
                       DataFrame)
         for (i, alg) in enumerate(algs)
-            rb = RelaxedRiskBudgeting(; opt = opt, alg = alg,
+            rb = RelaxedRiskBudgeting(; opt = opt, relaxation = alg,
                                       rba = FactorRiskBudgeting(; re = rr,
                                                                 rkb = RiskBudget(;
                                                                                  val = 1:5)))
@@ -203,7 +203,7 @@
         end
     end
     @testset "Factor Risk Budgeting prices the off-factor weights (#1351)" begin
-        # Under `flag = true` the asset weights are `b1 * w1 + b2 * w2`. The risk cone read
+        # Under `FreeOffFactor()` the asset weights are `b1 * w1 + b2 * w2`. The risk cone read
         # `b1 * w1` alone, so `psi` sat 3 % below the standard deviation of the returned
         # weights under the default long-only bounds.
         res = optimise(RelaxedRiskBudgeting(; opt = JuMPOptimiser(; pe = pr, slv = slv),
@@ -212,7 +212,7 @@
         @test isapprox(PortfolioOptimisers.JuMP.value(res.model[:psi]),
                        sqrt(dot(res.w, pr.sigma, res.w)); rtol = 1e-6)
 
-        # With `hedge = true` the off-factor weights are the minimum-variance hedge of the
+        # With `HedgedOffFactor()` the off-factor weights are the minimum-variance hedge of the
         # factor exposures. With no weight bound, the log-barrier optimum under the variance
         # meets those rows already, and the relaxation reaches it.
         opt = JuMPOptimiser(; pe = pr, slv = slv,
@@ -222,11 +222,13 @@
         rb = optimise(RiskBudgeting(; opt = opt, r = Variance(),
                                     rba = FactorRiskBudgeting(; re = rr)), rd)
         rbh = optimise(RiskBudgeting(; opt = opt, r = Variance(),
-                                     rba = FactorRiskBudgeting(; re = rr, hedge = true)),
+                                     rba = FactorRiskBudgeting(; re = rr,
+                                                               off_factor = HedgedOffFactor())),
                        rd)
         rrbh = optimise(RelaxedRiskBudgeting(; opt = opt,
                                              rba = FactorRiskBudgeting(; re = rr,
-                                                                       hedge = true)), rd)
+                                                                       off_factor = HedgedOffFactor())),
+                        rd)
         @test isa(rrbh.retcode, OptimisationSuccess)
         @test isapprox(rbh.w, rb.w; rtol = 1e-4)
         @test isapprox(rrbh.w, rb.w; rtol = 1e-4)

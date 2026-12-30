@@ -34,8 +34,8 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Dates, Clarabel, JuM
                  check_sol = (; allow_local = true, allow_almost = true))
 
     # The library's path after t rows is the allocation held during period t + 1.
-    function libpath(alg; kw...)
-        opt = OPS(; alg = alg, kw...)
+    function libpath(rule; kw...)
+        opt = OPS(; rule = rule, kw...)
         W = zeros(T, N)
         W[1, :] .= 1 / N
         for t in 1:(T - 1)
@@ -116,20 +116,20 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Dates, Clarabel, JuM
         @test_throws TypeError ForecastGradient(;
                                                 me = Online(;
                                                             est = SimpleExpectedReturns()))
-        @test_throws DomainError HintResidualRate(; rmax = 0)
+        @test_throws DomainError HintResidualRate(; max_r = 0)
         @test po.projection_geometry(os) == EntropicProjection()
         @test po.rows_needed(os) == 0
         @test po.rows_needed(MirrorDescent(; predictor = MeanGradient())) == 0
         fg = MirrorDescent(;
                            predictor = ForecastGradient(;
                                                         me = PriceLevelExpectedReturns(;
-                                                                                       alg = MovingAverage(;
-                                                                                                           window = 3))))
+                                                                                       stat = MovingAverage(;
+                                                                                                            window = 3))))
         @test po.rows_needed(fg) == 2
         # The hint-residual rate on a bare rule is refused at its first read, by name.
         @test_throws ArgumentError optimise(OPS(;
-                                                alg = MirrorDescent(;
-                                                                    eta = HintResidualRate())),
+                                                rule = MirrorDescent(;
+                                                                     eta = HintResidualRate())),
                                             rows(rd, 1:2))
     end
 
@@ -233,7 +233,7 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Dates, Clarabel, JuM
                                                                          ub = ones(N)), s)
         end
         @test maxerr(W, Wh) < 1e-12
-        o = po.partial_fit!(OPS(; alg = AdaptiveSubgradient()), rows(rd, 1:7))
+        o = po.partial_fit!(OPS(; rule = AdaptiveSubgradient()), rows(rd, 1:7))
         @test isa(o.cache.st, po.AdaptiveSubgradientState)
         @test o.cache.st.n == 7 && length(o.cache.st.s) == N
         @test all(o.cache.st.s .> 0)
@@ -256,7 +256,7 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Dates, Clarabel, JuM
         @test isapprox(po.project(po.DiagonalProjection(h), pset, q, q),
                        po.project(po.DiagonalProjection(h), resolve(cap, N), q, q);
                        atol = 1e-6)
-        r = optimise(OPS(; alg = AdaptiveSubgradient(),
+        r = optimise(OPS(; rule = AdaptiveSubgradient(),
                          set = ProgrammeAllocationSet(; slv = slv,
                                                       tn = Turnover(; w = zeros(4),
                                                                     val = 0.02))),
@@ -360,10 +360,11 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Dates, Clarabel, JuM
         rdn = ReturnsResult(; nx = nx, X = Rn, ts = ts[1:3],
                             pnl = AssetPanel(; amsk = am, emsk = copy(am)))
         risk = RiskLoss(; window = 10)
-        o2 = po.partial_fit!(OPS(; alg = AdaptiveSubgradient(; obj = risk)), rows(rdn, 1:2))
+        o2 = po.partial_fit!(OPS(; rule = AdaptiveSubgradient(; obj = risk)),
+                             rows(rdn, 1:2))
         @test o2.cache.w == [0.0, 0.0, 1.0, 0.0]
         @test o2.cache.st.s[4] == 0
-        lim(d) = optimise(OPS(; alg = AdaptiveSubgradient(; delta = d, obj = risk)), rdn).w
+        lim(d) = optimise(OPS(; rule = AdaptiveSubgradient(; delta = d, obj = risk)), rdn).w
         @test maxerr(lim(0), lim(1e-12)) < 1e-9
         # A programme set that fits a prior reduces the geometry to its Investable Mask, the
         # diagonal and the Gram matrix alike.
@@ -372,7 +373,7 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Dates, Clarabel, JuM
                                                   settings = RiskMeasureSettings(;
                                                                                  ub = 1.0)))
         for d in (0, 1e-3)
-            wp = optimise(OPS(; alg = AdaptiveSubgradient(; delta = d, obj = risk),
+            wp = optimise(OPS(; rule = AdaptiveSubgradient(; delta = d, obj = risk),
                               set = pce), rdn).w
             @test isapprox(sum(wp), 1; atol = 1e-8) && wp[4] == 0
         end
@@ -382,7 +383,7 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Dates, Clarabel, JuM
         Rg[.!amg] .= NaN
         rdg = ReturnsResult(; nx = nx, X = Rg, ts = ts[1:6],
                             pnl = AssetPanel(; amsk = amg, emsk = copy(amg)))
-        wg = optimise(OPS(; alg = NewtonStep(; proj = GramProjection(; slv = slv)),
+        wg = optimise(OPS(; rule = NewtonStep(; proj = GramProjection(; slv = slv)),
                           set = pce), rdg).w
         @test isapprox(sum(wg), 1; atol = 1e-8) && wg[4] == 0
         # The Gram view: at w_Z = 0 the full norm and the reduced one differ by a constant.
@@ -485,7 +486,7 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Dates, Clarabel, JuM
             @test maxerr(libpath(MirrorDescent(; kw..., predictor = FlatHint())), b) < 1e-14
         end
         # A forecast hint moves the path off the plain step and keeps it on the simplex.
-        me = PriceLevelExpectedReturns(; alg = MovingAverage(; window = 3))
+        me = PriceLevelExpectedReturns(; stat = MovingAverage(; window = 3))
         a = libpath(GradientProjection(; eta = 0.1,
                                        predictor = ForecastGradient(; me = me)))
         b = libpath(GradientProjection(; eta = 0.1))
@@ -518,7 +519,7 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Dates, Clarabel, JuM
         u ./= sum(u)
         @test isapprox(stα.u, u; atol = 1e-15)
         @test isapprox(wα, 0.8 .* u .+ 0.1; atol = 1e-15)
-        o = po.partial_fit!(OPS(; alg = algα), rows(rd, 1:5))
+        o = po.partial_fit!(OPS(; rule = algα), rows(rd, 1:5))
         @test isapprox(o.cache.w, 0.8 .* o.cache.st.u .+ 0.2 / N; atol = 1e-15)
     end
 
@@ -548,8 +549,8 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Dates, Clarabel, JuM
         algf = ExponentiatedGradient(; md...,
                                      predictor = ForecastGradient(;
                                                                   me = PriceLevelExpectedReturns(;
-                                                                                                 alg = ExponentialMovingAverage(;
-                                                                                                                                alpha = 0.5))))
+                                                                                                 stat = ExponentialMovingAverage(;
+                                                                                                                                 alpha = 0.5))))
         stf = po.rule_state_seed(algf, fill(1 / N, N))
         @test isa(stf.ps, po.ForecasterState)
         for t in 1:3
@@ -574,9 +575,9 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Dates, Clarabel, JuM
     end
 
     @testset "The hint-residual rate and the schedules of the optimistic step" begin
-        # Corollary 2: η_t = rmax · min(1 / (√S_{t−1} + √S_{t−2}), 1), the cap before any
+        # Corollary 2: η_t = max_r · min(1 / (√S_{t−1} + √S_{t−2}), 1), the cap before any
         # residual accrues.
-        sched = HintResidualRate(; rmax = 0.5)
+        sched = HintResidualRate(; max_r = 0.5)
         alg = GradientProjection(; eta = sched, predictor = LastGradient())
         w = [0.5, 0.5]
         st = po.rule_state_seed(alg, w)
@@ -627,19 +628,19 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Dates, Clarabel, JuM
         dt = DoublingTrickRate(; N = 2)
         first_stage = po.doubling_stage(dt, 1)[2]
         algd = ExponentiatedGradient(; eta = dt, predictor = LastGradient())
-        o = po.partial_fit!(OPS(; alg = algd), rows(rd, 1:first_stage))
+        o = po.partial_fit!(OPS(; rule = algd), rows(rd, 1:first_stage))
         @test o.cache.st.n == first_stage
         @test o.cache.st.v == o.cache.st.w0 && o.cache.st.u == o.cache.st.w0
         @test o.cache.st.res == [0.0, 0.0] && all(iszero, o.cache.st.m)
-        o = po.partial_fit!(OPS(; alg = algd), rows(rd, 1:(first_stage - 1)))
+        o = po.partial_fit!(OPS(; rule = algd), rows(rd, 1:(first_stage - 1)))
         @test o.cache.st.v != o.cache.st.w0
         # The self-confident rate reads the carrier of the optimistic step.
         Wsc = libpath(ExponentiatedGradient(; eta = SelfConfidentRate(),
                                             predictor = LastGradient()))
         @test all(isapprox.(sum(Wsc; dims = 2), 1; atol = 1e-12))
         osc = po.partial_fit!(OPS(;
-                                  alg = ExponentiatedGradient(; eta = SelfConfidentRate(),
-                                                              predictor = LastGradient())),
+                                  rule = ExponentiatedGradient(; eta = SelfConfidentRate(),
+                                                               predictor = LastGradient())),
                               rows(rd, 1:6))
         @test osc.cache.st.s[1] > 0 && osc.cache.st.s[2] == log(N)
         # Under the mean-gradient hint the residual sum is at most ‖g₁‖² plus twice the
@@ -658,7 +659,7 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Dates, Clarabel, JuM
     end
 
     @testset "The batch-online identity at block sizes 10, 7 and 1" begin
-        me = PriceLevelExpectedReturns(; alg = MovingAverage(; window = 3))
+        me = PriceLevelExpectedReturns(; stat = MovingAverage(; window = 3))
         for alg in (AdaptiveSubgradient(), AdaptiveSubgradient(; delta = 0.5, eta = 0.3),
                     MirrorDescent(; predictor = LastGradient()),
                     GradientProjection(; eta = 0.2, predictor = LastGradient()),
@@ -668,7 +669,7 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Dates, Clarabel, JuM
                                        predictor = ForecastGradient(; me = me)),
                     MirrorDescent(; proj = LogBarrierProjection(), alpha = 0.1,
                                   predictor = LastGradient()))
-            opt = OPS(; alg = alg)
+            opt = OPS(; rule = alg)
             o = po.partial_fit!(opt, rows(rd, 1:10))
             o = po.partial_fit!(o, rows(rd, 11:17))
             o = po.partial_fit!(o, rows(rd, 18:18))
@@ -682,9 +683,9 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Dates, Clarabel, JuM
     @testset "The carrier's views and copies, and the optimistic step as an expert" begin
         # A windowed forecaster is refit from the head's rows, so its carrier is
         # `nothing`; a folding one rides on the carrier and is viewed with it.
-        me = PriceLevelExpectedReturns(; alg = MovingAverage(; window = 3))
+        me = PriceLevelExpectedReturns(; stat = MovingAverage(; window = 3))
         alg = GradientProjection(; eta = 0.1, predictor = ForecastGradient(; me = me))
-        o = po.partial_fit!(OPS(; alg = alg), rows(rd, 1:8))
+        o = po.partial_fit!(OPS(; rule = alg), rows(rd, 1:8))
         st = o.cache.st
         @test isnothing(st.ps)
         v = po.port_opt_view(o, [2, 4])
@@ -693,9 +694,9 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Dates, Clarabel, JuM
         @test isapprox(sum(v.cache.st.u), 1; atol = 1e-12)
         @test v.cache.st.res == st.res
         of = po.partial_fit!(OPS(;
-                                 alg = MirrorDescent(;
-                                                     predictor = ForecastGradient(;
-                                                                                  me = SimpleExpectedReturns()))),
+                                 rule = MirrorDescent(;
+                                                      predictor = ForecastGradient(;
+                                                                                   me = SimpleExpectedReturns()))),
                              rows(rd, 1:8))
         @test isa(of.cache.st.ps, po.ForecasterState)
         vf = po.port_opt_view(of, [2, 4])
@@ -707,7 +708,7 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Dates, Clarabel, JuM
         @test any(!iszero, st.m) && st.res[1] > 0
         @test_throws ArgumentError po.merge_states(st, st)
         # A mean-gradient carrier is sliced and copied as a vector.
-        om = po.partial_fit!(OPS(; alg = MirrorDescent(; predictor = MeanGradient())),
+        om = po.partial_fit!(OPS(; rule = MirrorDescent(; predictor = MeanGradient())),
                              rows(rd, 1:8))
         vm = po.port_opt_view(om, [1, 2])
         @test vm.cache.st.ps == om.cache.st.ps[1:2]
@@ -717,11 +718,11 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Dates, Clarabel, JuM
         mix = ExpertMixture(;
                             experts = [AdaptiveSubgradient(),
                                        MirrorDescent(; predictor = LastGradient())])
-        r = optimise(OPS(; alg = mix), rows(rd, 1:6))
+        r = optimise(OPS(; rule = mix), rows(rd, 1:6))
         @test isapprox(sum(r.w), 1; atol = 1e-12)
         mixw = ExpertMixture(; experts = [ConstantRebalancedPortfolio(), BuyAndHold()],
-                             alg = MirrorDescent(; predictor = LastGradient()))
-        r = optimise(OPS(; alg = mixw), rows(rd, 1:6))
+                             weighting = MirrorDescent(; predictor = LastGradient()))
+        r = optimise(OPS(; rule = mixw), rows(rd, 1:6))
         @test isapprox(sum(r.w), 1; atol = 1e-12)
         # Both rules step on a Risk Loss over the head's rows, and stay on the simplex.
         for a in (AdaptiveSubgradient(; obj = RiskLoss(; window = 8)),
@@ -735,7 +736,7 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Dates, Clarabel, JuM
         # The rules run through the walk-forward at test_size = 1.
         cv = IndexWalkForward(4, 1)
         for a in (AdaptiveSubgradient(), MirrorDescent(; predictor = LastGradient()))
-            pr = cross_val_predict(OPS(; alg = a), rd, cv)
+            pr = cross_val_predict(OPS(; rule = a), rd, cv)
             @test isa(pr, MultiPeriodPredictionResult)
             @test length(pr.pred) == T - 4
         end
@@ -803,10 +804,11 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Statistics, StatsBas
         @test po.leader_min_rows(MeanRisk(;
                                           opt = JuMPOptimiser(; pe = EmpiricalPrior(),
                                                               slv = slv))) == 2
-        @test alg.sel == LastRows(; W = 6)
+        @test alg.sel == LastRows(; window = 6)
         @test alg.gamma == 0
         @test isa(alg.opt.obj, MaximumUtility) && alg.opt.obj.l == 0.25
-        @test isa(alg.opt.r, Variance) && isa(alg.opt.r.alg, QuadraticRiskExpression)
+        @test isa(alg.opt.r, Variance) &&
+              isa(alg.opt.r.formulation, QuadraticRiskExpression)
         @test isa(alg.opt.opt.pe, LowDimensionEnsemblePrior)
         @test alg.opt.opt.fees.tn.val == 0.002
         @test alg.opt.opt.fees.tn.w == fill(0.25, N)
@@ -1099,24 +1101,24 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Statistics, StatsBas
         pe = LowDimensionEnsemblePrior(; n_subsystems = 60, seed = 5)
         alg = LowDimensionEnsemblePortfolio(; N = N, slv = slv, pe = pe)
         # Below three rows the rule answers the uniform portfolio; from three it solves.
-        @test optimise(OPS(; alg = alg), rows(rd, 1:1)).w == fill(0.25, N)
-        @test optimise(OPS(; alg = alg), rows(rd, 1:2)).w == fill(0.25, N)
-        w3 = optimise(OPS(; alg = alg), rows(rd, 1:3)).w
+        @test optimise(OPS(; rule = alg), rows(rd, 1:1)).w == fill(0.25, N)
+        @test optimise(OPS(; rule = alg), rows(rd, 1:2)).w == fill(0.25, N)
+        w3 = optimise(OPS(; rule = alg), rows(rd, 1:3)).w
         @test isapprox(sum(w3), 1; atol = 1e-8) && !isapprox(w3, fill(0.25, N); atol = 1e-3)
-        res = optimise(OPS(; alg = alg), rd)
+        res = optimise(OPS(; rule = alg), rd)
         @test isa(res.retcode, OptimisationSuccess)
         @test isapprox(sum(res.w), 1; atol = 1e-8)
         @test minimum(res.w) >= -1e-8
         # The last update re-solves on the last six rows with the Price-Adjusted Allocation
         # of the previous target as the fee's reference.
-        prev = optimise(OPS(; alg = alg), rows(rd, 1:(T - 1))).w
+        prev = optimise(OPS(; rule = alg), rows(rd, 1:(T - 1))).w
         X = 1 .+ R
         wh = prev .* X[T, :] ./ dot(prev, X[T, :])
         set = po.resolve_allocation_set(BoundedAllocationSet(), N, false, Float64)
         bhand, = po.leader_allocation(alg.opt, rows(rd, (T - 5):T), wh, set, rd, nothing)
         @test isapprox(res.w, bhand; atol = 1e-6)
         # The head's set enters the programme.
-        wcap = optimise(OPS(; alg = alg,
+        wcap = optimise(OPS(; rule = alg,
                             set = ProgrammeAllocationSet(; slv = slv,
                                                          wb = WeightBounds(0, 0.5))),
                         rows(rd, 1:10)).w

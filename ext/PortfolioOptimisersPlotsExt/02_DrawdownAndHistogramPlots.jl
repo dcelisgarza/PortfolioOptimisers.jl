@@ -8,9 +8,9 @@ function PortfolioOptimisers.plot_drawdowns(w::ArrNum, rd::ReturnsResult,
     ret = calc_net_returns(w, filter_held_gaps(w, rd.X, strict; nx = rd.nx), fees)
     return PortfolioOptimisers.plot_drawdowns(ret; ts = ts, kwargs...)
 end
-function PortfolioOptimisers.plot_drawdowns(res::OptimisationResult, rd::ReturnsResult;
-                                            compound::Bool = false, alpha::Number = 0.05,
-                                            kappa::Number = 0.3,
+function PortfolioOptimisers.plot_drawdowns(res::AbstractOptimisationResult,
+                                            rd::ReturnsResult; compound::Bool = false,
+                                            alpha::Number = 0.05, kappa::Number = 0.3,
                                             rw::Option{<:ObsWeights} = nothing, kwargs...)
     _, w, rd, fees = result_investable_view(res, rd)
     return PortfolioOptimisers.plot_drawdowns(w, rd, fees; compound = compound,
@@ -34,8 +34,9 @@ function PortfolioOptimisers.plot_histogram(w::ArrNum, rd::ReturnsResult,
     ret = calc_net_returns(w, filter_held_gaps(w, rd.X, strict; nx = rd.nx), fees)
     return PortfolioOptimisers.plot_histogram(ret; kwargs...)
 end
-function PortfolioOptimisers.plot_histogram(res::OptimisationResult, rd::ReturnsResult;
-                                            alpha::Number = 0.05, kappa::Number = 0.3,
+function PortfolioOptimisers.plot_histogram(res::AbstractOptimisationResult,
+                                            rd::ReturnsResult; alpha::Number = 0.05,
+                                            kappa::Number = 0.3,
                                             rw::Option{<:ObsWeights} = nothing,
                                             points::Integer = 0, reference::Bool = true,
                                             kwargs...)
@@ -116,7 +117,7 @@ function PortfolioOptimisers.plot_drawdowns(ret::VecNum; ts::AbstractVector,
                     kwargs...)
     end
     cret = cumulative_returns(ret, compound)
-    dd = drawdowns(cret, compound; cX = true) .* 100
+    dd = drawdowns(cret, compound; cumulative = true) .* 100
 
     losses = if !compound
         [AverageDrawdown(; w = rw)(ret), UlcerIndex(; w = rw)(ret),
@@ -212,7 +213,7 @@ function PortfolioOptimisers.plot_histogram(ret::VecNum; alpha::Number = 0.05,
     mu_r, sigma_r, D = histogram_moments(ret, rw)
     mir, mar = extrema(ret)
     x_range = range(mir, mar; length = npts)
-    mad = LowOrderMoment(; w = rw, alg = MeanAbsoluteDeviation())(ret)
+    mad = LowOrderMoment(; w = rw, moment = MeanAbsoluteDeviation())(ret)
     gmd = OrderedWeightsArray(; w = rw)(ret)
 
     losses = [ValueatRisk(; w = rw, alpha = alpha)(ret),
@@ -331,68 +332,68 @@ end
 function PortfolioOptimisers.plot_rolling_drawdowns(w::ArrNum, X::MatNum,
                                                     fees::Option{<:Fees} = nothing;
                                                     ts::AbstractVector = 1:size(X, 1),
-                                                    rolling::Integer = 0,
+                                                    window::Integer = 0,
                                                     compound::Bool = false,
                                                     strict::Bool = false, kwargs...)
     ret = calc_net_returns(w, filter_held_gaps(w, X, strict), fees)
-    return PortfolioOptimisers.plot_rolling_drawdowns(ret; ts = ts, rolling = rolling,
+    return PortfolioOptimisers.plot_rolling_drawdowns(ret; ts = ts, window = window,
                                                       compound = compound, kwargs...)
 end
 function PortfolioOptimisers.plot_rolling_drawdowns(ret::VecNum; ts::AbstractVector,
-                                                    rolling::Integer = 0,
+                                                    window::Integer = 0,
                                                     compound::Bool = false, kwargs...)
-    if !(rolling >= 0)
-        throw(DomainError(rolling, "rolling must be >= 0"))
+    if !(window >= 0)
+        throw(DomainError(window, "window must be >= 0"))
     end
     T = length(ret)
-    window = rolling == 0 ? ceil(Int, sqrt(T)) : rolling
-    if window > T
-        throw(DomainError(rolling,
-                          "rolling must be no longer than the return series, which has $T observations"))
+    width = window == 0 ? ceil(Int, sqrt(T)) : window
+    if width > T
+        throw(DomainError(window,
+                          "window must be no longer than the return series, which has $T observations"))
     end
     # Each window is drawn down from its own entry value, so hand `drawdowns` the window's
     # returns rather than a slice of the whole-history cumulative series -- the running peak
     # is seeded with the capital at the start of the window, not the capital at inception.
-    rolling_mdd = [minimum(drawdowns(view(ret, (t - window + 1):t), compound)) * 100
-                   for t in window:T]
-    ts_rolling = ts[window:end]
-    label_str = "$(compound ? "Compound" : "Simple") Max Drawdown (window=$window)"
+    rolling_mdd = [minimum(drawdowns(view(ret, (t - width + 1):t), compound)) * 100
+                   for t in width:T]
+    ts_rolling = ts[width:end]
+    label_str = "$(compound ? "Compound" : "Simple") Max Drawdown (window=$width)"
     return plot(ts_rolling, rolling_mdd; title = "Rolling Maximum Drawdown",
                 ylabel = "Max Drawdown %", xlabel = "Date", legend = false, linewidth = 2,
                 label = label_str, kwargs...)
 end
 function PortfolioOptimisers.plot_rolling_drawdowns(w::ArrNum, rd::ReturnsResult,
                                                     fees::Option{<:Fees} = nothing;
-                                                    rolling::Integer = 0,
+                                                    window::Integer = 0,
                                                     compound::Bool = false,
                                                     strict::Bool = false, kwargs...)
     ts = isnothing(rd.ts) ? (1:size(rd.X, 1)) : rd.ts
     ret = calc_net_returns(w, filter_held_gaps(w, rd.X, strict; nx = rd.nx), fees)
-    return PortfolioOptimisers.plot_rolling_drawdowns(ret; ts = ts, rolling = rolling,
+    return PortfolioOptimisers.plot_rolling_drawdowns(ret; ts = ts, window = window,
                                                       compound = compound, kwargs...)
 end
-function PortfolioOptimisers.plot_rolling_drawdowns(res::OptimisationResult,
-                                                    rd::ReturnsResult; rolling::Integer = 0,
+function PortfolioOptimisers.plot_rolling_drawdowns(res::AbstractOptimisationResult,
+                                                    rd::ReturnsResult; window::Integer = 0,
                                                     compound::Bool = false, kwargs...)
     _, w, rd, fees = result_investable_view(res, rd)
-    return PortfolioOptimisers.plot_rolling_drawdowns(w, rd, fees; rolling = rolling,
+    return PortfolioOptimisers.plot_rolling_drawdowns(w, rd, fees; window = window,
                                                       compound = compound, kwargs...)
 end
 function PortfolioOptimisers.plot_rolling_drawdowns(pred::PredictionResult;
-                                                    rolling::Integer = 0,
+                                                    window::Integer = 0,
                                                     compound::Bool = false, kwargs...)
     rd = pred.rd
     ret = isa(rd.X, VecVecNum) ? first(rd.X) : rd.X
     ts = isnothing(rd.ts) ? (1:length(ret)) : rd.ts
-    return PortfolioOptimisers.plot_rolling_drawdowns(ret; ts = ts, rolling = rolling,
+    return PortfolioOptimisers.plot_rolling_drawdowns(ret; ts = ts, window = window,
                                                       compound = compound, kwargs...)
 end
 function PortfolioOptimisers.plot_rolling_drawdowns(pred::MultiPeriodPredictionResult;
-                                                    rolling::Integer = 0,
+                                                    window::Integer = 0,
                                                     compound::Bool = false, kwargs...)
     mrd = pred.mrd
     ret = isa(mrd.X, VecVecNum) ? first(mrd.X) : mrd.X
     ts = isnothing(mrd.ts) ? (1:length(ret)) : mrd.ts
-    return PortfolioOptimisers.plot_rolling_drawdowns(ret; ts = ts, rolling = rolling,
+    return PortfolioOptimisers.plot_rolling_drawdowns(ret; ts = ts, window = window,
                                                       compound = compound, kwargs...)
 end

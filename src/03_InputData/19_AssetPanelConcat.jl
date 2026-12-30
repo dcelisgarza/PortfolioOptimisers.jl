@@ -875,11 +875,11 @@ function buffer_asset_panel(P::AbstractVector{<:AbstractPanelField},
 end
 function buffer_asset_panel(::Nothing, state::SampleBufferState)
     msk = sample_buffer_kwargs(state)
-    if !haskey(msk, :active_mask)
+    if !haskey(msk, :amsk)
         return nothing
     end
-    amsk = Matrix(msk.active_mask)
-    emsk = haskey(msk, :estimation_mask) ? Matrix(msk.estimation_mask) : copy(amsk)
+    amsk = Matrix(msk.amsk)
+    emsk = haskey(msk, :emsk) ? Matrix(msk.emsk) : copy(amsk)
     return AssetPanel(; amsk = amsk, emsk = emsk)
 end
 """

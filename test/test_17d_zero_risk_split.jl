@@ -15,7 +15,7 @@
     constant(z, Y = X) = (Y = copy(Y); Y[:, z] .= 0; returns(Y))
     lpm = LowOrderMoment(; mu = 0.0)
     fixed = FixedSeriationResult(; order = collect(1:N))
-    two = ClustersEstimator(; onc = OptimalNumberClusters(; alg = 2))
+    two = ClustersEstimator(; onc = OptimalNumberClusters(; k = 2))
     scas = (nothing, SumScalariser(), MaximumScalariser(), MinimumScalariser(),
             LogSumExpScalariser(; gamma = 50.0))
     # The largest measured distance to an exact limit is 1.4e-17. A weight is at most one and
@@ -129,10 +129,10 @@
     @testset "SchurComplementHierarchicalRiskParity" begin
         rdc = constant([3, 6])
         for alg in (NonMonotonicSchurComplement(), MonotonicSchurComplement()),
-            gamma in (0.0, 0.5), flag in (true, false),
+            gamma in (0.0, 0.5), pdm in (PositiveDefinite(), nothing),
             r in (Variance(), StandardDeviation())
 
-            res = optimise(schur(; alg = alg, gamma = gamma, flag = flag, r = r), rdc)
+            res = optimise(schur(; gamma_rule = alg, gamma = gamma, pdm = pdm, r = r), rdc)
             @test solved(res)
             @test res.w ≈ [0, 0, 0.5, 0, 0, 0.5, 0, 0] atol = tol
         end
@@ -150,10 +150,10 @@
                                                             SchurComplementParameters(;
                                                                                       kwargs...))[1]
         nm = NonMonotonicSchurComplement()
-        @test weights(S0; gamma = 0.0, alg = nm) ≈
-              weights(small(1e-12); gamma = 0.0, alg = nm) rtol = 1e-6
-        for alg in (nm, MonotonicSchurComplement()), flag in (true, false)
-            w = weights(S0; gamma = 0.5, alg = alg, flag = flag)
+        @test weights(S0; gamma = 0.0, gamma_rule = nm) ≈
+              weights(small(1e-12); gamma = 0.0, gamma_rule = nm) rtol = 1e-6
+        for alg in (nm, MonotonicSchurComplement()), pdm in (PositiveDefinite(), nothing)
+            w = weights(S0; gamma = 0.5, gamma_rule = alg, pdm = pdm)
             @test sum(w) ≈ 1
             @test all(0.02 - 1e-12 .<= w .<= 0.2 + 1e-12)
             @test w[[3, 6]] ≈ [0.2, 0.2]
@@ -186,7 +186,7 @@
         M = 13
         rng2 = StableRNG(3123)
         # The common factor is weak, so each augmented block stays positive definite, and
-        # `flag` changes nothing.
+        # `pdm` changes nothing.
         Y0 = 0.01 .* randn(rng2, 300, M) .+ 0.004 .* randn(rng2, 300)
         wb = WeightBounds(; lb = fill(0.01, M), ub = fill(0.12, M))
         nm = NonMonotonicSchurComplement()
@@ -235,7 +235,7 @@
                                                                [collect(1:M)], wb,
                                                                SchurComplementParameters(;
                                                                                          gamma = g,
-                                                                                         alg = nm,
+                                                                                         gamma_rule = nm,
                                                                                          kwargs...))[1]
         # No constant, one in each half of each split, two in one half, and two in both.
         for z in (Int[], [1], [5], [8], [13], [2, 5], [8, 13], [5, 13]),
@@ -248,8 +248,8 @@
             wr, blocks = pinv_recursion(S0, g)
             # The constants keep an exact zero row in the augmented blocks of every split.
             @test sum(b -> count(iszero, diag(b)), blocks[1]) == length(z)
-            @test weights(S0, g; flag = false) ≈ wr rtol = 1e-9
-            @test weights(S0, g; flag = true) ≈ wr rtol = 1e-9
+            @test weights(S0, g; pdm = nothing) ≈ wr rtol = 1e-9
+            @test weights(S0, g) ≈ wr rtol = 1e-9
             # A constant adds nothing to the blocks of the other assets at the first split.
             A, B, C = S0[1:6, 1:6], S0[1:6, 7:M], S0[7:M, 7:M]
             @test PO.schur_augmentation(A, B, C, g) ≈ blocks[1][1] rtol = 1e-9

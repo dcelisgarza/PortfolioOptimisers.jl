@@ -20,7 +20,7 @@ state and the same pass as the published one.
                                              regime_min_obs = 5),
            RegimeAdjustedExpWeightedVariance(; decay = 0.95, min_obs = 25, hac_lags = 2))
     for ve in ves, am in (nothing, A)
-        kw = (; estimation_mask = E, active_mask = am)
+        kw = (; emsk = E, amsk = am)
         val, pre = PO.warmup_variance_series(ve, X; kw...)
         # The published series does not move, and the other one agrees with it where it is not
         # `NaN`.
@@ -34,9 +34,8 @@ state and the same pass as the published one.
             n = count(isfinite, view(X, (s + 1):t, i))
             @test isnan(pre[t, i]) == (n <= lag)
         end
-        vt, pt = PO.warmup_variance_series(ve, collect(X'); dims = 2,
-                                           estimation_mask = collect(E'),
-                                           active_mask = if isnothing(am)
+        vt, pt = PO.warmup_variance_series(ve, collect(X'); dims = 2, emsk = collect(E'),
+                                           amsk = if isnothing(am)
                                                nothing
                                            else
                                                collect(A')
@@ -45,8 +44,8 @@ state and the same pass as the published one.
         # The state gives the last row, after one block and after two.
         ma(r) = isnothing(am) ? nothing : A[r, :]
         for cut in ((1:T,), (1:80, 81:T))
-            st = foldl((e, r) -> partial_fit!(e, X[r, :]; estimation_mask = E[r, :],
-                                              active_mask = ma(r)), cut; init = ve)
+            st = foldl((e, r) -> partial_fit!(e, X[r, :]; emsk = E[r, :], amsk = ma(r)),
+                       cut; init = ve)
             @test isequal(PO.warmup_variance(st), pre[T:T, :])
             @test isequal(var(st), val[T:T, :])
         end

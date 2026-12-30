@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Weights a risk measure inside an aggregate, and bounds its risk expression from **below**.
 
-This is the settings type of a quantity that the optimisation wants **more** of, so its bound is a floor and not a ceiling. It is the skewness floor ``\\bar{\\mu}_3`` of Problem 13 of [sdpmom](@cite). [`Skewness`](@ref) is its one holder, and a stated `lb` reaches the model only through [`VarianceSkewKurtosis`](@ref), which builds the skewness term. `Skewness` is a [`NonOptimisationRiskMeasure`](@ref), so no optimiser takes it alone.
+This is the settings type of a quantity that the optimisation wants **more** of, so its bound is a floor and not a ceiling. It is the skewness floor ``\\bar{\\mu}_3`` of Problem 13 of [sdpmom](@cite). [`Skewness`](@ref) is its one holder, and a stated `lb` reaches the model only through [`VarianceSkewKurtosis`](@ref), which builds the skewness term. `Skewness` is an [`AbstractNonOptimisationRiskMeasure`](@ref), so no optimiser takes it alone.
 
 Unlike the `ub` of [`RiskMeasureSettings`](@ref), `lb` is not checked for non-negativity. A third moment can be negative, so a negative floor is valid.
 
@@ -42,7 +42,7 @@ MaximisationRiskMeasureSettings
 
 # Related
 
-  - [`JuMPRiskMeasureSettings`](@ref)
+  - [`AbstractJuMPRiskMeasureSettings`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`Skewness`](@ref)
   - [`VarianceSkewKurtosis`](@ref)
@@ -53,7 +53,7 @@ MaximisationRiskMeasureSettings
 
   - $(ref_dict[:sdpmom]) Section 3, Problem 13.
 """
-@concrete struct MaximisationRiskMeasureSettings <: JuMPRiskMeasureSettings
+@concrete struct MaximisationRiskMeasureSettings <: AbstractJuMPRiskMeasureSettings
     """
     $(field_dict[:scale_rm])
     """
@@ -83,7 +83,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Measures the third central moment of the portfolio returns from the coskewness matrix `sk`.
 
-The moment is ``\\boldsymbol{w}^\\intercal \\mathbf{M}_3 (\\boldsymbol{w} \\otimes \\boldsymbol{w})``. It is not divided by the cube of the standard deviation, so it is not the skewness coefficient. A larger moment is better, so [`bigger_is_better`](@ref) returns `true`. The measure is a [`NonOptimisationRiskMeasure`](@ref) and carries a [`MaximisationRiskMeasureSettings`](@ref), whose bound is the floor `lb`. So it answers [`bigger_is_better`](@ref), [`bounds_risk_measure`](@ref), [`no_bounds_risk_measure`](@ref), [`no_risk_expr_risk_measure`](@ref), [`no_bounds_no_risk_expr_risk_measure`](@ref) and [`unit_scale_risk_measure`](@ref) with methods of its own: the methods for a [`RiskMeasure`](@ref) build a [`RiskMeasureSettings`](@ref), which has a ceiling `ub` and no floor.
+The moment is ``\\boldsymbol{w}^\\intercal \\mathbf{M}_3 (\\boldsymbol{w} \\otimes \\boldsymbol{w})``. It is not divided by the cube of the standard deviation, so it is not the skewness coefficient. A larger moment is better, so [`bigger_is_better`](@ref) returns `true`. The measure is an [`AbstractNonOptimisationRiskMeasure`](@ref) and carries a [`MaximisationRiskMeasureSettings`](@ref), whose bound is the floor `lb`. So it answers [`bigger_is_better`](@ref), [`bounds_risk_measure`](@ref), [`no_bounds_risk_measure`](@ref), [`no_risk_expr_risk_measure`](@ref), [`no_bounds_no_risk_expr_risk_measure`](@ref) and [`unit_scale_risk_measure`](@ref) with methods of its own: the methods for an [`AbstractRiskMeasure`](@ref) build a [`RiskMeasureSettings`](@ref), which has a ceiling `ub` and no floor.
 
 No optimiser takes the measure alone. [`VarianceSkewKurtosis`](@ref) reads its `sk` and its `settings`, and builds the term ``m_3(\\boldsymbol{w})`` from `sk`. The functor reads the same matrix, so `settings.lb` and `settings.scale` act on the value of the functor, and [`expected_risk`](@ref) gives the value that the floor holds.
 
@@ -126,7 +126,7 @@ Keywords correspond to the struct's fields.
 
 !!! info
 
-    `sk` also admits a [`CoskewnessEstimator`](@ref) or an [`AbstractPriorEstimator`](@ref), which [`resolve_deferred_quantities`](@ref) resolves against the prior of the optimisation. The measure carries one deferrable slot, so it takes no `pe`.
+    `sk` also admits an [`AbstractCoskewnessEstimator`](@ref) or an [`AbstractPriorEstimator`](@ref), which [`resolve_deferred_quantities`](@ref) resolves against the prior of the optimisation. The measure carries one deferrable slot, so it takes no `pe`.
 
 # Functor
 
@@ -164,7 +164,7 @@ The sample coskewness about the mean of each asset gives the third moment of the
 
 # Related
 
-  - [`NonOptimisationRiskMeasure`](@ref)
+  - [`AbstractNonOptimisationRiskMeasure`](@ref)
   - [`MaximisationRiskMeasureSettings`](@ref)
   - [`ThirdCentralMoment`](@ref): the third moment of the returns, standardised or not.
   - [`bigger_is_better`](@ref)
@@ -177,7 +177,7 @@ The sample coskewness about the mean of each asset gives the third moment of the
 
   - $(ref_dict[:sdpmom]) Section 2, Equation 1.
 """
-@concrete struct Skewness <: NonOptimisationRiskMeasure
+@concrete struct Skewness <: AbstractNonOptimisationRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -329,7 +329,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return a copy of [`Skewness`](@ref) `r` with `rke = false`, so that the measure adds nothing to the risk of the objective.
 
-The copy keeps `lb` and `scale`. The constructor of [`VarianceSkewKurtosis`](@ref) calls this method on its `sk`, so the composite registers the skewness term once, inside its own risk expression. The method exists because the method for a [`RiskMeasure`](@ref) builds a [`RiskMeasureSettings`](@ref), which has no `lb`.
+The copy keeps `lb` and `scale`. The constructor of [`VarianceSkewKurtosis`](@ref) calls this method on its `sk`, so the composite registers the skewness term once, inside its own risk expression. The method exists because the method for an [`AbstractRiskMeasure`](@ref) builds a [`RiskMeasureSettings`](@ref), which has no `lb`.
 
 # Related
 
@@ -345,7 +345,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return a copy of [`Skewness`](@ref) `r` with `rke = false`, `lb = nothing` and a unit `scale`.
 
-This is the copy that a measure takes when it only measures a distance, as the method for a [`RiskMeasure`](@ref) does. The method exists because that method builds a [`RiskMeasureSettings`](@ref), which has no `lb`.
+This is the copy that a measure takes when it only measures a distance, as the method for an [`AbstractRiskMeasure`](@ref) does. The method exists because that method builds a [`RiskMeasureSettings`](@ref), which has no `lb`.
 
 # Related
 
@@ -379,7 +379,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return a copy of [`Skewness`](@ref) `r` with `lb = nothing`, and keep `rke` and `scale`.
 
-[`no_bounds_risk_measure`](@ref) of a [`VarianceSkewKurtosis`](@ref) calls this method on its `sk`, so that the floor of the skewness term leaves the model with the other bounds. The method exists because the method for a [`RiskMeasure`](@ref) builds a [`RiskMeasureSettings`](@ref), which has no `lb`.
+[`no_bounds_risk_measure`](@ref) of a [`VarianceSkewKurtosis`](@ref) calls this method on its `sk`, so that the floor of the skewness term leaves the model with the other bounds. The method exists because the method for an [`AbstractRiskMeasure`](@ref) builds a [`RiskMeasureSettings`](@ref), which has no `lb`.
 
 # Related
 
@@ -395,7 +395,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return a copy of [`Skewness`](@ref) `r` with a unit `scale`, and keep `lb` and `rke`.
 
-A measure that already has a unit `scale` returns unchanged. The method exists because the method for a [`RiskMeasure`](@ref) builds a [`RiskMeasureSettings`](@ref), which has no `lb`.
+A measure that already has a unit `scale` returns unchanged. The method exists because the method for an [`AbstractRiskMeasure`](@ref) builds a [`RiskMeasureSettings`](@ref), which has no `lb`.
 
 # Related
 
@@ -509,17 +509,17 @@ VarianceSkewKurtosis
            │      ub ┼ nothing
            │     rke ┴ Bool: true
         vr ┼ Variance
-           │    settings ┼ RiskMeasureSettings
-           │             │   scale ┼ Float64: 1.0
-           │             │      ub ┼ nothing
-           │             │     rke ┴ Bool: false
-           │       sigma ┼ nothing
-           │        chol ┼ nothing
-           │          rc ┼ nothing
-           │         alg ┼ SquaredSOCRiskExpression()
-           │    mtx_sqrt ┼ EigenFallbackSquareRoot()
-           │   ratio_alg ┼ SquareRootRatio()
-           │      corner ┴ nothing
+           │            settings ┼ RiskMeasureSettings
+           │                     │   scale ┼ Float64: 1.0
+           │                     │      ub ┼ nothing
+           │                     │     rke ┴ Bool: false
+           │               sigma ┼ nothing
+           │                chol ┼ nothing
+           │                  rc ┼ nothing
+           │         formulation ┼ SquaredSOCRiskExpression()
+           │            mtx_sqrt ┼ EigenFallbackSquareRoot()
+           │   ratio_formulation ┼ SquareRootRatio()
+           │              corner ┴ nothing
         sk ┼ Skewness
            │   settings ┼ MaximisationRiskMeasureSettings
            │            │   scale ┼ Float64: 1.0
@@ -527,20 +527,20 @@ VarianceSkewKurtosis
            │            │     rke ┴ Bool: false
            │         sk ┴ nothing
         kt ┼ Kurtosis
-           │   settings ┼ RiskMeasureSettings
-           │            │   scale ┼ Float64: 1.0
-           │            │      ub ┼ nothing
-           │            │     rke ┴ Bool: false
-           │         kt ┼ nothing
-           │          N ┼ nothing
-           │        alg ┼ SOCRiskExpression()
-           │   mtx_sqrt ┴ EigenFallbackSquareRoot()
+           │      settings ┼ RiskMeasureSettings
+           │               │   scale ┼ Float64: 1.0
+           │               │      ub ┼ nothing
+           │               │     rke ┴ Bool: false
+           │            kt ┼ nothing
+           │             N ┼ nothing
+           │   formulation ┼ SOCRiskExpression()
+           │      mtx_sqrt ┴ EigenFallbackSquareRoot()
         pe ┴ nothing
 ```
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`Variance`](@ref)
   - [`Skewness`](@ref)
@@ -554,7 +554,7 @@ VarianceSkewKurtosis
 
   - $(ref_dict[:sdpmom]) Section 2, Equations 1 and 2, and Section 3, Problems 12 to 14.
 """
-@propagatable @concrete struct VarianceSkewKurtosis <: RiskMeasure
+@propagatable @concrete struct VarianceSkewKurtosis <: AbstractRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -597,7 +597,7 @@ end
 # raw moments read off the pinned comoment matrices, exactly as `set_risk_constraints!` reads
 # them off the relaxation blocks, so no return series enters. Fees shift every observation by
 # the same per-period constant given `w`, and a central moment is invariant to that shift, so
-# dropping them changes no value. The fourth-moment term is the raw moment under every `alg` of
+# dropping them changes no value. The fourth-moment term is the raw moment under every `formulation` of
 # `r.kt`, while the functor of `r.kt` reports its square root under `SOCRiskExpression`, so the terms
 # read the matrices and do not delegate to the children.
 function (r::VarianceSkewKurtosis)(w::VecNum, ::MatNum, ::Option{<:Fees} = nothing)
@@ -788,7 +788,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return a copy of [`VarianceSkewKurtosis`](@ref) `r` without its bounds, the bound of the container and the bounds of its three children.
 
-A child holds the bound of its own term, so the method for a [`RiskMeasure`](@ref), which rebuilds only `settings`, would leave `vr.settings.ub`, `sk.settings.lb` and `kt.settings.ub` in the model. [`NearOptimalCentering`](@ref) solves its corner portfolios with this copy, so a child bound would constrain a corner that must be free. Every child and the container keep `rke` and `scale`, because the scale of a child weights its term.
+A child holds the bound of its own term, so the method for an [`AbstractRiskMeasure`](@ref), which rebuilds only `settings`, would leave `vr.settings.ub`, `sk.settings.lb` and `kt.settings.ub` in the model. [`NearOptimalCentring`](@ref) solves its corner portfolios with this copy, so a child bound would constrain a corner that must be free. Every child and the container keep `rke` and `scale`, because the scale of a child weights its term.
 
 # Related
 
@@ -809,7 +809,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return a copy of [`VarianceSkewKurtosis`](@ref) `r` without its bounds and outside the risk of the objective.
 
-The container takes `rke = false` and a unit `scale`, as the method for a [`RiskMeasure`](@ref) does. The children lose their bounds through [`no_bounds_risk_measure`](@ref) and keep their scales, because the scale of a child weights its term in the composite.
+The container takes `rke = false` and a unit `scale`, as the method for an [`AbstractRiskMeasure`](@ref) does. The children lose their bounds through [`no_bounds_risk_measure`](@ref) and keep their scales, because the scale of a child weights its term in the composite.
 
 # Related
 

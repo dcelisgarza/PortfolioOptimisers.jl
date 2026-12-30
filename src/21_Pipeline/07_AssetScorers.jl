@@ -191,11 +191,11 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the rules that reduce the statistics of one asset over the test windows to one score.
 
-A [`FoldRiskScorer`](@ref) gives each asset one statistic for each test window that covers it. The aggregation reduces those statistics to the score of the asset. Each aggregation holds an [`AbstractFoldStatistic`](@ref) in its `alg` field, so one rule can reduce the raw values with [`Value`](@ref) or the ranks with [`Rank`](@ref). An aggregation keeps the orientation of its statistic. A bigger score is better exactly when a bigger statistic is better.
+A [`FoldRiskScorer`](@ref) gives each asset one statistic for each test window that covers it. The aggregation reduces those statistics to the score of the asset. Each aggregation holds an [`AbstractFoldStatistic`](@ref) in its `stat` field, so one rule can reduce the raw values with [`Value`](@ref) or the ranks with [`Rank`](@ref). An aggregation keeps the orientation of its statistic. A bigger score is better exactly when a bigger statistic is better.
 
 # Interfaces
 
-To add an aggregation, subtype `AbstractFoldAggregation`, give it an `alg` field that holds an [`AbstractFoldStatistic`](@ref), and add the method below.
+To add an aggregation, subtype `AbstractFoldAggregation`, give it a `stat` field that holds an [`AbstractFoldStatistic`](@ref), and add the method below.
 
 ## `fold_aggregate`
 
@@ -232,7 +232,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     MeanFoldScore(;
-        alg::AbstractFoldStatistic = Value(),
+        stat::AbstractFoldStatistic = Value(),
     ) -> MeanFoldScore
 
 Keywords correspond to the struct's fields.
@@ -240,9 +240,9 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> MeanFoldScore(; alg = Rank())
+julia> MeanFoldScore(; stat = Rank())
 MeanFoldScore
-  alg ┴ Rank()
+  stat ┴ Rank()
 ```
 
 # Related
@@ -255,13 +255,13 @@ MeanFoldScore
     """
     $(field_dict[:fold_alg])
     """
-    alg
-    function MeanFoldScore(alg::AbstractFoldStatistic)
-        return new{typeof(alg)}(alg)
+    stat
+    function MeanFoldScore(stat::AbstractFoldStatistic)
+        return new{typeof(stat)}(stat)
     end
 end
-function MeanFoldScore(; alg::AbstractFoldStatistic = Value())::MeanFoldScore
-    return MeanFoldScore(alg)
+function MeanFoldScore(; stat::AbstractFoldStatistic = Value())::MeanFoldScore
+    return MeanFoldScore(stat)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -277,7 +277,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     MedianFoldScore(;
-        alg::AbstractFoldStatistic = Value(),
+        stat::AbstractFoldStatistic = Value(),
     ) -> MedianFoldScore
 
 Keywords correspond to the struct's fields.
@@ -287,7 +287,7 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> MedianFoldScore()
 MedianFoldScore
-  alg ┴ Value()
+  stat ┴ Value()
 ```
 
 # Related
@@ -300,13 +300,13 @@ MedianFoldScore
     """
     $(field_dict[:fold_alg])
     """
-    alg
-    function MedianFoldScore(alg::AbstractFoldStatistic)
-        return new{typeof(alg)}(alg)
+    stat
+    function MedianFoldScore(stat::AbstractFoldStatistic)
+        return new{typeof(stat)}(stat)
     end
 end
-function MedianFoldScore(; alg::AbstractFoldStatistic = Value())::MedianFoldScore
-    return MedianFoldScore(alg)
+function MedianFoldScore(; stat::AbstractFoldStatistic = Value())::MedianFoldScore
+    return MedianFoldScore(stat)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -322,7 +322,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     WorstFoldScore(;
-        alg::AbstractFoldStatistic = Value(),
+        stat::AbstractFoldStatistic = Value(),
     ) -> WorstFoldScore
 
 Keywords correspond to the struct's fields.
@@ -347,13 +347,13 @@ julia> PortfolioOptimisers.fold_aggregate(WorstFoldScore(), [0.1, 0.4, 0.2], tru
     """
     $(field_dict[:fold_alg])
     """
-    alg
-    function WorstFoldScore(alg::AbstractFoldStatistic)
-        return new{typeof(alg)}(alg)
+    stat
+    function WorstFoldScore(stat::AbstractFoldStatistic)
+        return new{typeof(stat)}(stat)
     end
 end
-function WorstFoldScore(; alg::AbstractFoldStatistic = Value())::WorstFoldScore
-    return WorstFoldScore(alg)
+function WorstFoldScore(; stat::AbstractFoldStatistic = Value())::WorstFoldScore
+    return WorstFoldScore(stat)
 end
 """
     fold_aggregate(agg::MeanFoldScore, v::VecNum, sbib::Bool) -> Number
@@ -531,7 +531,7 @@ Keywords correspond to the struct's fields.
 julia> rd = ReturnsResult(; nx = ["A", "B", "C"],
                           X = [0.1 0.0 -0.2; -0.1 0.1 0.3; 0.2 0.0 -0.1; 0.0 -0.1 0.2]);
 
-julia> s = FoldRiskScorer(; r = SCM(), cv = KFold(; n = 2));
+julia> s = FoldRiskScorer(; r = SCM(), cv = KFold(; n_folds = 2));
 
 julia> round.(PortfolioOptimisers.asset_scores(s, rd); digits = 4)
 3-element Vector{Float64}:
@@ -539,7 +539,7 @@ julia> round.(PortfolioOptimisers.asset_scores(s, rd); digits = 4)
  0.005
  0.085
 
-julia> sv = FoldRiskScorer(; r = [SCM(), MeanReturn()], cv = KFold(; n = 2));
+julia> sv = FoldRiskScorer(; r = [SCM(), MeanReturn()], cv = KFold(; n_folds = 2));
 
 julia> round.(PortfolioOptimisers.asset_scores(sv, rd); digits = 4)
 3-element Vector{Float64}:
@@ -725,7 +725,7 @@ Return the statistic of each covered asset on one test window, with the position
 function window_statistic(s::FoldRiskScorer, rd::AbstractReturnsResult, T::VecInt,
                           bib::Bool)
     live = cv_live_assets(port_opt_view(rd, T, :))
-    v = fold_statistic(s.agg.alg, window_values(s.sca, s.r, view(rd.X, T, live)), bib)
+    v = fold_statistic(s.agg.stat, window_values(s.sca, s.r, view(rd.X, T, live)), bib)
     pos = zeros(Int, size(rd.X, 2))
     pos[live] = eachindex(live)
     return WindowStatistics(pos, v)
@@ -735,19 +735,19 @@ function asset_scores(s::FoldRiskScorer, rd::AbstractReturnsResult)
     wins = [window_statistic(s, rd, T, bib)
             for T in distinct_test_windows(split(s.cv, rd).test_idx)]
     stats = [[w.v[w.pos[i]] for w in wins if !iszero(w.pos[i])] for i in axes(rd.X, 2)]
-    sbib = statistic_bigger_is_better(s.agg.alg, bib)
+    sbib = statistic_bigger_is_better(s.agg.stat, bib)
     return min_folds_scores(i -> fold_aggregate(s.agg, stats[i], sbib), length.(stats),
                             s.min_folds, eltype(rd.X))
 end
 function bigger_is_better(s::FoldRiskScorer)::Bool
-    return statistic_bigger_is_better(s.agg.alg, window_bigger_is_better(s.r))
+    return statistic_bigger_is_better(s.agg.stat, window_bigger_is_better(s.r))
 end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Scores each asset by the mean weight, or by the selection frequency, that an optimiser gives it over the splits of a cross-validation scheme.
 
-The score reads the whole cross-section of each fold, so no risk measure on one asset column can state it. `opt` is an optimisation estimator or a [`Pipeline`](@ref). `p` is an optional grid of configurations, in the form that [`GridSearchCrossValidation`](@ref) takes, and the scorer pools the folds of every configuration.
+The score reads the whole cross-section of each fold, so no risk measure on one asset column can state it. `opt` is an optimisation estimator or a [`Pipeline`](@ref). `grid` is an optional grid of configurations, in the form that [`GridSearchCrossValidation`](@ref) takes, and the scorer pools the folds of every configuration.
 
 # Mathematical definition
 
@@ -797,21 +797,21 @@ $(DocStringExtensions.FIELDS)
 
     WeightMassScorer(;
         opt::Union{OptE_TD, Pipeline},
-        p::Option{<:Union{MultiGSCVValType, AbstractVector}} = nothing,
+        grid::Option{<:Union{MultiGSCVValType, AbstractVector}} = nothing,
         cv::CVE_Onl = KFold(),
         tol::Option{<:Real} = nothing,
         min_folds::Integer = 1,
         ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(),
     ) -> WeightMassScorer
 
-Keywords correspond to the struct's fields. `p` takes a vector of parameter sets whose types differ, through [`narrow_mixed_vector`](@ref), as [`GridSearchCrossValidation`](@ref) does.
+Keywords correspond to the struct's fields. `grid` takes a vector of parameter sets whose types differ, through [`narrow_mixed_vector`](@ref), as [`GridSearchCrossValidation`](@ref) does.
 
 ## Validation
 
   - If `tol` is a number, `tol >= 0`.
   - `min_folds >= 1`.
-  - If `p` is not `nothing`: `!isempty(p)`. An `IsEmptyError` is thrown otherwise.
-  - Every candidate of `p` passes the checks of the search: the optimiser checks for an estimator, and the hold-out check for a [`Pipeline`](@ref).
+  - If `grid` is not `nothing`: `!isempty(grid)`. An `IsEmptyError` is thrown otherwise.
+  - Every candidate of `grid` passes the checks of the search: the optimiser checks for an estimator, and the hold-out check for a [`Pipeline`](@ref).
 
 $(val_dict[:count_fraction_grid])
 
@@ -821,7 +821,7 @@ $(val_dict[:count_fraction_grid])
 julia> rd = ReturnsResult(; nx = ["A", "B", "C"],
                           X = [0.1 0.0 -0.2; -0.1 0.1 0.3; 0.2 0.0 -0.1; 0.0 -0.1 0.2]);
 
-julia> s = WeightMassScorer(; opt = InverseVolatility(), cv = KFold(; n = 2));
+julia> s = WeightMassScorer(; opt = InverseVolatility(), cv = KFold(; n_folds = 2));
 
 julia> round.(PortfolioOptimisers.asset_scores(s, rd); digits = 4)
 3-element Vector{Float64}:
@@ -846,7 +846,7 @@ julia> round.(PortfolioOptimisers.asset_scores(s, rd); digits = 4)
     """
     The grid of configurations of `opt`, in the form that [`GridSearchCrossValidation`](@ref) takes. `nothing` scores `opt` alone.
     """
-    p
+    grid
     """
     $(field_dict[:cv])
     """
@@ -864,7 +864,7 @@ julia> round.(PortfolioOptimisers.asset_scores(s, rd); digits = 4)
     """
     ex
     function WeightMassScorer(opt::Union{OptE_TD, Pipeline},
-                              p::Option{<:MultiGSCVValType_VecMultiGSCVValType},
+                              grid::Option{<:MultiGSCVValType_VecMultiGSCVValType},
                               cv::CVE_Onl, tol::Option{<:Real}, min_folds::Integer,
                               ex::FLoops.Transducers.Executor)
         if !isnothing(tol)
@@ -874,24 +874,24 @@ julia> round.(PortfolioOptimisers.asset_scores(s, rd); digits = 4)
         @argcheck(min_folds >= 1,
                   DomainError(min_folds,
                               "min_folds must be at least one, got min_folds = $min_folds"))
-        if !isnothing(p)
+        if !isnothing(grid)
             # The grid search refuses an empty grid, and `nothing` states "no grid" here.
-            @argcheck(!isempty(p),
-                      IsEmptyError("p cannot be empty, use p = nothing to score opt alone"))
-            assert_search_candidates(opt, weight_mass_grid(opt, p)...)
+            @argcheck(!isempty(grid),
+                      IsEmptyError("grid cannot be empty, use grid = nothing to score opt alone"))
+            assert_search_candidates(opt, weight_mass_grid(opt, grid)...)
         end
-        return new{typeof(opt), typeof(p), typeof(cv), typeof(tol), typeof(min_folds),
-                   typeof(ex)}(opt, p, cv, tol, min_folds, ex)
+        return new{typeof(opt), typeof(grid), typeof(cv), typeof(tol), typeof(min_folds),
+                   typeof(ex)}(opt, grid, cv, tol, min_folds, ex)
     end
 end
 function WeightMassScorer(; opt::Union{OptE_TD, Pipeline},
-                          p::Option{<:Union{MultiGSCVValType, AbstractVector}} = nothing,
+                          grid::Option{<:Union{MultiGSCVValType, AbstractVector}} = nothing,
                           cv::CVE_Onl = KFold(), tol::Option{<:Real} = nothing,
                           min_folds::Integer = 1,
                           ex::FLoops.Transducers.Executor = FLoops.ThreadedEx())::WeightMassScorer
     return WeightMassScorer(opt,
-                            narrow_mixed_vector(p, Union{PairGSCV, MultiGSCVValType}, :p),
-                            cv, tol, min_folds, ex)
+                            narrow_mixed_vector(grid, Union{PairGSCV, MultiGSCVValType},
+                                                :grid), cv, tol, min_folds, ex)
 end
 """
     weight_mass_grid(opt, p) -> Tuple
@@ -951,7 +951,7 @@ function weight_mass_candidates(opt::Union{OptE_TD, Pipeline},
 end
 """
     split_assets(cvr::MultipleRandomisedResult, k::Integer, N::Integer) -> VecInt
-    split_assets(cvr::CrossValidationResult, k::Integer, N::Integer) -> VecInt
+    split_assets(cvr::AbstractCrossValidationResult, k::Integer, N::Integer) -> VecInt
 
 Return the asset positions that split `k` gives its optimiser.
 
@@ -974,7 +974,7 @@ A [`MultipleRandomised`](@ref) split gives the subset that it drew. Every other 
 function split_assets(cvr::MultipleRandomisedResult, k::Integer, ::Integer)
     return cvr.asset_idx[k]
 end
-function split_assets(::CrossValidationResult, ::Integer, N::Integer)
+function split_assets(::AbstractCrossValidationResult, ::Integer, N::Integer)
     return collect(1:N)
 end
 """
@@ -1004,8 +1004,8 @@ Return the mask of the assets that split `k` offers its optimiser.
   - [`WeightMassScorer`](@ref)
   - [`split_weight_record`](@ref)
 """
-function split_offered(rd::AbstractReturnsResult, cvr::CrossValidationResult, k::Integer,
-                       readers = nothing)
+function split_offered(rd::AbstractReturnsResult, cvr::AbstractCrossValidationResult,
+                       k::Integer, readers = nothing)
     N = size(rd.X, 2)
     cols = split_assets(cvr, k, N)
     live = cv_live_assets(port_opt_view(rd, cvr.train_idx[k], cols), readers)
@@ -1044,7 +1044,7 @@ function prediction_at(mp::MultiPeriodPredictionResult, t::Integer)
     return throw(ArgumentError("no prediction starts at row $t, so the split and the predictions describe different folds"))
 end
 """
-    split_prediction(pred::MultiPeriodPredictionResult, cvr::CrossValidationResult, k::Integer) -> PredictionResult
+    split_prediction(pred::MultiPeriodPredictionResult, cvr::AbstractCrossValidationResult, k::Integer) -> PredictionResult
     split_prediction(pred::PopulationPredictionResult, cvr::CombinatorialCrossValidationResult, k::Integer) -> PredictionResult
     split_prediction(pred::PopulationPredictionResult, cvr::MultipleRandomisedResult, k::Integer) -> PredictionResult
 
@@ -1066,8 +1066,8 @@ A sequential or a K-fold scheme gives one prediction for each split. A combinato
 
   - [`WeightMassScorer`](@ref)
 """
-function split_prediction(pred::MultiPeriodPredictionResult, cvr::CrossValidationResult,
-                          k::Integer)
+function split_prediction(pred::MultiPeriodPredictionResult,
+                          cvr::AbstractCrossValidationResult, k::Integer)
     return prediction_at(pred, first(cvr.test_idx[k]))
 end
 function split_prediction(pred::PopulationPredictionResult,
@@ -1174,7 +1174,7 @@ function weight_mass_value(tol::Real, v::VecNum)
     return [ifelse(abs(x) > tol, one(x), zero(x)) for x in v]
 end
 function asset_scores(s::WeightMassScorer, rd::AbstractReturnsResult)
-    cands = weight_mass_candidates(s.opt, s.p)
+    cands = weight_mass_candidates(s.opt, s.grid)
     cvr = reader_split(s.cv, rd, cands)
     ks = eachindex(cvr.train_idx)
     offered = [split_offered(rd, cvr, k, cands) for k in ks]
@@ -1197,7 +1197,7 @@ Scores each asset by a statistic of its Panel Fields, or of a Descriptor, over t
 
 The score reads the Asset Panel `rd.pnl`, not the returns. `fields` gives the value of an asset at each observation, in one of four forms:
 
- 1. A name reads that one Panel Field. With a market capitalisation, a [`ThresholdRule`](@ref) with a bound `lo` is a floor of size.
+ 1. A name reads that one Panel Field. With a market capitalisation, a [`ThresholdRule`](@ref) with a bound `lb` is a floor of size.
  2. A vector of `name => coefficient` pairs reads their sum. `[\"a\" => 1, \"b\" => -1]` reads `a - b`.
  3. A vector of names reads their product. With a price and a traded volume, the value is the traded amount, and a [`ThresholdRule`](@ref) on its median is a liquidity floor.
  4. A Descriptor Estimator, such as an [`ExpWeightedVolumeRatio`](@ref), reads its Descriptor through [`descriptor`](@ref). A smoothed turnover or an illiquidity then becomes a score.
@@ -1230,7 +1230,9 @@ A value is `NaN` where the asset is outside the universe, and where a fill polic
 
 `stat` reads the finite values of one asset in the order of the observations, through [`finite_vec_to_real_measure`](@ref). A measure that holds observation weights, such as `MedianValue(; w)`, holds one weight for each observation of `rd`, and the function cuts them to the finite values, so each value keeps its own weight.
 
-With `bib = nothing`, the orientation of the score is the orientation of its statistic, [`bigger_is_better`](@ref) of `stat`. A statistic of location, such as [`MedianValue`](@ref), answers `true`, so a bigger traded amount is a better score. A statistic of dispersion, [`StandardDeviationValue`](@ref) or [`VarianceValue`](@ref), answers `false`, as a risk does. A plain function answers `true`. The orientation of a Panel Field or of a Descriptor can differ from that of the statistic: a bigger median leverage is worse, and so is a bigger median illiquidity. A `Bool` in `bib` then overrides the statistic.
+`bib` is the orientation of the score, or a function that reads it from `stat`. The default function, [`bigger_is_better`](@ref), gives the orientation of the statistic. A statistic of location, such as [`MedianValue`](@ref), answers `true`, so a bigger traded amount is a better score. A statistic of dispersion, [`StandardDeviationValue`](@ref) or [`VarianceValue`](@ref), answers `false`, as a risk does. A plain function answers `true`.
+
+The orientation of a Panel Field or of a Descriptor can differ from that of the statistic: a bigger median leverage is worse, and so is a bigger median illiquidity. A `Bool` in `bib` then replaces the function.
 
 # Algorithm
 
@@ -1246,8 +1248,8 @@ $(DocStringExtensions.FIELDS)
 
     PanelFieldScorer(;
         fields::Union{PanelTermType, AbstractDescriptorEstimator},
-        stat::Union{VectorToScalarMeasure, Function} = MedianValue(),
-        bib::Option{<:Bool} = nothing,
+        stat::Union{AbstractVectorToScalarMeasure, Function} = MedianValue(),
+        bib::Union{Bool, Function} = bigger_is_better,
         min_obs::Integer = 1,
     ) -> PanelFieldScorer
 
@@ -1264,7 +1266,7 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> pnl = asset_panel([NumericPanelInput(; name = "close",
                                             vals = [10.0 2.0; 11.0 2.0; 12.0 NaN],
-                                            alg = ForwardPanelFill()),
+                                            fill = ForwardPanelFill()),
                           NumericPanelInput(; name = "volume",
                                             vals = [100.0 50.0; 300.0 70.0; 200.0 60.0])];
                          amsk = trues(3, 2), emsk = trues(3, 2));
@@ -1294,7 +1296,7 @@ The close of `B` at the third observation is a fill, so the median traded amount
   - [`AbstractAssetScorer`](@ref)
   - [`ScoreSelector`](@ref)
   - [`ThresholdRule`](@ref)
-  - [`VectorToScalarMeasure`](@ref)
+  - [`AbstractVectorToScalarMeasure`](@ref)
   - [`AssetPanel`](@ref)
   - [`PanelTermType`](@ref)
   - [`AbstractDescriptorEstimator`](@ref)
@@ -1307,11 +1309,11 @@ The close of `B` at the third observation is a fill, so the median traded amount
     """
     fields
     """
-    The [`VectorToScalarMeasure`](@ref) or the function that reduces the finite values of one asset over the observations to its score.
+    The [`AbstractVectorToScalarMeasure`](@ref) or the function that reduces the finite values of one asset over the observations to its score.
     """
     stat
     """
-    The orientation of the score: `true` when a bigger score is better. `nothing` takes the [`bigger_is_better`](@ref) of `stat`.
+    The orientation of the score, `true` when a bigger score is better, or a function of `stat` that gives it.
     """
     bib
     """
@@ -1319,8 +1321,8 @@ The close of `B` at the third observation is a fill, so the median traded amount
     """
     min_obs
     function PanelFieldScorer(fields::Union{PanelTermType, AbstractDescriptorEstimator},
-                              stat::Union{VectorToScalarMeasure, Function},
-                              bib::Option{<:Bool}, min_obs::Integer)
+                              stat::Union{AbstractVectorToScalarMeasure, Function},
+                              bib::Union{Bool, Function}, min_obs::Integer)
         assert_panel_terms(fields, :fields)
         @argcheck(min_obs >= 1,
                   DomainError(min_obs,
@@ -1330,8 +1332,8 @@ The close of `B` at the third observation is a fill, so the median traded amount
     end
 end
 function PanelFieldScorer(; fields::Union{PanelTermType, AbstractDescriptorEstimator},
-                          stat::Union{VectorToScalarMeasure, Function} = MedianValue(),
-                          bib::Option{<:Bool} = nothing,
+                          stat::Union{AbstractVectorToScalarMeasure, Function} = MedianValue(),
+                          bib::Union{Bool, Function} = bigger_is_better,
                           min_obs::Integer = 1)::PanelFieldScorer
     return PanelFieldScorer(fields, stat, bib, min_obs)
 end
@@ -1342,18 +1344,18 @@ function asset_scores(s::PanelFieldScorer, rd::AbstractReturnsResult)
                             s.min_obs, eltype(V))
 end
 function bigger_is_better(s::PanelFieldScorer)::Bool
-    return something(s.bib, bigger_is_better(s.stat))
+    return resolve_value(s.bib, s.stat)
 end
 """
-    bigger_is_better(stat::VectorToScalarMeasure) -> Bool
+    bigger_is_better(stat::AbstractVectorToScalarMeasure) -> Bool
     bigger_is_better(stat::Union{StandardDeviationValue, VarianceValue}) -> Bool
     bigger_is_better(stat::Function) -> Bool
 
 Return whether a bigger value of the statistic `stat` is a better score.
 
-A [`PanelFieldScorer`](@ref) with `bib = nothing` takes the orientation of its score from its statistic. A statistic of location or of size, such as the minimum, the mean, the median, the maximum, the sum or the product, answers `true`: a bigger traded amount or a bigger capitalisation is better. A statistic of dispersion, [`StandardDeviationValue`](@ref) or [`VarianceValue`](@ref), answers `false`, because a dispersion is a risk, as a variance is for a risk measure. A plain function has no type that can state a trait, and it answers `true`.
+A [`PanelFieldScorer`](@ref) takes the orientation of its score from its statistic by default. A statistic of location or of size, such as the minimum, the mean, the median, the maximum, the sum or the product, answers `true`: a bigger traded amount or a bigger capitalisation is better. A statistic of dispersion, [`StandardDeviationValue`](@ref) or [`VarianceValue`](@ref), answers `false`, because a dispersion is a risk, as a variance is for a risk measure. A plain function has no type that can state a trait, and it answers `true`.
 
-A subtype of [`VectorToScalarMeasure`](@ref) whose smaller values are better adds a method that answers `false`.
+A subtype of [`AbstractVectorToScalarMeasure`](@ref) whose smaller values are better adds a method that answers `false`.
 
 # Arguments
 
@@ -1366,9 +1368,9 @@ A subtype of [`VectorToScalarMeasure`](@ref) whose smaller values are better add
 # Related
 
   - [`PanelFieldScorer`](@ref)
-  - [`VectorToScalarMeasure`](@ref)
+  - [`AbstractVectorToScalarMeasure`](@ref)
 """
-function bigger_is_better(::VectorToScalarMeasure)::Bool
+function bigger_is_better(::AbstractVectorToScalarMeasure)::Bool
     return true
 end
 function bigger_is_better(::Union{StandardDeviationValue, VarianceValue})::Bool

@@ -4,7 +4,7 @@
 
 Set the start values of the weight variables of the JuMP model.
 
-The method for two vectors sets the start value of each weight variable to the matching entry of `wi`. `nothing` sets no start value. A vector of weight vectors, the anchors of a [`NearOptimalCentering`](@ref) sweep, sets no start value either. Any other type or arity is a `MethodError`.
+The method for two vectors sets the start value of each weight variable to the matching entry of `wi`. `nothing` sets no start value. A vector of weight vectors, the anchors of a [`NearOptimalCentring`](@ref) sweep, sets no start value either. Any other type or arity is a `MethodError`.
 
 # Arguments
 
@@ -38,7 +38,7 @@ end
 
 Register the portfolio weight variables in the JuMP model, and set their start values from `wi`.
 
-A vector `wi` sets one start value for each weight through [`set_initial_w!`](@ref). A vector of weight vectors, which a [`NearOptimalCentering`](@ref) sweep passes as its anchors, and `nothing` set no start value.
+A vector `wi` sets one start value for each weight through [`set_initial_w!`](@ref). A vector of weight vectors, which a [`NearOptimalCentring`](@ref) sweep passes as its anchors, and `nothing` set no start value.
 
 # JuMP formulation
 
@@ -217,13 +217,13 @@ A solution is acceptable when JuMP reports it solved and feasible under the `che
 
 # Related
 
-  - [`JuMPOptimisationEstimator`](@ref)
+  - [`AbstractJuMPOptimisationEstimator`](@ref)
   - [`JuMPOptimisationSolution`](@ref)
   - [`OptimisationSuccess`](@ref)
   - [`OptimisationFailure`](@ref)
   - [`process_model`](@ref)
 """
-function optimise_JuMP_model!(model::JuMP.Model, opt::JuMPOptimisationEstimator)
+function optimise_JuMP_model!(model::JuMP.Model, opt::AbstractJuMPOptimisationEstimator)
     assert_no_waiting_big_m_rows(model)
     # A solver has a `Sym_Str` name, and each trial is a dictionary of its stages (#1979). The
     # entries `:gate_leak` and `:scale_ceiling` of the checks after the solve are records of
@@ -275,7 +275,7 @@ function optimise_JuMP_model!(model::JuMP.Model, opt::JuMPOptimisationEstimator)
     return retcode, process_model(solved, retcode)
 end
 """
-    check_solved_model!(model::JuMP.Model, opt::BaseJuMPOptimisationEstimator, retcode::OptimisationSuccess, solver) -> Tuple
+    check_solved_model!(model::JuMP.Model, opt::AbstractBaseJuMPOptimisationEstimator, retcode::OptimisationSuccess, solver) -> Tuple
 
 Check a successful solve of `model`: first the gates, then the ceiling of ``k``, on the model whose weights the result reads.
 
@@ -300,7 +300,7 @@ The records of the two checks name the solvers. The solver of the first solve is
   - [`gate_leak_action!`](@ref)
   - [`scale_ceiling_certificate!`](@ref)
 """
-function check_solved_model!(model::JuMP.Model, opt::BaseJuMPOptimisationEstimator,
+function check_solved_model!(model::JuMP.Model, opt::AbstractBaseJuMPOptimisationEstimator,
                              retcode::OptimisationSuccess, solver)::Tuple
     retcode, solved, solved_by = gate_leak_action!(model, opt.leak, opt.slv, retcode,
                                                    solver)
@@ -325,7 +325,7 @@ The check reads every binary that the library declares. These are the gates of [
 
 # Interfaces
 
-To add an action, subtype `GateLeakAction` with a field `tol`, the largest leaked term that is not a leak. Then implement the method below. The verb is `public` and not exported, so define the method on the qualified name, `PortfolioOptimisers.take_gate_leak_action!`.
+To add an action, subtype `AbstractGateLeakAction` with a field `tol`, the largest leaked term that is not a leak. Then implement the method below. The verb is `public` and not exported, so define the method on the qualified name, `PortfolioOptimisers.take_gate_leak_action!`.
 
 ## `take_gate_leak_action!`
 
@@ -339,7 +339,7 @@ To add an action, subtype `GateLeakAction` with a field `tol`, the largest leake
   - [`gate_leak`](@ref)
   - [`declare_mip_gate!`](@ref)
 """
-abstract type GateLeakAction <: AbstractAlgorithm end
+abstract type AbstractGateLeakAction <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -365,11 +365,11 @@ Keywords correspond to the struct's fields.
 
 # Related
 
-  - [`GateLeakAction`](@ref)
+  - [`AbstractGateLeakAction`](@ref)
   - [`RefuseGateLeak`](@ref)
   - [`ResolveGateLeak`](@ref)
 """
-@concrete struct PolishGateLeak <: GateLeakAction
+@concrete struct PolishGateLeak <: AbstractGateLeakAction
     tol
     function PolishGateLeak(tol::Number)
         assert_nonempty_nonneg_finite_val(tol, :tol)
@@ -404,11 +404,11 @@ Keywords correspond to the struct's fields.
 
 # Related
 
-  - [`GateLeakAction`](@ref)
+  - [`AbstractGateLeakAction`](@ref)
   - [`PolishGateLeak`](@ref)
   - [`ResolveGateLeak`](@ref)
 """
-@concrete struct RefuseGateLeak <: GateLeakAction
+@concrete struct RefuseGateLeak <: AbstractGateLeakAction
     tol
     function RefuseGateLeak(tol::Number)
         assert_nonempty_nonneg_finite_val(tol, :tol)
@@ -445,11 +445,11 @@ Keywords correspond to the struct's fields.
 
 # Related
 
-  - [`GateLeakAction`](@ref)
+  - [`AbstractGateLeakAction`](@ref)
   - [`PolishGateLeak`](@ref)
   - [`RefuseGateLeak`](@ref)
 """
-@concrete struct ResolveGateLeak <: GateLeakAction
+@concrete struct ResolveGateLeak <: AbstractGateLeakAction
     tol
     slv
     function ResolveGateLeak(tol::Number, slv::Slv_VecSlv)
@@ -619,7 +619,7 @@ Where:
 
 # Related
 
-  - [`GateLeakAction`](@ref)
+  - [`AbstractGateLeakAction`](@ref)
   - [`MIPGate`](@ref)
 """
 function gate_leak(model::JuMP.Model, tol::Number)
@@ -701,8 +701,8 @@ function quiet_copy_model(model::JuMP.Model; kwargs...)::Tuple
 end
 """
     gate_leak_action!(model::JuMP.Model, leak::Nothing, slv, retcode, solver)
-    gate_leak_action!(model::JuMP.Model, leak::GateLeakAction, slv, retcode::OptimisationFailure, solver)
-    gate_leak_action!(model::JuMP.Model, leak::GateLeakAction, slv, retcode::OptimisationSuccess, solver)
+    gate_leak_action!(model::JuMP.Model, leak::AbstractGateLeakAction, slv, retcode::OptimisationFailure, solver)
+    gate_leak_action!(model::JuMP.Model, leak::AbstractGateLeakAction, slv, retcode::OptimisationSuccess, solver)
 
 Check a solved model for a Gate Leak, and take the action `leak` on one.
 
@@ -724,7 +724,7 @@ On a leak, [`PolishGateLeak`](@ref) solves a copy of the model with each binary 
 
 # Related
 
-  - [`GateLeakAction`](@ref)
+  - [`AbstractGateLeakAction`](@ref)
   - [`gate_leak`](@ref)
   - [`process_model`](@ref)
   - [`optimise_JuMP_model!`](@ref)
@@ -732,11 +732,11 @@ On a leak, [`PolishGateLeak`](@ref) solves a copy of the model with each binary 
 function gate_leak_action!(model::JuMP.Model, ::Nothing, ::Any, retcode, solver)::Tuple
     return retcode, model, solver
 end
-function gate_leak_action!(model::JuMP.Model, ::GateLeakAction, ::Any,
+function gate_leak_action!(model::JuMP.Model, ::AbstractGateLeakAction, ::Any,
                            retcode::OptimisationFailure, solver)::Tuple
     return retcode, model, solver
 end
-function gate_leak_action!(model::JuMP.Model, leak::GateLeakAction, slv,
+function gate_leak_action!(model::JuMP.Model, leak::AbstractGateLeakAction, slv,
                            retcode::OptimisationSuccess, solver)::Tuple
     found = gate_leak(model, leak.tol)
     if isnothing(found)
@@ -745,7 +745,7 @@ function gate_leak_action!(model::JuMP.Model, leak::GateLeakAction, slv,
     return take_gate_leak_action!(model, leak, slv, retcode.res, found, solver)
 end
 """
-    take_gate_leak_action!(model::JuMP.Model, leak::GateLeakAction, slv, trials, found::Tuple, solver) -> Tuple
+    take_gate_leak_action!(model::JuMP.Model, leak::AbstractGateLeakAction, slv, trials, found::Tuple, solver) -> Tuple
 
 Take the action `leak` on the Gate Leak `found` of a solved model.
 
@@ -815,7 +815,7 @@ A solver solves the model when `JuMP.assert_is_solved_and_feasible` accepts the 
 
 A solve that the check accepts and whose weights are unusable has no `:assert_is_solved_and_feasible` key.
 
-A custom [`GateLeakAction`](@ref) calls it to solve a model again, and writes the record into its entry with [`gate_leak_entry`](@ref).
+A custom [`AbstractGateLeakAction`](@ref) calls it to solve a model again, and writes the record into its entry with [`gate_leak_entry`](@ref).
 
 # Arguments
 
@@ -891,7 +891,7 @@ end
 
 Return the entry `:gate_leak` of the `res` of a return code.
 
-The entry holds the leak `found` of [`gate_leak`](@ref), the action, the solvers, and the failed solvers of a second solve. The `res` of a return code holds a failure of a solver under its `name`, and no success. The entry names the solver of the leaking solve and the solver that solved again. It holds the failures of the second loop of solvers apart from those of the first, because one solver can be in both loops. A custom [`GateLeakAction`](@ref) writes its entry with this function.
+The entry holds the leak `found` of [`gate_leak`](@ref), the action, the solvers, and the failed solvers of a second solve. The `res` of a return code holds a failure of a solver under its `name`, and no success. The entry names the solver of the leaking solve and the solver that solved again. It holds the failures of the second loop of solvers apart from those of the first, because one solver can be in both loops. A custom [`AbstractGateLeakAction`](@ref) writes its entry with this function.
 
 # Arguments
 
@@ -1174,9 +1174,9 @@ This is the declaration of the generic function. Each risk measure defines a met
 # Related
 
   - [`scalarise_risk_expression!`](@ref)
-  - [`JuMPOptimisationEstimator`](@ref)
+  - [`AbstractJuMPOptimisationEstimator`](@ref)
 """
 function set_risk_constraints! end
 
 export PolishGateLeak, RefuseGateLeak, ResolveGateLeak
-public GateLeakAction, take_gate_leak_action!, gate_leak_entry, solve_with_any!
+public AbstractGateLeakAction, take_gate_leak_action!, gate_leak_entry, solve_with_any!

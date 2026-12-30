@@ -32,7 +32,7 @@ end
     med = MedianExpectedReturns()
     pen(r, test, me = med) = TylerCovariance(; me = me, share_test = test,
                                              shr = TylerShrinkage(;
-                                                                  alg = PenalisedShrinkage(),
+                                                                  form = PenalisedShrinkage(),
                                                                   intensity = r))
     @testset "The exact test agrees with an enumeration of the subspaces" begin
         rng = StableRNG(5)

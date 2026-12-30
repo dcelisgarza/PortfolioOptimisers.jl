@@ -1,13 +1,13 @@
 """
     ProcessedCovariance(;
         ce::StatsBase.CovarianceEstimator = Covariance(),
-        alg::Option{<:AbstractMatrixProcessingAlgorithm} = nothing,
+        custom::Option{<:AbstractMatrixProcessingAlgorithm} = nothing,
         pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
     ) -> PortfolioOptimisersCovariance
 
     ProcessedCovariance(
         ce::StatsBase.CovarianceEstimator,
-        alg::Option{<:AbstractMatrixProcessingAlgorithm},
+        custom::Option{<:AbstractMatrixProcessingAlgorithm},
         pdm::Option{<:AbstractPositiveDefiniteEstimator},
     ) -> PortfolioOptimisersCovariance
 
@@ -21,22 +21,22 @@ positive definite cone and then applies a matrix processing algorithm of the cal
 
 # Algorithm
 
- 1. Build a [`MatrixProcessing`](@ref) from `pdm` and `alg`, with `order = (:pdm, :alg)`.
+ 1. Build a [`MatrixProcessing`](@ref) from `pdm` and `custom`, with `order = (:pdm, :custom)`.
  2. Return a [`PortfolioOptimisersCovariance`](@ref) that holds `ce` and that estimator.
 
 The `order` field sets the composition. `Statistics.cov` runs `ce` first. Then it projects the
-matrix onto the positive definite cone, and it applies `alg` last. For the reverse order, build the
+matrix onto the positive definite cone, and it applies `custom` last. For the reverse order, build the
 [`MatrixProcessing`](@ref) directly.
 
 # Arguments
 
   - $(arg_dict[:ce])
-  - `alg`: The optional matrix processing algorithm that runs after the projection. If `alg` is `nothing`, the projection is the only step.
+  - `custom`: The optional matrix processing algorithm that runs after the projection. If `custom` is `nothing`, the projection is the only step.
   - $(arg_dict[:opdm])
 
 # Returns
 
-  - `ce::PortfolioOptimisersCovariance`: The composite estimator that applies `alg` to the matrix that `ce` computes.
+  - `ce::PortfolioOptimisersCovariance`: The composite estimator that applies `custom` to the matrix that `ce` computes.
 
 # Examples
 
@@ -44,21 +44,21 @@ matrix onto the positive definite cone, and it applies `alg` last. For the rever
 julia> ProcessedCovariance()
 PortfolioOptimisersCovariance
   ce ┼ Covariance
-     │    me ┼ SimpleExpectedReturns
-     │       │   w ┴ nothing
-     │    ce ┼ GeneralCovariance
-     │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-     │       │    w ┴ nothing
-     │   alg ┼ FullMoment()
-     │     w ┴ nothing
+     │          me ┼ SimpleExpectedReturns
+     │             │   w ┴ nothing
+     │          ce ┼ GeneralCovariance
+     │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+     │             │    w ┴ nothing
+     │   deviation ┼ FullDeviation()
+     │           w ┴ nothing
   mp ┼ MatrixProcessing
-     │     pdm ┼ PositiveDefinite
-     │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-     │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-     │      dn ┼ nothing
-     │      dt ┼ nothing
-     │     alg ┼ nothing
-     │   order ┴ Tuple{Symbol, Symbol}: (:pdm, :alg)
+     │      pdm ┼ PositiveDefinite
+     │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+     │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+     │       dn ┼ nothing
+     │       dt ┼ nothing
+     │   custom ┼ nothing
+     │    order ┴ Tuple{Symbol, Symbol}: (:pdm, :custom)
 ```
 
 # Related
@@ -69,16 +69,16 @@ PortfolioOptimisersCovariance
   - [`PositiveDefinite`](@ref)
 """
 function ProcessedCovariance(ce::StatsBase.CovarianceEstimator,
-                             alg::Option{<:AbstractMatrixProcessingAlgorithm},
+                             custom::Option{<:AbstractMatrixProcessingAlgorithm},
                              pdm::Option{<:AbstractPositiveDefiniteEstimator})::PortfolioOptimisersCovariance
     return PortfolioOptimisersCovariance(; ce = ce,
-                                         mp = MatrixProcessing(; pdm = pdm, alg = alg,
-                                                               order = (:pdm, :alg)))
+                                         mp = MatrixProcessing(; pdm = pdm, custom = custom,
+                                                               order = (:pdm, :custom)))
 end
 function ProcessedCovariance(; ce::StatsBase.CovarianceEstimator = Covariance(),
-                             alg::Option{<:AbstractMatrixProcessingAlgorithm} = nothing,
+                             custom::Option{<:AbstractMatrixProcessingAlgorithm} = nothing,
                              pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite())::PortfolioOptimisersCovariance
-    return ProcessedCovariance(ce, alg, pdm)
+    return ProcessedCovariance(ce, custom, pdm)
 end
 
 export ProcessedCovariance

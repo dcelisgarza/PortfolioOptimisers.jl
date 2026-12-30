@@ -11,7 +11,7 @@ A `cache` holds the state of an incremental fit, not a part of the configuration
 
 # Returns
 
-  - `fields::Tuple`: The field names to render, which is `(:ve, :me, :pdm, :c, :decay, :oc, :sc, :kind, :alg, :ex)`.
+  - `fields::Tuple`: The field names to render, which is `(:ve, :me, :pdm, :c, :decay, :oc, :scaler, :template, :stat, :ex)`.
 
 # Related
 
@@ -19,7 +19,9 @@ A `cache` holds the state of an incremental fit, not a part of the configuration
   - [`show_fields`](@ref)
   - [`set_show_nothing_fields!`](@ref)
 """
-show_fields(::GerberIQCovariance) = (:ve, :me, :pdm, :c, :decay, :oc, :sc, :kind, :alg, :ex)
+function show_fields(::GerberIQCovariance)
+    return (:ve, :me, :pdm, :c, :decay, :oc, :scaler, :template, :stat, :ex)
+end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
@@ -69,8 +71,8 @@ Where:
   - [`gerber_iq_weight`](@ref)
   - [`comovement_step`](@ref)
   - [`gerber_IQ`](@ref)
-  - [`GerberIQDecayEstimator`](@ref)
-  - [`GerberIQCovarianceAlgorithm`](@ref)
+  - [`AbstractGerberIQDecayEstimator`](@ref)
+  - [`AbstractGerberIQCovarianceAlgorithm`](@ref)
   - [`GerberIQCovariance`](@ref)
 
 # References
@@ -78,8 +80,9 @@ Where:
   - $(ref_dict[:gerber2025squeezing]) Section 3.5, Equations 4 and 5.
 """
 function gerber_IQ_delta(xi::Number, xj::Number, axi::Number, axj::Number,
-                         decay::GerberIQDecayEstimator, T::Integer, k::Number, sci::Number,
-                         scj::Number, kind::GerberIQCovarianceAlgorithm)
+                         decay::AbstractGerberIQDecayEstimator, T::Integer, k::Number,
+                         sci::Number, scj::Number,
+                         kind::AbstractGerberIQCovarianceAlgorithm)
     w = gerber_iq_weight(xi, xj, axi, axj, sci, scj, kind)
     p = decay(T, k)
     return w * p
@@ -89,14 +92,14 @@ $(DocStringExtensions.TYPEDEF)
 
 Co-movement policy of the Gerber IQ family for [`gerber_comovement!`](@ref).
 
-The policy compares each return with the noise threshold of its asset, scaled by [`gerber_iq_scaling`](@ref). It sorts a co-movement by the sign of the product of the two returns. [`gerber_IQ_delta`](@ref) gives the co-movement its squeezing weight and its temporal discount. The `alg` marker selects the denominator. [`comovement_ratio`](@ref) computes it for [`Gerber0`](@ref) and [`Gerber1`](@ref), and [`comovement_finalise`](@ref) computes it for [`Gerber2`](@ref).
+The policy compares each return with the noise threshold of its asset, scaled by the [`GerberIQScaler`](@ref) of the estimator. It sorts a co-movement by the sign of the product of the two returns. [`gerber_IQ_delta`](@ref) gives the co-movement its squeezing weight and its temporal discount. The `stat` marker selects the denominator. [`comovement_ratio`](@ref) computes it for [`Gerber0`](@ref) and [`Gerber1`](@ref), and [`comovement_finalise`](@ref) computes it for [`Gerber2`](@ref).
 
 # Fields
 
-  - `alg`: Gerber marker that selects the denominator.
-  - `kind`: Squeezing template.
+  - `stat`: Gerber marker that selects the denominator.
+  - `template`: Squeezing template.
   - `decay`: Temporal decay estimator, after [`regenerate_decay`](@ref) resolved it.
-  - `sc`: Threshold scaler.
+  - `scaler`: Threshold scaler.
   - `c`: Noise threshold, before the policy scales it.
   - `sd`: Vector of the standard deviations of the assets.
   - $(arg_dict[:dep_w]) Each contribution of an observation is multiplied by its weight, through [`observation_weight`](@ref).
@@ -108,19 +111,20 @@ The policy compares each return with the noise threshold of its asset, scaled by
   - [`gerber_comovement!`](@ref)
 """
 @concrete struct GerberIQKernel
-    alg
-    kind
+    stat
+    template
     decay
-    sc
+    scaler
     c
     sd
     w
-    function GerberIQKernel(alg::T1, kind::T2, decay::T3, sc::T4, c::T5, sd::T6,
-                            w::T7) where {T1 <: GerberCovarianceAlgorithm,
-                                          T2 <: GerberIQCovarianceAlgorithm,
-                                          T3 <: GerberIQDecayEstimator, T4, T5 <: Number,
-                                          T6 <: ArrNum, T7 <: Option{<:VecNum}}
-        return new{T1, T2, T3, T4, T5, T6, T7}(alg, kind, decay, sc, c, sd, w)
+    function GerberIQKernel(stat::T1, template::T2, decay::T3, scaler::T4, c::T5, sd::T6,
+                            w::T7) where {T1 <: AbstractGerberCovarianceAlgorithm,
+                                          T2 <: AbstractGerberIQCovarianceAlgorithm,
+                                          T3 <: AbstractGerberIQDecayEstimator, T4,
+                                          T5 <: Number, T6 <: ArrNum,
+                                          T7 <: Option{<:VecNum}}
+        return new{T1, T2, T3, T4, T5, T6, T7}(stat, template, decay, scaler, c, sd, w)
     end
 end
 """
@@ -128,7 +132,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Holds the quantities of one pair of assets that the Gerber IQ step of [`comovement_step`](@ref) reads, and that do not depend on the observation.
 
-This type is an implementation detail and is not intended for direct use. [`comovement_pair_state`](@ref) makes it once for each pair, from the scale factors of [`gerber_iq_scaling`](@ref).
+This type is an implementation detail and is not intended for direct use. [`comovement_pair_state`](@ref) makes it once for each pair, from the scale factors of the [`GerberIQScaler`](@ref).
 
 # Fields
 
@@ -159,7 +163,7 @@ $(DocStringExtensions.FIELDS)
     cj
 end
 @inline function comovement_pair_state(pol::GerberIQKernel, i::Integer, j::Integer)
-    sci, scj = gerber_iq_scaling(pol.sc, pol.sd[i], pol.sd[j])
+    sci, scj = pol.scaler(pol.sd[i], pol.sd[j])
     return GerberIQPairTerms(sci, scj, sci * pol.c, scj * pol.c)
 end
 """
@@ -199,7 +203,7 @@ A neutral observation is one on which exactly one of the two assets leaves the n
                            nn = acc.nn +
                                 observation_weight(pol.w, k) *
                                 gerber_IQ_delta(xi, xj, axi, axj, pol.decay, T, k, st.sci,
-                                                st.scj, pol.kind)))
+                                                st.scj, pol.template)))
 end
 @inline function iq_add_neutral(::GerberIQKernel, acc::ComovementSums, args...)
     return acc
@@ -213,7 +217,7 @@ Only the denominator of [`Gerber2`](@ref) contains the projections, so only [`Ge
 
 The projection of an observation in the `i` direction is the co-movement `(x_i, x_i)`, in the units of this pair. Both coordinates fall in the same magnitude class, and the co-movement is concordant. So the projection gives the diagonal weight of asset `i` at that observation. The `j` direction is the mirror. An asset contributes only when it leaves the noise zone, which is the test that the numerator applies too.
 
-The projection keeps the statistic inside `[-1, 1]`. When `sc` is not pair-separable, the magnitude class of an asset changes with its partner. A denominator from the assembled diagonal uses the class of the pair `(i, i)` instead, and the Cauchy-Schwarz bound then does not hold. A projection in the units of the pair makes the bound hold for every scaler.
+The projection keeps the statistic inside `[-1, 1]`. When `scaler` is not pair-separable, the magnitude class of an asset changes with its partner. A denominator from the assembled diagonal uses the class of the pair `(i, i)` instead, and the Cauchy-Schwarz bound then does not hold. A projection in the units of the pair makes the bound hold for every scaler.
 
 # Arguments
 
@@ -246,14 +250,14 @@ The projection keeps the statistic inside `[-1, 1]`. When `sc` is not pair-separ
     di = if crossi
         acc.di +
         observation_weight(pol.w, k) *
-        gerber_IQ_delta(xi, xi, axi, axi, pol.decay, T, k, st.sci, st.sci, pol.kind)
+        gerber_IQ_delta(xi, xi, axi, axi, pol.decay, T, k, st.sci, st.sci, pol.template)
     else
         acc.di
     end
     dj = if crossj
         acc.dj +
         observation_weight(pol.w, k) *
-        gerber_IQ_delta(xj, xj, axj, axj, pol.decay, T, k, st.scj, st.scj, pol.kind)
+        gerber_IQ_delta(xj, xj, axj, axj, pol.decay, T, k, st.scj, st.scj, pol.template)
     else
         acc.dj
     end
@@ -307,21 +311,21 @@ end
                         pos = acc.pos +
                               observation_weight(pol.w, k) *
                               gerber_IQ_delta(xi, xj, axi, axj, pol.decay, T, k, st.sci,
-                                              st.scj, pol.kind)))
+                                              st.scj, pol.template)))
     elseif crossi && crossj && xi * xj < zero(xi)
         rebuild_struct(acc,
                        (;
                         neg = acc.neg +
                               observation_weight(pol.w, k) *
                               gerber_IQ_delta(xi, xj, axi, axj, pol.decay, T, k, st.sci,
-                                              st.scj, pol.kind)))
+                                              st.scj, pol.template)))
     else
         iq_add_neutral(pol, acc, st, xi, xj, axi, axj, T, k)
     end
 end
 @inline function comovement_finalise(pol::GerberIQKernel, acc::ComovementSums,
                                      ::Type{T}) where {T}
-    return comovement_ratio(pol.alg, acc.pos, acc.neg, acc.nn, T)
+    return comovement_ratio(pol.stat, acc.pos, acc.neg, acc.nn, T)
 end
 @inline function comovement_finalise(::GerberIQKernel{<:Gerber2}, acc::ComovementSums,
                                      ::Type{T}) where {T}
@@ -336,7 +340,7 @@ end
         w::Option{<:VecNum}
     ) -> MatNum
 
-Computes the Gerber IQ correlation matrix with the squeezing template in `ce.kind` and the denominator that `ce.alg` selects.
+Computes the Gerber IQ correlation matrix with the squeezing template in `ce.template` and the denominator that `ce.stat` selects.
 
 # Mathematical definition
 
@@ -376,7 +380,7 @@ Where:
   - ``\\rho_{ij}``: Gerber IQ correlation of assets ``i`` and ``j``.
   - ``H_{ij}^{+}``, ``H_{ij}^{-}``: Weighted concordant and discordant sums.
   - ``H_{ij}^{0}``: Weighted neutral sum, over the observations on which exactly one asset leaves the noise zone. Only the `Gerber1` denominator contains it.
-  - ``D_{ij} = \\sum_{k} w_{ii,k}\\, d_{k}``: Projection of asset ``i`` onto the lead diagonal, in the units of the pair ``(i, j)``. The sum runs over the observations on which asset ``i`` leaves the noise zone. The projected co-movement ``(x_{ki}, x_{ki})`` falls in one magnitude class on both axes, so ``w_{ii,k}`` is the diagonal weight of asset ``i`` at that observation. ``D_{ij}`` and ``D_{ji}`` differ. When `sc` is not pair-separable, both change with the pair.
+  - ``D_{ij} = \\sum_{k} w_{ii,k}\\, d_{k}``: Projection of asset ``i`` onto the lead diagonal, in the units of the pair ``(i, j)``. The sum runs over the observations on which asset ``i`` leaves the noise zone. The projected co-movement ``(x_{ki}, x_{ki})`` falls in one magnitude class on both axes, so ``w_{ii,k}`` is the diagonal weight of asset ``i`` at that observation. ``D_{ij}`` and ``D_{ji}`` differ. When `scaler` is not pair-separable, both change with the pair.
 
 The `Gerber1` statistic is the statistic of the source. Its numerator sums over the observations on which both assets leave the noise zone. Its denominator sums over the observations on which at least one asset leaves it. The `Gerber0` and `Gerber2` statistics apply the denominators of the classic Gerber family to the weighted and discounted sums. The main text of the source states neither of them.
 
@@ -386,18 +390,18 @@ The Gerber statistic is the special case of the Gerber IQ statistic with no sque
 
 All three markers keep ``|\\rho_{ij}| \\leq 1``. `Gerber0` and `Gerber1` keep it by construction, because each divides by a sum of the weights that it subtracts. `Gerber2` keeps it under a condition of the source on the squeezing template. Each weight that joins two distinct magnitude classes must be at most the geometric mean of the two diagonal weights of those classes. [`clamp_gerber_iq_n`](@ref) enforces that condition on every such weight.
 
-The Internet Appendix of [gerber2025squeezing](@cite) proves that the condition is necessary and sufficient for its own diagonal projection, in Equations A1 to A9. For the larger observation set of the library, the condition is sufficient. The Cauchy-Schwarz inequality then bounds the ratio, because ``D_{ij}`` measures the class of asset ``i`` in the units of the numerator, for every `sc`. The diagonal is exactly one, because for the pair ``(i, i)`` the numerator and both projections are the same sum.
+The Internet Appendix of [gerber2025squeezing](@cite) proves that the condition is necessary and sufficient for its own diagonal projection, in Equations A1 to A9. For the larger observation set of the library, the condition is sufficient. The Cauchy-Schwarz inequality then bounds the ratio, because ``D_{ij}`` measures the class of asset ``i`` in the units of the numerator, for every `scaler`. The diagonal is exactly one, because for the pair ``(i, i)`` the numerator and both projections are the same sum.
 
 # Algorithm
 
  1. Allocate the `N × N` output matrix `rho`.
  2. Resolve the decay estimator against `X` with [`regenerate_decay`](@ref), so that its delay and its rate are numbers before the loop starts.
- 3. Make the [`GerberIQKernel`](@ref) policy from the resolved decay and the `alg`, `kind`, `sc` and `c` of the estimator. Give it the standard deviations `sd` and the observation weights `w`.
+ 3. Make the [`GerberIQKernel`](@ref) policy from the resolved decay and the `stat`, `template`, `scaler` and `c` of the estimator. Give it the standard deviations `sd` and the observation weights `w`.
  4. Fill `rho` with [`gerber_comovement!`](@ref). It loops over every pair and every observation, and it reduces the sums of each pair. The Smyth-Broby family uses the same loop.
  5. Write one on each zero diagonal entry with [`comovement_unit_diagonal!`](@ref). An asset that never leaves its noise zone gets a zero diagonal entry, but the diagonal of a correlation matrix is one by definition.
  6. Repair the matrix with [`posdef!`](@ref), because the statistic is not always positive semidefinite. The source states the same, and it repairs the matrix with the nearest correlation matrix.
 
-The three [`GerberCovarianceAlgorithm`](@ref) markers differ at step 4 alone. [`comovement_ratio`](@ref) computes the [`Gerber0`](@ref) and [`Gerber1`](@ref) denominators, and [`comovement_finalise`](@ref) computes the [`Gerber2`](@ref) denominator. This family does not call [`standardise_comovement!`](@ref). That function normalises the assembled matrix, so it cannot use the units of each pair.
+The three [`AbstractGerberCovarianceAlgorithm`](@ref) markers differ at step 4 alone. [`comovement_ratio`](@ref) computes the [`Gerber0`](@ref) and [`Gerber1`](@ref) denominators, and [`comovement_finalise`](@ref) computes the [`Gerber2`](@ref) denominator. This family does not call [`standardise_comovement!`](@ref). That function normalises the assembled matrix, so it cannot use the units of each pair.
 
 # Arguments
 
@@ -432,7 +436,7 @@ function gerber_IQ(ce::GerberIQCovariance, X::MatNum, sd::ArrNum, w::Option{<:Ve
     N = size(X, 2)
     rho = Matrix{eltype(X)}(undef, N, N)
     decay = regenerate_decay(ce.decay, X)
-    pol = GerberIQKernel(ce.alg, ce.kind, decay, ce.sc, ce.c, sd, w)
+    pol = GerberIQKernel(ce.stat, ce.template, decay, ce.scaler, ce.c, sd, w)
     gerber_comovement!(rho, ce.ex, X, pol)
     comovement_unit_diagonal!(rho)
     posdef!(ce.pdm, rho)
@@ -446,11 +450,11 @@ end
         kwargs...
     ) -> MatNum
 
-Compute the Gerber IQ correlation matrix with the squeezing template in `ce.kind` and the marker in `ce.alg`.
+Compute the Gerber IQ correlation matrix with the squeezing template in `ce.template` and the marker in `ce.stat`.
 
 The method computes the standard deviations with `ce.ve`, and it centres the returns with `ce.me`. [`gerber_IQ`](@ref) then computes the correlation.
 
-The standard deviations have two uses. They scale the thresholds through [`gerber_iq_scaling`](@ref). In [`cov`](@ref), they also scale the correlation into a covariance.
+The standard deviations have two uses. They scale the thresholds through the [`GerberIQScaler`](@ref) in `ce.scaler`. In [`cov`](@ref), they also scale the correlation into a covariance.
 
 # Algorithm
 
@@ -483,7 +487,7 @@ The standard deviations have two uses. They scale the thresholds through [`gerbe
 # Related
 
   - [`GerberIQCovariance`](@ref)
-  - [`GerberIQCovarianceAlgorithm`](@ref)
+  - [`AbstractGerberIQCovarianceAlgorithm`](@ref)
   - [`demean_returns`](@ref)
   - [`gerber_IQ`](@ref)
   - [`threshold_deviation`](@ref)
@@ -510,7 +514,7 @@ end
         kwargs...
     ) -> MatNum
 
-Compute the Gerber IQ covariance matrix with the squeezing template in `ce.kind` and the marker in `ce.alg`.
+Compute the Gerber IQ covariance matrix with the squeezing template in `ce.template` and the marker in `ce.stat`.
 
 The method computes the standard deviations with `ce.ve`, and it centres the returns with `ce.me`. [`gerber_IQ`](@ref) then computes the correlation, and the method scales it by the standard deviations.
 
@@ -554,7 +558,7 @@ The covariance is the correlation of [`cor`](@ref), scaled by the standard devia
 # Related
 
   - [`GerberIQCovariance`](@ref)
-  - [`GerberIQCovarianceAlgorithm`](@ref)
+  - [`AbstractGerberIQCovarianceAlgorithm`](@ref)
   - [`demean_returns`](@ref)
   - [`gerber_IQ`](@ref)
   - [`threshold_deviation`](@ref)

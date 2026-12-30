@@ -296,7 +296,7 @@ end
           want
 end
 
-# A regression of a caller whose method takes no `active_mask` keyword. The struct lives at
+# A regression of a caller whose method takes no `amsk` keyword. The struct lives at
 # top level because `@testset` cannot hold a `struct`.
 struct NoMaskRegression <: PO.AbstractTimeSeriesRegressionEstimator end
 function PO.regression(::NoMaskRegression, X::PO.MatNum, F::PO.MatNum)
@@ -332,7 +332,7 @@ end
     sigma[3, :] .= NaN
     sigma[:, 3] .= NaN
     prf = LowOrderPrior(; X = Xs, o_X = Xo, mu = mu, sigma = sigma, rr = re,
-                        fpr = prior(EmpiricalPrior(), F))
+                        f_pr = prior(EmpiricalPrior(), F))
     wp = [0.4, 0.1, 0.0, 0.2, 0.3]
     Xoz = map(x -> isfinite(x) ? x : 0.0, Xo)
     g(v; kw...) = factor_risk_contribution(cvar, v, prf; kw...)
@@ -342,7 +342,7 @@ end
     @test_throws ArgumentError g(wp; strict = true)
     # With no mask, the message names the columns.
     pro = LowOrderPrior(; X = X, o_X = Xo, mu = pr.mu, sigma = pr.sigma, rr = re,
-                        fpr = prior(EmpiricalPrior(), F))
+                        f_pr = prior(EmpiricalPrior(), F))
     @test @test_logs((:warn, r"Assets \[2, 4\] carry"),
                      factor_risk_contribution(cvar, wp, pro)) ≈ f(wp, Xoz)
     # A regression estimator fits each asset on the rows where its return is finite, so the
@@ -648,7 +648,7 @@ end
 end
 
 @testset "result_investable_mask: a result that carries a mask cannot hide it" begin
-    fallback = which(PO.result_investable_mask, Tuple{PO.OptimisationResult})
+    fallback = which(PO.result_investable_mask, Tuple{PO.AbstractOptimisationResult})
     base_getproperty = which(Base.getproperty, Tuple{Any, Symbol})
     # Every concrete result that carries an `imsk` field must answer it through the verb the
     # fold reads. Nothing else keeps a family that gains a mask from being scored on the wrong
@@ -659,7 +659,7 @@ end
     # one allocation and one mask per row. No fold reads it: its `predict` answers one
     # `NaiveOptimisationResult` per row with that row's mask, and those leaves are held here.
     per_row = (PO.BudgetedHindsightPathResult,)
-    for U in all_concrete(PO.OptimisationResult)
+    for U in all_concrete(PO.AbstractOptimisationResult)
         parentmodule(U) === PO || continue
         U in per_row && continue
         forwards = which(Base.getproperty, Tuple{U, Symbol}) !== base_getproperty
@@ -681,7 +681,7 @@ end
                                    retcode = OptimisationSuccess(), w = w_keep, imsk = imsk,
                                    fb = nothing)
     @test PO.result_investable_mask(nres) == imsk
-    sres = SubsetResamplingResult(; pr = prk, wb = nothing, fees = nothing, ress = [nres],
+    sres = SubsetResamplingResult(; pr = prk, wb = nothing, fees = nothing, res = [nres],
                                   idx = reshape([1.0, 2.0], 2, 1),
                                   retcode = OptimisationSuccess(), w = w_keep, imsk = imsk,
                                   fb = nothing)
@@ -811,7 +811,7 @@ end
                                                      wd = SelfFinancingDrift())
     predk = predict(resk, rdk, test_idx; wd = SelfFinancingDrift())
     @test isapprox(res.w[keep], resk.w; atol = 1e-6)
-    r = LowOrderMoment(; alg = SecondMoment())
+    r = LowOrderMoment(; moment = SecondMoment())
     # The per asset split is on the caller's universe, with a zero column at the dead asset,
     # and its rows still sum to the fold's series.
     nar = calc_net_asset_returns(pred)
@@ -1419,15 +1419,16 @@ end
               () -> clusterise(ClustersEstimator(; ce = sce, alg = DBHT()), Xd),
               () -> clusterise(ClustersEstimator(; ce = sce, alg = KMeansAlgorithm()), Xd),
               () -> phylogeny_matrix(nte, Xd),
-              () -> phylogeny_matrix(NetworkEstimator(; ce = sce, alg = MaximumDistanceSimilarity()), Xd),
+              () -> phylogeny_matrix(NetworkEstimator(; ce = sce,
+                                                      graph = MaximumDistanceSimilarity()), Xd),
               () -> centrality_vector(CentralityEstimator(;
                                                           pl = NetworkEstimator(; ce = sce,
-                                                                                alg = MaximumDistanceSimilarity()),
+                                                                                graph = MaximumDistanceSimilarity()),
                                                           ct = ClosenessCentrality()), Xd),
               () -> clusterise(NetworkClustersEstimator(; nte = nte), Xd),
               () -> clusterise(NetworkClustersEstimator(;
                                                         nte = NetworkEstimator(; ce = sce,
-                                                                               alg = MaximumDistanceSimilarity())),
+                                                                               graph = MaximumDistanceSimilarity())),
                                Xd))
         err = try
             f()
@@ -1711,7 +1712,7 @@ end
                                                                                           pl = nte8),
                                                                   B = MinimumValue(),
                                                                   comp = <=))
-    ops(set; strict = false) = OnlinePortfolioSelection(; alg = ExponentiatedGradient(),
+    ops(set; strict = false) = OnlinePortfolioSelection(; rule = ExponentiatedGradient(),
                                                         set = set, strict = strict)
     # The warning names the set as the owner of the reader (R50 of #1817).
     refused = (:warn,
@@ -1761,7 +1762,7 @@ end
                                   ple = SemiDefinitePhylogenyEstimator(;
                                                                        pl = NetworkEstimator(;
                                                                                              ce = sce7)))
-    ops7(w0) = OnlinePortfolioSelection(; alg = ExponentiatedGradient(), set = set7,
+    ops7(w0) = OnlinePortfolioSelection(; rule = ExponentiatedGradient(), set = set7,
                                         w0 = w0)
     held = (:warn, r"Held Step at 1")
     wk7 = (@test_logs held match_mode = :any optimise(ops7(nothing), rdk7)).w
@@ -1799,7 +1800,7 @@ end
                                          ple = SemiDefinitePhylogenyEstimator(;
                                                                               pl = NetworkEstimator()),
                                          kw...)
-    ops(set; strict = false) = OnlinePortfolioSelection(; alg = ExponentiatedGradient(),
+    ops(set; strict = false) = OnlinePortfolioSelection(; rule = ExponentiatedGradient(),
                                                         set = set, strict = strict)
     # The warning names the set as the owner of the reader (R50 of #1817).
     gap = (:warn,
@@ -1962,8 +1963,8 @@ end
     @test isnothing(PO.allocation_set_entry_mask(nothing, only(steps)))
     @test PO.resolve_allocation_set_block(only(steps), nothing).plr == cbr[2].plr
     @test PO.constraint_block_steps((), res1.jor) === ()
-    # A sub-problem of `NearOptimalCentering` reads the reduced blocks.
-    noc = NearOptimalCentering(; opt = JuMPOptimiser(; slv = slv, cte = cte9))
+    # A sub-problem of `NearOptimalCentring` reads the reduced blocks.
+    noc = NearOptimalCentring(; opt = JuMPOptimiser(; slv = slv, cte = cte9))
     resc = @test_logs refused("f") refused("e", "the Allocation Set") match_mode = :any optimise(noc,
                                                                                                  rdh;
                                                                                                  blocks = ((set9,
@@ -2001,7 +2002,7 @@ end
     set8 = ProgrammeAllocationSet(; slv = slv, pe = pe8, ple = plc(0.6))
     jopt(; kw...) = JuMPOptimiser(; pe = pe8, slv = slv, kw...)
     ops(opt; strict = false) = OnlinePortfolioSelection(;
-                                                        alg = FollowTheLeader(; opt = opt),
+                                                        rule = FollowTheLeader(; opt = opt),
                                                         set = set8, strict = strict)
     # Each warning names the owner of the reader that refused (R50 of #1817).
     refused(a, who = "the Allocation Set") = (:warn,

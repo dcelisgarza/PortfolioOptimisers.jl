@@ -7,7 +7,7 @@ A subtype takes the place of a bare function in a [`TimeDependent`](@ref), and h
 
 A subtype can also record what it computed. A bare function `ctx -> …` selects no entry by index, so a later reader cannot recover its value at a fold. A functor can hold a mutable field, for example a vector, and write the value of fold `ctx.i` into it.
 
-The family is divided by what the functor returns, and a subtype states that kind by its supertype. Subtype [`TimeDependentConstraintCallable`](@ref) when the value is a constraint value, and [`TimeDependentOptimiserCallable`](@ref) when the value is an optimiser. Only the second is admitted in a field that holds an optimiser before any fold runs, see [`TD_OptE_Opt`](@ref). Do not subtype this root directly.
+The family is divided by what the functor returns, and a subtype states that kind by its supertype. Subtype [`AbstractTimeDependentConstraintCallable`](@ref) when the value is a constraint value, and [`AbstractTimeDependentOptimiserCallable`](@ref) when the value is an optimiser. Only the second is admitted in a field that holds an optimiser before any fold runs, see [`TD_OptE_Opt`](@ref). Do not subtype this root directly.
 
 # Interfaces
 
@@ -32,14 +32,14 @@ Subtype one of the two children, not this root, and implement the methods below.
 
 # Related
 
-  - [`TimeDependentConstraintCallable`](@ref)
-  - [`TimeDependentOptimiserCallable`](@ref)
+  - [`AbstractTimeDependentConstraintCallable`](@ref)
+  - [`AbstractTimeDependentOptimiserCallable`](@ref)
   - [`TimeDependent`](@ref)
   - [`TimeDependentContext`](@ref)
   - [`PreviousWeightsFunction`](@ref)
   - [`needs_previous_weights`](@ref)
 """
-abstract type TimeDependentCallable <: AbstractEstimator end
+abstract type AbstractTimeDependentCallable <: AbstractEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -122,7 +122,7 @@ A field that admits no schedule, such as `ce`, `me` or `horizon` of an [`Empiric
 
 An Online Scheme, such as [`OnlineIndexWalkForward`](@ref), takes a schedule of the `pe` of the optimiser that it steps, and a schedule of optimisers in the place of the optimiser itself. The step passes its partial-fit state on through these slots. At a fold whose entry is the entry of the last fold, by `===`, the loop steps as if there were no schedule. At any other fold it fits the new entry again from every row that the fold trains on, see [`swap_step_schedules`](@ref). Each fold gives the weights of its batch fit. A schedule that repeats an entry over consecutive folds pays one refit for all of them.
 
-The field `val` is a vector or a function. Entry `i` of a vector is the complete value of the field at fold `i`. A function is called at each fold with the [`TimeDependentContext`](@ref) of the fold. It is a bare function, a bare function in a [`PreviousWeightsFunction`](@ref), or a [`TimeDependentCallable`](@ref).
+The field `val` is a vector or a function. Entry `i` of a vector is the complete value of the field at fold `i`. A function is called at each fold with the [`TimeDependentContext`](@ref) of the fold. It is a bare function, a bare function in a [`PreviousWeightsFunction`](@ref), or an [`AbstractTimeDependentCallable`](@ref).
 
 A field that takes a vector of constraints takes the whole vector at each fold. So a schedule of constraint vectors is a vector of vectors, `TimeDependent([[c₁ᵃ, c₁ᵇ], [c₂ᵃ, c₂ᵇ], …])`. To change one constraint of a vector and keep the others, make the vector in a function, `TimeDependent(ctx -> [dynamic(ctx), static])`.
 
@@ -140,7 +140,7 @@ Schedules do not nest. So `val`, an entry of `val` and `default` must not be a `
 
 To find the entry that ran at a fold, read the index of the fold. [`time_dependent_value`](@ref) reads `val[ctx.i]`, so `val[i]` is the value at fold `i`. For a walk-forward scheme, a `KFold` with no shuffle and a [`Pipeline`](@ref), fold `i` is also entry `i` of the [`MultiPeriodPredictionResult`](@ref). [`MultipleRandomised`](@ref) and the combinatorial schemes put their predictions in a different order. For them, run `split(cv, rd)` again, and read the map from fold to path in its `path_ids`.
 
-A function computes its value and selects no entry, so no index records its value. To get the value again, call the function with the context of the fold, or let a [`TimeDependentCallable`](@ref) write its value into one of its fields.
+A function computes its value and selects no entry, so no index records its value. To get the value again, call the function with the context of the fold, or let an [`AbstractTimeDependentCallable`](@ref) write its value into one of its fields.
 
 # Fields
 
@@ -150,14 +150,14 @@ $(DocStringExtensions.FIELDS)
 
     TimeDependent(val, bind::Symbol = :outermost; default = NoDefault())
     TimeDependent(; val::Union{AbstractVector, Base.Callable,
-                               PreviousWeightsFunction, TimeDependentCallable,
+                               PreviousWeightsFunction, AbstractTimeDependentCallable,
                                TimeDependent, Online}, bind::Symbol = :outermost,
                   default = NoDefault())
 
 ## Validation
 
   - If `val` is a vector: `!isempty(val)`, and no entry is a `TimeDependent`.
-  - `val` is not a `TimeDependent`, else an `ArgumentError` is thrown. The constructor has no method for a `val` that is not a vector, a function, a [`PreviousWeightsFunction`](@ref), a [`TimeDependentCallable`](@ref) or an [`Online`](@ref).
+  - `val` is not a `TimeDependent`, else an `ArgumentError` is thrown. The constructor has no method for a `val` that is not a vector, a function, a [`PreviousWeightsFunction`](@ref), an [`AbstractTimeDependentCallable`](@ref) or an [`Online`](@ref).
   - `default` is not a `TimeDependent`.
   - `bind in (:outermost, :nearest)`.
 
@@ -210,7 +210,7 @@ false
 """
 @concrete struct TimeDependent <: AbstractEstimator
     """
-    Vector with one value for each fold, in the order of `split`, or a function of the [`TimeDependentContext`](@ref) of the fold. The function is a bare function, a bare function in a [`PreviousWeightsFunction`](@ref), or a [`TimeDependentCallable`](@ref).
+    Vector with one value for each fold, in the order of `split`, or a function of the [`TimeDependentContext`](@ref) of the fold. The function is a bare function, a bare function in a [`PreviousWeightsFunction`](@ref), or an [`AbstractTimeDependentCallable`](@ref).
     """
     val
     """
@@ -222,9 +222,9 @@ false
     """
     default
     function TimeDependent(val::Union{AbstractVector, Base.Callable,
-                                      PreviousWeightsFunction, TimeDependentCallable,
-                                      TimeDependent}, bind::Symbol = :outermost;
-                           default = NoDefault())
+                                      PreviousWeightsFunction,
+                                      AbstractTimeDependentCallable, TimeDependent},
+                           bind::Symbol = :outermost; default = NoDefault())
         @argcheck(!isa(val, TimeDependent),
                   ArgumentError("val cannot be a TimeDependent: schedules do not nest. An estimator swapped in by a schedule may carry schedules of its own — they resolve against the same fold context after the swap — but they belong in its fields, not inside this wrapper."))
         if isa(val, AbstractVector)
@@ -255,7 +255,7 @@ function TimeDependent(val::Online, bind::Symbol = :outermost; default = NoDefau
 end
 function TimeDependent(;
                        val::Union{AbstractVector, Base.Callable, PreviousWeightsFunction,
-                                  TimeDependentCallable, TimeDependent, Online},
+                                  AbstractTimeDependentCallable, TimeDependent, Online},
                        bind::Symbol = :outermost, default = NoDefault())::TimeDependent
     return TimeDependent(val, bind; default = default)
 end
@@ -702,4 +702,4 @@ function seed_window_path(td::TimeDependent)
     return schedule_wrapper_path(seed_window_path, td)
 end
 export TimeDependent, PreviousWeightsFunction, NoDefault
-public TimeDependentCallable
+public AbstractTimeDependentCallable

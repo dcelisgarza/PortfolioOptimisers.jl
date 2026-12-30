@@ -65,7 +65,7 @@ julia> PortfolioOptimisers.forecast_window_grid(2, 1, 3, :disjoint)
   - [`forward_mean_returns`](@ref)
 """
 function forecast_window_grid(horizon::Integer, lag::Integer, n::Integer, kind::Symbol)
-    @argcheck(n >= one(n), DomainError(n, "n must be >= 1"))
+    @argcheck(n >= one(n), DomainError(n, "n_periods must be >= 1"))
     @argcheck(kind in (:cumulative, :disjoint),
               ConflictingArgumentError("kind must be :cumulative or :disjoint, got :$(kind)"))
     h = Int(horizon)
@@ -194,13 +194,13 @@ $(DocStringExtensions.FIELDS)
     """
     spearman_p_value
     """
-    `spearman_mean_ci_lower`: The lower end of the interval of the mean rank coefficient.
+    `spearman_mean_ci_lb`: The lower end of the interval of the mean rank coefficient.
     """
-    spearman_mean_ci_lower
+    spearman_mean_ci_lb
     """
-    `spearman_mean_ci_upper`: The upper end of the interval of the mean rank coefficient.
+    `spearman_mean_ci_ub`: The upper end of the interval of the mean rank coefficient.
     """
-    spearman_mean_ci_upper
+    spearman_mean_ci_ub
     """
     `pearson_mean_ic`: The mean linear information coefficient.
     """
@@ -218,13 +218,13 @@ $(DocStringExtensions.FIELDS)
     """
     pearson_p_value
     """
-    `pearson_mean_ci_lower`: The lower end of the interval of the mean linear coefficient.
+    `pearson_mean_ci_lb`: The lower end of the interval of the mean linear coefficient.
     """
-    pearson_mean_ci_lower
+    pearson_mean_ci_lb
     """
-    `pearson_mean_ci_upper`: The upper end of the interval of the mean linear coefficient.
+    `pearson_mean_ci_ub`: The upper end of the interval of the mean linear coefficient.
     """
-    pearson_mean_ci_upper
+    pearson_mean_ci_ub
     """
     `rank_ann_return`: The annualised return of the rank book.
     """
@@ -259,7 +259,7 @@ In [`forecast_window_table`](@ref) the portfolio series of a row has no gap. [`f
 
 # Algorithm
 
- 1. If `fp.dates` is empty, give `NaN` for every figure.
+ 1. If `fp.idx` is empty, give `NaN` for every figure.
  2. Score the two coefficients with [`forecast_ic`](@ref) at `min_count`, and summarise them with [`forecast_ic_summary`](@ref) at `mt`, at the [`forecast_ic_lags`](@ref) and at the [`forecast_ic_window`](@ref) of `fp`.
  3. Build the `:rank` book and the `:zscore` book with [`forecast_portfolio`](@ref) under `constant`.
  4. Take the mean of the finite entries of [`forecast_coverage`](@ref), or `NaN` when no entry is finite.
@@ -275,11 +275,11 @@ In [`forecast_window_table`](@ref) the portfolio series of a row has no gap. [`f
 
 # Validation
 
-  - The rules of [`forecast_ic`](@ref), [`forecast_portfolio`](@ref) and [`forecast_coverage`](@ref), when `fp.dates` is not empty.
+  - The rules of [`forecast_ic`](@ref), [`forecast_portfolio`](@ref) and [`forecast_coverage`](@ref), when `fp.idx` is not empty.
 
 # Returns
 
-  - `row::WindowFigures`: The seventeen figures, as the fields `spearman_mean_ic`, `spearman_ic_ir`, `spearman_t_stat`, `spearman_p_value`, `spearman_mean_ci_lower`, `spearman_mean_ci_upper`, `pearson_mean_ic`, `pearson_ic_ir`, `pearson_t_stat`, `pearson_p_value`, `pearson_mean_ci_lower`, `pearson_mean_ci_upper`, `rank_ann_return`, `rank_sharpe`, `zscore_ann_return`, `zscore_sharpe` and `mean_coverage` of a [`WindowFigures`](@ref). Every figure has the element type that `fp.alpha` and `fp.y` promote to, whatever the element type of `w`.
+  - `row::WindowFigures`: The seventeen figures, as the fields `spearman_mean_ic`, `spearman_ic_ir`, `spearman_t_stat`, `spearman_p_value`, `spearman_mean_ci_lb`, `spearman_mean_ci_ub`, `pearson_mean_ic`, `pearson_ic_ir`, `pearson_t_stat`, `pearson_p_value`, `pearson_mean_ci_lb`, `pearson_mean_ci_ub`, `rank_ann_return`, `rank_sharpe`, `zscore_ann_return`, `zscore_sharpe` and `mean_coverage` of a [`WindowFigures`](@ref). Every figure has the element type that `fp.alpha` and `fp.y` promote to, whatever the element type of `w`.
 
 # Related
 
@@ -296,7 +296,7 @@ function forecast_window_row(fp::ForecastEvaluationResult, w::Option{<:MatNum},
     alpha::MatNum = fp.alpha
     y::MatNum = fp.y
     Tf = promote_type(real(eltype(alpha)), real(eltype(y)))
-    if isempty(fp.dates)
+    if isempty(fp.idx)
         nan = Tf(NaN)
         return WindowFigures(nan, nan, nan, nan, nan, nan, nan, nan, nan, nan, nan, nan,
                              nan, nan, nan, nan, nan)
@@ -304,16 +304,16 @@ function forecast_window_row(fp::ForecastEvaluationResult, w::Option{<:MatNum},
     ic = forecast_ic_summary(forecast_ic(fp, w; min_count = min_count);
                              lags = forecast_ic_lags(fp), window = forecast_ic_window(fp),
                              mt = mt)
-    rk = forecast_portfolio(fp; kind = :rank, constant = constant)
-    zs = forecast_portfolio(fp; kind = :zscore, constant = constant)
+    rk = forecast_portfolio(fp; book = :rank, constant = constant)
+    zs = forecast_portfolio(fp; book = :zscore, constant = constant)
     c = forecast_coverage(fp, w)
     fc = c[isfinite.(c)]
     return WindowFigures(Tf(ic.spearman.mean_ic), Tf(ic.spearman.ic_ir),
                          Tf(ic.spearman.t_stat), Tf(ic.spearman.p_value),
-                         Tf(ic.spearman.mean_ci_lower), Tf(ic.spearman.mean_ci_upper),
+                         Tf(ic.spearman.mean_ci_lb), Tf(ic.spearman.mean_ci_ub),
                          Tf(ic.pearson.mean_ic), Tf(ic.pearson.ic_ir),
                          Tf(ic.pearson.t_stat), Tf(ic.pearson.p_value),
-                         Tf(ic.pearson.mean_ci_lower), Tf(ic.pearson.mean_ci_upper),
+                         Tf(ic.pearson.mean_ci_lb), Tf(ic.pearson.mean_ci_ub),
                          Tf(rk.summary.ann_return), Tf(rk.summary.sharpe),
                          Tf(zs.summary.ann_return), Tf(zs.summary.sharpe),
                          isempty(fc) ? Tf(NaN) : Tf(sum(fc) / length(fc)))
@@ -323,7 +323,7 @@ $(DocStringExtensions.TYPEDEF)
 
 The score of one Return Forecast against a grid of forward windows, one entry per period, on one common date set.
 
-[`forecast_holding_period`](@ref) and [`forecast_decay`](@ref) return it, and they differ only in the grid of windows. Each column but `dates` holds one entry per period, so a caller reads the shape of a column down the periods. `dates` holds the common evaluation dates that every period was scored on. `DataFrames.DataFrame(t)` writes the table with one row per period.
+[`forecast_holding_period`](@ref) and [`forecast_decay`](@ref) return it, and they differ only in the grid of windows. Each column but `idx` holds one entry per period, so a caller reads the shape of a column down the periods. `idx` holds the common evaluation dates that every period was scored on. `DataFrames.DataFrame(t)` writes the table with one row per period.
 
 # Fields
 
@@ -331,23 +331,23 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    ForecastWindowResult(period::VecInt, horizon::VecInt, lag::VecInt, dates::VecInt,
+    ForecastWindowResult(period::VecInt, horizon::VecInt, lag::VecInt, idx::VecInt,
                          spearman_mean_ic::VecNum, spearman_ic_ir::VecNum,
                          spearman_t_stat::VecNum, spearman_p_value::VecNum,
-                         spearman_mean_ci_lower::VecNum, spearman_mean_ci_upper::VecNum,
+                         spearman_mean_ci_lb::VecNum, spearman_mean_ci_ub::VecNum,
                          pearson_mean_ic::VecNum, pearson_ic_ir::VecNum,
                          pearson_t_stat::VecNum, pearson_p_value::VecNum,
-                         pearson_mean_ci_lower::VecNum, pearson_mean_ci_upper::VecNum,
+                         pearson_mean_ci_lb::VecNum, pearson_mean_ci_ub::VecNum,
                          rank_ann_return::VecNum, rank_sharpe::VecNum,
                          zscore_ann_return::VecNum, zscore_sharpe::VecNum,
                          mean_coverage::VecNum)
-    ForecastWindowResult(; period::VecInt, horizon::VecInt, lag::VecInt, dates::VecInt,
+    ForecastWindowResult(; period::VecInt, horizon::VecInt, lag::VecInt, idx::VecInt,
                          spearman_mean_ic::VecNum, spearman_ic_ir::VecNum,
                          spearman_t_stat::VecNum, spearman_p_value::VecNum,
-                         spearman_mean_ci_lower::VecNum, spearman_mean_ci_upper::VecNum,
+                         spearman_mean_ci_lb::VecNum, spearman_mean_ci_ub::VecNum,
                          pearson_mean_ic::VecNum, pearson_ic_ir::VecNum,
                          pearson_t_stat::VecNum, pearson_p_value::VecNum,
-                         pearson_mean_ci_lower::VecNum, pearson_mean_ci_upper::VecNum,
+                         pearson_mean_ci_lb::VecNum, pearson_mean_ci_ub::VecNum,
                          rank_ann_return::VecNum, rank_sharpe::VecNum,
                          zscore_ann_return::VecNum, zscore_sharpe::VecNum,
                          mean_coverage::VecNum)
@@ -356,7 +356,7 @@ The positional constructor checks the values. The keyword constructor takes each
 
 ## Validation
 
-  - Each column but `dates` holds one entry per period, as many as `period`. Otherwise, the constructor raises a `DimensionMismatch`.
+  - Each column but `idx` holds one entry per period, as many as `period`. Otherwise, the constructor raises a `DimensionMismatch`.
   - The two p-values and `mean_coverage` are `NaN` or in ``[0, 1]``. Otherwise, the constructor raises a `DomainError`.
   - No lower bound of an interval is above its upper bound. A `NaN` bound passes. Otherwise, the constructor raises a `DomainError`.
 
@@ -384,7 +384,7 @@ The positional constructor checks the values. The keyword constructor takes each
     """
     The common evaluation dates that every period was scored on.
     """
-    dates
+    idx
     """
     Mean of the rank information coefficient, one entry per period.
     """
@@ -404,11 +404,11 @@ The positional constructor checks the values. The keyword constructor takes each
     """
     Lower bound of the confidence interval of the mean rank information coefficient, one entry per period.
     """
-    spearman_mean_ci_lower
+    spearman_mean_ci_lb
     """
     Upper bound of the confidence interval of the mean rank information coefficient, one entry per period.
     """
-    spearman_mean_ci_upper
+    spearman_mean_ci_ub
     """
     Mean of the weighted Pearson information coefficient, one entry per period.
     """
@@ -428,11 +428,11 @@ The positional constructor checks the values. The keyword constructor takes each
     """
     Lower bound of the confidence interval of the mean weighted Pearson information coefficient, one entry per period.
     """
-    pearson_mean_ci_lower
+    pearson_mean_ci_lb
     """
     Upper bound of the confidence interval of the mean weighted Pearson information coefficient, one entry per period.
     """
-    pearson_mean_ci_upper
+    pearson_mean_ci_ub
     """
     Annualised return of the `:rank` book of [`forecast_portfolio`](@ref), one entry per period.
     """
@@ -453,59 +453,62 @@ The positional constructor checks the values. The keyword constructor takes each
     Mean of the finite entries of [`forecast_coverage`](@ref), one entry per period.
     """
     mean_coverage
-    function ForecastWindowResult(period::VecInt, horizon::VecInt, lag::VecInt,
-                                  dates::VecInt, spearman_mean_ic::VecNum,
-                                  spearman_ic_ir::VecNum, spearman_t_stat::VecNum,
-                                  spearman_p_value::VecNum, spearman_mean_ci_lower::VecNum,
-                                  spearman_mean_ci_upper::VecNum, pearson_mean_ic::VecNum,
-                                  pearson_ic_ir::VecNum, pearson_t_stat::VecNum,
-                                  pearson_p_value::VecNum, pearson_mean_ci_lower::VecNum,
-                                  pearson_mean_ci_upper::VecNum, rank_ann_return::VecNum,
-                                  rank_sharpe::VecNum, zscore_ann_return::VecNum,
-                                  zscore_sharpe::VecNum, mean_coverage::VecNum)
-        t = new{typeof(period), typeof(horizon), typeof(lag), typeof(dates),
+    function ForecastWindowResult(period::VecInt, horizon::VecInt, lag::VecInt, idx::VecInt,
+                                  spearman_mean_ic::VecNum, spearman_ic_ir::VecNum,
+                                  spearman_t_stat::VecNum, spearman_p_value::VecNum,
+                                  spearman_mean_ci_lb::VecNum, spearman_mean_ci_ub::VecNum,
+                                  pearson_mean_ic::VecNum, pearson_ic_ir::VecNum,
+                                  pearson_t_stat::VecNum, pearson_p_value::VecNum,
+                                  pearson_mean_ci_lb::VecNum, pearson_mean_ci_ub::VecNum,
+                                  rank_ann_return::VecNum, rank_sharpe::VecNum,
+                                  zscore_ann_return::VecNum, zscore_sharpe::VecNum,
+                                  mean_coverage::VecNum)
+        t = new{typeof(period), typeof(horizon), typeof(lag), typeof(idx),
                 typeof(spearman_mean_ic), typeof(spearman_ic_ir), typeof(spearman_t_stat),
-                typeof(spearman_p_value), typeof(spearman_mean_ci_lower),
-                typeof(spearman_mean_ci_upper), typeof(pearson_mean_ic),
-                typeof(pearson_ic_ir), typeof(pearson_t_stat), typeof(pearson_p_value),
-                typeof(pearson_mean_ci_lower), typeof(pearson_mean_ci_upper),
-                typeof(rank_ann_return), typeof(rank_sharpe), typeof(zscore_ann_return),
-                typeof(zscore_sharpe), typeof(mean_coverage)}(period, horizon, lag, dates,
-                                                              spearman_mean_ic,
-                                                              spearman_ic_ir,
-                                                              spearman_t_stat,
-                                                              spearman_p_value,
-                                                              spearman_mean_ci_lower,
-                                                              spearman_mean_ci_upper,
-                                                              pearson_mean_ic,
-                                                              pearson_ic_ir, pearson_t_stat,
-                                                              pearson_p_value,
-                                                              pearson_mean_ci_lower,
-                                                              pearson_mean_ci_upper,
-                                                              rank_ann_return, rank_sharpe,
-                                                              zscore_ann_return,
-                                                              zscore_sharpe, mean_coverage)
+                typeof(spearman_p_value), typeof(spearman_mean_ci_lb),
+                typeof(spearman_mean_ci_ub), typeof(pearson_mean_ic), typeof(pearson_ic_ir),
+                typeof(pearson_t_stat), typeof(pearson_p_value), typeof(pearson_mean_ci_lb),
+                typeof(pearson_mean_ci_ub), typeof(rank_ann_return), typeof(rank_sharpe),
+                typeof(zscore_ann_return), typeof(zscore_sharpe), typeof(mean_coverage)}(period,
+                                                                                         horizon,
+                                                                                         lag,
+                                                                                         idx,
+                                                                                         spearman_mean_ic,
+                                                                                         spearman_ic_ir,
+                                                                                         spearman_t_stat,
+                                                                                         spearman_p_value,
+                                                                                         spearman_mean_ci_lb,
+                                                                                         spearman_mean_ci_ub,
+                                                                                         pearson_mean_ic,
+                                                                                         pearson_ic_ir,
+                                                                                         pearson_t_stat,
+                                                                                         pearson_p_value,
+                                                                                         pearson_mean_ci_lb,
+                                                                                         pearson_mean_ci_ub,
+                                                                                         rank_ann_return,
+                                                                                         rank_sharpe,
+                                                                                         zscore_ann_return,
+                                                                                         zscore_sharpe,
+                                                                                         mean_coverage)
         assert_forecast_window_columns(t)
         return t
     end
 end
-function ForecastWindowResult(; period::VecInt, horizon::VecInt, lag::VecInt, dates::VecInt,
+function ForecastWindowResult(; period::VecInt, horizon::VecInt, lag::VecInt, idx::VecInt,
                               spearman_mean_ic::VecNum, spearman_ic_ir::VecNum,
                               spearman_t_stat::VecNum, spearman_p_value::VecNum,
-                              spearman_mean_ci_lower::VecNum,
-                              spearman_mean_ci_upper::VecNum, pearson_mean_ic::VecNum,
-                              pearson_ic_ir::VecNum, pearson_t_stat::VecNum,
-                              pearson_p_value::VecNum, pearson_mean_ci_lower::VecNum,
-                              pearson_mean_ci_upper::VecNum, rank_ann_return::VecNum,
-                              rank_sharpe::VecNum, zscore_ann_return::VecNum,
-                              zscore_sharpe::VecNum,
+                              spearman_mean_ci_lb::VecNum, spearman_mean_ci_ub::VecNum,
+                              pearson_mean_ic::VecNum, pearson_ic_ir::VecNum,
+                              pearson_t_stat::VecNum, pearson_p_value::VecNum,
+                              pearson_mean_ci_lb::VecNum, pearson_mean_ci_ub::VecNum,
+                              rank_ann_return::VecNum, rank_sharpe::VecNum,
+                              zscore_ann_return::VecNum, zscore_sharpe::VecNum,
                               mean_coverage::VecNum)::ForecastWindowResult
-    return ForecastWindowResult(period, horizon, lag, dates, spearman_mean_ic,
-                                spearman_ic_ir, spearman_t_stat, spearman_p_value,
-                                spearman_mean_ci_lower, spearman_mean_ci_upper,
-                                pearson_mean_ic, pearson_ic_ir, pearson_t_stat,
-                                pearson_p_value, pearson_mean_ci_lower,
-                                pearson_mean_ci_upper, rank_ann_return, rank_sharpe,
+    return ForecastWindowResult(period, horizon, lag, idx, spearman_mean_ic, spearman_ic_ir,
+                                spearman_t_stat, spearman_p_value, spearman_mean_ci_lb,
+                                spearman_mean_ci_ub, pearson_mean_ic, pearson_ic_ir,
+                                pearson_t_stat, pearson_p_value, pearson_mean_ci_lb,
+                                pearson_mean_ci_ub, rank_ann_return, rank_sharpe,
                                 zscore_ann_return, zscore_sharpe, mean_coverage)
 end
 """
@@ -521,7 +524,7 @@ The constructor builds the Result first and checks it here, so the check reads e
 
 # Validation
 
-  - Each column but `dates` holds as many entries as `period`. Raises a `DimensionMismatch`.
+  - Each column but `idx` holds as many entries as `period`. Raises a `DimensionMismatch`.
   - The rules of [`assert_nan_or_closed_unit_interval`](@ref) on the two p-values and on `mean_coverage`, and of [`assert_ordered_bounds`](@ref) on the two intervals.
 
 # Returns
@@ -534,16 +537,16 @@ The constructor builds the Result first and checks it here, so the check reads e
 """
 function assert_forecast_window_columns(t::ForecastWindowResult)::Nothing
     P = length(t.period)
-    @argcheck(all(f -> f === :dates || length(getfield(t, f)) == P,
+    @argcheck(all(f -> f === :idx || length(getfield(t, f)) == P,
                   fieldnames(ForecastWindowResult)),
-              DimensionMismatch("every column of the table but dates must hold one entry per period, $P entries like period"))
+              DimensionMismatch("every column of the table but idx must hold one entry per period, $P entries like period"))
     assert_nan_or_closed_unit_interval(t.spearman_p_value, :spearman_p_value)
     assert_nan_or_closed_unit_interval(t.pearson_p_value, :pearson_p_value)
     assert_nan_or_closed_unit_interval(t.mean_coverage, :mean_coverage)
-    assert_ordered_bounds(t.spearman_mean_ci_lower, t.spearman_mean_ci_upper,
-                          :spearman_mean_ci_lower, :spearman_mean_ci_upper)
-    assert_ordered_bounds(t.pearson_mean_ci_lower, t.pearson_mean_ci_upper,
-                          :pearson_mean_ci_lower, :pearson_mean_ci_upper)
+    assert_ordered_bounds(t.spearman_mean_ci_lb, t.spearman_mean_ci_ub,
+                          :spearman_mean_ci_lb, :spearman_mean_ci_ub)
+    assert_ordered_bounds(t.pearson_mean_ci_lb, t.pearson_mean_ci_ub, :pearson_mean_ci_lb,
+                          :pearson_mean_ci_ub)
     return nothing
 end
 """
@@ -551,7 +554,7 @@ end
 
 Write a [`ForecastWindowResult`](@ref) as a table, with one row per period.
 
-The columns are the fields of the Result in the order of the struct, less `dates`. `dates` is the common date set of every row, one value for the whole table, so it is table-level metadata, and `DataFrames.metadata(df, "dates")` reads it.
+The columns are the fields of the Result in the order of the struct, less `idx`. `idx` is the common date set of every row, one value for the whole table, so it is table-level metadata, and `DataFrames.metadata(df, "idx")` reads it.
 
 # Arguments
 
@@ -570,9 +573,9 @@ julia> alpha = [1.0 2.0 3.0; 3.0 1.0 2.0; 2.0 3.0 1.0; 1.0 3.0 2.0; 2.0 1.0 3.0]
 
 julia> fe = forecast_evaluation(alpha, PortfolioOptimisers.forward_mean_returns(alpha, 1, 1));
 
-julia> df = DataFrame(forecast_holding_period(fe, alpha; n = 2));
+julia> df = DataFrame(forecast_holding_period(fe, alpha; n_periods = 2));
 
-julia> (size(df), names(df)[1:3], metadata(df, "dates"))
+julia> (size(df), names(df)[1:3], metadata(df, "idx"))
 ((2, 20), ["period", "horizon", "lag"], [1, 2, 3])
 ```
 
@@ -585,11 +588,11 @@ julia> (size(df), names(df)[1:3], metadata(df, "dates"))
 function DataFrames.DataFrame(t::ForecastWindowResult)
     df = DataFrames.DataFrame()
     for f in fieldnames(ForecastWindowResult)
-        if f !== :dates
+        if f !== :idx
             df[!, f] = collect(getfield(t, f))
         end
     end
-    DataFrames.metadata!(df, "dates", t.dates; style = :note)
+    DataFrames.metadata!(df, "idx", t.idx; style = :note)
     return df
 end
 """
@@ -613,7 +616,7 @@ Score one Return Forecast against a grid of forward windows, on one common date 
 
 # Arguments
 
-  - `fe`: The base evaluation, from [`forecast_evaluation`](@ref). Its `alpha`, `umsk`, `target`, `step` and `ties` go into every window, and its `dates` are the dates the common set is taken from.
+  - `fe`: The base evaluation, from [`forecast_evaluation`](@ref). Its `alpha`, `umsk`, `target`, `step` and `ties` go into every window, and its `idx` are the dates the common set is taken from.
   - `X`: The target history `observations × assets` the forward windows are taken over, on the axis of `fe.alpha`. It is what [`forecast_target_history`](@ref) gives for `fe.target`.
   - `w`: Cross-sectional weight history `observations × assets`, or `nothing` for equal weights.
   - `grid`: One `(horizon, lag)` pair per period, from [`forecast_window_grid`](@ref).
@@ -656,9 +659,9 @@ function forecast_window_table(fe::ForecastEvaluationResult, X::MatNum, w::Optio
     @argcheck(!isempty(grid), IsEmptyError("grid cannot be empty"))
     forecast_ic_weights(alpha, w)
     ys = [forward_mean_returns(X, h, l) for (h, l) in grid]
-    common = forecast_common_dates(alpha, ys, fe.dates, min_count)
+    common = forecast_common_dates(alpha, ys, fe.idx, min_count)
     rows = [forecast_window_row(rebuild_struct(fe,
-                                               (; y = ys[p], dates = common,
+                                               (; y = ys[p], idx = common,
                                                 horizon = grid[p][1], lag = grid[p][2],
                                                 min_count = min_count, ppy = ppy)), w,
                                 min_count, mt; constant = constant)
@@ -669,14 +672,14 @@ function forecast_window_table(fe::ForecastEvaluationResult, X::MatNum, w::Optio
                                 [r.spearman_ic_ir for r in rows],
                                 [r.spearman_t_stat for r in rows],
                                 [r.spearman_p_value for r in rows],
-                                [r.spearman_mean_ci_lower for r in rows],
-                                [r.spearman_mean_ci_upper for r in rows],
+                                [r.spearman_mean_ci_lb for r in rows],
+                                [r.spearman_mean_ci_ub for r in rows],
                                 [r.pearson_mean_ic for r in rows],
                                 [r.pearson_ic_ir for r in rows],
                                 [r.pearson_t_stat for r in rows],
                                 [r.pearson_p_value for r in rows],
-                                [r.pearson_mean_ci_lower for r in rows],
-                                [r.pearson_mean_ci_upper for r in rows],
+                                [r.pearson_mean_ci_lb for r in rows],
+                                [r.pearson_mean_ci_ub for r in rows],
                                 [r.rank_ann_return for r in rows],
                                 [r.rank_sharpe for r in rows],
                                 [r.zscore_ann_return for r in rows],
@@ -685,29 +688,29 @@ function forecast_window_table(fe::ForecastEvaluationResult, X::MatNum, w::Optio
 end
 """
     forecast_holding_period(fe::ForecastEvaluationResult, X::MatNum,
-                            w::Option{<:MatNum} = nothing; n::Integer = 10,
+                            w::Option{<:MatNum} = nothing; n_periods::Integer = 10,
                             mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
                             min_count::Integer = fe.min_count, ppy::Number = fe.ppy,
                             constant::AbstractConstantSeriesRule = PriceRatioRoundOff()) -> ForecastWindowResult
     forecast_holding_period(fe::ForecastEvaluationResult, rd::ReturnsResult,
                             csfm::CrossSectionalFactorModel;
                             weighting::Option{<:AbstractOrthogonalityMetric} = nothing,
-                            n::Integer = 10, min_count::Integer = fe.min_count,
+                            n_periods::Integer = 10, min_count::Integer = fe.min_count,
                             mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
                             ppy::Number = fe.ppy,
                             constant::AbstractConstantSeriesRule = PriceRatioRoundOff()) -> ForecastWindowResult
 
 Score a Return Forecast against cumulative forward windows, one row per holding period.
 
-The base evaluation measures the forecast over a book held for one horizon. This function measures it over `p` horizons held end to end, for `p` from `1` to `n`, and a caller reads the shape of that column to choose a rebalancing frequency. A coefficient that holds as the window lengthens says the forecast is about a slow quantity. A coefficient that falls says the book must turn over to capture it.
+The base evaluation measures the forecast over a book held for one horizon. This function measures it over `p` horizons held end to end, for `p` from `1` to `n_periods`, and a caller reads the shape of that column to choose a rebalancing frequency. A coefficient that holds as the window lengthens says the forecast is about a slow quantity. A coefficient that falls says the book must turn over to capture it.
 
 # Every row uses one date set
 
 A deeper window matures later, so it scores fewer dates at the end of the sample. [`forecast_common_dates`](@ref) therefore intersects the dates across the whole grid before the table takes any statistic, so a fall down the column comes from the forecast and not from a change of sample.
 
-The set shrinks as `n` grows. The rows of one table are comparable with each other, but a table at one depth is not comparable with a table at another depth. To compare two depths, read the deeper table and truncate it.
+The set shrinks as `n_periods` grows. The rows of one table are comparable with each other, but a table at one depth is not comparable with a table at another depth. To compare two depths, read the deeper table and truncate it.
 
-`n` is a keyword and not a field of the evaluation, so a caller reads the table at a second depth without a second pairing to build `fe`, which can cost a rolling refit. `ppy` is a keyword for the same reason: annualisation is a linear rescale, the mean times `ppy` and the ratio times its square root. `ppy = 1` gives the table for one observation of an evaluation whose summary is annualised.
+`n_periods` is a keyword and not a field of the evaluation, so a caller reads the table at a second depth without a second pairing to build `fe`, which can cost a rolling refit. `ppy` is a keyword for the same reason: annualisation is a linear rescale, the mean times `ppy` and the ratio times its square root. `ppy = 1` gives the table for one observation of an evaluation whose summary is annualised.
 
 The ratio of a row reads the `horizon` of that row, through [`forecast_book_summary`](@ref). A book whose returns are not correlated in time has the same expected ratio at each period. A ratio that falls as the period grows shows a forecast that fades.
 
@@ -722,13 +725,13 @@ The stride between two dates is the base evaluation's, and it does not grow with
 
 # Arguments
 
-  - `fe`: The base evaluation, from [`forecast_evaluation`](@ref). Its `horizon` and `lag` set the grid, its `alpha`, `umsk`, `target`, `step` and `ties` go into every window, and its `dates` are the dates the common set is taken from.
+  - `fe`: The base evaluation, from [`forecast_evaluation`](@ref). Its `horizon` and `lag` set the grid, its `alpha`, `umsk`, `target`, `step` and `ties` go into every window, and its `idx` are the dates the common set is taken from.
   - `X`: The target history `observations × assets` the forward windows are taken over, on the axis of `fe.alpha`. The block method builds it from `fe.target` with [`forecast_target_history`](@ref). The bare method takes it, so a caller can score a history that the library did not build.
   - `w`: Cross-sectional weight history `observations × assets`, or `nothing` for equal weights. Only the Pearson coefficient and the coverage read it.
   - $(arg_dict[:rd]) It must carry an Asset Panel in `rd.pnl`.
   - `csfm`: The fitted factor-model block the evaluation was built on.
-  - `weighting`: A member of [`AbstractOrthogonalityMetric`](@ref), or `nothing` for equal weights, resolved by [`cs_diagnostic_weights`](@ref).
-  - `n`: Number of forward periods, the depth of the table.
+  - `weighting`: A member of [`AbstractOrthogonalityMetric`](@ref), or `nothing` for equal weights, resolved by [`cross_sectional_diagnostic_weights`](@ref).
+  - `n_periods`: Number of forward periods, the depth of the table.
   - `mt`: The Mean Test of the t-statistics, the p-values and the intervals.
   - $(arg_dict[:constant_series])
   - `min_count`: Least number of assets a cross-section needs. It defaults to the threshold the evaluation carries, and it applies to the common dates and to the statistics alike.
@@ -736,18 +739,18 @@ The stride between two dates is the base evaluation's, and it does not grow with
 
 # Validation
 
-  - The rules of [`forecast_window_grid`](@ref) and [`forecast_window_table`](@ref), and, for the block method, of [`forecast_target_history`](@ref) and [`cs_diagnostic_weights`](@ref).
+  - The rules of [`forecast_window_grid`](@ref) and [`forecast_window_table`](@ref), and, for the block method, of [`forecast_target_history`](@ref) and [`cross_sectional_diagnostic_weights`](@ref).
 
 # Returns
 
-  - `t::ForecastWindowResult`: Twenty-one columns. `dates` holds the common dates, and each of the other twenty holds one entry per period. `DataFrames.DataFrame(t)` writes the twenty with one row per period. Earlier releases returned a `NamedTuple` of the same columns.
+  - `t::ForecastWindowResult`: Twenty-one columns. `idx` holds the common dates, and each of the other twenty holds one entry per period. `DataFrames.DataFrame(t)` writes the twenty with one row per period. Earlier releases returned a `NamedTuple` of the same columns.
 
-      + `period::Vector{Int}`: `1` to `n`.
+      + `period::Vector{Int}`: `1` to `n_periods`.
       + `horizon::Vector{Int}`: The window's horizon, `p` times `fe.horizon`.
       + `lag::Vector{Int}`: The window's lag, `fe.lag` at every period.
-      + `dates::Vector{Int}`: The common evaluation dates every row was computed on.
-      + `spearman_mean_ic`, `spearman_ic_ir`, `spearman_t_stat`, `spearman_p_value`, `spearman_mean_ci_lower`, `spearman_mean_ci_upper`: The Spearman coefficient's summary, from [`forecast_ic_summary`](@ref) at `mt`.
-      + `pearson_mean_ic`, `pearson_ic_ir`, `pearson_t_stat`, `pearson_p_value`, `pearson_mean_ci_lower`, `pearson_mean_ci_upper`: The Pearson coefficient's summary.
+      + `idx::Vector{Int}`: The common evaluation dates every row was computed on.
+      + `spearman_mean_ic`, `spearman_ic_ir`, `spearman_t_stat`, `spearman_p_value`, `spearman_mean_ci_lb`, `spearman_mean_ci_ub`: The Spearman coefficient's summary, from [`forecast_ic_summary`](@ref) at `mt`.
+      + `pearson_mean_ic`, `pearson_ic_ir`, `pearson_t_stat`, `pearson_p_value`, `pearson_mean_ci_lb`, `pearson_mean_ci_ub`: The Pearson coefficient's summary.
       + `rank_ann_return`, `rank_sharpe`: The annualised return and the ratio of the `:rank` book, from [`forecast_portfolio`](@ref), at `ppy` observations per year.
       + `zscore_ann_return`, `zscore_sharpe`: The same two figures of the `:zscore` book.
       + `mean_coverage`: The mean of the finite entries of [`forecast_coverage`](@ref).
@@ -759,14 +762,14 @@ julia> alpha = [1.0 2.0 3.0; 3.0 1.0 2.0; 2.0 3.0 1.0; 1.0 3.0 2.0; 2.0 1.0 3.0]
 
 julia> fe = forecast_evaluation(alpha, PortfolioOptimisers.forward_mean_returns(alpha, 1, 1));
 
-julia> t = forecast_holding_period(fe, alpha; n = 2);
+julia> t = forecast_holding_period(fe, alpha; n_periods = 2);
 
 julia> t.horizon
 2-element Vector{Int64}:
  1
  2
 
-julia> t.dates
+julia> t.idx
 3-element Vector{Int64}:
  1
  2
@@ -784,36 +787,37 @@ julia> t.dates
   - [`forecast_target_history`](@ref)
 """
 function forecast_holding_period(fe::ForecastEvaluationResult, X::MatNum,
-                                 w::Option{<:MatNum} = nothing; n::Integer = 10,
+                                 w::Option{<:MatNum} = nothing; n_periods::Integer = 10,
                                  mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
                                  min_count::Integer = fe.min_count, ppy::Number = fe.ppy,
                                  constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     return forecast_window_table(fe, X, w,
-                                 forecast_window_grid(fe.horizon, fe.lag, n, :cumulative),
-                                 min_count, ppy, mt; constant = constant)
+                                 forecast_window_grid(fe.horizon, fe.lag, n_periods,
+                                                      :cumulative), min_count, ppy, mt;
+                                 constant = constant)
 end
 function forecast_holding_period(fe::ForecastEvaluationResult, rd::ReturnsResult,
                                  csfm::CrossSectionalFactorModel;
                                  weighting::Option{<:AbstractOrthogonalityMetric} = nothing,
-                                 n::Integer = 10, min_count::Integer = fe.min_count,
+                                 n_periods::Integer = 10, min_count::Integer = fe.min_count,
                                  ppy::Number = fe.ppy,
                                  mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
                                  constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     return forecast_holding_period(fe, forecast_target_history(fe.target, rd, csfm),
-                                   cs_diagnostic_weights(weighting, csfm); n = n,
-                                   min_count = min_count, ppy = ppy, mt = mt,
-                                   constant = constant)
+                                   cross_sectional_diagnostic_weights(weighting, csfm);
+                                   n_periods = n_periods, min_count = min_count, ppy = ppy,
+                                   mt = mt, constant = constant)
 end
 """
     forecast_decay(fe::ForecastEvaluationResult, X::MatNum,
-                   w::Option{<:MatNum} = nothing; n::Integer = 10,
+                   w::Option{<:MatNum} = nothing; n_periods::Integer = 10,
                    mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
                    min_count::Integer = fe.min_count, ppy::Number = fe.ppy,
                    constant::AbstractConstantSeriesRule = PriceRatioRoundOff()) -> ForecastWindowResult
     forecast_decay(fe::ForecastEvaluationResult, rd::ReturnsResult,
                    csfm::CrossSectionalFactorModel;
                    weighting::Option{<:AbstractOrthogonalityMetric} = nothing,
-                   n::Integer = 10, min_count::Integer = fe.min_count,
+                   n_periods::Integer = 10, min_count::Integer = fe.min_count,
                    mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
                    ppy::Number = fe.ppy,
                    constant::AbstractConstantSeriesRule = PriceRatioRoundOff()) -> ForecastWindowResult
@@ -836,8 +840,8 @@ The two tables agree at `p = 1`, which is the base evaluation's own window, and 
   - `w`: Cross-sectional weight history `observations × assets`, or `nothing` for equal weights.
   - $(arg_dict[:rd]) It must carry an Asset Panel in `rd.pnl`.
   - `csfm`: The fitted factor-model block the evaluation was built on.
-  - `weighting`: A member of [`AbstractOrthogonalityMetric`](@ref), or `nothing` for equal weights, resolved by [`cs_diagnostic_weights`](@ref).
-  - `n`: Number of forward periods, the depth of the table.
+  - `weighting`: A member of [`AbstractOrthogonalityMetric`](@ref), or `nothing` for equal weights, resolved by [`cross_sectional_diagnostic_weights`](@ref).
+  - `n_periods`: Number of forward periods, the depth of the table.
   - `mt`: The Mean Test of the t-statistics, the p-values and the intervals.
   - $(arg_dict[:constant_series])
   - `min_count`: Least number of assets a cross-section needs. It applies to the common dates and to the statistics alike.
@@ -845,7 +849,7 @@ The two tables agree at `p = 1`, which is the base evaluation's own window, and 
 
 # Validation
 
-  - The rules of [`forecast_window_grid`](@ref) and [`forecast_window_table`](@ref), and, for the block method, of [`forecast_target_history`](@ref) and [`cs_diagnostic_weights`](@ref).
+  - The rules of [`forecast_window_grid`](@ref) and [`forecast_window_table`](@ref), and, for the block method, of [`forecast_target_history`](@ref) and [`cross_sectional_diagnostic_weights`](@ref).
 
 # Returns
 
@@ -858,7 +862,7 @@ julia> alpha = [1.0 2.0 3.0; 3.0 1.0 2.0; 2.0 3.0 1.0; 1.0 3.0 2.0; 2.0 1.0 3.0]
 
 julia> y = PortfolioOptimisers.forward_mean_returns(alpha, 1, 1);
 
-julia> t = forecast_decay(forecast_evaluation(y, y), alpha; n = 2);
+julia> t = forecast_decay(forecast_evaluation(y, y), alpha; n_periods = 2);
 
 julia> t.lag
 2-element Vector{Int64}:
@@ -882,24 +886,26 @@ and the second scores what is left of it one horizon later.
   - [`ForecastEvaluationResult`](@ref)
 """
 function forecast_decay(fe::ForecastEvaluationResult, X::MatNum,
-                        w::Option{<:MatNum} = nothing; n::Integer = 10,
+                        w::Option{<:MatNum} = nothing; n_periods::Integer = 10,
                         mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
                         min_count::Integer = fe.min_count, ppy::Number = fe.ppy,
                         constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     return forecast_window_table(fe, X, w,
-                                 forecast_window_grid(fe.horizon, fe.lag, n, :disjoint),
-                                 min_count, ppy, mt; constant = constant)
+                                 forecast_window_grid(fe.horizon, fe.lag, n_periods,
+                                                      :disjoint), min_count, ppy, mt;
+                                 constant = constant)
 end
 function forecast_decay(fe::ForecastEvaluationResult, rd::ReturnsResult,
                         csfm::CrossSectionalFactorModel;
                         weighting::Option{<:AbstractOrthogonalityMetric} = nothing,
-                        n::Integer = 10, min_count::Integer = fe.min_count,
+                        n_periods::Integer = 10, min_count::Integer = fe.min_count,
                         ppy::Number = fe.ppy,
                         mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
                         constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     return forecast_decay(fe, forecast_target_history(fe.target, rd, csfm),
-                          cs_diagnostic_weights(weighting, csfm); n = n,
-                          min_count = min_count, ppy = ppy, mt = mt, constant = constant)
+                          cross_sectional_diagnostic_weights(weighting, csfm);
+                          n_periods = n_periods, min_count = min_count, ppy = ppy, mt = mt,
+                          constant = constant)
 end
 
 export ForecastWindowResult, forecast_holding_period, forecast_decay

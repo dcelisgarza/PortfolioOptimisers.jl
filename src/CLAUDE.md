@@ -24,6 +24,9 @@ routes every subject that this list does not name.
 - **`nothing` spells a skipped procedure or a trivial default, never a singleton. An abstract type,
   not a `Union` of its members. A covariance estimator takes no `mp` field.**
   [ADR 0222](../docs/adr/0222-a-type-is-kept-by-default-and-nothing-spells-a-skipped-procedure.md).
+- **A slot of a value or of a rule holds the rule by default, as a callable struct that owns its
+  parameters. `nothing` hides no formula.** [`julia-source-code.instructions.md`][sc] § *A slot of
+  a value or of a rule holds the rule by default*.
 - **A wrapper is for a convenience of the user or for a dispatch problem, and a keyword wrapper is
   for a constructor or a user verb.** [`julia-source-code.instructions.md`][sc] § *A wrapper is
   for convenience or for a dispatch problem*, with the rulings of #2072.

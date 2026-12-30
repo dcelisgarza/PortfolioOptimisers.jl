@@ -297,7 +297,7 @@ It recovers the named similarity of each distance that is one minus a similarity
 
     This member is the inverse of the metrics listed above, and of no other metric. With a different distance it returns a number that is in the domain, non-negative and wrong, and no path detects the error.
 
-    [`SimpleDistance`](@ref) is ``\\sqrt{(1 - \\rho) / 2}``. A correlation of `0.003` gives `D = 0.706`, which is a legal bounded distance, and this member reports a similarity of `0.29`. No check can detect that error. On the [`FeatureDistance`](@ref) path, [`default_similarity`](@ref) pairs a metric with its inverse. The fields `alg` of [`NetworkEstimator`](@ref), `sim` of [`DBHT`](@ref) and `sim` of [`LoGo`](@ref) take a member without a reference to the distance estimator of ``\\mathbf{D}``. On those paths, the caller must pair the two correctly.
+    [`SimpleDistance`](@ref) is ``\\sqrt{(1 - \\rho) / 2}``. A correlation of `0.003` gives `D = 0.706`, which is a legal bounded distance, and this member reports a similarity of `0.29`. No check can detect that error. On the [`FeatureDistance`](@ref) path, [`default_similarity`](@ref) pairs a metric with its inverse. The fields `graph` of [`NetworkEstimator`](@ref), `sim` of [`DBHT`](@ref) and `sim` of [`LoGo`](@ref) take a member without a reference to the distance estimator of ``\\mathbf{D}``. On those paths, the caller must pair the two correctly.
 
 # Algorithm
 
@@ -346,7 +346,7 @@ For an angular distance ``D_{i,\\,j} = \\arccos(\\rho_{i,\\,j}) / \\pi`` this me
 
 It is correct on the [`FeatureDistance`](@ref) path, which is the one path that pairs a metric with its inverse. On that path, [`default_similarity`](@ref) selects this member for [`AngularDistance`](@ref), and the recovered ``\\rho`` is exact.
 
-It is not a member of [`AbstractNonNegativeSimilarityMatrixAlgorithm`](@ref), so `alg` of [`NetworkEstimator`](@ref), `sim` of [`DBHT`](@ref) and `sim` of [`LoGo`](@ref) refuse it at construction. No domain precondition can admit it. With the correct metric, this member is negative at each ``\\rho_{i,\\,j} < 0``, which is ordinary data, and the consumers of [`PMFG_T2s`](@ref) cannot take a negative weight.
+It is not a member of [`AbstractNonNegativeSimilarityMatrixAlgorithm`](@ref), so `graph` of [`NetworkEstimator`](@ref), `sim` of [`DBHT`](@ref) and `sim` of [`LoGo`](@ref) refuse it at construction. No domain precondition can admit it. With the correct metric, this member is negative at each ``\\rho_{i,\\,j} < 0``, which is ordinary data, and the consumers of [`PMFG_T2s`](@ref) cannot take a negative weight.
 
 !!! warning "The library does not check the pair"
 

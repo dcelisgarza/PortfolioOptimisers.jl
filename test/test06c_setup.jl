@@ -352,8 +352,8 @@ function synthetic_panel_inputs(fields::AbstractVector{<:Pair{String, <:Abstract
                                 levels::AbstractVector{<:AbstractString})
     inputs = PortfolioOptimisers.AbstractPanelFieldInput[NumericPanelInput(; name = name,
                                                                            vals = arr,
-                                                                           alg = ForwardPanelFill(;
-                                                                                                  val = 0.0))
+                                                                           fill = ForwardPanelFill(;
+                                                                                                   val = 0.0))
                                                          for (name, arr) in fields]
     push!(inputs,
           CategoricalPanelInput(; name = "industry", vals = industry, levels = levels))

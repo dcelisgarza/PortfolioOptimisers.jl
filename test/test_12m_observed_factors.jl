@@ -44,7 +44,8 @@ function obs_prior(; kwargs...)
     return CrossSectionalFactorPrior(; lambda = 1,
                                      factors = ["beta" => obs_pass("beta", "market"),
                                                 "currency" => CurrencyExposure()], bp = 0,
-                                     wa = MarketCapWeights(; p = 0), minra = 3, kwargs...)
+                                     wa = MarketCapWeights(; p = 0), min_assets = 3,
+                                     kwargs...)
 end
 
 @testset "Observed factors" begin
@@ -58,15 +59,15 @@ end
         @test rr.fam == ["market", "currency", "currency"]
         # The observed returns are the Currency Excess Returns of the fitted rows, unchanged.
         @test rr.fx == fx.R[2:end, :]
-        @test pr.fpr.X[:, 2:3] == fx.R[2:end, :]
-        @test cross_sectional_factor_returns(rr) == pr.fpr.X
+        @test pr.f_pr.X[:, 2:3] == fx.R[2:end, :]
+        @test cross_sectional_factor_returns(rr) == pr.f_pr.X
         # The regression ran on the local returns, so the observed factors did not enter it.
         @test size(rr.csr.f, 2) == 1
         @test cor(rr.csr.f[:, 1], fx.fl[2:end]) > 0.99
         # The combined model reproduces the base-currency returns exactly.
         X = fx.rd.X
         for t in 2:size(rr.Ms, 3)
-            @test X[t + 1, :] ≈ rr.Ms[:, :, t - 1] * pr.fpr.X[t, :] + rr.csr.eps[t, :]
+            @test X[t + 1, :] ≈ rr.Ms[:, :, t - 1] * pr.f_pr.X[t, :] + rr.csr.eps[t, :]
         end
         @test pr.o_X == X[2:end, :]
         # The axis a caller declares before the fit is the axis of the block.
@@ -78,11 +79,11 @@ end
     @testset "The moments are the factor model the block states" begin
         pr = prior(obs_prior(), obs_fixture().rd)
         rr = pr.rr
-        @test pr.mu ≈ rr.M * pr.fpr.mu + rr.b
-        @test pr.sigma ≈ rr.M * pr.fpr.sigma * transpose(rr.M) + Diagonal(rr.esigma)
+        @test pr.mu ≈ rr.M * pr.f_pr.mu + rr.b
+        @test pr.sigma ≈ rr.M * pr.f_pr.sigma * transpose(rr.M) + Diagonal(rr.esigma)
         # The shrinkage reaches the estimated factor alone.
         p0 = prior(obs_prior(; lambda = 0.0), obs_fixture().rd)
-        @test p0.mu ≈ rr.M[:, 2:3] * pr.fpr.mu[2:3]
+        @test p0.mu ≈ rr.M[:, 2:3] * pr.f_pr.mu[2:3]
     end
 
     @testset "A constrained family keeps its zero-sum condition, and the basis passes the currencies through" begin
@@ -112,7 +113,7 @@ end
                                                   "ind_1" => obs_pass("ind_1", "industry"),
                                                   "ind_2" => obs_pass("ind_2", "industry"),
                                                   "currency" => CurrencyExposure()],
-                                       families = ["industry" => nothing], minra = 4,
+                                       families = ["industry" => nothing], min_assets = 4,
                                        bp = 1, wa = MarketCapWeights(; p = 1))
         pr = prior(pe, rd)
         rr = pr.rr
@@ -122,22 +123,22 @@ end
               ["market", "ind_1", "currency=EUR", "currency=USD"] ||
               PO.reduce_factor_names(rr.fcb, rr.nf) ==
               ["market", "ind_2", "currency=EUR", "currency=USD"]
-        @test pr.fpr.X[:, 4:5] ≈ R[2:end, :]
+        @test pr.f_pr.X[:, 4:5] ≈ R[2:end, :]
         # The benchmark weights hold 2/3 of the weight in industry 1, so its return and the
         # return of industry 2 sum to zero under 2/3 and 1/3.
-        @test pr.fpr.X[:, 2:3] * [2 / 3, 1 / 3] ≈ zeros(T - 1) atol = 1e-12
+        @test pr.f_pr.X[:, 2:3] * [2 / 3, 1 / 3] ≈ zeros(T - 1) atol = 1e-12
         @test pr.sigma ≈
               getfield(rr, :L) *
-              PO.reduce_factor_covariance(rr.fcb, pr.fpr.sigma) *
+              PO.reduce_factor_covariance(rr.fcb, pr.f_pr.sigma) *
               transpose(getfield(rr, :L)) + Diagonal(rr.esigma) rtol = 1e-10
     end
 
     @testset "The regression diagnostics and the attribution know the observed factors" begin
         fx = obs_fixture()
         pr = prior(obs_prior(), fx.rd)
-        @test PO.cs_diagnostic_factor_names(pr.rr) == ["beta"]
-        @test size(cs_regression_t_stats(pr.rr).X, 2) == 1
-        @test all(isfinite, cs_regression_r2(pr.rr))
+        @test PO.cross_sectional_diagnostic_factor_names(pr.rr) == ["beta"]
+        @test size(cross_sectional_regression_t_stats(pr.rr).X, 2) == 1
+        @test all(isfinite, cross_sectional_regression_r2(pr.rr))
         w = fill(1 / 12, 12)
         # A standard error reads the idiosyncratic variance of every pair of the regression, so
         # the attribution fits a variance estimate with no warm-up (#1388).
@@ -193,8 +194,8 @@ end
             F = hcat(pr.rr.csr.f, pr.rr.fx)
             @test count(isnan, F) == 9
             q = prior(pe.pe, F)
-            @test isequal(pr.fpr.mu, q.mu)
-            @test isequal(pr.fpr.sigma, q.sigma)
+            @test isequal(pr.f_pr.mu, q.mu)
+            @test isequal(pr.f_pr.sigma, q.sigma)
         end
         # The default factor prior is mask-aware, so it estimates EUR from the observations
         # the series has, and every asset is investable.
@@ -203,7 +204,7 @@ end
         # A plain factor prior leaves EUR out of its Coverage Universe, so only the EUR
         # holders leave the Investable Mask.
         pp = prior(obs_prior(; pe = EmpiricalPrior()), gap.rd)
-        @test isnan(pp.fpr.mu[2]) && isfinite(pp.fpr.mu[1]) && isfinite(pp.fpr.mu[3])
+        @test isnan(pp.f_pr.mu[2]) && isfinite(pp.f_pr.mu[1]) && isfinite(pp.f_pr.mu[3])
         @test PO.investable_mask(pp) == [i in usd for i in eachindex(fx.code)]
         # The carry fold equals the batch fit, with a first step inside the gap.
         for pe in (obs_prior(), obs_prior(; pe = EmpiricalPrior())),
@@ -350,7 +351,7 @@ end
                                                                                                 field = "currency",
                                                                                                 family = "c"),
                                                                             series = "EUR")],
-                                       minra = 3)
+                                       min_assets = 3)
         @test_throws DimensionMismatch prior(pe, fx.rd)
     end
 
@@ -374,8 +375,8 @@ end
                             pnl = fz.rd.pnl)
         prz = prior(obs_prior(), rdz)
         @test prz.rr.nf == ["beta", "currency=EUR", "currency=USD"]
-        @test all(iszero, prz.fpr.sigma[3, :])
-        @test all(iszero, prz.fpr.sigma[:, 3])
+        @test all(iszero, prz.f_pr.sigma[3, :])
+        @test all(iszero, prz.f_pr.sigma[:, 3])
         @test all(isfinite, prz.sigma)
         @test isapprox(prz.sigma, pr.sigma; rtol = 1e-12)
         @test_throws ArgumentError prior(obs_prior(;
@@ -479,7 +480,7 @@ end
         pr = prior(pe, rd)
         @test pr.rr.nf == ["beta", "currency=EUR", "currency=USD", "mkt"]
         @test pr.rr.fam == ["style", "currency", "currency", "market"]
-        @test pr.fpr.X[:, 4] == m[2:end]
+        @test pr.f_pr.X[:, 4] == m[2:end]
         @test cor(pr.rr.csr.f[:, 1], fx.fl[2:end]) > 0.99
     end
 

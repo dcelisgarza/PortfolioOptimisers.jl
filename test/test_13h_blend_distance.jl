@@ -36,7 +36,7 @@ end
     rd = ReturnsResult(; nx = nx, X = X, pnl = asset_panel(panel_input(sets, ["Sector"])))
     rd_bare = ReturnsResult(; nx = nx, X = X)
     ce = PortfolioOptimisersCovariance()
-    rde = Distance(; alg = CanonicalDistance())
+    rde = Distance(; transform = CanonicalDistance())
     fde = FeatureDistance()
     DR = distance(rde, ce, X)
     DF = distance(fde, ce, X; rd = rd)
@@ -46,7 +46,7 @@ end
 
     @testset "The blend rules against their formulas" begin
         w = [0.3, 0.7]
-        bd(alg) = distance(BlendDistance(; des = [rde, fde], w = w, alg = alg), ce, X;
+        bd(alg) = distance(BlendDistance(; des = [rde, fde], w = w, blend = alg), ce, X;
                            rd = rd)
         @test bd(QuadraticBlend()) == sqrt.(0.3 .* DR .^ 2 .+ 0.7 .* DF .^ 2)
         @test bd(ArithmeticBlend()) == 0.3 .* DR .+ 0.7 .* DF
@@ -54,11 +54,11 @@ end
         @test bd(PowerBlend(; p = Inf)) == max.(DR, DF)
         # Under the maximum, the weights set only which parts enter.
         @test distance(BlendDistance(; des = [rde, fde], w = [0.9, 0.1],
-                                     alg = PowerBlend(; p = Inf)), ce, X; rd = rd) ==
+                                     blend = PowerBlend(; p = Inf)), ce, X; rd = rd) ==
               max.(DR, DF)
         # `cor_and_dist` returns the same distance matrix, and `sim` of it.
         for alg in (QuadraticBlend(), ArithmeticBlend(), PowerBlend(; p = 1.5))
-            b = BlendDistance(; des = [rde, fde], w = w, alg = alg)
+            b = BlendDistance(; des = [rde, fde], w = w, blend = alg)
             S, D = cor_and_dist(b, ce, X; rd = rd)
             @test D == bd(alg)
             @test S == PO.distance_to_similarity(b.sim; D = D)
@@ -87,14 +87,14 @@ end
 
     @testset "The scale rule, one rule or one entry for each part" begin
         # `LogDistance` is unbounded, so it outweighs a chord part.
-        lde = Distance(; alg = LogDistance())
+        lde = Distance(; transform = LogDistance())
         DL = distance(lde, ce, X)
         @test maximum(DL) > 1
         sc(D) = D ./ maximum(D)
-        b1 = BlendDistance(; des = [lde, fde], w = [0.5, 0.5], scale = MaximumScale())
+        b1 = BlendDistance(; des = [lde, fde], w = [0.5, 0.5], scaler = MaximumScale())
         @test distance(b1, ce, X; rd = rd) ≈ sqrt.(0.5 .* sc(DL) .^ 2 .+ 0.5 .* sc(DF) .^ 2) rtol = 1e-15
         bv = BlendDistance(; des = [lde, fde], w = [0.5, 0.5],
-                           scale = [MaximumScale(), nothing])
+                           scaler = [MaximumScale(), nothing])
         @test distance(bv, ce, X; rd = rd) ≈ sqrt.(0.5 .* sc(DL) .^ 2 .+ 0.5 .* DF .^ 2) rtol = 1e-15
         # A zero matrix stays as it is, and so does the same object.
         Z = zeros(3, 3)
@@ -164,7 +164,7 @@ end
         @test BlendDistance(; des = [BlendDistance(; des = [ode]), ode]).sim ==
               OrthantChordSimilarity()
         # Another rule keeps the similarity of the rule.
-        @test BlendDistance(; des = [ode, ode], alg = ArithmeticBlend()).sim ==
+        @test BlendDistance(; des = [ode, ode], blend = ArithmeticBlend()).sim ==
               ComplementSimilarity()
         # A part whose `sim` is not of the chord family gives the default of the rule.
         @test BlendDistance(; des = [FeatureDistance(; metric = AngularDistance())]).sim ==
@@ -174,16 +174,16 @@ end
     end
     @testset "A Float32 blend stays in Float32 (#2397)" begin
         X32 = Float32.(X)
-        des = [rde, Distance(; alg = CorrelationDistance())]
+        des = [rde, Distance(; transform = CorrelationDistance())]
         @test eltype(distance(rde, ce, X32)) == Float32
         # The default weights and the root of an integer `p` gave `Float64`, and so did
         # integer or `Float64` weights and a `Float64` exponent.
         for alg in (QuadraticBlend(), ArithmeticBlend(), PowerBlend(; p = 3),
                     PowerBlend(; p = 2.5), PowerBlend(; p = 3.0), PowerBlend(; p = Inf))
             for w in (nothing, Float32[1, 3], [1, 3], [0.25, 0.75])
-                D32 = distance(BlendDistance(; des = des, w = w, alg = alg), ce, X32)
+                D32 = distance(BlendDistance(; des = des, w = w, blend = alg), ce, X32)
                 @test eltype(D32) == Float32
-                @test D32 ≈ distance(BlendDistance(; des = des, w = w, alg = alg), ce, X) rtol = 1e-4
+                @test D32 ≈ distance(BlendDistance(; des = des, w = w, blend = alg), ce, X) rtol = 1e-4
             end
         end
         @test PO.blend_weights(nothing, 4, Float32) == fill(0.25f0, 4)
@@ -206,7 +206,7 @@ end
         @test_throws DomainError BlendDistance(; des = [rde, fde], w = [1.0, NaN])
         @test_throws "no positive entry" BlendDistance(; des = [rde, fde], w = [0, 0])
         @test_throws DimensionMismatch BlendDistance(; des = [rde, fde],
-                                                     scale = [MaximumScale()])
+                                                     scaler = [MaximumScale()])
         @test_throws UndefKeywordError BlendDistance()
         @test_throws UndefKeywordError PowerBlend()
         @test_throws DomainError PowerBlend(; p = 0.5)
@@ -216,9 +216,9 @@ end
         @test PowerBlend(; p = Inf).p == Inf
         # The default similarity follows the rule, and a stated one is kept.
         @test BlendDistance(; des = [rde]).sim == ChordSimilarity()
-        @test BlendDistance(; des = [rde], alg = ArithmeticBlend()).sim ==
+        @test BlendDistance(; des = [rde], blend = ArithmeticBlend()).sim ==
               ComplementSimilarity()
-        @test BlendDistance(; des = [rde], alg = PowerBlend(; p = 3)).sim ==
+        @test BlendDistance(; des = [rde], blend = PowerBlend(; p = 3)).sim ==
               ComplementSimilarity()
         @test BlendDistance(; des = [rde], sim = ExponentialSimilarity()).sim ==
               ExponentialSimilarity()
@@ -230,11 +230,11 @@ end
     @testset "A blend of one part, and a nested blend" begin
         @test distance(BlendDistance(; des = [rde]), ce, X) == DR
         @test distance(BlendDistance(; des = [fde]), ce, X; rd = rd) == DF
-        @test distance(BlendDistance(; des = [rde], alg = PowerBlend(; p = Inf)), ce, X) ==
-              DR
+        @test distance(BlendDistance(; des = [rde], blend = PowerBlend(; p = Inf)), ce,
+                       X) == DR
         # The matrix route of `logo!`, which passes no data on an incremental fit.
         @test distance(BlendDistance(; des = [rde]), rho, nothing) == distance(rde, rho)
-        inner = BlendDistance(; des = [rde, fde], w = [0.5, 0.5], alg = ArithmeticBlend())
+        inner = BlendDistance(; des = [rde, fde], w = [0.5, 0.5], blend = ArithmeticBlend())
         outer = BlendDistance(; des = [inner, rde], w = [0.4, 0.6])
         Di = 0.5 .* DR .+ 0.5 .* DF
         @test distance(outer, ce, X; rd = rd) ≈ sqrt.(0.4 .* Di .^ 2 .+ 0.6 .* DR .^ 2) rtol = 1e-15
@@ -265,7 +265,7 @@ end
         # The tree and network branches of `calc_adjacency`.
         # The PMFG of the similarity branch needs at least nine assets.
         for alg in (KruskalTree(), MaximumDistanceSimilarity())
-            @test size(phylogeny_matrix(NetworkEstimator(; de = b, alg = alg), rd).X) ==
+            @test size(phylogeny_matrix(NetworkEstimator(; de = b, graph = alg), rd).X) ==
                   (N, N)
         end
         @test length(seriate(SpectralSeriation(; de = b), rd).order) == N
@@ -314,8 +314,9 @@ end
 
     @testset "Preselection reads the blend" begin
         sel(de) = RedundancySelector(;
-                                     alg = ClusterGroups(;
-                                                         cle = ClustersEstimator(; de = de)),
+                                     rule = ClusterGroups(;
+                                                          cle = ClustersEstimator(;
+                                                                                  de = de)),
                                      score = SCM())
         kept = fit_preprocessing(sel(BlendDistance(; des = [rde, fde])), rd).nx
         @test !isempty(kept) && length(kept) <= N
@@ -325,7 +326,7 @@ end
 
     @testset "An asset that one feature part cannot read leaves the fit" begin
         rdd = blend_drop_rd()
-        cvg = CoveragePolicy(; alg = ExpireCoverage(; after = 100))
+        cvg = CoveragePolicy(; delist = ExpireCoverage(; after = 100))
         pe = EmpiricalPrior(; me = SimpleExpectedReturns(; cvg = cvg),
                             ce = PortfolioOptimisersCovariance(;
                                                                ce = Covariance(; cvg = cvg)))

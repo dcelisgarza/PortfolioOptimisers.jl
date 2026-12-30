@@ -148,7 +148,7 @@ end
         @test length(pred.mrd.X) == 160
         @test all(isfinite, pred.mrd.X)
         # A realised out-of-sample risk exists, which is what a caller runs this for.
-        @test isfinite(expected_risk(LowOrderMoment(; alg = SecondMoment()), pred))
+        @test isfinite(expected_risk(LowOrderMoment(; moment = SecondMoment()), pred))
     end
 end
 
@@ -345,7 +345,7 @@ end
     # The distance each side clusters. The oracle's is `sqrt(0.5 * (1 - corr))`, which is
     # this library's canonical distance over a Pearson correlation, so the two are the same
     # quantity reached by two routes.
-    de = Distance(; alg = CanonicalDistance())
+    de = Distance(; transform = CanonicalDistance())
     for tag in ("full", "gap"), i in 1:4
         Xtr, _ = refp_window(tag, i)
         D = PortfolioOptimisers.distance(de, PortfolioOptimisersCovariance(), Xtr)

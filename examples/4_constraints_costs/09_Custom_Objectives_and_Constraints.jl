@@ -1,6 +1,6 @@
 #=
 ```@meta
-Description = "Custom objectives and constraints in PortfolioOptimisers.jl: write your own terms into the JuMP model with CustomJuMPObjective and CustomJuMPConstraint."
+Description = "Custom objectives and constraints in PortfolioOptimisers.jl: write terms into the JuMP model with AbstractCustomJuMPObjective and AbstractCustomJuMPConstraint."
 ```
 
 # [Custom objectives and constraints](@id example-custom-objectives-and-constraints)
@@ -9,10 +9,10 @@ Each keyword of the [`JuMPOptimiser`](@ref), such as the bounds, the budgets, tu
 cardinality, adds a ready-made part to the problem. When a mandate needs something that no
 keyword covers, you can write a term into the JuMP model yourself, in one of two ways.
 
-  - Subtype [`CustomJuMPObjective`](@ref), pass it to the `cobj` keyword, and write a method of
+  - Subtype [`AbstractCustomJuMPObjective`](@ref), pass it to the `cobj` keyword, and write a method of
     [`add_custom_objective_term!`](@ref). The term puts a price on a preference in the
     objective.
-  - Subtype [`CustomJuMPConstraint`](@ref), pass it to the `ccnt` keyword, and write a method of
+  - Subtype [`AbstractCustomJuMPConstraint`](@ref), pass it to the `ccnt` keyword, and write a method of
     [`add_custom_constraint!`](@ref). The constraint must hold in the solution.
 
 Each keyword takes one estimator or a vector of them. The library calls the function with your
@@ -88,7 +88,7 @@ add_custom_objective_term!(model, obj, cobj, optimiser, attrs)
 ```
 
   - `model` is the [`JuMP`](https://jump.dev/) model that the library builds.
-  - `obj` is the [`ObjectiveFunction`](@ref) of the problem, such as `MinimumRisk` or
+  - `obj` is the [`AbstractObjectiveFunction`](@ref) of the problem, such as `MinimumRisk` or
     `MaximumUtility`. Dispatch on it if your term must change with the objective. You do not
     need it to get the sign right.
   - `cobj` is your estimator, and your method dispatches on its type.
@@ -118,7 +118,7 @@ expression. Then the term is correct under every objective.
     the linear ones, where a direct change to the objective expression throws a `MethodError`.
 =#
 
-struct MomentumTilt{T1, T2} <: PortfolioOptimisers.CustomJuMPObjective
+struct MomentumTilt{T1, T2} <: PortfolioOptimisers.AbstractCustomJuMPObjective
     score::T1
     lambda::T2
 end
@@ -206,7 +206,7 @@ scaled weights `y = k w`, and `get_w` returns `y`. The reported weights are `w =
     the result, and section 6 treats a row that is not affine.
 =#
 
-struct MomentumFloor{T1, T2} <: PortfolioOptimisers.CustomJuMPConstraint
+struct MomentumFloor{T1, T2} <: PortfolioOptimisers.AbstractCustomJuMPConstraint
     score::T1
     floor::T2
 end
@@ -247,7 +247,7 @@ We write the same floor without the `* k`. Under `MinimumRisk`, `k` is 1, so the
 effect there and is easy to miss.
 =#
 
-struct MomentumFloorNoK{T1, T2} <: PortfolioOptimisers.CustomJuMPConstraint
+struct MomentumFloorNoK{T1, T2} <: PortfolioOptimisers.AbstractCustomJuMPConstraint
     score::T1
     floor::T2
 end
@@ -294,7 +294,7 @@ constant part of the cone argument by `k`. It is the second-order cone `[√c k;
 library writes its own norm ceilings. The reported weights then satisfy `‖w‖² <= c`.
 =#
 
-struct SquaredNormCap{T} <: PortfolioOptimisers.CustomJuMPConstraint
+struct SquaredNormCap{T} <: PortfolioOptimisers.AbstractCustomJuMPConstraint
     c::T
 end
 function PortfolioOptimisers.add_custom_constraint!(model::JuMP.Model, ccnt::SquaredNormCap,
@@ -329,7 +329,7 @@ is the squared-norm penalty `λ ‖y‖² / k`, as a rotated second-order cone. 
 the `l2` keyword. The cell after it prints the largest difference between the two weight vectors.
 =#
 
-struct SquaredNormPenalty{T} <: PortfolioOptimisers.CustomJuMPObjective
+struct SquaredNormPenalty{T} <: PortfolioOptimisers.AbstractCustomJuMPObjective
     lambda::T
 end
 function PortfolioOptimisers.add_custom_objective_term!(model::JuMP.Model, obj,
@@ -347,7 +347,7 @@ end
 res_sq_pen = optimise(MeanRisk(; obj = MaximumRatio(; rf = rf),
                                opt = JuMPOptimiser(; pe = pr, slv = slv,
                                                    cobj = SquaredNormPenalty(1e-3))))
-l2 = L2Regularisation(; val = 1e-3, alg = RSOCRiskExpression())
+l2 = L2Regularisation(; val = 1e-3, formulation = RSOCRiskExpression())
 res_l2 = optimise(MeanRisk(; obj = MaximumRatio(; rf = rf),
                            opt = JuMPOptimiser(; pe = pr, slv = slv, l2 = l2)))
 maximum(abs, res_sq_pen.w - res_l2.w)
@@ -377,7 +377,7 @@ and a cap together keep the exposure inside a band. We define the cap, then give
 constraints to one optimiser.
 =#
 
-struct MomentumCap{T1, T2} <: PortfolioOptimisers.CustomJuMPConstraint
+struct MomentumCap{T1, T2} <: PortfolioOptimisers.AbstractCustomJuMPConstraint
     score::T1
     cap::T2
 end
@@ -470,13 +470,13 @@ plot_stacked_bar_composition(results, rd; xticks = (1:length(labels), labels))
 #src   (k=1) both agree, which is why the bug hides. (floor 1.5 infeasible under ratio → NaN.)
 #src - VECTOR SUPPORT was BROKEN before this branch: ccnt-vector silently no-op'd (hit the
 #src   args... fallback), cobj-vector MethodError'd (set_portfolio_objective_function! typed
-#src   cobj::Option{<:CustomJuMPObjective}). Fixed in src (uncommitted, this branch): added
+#src   cobj::Option{<:AbstractCustomJuMPObjective}). Fixed in src (uncommitted, this branch): added
 #src   VecJuMPConstr/VecJuMPObj iteration methods + widened the 5 objective-gate signatures to
 #src   Option{<:JuMPObj_VecJuMPObj}. Now band [0.5,0.8] binds at 0.500 (was 0.204); two 1e-4
 #src   tilts == one 2e-4 tilt (1.3695). test_03_optimisation.jl assembly suite still
 #src   green.
 #src - BOTH follow-ups now CLOSED (uncommitted on dev):
-#src   1. NearOptimalCentering called add_custom_objective_term! with a DIFFERENT arg order
+#src   1. NearOptimalCentring called add_custom_objective_term! with a DIFFERENT arg order
 #src      than the main path, so a custom objective missed dispatch there. Fixed by inserting
 #src      MinimumRisk() as `obj` (NOC minimises: @objective(…, Min) + penalty factor 1).
 #src      test_20 NOC suite 39/39 green after.
@@ -490,7 +490,7 @@ plot_stacked_bar_composition(results, rd; xticks = (1:length(labels), labels))
 #src   one passing a JuMPOptimiser (not an optimiser estimator) in the `opt` slot — i.e. on a
 #src   type inconsistency that WAS ITSELF THE BUG: a user hook dispatching on `opt`, or
 #src   reaching `opt.opt`, worked everywhere except under NOC. NOC now passes `noc` like every
-#src   other caller, so the detector keys on `isa(e.optimiser, NearOptimalCentering)` — naming
+#src   other caller, so the detector keys on `isa(e.optimiser, NearOptimalCentring)` — naming
 #src   the estimator under test instead of detecting a type confusion. If you ever reintroduce
 #src   a JuMPOptimiser in that slot, this test will NOT catch it; the typed fallback will.
 #src - Also new in test_03_optimisation.jl: a quadratic term (SpreadPenalty) against

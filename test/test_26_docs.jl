@@ -23,6 +23,40 @@ end
 end
 
 #=
+The docs build stops at an `@ref` whose name no longer exists, after it ran every example. A
+rename breaks such a link in a past section of the migration guide, which keeps the old name. The
+name then stays as plain code. The docstrings and the generated pages are outside this check.
+=#
+@testset "each name that a page links exists" begin
+    using PortfolioOptimisers, Test
+    root = joinpath(@__DIR__, "..")
+    pages = String[]
+    for dir in ("docs/src", "examples", "user_guide"),
+        (path, _, files) in walkdir(joinpath(root, dir))
+
+        # The docs build writes these folders, from the sources that this loop reads.
+        occursin(r"docs/src/(examples|user_guide|api_groups)", path) && continue
+        written = dir == "docs/src" ? ".md" : ".jl"
+        append!(pages, joinpath.(path, filter(endswith(written), files)))
+    end
+    # An `@ref` also reaches a heading by its text, such as the page `# WalkForward`.
+    headings = Set(m[1] for page in pages if endswith(page, ".md")
+                   for m in eachmatch(r"^#+ (\w+)$"m, read(page, String)))
+    dead(text) = [m[1]
+                  for m in eachmatch(r"\[`([A-Za-z_]\w*!?)`\]\(@ref(?: [\w.]+)?\)", text)
+                  if !(isdefined(PortfolioOptimisers, Symbol(m[1])) || m[1] in headings)]
+    @test dead("[`MeanRisk`](@ref), [`NoSuchName`](@ref) and `NoSuchName`") ==
+          ["NoSuchName"]
+    @test dead("[`no_such`](@ref PortfolioOptimisers.no_such)") == ["no_such"]
+    broken = [relpath(page, root) => names for page in pages
+              for names in (dead(read(page, String)),) if !isempty(names)]
+    if !isempty(broken)
+        @warn "Pages that link a name that PortfolioOptimisers does not define. Give the new name, or plain code in a past section of the migration guide: $broken"
+    end
+    @test isempty(broken)
+end
+
+#=
 The Capability Catalogue (`docs/capability_catalogue.jl`, ADR 0040) is the
 user-facing inventory of everything this package can do. It curates only the
 *grouping*; each entry's description is the first sentence of the corresponding
@@ -547,7 +581,7 @@ nothing raises `@error "File exists but no references were collected"` in
     Documenter looks an entry with a signature up among the docstrings of its binding, and
     takes one whose signature is equal or wider. With none, the build fails with "no docs
     found". A method put between a docstring and its method moved the docstring of
-    `_optimise` for a `BudgetedHindsightPath` onto the method on `Nothing` (#2917). The
+    `optimise_once` for a `BudgetedHindsightPath` onto the method on `Nothing` (#2917). The
     testset above skips a binding with a bare entry, so it did not see it.
     =#
     @testset "every entry with a signature has a docstring on that signature" begin

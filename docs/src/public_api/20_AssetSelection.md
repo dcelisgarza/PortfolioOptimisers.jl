@@ -43,7 +43,7 @@ RankRule
 
 ## Discarding redundant assets
 
-A [`RedundancySelector`](@ref) removes assets whose returns carry the same information as the returns of other assets. Its `alg` field decides what counts as redundant, and its `score` field decides which asset of a redundant group stays.
+A [`RedundancySelector`](@ref) removes assets whose returns carry the same information as the returns of other assets. Its `rule` field decides what counts as redundant, and its `score` field decides which asset of a redundant group stays.
 
 [`PairwiseCorrelation`](@ref) removes one asset at a time until no remaining pair has a correlation above the threshold, and it does not follow chains. [`CorrelationComponents`](@ref) follows chains of the same correlations. If `A` is close to `B` and `B` is close to `C`, it puts `A`, `B` and `C` in one group and keeps one of them. It removes more assets than `PairwiseCorrelation`, and on the same data it can keep a different set. [`ClusterGroups`](@ref) groups the assets with [`clusterise`](@ref) and keeps one asset per cluster.
 

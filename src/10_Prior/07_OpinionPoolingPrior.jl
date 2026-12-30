@@ -3,15 +3,15 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for opinion pooling algorithms.
 
-A subtype of `OpinionPoolingAlgorithm` is the rule by which an [`OpinionPoolingPrior`](@ref) pools the scenario weights of its opinions into one consensus weight vector. [`compute_pooling`](@ref) dispatches on it.
+A subtype of `AbstractOpinionPoolingAlgorithm` is the rule by which an [`OpinionPoolingPrior`](@ref) pools the scenario weights of its opinions into one consensus weight vector. [`compute_pooling`](@ref) dispatches on it.
 
 # Interfaces
 
-To add a pooling rule, subtype `OpinionPoolingAlgorithm` and implement the following method:
+To add a pooling rule, subtype `AbstractOpinionPoolingAlgorithm` and implement the following method:
 
 ## Required method name
 
-  - `compute_pooling(alg::OpinionPoolingAlgorithm, ow::VecNum, pw::MatNum) -> StatsBase.AnalyticWeights`: Aggregate the columns of `pw` into one consensus scenario-weight vector.
+  - `compute_pooling(alg::AbstractOpinionPoolingAlgorithm, ow::VecNum, pw::MatNum) -> StatsBase.AnalyticWeights`: Aggregate the columns of `pw` into one consensus scenario-weight vector.
 
 ### Arguments
 
@@ -26,7 +26,7 @@ To add a pooling rule, subtype `OpinionPoolingAlgorithm` and implement the follo
 ### Examples
 
 ```jldoctest
-julia> struct MedianOpinionPooling <: PortfolioOptimisers.OpinionPoolingAlgorithm end
+julia> struct MedianOpinionPooling <: PortfolioOptimisers.AbstractOpinionPoolingAlgorithm end
 
 julia> function PortfolioOptimisers.compute_pooling(::MedianOpinionPooling, ow, pw)
            w = vec(mapslices(PortfolioOptimisers.Statistics.median, pw; dims = 2))
@@ -54,7 +54,7 @@ julia> PortfolioOptimisers.compute_pooling(MedianOpinionPooling(), [0.5, 0.5],
   - $(ref_dict[:dietrichlist2016]) Section 6. $(ref_dict[:no_original_source])
   - $(ref_dict[:martinisprenger2017]) Section 3, Theorem 2.
 """
-abstract type OpinionPoolingAlgorithm <: AbstractAlgorithm end
+abstract type AbstractOpinionPoolingAlgorithm <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -81,7 +81,7 @@ A sum of non-negative terms is zero only when every term is zero. So ``p_t^{*} =
 
 # Related
 
-  - [`OpinionPoolingAlgorithm`](@ref)
+  - [`AbstractOpinionPoolingAlgorithm`](@ref)
   - [`LogarithmicOpinionPooling`](@ref): the sibling rule, under which one opinion that gives a scenario a zero weight sets its pooled weight to zero.
   - [`OpinionPoolingPrior`](@ref)
   - [`compute_pooling`](@ref)
@@ -90,7 +90,7 @@ A sum of non-negative terms is zero only when every term is zero. So ``p_t^{*} =
 
   - $(ref_dict[:dietrichlist2017]) Section 2. $(ref_dict[:no_original_source])
 """
-struct LinearOpinionPooling <: OpinionPoolingAlgorithm end
+struct LinearOpinionPooling <: AbstractOpinionPoolingAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -118,7 +118,7 @@ One ``\\log 0`` makes the exponent ``-\\infty``. So ``p_t^{*} = 0`` when **one**
 
 # Related
 
-  - [`OpinionPoolingAlgorithm`](@ref)
+  - [`AbstractOpinionPoolingAlgorithm`](@ref)
   - [`LinearOpinionPooling`](@ref): the sibling rule, under which the pooled weight of a scenario is zero only when every opinion gives it a zero weight.
   - [`OpinionPoolingPrior`](@ref)
   - [`compute_pooling`](@ref): its `# Validation` section states the case where the opinions share no scenario.
@@ -128,15 +128,15 @@ One ``\\log 0`` makes the exponent ``-\\infty``. So ``p_t^{*} = 0`` when **one**
   - $(ref_dict[:dietrichlist2016]) Section 6. $(ref_dict[:no_original_source])
   - $(ref_dict[:good1952])
 """
-struct LogarithmicOpinionPooling <: OpinionPoolingAlgorithm end
+struct LogarithmicOpinionPooling <: AbstractOpinionPoolingAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Opinion pooling prior estimator for asset returns.
 
-`OpinionPoolingPrior` is a low order prior estimator. Each estimator in `pes` is one opinion, and each opinion gives a vector of observation weights. The estimator pools these vectors into one consensus vector under `alg`, and fits `pe2` under it.
+`OpinionPoolingPrior` is a low order prior estimator. Each estimator in `pes` is one opinion, and each opinion gives a vector of observation weights. The estimator pools these vectors into one consensus vector under `pool`, and fits `pe` under it.
 
-The opinions contribute **observation weights** alone. Every moment of the result comes from the refit of `pe2` under the pooled weights. So `pes` holds entropy pooling estimators, because their results carry a `w`. A `w` of `nothing` gives every opinion the probability `1/length(pes)`. A `p` of `nothing` pools the opinion probabilities as given, and [`robust_probabilities`](@ref) does not penalise them.
+The opinions contribute **observation weights** alone. Every moment of the result comes from the refit of `pe` under the pooled weights. So `pes` holds entropy pooling estimators, because their results carry a `w`. A `w` of `nothing` gives every opinion the probability `1/length(pes)`. A `pen` of `nothing` pools the opinion probabilities as given, and [`robust_probabilities`](@ref) does not penalise them.
 
 # Fields
 
@@ -146,11 +146,11 @@ $(DocStringExtensions.FIELDS)
 
     OpinionPoolingPrior(;
         pes::VecEP,
-        pe1::Option{<:AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor} = nothing,
-        pe2::AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor = EmpiricalPrior(),
-        p::Option{<:Number} = nothing,
+        data_pe::Option{<:AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor} = nothing,
+        pe::AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor = EmpiricalPrior(),
+        pen::Option{<:Number} = nothing,
         w::Option{<:VecNum} = nothing,
-        alg::OpinionPoolingAlgorithm = LinearOpinionPooling(),
+        pool::AbstractOpinionPoolingAlgorithm = LinearOpinionPooling(),
         ex::FLoops.Transducers.Executor = FLoops.Transducers.ThreadedEx(),
         cache::Option{<:AbstractPartialFitState} = nothing,
         x_src::Option{<:AbstractReturnsSource} = nothing
@@ -163,17 +163,17 @@ Keywords correspond to the struct's fields. All arguments are validated for type
   - `pes` must be a non-empty vector of prior estimators.
   - If `w` is not `nothing`, `!isempty(w)`, `length(w) == length(pes)`, `all(x -> 0 <= x <= 1, w)`, and `sum(w) <= 1` up to the rounding of the sum, [`budget_rounding`](@ref).
   - The last is an inequality on purpose. When `sum(w)` is below one by more than that rounding, [`prior`](@ref) gives the remaining weight to a uniform prior over the observations. That prior is one more opinion. It takes a column of `pw`, and the pool penalises and pools it with the other opinions.
-  - If `p` is not `nothing`, `p > 0` and `isfinite(p)`. The bound is strict, so `p = 0` raises an error. Set `p = nothing` for no penalty.
+  - If `pen` is not `nothing`, `pen > 0` and `isfinite(pen)`. The bound is strict, so `pen = 0` raises an error. Set `pen = nothing` for no penalty.
   - `x_src` is `nothing`, `DataSource()` or `ExcessSource()`, see [`assert_returns_source`](@ref).
-  - The `x_src` of `pes`, `pe1`, `pe2` is `nothing`, because the prior picks the returns that it reads, see [`assert_inner_reader`](@ref).
+  - The `x_src` of `pes`, `data_pe`, `pe` is `nothing`, because the prior picks the returns that it reads, see [`assert_inner_reader`](@ref).
 
 ## Propagated parameters
 
 [`factory`](@ref) passes its arguments on to these `@fprop` fields:
 
   - `pes`: Recursively updated through [`factory`](@ref).
-  - `pe1`: Recursively updated through [`factory`](@ref).
-  - `pe2`: Recursively updated through [`factory`](@ref).
+  - `data_pe`: Recursively updated through [`factory`](@ref).
+  - `pe`: Recursively updated through [`factory`](@ref).
   - `cache`: Carried unchanged through [`factory`](@ref).
 
 ## View parameters
@@ -181,8 +181,8 @@ Keywords correspond to the struct's fields. All arguments are validated for type
 [`port_opt_view`](@ref) takes the view of these `@vprop` fields at the selected indices:
 
   - `pes`: Recursively viewed through [`port_opt_view`](@ref).
-  - `pe1`: Recursively viewed through [`port_opt_view`](@ref).
-  - `pe2`: Recursively viewed through [`port_opt_view`](@ref).
+  - `data_pe`: Recursively viewed through [`port_opt_view`](@ref).
+  - `pe`: Recursively viewed through [`port_opt_view`](@ref).
   - `cache`: Sliced to the selected assets through [`port_opt_view`](@ref).
 
 # Examples
@@ -200,38 +200,38 @@ julia> OpinionPoolingPrior(;
                                                                                            val = ["A == 0.05",
                                                                                                   "B + C >= 0.06"]))])
 OpinionPoolingPrior
-    pes ┼ 2-element Vector{EntropyPoolingPrior}
-        │ EntropyPoolingPrior ⋯
-        │ EntropyPoolingPrior ⋯
-    pe1 ┼ nothing
-    pe2 ┼ EmpiricalPrior
-        │           ce ┼ PortfolioOptimisersCovariance
-        │              │   ce ┼ Covariance
-        │              │      │    me ┼ SimpleExpectedReturns
-        │              │      │       │   w ┴ nothing
-        │              │      │    ce ┼ GeneralCovariance
-        │              │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-        │              │      │       │    w ┴ nothing
-        │              │      │   alg ┼ FullMoment()
-        │              │      │     w ┴ nothing
-        │              │   mp ┼ MatrixProcessing
-        │              │      │     pdm ┼ PositiveDefinite
-        │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-        │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-        │              │      │      dn ┼ nothing
-        │              │      │      dt ┼ nothing
-        │              │      │     alg ┼ nothing
-        │              │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
-        │           me ┼ SimpleExpectedReturns
-        │              │   w ┴ nothing
-        │      horizon ┼ nothing
-        │   fill_limit ┼ nothing
-        │        x_src ┴ nothing
-      p ┼ nothing
-      w ┼ nothing
-    alg ┼ LinearOpinionPooling()
-     ex ┼ Transducers.ThreadedEx{@NamedTuple{}}: Transducers.ThreadedEx()
-  x_src ┴ nothing
+      pes ┼ 2-element Vector{EntropyPoolingPrior}
+          │ EntropyPoolingPrior ⋯
+          │ EntropyPoolingPrior ⋯
+  data_pe ┼ nothing
+       pe ┼ EmpiricalPrior
+          │           ce ┼ PortfolioOptimisersCovariance
+          │              │   ce ┼ Covariance
+          │              │      │          me ┼ SimpleExpectedReturns
+          │              │      │             │   w ┴ nothing
+          │              │      │          ce ┼ GeneralCovariance
+          │              │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+          │              │      │             │    w ┴ nothing
+          │              │      │   deviation ┼ FullDeviation()
+          │              │      │           w ┴ nothing
+          │              │   mp ┼ MatrixProcessing
+          │              │      │      pdm ┼ PositiveDefinite
+          │              │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+          │              │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+          │              │      │       dn ┼ nothing
+          │              │      │       dt ┼ nothing
+          │              │      │   custom ┼ nothing
+          │              │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
+          │           me ┼ SimpleExpectedReturns
+          │              │   w ┴ nothing
+          │      horizon ┼ nothing
+          │   fill_limit ┼ nothing
+          │        x_src ┴ nothing
+      pen ┼ nothing
+        w ┼ nothing
+     pool ┼ LinearOpinionPooling()
+       ex ┼ Transducers.ThreadedEx{@NamedTuple{}}: Transducers.ThreadedEx()
+    x_src ┴ nothing
 ```
 
 ## The incremental fit
@@ -242,7 +242,7 @@ This prior has no exact incremental recursion, so it takes the online step by **
 
 # Related
 
-  - [`OpinionPoolingAlgorithm`](@ref)
+  - [`AbstractOpinionPoolingAlgorithm`](@ref)
   - [`LinearOpinionPooling`](@ref)
   - [`LogarithmicOpinionPooling`](@ref)
   - [`prior`](@ref)
@@ -267,15 +267,15 @@ This prior has no exact incremental recursion, so it takes the online step by **
     """
     $(field_dict[:pe1])
     """
-    @fprop @vprop pe1
+    @fprop @vprop data_pe
     """
     $(field_dict[:pe2])
     """
-    @fprop @vprop pe2
+    @fprop @vprop pe
     """
     $(field_dict[:p_pool])
     """
-    p
+    pen
     """
     $(field_dict[:op_w_pe])
     """
@@ -283,7 +283,7 @@ This prior has no exact incremental recursion, so it takes the online step by **
     """
     $(field_dict[:opalg])
     """
-    alg
+    pool
     """
     $(field_dict[:ex])
     """
@@ -297,24 +297,24 @@ This prior has no exact incremental recursion, so it takes the online step by **
     """
     x_src
     function OpinionPoolingPrior(pes::VecEP,
-                                 pe1::Option{<:AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor},
-                                 pe2::AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor,
-                                 p::Option{<:Number}, w::Option{<:VecNum},
-                                 alg::OpinionPoolingAlgorithm,
+                                 data_pe::Option{<:AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor},
+                                 pe::AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor,
+                                 pen::Option{<:Number}, w::Option{<:VecNum},
+                                 pool::AbstractOpinionPoolingAlgorithm,
                                  ex::FLoops.Transducers.Executor,
                                  cache::Option{<:AbstractPartialFitState},
                                  x_src::Option{<:AbstractReturnsSource})
         assert_returns_source(x_src, DATA_RETURNS_SOURCES, :OpinionPoolingPrior)
-        for p in pes
-            assert_inner_reader(p, :pes, :OpinionPoolingPrior)
+        for pen in pes
+            assert_inner_reader(pen, :pes, :OpinionPoolingPrior)
         end
-        assert_inner_reader(pe1, :pe1, :OpinionPoolingPrior)
-        assert_inner_reader(pe2, :pe2, :OpinionPoolingPrior)
+        assert_inner_reader(data_pe, :data_pe, :OpinionPoolingPrior)
+        assert_inner_reader(pe, :pe, :OpinionPoolingPrior)
         @argcheck(!isempty(pes), IsEmptyError("pes cannot be empty"))
-        if !isnothing(p)
-            @argcheck(isfinite(p) && p > zero(p),
-                      DomainError(p,
-                                  "`OpinionPoolingPrior.p` is $p, and the penalty of robust pooling is above zero and finite. State `p = nothing` for no penalty."))
+        if !isnothing(pen)
+            @argcheck(isfinite(pen) && pen > zero(pen),
+                      DomainError(pen,
+                                  "`OpinionPoolingPrior.pen` is $pen, and the penalty of robust pooling is above zero and finite. State `pen = nothing` for no penalty."))
         end
         if !isnothing(w)
             @argcheck(!isempty(w), IsEmptyError("w cannot be empty"))
@@ -327,20 +327,21 @@ This prior has no exact incremental recursion, so it takes the online step by **
                       DomainError(s,
                                   "`OpinionPoolingPrior.w` sums to $s, and the weights of the pooled priors leave the remainder to the uniform prior, so they sum to at most one. State weights with `sum(w) <= 1`."))
         end
-        return new{typeof(pes), typeof(pe1), typeof(pe2), typeof(p), typeof(w), typeof(alg),
-                   typeof(ex), typeof(cache), typeof(x_src)}(pes, pe1, pe2, p, w, alg, ex,
-                                                             cache, x_src)
+        return new{typeof(pes), typeof(data_pe), typeof(pe), typeof(pen), typeof(w),
+                   typeof(pool), typeof(ex), typeof(cache), typeof(x_src)}(pes, data_pe, pe,
+                                                                           pen, w, pool, ex,
+                                                                           cache, x_src)
     end
 end
 function OpinionPoolingPrior(; pes::VecEP,
-                             pe1::Option{<:AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor} = nothing,
-                             pe2::AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor = EmpiricalPrior(),
-                             p::Option{<:Number} = nothing, w::Option{<:VecNum} = nothing,
-                             alg::OpinionPoolingAlgorithm = LinearOpinionPooling(),
+                             data_pe::Option{<:AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor} = nothing,
+                             pe::AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor = EmpiricalPrior(),
+                             pen::Option{<:Number} = nothing, w::Option{<:VecNum} = nothing,
+                             pool::AbstractOpinionPoolingAlgorithm = LinearOpinionPooling(),
                              ex::FLoops.Transducers.Executor = FLoops.Transducers.ThreadedEx(),
                              cache::Option{<:AbstractPartialFitState} = nothing,
                              x_src::Option{<:AbstractReturnsSource} = nothing)::OpinionPoolingPrior
-    return OpinionPoolingPrior(pes, pe1, pe2, p, w, alg, ex, cache, x_src)
+    return OpinionPoolingPrior(pes, data_pe, pe, pen, w, pool, ex, cache, x_src)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -355,7 +356,7 @@ The state a `cache` holds is the running detail of an incremental fit, not the c
 
 # Returns
 
-  - `fields::Tuple`: The field names to render, which is `(:pes, :pe1, :pe2, :p, :w, :alg, :ex, :x_src)`.
+  - `fields::Tuple`: The field names to render, which is `(:pes, :data_pe, :pe, :pen, :w, :pool, :ex, :x_src)`.
 
 # Related
 
@@ -363,7 +364,7 @@ The state a `cache` holds is the running detail of an incremental fit, not the c
   - [`show_fields`](@ref)
   - [`set_show_nothing_fields!`](@ref)
 """
-show_fields(::OpinionPoolingPrior) = (:pes, :pe1, :pe2, :p, :w, :alg, :ex, :x_src)
+show_fields(::OpinionPoolingPrior) = (:pes, :data_pe, :pe, :pen, :w, :pool, :ex, :x_src)
 """
     robust_probabilities(ow::VecNum, args...)
     robust_probabilities(ow::VecNum, pw::MatNum, p::Number)
@@ -390,7 +391,7 @@ Where:
   - ``\\rho``: Penalty parameter, the argument `p`.
   - $(math_dict[:T])
 
-The consensus ``\\boldsymbol{c}`` is always the **linear** pool, whatever [`OpinionPoolingAlgorithm`](@ref) the caller selected. The divergence has a direction. It is ``D_k = \\mathrm{KL}(\\boldsymbol{p}_k \\,\\|\\, \\boldsymbol{c})``, from each opinion to the consensus. The `kld` field of the result of [`prior`](@ref) has the other direction, from the consensus to each opinion, so the two vectors hold different numbers.
+The consensus ``\\boldsymbol{c}`` is always the **linear** pool, whatever [`AbstractOpinionPoolingAlgorithm`](@ref) the caller selected. The divergence has a direction. It is ``D_k = \\mathrm{KL}(\\boldsymbol{p}_k \\,\\|\\, \\boldsymbol{c})``, from each opinion to the consensus. The `kld` field of the result of [`prior`](@ref) has the other direction, from the consensus to each opinion, so the two vectors hold different numbers.
 
 An opinion whose probability ``\\alpha_k`` is zero keeps the probability zero, also when it gives a positive weight to a scenario that the consensus gives none.
 
@@ -526,41 +527,41 @@ end
 
 Compute opinion pooling prior moments for asset returns.
 
-`prior` fits every opinion of `pe.pes`, pools their observation weights into one consensus vector, and fits `pe.pe2` under that vector.
+`prior` fits every opinion of `pe.pes`, pools their observation weights into one consensus vector, and fits `pe.pe` under that vector.
 
-`prior` changes no field of `pe`, so two calls on one estimator give the same answer. Every moment of the result comes from `pe.pe2`. The opinions contribute observation weights alone.
+`prior` changes no field of `pe`, so two calls on one estimator give the same answer. Every moment of the result comes from `pe.pe`. The opinions contribute observation weights alone.
 
 # Algorithm
 
  1. Orient `X` and `F` by `dims`. Orient the keywords with [`dims_oriented_keywords`](@ref).
- 2. When `pe.pe1` is not `nothing`, replace `X` with the returns of that estimator's prior.
+ 2. When `pe.data_pe` is not `nothing`, replace `X` with the returns of that estimator's prior.
  3. Pool the opinions of `pe.pes` over `X` with [`opinion_pooling_weights`](@ref), which returns the consensus weights `w`, the penalised opinion probabilities `ow` and the weights `pw` of each opinion.
- 4. Refit `pe.pe2` under `w` through [`factory`](@ref). The moments of the result come from this refit. Check that the refit answered on the observation axis of the pool, see `# Validation`.
+ 4. Refit `pe.pe` under `w` through [`factory`](@ref). The moments of the result come from this refit. Check that the refit answered on the observation axis of the pool, see `# Validation`.
  5. Compute `ens` as `exp` of the entropy of `w`, and `kld` as the divergence from `w` to each column of `pw`.
- 6. When `cache_reg` is `true`, store `pc = (; X, w, pe2)`. `X` holds the rows that the opinions read, or `nothing` when they read the `X` argument. `pe2` holds the cache of the result of `pe.pe2`. When `cache_reg` is `false`, `pc` is `nothing`.
+ 6. When `cache_reg` is `true`, store `pc = (; X, w, pe)`. `X` holds the rows that the opinions read, or `nothing` when they read the `X` argument. `pe` holds the cache of the result of `pe.pe`. When `cache_reg` is `false`, `pc` is `nothing`.
 
-The fit of `pe.pe2` receives `cache_reg` too, so a prior there stores its own cache. The refit of an entropy pooling prior around the pool reads both caches, and runs no opinion and no `pe.pe1`.
+The fit of `pe.pe` receives `cache_reg` too, so a prior there stores its own cache. The refit of an entropy pooling prior around the pool reads both caches, and runs no opinion and no `pe.data_pe`.
 
 # Arguments
 
   - `pe`: Opinion pooling prior estimator.
   - `X`: Asset returns matrix, `observations × assets`.
   - `F`: Optional factor returns matrix.
-  - $(arg_dict[:pnl_prior]) It goes to `pe.pe1`, to every opinion in `pe.pes`, and to the refit `pe.pe2`.
+  - $(arg_dict[:pnl_prior]) It goes to `pe.data_pe`, to every opinion in `pe.pes`, and to the refit `pe.pe`.
   - $(arg_dict[:dims])
-  - `strict`: Passed to `pe.pe1`, to every opinion and to `pe.pe2`. If `true`, an opinion with a view that names an asset that its `sets` does not hold raises an error. If `false`, the opinion drops that view with a warning. Default is `false`.
+  - `strict`: Passed to `pe.data_pe`, to every opinion and to `pe.pe`. If `true`, an opinion with a view that names an asset that its `sets` does not hold raises an error. If `false`, the opinion drops that view with a warning. Default is `false`.
   - $(arg_dict[:cache_reg])
-  - `kwargs...`: More keyword arguments, passed to `pe.pe1`, to every opinion and to `pe.pe2`.
+  - `kwargs...`: More keyword arguments, passed to `pe.data_pe`, to every opinion and to `pe.pe`.
 
 # Validation
 
   - `dims in (1, 2)`.
-  - Every opinion answers on the observation axis of the pool. That axis is the rows of the result of `pe.pe1` when `pe.pe1` is set, and `X` when it is `nothing`. An opinion whose own wrapped estimator drops rows answers on a shorter axis, so its probabilities are over other scenarios. [`opinion_pooling_weights`](@ref) then raises a `DimensionMismatch`. The message names the opinion, both counts and the fix, which is to move the estimator that drops rows into `pe1`.
-  - The refit `pe.pe2` answers on the observation axis of the pool too, because the pooled weights are over that axis. A `pe2` that drops rows, such as one that holds a Scenario Cap, answers on a shorter axis. `prior` then raises a `DimensionMismatch` that names `pe2`, both counts and the same fix.
+  - Every opinion answers on the observation axis of the pool. That axis is the rows of the result of `pe.data_pe` when `pe.data_pe` is set, and `X` when it is `nothing`. An opinion whose own wrapped estimator drops rows answers on a shorter axis, so its probabilities are over other scenarios. [`opinion_pooling_weights`](@ref) then raises a `DimensionMismatch`. The message names the opinion, both counts and the fix, which is to move the estimator that drops rows into `data_pe`.
+  - The refit `pe.pe` answers on the observation axis of the pool too, because the pooled weights are over that axis. A `pe` that drops rows, such as one that holds a Scenario Cap, answers on a shorter axis. `prior` then raises a `DimensionMismatch` that names `pe`, both counts and the same fix.
 
 # Returns
 
-  - `pr::LowOrderPrior`: The moments of the refit `pe.pe2`, with the consensus weights `w`, their diagnostics `ens`, `kld` and `ow`, and the cache `pc`.
+  - `pr::LowOrderPrior`: The moments of the refit `pe.pe`, with the consensus weights `w`, their diagnostics `ens`, `kld` and `ow`, and the cache `pc`.
   - `pr.ens`: `exp` of the entropy of the consensus weights. It is 1 when all the mass is on one observation, and `T` when the weights are uniform.
   - `pr.kld[i]`: ``\\mathrm{KL}(\\boldsymbol{w} \\,\\|\\, \\boldsymbol{p}_i)``, from the **consensus to** opinion `i`. [`robust_probabilities`](@ref) reads the divergence in the other direction, so the two vectors are different numbers.
   - `pr.ow`: The penalised opinion probabilities, one entry per column of `pw`. It is one entry longer than `pe.w` when the uniform-prior remainder took a column.
@@ -579,34 +580,34 @@ function prior(pe::OpinionPoolingPrior, X::MatNum, F::Option{<:MatNum} = nothing
                cache_reg::Bool = false, kwargs...)
     X, F = dims_oriented(dims, X, F)
     kwargs = dims_oriented_keywords(dims; kwargs...)
-    X1 = if isnothing(pe.pe1)
+    X1 = if isnothing(pe.data_pe)
         nothing
     else
-        prior(pe.pe1, X, F, pnl; strict = strict, kwargs...).X
+        prior(pe.data_pe, X, F, pnl; strict = strict, kwargs...).X
     end
     X = something(X1, X)
     w, ow, pw = opinion_pooling_weights(pe, X, F, pnl; strict = strict, kwargs...)
-    pe2 = factory(pe.pe2, w)
+    pe2 = factory(pe.pe, w)
     # The factor block is the refit prior's, forwarded whole rather than stamped with the
     # pooled weights — see the note at the same step in `03_EntropyPoolingPrior_c.jl`.
     pr2 = prior(pe2, X, F, pnl; strict = strict, kwargs..., cache_reg = cache_reg)
     # The refit of an entropy pooling prior around the pool reads the rows of the opinions
     # and the pooled weights from the cache, so no opinion runs again (#1751). The cache of
     # `pe2` rides inside it, because a `pe2` that is a pool reads its own pooled weights.
-    pc = ifelse(cache_reg, (; X = X1, w = w, pe2 = opinion_pooling_cache(pr2)), nothing)
+    pc = ifelse(cache_reg, (; X = X1, w = w, pe = opinion_pooling_cache(pr2)), nothing)
     # The pooled weights are over the pool's own observation axis, so the refit must answer
     # on it, as every opinion must. A `pe2` that drops rows, such as one that holds a
     # Scenario Cap, answers on a shorter axis, and the weights then name no row of its
     # result. See ADR 0116.
     @argcheck(size(pr2.X, 1) == length(w),
-              DimensionMismatch("`pe2`, a $(nameof(typeof(pe.pe2))), answered on $(size(pr2.X, 1)) observations and the pool has $(length(w)). The pool refits `pe2` under the pooled weights of its observations, so `pe2` must answer on the pool's axis. Move the estimator that drops rows, such as a Scenario Cap, into `pe1`, where it makes the scenario set for every opinion and for `pe2`."))
+              DimensionMismatch("`pe`, a $(nameof(typeof(pe.pe))), answered on $(size(pr2.X, 1)) observations and the pool has $(length(w)). The pool refits `pe` under the pooled weights of its observations, so `pe` must answer on the pool's axis. Move the estimator that drops rows, such as a Scenario Cap, into `data_pe`, where it makes the scenario set for every opinion and for `pe`."))
     # The refit reads the pooled weights through its estimators, so its `eoc` is the count
     # of the moments under `w`.
-    (; X, o_X, mu, sigma, chol, eoc, rr, fpr, ss_gaps) = pr2
+    (; X, o_X, mu, sigma, chol, eoc, rr, f_pr, ss_gaps) = pr2
     ens = exp(StatsBase.entropy(w))
     kld = [StatsBase.kldivergence(w, view(pw, :, i)) for i in axes(pw, 2)]
     return LowOrderPrior(; X = X, o_X = o_X, mu = mu, sigma = sigma, chol = chol, w = w,
-                         ens = ens, eoc = eoc, kld = kld, ow = ow, rr = rr, fpr = fpr,
+                         ens = ens, eoc = eoc, kld = kld, ow = ow, rr = rr, f_pr = f_pr,
                          ss_gaps = ss_gaps, pc = pc)
 end
 """
@@ -617,12 +618,12 @@ end
 
 Read the cache of the opinion pool that answered `pr`, or write a cache onto a result.
 
-A fit of an [`OpinionPoolingPrior`](@ref) with `cache_reg = true` stores the rows that its opinions read, its pooled weights and the cache of its `pe2` in `pr.pc`. Its refits through [`scenario_prior`](@ref) and [`scenario_factory`](@ref) read them with the one-argument methods, so they run no opinion and no `pe1`. A result with no cache gives `nothing`, and the refit then pools the opinions again.
+A fit of an [`OpinionPoolingPrior`](@ref) with `cache_reg = true` stores the rows that its opinions read, its pooled weights and the cache of its `pe` in `pr.pc`. Its refits through [`scenario_prior`](@ref) and [`scenario_factory`](@ref) read them with the one-argument methods, so they run no opinion and no `data_pe`. A result with no cache gives `nothing`, and the refit then pools the opinions again.
 
 The two-argument methods write a cache onto a result that can carry one. Only a [`LowOrderPrior`](@ref) has a field `pc`, so every other result gives `res` unchanged. A [`LowOrderPrior`](@ref) takes `pc` as it is, so `nothing` clears its cache. The refit writes the cache twice, and only when the result of the fit holds the cache of the pool:
 
-  - The result of a pool carries the fields of the result of `pe2`, and its own cache in `pc`. The refit of `pe2` reads its cache from that result. A `pe2` that is a pool, or an entropy pooling prior over one, would then read the pooled weights of the outer pool as its own. So the cache of the pool keeps the cache of `pe2` in `pc.pe2`, and the refit writes `pc.pe2` onto the result before the refit of `pe2`. A `pe2` that stored no cache gets a result with no cache, and then pools its own opinions again.
-  - The refit returns the result of `pe2`, which carries no cache of the pool. The refit writes the cache of the pool onto it, so an entropy pooling prior around a nested one reads it too.
+  - The result of a pool carries the fields of the result of `pe`, and its own cache in `pc`. The refit of `pe` reads its cache from that result. A `pe` that is a pool, or an entropy pooling prior over one, would then read the pooled weights of the outer pool as its own. So the cache of the pool keeps the cache of `pe` in `pc.pe`, and the refit writes `pc.pe` onto the result before the refit of `pe`. A `pe` that stored no cache gets a result with no cache, and then pools its own opinions again.
+  - The refit returns the result of `pe`, which carries no cache of the pool. The refit writes the cache of the pool onto it, so an entropy pooling prior around a nested one reads it too.
 
 # Algorithm
 
@@ -670,20 +671,20 @@ end
 
 Pools the opinions of an [`OpinionPoolingPrior`](@ref) into the consensus weights of the observations.
 
-[`prior`](@ref) refits `pe.pe2` under these weights. The online step of the refit route reads them too, because [`pin_prior_choice`](@ref) pins the regression of `pe.pe2` under the weights of its first fit.
+[`prior`](@ref) refits `pe.pe` under these weights. The online step of the refit route reads them too, because [`pin_prior_choice`](@ref) pins the regression of `pe.pe` under the weights of its first fit.
 
 # Algorithm
 
  1. Read the opinion probabilities `ow`, from `pe.w` when it is set and from a uniform `range` over `length(pe.pes)` when it is `nothing`.
  2. Compute the remainder `rw = 1 - sum(ow)`. When `rw` is more than the rounding of the sum, [`budget_rounding`](@ref), append it to `ow`. Then fill a last column of `pw` with `1/T`, the uniform prior over the observations.
  3. Fit every estimator of `pe.pes` with the executor `pe.ex`. Check that each one answered on the observation axis of the pool, and write its weights into a column of `pw`.
- 4. Penalise `ow` through [`robust_probabilities`](@ref), which returns `ow` as it is when `pe.p` is `nothing`.
- 5. Pool the columns of `pw` under `pe.alg` through [`compute_pooling`](@ref) into the consensus weights `w`.
+ 4. Penalise `ow` through [`robust_probabilities`](@ref), which returns `ow` as it is when `pe.pen` is `nothing`.
+ 5. Pool the columns of `pw` under `pe.pool` through [`compute_pooling`](@ref) into the consensus weights `w`.
 
 # Arguments
 
   - `pe`: Opinion pooling prior estimator.
-  - `X`: The returns that the opinions read, `observations × assets`. These are the returns of `pe.pe1` when it is set.
+  - `X`: The returns that the opinions read, `observations × assets`. These are the returns of `pe.data_pe` when it is set.
   - `F`: Optional factor returns matrix.
   - $(arg_dict[:pnl_prior])
   - `strict`: Passed to every opinion. If `true`, an opinion with a view that names an asset that its `sets` does not hold raises an error. If `false`, the opinion drops that view with a warning. Default is `false`.
@@ -734,24 +735,24 @@ function opinion_pooling_weights(pe::OpinionPoolingPrior, X::MatNum, F::Option{<
             # refused here rather than one line below, where the write states nothing. See
             # ADR 0116.
             @argcheck(length(pr.w) == T,
-                      DimensionMismatch("opinion $i, a $(typeof(pe)), answered on $(length(pr.w)) observations and the pool has $T. An opinion pool weights one scenario set, so every opinion must answer on the pool's axis. Move the estimator that drops rows into `pe1`, where it makes that scenario set for every opinion."))
+                      DimensionMismatch("opinion $i, a $(typeof(pe)), answered on $(length(pr.w)) observations and the pool has $T. An opinion pool weights one scenario set, so every opinion must answer on the pool's axis. Move the estimator that drops rows into `data_pe`, where it makes that scenario set for every opinion."))
             pw[:, i] = pr.w
         end
     end
-    ow = robust_probabilities(ow, pw, pe.p)
-    w = compute_pooling(pe.alg, ow, pw)
+    ow = robust_probabilities(ow, pw, pe.pen)
+    w = compute_pooling(pe.pool, ow, pw)
     return w, ow, pw
 end
 
 function factor_residual_config(pe::OpinionPoolingPrior)
     # The pooled `pe.pes` contribute observation weights alone; every moment of the result
-    # comes from the refit `pe.pe2`, so the residual block is `pe.pe2`'s and this estimator
+    # comes from the refit `pe.pe`, so the residual block is `pe.pe`'s and this estimator
     # forwards it (see [`factor_residual_config`](@ref)).
-    return factor_residual_config(pe.pe2)
+    return factor_residual_config(pe.pe)
 end
 # The pooled weights are the prior probabilities of a host that reweights the scenarios, so
-# its refit holds the rows of `pe1` and the model of `pe2` under the pooled weights, and
-# reweights only the scenarios of `pe2` under the posterior weights (#1649). The cache of the
+# its refit holds the rows of `data_pe` and the model of `pe` under the pooled weights, and
+# reweights only the scenarios of `pe` under the posterior weights (#1649). The cache of the
 # fit gives the rows and the pooled weights, and otherwise the opinions run once more, for
 # the pooled weights alone (#1751). The result keeps the cache, so a nested entropy pooling
 # prior reads it too. `scenario_prior` documents every method.
@@ -760,22 +761,22 @@ function scenario_prior(pe::OpinionPoolingPrior, w, pr::Option{<:AbstractPriorRe
                         kwargs...)
     pc = opinion_pooling_cache(pr)
     Xp, wp = opinion_pooling_scenarios(pe, pc, X, F, pnl; kwargs...)
-    res = scenario_prior(factory(pe.pe2, wp), w,
-                         isnothing(pc) ? pr : opinion_pooling_cache(pr, pc.pe2), Xp, F, pnl;
+    res = scenario_prior(factory(pe.pe, wp), w,
+                         isnothing(pc) ? pr : opinion_pooling_cache(pr, pc.pe), Xp, F, pnl;
                          kwargs...)
     return isnothing(pc) ? res : opinion_pooling_cache(res, pc)
 end
 # A pool that a factor prior or a Black-Litterman prior embeds is rebuilt as an estimator,
 # not refitted, so it pools on the rows of the fit that the rebuild sees. Those are its own
-# rows only when it holds no `pe1`, which `assert_scenario_model` checks (#1652). The cache
+# rows only when it holds no `data_pe`, which `assert_scenario_model` checks (#1652). The cache
 # of the fit gives the pooled weights, so no opinion runs again (#1751).
 function scenario_factory(pe::OpinionPoolingPrior, w, pr::Option{<:AbstractPriorResult},
                           X::MatNum, F::Option{<:MatNum}, pnl::Option{<:AssetPanel};
                           kwargs...)
     pc = opinion_pooling_cache(pr)
     wp = last(opinion_pooling_scenarios(pe, pc, X, F, pnl; kwargs...))
-    return scenario_factory(factory(pe.pe2, wp), w,
-                            isnothing(pc) ? pr : opinion_pooling_cache(pr, pc.pe2), X, F,
+    return scenario_factory(factory(pe.pe, wp), w,
+                            isnothing(pc) ? pr : opinion_pooling_cache(pr, pc.pe), X, F,
                             pnl; kwargs...)
 end
 """
@@ -786,13 +787,13 @@ end
 
 Return the rows that the opinions of a pool read and its pooled weights, for its refit under new scenario weights.
 
-The refit of [`scenario_prior`](@ref) and [`scenario_factory`](@ref) fits `pe.pe2` under the pooled weights, on the rows of `pe.pe1` when it is set. A fit with `cache_reg = true` stores both in `pc`, so the refit reads them and runs no opinion and no `pe.pe1`.
+The refit of [`scenario_prior`](@ref) and [`scenario_factory`](@ref) fits `pe.pe` under the pooled weights, on the rows of `pe.data_pe` when it is set. A fit with `cache_reg = true` stores both in `pc`, so the refit reads them and runs no opinion and no `pe.data_pe`.
 
 # Algorithm
 
 The method that Julia selects is the algorithm.
 
- 1. When `pc` is `nothing`, take the rows of `pe.pe1` when it is set, and `X` when it is not, as the fit of the pool does. Pool the opinions on those rows with [`opinion_pooling_weights`](@ref).
+ 1. When `pc` is `nothing`, take the rows of `pe.data_pe` when it is set, and `X` when it is not, as the fit of the pool does. Pool the opinions on those rows with [`opinion_pooling_weights`](@ref).
  2. When `pc` is a cache, take `pc.X`, or `X` when `pc.X` is `nothing`, and take `pc.w`.
 
 # Arguments
@@ -802,7 +803,7 @@ The method that Julia selects is the algorithm.
   - $(arg_dict[:X])
   - `F`: Optional factor returns matrix.
   - $(arg_dict[:pnl_prior])
-  - `kwargs...`: More keyword arguments, passed to `pe.pe1` and to the opinions when no cache is given.
+  - `kwargs...`: More keyword arguments, passed to `pe.data_pe` and to the opinions when no cache is given.
 
 # Returns
 
@@ -816,26 +817,26 @@ The method that Julia selects is the algorithm.
 function opinion_pooling_scenarios(pe::OpinionPoolingPrior, ::Nothing, X::MatNum,
                                    F::Option{<:MatNum}, pnl::Option{<:AssetPanel};
                                    kwargs...)
-    X = isnothing(pe.pe1) ? X : prior(pe.pe1, X, F, pnl; kwargs...).X
+    X = isnothing(pe.data_pe) ? X : prior(pe.data_pe, X, F, pnl; kwargs...).X
     return X, first(opinion_pooling_weights(pe, X, F, pnl; kwargs...))
 end
 function opinion_pooling_scenarios(::OpinionPoolingPrior, pc::NamedTuple, X::MatNum,
                                    ::Option{<:MatNum}, ::Option{<:AssetPanel}; kwargs...)
     return something(pc.X, X), pc.w
 end
-# A caller's prior probabilities weigh the scenarios of the pool, the rows of `pe1` when it
-# is set. A Scenario Cap in `pe1` keeps the last rows, so `pe1` takes them on the rows that
-# it reads, and the opinions and `pe2` take them on the scenarios, as `factory` gives them.
+# A caller's prior probabilities weigh the scenarios of the pool, the rows of `data_pe` when it
+# is set. A Scenario Cap in `data_pe` keeps the last rows, so `data_pe` takes them on the rows that
+# it reads, and the opinions and `pe` take them on the scenarios, as `factory` gives them.
 function prior_probability_factory(pe::OpinionPoolingPrior, w, X::MatNum,
                                    F::Option{<:MatNum}, pnl::Option{<:AssetPanel};
                                    kwargs...)
     pool = factory(pe, w)
-    pe1 = prior_probability_factory(pe.pe1, w, X, F, pnl; kwargs...)
-    return rebuild_struct(pool, (; pe1 = pe1))
+    pe1 = prior_probability_factory(pe.data_pe, w, X, F, pnl; kwargs...)
+    return rebuild_struct(pool, (; data_pe = pe1))
 end
 function prior_probability_factory(pe::OpinionPoolingPrior, w, n::Integer)
     pool = factory(pe, w)
-    return rebuild_struct(pool, (; pe1 = prior_probability_factory(pe.pe1, w, n)))
+    return rebuild_struct(pool, (; data_pe = prior_probability_factory(pe.data_pe, w, n)))
 end
 # A pool with no first prior has nothing below it to reweight.
 function prior_probability_factory(pe::OpinionPoolingPrior{<:Any, Nothing}, w, ::MatNum,
@@ -846,13 +847,13 @@ function prior_probability_factory(pe::OpinionPoolingPrior{<:Any, Nothing}, w, :
     return factory(pe, w)
 end
 function assert_scenario_model(pe::OpinionPoolingPrior)
-    @argcheck(isnothing(pe.pe1),
-              ArgumentError("An entropy pooling prior refits the opinion pool inside a factor prior or a Black-Litterman prior under its posterior weights, on the rows that the wrapping prior gives the pool. A pool with `pe1` reads the rows of `pe1` instead, so the refit cannot state its model. Set `pe1 = nothing` in this pool, or give the pool to the entropy pooling prior directly as its `pe`."))
-    return assert_scenario_model(pe.pe2)
+    @argcheck(isnothing(pe.data_pe),
+              ArgumentError("An entropy pooling prior refits the opinion pool inside a factor prior or a Black-Litterman prior under its posterior weights, on the rows that the wrapping prior gives the pool. A pool with `data_pe` reads the rows of `data_pe` instead, so the refit cannot state its model. Set `data_pe = nothing` in this pool, or give the pool to the entropy pooling prior directly as its `pe`."))
+    return assert_scenario_model(pe.pe)
 end
 function assert_scenario_refit(pe::OpinionPoolingPrior)
-    return assert_scenario_refit(pe.pe2)
+    return assert_scenario_refit(pe.pe)
 end
 
 export LinearOpinionPooling, LogarithmicOpinionPooling, OpinionPoolingPrior
-public OpinionPoolingAlgorithm, compute_pooling
+public AbstractOpinionPoolingAlgorithm, compute_pooling

@@ -104,7 +104,7 @@ The other JuMP optimisers take the same `opt = JuMPOptimiser(...)` keyword:
 
   - [`RiskBudgeting`](@ref) and [`RelaxedRiskBudgeting`](@ref) give each asset, or each factor, a
     target share of the risk. See [Risk Budgeting](@ref example-risk-budgeting).
-  - [`NearOptimalCentering`](@ref) returns the centre of the set of portfolios whose return and
+  - [`NearOptimalCentring`](@ref) returns the centre of the set of portfolios whose return and
     risk are close to those of the optimal portfolio. See
     [Near Optimal Centering](@ref example-near-optimal-centering).
 
@@ -117,20 +117,20 @@ res_rb = optimise(RiskBudgeting(; opt = JuMPOptimiser(; pe = pr, slv = slv)))
 The default formulation, [`LogRiskBudgeting`](@ref), needs the sign of each weight before the
 solve, and by default it holds every asset long. [`MixedIntegerRiskBudgeting`](@ref), another
 formulation of [`AssetRiskBudgeting`](@ref), finds the signs with binary variables, so it needs a
-mixed-integer conic solver. Its field `alg` sets how the build finds the sides that a constraint closes. The
+mixed-integer conic solver. Its field `held_side` sets how the build finds the sides that a constraint closes. The
 default, [`WeightBoundsHeldSide`](@ref), reads the weight bounds alone, and
 [`LinearRelaxationHeldSide`](@ref) also solves linear programmes in the build. Both give the same
 optimum. The [risk budgeting example](@ref example-risk-budgeting) builds a long-short portfolio
 with each.
 =#
 
-@assert MixedIntegerRiskBudgeting().alg isa WeightBoundsHeldSide
+@assert MixedIntegerRiskBudgeting().held_side isa WeightBoundsHeldSide
 
 #=
 ### Which risk measures each optimiser family accepts
 
 The family of an optimiser sets the risk measures that it accepts. Every JuMP optimiser with an
-`r` field accepts the same [`RiskMeasure`](@ref)s. [`RelaxedRiskBudgeting`](@ref) has no `r`
+`r` field accepts the same [`AbstractRiskMeasure`](@ref)s. [`RelaxedRiskBudgeting`](@ref) has no `r`
 field. The clustering optimisers accept those measures and also the measures that only a
 clustering optimiser can use. You can ask with [`supports_risk_measure`](@ref) and
 [`supported_risk_measures`](@ref):
@@ -140,7 +140,7 @@ supports_risk_measure(MeanRisk, ConditionalValueatRisk)
 supported_risk_measures(HierarchicalRiskParity)
 ```
 
-The first call returns `true`, and the second returns `OptimisationRiskMeasure`. For a
+The first call returns `true`, and the second returns `AbstractOptimisationRiskMeasure`. For a
 meta-optimiser, `NestedClustered`, `Stacking` or `SubsetResampling`, the answer depends on
 the optimisers that it holds. The [risk measures](@ref user-guide-risk-measures) page shows every measure
 against these classes.
@@ -286,7 +286,7 @@ clusters, where `Clustering.cutree` can throw a `BoundsError`.
 
 The `max_k` field of [`OptimalNumberClusters`](@ref) is the largest number of clusters that the
 search considers. It takes an integer, or a function of the number of assets, so the ceiling follows
-the universe. [`SecondOrderDifference`](@ref) takes `centre`, which names the centre count of
+the universe. The default is [`SquareRootClusterCeiling`](@ref). [`SecondOrderDifference`](@ref) takes `central`, which names the centre count of
 each second-order difference instead of the smallest.
 =#
 
@@ -295,8 +295,8 @@ clr_centroid = clusterise(ClustersEstimator(;
                                                                                   linkage = CentroidLinkage()),
                                             onc = OptimalNumberClusters(;
                                                                         max_k = n -> n ÷ 2,
-                                                                        alg = SecondOrderDifference(;
-                                                                                                    centre = true))),
+                                                                        k = SecondOrderDifference(;
+                                                                                                  central = true))),
                           pr.X)
 @assert length(unique(cut_dendrogram(clr_centroid.res, clr_centroid.k))) == clr_centroid.k
 @assert clr_centroid.k <= size(pr.X, 2) ÷ 2

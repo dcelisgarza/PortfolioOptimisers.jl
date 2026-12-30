@@ -1,8 +1,8 @@
 # The sweep of the risk measure tools (#610): the five helpers that rewrite the settings of a
 # measure, `measure_label`, `resolve_observation_weights` and the two functors of
 # `MomentRiskMeasures`. Three defects: `no_bounds_no_risk_expr_risk_measure` turned the `scale`
-# of every `RiskMeasure` and of `Skewness` into an `Int`, the helpers raised a `MethodError` for
-# every `NonOptimisationRiskMeasure` (`unit_scale_risk_measure` also for `Skewness`), and the
+# of every `AbstractRiskMeasure` and of `Skewness` into an `Int`, the helpers raised a `MethodError` for
+# every `AbstractNonOptimisationRiskMeasure` (`unit_scale_risk_measure` also for `Skewness`), and the
 # vector form of `bounds_risk_measure` broadcast a one-element `r` into several measures.
 using InteractiveUtils: InteractiveUtils
 using LinearAlgebra, StableRNGs, StatsBase
@@ -15,7 +15,7 @@ const _x610 = _X610 * _w610
 const _ramp610 = StatsBase.pweights(collect(1.0:size(_X610, 1)))
 
 # A dynamic observation weight: the ramp `1, 2, …, T`.
-struct Ramp610 <: PortfolioOptimisers.DynamicAbstractWeights end
+struct Ramp610 <: PortfolioOptimisers.AbstractDynamicWeights end
 function PortfolioOptimisers.get_observation_weights(::Ramp610, X::AbstractVector;
                                                      kwargs...)
     return StatsBase.pweights(collect(1.0:length(X)))
@@ -130,7 +130,7 @@ const _changed610 = (; no_bounds = (; rm = ["settings.ub"], sk = ["settings.lb"]
             r = _bounded610(r0)
             r_new = _helpers610[h](r)
             moved = sort(_moved610(r, r_new))
-            if r isa RiskMeasure
+            if r isa AbstractRiskMeasure
                 @test moved == sort(_changed610[h].rm)
                 # The new settings keep the type of the old scale.
                 @test typeof(r_new.settings.scale) === typeof(r.settings.scale)
@@ -140,7 +140,8 @@ const _changed610 = (; no_bounds = (; rm = ["settings.ub"], sk = ["settings.lb"]
             else
                 # A hierarchical measure and a non-optimisation measure have no bound and no
                 # risk expression in a model, so each helper returns the measure itself.
-                @test r isa Union{HierarchicalRiskMeasure, PO.NonOptimisationRiskMeasure}
+                @test r isa Union{AbstractHierarchicalRiskMeasure,
+                                  PO.AbstractNonOptimisationRiskMeasure}
                 @test r_new === r
             end
         end
@@ -222,10 +223,10 @@ const _changed610 = (; no_bounds = (; rm = ["settings.ub"], sk = ["settings.lb"]
 
     @testset "A dynamic weight gives the risk of its resolved weights" begin
         makers = (r -> LowOrderMoment(; w = r),
-                  r -> LowOrderMoment(; w = r, alg = SecondMoment()),
+                  r -> LowOrderMoment(; w = r, moment = SecondMoment()),
                   r -> HighOrderMoment(; w = r),
                   r -> HighOrderMoment(; w = r, ve = SimpleVariance(; me = nothing)),
-                  r -> HighOrderMoment(; w = r, alg = FourthMoment()),
+                  r -> HighOrderMoment(; w = r, moment = FourthMoment()),
                   r -> ThirdCentralMoment(; w = r, ve = SimpleVariance()),
                   r -> ThirdCentralMoment(; w = r))
         for mk in makers
@@ -242,9 +243,9 @@ const _changed610 = (; no_bounds = (; rm = ["settings.ub"], sk = ["settings.lb"]
         end
         # The rebuild passes the resolved weights to the variance estimator of the measure.
         r = PO.resolve_observation_weights(LowOrderMoment(; w = Ramp610(),
-                                                          alg = SecondMoment()), _X610)
+                                                          moment = SecondMoment()), _X610)
         @test r.w == _ramp610
-        @test r.alg.ve.w == _ramp610
+        @test r.moment.ve.w == _ramp610
         r = PO.resolve_observation_weights(HighOrderMoment(; w = Ramp610(),
                                                            ve = SimpleVariance(;
                                                                                me = nothing)),

@@ -5,12 +5,12 @@
 # axis-name arguments must therefore default to `nothing` rather than to a size taken off the
 # block, or the default argument would be evaluated before the guard could run.
 #
-# Guarded, they read the block through `factor_plot_prior` rather than `pr.fpr`: a
-# `HighOrderPrior` carries its own `fpr` field, the factor co-moments, which is `nothing` when
+# Guarded, they read the block through `factor_plot_prior` rather than `pr.f_pr`: a
+# `HighOrderPrior` carries its own `f_pr` field, the factor co-moments, which is `nothing` when
 # it has none although the wrapped prior's low order block exists. The flat `f_` names'
 # one advantage, returning `nothing` instead of throwing on an absent block, is what the
 # guard above has already ruled out.
-const NO_FACTOR_BLOCK_HINT = "The prior result supplied carries no factor block: `rr === nothing`, and `rr` and `fpr` are provided together or not at all."
+const NO_FACTOR_BLOCK_HINT = "The prior result supplied carries no factor block: `rr === nothing`, and `rr` and `f_pr` are provided together or not at all."
 const NO_FACTOR_LOADINGS_LEAD = "`plot_factor_loadings` draws the regression loadings `rr.M`. $NO_FACTOR_BLOCK_HINT Pass the loadings directly as `plot_factor_loadings(M, nx, nf)` if you hold them."
 function PortfolioOptimisers.plot_factor_loadings(pr::PortfolioOptimisers.AbstractPriorResult,
                                                   nx::Option{<:AbstractVector} = nothing,
@@ -28,12 +28,13 @@ function PortfolioOptimisers.plot_factor_loadings(pr::PortfolioOptimisers.Abstra
     nf = isnothing(rd.nf) ? (1:size(pr.rr.M, 2)) : rd.nf
     return PortfolioOptimisers.plot_factor_loadings(pr.rr.M, nx, nf; kwargs...)
 end
-function PortfolioOptimisers.plot_factor_loadings(res::OptimisationResult,
+function PortfolioOptimisers.plot_factor_loadings(res::AbstractOptimisationResult,
                                                   rd::ReturnsResult; kwargs...)
     pr, nx = result_prior_view(res, rd.nx)
     return PortfolioOptimisers.plot_factor_loadings(pr, nx, rd.nf; kwargs...)
 end
-function PortfolioOptimisers.plot_factor_loadings(res::OptimisationResult; kwargs...)
+function PortfolioOptimisers.plot_factor_loadings(res::AbstractOptimisationResult;
+                                                  kwargs...)
     pr, nx = result_prior_view(res)
     return PortfolioOptimisers.plot_factor_loadings(pr, nx; kwargs...)
 end
@@ -47,7 +48,7 @@ function PortfolioOptimisers.plot_factor_loadings(pred::PredictionResult; kwargs
     return PortfolioOptimisers.plot_factor_loadings(pr, nx; kwargs...)
 end
 ## plot_factor_sigma
-const NO_FACTOR_SIGMA_LEAD = "`plot_factor_sigma` draws the factor covariance `fpr.sigma`. $NO_FACTOR_BLOCK_HINT Pass the factor covariance directly as `plot_factor_sigma(f_sigma, nf)` if you hold it."
+const NO_FACTOR_SIGMA_LEAD = "`plot_factor_sigma` draws the factor covariance `f_pr.sigma`. $NO_FACTOR_BLOCK_HINT Pass the factor covariance directly as `plot_factor_sigma(f_sigma, nf)` if you hold it."
 function PortfolioOptimisers.plot_factor_sigma(pr::PortfolioOptimisers.AbstractPriorResult,
                                                nf::Option{<:AbstractVector} = nothing;
                                                kwargs...)
@@ -62,12 +63,12 @@ function PortfolioOptimisers.plot_factor_sigma(pr::PortfolioOptimisers.AbstractP
     nf = isnothing(rd.nf) ? (1:size(factor_plot_prior(pr).sigma, 1)) : rd.nf
     return PortfolioOptimisers.plot_factor_sigma(factor_plot_prior(pr).sigma, nf; kwargs...)
 end
-function PortfolioOptimisers.plot_factor_sigma(res::OptimisationResult, rd::ReturnsResult;
-                                               kwargs...)
+function PortfolioOptimisers.plot_factor_sigma(res::AbstractOptimisationResult,
+                                               rd::ReturnsResult; kwargs...)
     pr, = result_prior_view(res)
     return PortfolioOptimisers.plot_factor_sigma(pr, rd; kwargs...)
 end
-function PortfolioOptimisers.plot_factor_sigma(res::OptimisationResult; kwargs...)
+function PortfolioOptimisers.plot_factor_sigma(res::AbstractOptimisationResult; kwargs...)
     pr, = result_prior_view(res)
     return PortfolioOptimisers.plot_factor_sigma(pr; kwargs...)
 end
@@ -81,7 +82,7 @@ function PortfolioOptimisers.plot_factor_sigma(pred::PredictionResult; kwargs...
     return PortfolioOptimisers.plot_factor_sigma(pr; kwargs...)
 end
 ## plot_factor_mu
-const NO_FACTOR_MU_LEAD = "`plot_factor_mu` draws the factor expected returns `fpr.mu`. $NO_FACTOR_BLOCK_HINT Pass the factor expected returns directly as `plot_factor_mu(f_mu, nf)` if you hold them."
+const NO_FACTOR_MU_LEAD = "`plot_factor_mu` draws the factor expected returns `f_pr.mu`. $NO_FACTOR_BLOCK_HINT Pass the factor expected returns directly as `plot_factor_mu(f_mu, nf)` if you hold them."
 function PortfolioOptimisers.plot_factor_mu(pr::PortfolioOptimisers.AbstractPriorResult,
                                             nf::Option{<:AbstractVector} = nothing;
                                             N::Option{<:Number} = nothing, kwargs...)
@@ -98,12 +99,13 @@ function PortfolioOptimisers.plot_factor_mu(pr::PortfolioOptimisers.AbstractPrio
     return PortfolioOptimisers.plot_factor_mu(factor_plot_prior(pr).mu, nf; N = N,
                                               kwargs...)
 end
-function PortfolioOptimisers.plot_factor_mu(res::OptimisationResult;
+function PortfolioOptimisers.plot_factor_mu(res::AbstractOptimisationResult;
                                             N::Option{<:Number} = nothing, kwargs...)
     pr, = result_prior_view(res)
     return PortfolioOptimisers.plot_factor_mu(pr; N = N, kwargs...)
 end
-function PortfolioOptimisers.plot_factor_mu(res::OptimisationResult, rd::ReturnsResult;
+function PortfolioOptimisers.plot_factor_mu(res::AbstractOptimisationResult,
+                                            rd::ReturnsResult;
                                             N::Option{<:Number} = nothing, kwargs...)
     pr, = result_prior_view(res)
     return PortfolioOptimisers.plot_factor_mu(pr, rd; N = N, kwargs...)

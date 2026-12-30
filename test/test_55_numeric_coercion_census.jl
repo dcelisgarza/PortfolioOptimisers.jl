@@ -181,7 +181,17 @@
     =#
     RULED = Dict("src/05_Moments/30_RegimeAdjusted/09_MahalanobisLevelClosure.jl" => "promote_type(typeof(decay), Float64)")
 
+    #=
+    Issue #3221. A tolerance is a threshold that the user states, and not data, so its type
+    is the user's own: `0`, `1 // 4`, `1.0f-12` and `big"1e-30"` each state one. A step to
+    the next float needs a float, and `float_if_integer` keeps a `Rational`, which has no
+    next float. Each entry maps a file to the one line that takes the float of such a
+    threshold. The census asserts that the line is still found.
+    =#
+    STATED = Dict("src/23_Aliases.jl" => "lb = float(tol)")
+
     coerced = String[]
+    stated = String[]
     rounded = String[]
     named = String[]
     broadcast = String[]
@@ -199,6 +209,8 @@
             if occursin(COERCE, line)
                 if replace(rel, '\\' => '/') == GUARD[1] && strip(line) == GUARD[2]
                     push!(guarded, "$rel:$i: $(strip(line))")
+                elseif get(STATED, replace(rel, '\\' => '/'), nothing) == strip(line)
+                    push!(stated, "$rel:$i: $(strip(line))")
                 else
                     push!(coerced, "$rel:$i: $(strip(line))")
                 end
@@ -287,6 +299,8 @@
 
     # The guard is still where the census looks for it, so its one allowance is not stale.
     @test length(guarded) == 1
+    # Every threshold that takes its float is still a site.
+    @test length(stated) == length(STATED)
 
     # Only the entry points and the sites of a natural integer repair an integer type, and
     # each holds the count of calls that `ENTRY` states. A count that falls is a stale entry.

@@ -194,7 +194,7 @@ end
     for dir in (AnyEdges(), BothEdges())
         dr = xn_sep(PathLength(), xn_rd(xn_graph(R)); dir = dir)
         @test issymmetric(dr)
-        pl = ExogenousNetwork(; dir = dir, sep = PathLength(; dmax = FractionOf(0.5)))
+        pl = ExogenousNetwork(; dir = dir, sep = PathLength(; max_d = FractionOf(0.5)))
         @test issymmetric(xn_quiet(() -> phylogeny_matrix(pl, xn_rd(xn_graph(R)))).X)
     end
 end
@@ -225,9 +225,9 @@ end
         @test resolve_separation(rr, nt, X4, g4) == HopCount(2, RoundDown)
     end
     p = [d[i, j] for i in 1:5, j in 1:5 if i != j && isfinite(d[i, j])]
-    r = xn_quiet(() -> resolve_separation(PathLength(; dmax = FractionOf(0.7)), nte, XN_X;
+    r = xn_quiet(() -> resolve_separation(PathLength(; max_d = FractionOf(0.7)), nte, XN_X;
                                           rd = XN_RD))
-    @test r.dmax ≈ quantile(p, 0.7)
+    @test r.max_d ≈ quantile(p, 0.7)
     # A rule receives the whole graph: six nodes and the asset that is not a node.
     for dir in XN_DIRS
         seen = Ref{Any}()
@@ -237,8 +237,8 @@ end
               2
         @test seen[] isa AbstractGraph && nv(seen[]) == 7
         @test is_directed(seen[]) == (dir !== AnyEdges())
-        @test xn_quiet(() -> resolve_separation(PathLength(; dmax = f), nt, XN_X;
-                                                rd = XN_RD)).dmax == 2
+        @test xn_quiet(() -> resolve_separation(PathLength(; max_d = f), nt, XN_X;
+                                                rd = XN_RD)).max_d == 2
         @test seen[] isa AbstractGraph && nv(seen[]) == 7
     end
     @test_throws ArgumentError xn_quiet(() -> resolve_separation(HopCount(;
@@ -252,7 +252,7 @@ end
 @testset "the phylogeny matrix and its readers" begin
     for dir in (AnyEdges(), BothEdges()), scope in (AllNodes(), AssetNodes())
         for (sep, R, b) in ((HopCount(; n = 2), XN_HOPS, 2), (HopCount(), XN_HOPS, 1),
-                            (PathLength(; dmax = 5), XN_PATHS, 5))
+                            (PathLength(; max_d = 5), XN_PATHS, 5))
             d = R[(typeof(dir), typeof(scope))]
             P = [Int(i != j && d[i, j] <= b) for i in 1:5, j in 1:5]
             pl = ExogenousNetwork(; dir = dir, scope = scope, sep = sep)
@@ -350,8 +350,8 @@ end
     for n in (1, 2)
         g = xn_plain(dir, scope, names; n = n)
         for (ct, f) in ((DegreeCentrality(), degree_centrality),
-                        (DegreeCentrality(; kind = 1), indegree_centrality),
-                        (DegreeCentrality(; kind = 2), outdegree_centrality),
+                        (DegreeCentrality(; dir = InEdges()), indegree_centrality),
+                        (DegreeCentrality(; dir = OutEdges()), outdegree_centrality),
                         (Pagerank(), g -> pagerank(g, 0.85, 100, 1e-6)),
                         (KatzCentrality(), g -> katz_centrality(g, 0.3)),
                         (BetweennessCentrality(; ov = TopologyOnly()), betweenness_centrality),
@@ -361,7 +361,7 @@ end
             @test isequal(score(ct; sep = HopCount(; n = n)), f(g)[va])
         end
         # A path budget in unit lengths gives the same closure.
-        @test score(DegreeCentrality(); sep = PathLength(; dmax = n),
+        @test score(DegreeCentrality(); sep = PathLength(; max_d = n),
                     len = ReciprocalLength(; power = 0)) == degree_centrality(g)[va]
     end
     for (len, f) in ((ReciprocalLength(), inv), (ReciprocalLength(; power = 2), w -> w^-2),

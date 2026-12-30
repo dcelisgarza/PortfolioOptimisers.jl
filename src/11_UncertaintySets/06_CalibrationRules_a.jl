@@ -767,7 +767,7 @@ A rule that prices a property of the scenarios of the measure does not read this
 
 A distributionally robust measure states the count of its rows, from [`scenario_sample_size`](@ref), in the `n` of its [`CalibrationContext`](@ref), and a radius rule reads that count in place of this one.
 
-The function reads the weights through [`get_observation_weights`](@ref), so it accepts all of the [`ObsWeights`](@ref) union that the `w` field of a rule admits. A [`DynamicAbstractWeights`](@ref) that has no method for a column of the sample raises [`ObservationWeightsError`](@ref), which names the two signatures to write.
+The function reads the weights through [`get_observation_weights`](@ref), so it accepts all of the [`ObsWeights`](@ref) union that the `w` field of a rule admits. An [`AbstractDynamicWeights`](@ref) that has no method for a column of the sample raises [`ObservationWeightsError`](@ref), which names the two signatures to write.
 
 # Mathematical definition
 
@@ -800,7 +800,7 @@ Where:
 
 # Validation
 
-  - `w` resolves through [`get_observation_weights`](@ref). That function raises [`ObservationWeightsError`](@ref) for a [`DynamicAbstractWeights`](@ref) that has no method for a column of `pr.X`.
+  - `w` resolves through [`get_observation_weights`](@ref). That function raises [`ObservationWeightsError`](@ref) for an [`AbstractDynamicWeights`](@ref) that has no method for a column of `pr.X`.
   - The resolved weights have an entry above zero. Weights with none count no observation, so [`fit_observation_weights`](@ref) raises a [`SingularFitError`](@ref), and a solve over the rule falls back.
 
 # Returns
@@ -874,7 +874,7 @@ A risk measure prices the rows of `pr.X`, and not the observations behind the mo
 
 The two counts differ under a Scenario Cap, and under a weighted estimator of the moments. A cap fits the moments over every observation, states that number in `eoc`, and holds fewer rows. [`effective_sample_size`](@ref) reads `eoc` there, and this function reads the rows. The `eoc` of an entropy-pooling prior is next to a `w`, so neither count reads it.
 
-The function resolves `w` through [`get_observation_weights`](@ref), as the programme of a measure does. So a [`DynamicAbstractWeights`](@ref) that resolves to `nothing` gives the row count, which is the count of the measure that the programme then prices.
+The function resolves `w` through [`get_observation_weights`](@ref), as the programme of a measure does. So an [`AbstractDynamicWeights`](@ref) that resolves to `nothing` gives the row count, which is the count of the measure that the programme then prices.
 
 # Mathematical definition
 
@@ -1136,7 +1136,7 @@ Where:
 # Validation
 
   - `ctx.alpha` must not be `nothing`.
-  - `w` resolves through [`get_observation_weights`](@ref). That function raises [`ObservationWeightsError`](@ref) for a [`DynamicAbstractWeights`](@ref) that has no method for a column of `pr.X`.
+  - `w` resolves through [`get_observation_weights`](@ref). That function raises [`ObservationWeightsError`](@ref) for an [`AbstractDynamicWeights`](@ref) that has no method for a column of `pr.X`.
   - `alg.target` must be strictly between ``\\ln(u)`` and ``\\sinh(\\ln(u))``, which is the band of the coefficient over ``\\kappa \\in (0,\\, 1)``. The band moves with `T`, so a target outside it raises a [`SingularFitError`](@ref), and a solve over the rule falls back.
 
 # Returns
@@ -1331,7 +1331,7 @@ The pool has two assumptions:
 
 The median of `N` estimates, one for each asset, needs neither assumption, but it is less accurate. At `alpha = 0.05` and `T = 250`, a column has 13 tail points, and a Hill estimate on 13 points changes from fold to fold with no cause in the data.
 
-`alpha` fixes the depth of the estimate as well as the count. A Hill estimate reads the tail at the depth that `alpha` names. If the tail of a sample approaches its power law slowly, the estimate has a bias that decreases as the depth increases. For example, a Student-t sample at a depth of five per cent gives a ``\\kappa`` above the reciprocal of its degrees of freedom. The same sample at a depth of one per cent gives a ``\\kappa`` that is nearer to it. The spread of the estimate increases as the count decreases, and `kmin` is the floor of that count.
+`alpha` fixes the depth of the estimate as well as the count. A Hill estimate reads the tail at the depth that `alpha` names. If the tail of a sample approaches its power law slowly, the estimate has a bias that decreases as the depth increases. For example, a Student-t sample at a depth of five per cent gives a ``\\kappa`` above the reciprocal of its degrees of freedom. The same sample at a depth of one per cent gives a ``\\kappa`` that is nearer to it. The spread of the estimate increases as the count decreases, and `min_k` is the floor of that count.
 
 `key` names the end that the slot prices, so **the answer can be different for each key**. `:kappa` and `:kappa_a` read the loss tail, and `:kappa_b` reads the gain tail. [`EntropyBudget`](@ref) is different, because its budget is a price that the model pays, so it gives one number for both ends. A tail index is a property of one tail, and a skewed sample has two different tail indices. On a Range measure, the rule gives the two ends two different numbers.
 
@@ -1343,7 +1343,7 @@ A drawdown series has one entry for each observation. So each series that moves 
 
 A drawdown measure resolves the significance level of its own drawdown series. So under a drawdown marker, the rule reads its tail at the level of that series.
 
-The pool of a drawdown series has **more dependence** than the pool of a returns series. A drawdown series is a running function of the path, so consecutive entries move together, and one deep drawdown fills many of the `k` order statistics of the estimate. So the `T N` entries hold far fewer independent tail points than the same count of returns, and the spread of the estimate is wider than the count suggests. `kmin` counts entries and not independent points, so the same floor gives less accuracy here. Use a larger `kmin` for a drawdown owner.
+The pool of a drawdown series has **more dependence** than the pool of a returns series. A drawdown series is a running function of the path, so consecutive entries move together, and one deep drawdown fills many of the `k` order statistics of the estimate. So the `T N` entries hold far fewer independent tail points than the same count of returns, and the spread of the estimate is wider than the count suggests. `min_k` counts entries and not independent points, so the same floor gives less accuracy here. Use a larger `min_k` for a drawdown owner.
 
 The rule does not check the range of the parameter that it returns. The constructor of the slot owner does that, as for every calibration rule. The checks of the rule state that the estimate exists.
 
@@ -1354,14 +1354,14 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     HillTailDecay(;
-        kmin::Integer = 30
+        min_k::Integer = 30
     ) -> HillTailDecay
 
-Keywords correspond to the fields of the struct. The default `kmin = 30` is the floor of the count of order statistics that the estimate reads. The significance level and the series of the estimate are not fields of the rule. Both reach the rule in the [`CalibrationContext`](@ref) of the site.
+Keywords correspond to the fields of the struct. The default `min_k = 30` is the floor of the count of order statistics that the estimate reads. The significance level and the series of the estimate are not fields of the rule. Both reach the rule in the [`CalibrationContext`](@ref) of the site.
 
 ## Validation
 
-  - `kmin > 0`.
+  - `min_k > 0`.
 
 # Related
 
@@ -1385,14 +1385,14 @@ Keywords correspond to the fields of the struct. The default `kmin = 30` is the 
     """
     $(field_dict[:cal_kmin])
     """
-    kmin
-    function HillTailDecay(kmin::Integer)
-        assert_gt0(kmin, :kmin)
-        return new{typeof(kmin)}(kmin)
+    min_k
+    function HillTailDecay(min_k::Integer)
+        assert_gt0(min_k, :min_k)
+        return new{typeof(min_k)}(min_k)
     end
 end
-function HillTailDecay(; kmin::Integer = 30)
-    return HillTailDecay(kmin)
+function HillTailDecay(; min_k::Integer = 30)
+    return HillTailDecay(min_k)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1455,7 +1455,7 @@ Where:
   - `ctx.alpha` must not be `nothing`.
   - `key` must name an end of the series. [`series_end_sign`](@ref) checks it.
   - The series of at least one column must move. A sample with only constant series has no tail, and it raises a [`SingularFitError`](@ref).
-  - `k` must be at least `alg.kmin`.
+  - `k` must be at least `alg.min_k`.
   - The pool must hold at least `k + 1` values.
   - ``u_{(k+1)}`` must be positive. [`hill_tail_index`](@ref) checks it.
   - ``\\hat{a}`` must be greater than one. That is the band ``\\kappa \\in (0,\\, 1)`` as a tail index.
@@ -1493,8 +1493,8 @@ function (alg::HillTailDecay)(key::Symbol, pr::AbstractPriorResult, ::Any, ::Any
     @argcheck(np > 0,
               SingularFitError("Every $(nameof(typeof(ctx.series))) of the sample is constant or comes from a constant return, so `HillTailDecay` has no dispersion to standardise with and no tail to read. State a number in the slot, or give a sample in which one series moves."))
     k = fraction_ceil(ctx.alpha, np)
-    @argcheck(k >= alg.kmin,
-              NoInvestableAssetError("`HillTailDecay` reads the worst `k = ceil(alpha * T * N) = $k` of the $np pooled standardised values, and `HillTailDecay.kmin` puts the floor at $(alg.kmin). A Hill estimate over fewer order statistics moves from fold to fold for no reason in the data, and the deformation parameter moves with it. Lengthen the sample, widen `alpha`, or lower `kmin` and take the noise."))
+    @argcheck(k >= alg.min_k,
+              NoInvestableAssetError("`HillTailDecay` reads the worst `k = ceil(alpha * T * N) = $k` of the $np pooled standardised values, and `HillTailDecay.min_k` puts the floor at $(alg.min_k). A Hill estimate over fewer order statistics moves from fold to fold for no reason in the data, and the deformation parameter moves with it. Lengthen the sample, widen `alpha`, or lower `min_k` and take the noise."))
     @argcheck(k + 1 <= np,
               NoInvestableAssetError("`HillTailDecay` needs $(k + 1) pooled values to form the estimate, and the pool of `T * N` holds $np. The count is `k = ceil(alpha * T * N)` at `alpha = $(ctx.alpha)`, so only a probability that takes the whole sample reaches this. Lower `alpha`."))
     a = hill_tail_index(pool, k)
@@ -1645,7 +1645,7 @@ The inverse of [`kappa_log`](@ref) is the ``\\kappa``-exponential ``\\exp_{\\kap
 
 **The rule reads no direction.** A distance has no sign, so one ``\\kappa`` serves both ends of a Range measure, and the rule does not read `key`. [`HillTailDecay`](@ref) gives one answer for each end. A radial series measures how far the cross-section moves, and a series per column measures how far one end of one column moves. A head slot that defaults to its tail slot holds the same rule and gets the same number, and that is correct for a distance.
 
-The series holds `T` entries, and the pool of [`HillTailDecay`](@ref) holds `T N`. So this rule reads **fewer** tail points from the same sample. At `alpha = 0.05` and `T = 250`, the series has 13 of them. `kmin` is the floor of that count, in the same units as the floor of the sibling, so this floor refuses more samples. The rule refuses a count below the floor. The series has one point for each observation and not `N`, so its points have none of the cross-correlation of the pool.
+The series holds `T` entries, and the pool of [`HillTailDecay`](@ref) holds `T N`. So this rule reads **fewer** tail points from the same sample. At `alpha = 0.05` and `T = 250`, the series has 13 of them. `min_k` is the floor of that count, in the same units as the floor of the sibling, so this floor refuses more samples. The rule refuses a count below the floor. The series has one point for each observation and not `N`, so its points have none of the cross-correlation of the pool.
 
 **`series` names the sample of the rows, and the slot owner states it.** A measure of the return distribution whitens the rows of `pr.X`. A drawdown measure whitens the rows of the **drawdown sample**. [`calibration_series_matrix`](@ref) turns each column into its drawdown series, and the rule whitens the rows of that sample and takes their norms in the same way. So the radial series is the same function, and only its sample changes. On a drawdown sample, the distance is the depth of the whole cross-section in drawdown at one date. On a returns series, it is the distance that the whole cross-section moved.
 
@@ -1662,14 +1662,14 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     RadialTailDecay(;
-        kmin::Integer = 30
+        min_k::Integer = 30
     ) -> RadialTailDecay
 
-Keywords correspond to the fields of the struct. The default `kmin = 30` is the floor of the count of order statistics that the estimate reads. The significance level and the series of the estimate are not fields of the rule. Both reach the rule in the [`CalibrationContext`](@ref) of the site.
+Keywords correspond to the fields of the struct. The default `min_k = 30` is the floor of the count of order statistics that the estimate reads. The significance level and the series of the estimate are not fields of the rule. Both reach the rule in the [`CalibrationContext`](@ref) of the site.
 
 ## Validation
 
-  - `kmin > 0`.
+  - `min_k > 0`.
 
 # Related
 
@@ -1693,14 +1693,14 @@ Keywords correspond to the fields of the struct. The default `kmin = 30` is the 
     """
     $(field_dict[:cal_kmin_rad])
     """
-    kmin
-    function RadialTailDecay(kmin::Integer)
-        assert_gt0(kmin, :kmin)
-        return new{typeof(kmin)}(kmin)
+    min_k
+    function RadialTailDecay(min_k::Integer)
+        assert_gt0(min_k, :min_k)
+        return new{typeof(min_k)}(min_k)
     end
 end
-function RadialTailDecay(; kmin::Integer = 30)
-    return RadialTailDecay(kmin)
+function RadialTailDecay(; min_k::Integer = 30)
+    return RadialTailDecay(min_k)
 end
 """
     radial_series_inputs(series::AbstractCalibrationSeries, pr::AbstractPriorResult)
@@ -1844,7 +1844,7 @@ Where:
 # Validation
 
   - `ctx.alpha` must not be `nothing`.
-  - `k` must be at least `alg.kmin`.
+  - `k` must be at least `alg.min_k`.
   - The series must hold at least `k + 1` entries.
   - The sample must have a whitening. [`radial_series_inputs`](@ref) checks it for both series.
   - ``d_{(k+1)}`` must be positive. [`radial_tail_index`](@ref) checks it.
@@ -1878,8 +1878,8 @@ function (alg::RadialTailDecay)(::Symbol, pr::AbstractPriorResult, ::Any, ::Any,
     X = pr.X
     T = size(X, 1)
     k = fraction_ceil(ctx.alpha, T)
-    @argcheck(k >= alg.kmin,
-              NoInvestableAssetError("`RadialTailDecay` reads the largest `k = ceil(alpha * T) = $k` of the $T radial distances, and `RadialTailDecay.kmin` puts the floor at $(alg.kmin). A Hill estimate over fewer order statistics moves from fold to fold for no reason in the data, and the deformation parameter moves with it. The radial series holds one entry per observation where the pool of `HillTailDecay` holds `N`, so the same floor binds harder here. Lengthen the sample, widen `alpha`, or lower `kmin` and take the noise."))
+    @argcheck(k >= alg.min_k,
+              NoInvestableAssetError("`RadialTailDecay` reads the largest `k = ceil(alpha * T) = $k` of the $T radial distances, and `RadialTailDecay.min_k` puts the floor at $(alg.min_k). A Hill estimate over fewer order statistics moves from fold to fold for no reason in the data, and the deformation parameter moves with it. The radial series holds one entry per observation where the pool of `HillTailDecay` holds `N`, so the same floor binds harder here. Lengthen the sample, widen `alpha`, or lower `min_k` and take the noise."))
     @argcheck(k + 1 <= T,
               NoInvestableAssetError("`RadialTailDecay` needs $(k + 1) radial distances to form the estimate, and the series holds one per observation, which is $T. The count is `k = ceil(alpha * T)` at `alpha = $(ctx.alpha)`, so only a probability that takes the whole sample reaches this. Lower `alpha`."))
     Y, mu, U = radial_series_inputs(ctx.series, pr)

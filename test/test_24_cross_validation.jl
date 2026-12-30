@@ -43,24 +43,24 @@
     @testset "KFold" begin
         T = size(rd.X, 1)
         n = 5
-        cv = KFold(; n = n)
+        cv = KFold(; n_folds = n)
         (; train_idx, test_idx) = split(cv, rd)
         N = n_splits(cv, rd)
-        @test length(train_idx) == length(test_idx) == N == cv.n
-        lengths = fill(div(T, cv.n), cv.n)
-        lengths[1:(mod(T, cv.n))] .+= one(eltype(lengths))
+        @test length(train_idx) == length(test_idx) == N == cv.n_folds
+        lengths = fill(div(T, cv.n_folds), cv.n_folds)
+        lengths[1:(mod(T, cv.n_folds))] .+= one(eltype(lengths))
         @test length.(train_idx) == T .- lengths
         @test length.(test_idx) == lengths
 
         purged_size = 7
         embargo_size = 11
-        cv = KFold(; n = 5, purged_size = purged_size, embargo_size = embargo_size)
+        cv = KFold(; n_folds = 5, purged_size = purged_size, embargo_size = embargo_size)
         (; train_idx, test_idx) = split(cv, rd)
         N = n_splits(cv, rd)
-        @test length(train_idx) == length(test_idx) == N == cv.n
-        lengths = fill(div(T, cv.n), cv.n)
-        lengths[1:(mod(T, cv.n))] .+= one(eltype(lengths))
-        ladj = fill(purged_size + embargo_size, cv.n)
+        @test length(train_idx) == length(test_idx) == N == cv.n_folds
+        lengths = fill(div(T, cv.n_folds), cv.n_folds)
+        lengths[1:(mod(T, cv.n_folds))] .+= one(eltype(lengths))
+        ladj = fill(purged_size + embargo_size, cv.n_folds)
         ladj[2:(end - 1)] .+= purged_size
         ladj[end] -= embargo_size
         lengths_train = lengths - ladj
@@ -896,11 +896,11 @@
         @test KFold(; purged_size = 0, embargo_size = 0) isa KFold
         # Issue #2012: one fold is the test set of its own split and leaves it no training
         # rows. The split then failed with "reducing over an empty collection".
-        @test_throws DomainError KFold(; n = 1)
-        @test_throws DomainError KFold(; n = 0)
-        @test_throws DomainError KFold(; n = -3)
-        @test KFold(; n = 2) isa KFold
-        @test all(!isempty, split(KFold(; n = 2), rd).train_idx)
+        @test_throws DomainError KFold(; n_folds = 1)
+        @test_throws DomainError KFold(; n_folds = 0)
+        @test_throws DomainError KFold(; n_folds = -3)
+        @test KFold(; n_folds = 2) isa KFold
+        @test all(!isempty, split(KFold(; n_folds = 2), rd).train_idx)
     end
     @testset "MultipleRandomised" begin
         cv = IndexWalkForward(127, 171)
@@ -1193,7 +1193,8 @@
         up, down = member(fill(0.5, 4)), member(fill(-0.5, 4))
         flat = member(zeros(4))
         even, peak = member([0.5, 0.0, 0.5, 0.0]), member([1.0, 0.0, 0.0, 0.0])
-        ratio = MeanReturnRiskRatio(; rk = LowOrderMoment(; alg = MeanAbsoluteDeviation()))
+        ratio = MeanReturnRiskRatio(;
+                                    r = LowOrderMoment(; moment = MeanAbsoluteDeviation()))
         @test isequal([expected_risk(ratio, p) for p in (up, even, down, flat)],
                       [Inf, 1.0, -Inf, NaN])
         @test expected_risk(ratio, peak) ≈ 2 / 3
@@ -1464,14 +1465,15 @@
         for pe in (TimeDependent(fill(pr, n); default = EmpiricalPrior()),
                    TimeDependent([EmpiricalPrior() for _ in 1:n]; default = pr))
             @test refused(() -> cross_val_predict(InverseVolatility(; pe = pe), rd,
-                                                  KFold(; n = n)), "opt.pe")
+                                                  KFold(; n_folds = n)), "opt.pe")
             @test refused(() -> cross_val_predict(HierarchicalRiskParity(;
                                                                          opt = HierarchicalOptimiser(;
                                                                                                      pe = pe)),
-                                                  rd, KFold(; n = n)), "opt.opt.pe")
+                                                  rd, KFold(; n_folds = n)), "opt.opt.pe")
         end
         estimated = TimeDependent([EmpiricalPrior() for _ in 1:n])
-        pred = cross_val_predict(InverseVolatility(; pe = estimated), rd, KFold(; n = n))
+        pred = cross_val_predict(InverseVolatility(; pe = estimated), rd,
+                                 KFold(; n_folds = n))
         @test length(pred.pred) == n
     end
     @testset "Cross val predict" begin
@@ -1509,7 +1511,7 @@
             return nothing
         end
         mr = MeanRisk(; opt = JuMPOptimiser(; slv = slv))
-        cv = KFold(; n = 10)
+        cv = KFold(; n_folds = 10)
         kfold_pred = cross_val_predict(mr, rd, cv)
         for pred in kfold_pred.pred
             @test expected_risk(ConditionalValueatRisk(), pred) ==
@@ -1750,7 +1752,7 @@
         # delegating methods mirror `expected_risk`'s own family, and `InverseVolatility`
         # keeps the fixture off the solver.
         r770 = ConditionalValueatRisk()
-        mp770 = cross_val_predict(InverseVolatility(), rd, KFold(; n = 4))
+        mp770 = cross_val_predict(InverseVolatility(), rd, KFold(; n_folds = 4))
         pp770 = cross_val_predict(InverseVolatility(), rd,
                                   CombinatorialCrossValidation(; n_folds = 6,
                                                                n_test_folds = 2))
@@ -1796,12 +1798,12 @@
         # counts the rows of the failed fold. No allocation meets a lower bound of 0.6 on every
         # asset, so every fold of `bad` fails.
         PO = PortfolioOptimisers
-        full = cross_val_predict(InverseVolatility(), rd, KFold(; n = 4))
+        full = cross_val_predict(InverseVolatility(), rd, KFold(; n_folds = 4))
         bad = cross_val_predict(MeanRisk(;
                                          opt = JuMPOptimiser(; slv = slv,
                                                              wb = WeightBounds(; lb = 0.6,
                                                                                ub = 1.0))),
-                                rd, KFold(; n = 4))
+                                rd, KFold(; n_folds = 4))
         @test all(p -> isa(p.res.retcode, OptimisationFailure), bad.pred)
         mixed = MultiPeriodPredictionResult(;
                                             pred = [full.pred[1]; bad.pred[2];
@@ -1910,7 +1912,7 @@
         optl2 = JuMPOptimiser(; slv = slv, l2 = L2Regularisation())
         mr = Stacking(; opti = [MeanRisk(; opt = optl2), RiskBudgeting(; opt = opt)],
                       opto = MeanRisk(; opt = opt))
-        r = MeanReturnRiskRatio(; rk = LowOrderMoment(; alg = SecondMoment()))
+        r = MeanReturnRiskRatio(; r = LowOrderMoment(; moment = SecondMoment()))
         # #1939: a vector of grids of different types infers the element type `Vector`, and
         # the constructors narrow it, so the literal needs no `concrete_typed_array`.
         p = [["opti[2].opt.l1" => range(; start = 0.0005, stop = 0.0008, length = 3),
@@ -1923,7 +1925,7 @@
         @test !(p isa AbstractVector{<:AbstractVector{<:Pair}})
 
         gs_cv = GridSearchCrossValidation(p; r = r)
-        @test gs_cv.p == p
+        @test gs_cv.grid == p
         gs_res1 = search_cross_validation(mr, gs_cv, rd)
         # The four sets hold 9 + 3 + 3 + 2 = 17 points. A trial count of 17 draws every
         # point, so the randomised search scores the grid and finds the same winner.
@@ -2121,7 +2123,7 @@
         @test res_k.opt.opt.slv.check_sol.allow_almost
         # A vector of dictionaries holds only String, Symbol or Integer keys.
         gk = GridSearchCrossValidation([Dict("opt.l1" => [0.1, 0.2])])
-        @test length(gk.p) == 1
+        @test length(gk.grid) == 1
         @test_throws ArgumentError GridSearchCrossValidation([Dict(1.5 => [0.1, 0.2])])
         # No grid is empty: the constructor refuses one.
         @test_throws IsEmptyError GridSearchCrossValidation(Pair{String, Vector{Int}}[])
@@ -2164,21 +2166,21 @@
         @test_throws IsEmptyError MultiPeriodPredictionResult(; pred = PredictionResult[])
         # `n_splits` documents `(cv)` and `(cv, rd)` for a cross-validation result and
         # for a combinatorial estimator. Five of those shapes had no method.
-        kf = KFold(; n = 5)
+        kf = KFold(; n_folds = 5)
         ccv = CombinatorialCrossValidation(; n_folds = 6, n_test_folds = 2)
         kfr, ccvr = split(kf, rd), split(ccv, rd)
         wfr = split(IndexWalkForward(200, 50), rd)
         @test n_splits(ccv, rd) == n_splits(ccv) == 15
-        @test n_splits(kfr) == n_splits(kfr, rd) == n_splits(kf, rd) == kf.n
+        @test n_splits(kfr) == n_splits(kfr, rd) == n_splits(kf, rd) == kf.n_folds
         @test n_splits(ccvr) == n_splits(ccvr, rd) == n_splits(ccv)
         @test n_splits(wfr) == n_splits(wfr, rd) == length(wfr.test_idx)
         # `average_train_size` read `size(rd.X, 1)` and accepted a `ReturnsResult` only.
         # It goes through `cv_nobs` now, so it takes price-level data too.
         @test pe.average_train_size(ccv, rd) ==
               pe.average_train_size(pe.cv_nobs(rd), ccv.n_folds, ccv.n_test_folds)
-        # `binomial` raises rather than saturating, so a `maxval` large enough to defeat
+        # `binomial` raises rather than saturating, so a `max_val` large enough to defeat
         # the mirror pruning used to fail the whole search with an OverflowError.
-        @test optimal_number_folds(1000, 800, 10; maxval = 1e30) ==
+        @test optimal_number_folds(1000, 800, 10; max_val = 1e30) ==
               optimal_number_folds(1000, 800, 10)
     end
     @testset "Combinatorial split counts and path recombination" begin
@@ -2261,7 +2263,7 @@
         # The same gap for `KFold`, whose folds are purged and embargoed one neighbour
         # at a time rather than around every block.
         for (n, p, e) in ((6, 3, 2), (5, 4, 3))
-            cv = KFold(; n = n, purged_size = p, embargo_size = e)
+            cv = KFold(; n_folds = n, purged_size = p, embargo_size = e)
             res = split(cv, rd)
             for i in eachindex(res.train_idx)
                 tr = Set(res.train_idx[i])
@@ -2293,11 +2295,11 @@
         types = (Int8, UInt8, UInt64)
 
         # The scheme keeps the type of the caller.
-        @test KFold(; n = Int8(3), purged_size = UInt8(1)).purged_size isa UInt8
+        @test KFold(; n_folds = Int8(3), purged_size = UInt8(1)).purged_size isa UInt8
         @test IndexWalkForward(Int8(100), Int8(30)).train_size isa Int8
 
         # KFold: the folds hold 84 rows, so a gap of 140 rows is refused.
-        kf(t, p, e) = KFold(; n = t(3), purged_size = t(p), embargo_size = t(e))
+        kf(t, p, e) = KFold(; n_folds = t(3), purged_size = t(p), embargo_size = t(e))
         @test length.(folds(kf(Int, 20, 10))[1]) == [168 - 30, 168 - 20 - 30, 168 - 20]
         for t in types
             @test folds(kf(t, 20, 10)) == folds(kf(Int, 20, 10))
@@ -2404,10 +2406,10 @@
             end
             return isa(err, E) && occursin(string(huge), sprint(showerror, err))
         end
-        @test n_splits(KFold(; n = huge), rdn) == T
+        @test n_splits(KFold(; n_folds = huge), rdn) == T
         @test named(() -> split(KFold(; purged_size = huge), rdn), DomainError)
         @test named(() -> split(KFold(; embargo_size = huge), rdn), DomainError)
-        @test_throws DomainError split(KFold(; n = huge), rdn)
+        @test_throws DomainError split(KFold(; n_folds = huge), rdn)
         @test !po.calibrates_out_of_fold(KFold(; purged_size = huge), rdn)
         @test named(() -> split(CombinatorialCrossValidation(; purged_size = huge), rdn),
                     DomainError)
@@ -2477,18 +2479,29 @@
                 @test hasproperty(cv, :pws)
                 @test hasproperty(cv, :store_weight_path)
                 @test isnothing(cv.wd)
-                @test isnothing(cv.pws)
+                @test cv.pws === DriftDependentWeights()
                 @test cv.store_weight_path == false
             end
+            @test HindsightSplit().pws === DriftDependentWeights()
             @test isnothing(KFold().wd)
             @test KFold().store_weight_path == false
+            # The default rule gives the source that the unset slot gave before it.
+            resolve = PortfolioOptimisers.resolve_previous_weights_source
+            @test isnothing(resolve(DriftDependentWeights(), nothing))
+            @test resolve(DriftDependentWeights(), sfd) === dw
+            @test isnothing(resolve(TargetWeights(), sfd))
+            @test resolve(dw, nothing) === dw
+            @test_throws TypeError IndexWalkForward(200, 50; pws = nothing)
+            # The rule names no weights, so a slot that reads weights refuses it.
+            @test_throws TypeError DependencyExposure(; src = DriftDependentWeights())
             @test isnothing(CombinatorialCrossValidation().wd)
             @test CombinatorialCrossValidation().store_weight_path == false
             @test !hasproperty(MultipleRandomised(IndexWalkForward(200, 50);
                                                   subset_size = 5, n_subsets = 2), :wd)
         end
         @testset "fold_evaluation reads each scheme, and the wrappers inherit" begin
-            @test PO.fold_evaluation(KFold(; n = 3, wd = sfd, store_weight_path = true)) ==
+            @test PO.fold_evaluation(KFold(; n_folds = 3, wd = sfd,
+                                           store_weight_path = true)) ==
                   PO.FoldEvaluation(sfd, nothing, nothing, true, false)
             @test PO.fold_evaluation(CombinatorialCrossValidation(; wd = sfd)) ==
                   PO.FoldEvaluation(sfd, nothing, nothing, false, false)
@@ -2518,7 +2531,7 @@
             @test isnothing(CombinatorialCrossValidation().fa)
             @test isnothing(IndexWalkForward(200, 50).fa)
             @test isnothing(DateWalkForward(200, 1).fa)
-            @test PO.fold_evaluation(KFold(; n = 3, fa = af)).fa === af
+            @test PO.fold_evaluation(KFold(; n_folds = 3, fa = af)).fa === af
             @test PO.fold_evaluation(CombinatorialCrossValidation(; fa = fof)).fa === fof
             iwff = IndexWalkForward(200, 50; fa = af)
             @test PO.fold_evaluation(iwff).fa === af
@@ -2594,7 +2607,8 @@
             @test Base.issingletontype(DriftedWeights)
             @test PO.held_weights_drift(nothing, dw) === SelfFinancingDrift()
             @test PO.held_weights_drift(nothing, TargetWeights()) === SelfFinancingDrift()
-            @test PO.resolve_previous_weights_source(nothing, sfd) === DriftedWeights()
+            @test PO.resolve_previous_weights_source(DriftDependentWeights(), sfd) ===
+                  DriftedWeights()
         end
         @testset "HeldWeightsResult checks the shapes of its members" begin
             X24 = [0.01 0.02; -0.01 0.03]
@@ -2669,7 +2683,8 @@
             @test isnothing(PO.warn_ruined_members(nothing, Int[], 2))
         end
         @testset "ruined_retcodes fails only the members that are named" begin
-            rcs = PO.OptimisationReturnCode[OptimisationSuccess(), OptimisationSuccess()]
+            rcs = PO.AbstractOptimisationReturnCode[OptimisationSuccess(),
+                                                    OptimisationSuccess()]
             outr = PO.ruined_retcodes(rcs, [2])
             @test isa(outr[1], OptimisationSuccess)
             @test isa(outr[2], OptimisationFailure)
@@ -2682,7 +2697,7 @@
         sfd = SelfFinancingDrift()
         dw = DriftedWeights()
         @testset "Both switches off leave the fold with no record" begin
-            for cv in (KFold(; n = 3), IndexWalkForward(500, 250))
+            for cv in (KFold(; n_folds = 3), IndexWalkForward(500, 250))
                 pred = cross_val_predict(ivol, rd, cv)
                 (; test_idx) = split(cv, rd)
                 @test all(p -> isnothing(p.hw), pred.pred)
@@ -2755,7 +2770,7 @@
             b = cross_val_predict(mrt, rd, IndexWalkForward(500, 250; wd = sfd, pws = dw))
             @test a.pred[1].res.w == b.pred[1].res.w
             @test a.pred[2].res.w != b.pred[2].res.w
-            # An unset source follows the drift (#1518), so `wd` alone threads the held
+            # The default source follows the drift (#1518), so `wd` alone threads the held
             # weights, as the explicit source does.
             c = cross_val_predict(mrt, rd, IndexWalkForward(500, 250; wd = sfd))
             @test c.pred[2].res.w == b.pred[2].res.w
@@ -2900,7 +2915,7 @@
         opt24 = JuMPOptimiser(; slv = slv)
         resj = optimise(MeanRisk(; opt = opt24), rd)
         resr = optimise(RiskBudgeting(; opt = opt24), rd)
-        resn = optimise(NearOptimalCentering(; opt = opt24), rd)
+        resn = optimise(NearOptimalCentring(; opt = opt24), rd)
         resf = optimise(FactorRiskContribution(; opt = opt24), rd)
         @testset "the wrappers rebuild the result they embed" begin
             for res24 in (resj, resr, resn, resf)
@@ -2929,8 +2944,8 @@
         end
         @testset "mark_ruined_members fails the members that were dropped" begin
             pop = PO.set_retcode(resj,
-                                 PO.OptimisationReturnCode[OptimisationSuccess(),
-                                                           OptimisationSuccess()])
+                                 PO.AbstractOptimisationReturnCode[OptimisationSuccess(),
+                                                                   OptimisationSuccess()])
             marked = PO.mark_ruined_members(pop, [2])
             @test isa(marked.retcode[1], OptimisationSuccess)
             @test isa(marked.retcode[2], OptimisationFailure)
@@ -3103,7 +3118,7 @@
             @test PO.held_start_weights(ok_rc, w, nothing) === w
             @test PO.held_start_weights(bad_rc, wn, wp) === wp
             @test PO.held_start_weights(bad_rc, wn, nothing) === wn
-            rcs = PO.OptimisationReturnCode[ok_rc, bad_rc]
+            rcs = PO.AbstractOptimisationReturnCode[ok_rc, bad_rc]
             @test isequal(PO.held_start_weights(rcs, [w, wn], nothing), [w, wn])
             @test PO.held_start_weights(rcs, [w, wn], wp) == [w, wp]
             @test_throws DimensionMismatch PO.held_start_weights(rcs, [w, wn, wn], wp)

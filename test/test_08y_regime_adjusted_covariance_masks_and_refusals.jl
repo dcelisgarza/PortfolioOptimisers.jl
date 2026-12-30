@@ -78,7 +78,7 @@ function oracle_estimator(; kwargs...)
     return RegimeAdjustedExpWeightedCovariance(; decay = 0.9, min_obs = 3,
                                                regime_decay = exp2(-2 / inv(log2(inv(0.9)))),
                                                regime_min_obs = 2,
-                                               regime_lohi_mult = (0.7, 1.6),
+                                               regime_mult_bounds = (0.7, 1.6),
                                                centring = PreCentred(), min_val = 1e-12,
                                                debias = nothing, kwargs...)
 end
@@ -91,11 +91,11 @@ end
     # An asset that never lists is NaN in its own row and column, and nowhere else.
     active = trues(size(X))
     active[:, 4] .= false
-    sigma = cov(ce, X; active_mask = active)
+    sigma = cov(ce, X; amsk = active)
     @test all(isnan, sigma[4, :])
     @test all(isnan, sigma[:, 4])
     @test all(isfinite, sigma[1:3, 1:3])
-    @test all(isnan, cor(ce, X; active_mask = active)[4, :])
+    @test all(isnan, cor(ce, X; amsk = active)[4, :])
 
     # An asset below the warm-up is blanked the same way.
     short = RegimeAdjustedExpWeightedCovariance(; decay = 0.9, min_obs = 200,
@@ -111,7 +111,7 @@ end
     # The estimation mask moves the regime multiplier and leaves the recursion alone.
     est = trues(size(X))
     est[:, 1] .= false
-    masked = cov(ce, X; estimation_mask = est)
+    masked = cov(ce, X; emsk = est)
     @test !isapprox(masked, cov(ce, X))
     # Both are the same matrix up to the scalar multiplier the mask changes.
     ratio = masked ./ cov(ce, X)
@@ -134,10 +134,10 @@ end
     # The clamp bites on a loud sample, and it is the only difference between the two.
     unclamped = RegimeAdjustedExpWeightedCovariance(; decay = 0.9, min_obs = 3,
                                                     regime_min_obs = 2,
-                                                    regime_lohi_mult = nothing)
+                                                    regime_mult_bounds = nothing)
     clamped = RegimeAdjustedExpWeightedCovariance(; decay = 0.9, min_obs = 3,
                                                   regime_min_obs = 2,
-                                                  regime_lohi_mult = (0.7, 1.6))
+                                                  regime_mult_bounds = (0.7, 1.6))
     factor = sqrt(cov(unclamped, X)[1, 1] / cov(plain, X)[1, 1])
     expected = cov(plain, X) .* clamp(factor, 0.7, 1.6)^2
     @test isapprox(cov(clamped, X), expected; rtol = 1e-12)
@@ -200,13 +200,13 @@ end
 
 # A regime method and a regime target of the caller's own, implemented by the two `# Interfaces`
 # sections (#397).
-struct MyRegimeMethod397c <: PO.RegimeAdjustedMethod end
+struct MyRegimeMethod397c <: PO.AbstractRegimeAdjustedMethod end
 PO.regime_multiplier(::MyRegimeMethod397c, s::Number) = sqrt(max(s, 0))
-function PO.get_regime_state(::MyRegimeMethod397c, ::PO.RegimeAdjustedTarget,
+function PO.get_regime_state(::MyRegimeMethod397c, ::PO.AbstractRegimeAdjustedTarget,
                              stats::AbstractVector, n::Integer, ::Number)
     return stats ./ n
 end
-struct MyTarget397 <: PO.RegimeAdjustedTarget end
+struct MyTarget397 <: PO.AbstractRegimeAdjustedTarget end
 function PO.regime_statistic(::MyTarget397, X::AbstractVector, C::AbstractMatrix,
                              ::AbstractVector{<:Integer}, min_val::Number)
     return [sum(abs2, X ./ sqrt.(max.(diag(C), min_val)))]
@@ -263,8 +263,8 @@ end
     @test_throws DomainError cor(ce, X; dims = 3)
 
     # A mask that does not cover the sample is refused rather than recycled.
-    @test_throws DimensionMismatch cov(ce, X; active_mask = trues(19, 3))
-    @test_throws DimensionMismatch cov(ce, X; estimation_mask = trues(20, 2))
+    @test_throws DimensionMismatch cov(ce, X; amsk = trues(19, 3))
+    @test_throws DimensionMismatch cov(ce, X; emsk = trues(20, 2))
 
     # A state fitted on another universe is refused.
     other = partial_fit!(RegimeAdjustedExpWeightedCovariance(; decay = 0.9, min_obs = 3,
@@ -283,11 +283,11 @@ end
     @test_throws DomainError RegimeAdjustedExpWeightedCovariance(; regime_decay = 1.0)
     @test_throws DomainError RegimeAdjustedExpWeightedCovariance(; regime_decay = 2.0)
     @test_throws DomainError RegimeAdjustedExpWeightedCovariance(;
-                                                                 regime_lohi_mult = (1.6,
-                                                                                     0.7))
+                                                                 regime_mult_bounds = (1.6,
+                                                                                       0.7))
     @test_throws DomainError RegimeAdjustedExpWeightedCovariance(;
-                                                                 regime_lohi_mult = (0.0,
-                                                                                     1.6))
+                                                                 regime_mult_bounds = (0.0,
+                                                                                       1.6))
 
     # A `cor_decay` equal to `decay` states the same recursion in two places, so it takes the
     # single covariance path and answers what `nothing` answers.
@@ -370,7 +370,7 @@ lines, and each one is driven here on purpose.
     X = randn(rng, 30, 3) .* 0.02
     active = trues(size(X))
     active[20:end, 3] .= false
-    delisted = cov(sep(), X; active_mask = active)
+    delisted = cov(sep(), X; amsk = active)
     @test all(isnan, delisted[3, :])
     @test all(isfinite, delisted[1:2, 1:2])
 
@@ -393,24 +393,20 @@ lines, and each one is driven here on purpose.
                                                                                    w = [1.0,
                                                                                         0.0,
                                                                                         0.0]))
-    @test isequal(cov(zeroed, X; estimation_mask = est),
-                  cov(inert, X; estimation_mask = est))
+    @test isequal(cov(zeroed, X; emsk = est), cov(inert, X; emsk = est))
 
     # ------------------------------------------------ the two mask paths
 
     ce = RegimeAdjustedExpWeightedCovariance(; decay = 0.9, min_obs = 2, regime_min_obs = 2)
 
     # A mask along `dims = 2` is sliced by column, which is the orientation the row path skips.
-    @test isequal(cov(ce, permutedims(X); dims = 2, active_mask = permutedims(active),
-                      estimation_mask = permutedims(est)),
-                  cov(ce, X; active_mask = active, estimation_mask = est))
+    @test isequal(cov(ce, permutedims(X); dims = 2, amsk = permutedims(active),
+                      emsk = permutedims(est)), cov(ce, X; amsk = active, emsk = est))
 
     # A one-observation fold carries its own masks, one vector at a time.
-    folded = foldl((c, i) -> partial_fit!(c, view(X, i, :);
-                                          active_mask = view(active, i, :),
-                                          estimation_mask = view(est, i, :)), axes(X, 1);
-                   init = ce)
-    @test isequal(cov(folded), cov(ce, X; active_mask = active, estimation_mask = est))
+    folded = foldl((c, i) -> partial_fit!(c, view(X, i, :); amsk = view(active, i, :),
+                                          emsk = view(est, i, :)), axes(X, 1); init = ce)
+    @test isequal(cov(folded), cov(ce, X; amsk = active, emsk = est))
 end
 
 @testset "a holiday holds every entry of its asset on the path with one decay" begin
@@ -534,7 +530,7 @@ end
                                                  centring = centring, hac...)
         exact = true
         for t in axes(X, 1)
-            ce = partial_fit!(ce, view(X, t, :); active_mask = view(A, t, :))
+            ce = partial_fit!(ce, view(X, t, :); amsk = view(A, t, :))
             c = ce.cache
             exact &= all(symmetric(getfield(c, f)) for f in fieldnames(typeof(c)))
             for h in filter(!isnothing, (c.hac, c.hac_variance))
@@ -578,7 +574,7 @@ end
             X = vcat(randn(rng, 300, 8) * LinearAlgebra.cholesky(C).U, randn(rng, 300, 8))
             X[301:360, 8] .= NaN
             ce = RegimeAdjustedExpWeightedCovariance(; decay = exp2(-1 / 20),
-                                                     regime_lohi_mult = nothing,
+                                                     regime_mult_bounds = nothing,
                                                      regime_target = PO.MahalanobisTarget(;
                                                                                           indefinite = rule))
             nobs[rule] += partial_fit!(ce, X).cache.n_regime_obs

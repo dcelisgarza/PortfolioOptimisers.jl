@@ -1,5 +1,5 @@
 ```@meta
-Description = "Exp weighted expected returns, public API of PortfolioOptimisers.jl: ZeroStartDebias, ExpWeightedExpectedReturns, zero_start_mean, mean, partial_fit!, …"
+Description = "Exp weighted expected returns, public API of PortfolioOptimisers.jl: ZeroStartDebias, HalfLifeWarmup, ExpWeightedExpectedReturns, zero_start_mean, mean, …"
 ```
 
 # Exp weighted expected returns
@@ -8,6 +8,7 @@ Description = "Exp weighted expected returns, public API of PortfolioOptimisers.
 
 ```@docs
 ZeroStartDebias
+HalfLifeWarmup
 ExpWeightedExpectedReturns
 ```
 
@@ -15,10 +16,10 @@ ExpWeightedExpectedReturns
 
 ```@docs
 zero_start_mean
-mean(me::ExpWeightedExpectedReturns, X::MatNum; dims::Int = 1, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+mean(me::ExpWeightedExpectedReturns, X::MatNum; dims::Int = 1, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
 mean(me::ExpWeightedExpectedReturns, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
-partial_fit!(me::ExpWeightedExpectedReturns, X::MatNum; dims::Int = 1, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
-partial_fit!(me::ExpWeightedExpectedReturns, x::VecNum; active_mask::Option{<:AbstractVector{<:Bool}} = nothing, kwargs...)
+partial_fit!(me::ExpWeightedExpectedReturns, X::MatNum; dims::Int = 1, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+partial_fit!(me::ExpWeightedExpectedReturns, x::VecNum; amsk::Option{<:AbstractVector{<:Bool}} = nothing, kwargs...)
 mean(me::ExpWeightedExpectedReturns, state::ExpWeightedExpectedReturnsState; kwargs...)
 mean(me::ExpWeightedExpectedReturns; kwargs...)
 merge_states(a::ExpWeightedExpectedReturnsState, b::ExpWeightedExpectedReturnsState)

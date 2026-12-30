@@ -470,7 +470,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Shrinks the factor mean towards the spanned part of a Return Forecast by the intensity of a shrunk expected-returns estimator.
 
-The rule computes the shrinkage intensity of the algorithm in `alg`, with the spanned coefficients ``\\boldsymbol{g}`` as the target, and returns the weight of the factor mean. [`ShrunkExpectedReturns`](@ref) shrinks a sample mean towards a target that its own field `tgt` computes. This rule reads the same intensity with ``\\boldsymbol{g}`` in place of that target, so it ignores the `tgt` of the algorithm. It also ignores the `intensity` of [`JamesStein`](@ref) and of [`BayesStein`](@ref). The Spanned Shrinkage is a weight in `[0, 1]`, so the rule clips the intensity into that interval under every member of [`AbstractShrunkExpectedReturnsIntensity`](@ref). With no Return Forecast Estimator, ``\\boldsymbol{g}`` is zero.
+The rule computes the shrinkage intensity of the algorithm in `shr`, with the spanned coefficients ``\\boldsymbol{g}`` as the target, and returns the weight of the factor mean. [`ShrunkExpectedReturns`](@ref) shrinks a sample mean towards a target that its own field `target` computes. This rule reads the same intensity with ``\\boldsymbol{g}`` in place of that target, so it ignores the `target` of the algorithm. It also ignores the `intensity` of [`JamesStein`](@ref) and of [`BayesStein`](@ref). The Spanned Shrinkage is a weight in `[0, 1]`, so the rule clips the intensity into that interval under every member of [`AbstractShrunkExpectedReturnsIntensity`](@ref). With no Return Forecast Estimator, ``\\boldsymbol{g}`` is zero.
 
 Each intensity is read off the factor mean and the factor covariance of the nested factor prior, over the estimated factors, and off the effective sample size. The factor covariance enters through its pseudo-inverse and its rank, as [`spanned_shrinkage_moments`](@ref) states. [`BayesStein`](@ref) gives a weight in `[0, 1)` with no clip. Equation 17 of [jorion1986](@cite) is its weight of the target, with ``N`` in place of ``K``. [`JamesStein`](@ref) can give an intensity outside `[0, 1]`, and the rule clips it. Equation 4.139 of [meucci2005](@cite) is that intensity, and the text after it constrains the weight to `(0, 1)`. At two factors or fewer the trace is at most twice the largest eigenvalue, so the intensity is not positive and the rule keeps the factor mean. Theorem 1 of [bock1975](@cite) shows that, under this condition, the only minimax estimator of its class is the sample mean. [`BodnarOkhrinParolya`](@ref) gives the weight of the sample mean and a separate scale of the target, Equations 6 and 7 of [bodnar2019](@cite), with ``K`` in place of the number of assets. The blend of the prior gives the target the weight that the sample mean leaves, so the rule returns the clipped weight of the sample mean and reads no scale of the target. When ``\\boldsymbol{g}`` is zero, the scale of the target has no effect. The weight then minimises the same loss over the weight of the sample mean alone. No source states that case. The methods of `mean` for [`ShrunkExpectedReturns`](@ref) state each intensity against its source.
 
@@ -507,7 +507,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     SteinShrinkage(;
-        alg::AbstractShrunkExpectedReturnsAlgorithm = BayesStein()
+        shr::AbstractShrunkExpectedReturnsAlgorithm = BayesStein()
     ) -> SteinShrinkage
 
 Keywords correspond to the struct's fields.
@@ -515,7 +515,7 @@ Keywords correspond to the struct's fields.
 # Examples
 
 ```jldoctest
-julia> SteinShrinkage().alg isa BayesStein
+julia> SteinShrinkage().shr isa BayesStein
 true
 ```
 
@@ -536,15 +536,15 @@ true
 """
 @concrete struct SteinShrinkage <: AbstractSpannedShrinkageCalibrationAlgorithm
     """
-    The algorithm whose shrinkage intensity the rule reads, a member of [`AbstractShrunkExpectedReturnsAlgorithm`](@ref). The rule reads neither its target `tgt` nor its `intensity`. The target is the spanned part of the Return Forecast, and the rule clips the intensity into `[0, 1]`.
+    The algorithm whose shrinkage intensity the rule reads, a member of [`AbstractShrunkExpectedReturnsAlgorithm`](@ref). The rule reads neither its target `target` nor its `intensity`. The target is the spanned part of the Return Forecast, and the rule clips the intensity into `[0, 1]`.
     """
-    alg
-    function SteinShrinkage(alg::AbstractShrunkExpectedReturnsAlgorithm)
-        return new{typeof(alg)}(alg)
+    shr
+    function SteinShrinkage(shr::AbstractShrunkExpectedReturnsAlgorithm)
+        return new{typeof(shr)}(shr)
     end
 end
-function SteinShrinkage(; alg::AbstractShrunkExpectedReturnsAlgorithm = BayesStein())
-    return SteinShrinkage(alg)
+function SteinShrinkage(; shr::AbstractShrunkExpectedReturnsAlgorithm = BayesStein())
+    return SteinShrinkage(shr)
 end
 """
     stein_spanned_shrinkage(alg::BayesStein, mu::VecNum, g::VecNum, W::MatNum, ev::VecNum,
@@ -674,7 +674,7 @@ function (alg::SteinShrinkage)(::Symbol, pr::AbstractPriorResult, w, ::Any, ctx)
     cs = cross_sectional_context(ctx)
     m = spanned_shrinkage_moments(pr, cs,
                                   spanned_forecast_sample(CurrentForecastError(), cs))
-    return stein_spanned_shrinkage(alg.alg, m.mu, view(m.G, :, 1), m.W, m.ev,
+    return stein_spanned_shrinkage(alg.shr, m.mu, view(m.G, :, 1), m.W, m.ev,
                                    effective_sample_size(pr, w))
 end
 """
@@ -707,7 +707,7 @@ The function gives no rank cause when `mu == g`, where every weight gives the sa
 function stein_rows_message(T::Number, mu::VecNum, g::VecNum, W::MatNum)
     K = size(W, 2)
     if !(T > K)
-        return "the Bodnar-Okhrin-Parolya weight contains `K / (T - K)`, so it needs an effective sample size above the rank of the factor covariance. The term is undefined at T == K and negative below it, got T = $T, K = $K. Give more observations or flatter observation weights, or take BayesStein or JamesStein in `alg`"
+        return "the Bodnar-Okhrin-Parolya weight contains `K / (T - K)`, so it needs an effective sample size above the rank of the factor covariance. The term is undefined at T == K and negative below it, got T = $T, K = $K. Give more observations or flatter observation weights, or take BayesStein or JamesStein in `shr`"
     end
     # Below rank two `W' mu` and `W' g` have at most one entry, so they lie on one line
     # through the origin in the metric of the factor covariance, and the gap is zero for
@@ -715,7 +715,7 @@ function stein_rows_message(T::Number, mu::VecNum, g::VecNum, W::MatNum)
     # zero `W' g` has a weight of its own (#2865). At rank zero every `W' g` is zero, so the
     # rank is the only cause there, and `iszero(K)` also guards the column read.
     if K < 2 && mu != g && (iszero(K) || !iszero(LinearAlgebra.dot(view(W, :, 1), g)))
-        return "`BodnarOkhrinParolya` needs a factor covariance of rank two or more. Below rank two, the spanned part of the Return Forecast and the factor mean lie on one line through the origin in the metric of the factor covariance, so the Cauchy-Schwarz gap of the weight is zero for every forecast, got K = $K. Take BayesStein or JamesStein in `alg`"
+        return "`BodnarOkhrinParolya` needs a factor covariance of rank two or more. Below rank two, the spanned part of the Return Forecast and the factor mean lie on one line through the origin in the metric of the factor covariance, so the Cauchy-Schwarz gap of the weight is zero for every forecast, got K = $K. Take BayesStein or JamesStein in `shr`"
     end
     return nothing
 end
@@ -796,15 +796,15 @@ $(DocStringExtensions.TYPEDEF)
 
 Chooses how the calibration slope of an orthogonal forecast reaches its target on a short history.
 
-[`ForecastCalibrationSlope`](@ref) holds a member of this family in its field `wu`. The slope is noisy on a short history, so the member decides how much of it the rule takes, and how much of the number `target` that the rule falls back to. [`ThresholdWarmUp`](@ref) takes the target below a count of rows and the slope above it. [`PlugInWarmUp`](@ref) and [`PositivePartWarmUp`](@ref) shrink the slope towards the target by its standard error.
+[`ForecastCalibrationSlope`](@ref) holds a member of this family in its field `warmup`. The slope is noisy on a short history, so the member decides how much of it the rule takes, and how much of the number `target` that the rule falls back to. [`ThresholdWarmup`](@ref) takes the target below a count of rows and the slope above it. [`PlugInWarmup`](@ref) and [`PositivePartWarmup`](@ref) shrink the slope towards the target by its standard error.
 
 # Interfaces
 
-In order to implement a new concrete type that works seamlessly with the library, subtype `AbstractForecastScaleWarmUpAlgorithm` and implement the following method:
+In order to implement a new concrete type that works seamlessly with the library, subtype `AbstractForecastScaleWarmupAlgorithm` and implement the following method:
 
-## `forecast_scale_warm_up`
+## `forecast_scale_warmup`
 
-  - `forecast_scale_warm_up(wu::MyForecastScaleWarmUp, c::Number, se::Number, n::Integer, target::Number) -> Number`: Returns the Orthogonal Forecast Scale.
+  - `forecast_scale_warmup(wu::MyForecastScaleWarmUp, c::Number, se::Number, n::Integer, target::Number) -> Number`: Returns the Orthogonal Forecast Scale.
 
 ### Arguments
 
@@ -821,12 +821,12 @@ In order to implement a new concrete type that works seamlessly with the library
 # Related
 
   - [`ForecastCalibrationSlope`](@ref)
-  - [`ThresholdWarmUp`](@ref)
-  - [`PlugInWarmUp`](@ref)
-  - [`PositivePartWarmUp`](@ref)
-  - [`forecast_scale_warm_up`](@ref)
+  - [`ThresholdWarmup`](@ref)
+  - [`PlugInWarmup`](@ref)
+  - [`PositivePartWarmup`](@ref)
+  - [`forecast_scale_warmup`](@ref)
 """
-abstract type AbstractForecastScaleWarmUpAlgorithm <: AbstractAlgorithm end
+abstract type AbstractForecastScaleWarmupAlgorithm <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -840,9 +840,9 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    ThresholdWarmUp(;
+    ThresholdWarmup(;
         min_obs::Integer = 252
-    ) -> ThresholdWarmUp
+    ) -> ThresholdWarmup
 
 Keywords correspond to the struct's fields. The default is one year of daily rows.
 
@@ -853,29 +853,29 @@ Keywords correspond to the struct's fields. The default is one year of daily row
 # Examples
 
 ```jldoctest
-julia> ThresholdWarmUp().min_obs
+julia> ThresholdWarmup().min_obs
 252
 ```
 
 # Related
 
-  - [`AbstractForecastScaleWarmUpAlgorithm`](@ref)
-  - [`PlugInWarmUp`](@ref)
-  - [`PositivePartWarmUp`](@ref)
+  - [`AbstractForecastScaleWarmupAlgorithm`](@ref)
+  - [`PlugInWarmup`](@ref)
+  - [`PositivePartWarmup`](@ref)
   - [`ForecastCalibrationSlope`](@ref)
 """
-@concrete struct ThresholdWarmUp <: AbstractForecastScaleWarmUpAlgorithm
+@concrete struct ThresholdWarmup <: AbstractForecastScaleWarmupAlgorithm
     """
     Number of history rows, each with at least one pair, below which the rule takes the target.
     """
     min_obs
-    function ThresholdWarmUp(min_obs::Integer)
+    function ThresholdWarmup(min_obs::Integer)
         @argcheck(min_obs > zero(min_obs), DomainError(min_obs, "min_obs must be > 0"))
         return new{typeof(min_obs)}(min_obs)
     end
 end
-function ThresholdWarmUp(; min_obs::Integer = 252)
-    return ThresholdWarmUp(min_obs)
+function ThresholdWarmup(; min_obs::Integer = 252)
+    return ThresholdWarmup(min_obs)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -903,18 +903,18 @@ Where:
 # Examples
 
 ```jldoctest
-julia> PortfolioOptimisers.forecast_scale_warm_up(PlugInWarmUp(), 2.0, 1.0, 10, 1)
+julia> PortfolioOptimisers.forecast_scale_warmup(PlugInWarmup(), 2.0, 1.0, 10, 1)
 1.5
 ```
 
 # Related
 
-  - [`AbstractForecastScaleWarmUpAlgorithm`](@ref)
-  - [`PositivePartWarmUp`](@ref)
-  - [`ThresholdWarmUp`](@ref)
+  - [`AbstractForecastScaleWarmupAlgorithm`](@ref)
+  - [`PositivePartWarmup`](@ref)
+  - [`ThresholdWarmup`](@ref)
   - [`ForecastCalibrationSlope`](@ref)
 """
-struct PlugInWarmUp <: AbstractForecastScaleWarmUpAlgorithm end
+struct PlugInWarmup <: AbstractForecastScaleWarmupAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -941,36 +941,36 @@ Where:
 # Examples
 
 ```jldoctest
-julia> PortfolioOptimisers.forecast_scale_warm_up(PositivePartWarmUp(), 3.0, 1.0, 10, 1)
+julia> PortfolioOptimisers.forecast_scale_warmup(PositivePartWarmup(), 3.0, 1.0, 10, 1)
 2.5
 ```
 
 # Related
 
-  - [`AbstractForecastScaleWarmUpAlgorithm`](@ref)
-  - [`PlugInWarmUp`](@ref)
-  - [`ThresholdWarmUp`](@ref)
+  - [`AbstractForecastScaleWarmupAlgorithm`](@ref)
+  - [`PlugInWarmup`](@ref)
+  - [`ThresholdWarmup`](@ref)
   - [`ForecastCalibrationSlope`](@ref)
 """
-struct PositivePartWarmUp <: AbstractForecastScaleWarmUpAlgorithm end
+struct PositivePartWarmup <: AbstractForecastScaleWarmupAlgorithm end
 """
-    forecast_scale_warm_up(wu::ThresholdWarmUp, c::Number, se::Number, n::Integer,
+    forecast_scale_warmup(wu::ThresholdWarmup, c::Number, se::Number, n::Integer,
                            target::Number) -> Number
-    forecast_scale_warm_up(wu::PlugInWarmUp, c::Number, se::Number, n::Integer,
+    forecast_scale_warmup(wu::PlugInWarmup, c::Number, se::Number, n::Integer,
                            target::Number) -> Number
-    forecast_scale_warm_up(wu::PositivePartWarmUp, c::Number, se::Number, n::Integer,
+    forecast_scale_warmup(wu::PositivePartWarmup, c::Number, se::Number, n::Integer,
                            target::Number) -> Number
 
 Return the Orthogonal Forecast Scale that a warm-up form takes from a calibration slope and its target.
 
-Each form clips the slope at zero first. A slope that is not finite gives the target in each form, and so does a standard error that is not finite in the two shrinkage forms. [`PlugInWarmUp`](@ref) and [`PositivePartWarmUp`](@ref) state their formulas.
+Each form clips the slope at zero first. A slope that is not finite gives the target in each form, and so does a standard error that is not finite in the two shrinkage forms. [`PlugInWarmup`](@ref) and [`PositivePartWarmup`](@ref) state their formulas.
 
 # Arguments
 
-  - `wu`: The member of [`AbstractForecastScaleWarmUpAlgorithm`](@ref).
+  - `wu`: The member of [`AbstractForecastScaleWarmupAlgorithm`](@ref).
   - `c`: The calibration slope.
   - `se`: The standard error of the slope.
-  - `n`: Number of rows of the history that give at least one pair. Only [`ThresholdWarmUp`](@ref) reads it.
+  - `n`: Number of rows of the history that give at least one pair. Only [`ThresholdWarmup`](@ref) reads it.
   - `target`: The number that the rule falls back to.
 
 # Returns
@@ -979,11 +979,11 @@ Each form clips the slope at zero first. A slope that is not finite gives the ta
 
 # Related
 
-  - [`AbstractForecastScaleWarmUpAlgorithm`](@ref)
+  - [`AbstractForecastScaleWarmupAlgorithm`](@ref)
   - [`ForecastCalibrationSlope`](@ref)
 """
-function forecast_scale_warm_up(wu::ThresholdWarmUp, c::Number, ::Number, n::Integer,
-                                target::Number)
+function forecast_scale_warmup(wu::ThresholdWarmup, c::Number, ::Number, n::Integer,
+                               target::Number)
     # Both arms take one type, so the default target `1` does not give an `Int` (#2866).
     cc, t = promote(max(c, zero(c)), target)
     if n < wu.min_obs || !isfinite(c)
@@ -991,8 +991,8 @@ function forecast_scale_warm_up(wu::ThresholdWarmUp, c::Number, ::Number, n::Int
     end
     return cc
 end
-function forecast_scale_warm_up(::PlugInWarmUp, c::Number, se::Number, ::Integer,
-                                target::Number)
+function forecast_scale_warmup(::PlugInWarmup, c::Number, se::Number, ::Integer,
+                               target::Number)
     d = forecast_scale_distance(c, se, target)
     if isnothing(d)
         # The target in the type of the formula, which divides the distance by the error.
@@ -1000,8 +1000,8 @@ function forecast_scale_warm_up(::PlugInWarmUp, c::Number, se::Number, ::Integer
     end
     return target + d^2 / (d^2 + se^2) * d
 end
-function forecast_scale_warm_up(::PositivePartWarmUp, c::Number, se::Number, ::Integer,
-                                target::Number)
+function forecast_scale_warmup(::PositivePartWarmup, c::Number, se::Number, ::Integer,
+                               target::Number)
     d = forecast_scale_distance(c, se, target)
     if isnothing(d)
         # The target in the type of the formula, which divides the error by the distance.
@@ -1014,7 +1014,7 @@ end
 
 Return the distance of the clipped calibration slope from the target, or `nothing` when a shrinkage form takes the target.
 
-The two shrinkage forms of [`AbstractForecastScaleWarmUpAlgorithm`](@ref) divide by the squared distance, and they read the standard error. So a slope that is not finite, a standard error that is not finite, and a distance of zero each give `nothing`, and the form returns the target.
+The two shrinkage forms of [`AbstractForecastScaleWarmupAlgorithm`](@ref) divide by the squared distance, and they read the standard error. So a slope that is not finite, a standard error that is not finite, and a distance of zero each give `nothing`, and the form returns the target.
 
 # Arguments
 
@@ -1028,9 +1028,9 @@ The two shrinkage forms of [`AbstractForecastScaleWarmUpAlgorithm`](@ref) divide
 
 # Related
 
-  - [`forecast_scale_warm_up`](@ref)
-  - [`PlugInWarmUp`](@ref)
-  - [`PositivePartWarmUp`](@ref)
+  - [`forecast_scale_warmup`](@ref)
+  - [`PlugInWarmup`](@ref)
+  - [`PositivePartWarmup`](@ref)
 """
 function forecast_scale_distance(c::Number, se::Number, target::Number)
     if !isfinite(c) || !isfinite(se)
@@ -1059,7 +1059,7 @@ The rule reads the history, so the prior makes it, and a prior whose `rfe` has n
 
 Where:
 
-  - ``\\hat{c}``: The calibration slope, before the warm-up form `wu` takes it.
+  - ``\\hat{c}``: The calibration slope, before the warm-up form `warmup` takes it.
   - ``\\mathrm{se}``: The heteroskedasticity-consistent standard error of the slope, the HC0 sandwich.
   - ``a_{k}``: Orthogonal part of the forecast of the ``k``-th pair, an asset at a row of the history before the latest.
   - ``b_{k}``: Idiosyncratic return of the same asset at the next row. The rule pools no pair whose target is a Leverage-One Pair, as [`orthogonal_forecast_pairs`](@ref) states.
@@ -1072,7 +1072,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     ForecastCalibrationSlope(;
-        wu::AbstractForecastScaleWarmUpAlgorithm = ThresholdWarmUp(),
+        warmup::AbstractForecastScaleWarmupAlgorithm = ThresholdWarmup(),
         target::Number = 1
     ) -> ForecastCalibrationSlope
 
@@ -1092,7 +1092,7 @@ julia> ForecastCalibrationSlope().target
 # Related
 
   - [`AbstractOrthogonalForecastScaleCalibrationAlgorithm`](@ref)
-  - [`AbstractForecastScaleWarmUpAlgorithm`](@ref)
+  - [`AbstractForecastScaleWarmupAlgorithm`](@ref)
   - [`forecast_calibration_slope`](@ref)
   - [`orthogonal_forecast_pairs`](@ref)
   - [`CrossSectionalFactorPrior`](@ref)
@@ -1104,23 +1104,23 @@ julia> ForecastCalibrationSlope().target
 @concrete struct ForecastCalibrationSlope <:
                  AbstractOrthogonalForecastScaleCalibrationAlgorithm
     """
-    The warm-up form, a member of [`AbstractForecastScaleWarmUpAlgorithm`](@ref). It decides how much of the slope the rule takes on a short history.
+    The warm-up form, a member of [`AbstractForecastScaleWarmupAlgorithm`](@ref). It decides how much of the slope the rule takes on a short history.
     """
-    wu
+    warmup
     """
-    The number that the rule falls back to under [`ThresholdWarmUp`](@ref), and that it shrinks the slope towards under the two standard-error forms. It is finite and `>= 0`.
+    The number that the rule falls back to under [`ThresholdWarmup`](@ref), and that it shrinks the slope towards under the two standard-error forms. It is finite and `>= 0`.
     """
     target
-    function ForecastCalibrationSlope(wu::AbstractForecastScaleWarmUpAlgorithm,
+    function ForecastCalibrationSlope(warmup::AbstractForecastScaleWarmupAlgorithm,
                                       target::Number)
         assert_orthogonal_forecast_scale(target)
-        return new{typeof(wu), typeof(target)}(wu, target)
+        return new{typeof(warmup), typeof(target)}(warmup, target)
     end
 end
 function ForecastCalibrationSlope(;
-                                  wu::AbstractForecastScaleWarmUpAlgorithm = ThresholdWarmUp(),
+                                  warmup::AbstractForecastScaleWarmupAlgorithm = ThresholdWarmup(),
                                   target::Number = 1)
-    return ForecastCalibrationSlope(wu, target)
+    return ForecastCalibrationSlope(warmup, target)
 end
 function reads_forecast_history(::ForecastCalibrationSlope)
     return true
@@ -1246,7 +1246,7 @@ Compute the Orthogonal Forecast Scale of a Cross-Sectional Factor Prior by the c
  1. Read the fit of the prior off `ctx` with [`cross_sectional_context`](@ref).
  2. Pool the pairs with [`orthogonal_forecast_pairs`](@ref).
  3. Take the slope with [`forecast_calibration_slope`](@ref), and its standard error with [`forecast_calibration_slope_se`](@ref).
- 4. Return the scale of [`forecast_scale_warm_up`](@ref) under `alg.wu` and `alg.target`.
+ 4. Return the scale of [`forecast_scale_warmup`](@ref) under `alg.warmup` and `alg.target`.
 
 # Arguments
 
@@ -1274,7 +1274,7 @@ function (alg::ForecastCalibrationSlope)(::Symbol, ::AbstractPriorResult, ::Any,
     (; a, b, q, n) = orthogonal_forecast_pairs(cross_sectional_context(ctx))
     c = forecast_calibration_slope(a, b, q)
     se = forecast_calibration_slope_se(a, b, q, c)
-    return forecast_scale_warm_up(alg.wu, c, se, n, alg.target)
+    return forecast_scale_warmup(alg.warmup, c, se, n, alg.target)
 end
 
 """
@@ -1666,9 +1666,9 @@ function assert_carry_rule(::FoldOnly, cfg::Union{CrossSectionalFactorPrior, Nam
 end
 
 export PrecisionBlend, CurrentForecastError, ForecastHistoryError, SteinShrinkage,
-       ForecastCalibrationSlope, ThresholdWarmUp, PlugInWarmUp, PositivePartWarmUp
-public AbstractForecastErrorAlgorithm, AbstractForecastScaleWarmUpAlgorithm,
-       spanned_forecast_sample, forecast_scale_warm_up
+       ForecastCalibrationSlope, ThresholdWarmup, PlugInWarmup, PositivePartWarmup
+public AbstractForecastErrorAlgorithm, AbstractForecastScaleWarmupAlgorithm,
+       spanned_forecast_sample, forecast_scale_warmup
 export SystematicRepair, FoldOrRefit, FoldOnly
 public AbstractSystematicRepair, systematic_processing!, AbstractCarryRule,
        assert_carry_rule

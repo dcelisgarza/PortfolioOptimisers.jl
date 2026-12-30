@@ -41,7 +41,7 @@ Keywords correspond to the struct's fields.
     """
     rkb
     """
-    The factor basis ``(\\mathbf{B}^\\intercal)^{+}``, of size ``N \\times N_{f}``. The asset weights are `b1 * w1`, plus the off-factor block when `flag = true`.
+    The factor basis ``(\\mathbf{B}^\\intercal)^{+}``, of size ``N \\times N_{f}``. The asset weights are `b1 * w1`, plus the off-factor block when `off_factor` is not `nothing`.
     """
     b1
     """
@@ -115,10 +115,10 @@ Keywords correspond to the struct's fields.
 
   - [`RiskBudgeting`](@ref)
   - [`RelaxedRiskBudgetingResult`](@ref)
-  - [`RiskJuMPOptimisationResult`](@ref)
+  - [`AbstractRiskJuMPOptimisationResult`](@ref)
   - [`JuMPOptimisationResult`](@ref)
 """
-@concrete struct RiskBudgetingResult <: RiskJuMPOptimisationResult
+@concrete struct RiskBudgetingResult <: AbstractRiskJuMPOptimisationResult
     """
     The [`JuMPOptimisationResult`](@ref) that holds the resolved bundle of the optimiser, the return code, the solution and the model.
     """
@@ -190,7 +190,7 @@ The `# Mathematical definition` of [`RiskBudgeting`](@ref) states each formulati
   - [`MixedIntegerRiskBudgeting`](@ref)
   - [`AssetRiskBudgeting`](@ref)
 """
-abstract type RiskBudgetingFormulation <: OptimisationAlgorithm end
+abstract type AbstractRiskBudgetingFormulation <: AbstractOptimisationAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -218,7 +218,7 @@ Keywords correspond to the struct's fields.
 
 # Related
 
-  - [`RiskBudgetingFormulation`](@ref)
+  - [`AbstractRiskBudgetingFormulation`](@ref)
   - [`MixedIntegerRiskBudgeting`](@ref)
   - [`RiskBudgeting`](@ref)
   - [`set_risk_budgeting_constraints!`](@ref)
@@ -231,7 +231,7 @@ Keywords correspond to the struct's fields.
   - $(ref_dict[:mosek2023c]) Section 9.3.2, Problem 9.7, for a general budget in any orthant.
   - $(ref_dict[:cajas2025]) Section 10.1.3, Equations 10.8 to 10.10, for the variable ``k`` that scales the weights.
 """
-@concrete struct LogRiskBudgeting{T} <: RiskBudgetingFormulation
+@concrete struct LogRiskBudgeting{T} <: AbstractRiskBudgetingFormulation
     """
     Orthant vector, one entry of `1` or `-1` for each asset. Entry ``i`` is the sign of weight ``i``. `nothing` puts every weight in the positive orthant.
     """
@@ -281,7 +281,7 @@ The solve gives the orthant whose solution has the least risk at the scale ``\\b
 
 The parts are the weights, so the budget rows bound them exactly. With a long budget and no short budget, the long parts sum to the budget, and the book stays long. A long-short solution needs `bgt = nothing`, or a short budget that leaves the short exposure free.
 
-The row of the logarithm makes each weight nonzero, so the model holds each asset on a side that its rows leave open ([`set_held_parts_constraints!`](@ref)). An asset whose weight bounds open both sides can still have a side that another linear row closes, such as a linear constraint or a short budget of zero. `alg` selects whether the build finds such a side. [`WeightBoundsHeldSide`](@ref), the default, reads the weight bounds alone and costs the build nothing. [`LinearRelaxationHeldSide`](@ref) solves two linear programmes for each asset whose bounds open both sides, with its solvers `slv`, or the solvers of the optimiser, before the mixed-integer solve ([`set_held_side_constraints!`](@ref)). The docstring of each states the measured trade.
+The row of the logarithm makes each weight nonzero, so the model holds each asset on a side that its rows leave open ([`set_held_parts_constraints!`](@ref)). An asset whose weight bounds open both sides can still have a side that another linear row closes, such as a linear constraint or a short budget of zero. `held_side` selects whether the build finds such a side. [`WeightBoundsHeldSide`](@ref), the default, reads the weight bounds alone and costs the build nothing. [`LinearRelaxationHeldSide`](@ref) solves two linear programmes for each asset whose bounds open both sides, with its solvers `slv`, or the solvers of the optimiser, before the mixed-integer solve ([`set_held_side_constraints!`](@ref)). The docstring of each states the measured trade.
 
 !!! warning
 
@@ -289,7 +289,7 @@ The row of the logarithm makes each weight nonzero, so the model holds each asse
 
 !!! warning
 
-    The outer approximation of Pajarito with HiGHS can stall on a book with a short side beside a [`BudgetCosts`](@ref) budget with `xbgt = true`. HiGHS accepts a binary that is within its integrality tolerance of an integer. This tolerance is the option `mip_feasibility_tolerance`, and its default is `1e-6`. A big-M row multiplies the error by `ss`. A weight can then be small but not zero on a side that its bit closes. At the integer solution of the optimum, the bound of the solver stays below the optimum by a relative gap near `4.4e-5`. No cut of a cone closes this gap. Pajarito repeats the integer solution until its iteration limit or its time limit, and the solve returns no solution. The measurement used five assets with [`Variance`](@ref), the bounds ``\\pm 10`` and the initial weights `[0.2, -0.1, 0, 0.3, 0.2]`. It used `so = 10_000`, Pajarito with HiGHS (seeds 0 to 15) and Clarabel, and a time limit of 20 s. The big-M constant `ss` was `500`. At the default settings of the solvers, 5 of 16 seeds stalled. Each of these settings solved each seed in 10.4 s or less: the HiGHS option `mip_feasibility_tolerance = 1e-9`, the Pajarito options `tol_rel_gap = 1e-4` and `use_extended_form = false`, `sc = 0.1`, `sc = 10` and `so = 1_000`. Other settings stalled on some seeds: 1 seed at `ss = 100`, 2 seeds at `so = 100_000`, and 3 seeds at `ss = 1_000` or `so = 1_000_000`. The HiGHS options `primal_feasibility_tolerance` and `dual_feasibility_tolerance` at `1e-9` stalled on 7 seeds. The library sets none of these. Give the options to the [`Solver`](@ref), and `sc`, `so` and `ss` to [`JuMPOptimiser`](@ref).
+    The outer approximation of Pajarito with HiGHS can stall on a book with a short side beside a [`BudgetCosts`](@ref) budget with `xbgt = true`. HiGHS accepts a binary that is within its integrality tolerance of an integer. This tolerance is the option `mip_feasibility_tolerance`, and its default is `1e-6`. A big-M row multiplies the error by `big_m`. A weight can then be small but not zero on a side that its bit closes. At the integer solution of the optimum, the bound of the solver stays below the optimum by a relative gap near `4.4e-5`. No cut of a cone closes this gap. Pajarito repeats the integer solution until its iteration limit or its time limit, and the solve returns no solution. The measurement used five assets with [`Variance`](@ref), the bounds ``\\pm 10`` and the initial weights `[0.2, -0.1, 0, 0.3, 0.2]`. It used `so = 10_000`, Pajarito with HiGHS (seeds 0 to 15) and Clarabel, and a time limit of 20 s. The big-M constant `big_m` was `500`. At the default settings of the solvers, 5 of 16 seeds stalled. Each of these settings solved each seed in 10.4 s or less: the HiGHS option `mip_feasibility_tolerance = 1e-9`, the Pajarito options `tol_rel_gap = 1e-4` and `use_extended_form = false`, `sc = 0.1`, `sc = 10` and `so = 1_000`. Other settings stalled on some seeds: 1 seed at `big_m = 100`, 2 seeds at `so = 100_000`, and 3 seeds at `big_m = 1_000` or `so = 1_000_000`. The HiGHS options `primal_feasibility_tolerance` and `dual_feasibility_tolerance` at `1e-9` stalled on 7 seeds. The library sets none of these. Give the options to the [`Solver`](@ref), and `sc`, `so` and `big_m` to [`JuMPOptimiser`](@ref).
 
 # Fields
 
@@ -298,17 +298,17 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     MixedIntegerRiskBudgeting(;
-        alg::HeldSideFormulation = WeightBoundsHeldSide()
+        held_side::AbstractHeldSideFormulation = WeightBoundsHeldSide()
     ) -> MixedIntegerRiskBudgeting
 
 Keywords correspond to the struct's fields.
 
 # Related
 
-  - [`RiskBudgetingFormulation`](@ref)
+  - [`AbstractRiskBudgetingFormulation`](@ref)
   - [`LogRiskBudgeting`](@ref)
   - [`RiskBudgeting`](@ref)
-  - [`HeldSideFormulation`](@ref)
+  - [`AbstractHeldSideFormulation`](@ref)
   - [`set_rb_mip_w!`](@ref)
   - [`set_mip_constraints!`](@ref)
 
@@ -317,18 +317,18 @@ Keywords correspond to the struct's fields.
   - $(ref_dict[:mosek2023c]) Section 9.3.3, Problem 9.9.
   - $(ref_dict[:cajas2025]) Section 10.1.4, Equation 10.11, for the logarithm as a row and one binary variable for each asset.
 """
-@concrete struct MixedIntegerRiskBudgeting <: RiskBudgetingFormulation
+@concrete struct MixedIntegerRiskBudgeting <: AbstractRiskBudgetingFormulation
     """
-    The rule that finds the sides on which the model holds each asset, [`WeightBoundsHeldSide`](@ref) or [`LinearRelaxationHeldSide`](@ref). See [`HeldSideFormulation`](@ref).
+    The rule that finds the sides on which the model holds each asset, [`WeightBoundsHeldSide`](@ref) or [`LinearRelaxationHeldSide`](@ref). See [`AbstractHeldSideFormulation`](@ref).
     """
-    alg
-    function MixedIntegerRiskBudgeting(alg::HeldSideFormulation)
-        return new{typeof(alg)}(alg)
+    held_side
+    function MixedIntegerRiskBudgeting(held_side::AbstractHeldSideFormulation)
+        return new{typeof(held_side)}(held_side)
     end
 end
 function MixedIntegerRiskBudgeting(;
-                                   alg::HeldSideFormulation = WeightBoundsHeldSide())::MixedIntegerRiskBudgeting
-    return MixedIntegerRiskBudgeting(alg)
+                                   held_side::AbstractHeldSideFormulation = WeightBoundsHeldSide())::MixedIntegerRiskBudgeting
+    return MixedIntegerRiskBudgeting(held_side)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -341,13 +341,13 @@ Abstract supertype of the choice between a budget over the assets and a budget o
   - [`FactorRiskBudgeting`](@ref)
   - [`RiskBudgeting`](@ref)
 """
-abstract type RiskBudgetingAlgorithm <: OptimisationAlgorithm end
+abstract type AbstractRiskBudgetingAlgorithm <: AbstractOptimisationAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Selects a risk budget over the assets, and the formulation that solves for it.
 
-Each asset takes the share of the risk that its entry of `rkb` states. `rkb = nothing` gives every asset the share ``1/N``. A [`RiskBudgetEstimator`](@ref) states the shares by asset or group names, and `sets` resolves the names. `alg` selects the formulation, see [`RiskBudgetingFormulation`](@ref).
+Each asset takes the share of the risk that its entry of `rkb` states. `rkb = nothing` gives every asset the share ``1/N``. A [`RiskBudgetEstimator`](@ref) states the shares by asset or group names, and `sets` resolves the names. `formulation` selects the formulation, see [`AbstractRiskBudgetingFormulation`](@ref).
 
 # Fields
 
@@ -358,7 +358,7 @@ $(DocStringExtensions.FIELDS)
     AssetRiskBudgeting(;
         rkb::Option{<:RkbE_Rkb} = nothing,
         sets::Option{<:UniverseSets} = nothing,
-        alg::RiskBudgetingFormulation = LogRiskBudgeting()
+        formulation::AbstractRiskBudgetingFormulation = LogRiskBudgeting()
     ) -> AssetRiskBudgeting
 
 Keywords correspond to the struct's fields.
@@ -373,17 +373,17 @@ Keywords correspond to the struct's fields.
 
   - `rkb`: Recursively viewed through [`port_opt_view`](@ref).
   - `sets`: Sliced to the selected indices through [`port_opt_view`](@ref).
-  - `alg`: Recursively viewed through [`port_opt_view`](@ref).
+  - `formulation`: Recursively viewed through [`port_opt_view`](@ref).
 
 # Related
 
-  - [`RiskBudgetingAlgorithm`](@ref)
+  - [`AbstractRiskBudgetingAlgorithm`](@ref)
   - [`FactorRiskBudgeting`](@ref)
   - [`RiskBudgeting`](@ref)
   - [`RiskBudgetEstimator`](@ref)
   - [`port_opt_view`](@ref)
 """
-@propagatable @concrete struct AssetRiskBudgeting <: RiskBudgetingAlgorithm
+@propagatable @concrete struct AssetRiskBudgeting <: AbstractRiskBudgetingAlgorithm
     """
     $(field_dict[:rkb])
     """
@@ -395,26 +395,26 @@ Keywords correspond to the struct's fields.
     """
     $(field_dict[:rba])
     """
-    @vprop alg
+    @vprop formulation
     function AssetRiskBudgeting(rkb::Option{<:RkbE_Rkb}, sets::Option{<:UniverseSets},
-                                alg::RiskBudgetingFormulation)
+                                formulation::AbstractRiskBudgetingFormulation)
         if isa(rkb, RiskBudgetEstimator)
             @argcheck(!isnothing(sets), IsNothingError("sets cannot be nothing"))
         end
-        return new{typeof(rkb), typeof(sets), typeof(alg)}(rkb, sets, alg)
+        return new{typeof(rkb), typeof(sets), typeof(formulation)}(rkb, sets, formulation)
     end
 end
 function AssetRiskBudgeting(; rkb::Option{<:RkbE_Rkb} = nothing,
                             sets::Option{<:UniverseSets} = nothing,
-                            alg::RiskBudgetingFormulation = LogRiskBudgeting())::AssetRiskBudgeting
-    return AssetRiskBudgeting(rkb, sets, alg)
+                            formulation::AbstractRiskBudgetingFormulation = LogRiskBudgeting())::AssetRiskBudgeting
+    return AssetRiskBudgeting(rkb, sets, formulation)
 end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Selects a risk budget over the factors of a loadings regression.
 
-Each factor takes the share of the risk that its entry of `rkb` states, and `rkb = nothing` gives every factor the same share. Problem 8 of [roncalliweisang2012](@cite) states the formulation, and the `# Mathematical definition` of [`RiskBudgeting`](@ref) states it in the notation of the library. `flag = false` keeps the weights in the span of the loadings. `flag = true` adds the off-factor weights, which the solve sets freely, and `hedge = true` holds their marginal variance at zero.
+Each factor takes the share of the risk that its entry of `rkb` states, and `rkb = nothing` gives every factor the same share. Problem 8 of [roncalliweisang2012](@cite) states the formulation, and the `# Mathematical definition` of [`RiskBudgeting`](@ref) states it in the notation of the library. `off_factor = nothing` keeps the weights in the span of the loadings. [`FreeOffFactor`](@ref) adds the off-factor weights, and the solve sets them freely. [`HedgedOffFactor`](@ref) adds them and holds their marginal variance at zero.
 
 A [`RiskBudgetEstimator`](@ref) states the budget by **factor** names. The names resolve against the factor axis that `re` names: [`factor_axis_key`](@ref) reads `sets.tfkey` for a time-series regression and `sets.cfkey` for a cross-sectional one. That axis must name the columns of `rr.L` in order, see [`risk_budget_universe_key`](@ref).
 
@@ -428,8 +428,7 @@ $(DocStringExtensions.FIELDS)
         re::RegE_Reg = StepwiseRegression(),
         rkb::Option{<:RkbE_Rkb} = nothing,
         sets::Option{<:UniverseSets} = nothing,
-        flag::Bool = true,
-        hedge::Bool = false
+        off_factor::Option{<:AbstractOffFactorAlgorithm} = FreeOffFactor()
     ) -> FactorRiskBudgeting
 
 Keywords correspond to the struct's fields.
@@ -453,9 +452,10 @@ Keywords correspond to the struct's fields.
 
 # Related
 
-  - [`RiskBudgetingAlgorithm`](@ref)
+  - [`AbstractRiskBudgetingAlgorithm`](@ref)
   - [`AssetRiskBudgeting`](@ref)
   - [`RiskBudgeting`](@ref)
+  - [`AbstractOffFactorAlgorithm`](@ref)
   - [`set_factor_risk_contribution_constraints!`](@ref)
   - [`risk_budget_universe_key`](@ref)
   - [`port_opt_view`](@ref)
@@ -466,7 +466,7 @@ Keywords correspond to the struct's fields.
   - $(ref_dict[:roncalliweisang2012]) Equation 2, Theorem 1, Problem 8, and Section 4.1.1 for the separation principle.
   - $(ref_dict[:cajas2025]) Section 10.2.2, Equation 10.21, for the variable ``k`` that scales the weights.
 """
-@propagatable @concrete struct FactorRiskBudgeting <: RiskBudgetingAlgorithm
+@propagatable @concrete struct FactorRiskBudgeting <: AbstractRiskBudgetingAlgorithm
     """
     $(field_dict[:re])
     """
@@ -480,31 +480,25 @@ Keywords correspond to the struct's fields.
     """
     @vprop sets
     """
-    $(field_dict[:flag])
+    $(field_dict[:off_factor])
     """
-    flag
-    """
-    $(field_dict[:hedge_frb])
-    """
-    hedge
+    off_factor
     function FactorRiskBudgeting(re::RegE_Reg, rkb::Option{<:RkbE_Rkb},
-                                 sets::Option{<:UniverseSets}, flag::Bool, hedge::Bool)
+                                 sets::Option{<:UniverseSets},
+                                 off_factor::Option{<:AbstractOffFactorAlgorithm})
         if isa(rkb, RiskBudgetEstimator)
             @argcheck(!isnothing(sets),
                       IsNothingError("sets cannot be nothing when rkb is a RiskBudgetEstimator: the budget is written in factor names and is resolved against the factor axis `re` names, `sets.dict[sets.tfkey]` or `sets.dict[sets.cfkey]`"))
         end
-        return new{typeof(re), typeof(rkb), typeof(sets), typeof(flag), typeof(hedge)}(re,
-                                                                                       rkb,
-                                                                                       sets,
-                                                                                       flag,
-                                                                                       hedge)
+        return new{typeof(re), typeof(rkb), typeof(sets), typeof(off_factor)}(re, rkb, sets,
+                                                                              off_factor)
     end
 end
 function FactorRiskBudgeting(; re::RegE_Reg = StepwiseRegression(),
                              rkb::Option{<:RkbE_Rkb} = nothing,
-                             sets::Option{<:UniverseSets} = nothing, flag::Bool = true,
-                             hedge::Bool = false)::FactorRiskBudgeting
-    return FactorRiskBudgeting(re, rkb, sets, flag, hedge)
+                             sets::Option{<:UniverseSets} = nothing,
+                             off_factor::Option{<:AbstractOffFactorAlgorithm} = FreeOffFactor())::FactorRiskBudgeting
+    return FactorRiskBudgeting(re, rkb, sets, off_factor)
 end
 """
     reader_frames(rba::FactorRiskBudgeting, path::AbstractString, refit::Bool) -> ReturnsFrames
@@ -611,11 +605,11 @@ $(DocStringExtensions.TYPEDEF)
 
 Optimises the portfolio whose assets, or whose factors, take stated shares of the risk.
 
-`rba` selects the budget and its formulation, `r` gives the risk measures, and `opt` gives the prior, the solver and every other constraint. A row of `opt` that binds at the solution changes the optimality conditions, so the shares then miss the budget. With `bgt = nothing` no row fixes ``k``, and the scale of the weights is the scale that the solver returns. ``k \\geq 0``, so the sign of each weight is the sign of its unscaled weight. `kmin` sets the floor of ``k``, see [`risk_budgeting_scale_floor`](@ref).
+`rba` selects the budget and its formulation, `r` gives the risk measures, and `opt` gives the prior, the solver and every other constraint. A row of `opt` that binds at the solution changes the optimality conditions, so the shares then miss the budget. With `bgt = nothing` no row fixes ``k``, and the scale of the weights is the scale that the solver returns. ``k \\geq 0``, so the sign of each weight is the sign of its unscaled weight. `min_k` sets the floor of ``k``, see [`risk_budgeting_scale_floor`](@ref).
 
 !!! warning
 
-    A small objective stops the solve short of the budget. Clarabel divides its duality gap by the larger of one and the cost, so on a cost far below one it reads an absolute gap. Measured on five assets with [`Variance`](@ref), a variance of `2.4e-4` at the optimum, and Clarabel at `tol_gap_abs = tol_gap_rel = tol_feas = 1e-11`: under [`FactorRiskBudgeting`](@ref) with `flag = false`, the largest gap between a share of the risk and its budget was `1.3e-5` at `so = 1`, `1.6e-6` at `so = 10`, `1.8e-7` at `so = 100` and `6.1e-10` at `so = 1000`. Under [`AssetRiskBudgeting`](@ref) it was `2.9e-6` at `so = 1` and `3.9e-8` at `so = 1000`. Tighter tolerances at `so = 1` stopped the solve at `ALMOST_OPTIMAL`, with a gap of `8.8e-6`. Scale the objective through the `so` field of [`JuMPOptimiser`](@ref).
+    A small objective stops the solve short of the budget. Clarabel divides its duality gap by the larger of one and the cost, so on a cost far below one it reads an absolute gap. Measured on five assets with [`Variance`](@ref), a variance of `2.4e-4` at the optimum, and Clarabel at `tol_gap_abs = tol_gap_rel = tol_feas = 1e-11`: under [`FactorRiskBudgeting`](@ref) with `off_factor = nothing`, the largest gap between a share of the risk and its budget was `1.3e-5` at `so = 1`, `1.6e-6` at `so = 10`, `1.8e-7` at `so = 100` and `6.1e-10` at `so = 1000`. Under [`AssetRiskBudgeting`](@ref) it was `2.9e-6` at `so = 1` and `3.9e-8` at `so = 1000`. Tighter tolerances at `so = 1` stopped the solve at `ALMOST_OPTIMAL`, with a gap of `8.8e-6`. Scale the objective through the `so` field of [`JuMPOptimiser`](@ref).
 
 # Mathematical definition
 
@@ -661,14 +655,14 @@ RC_{j}^{f}(\\boldsymbol{w}) &= \\left[ \\mathbf{B}^\\intercal \\boldsymbol{w} \\
 \\end{align}
 ```
 
-The off-factor term is present when `flag = true`. The solve sets ``\\tilde{\\boldsymbol{y}}_{af}`` freely, so at the optimum the marginal risk of each off-factor direction is zero, and the factor contributions ``RC_{j}^{f}`` take the shares ``\\boldsymbol{b}_{f}``. That is the separation principle of Section 4.1.1 of [roncalliweisang2012](@cite). With `hedge = true` the rows ``((\\tilde{\\mathbf{B}}^\\intercal)^{+})^\\intercal \\mathbf{\\Sigma} \\boldsymbol{y} = \\boldsymbol{0}`` hold that condition for the variance, also when a row of ``\\mathcal{W}`` binds.
+The off-factor term is present when `off_factor` is not `nothing`. With [`FreeOffFactor`](@ref) the solve sets ``\\tilde{\\boldsymbol{y}}_{af}`` freely. The marginal risk of each off-factor direction is then zero at the optimum, and the factor contributions ``RC_{j}^{f}`` take the shares ``\\boldsymbol{b}_{f}``. That is the separation principle of Section 4.1.1 of [roncalliweisang2012](@cite). With [`HedgedOffFactor`](@ref) the rows ``((\\tilde{\\mathbf{B}}^\\intercal)^{+})^\\intercal \\mathbf{\\Sigma} \\boldsymbol{y} = \\boldsymbol{0}`` hold that condition for the variance, also when a row of ``\\mathcal{W}`` binds.
 
 Where:
 
   - $(math_dict[:w_port])
   - ``\\boldsymbol{y}``: Unscaled weights, the weight variable of the model.
   - $(math_dict[:k_budget]) The model bounds it below by ``k_{\\min}``.
-  - $(math_dict[:k_min]) [`risk_budgeting_scale_floor`](@ref) sizes it, and a stated `kmin` replaces it.
+  - $(math_dict[:k_min]) [`risk_budgeting_scale_floor`](@ref) gives it.
   - $(math_dict[:R_w]) With many measures it is the scalarised risk of the model.
   - ``RC_{i}(\\boldsymbol{w})``: Risk contribution of asset ``i``.
   - ``\\boldsymbol{b}``: Budget of the assets, `rba.rkb`.
@@ -678,7 +672,7 @@ Where:
   - ``\\lambda``: Multiplier of the row of the logarithm.
   - ``\\boldsymbol{y}^{+}``, ``\\boldsymbol{y}^{-}``: Long and short parts of the unscaled weights.
   - ``\\boldsymbol{g}``: Binary vector. ``g_{i} = 1`` lets asset ``i`` be long, and ``g_{i} = 0`` lets it be short.
-  - ``M``: Big-M constant, `opt.ss`.
+  - ``M``: Big-M constant, `opt.big_m`.
   - $(math_dict[:B_loadings])
   - ``\\tilde{\\mathbf{B}}``: Basis of the kernel of ``\\mathbf{B}^\\intercal``, the ``N - N_{f}`` directions that the loadings do not span.
   - ``\\boldsymbol{y}_{f}``, ``\\tilde{\\boldsymbol{y}}_{af}``: Factor exposures and off-factor weights, both unscaled.
@@ -696,20 +690,20 @@ $(DocStringExtensions.FIELDS)
     RiskBudgeting(;
         opt::JuMPOptimiser,
         r::TD{<:RM_VecRM} = Variance(),
-        rba::TD{<:RiskBudgetingAlgorithm} = AssetRiskBudgeting(),
-        wi::TD_Option{<:VecNum} = nothing,
-        kmin::Option{<:Number} = nothing,
+        rba::TD{<:AbstractRiskBudgetingAlgorithm} = AssetRiskBudgeting(),
+        w_ini::TD_Option{<:VecNum} = nothing,
+        min_k::Union{Number, Function, ScaleFloorEstimate} = ScaleFloorEstimate(),
         kest::RiskBudgetingScaleEstimate = RiskBudgetingScaleEstimate(),
         fb::TDO_Option{<:OptE_Opt} = nothing
     ) -> RiskBudgeting
 
-Keywords correspond to the struct's fields. A field of the type [`TD`](@ref), [`TD_Option`](@ref) or [`TDO_Option`](@ref) can hold a [`TimeDependent`](@ref) schedule in place of a static value. The risk measures, the budgeting algorithm with its budget, the initial weights and the fallback define the problem, so a cross-validation fold loop resolves them for each fold. An `optimise` outside a fold loop uses the static default of each field. The default of `wi`, of `kmin` and of `fb` is `nothing`.
+Keywords correspond to the struct's fields. A field of the type [`TD`](@ref), [`TD_Option`](@ref) or [`TDO_Option`](@ref) can hold a [`TimeDependent`](@ref) schedule in place of a static value. The risk measures, the budgeting algorithm with its budget, the initial weights and the fallback define the problem, so a cross-validation fold loop resolves them for each fold. An `optimise` outside a fold loop uses the static default of each field. The default of `w_ini` and of `fb` is `nothing`.
 
 ## Validation
 
   - If `r` is a vector: `!isempty(r)`.
-  - If `wi` is provided: `!isempty(wi)`.
-  - If `kmin` is provided: `kmin >= 0`.
+  - If `w_ini` is provided: `!isempty(w_ini)`.
+  - If `min_k` is provided: `min_k >= 0`.
   - A schedule in `fb`: `bind !== :nearest`.
   - The constructor refuses a risk expression that is identically zero, because every portfolio that meets the row of the logarithm is then optimal. A [`NoRisk`](@ref) measure gives such an expression, and so does `settings.rke = false` on every measure.
   - If `r` holds a [`DataBenchmarkTracking`](@ref): `opt.pe` must not state `x_src = ExcessSource()`, see [`assert_data_benchmark_prior`](@ref).
@@ -730,7 +724,7 @@ Keywords correspond to the struct's fields. A field of the type [`TD`](@ref), [`
   - The method reads the returns matrix `X` as its third argument. When `opt.pe` holds a prior result, the method uses `opt.pe.X` in place of `X`. So the views of the children read the observations of the prior, and not the matrix of the caller.
   - `opt` and `r` recurse through [`port_opt_view`](@ref) with that matrix. `rba` recurses with the indices alone.
   - `fb` recurses through [`view_child`](@ref) with that matrix.
-  - `wi` is sliced to the selected assets.
+  - `w_ini` is sliced to the selected assets.
 
 ## Observation weight parameters
 
@@ -747,7 +741,7 @@ Keywords correspond to the struct's fields. A field of the type [`TD`](@ref), [`
   - [`RiskBudgetingResult`](@ref)
   - [`scalarise_risk_expression!`](@ref)
   - [`set_risk_constraints!`](@ref)
-  - [`RiskJuMPOptimisationEstimator`](@ref)
+  - [`AbstractRiskJuMPOptimisationEstimator`](@ref)
   - [`MeanRisk`](@ref)
   - [`RelaxedRiskBudgeting`](@ref)
   - [`AssetRiskBudgeting`](@ref)
@@ -765,7 +759,7 @@ Keywords correspond to the struct's fields. A field of the type [`TD`](@ref), [`
   - $(ref_dict[:roncalliweisang2012]) Equation 2, Theorem 1, Problem 8, and Section 4.1.1.
   - $(ref_dict[:cajas2025]) Sections 10.1.3, 10.1.4 and 10.2.2, for the variable ``k`` that scales the weights.
 """
-@propagatable @concrete struct RiskBudgeting <: RiskJuMPOptimisationEstimator
+@propagatable @concrete struct RiskBudgeting <: AbstractRiskJuMPOptimisationEstimator
     """
     $(field_dict[:opt_jmp])
     """
@@ -781,11 +775,11 @@ Keywords correspond to the struct's fields. A field of the type [`TD`](@ref), [`
     """
     $(field_dict[:wi])
     """
-    wi
+    w_ini
     """
     $(field_dict[:kmin_rb])
     """
-    kmin
+    min_k
     """
     The factors of the estimate of the ceiling of ``k``, which sizes the big-M constant of a mixed-integer row, a [`RiskBudgetingScaleEstimate`](@ref).
     """
@@ -795,36 +789,36 @@ Keywords correspond to the struct's fields. A field of the type [`TD`](@ref), [`
     """
     @fprop fb
     function RiskBudgeting(opt::JuMPOptimiser, r::TD{<:RM_VecRM},
-                           rba::TD{<:RiskBudgetingAlgorithm}, wi::TD_Option{<:VecNum},
-                           kmin::Option{<:Number}, kest::RiskBudgetingScaleEstimate,
-                           fb::TDO_Option{<:OptE_Opt})
+                           rba::TD{<:AbstractRiskBudgetingAlgorithm},
+                           w_ini::TD_Option{<:VecNum},
+                           min_k::Union{Number, Function, ScaleFloorEstimate},
+                           kest::RiskBudgetingScaleEstimate, fb::TDO_Option{<:OptE_Opt})
         assert_no_nearest_bind_optimiser_schedule(fb, :fb, :RiskBudgeting)
         if isa(r, AbstractVector)
             @argcheck(!isempty(r), IsEmptyError("r cannot be empty"))
         end
         assert_risk_measure_required(r, :RiskBudgeting; flag = zero_risk_expression_flag)
-        if isa(wi, VecNum)
-            @argcheck(!isempty(wi), IsEmptyError("wi cannot be empty"))
+        if isa(w_ini, VecNum)
+            @argcheck(!isempty(w_ini), IsEmptyError("w_ini cannot be empty"))
         end
-        if !isnothing(kmin)
-            @argcheck(kmin >= zero(kmin), DomainError(kmin, "kmin must be >= 0"))
-        end
+        assert_nonempty_nonneg_finite_val(min_k, :min_k)
         assert_time_dependent_substitution(RiskBudgeting,
-                                           (; opt, r, rba, wi, kmin, kest, fb),
+                                           (; opt, r, rba, w_ini, min_k, kest, fb),
                                            risk_budgeting_td_defaults())
         assert_data_benchmark_prior(r, opt.pe, :r, :RiskBudgeting, "opt.pe")
-        est = new{typeof(opt), typeof(r), typeof(rba), typeof(wi), typeof(kmin),
-                  typeof(kest), typeof(fb)}(opt, r, rba, wi, kmin, kest, fb)
+        est = new{typeof(opt), typeof(r), typeof(rba), typeof(w_ini), typeof(min_k),
+                  typeof(kest), typeof(fb)}(opt, r, rba, w_ini, min_k, kest, fb)
         warn_raw_readers(est)
         return est
     end
 end
 function RiskBudgeting(; opt::JuMPOptimiser, r::TD{<:RM_VecRM} = Variance(),
-                       rba::TD{<:RiskBudgetingAlgorithm} = AssetRiskBudgeting(),
-                       wi::TD_Option{<:VecNum} = nothing, kmin::Option{<:Number} = nothing,
+                       rba::TD{<:AbstractRiskBudgetingAlgorithm} = AssetRiskBudgeting(),
+                       w_ini::TD_Option{<:VecNum} = nothing,
+                       min_k::Union{Number, Function, ScaleFloorEstimate} = ScaleFloorEstimate(),
                        kest::RiskBudgetingScaleEstimate = RiskBudgetingScaleEstimate(),
                        fb::TDO_Option{<:OptE_Opt} = nothing)::RiskBudgeting
-    return RiskBudgeting(opt, r, rba, wi, kmin, kest, fb)
+    return RiskBudgeting(opt, r, rba, w_ini, min_k, kest, fb)
 end
 function time_dependent_field_defaults(::RiskBudgeting)::NamedTuple
     return risk_budgeting_td_defaults()
@@ -882,12 +876,12 @@ function port_opt_view(rb::RiskBudgeting, i, X::MatNum, args...)::RiskBudgeting
     opt = port_opt_view(rb.opt, i, X)
     r = port_opt_view(rb.r, i, X)
     rba = port_opt_view(rb.rba, i)
-    wi = nothing_scalar_array_view(rb.wi, i)
-    return RiskBudgeting(; opt = opt, r = r, rba = rba, wi = wi, kmin = rb.kmin,
+    wi = nothing_scalar_array_view(rb.w_ini, i)
+    return RiskBudgeting(; opt = opt, r = r, rba = rba, w_ini = wi, min_k = rb.min_k,
                          kest = rb.kest, fb = view_child(rb.fb, i, X))
 end
 """
-    risk_budget_universe_key(rba::RiskBudgetingAlgorithm,
+    risk_budget_universe_key(rba::AbstractRiskBudgetingAlgorithm,
                              N::Integer) -> Option{<:AbstractString}
 
 Return the key of the universe a named risk budget resolves against, or `nothing` for the asset frame.
@@ -927,11 +921,13 @@ end
 """
     risk_budgeting_scale_floor(rb::RiskBudgeting) -> Number
 
-Return the lower bound ``k_{\\min}`` of the variable ``k`` that scales the weights of a [`RiskBudgeting`](@ref): `rb.kmin` when the caller states it, and a size derived from the budget of `rb.opt` otherwise.
+Return the lower bound ``k_{\\min}`` of the variable ``k`` that scales the weights of a [`RiskBudgeting`](@ref): `rb.min_k` when it is a number, and otherwise the number that the rule gives for the budget of `rb.opt`.
 
 The floor closes the collapse of the scale. A positive budget fixes ``\\boldsymbol{1}^\\intercal \\boldsymbol{y} = b_{g} k``. In an orthant whose solution has a negative sum, the solve then drives ``k`` toward zero, and the weights ``\\boldsymbol{w} = \\boldsymbol{y} / k`` grow without bound. A finite weight bound or a finite short budget stops the collapse. Without them only the tolerance of the solver stops it. On the floor, the weights miss the budget, and a ``k`` on the floor is the signal of that case.
 
-``1 / b_{g}^{+}`` is the floor of a long-only book. The row of the logarithm and the weighted inequality of the arithmetic and the geometric means give ``\\boldsymbol{1}^\\intercal \\boldsymbol{y} \\geq 1``, so no long-only model can fix ``k`` below it. A long-short book, or the factor form, has no such bound, so the factor ``10^{-4}`` is a margin with two limits. It must be below the smallest scale that a well-posed model fixes, which is ``0.46 / b_{g}^{+}`` as measured over the risk budgeting tests. It must be above the scale where the solver stops on a collapse, measured at ``2.2 \\times 10^{-6}``. It is the margin of the floor of [`MaximumRatio`](@ref).
+``1 / b_{g}^{+}`` is the floor of a long-only book. The row of the logarithm and the weighted inequality of the arithmetic and the geometric means give ``\\boldsymbol{1}^\\intercal \\boldsymbol{y} \\geq 1``, so no long-only model can fix ``k`` below it. A long-short book, or the factor form, has no such bound.
+
+The `margin` of [`ScaleFloorEstimate`](@ref), ``10^{-4}`` by default, has two limits. It must be below the smallest scale that a well-posed model fixes, which is ``0.46 / b_{g}^{+}`` as measured over the risk budgeting tests. It must be above the scale where the solver stops on a collapse, measured at ``2.2 \\times 10^{-6}``. It is the margin of the floor of [`MaximumRatio`](@ref).
 
 With no budget, or a budget with no upper bound, no row ties ``k`` to the sum of the weights, and ``b_{g}^{+} = \\infty`` gives ``k_{\\min} = 0``. A zero budget does not read ``k``, and it also gives ``k_{\\min} = 0``.
 
@@ -940,7 +936,7 @@ With no budget, or a budget with no upper bound, no row ties ``k`` to the sum of
 ```math
 \\begin{align}
 k_{\\min} &= \\begin{cases}
-10^{-4} / \\lvert b_{g}^{+} \\rvert & \\text{if } 0 < \\lvert b_{g}^{+} \\rvert < \\infty\\,, \\\\
+m / \\lvert b_{g}^{+} \\rvert & \\text{if } 0 < \\lvert b_{g}^{+} \\rvert < \\infty\\,, \\\\
 0 & \\text{otherwise}\\,.
 \\end{cases}
 \\end{align}
@@ -948,34 +944,30 @@ k_{\\min} &= \\begin{cases}
 
 Where:
 
-  - $(math_dict[:k_min]) A stated `rb.kmin` replaces the formula.
+  - $(math_dict[:k_min]) A number or a function in `rb.min_k` replaces the formula. A function takes ``\\lvert b_{g}^{+} \\rvert``.
+  - ``m``: The `margin` of the [`ScaleFloorEstimate`](@ref).
   - ``b_{g}^{+}``: The upper bound of the budget `rb.opt.bgt`, from [`budget_upper_bound`](@ref).
 
 # Arguments
 
-  - `rb::RiskBudgeting`: The optimiser, whose `kmin` overrides the size above.
+  - `rb::RiskBudgeting`: The optimiser, whose `min_k` gives the floor.
 
 # Returns
 
-  - `kmin::Number`: The lower bound of ``k``.
+  - `min_k::Number`: The lower bound of ``k``.
 
 # Related
 
   - [`RiskBudgeting`](@ref)
+  - [`ScaleFloorEstimate`](@ref)
   - [`_set_risk_budgeting_constraints!`](@ref)
   - [`set_maximum_ratio_scale_floor!`](@ref)
   - [`budget_upper_bound`](@ref)
 """
 function risk_budgeting_scale_floor(rb::RiskBudgeting)
-    return risk_budgeting_scale_floor(rb, rb.kmin)
-end
-function risk_budgeting_scale_floor(::RiskBudgeting, kmin::Number)
-    return kmin
-end
-function risk_budgeting_scale_floor(rb::RiskBudgeting, ::Nothing)
-    bg = abs(budget_upper_bound(rb.opt.bgt))
-    kmin = 1e-4 / bg
-    return ifelse(iszero(bg), zero(kmin), kmin)
+    min_k = resolve_value(rb.min_k, abs(budget_upper_bound(rb.opt.bgt)))
+    assert_nonempty_nonneg_finite_val(min_k, :min_k)
+    return min_k
 end
 """
     unscaled_weights(b::VecNum, v::VecNum) -> Vector
@@ -1248,11 +1240,11 @@ The method dispatches on the formulation of `rb.rba`. Each method registers the 
 Where:
 
   - ``\\boldsymbol{y}``: Unscaled weights.
-  - ``\\boldsymbol{z}``: Orthant vector `rb.rba.alg.z`.
+  - ``\\boldsymbol{z}``: Orthant vector `rb.rba.formulation.z`.
   - ``\\boldsymbol{y}^{+}``, ``\\boldsymbol{y}^{-}``: Long and short parts of ``\\boldsymbol{y}``.
   - ``\\boldsymbol{y}_{f}``, ``\\tilde{\\boldsymbol{y}}_{af}``: Factor exposures and off-factor weights.
   - ``\\boldsymbol{g}``: Binary vector of the long gates.
-  - ``M``: Big-M constant, `rb.opt.ss`.
+  - ``M``: Big-M constant, `rb.opt.big_m`.
 
 # Arguments
 
@@ -1285,7 +1277,7 @@ function set_risk_budgeting_constraints!(model::JuMP.Model,
                                                                                 <:LogRiskBudgeting{Nothing}},
                                                            <:Any}, pr::AbstractPriorResult,
                                          wb::WeightBounds, args...)
-    set_w!(model, pr.X, rb.wi)
+    set_w!(model, pr.X, rb.w_ini)
     rkb = _set_risk_budgeting_constraints!(model, rb, get_w(model); strict = rb.opt.strict)
     assert_long_only_weight_bounds(wb)
     return ResolvedAssetRiskBudgeting(; rkb = rkb)
@@ -1297,8 +1289,8 @@ function set_risk_budgeting_constraints!(model::JuMP.Model,
                                                                                 <:LogRiskBudgeting{<:VecInt}},
                                                            <:Any}, pr::AbstractPriorResult,
                                          wb::WeightBounds, args...)
-    set_w!(model, pr.X, rb.wi)
-    z = rb.rba.alg.z
+    set_w!(model, pr.X, rb.w_ini)
+    z = rb.rba.formulation.z
     @argcheck(length(z) == length(get_w(model)),
               DimensionMismatch("z ($(length(z))) must match w ($(length(get_w(model)))))"))
     w = z .* get_w(model)
@@ -1313,14 +1305,13 @@ function set_risk_budgeting_constraints!(model::JuMP.Model,
                                          pr::AbstractPriorResult, wb::WeightBounds,
                                          rd::Option{<:ReturnsResult})
     b1, _, rr = set_factor_risk_contribution_constraints!(model, rb.rba.re, rd, pr,
-                                                          rb.rba.flag, rb.wi;
-                                                          hedge = rb.rba.hedge)
+                                                          rb.rba.off_factor, rb.w_ini)
     rkb = _set_risk_budgeting_constraints!(model, rb, shared_get(model, :w1);
                                            strict = rb.opt.strict)
     return ResolvedFactorRiskBudgeting(; rkb = rkb, b1 = b1, rr = rr)
 end
 """
-    set_rb_mip_w!(model::JuMP.Model, X::MatNum, alg::HeldSideFormulation)
+    set_rb_mip_w!(model::JuMP.Model, X::MatNum, alg::AbstractHeldSideFormulation)
 
 Register the long and short parts of the weights of [`MixedIntegerRiskBudgeting`](@ref), and the weights as their difference.
 
@@ -1342,7 +1333,7 @@ The weights are an expression of the parts, so the function records the [`Weight
 
   - `model::JuMP.Model`: The model.
   - `X::MatNum`: Returns matrix. The function reads its number of columns.
-  - `alg::HeldSideFormulation`: The rule of the formulation, its field `alg`.
+  - `alg::AbstractHeldSideFormulation`: The rule of the formulation, its field `held_side`.
 
 # Returns
 
@@ -1355,13 +1346,13 @@ The weights are an expression of the parts, so the function records the [`Weight
   - [`WeightsFromParts`](@ref)
   - [`RiskBudgeting`](@ref)
 """
-function set_rb_mip_w!(model::JuMP.Model, X::MatNum, alg::HeldSideFormulation)
+function set_rb_mip_w!(model::JuMP.Model, X::MatNum, alg::AbstractHeldSideFormulation)
     N = size(X, 2)
     JuMP.@variable(model, lw[1:N] >= 0)
     JuMP.@variable(model, sw[1:N] >= 0)
     JuMP.@expression(model, w, lw - sw)
     JuMP.@expression(model, w_obj, lw + sw)
-    set_decomposition_contract!(model, WeightsFromParts(; held = true, alg = alg))
+    set_decomposition_contract!(model, WeightsFromParts(; held = true, held_side = alg))
     return nothing
 end
 function set_risk_budgeting_constraints!(model::JuMP.Model,
@@ -1371,13 +1362,13 @@ function set_risk_budgeting_constraints!(model::JuMP.Model,
                                                                                 <:MixedIntegerRiskBudgeting},
                                                            <:Any}, pr::AbstractPriorResult,
                                          wb::WeightBounds, args...)
-    set_rb_mip_w!(model, pr.X, rb.rba.alg.alg)
+    set_rb_mip_w!(model, pr.X, rb.rba.formulation.held_side)
     rkb = _set_risk_budgeting_constraints!(model, rb, shared_get(model, :w_obj);
                                            strict = rb.opt.strict)
     return ResolvedAssetRiskBudgeting(; rkb = rkb)
 end
 """
-    _optimise(rb::RiskBudgeting, rd::Option{<:ReturnsResult} = nothing; str_names::Bool = false,
+    optimise_once(rb::RiskBudgeting, rd::Option{<:ReturnsResult} = nothing; str_names::Bool = false,
               save::Bool = true, blocks::Tuple = (), kwargs...) -> RiskBudgetingResult
 
 Build the model of a [`RiskBudgeting`](@ref), solve it, and return its result.
@@ -1416,9 +1407,9 @@ Build the model of a [`RiskBudgeting`](@ref), solve it, and return its result.
   - [`set_risk_budgeting_constraints!`](@ref)
   - [`RiskBudgetingResult`](@ref)
 """
-function _optimise(rb::RiskBudgeting, rd::Option{<:ReturnsResult} = nothing;
-                   str_names::Bool = false, save::Bool = true, blocks::Tuple = (),
-                   kwargs...)
+function optimise_once(rb::RiskBudgeting, rd::Option{<:ReturnsResult} = nothing;
+                       str_names::Bool = false, save::Bool = true, blocks::Tuple = (),
+                       kwargs...)
     rb = reset_time_dependent_estimator(rb)
     attrs = resolve_jump_optimiser(rb.opt, rd; blocks = blocks, kwargs...)
     # The bundle reduced what it carries. The head carries the rest — an initial weight

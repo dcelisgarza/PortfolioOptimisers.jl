@@ -436,9 +436,9 @@ end
     # `missing`; the field's type is read off the cells it keeps.
     pnull = asset_panel([NumericPanelInput(; name = "a",
                                            vals = Union{Nothing, Float64}[1.0, nothing],
-                                           alg = ConstantPanelFill(; val = -1.0)),
+                                           fill = ConstantPanelFill(; val = -1.0)),
                          CategoricalPanelInput(; name = "s", vals = Any["x", nothing],
-                                               alg = ConstantPanelFill(; val = "x"))])
+                                               fill = ConstantPanelFill(; val = "x"))])
     @test PortfolioOptimisers.panel_field(pnull, "a").vals == [1.0, -1.0]
     @test eltype(PortfolioOptimisers.panel_field(pnull, "a").vals) === Float64
     @test PortfolioOptimisers.panel_field(pnull, "a").omsk == [true, false]
@@ -449,30 +449,30 @@ end
     # A categorical input is filled with a label, so a policy whose val is the numeric
     # default is refused at construction rather than minting a level named "0.0".
     @test_throws ArgumentError CategoricalPanelInput(; name = "s", vals = ["a", missing],
-                                                     alg = ForwardPanelFill())
+                                                     fill = ForwardPanelFill())
     @test_throws ArgumentError CategoricalPanelInput(; name = "s", vals = ["a", missing],
-                                                     alg = ConstantPanelFill())
+                                                     fill = ConstantPanelFill())
     @test_throws ArgumentError CategoricalPanelInput(; name = "s", vals = ["a", missing],
-                                                     alg = BackwardPanelFill(; val = 1))
+                                                     fill = BackwardPanelFill(; val = 1))
     @test isa(CategoricalPanelInput(; name = "s", vals = ["a", missing],
-                                    alg = ForwardPanelFill(; val = "a")),
+                                    fill = ForwardPanelFill(; val = "a")),
               CategoricalPanelInput)
     # A numeric or a tensor input refuses a string val at construction, also when no
     # cell takes it, and not with a conversion error at the first cell that does.
     @test_throws ArgumentError NumericPanelInput(; name = "x", vals = [1.0 missing],
-                                                 alg = ConstantPanelFill(; val = "a"))
+                                                 fill = ConstantPanelFill(; val = "a"))
     @test_throws ArgumentError TensorPanelInput(; name = "b", vals = ones(2, 1, 2),
                                                 axis = "f", labels = ["s"],
-                                                alg = ForwardPanelFill(; val = "a"))
+                                                fill = ForwardPanelFill(; val = "a"))
     # A constant fill types each column alike, so a first column with no blank does not
     # fix the type of the field before a later column takes a wider val.
     vint = Union{Missing, Int}[1 1; 2 missing; 3 3]
     pint = asset_panel([NumericPanelInput(; name = "x", vals = vint,
-                                          alg = ConstantPanelFill(; val = 0.5))])
+                                          fill = ConstantPanelFill(; val = 0.5))])
     @test PortfolioOptimisers.panel_field(pint, "x").vals == [1.0 1.0; 2.0 0.5; 3.0 3.0]
     @test eltype(PortfolioOptimisers.panel_field(pint, "x").vals) === Float64
     pkeep = asset_panel([NumericPanelInput(; name = "x", vals = vint,
-                                           alg = ConstantPanelFill(; val = 0))])
+                                           fill = ConstantPanelFill(; val = 0))])
     # An integer field converts to its float type at construction (#1972).
     @test eltype(PortfolioOptimisers.panel_field(pkeep, "x").vals) === Float64
 
@@ -498,7 +498,7 @@ end
           [1.0, 1.0, 2.0, 2.0, 2.0, 0.0]
 
     # The default `nothing` refuses a blank and passes a complete column through.
-    @test isnothing(NumericPanelInput(; name = "f", vals = [1.0, 2.0]).alg)
+    @test isnothing(NumericPanelInput(; name = "f", vals = [1.0, 2.0]).fill)
     @test_throws "its fill policy is nothing, which refuses one" PortfolioOptimisers.panel_fill(nothing,
                                                                                                 v,
                                                                                                 nothing,
@@ -519,7 +519,7 @@ struct Test06bPanelInput <: PortfolioOptimisers.AbstractPanelFieldInput
     alg::Any
 end
 function test06b_numeric(inp::Test06bPanelInput)
-    return NumericPanelInput(; name = inp.name, vals = inp.vals, alg = inp.alg)
+    return NumericPanelInput(; name = inp.name, vals = inp.vals, fill = inp.alg)
 end
 PortfolioOptimisers.panel_input_is_static(::Test06bPanelInput) = false
 function PortfolioOptimisers.panel_resolve(inp::Test06bPanelInput, ::Any = nothing)
@@ -537,7 +537,7 @@ end
     # The check of the type of val reads only the policies of the library, so a categorical
     # input takes a policy that carries no field val.
     inp = CategoricalPanelInput(; name = "s", vals = ["a", missing],
-                                alg = Test06bPanelFill())
+                                fill = Test06bPanelFill())
     f = panel_field(asset_panel([inp]), "s")
     @test f.levels == ["a"]
     @test f.codes == [1, 1]
@@ -550,7 +550,7 @@ end
     x = [collect(1.0:12.0) collect(21.0:32.0)]
     x[5:8, 1] .= NaN
     build(alg; m = amsk) = panel_field(asset_panel([NumericPanelInput(; name = "x",
-                                                                      vals = x, alg = alg)];
+                                                                      vals = x, fill = alg)];
                                                    amsk = m, emsk = m), "x")
     f = build(ForwardPanelFill(; val = -1.0))
     # Nothing crosses the stretch: cell 8 has nothing to carry on its own side of it, and the
@@ -572,7 +572,7 @@ end
     y[4:7, 1] .= NaN
     y[5:7, 1] .= [50.0, 60.0, 70.0]
     b = panel_field(asset_panel([NumericPanelInput(; name = "y", vals = y,
-                                                   alg = BackwardPanelFill(; val = -1.0))];
+                                                   fill = BackwardPanelFill(; val = -1.0))];
                                 amsk = amsk, emsk = amsk), "y")
     # An observed inactive cell carries within its own stretch, and never into the active one.
     @test b.vals[4:8, 1] == [-1.0, 50.0, 60.0, 70.0, 9.0]
@@ -580,13 +580,13 @@ end
     t = permutedims(cat(x, x .+ 100; dims = 3), (2, 3, 1))
     tf = panel_field(asset_panel([TensorPanelInput(; name = "t", vals = t, axis = "f",
                                                    labels = ["a", "b"],
-                                                   alg = ForwardPanelFill(; val = -1.0))];
+                                                   fill = ForwardPanelFill(; val = -1.0))];
                                  amsk = amsk, emsk = amsk), "t")
     @test tf.vals[1, 1, 5:8] == fill(-1.0, 4)
     @test tf.vals[1, 2, 5:8] == fill(-1.0, 4)
     @test tf.vals[2, :, :] == t[2, :, :]
     # The resolution with no mask, its default, makes the column one stretch.
-    inp = NumericPanelInput(; name = "x", vals = x, alg = ForwardPanelFill(; val = -1.0))
+    inp = NumericPanelInput(; name = "x", vals = x, fill = ForwardPanelFill(; val = -1.0))
     @test PortfolioOptimisers.panel_resolve(inp)[1][8, 1] == 4.0
     @test PortfolioOptimisers.panel_resolve(inp, amsk)[1][8, 1] == -1.0
     # A mask of the wrong shape is refused before the fill reads it.
@@ -596,11 +596,11 @@ end
     # An extension's input and policy that ignore the mask slot read no mask.
     ext = Test06bPanelInput("x", x, ForwardPanelFill(; val = -1.0))
     @test panel_field(asset_panel([ext]; amsk = amsk, emsk = amsk), "x").vals[8, 1] == 4.0
-    own = NumericPanelInput(; name = "x", vals = x, alg = Test06bPanelFill())
+    own = NumericPanelInput(; name = "x", vals = x, fill = Test06bPanelFill())
     @test PortfolioOptimisers.panel_resolve(own, amsk)[1][8, 1] == 4.0
     # A cell-wise policy reads no mask, and `nothing` names the position in the whole column.
     c = panel_field(asset_panel([NumericPanelInput(; name = "x", vals = x,
-                                                   alg = ConstantPanelFill(; val = -1.0))];
+                                                   fill = ConstantPanelFill(; val = -1.0))];
                                 amsk = amsk, emsk = amsk), "x")
     @test c.vals[5:8, 1] == fill(-1.0, 4)
     err = try
@@ -622,7 +622,7 @@ end
                                                     axis = "f", labels = ["a"])
 
     num = NumericPanelInput(; name = "mcap", vals = [missing 2.0; 3.0 4.0],
-                            alg = ForwardPanelFill(; val = -1.0))
+                            fill = ForwardPanelFill(; val = -1.0))
     @test !PortfolioOptimisers.panel_input_is_static(num)
     v, o = PortfolioOptimisers.panel_resolve(num)
     @test v == [-1.0 2.0; 3.0 4.0]
@@ -632,7 +632,7 @@ end
     @test nf.omsk == o
 
     cats = CategoricalPanelInput(; name = "sector", vals = [missing "E"; "T" "E"],
-                                 alg = ConstantPanelFill(; val = "U"))
+                                 fill = ConstantPanelFill(; val = "U"))
     cv, co = PortfolioOptimisers.panel_resolve(cats)
     @test cv == ["U" "E"; "T" "E"]
     @test co == [false true; true true]
@@ -650,7 +650,7 @@ end
     # observation, as in the v0.33 case `observations × assets × labels` it permutes.
     ten = TensorPanelInput(; name = "beta", vals = reshape([1.0, 3.0, NaN, 4.0], 1, 2, 2),
                            axis = "factor", labels = ["a", "b"],
-                           alg = ConstantPanelFill(; val = 0.0))
+                           fill = ConstantPanelFill(; val = 0.0))
     tv, to = PortfolioOptimisers.panel_resolve(ten)
     @test tv == reshape([1.0, 3.0, 0.0, 4.0], 1, 2, 2)
     @test to == reshape([true, true, false, true], 1, 2, 2)
@@ -659,7 +659,7 @@ end
 
     # A static input carries one axis fewer, and resolves cell by cell.
     sn = NumericPanelInput(; name = "mcap", vals = [1.0, missing, 3.0],
-                           alg = ConstantPanelFill(; val = 0.0))
+                           fill = ConstantPanelFill(; val = 0.0))
     @test PortfolioOptimisers.panel_input_is_static(sn)
     sv, so = PortfolioOptimisers.panel_resolve(sn)
     @test sv == [1.0, 0.0, 3.0]
@@ -682,12 +682,12 @@ end
                                                                                              name = "a",
                                                                                              vals = [1.0,
                                                                                                      2.0],
-                                                                                             alg = ForwardPanelFill()))
+                                                                                             fill = ForwardPanelFill()))
     @test isnothing(PortfolioOptimisers.assert_panel_input_fill(sn))
 end
 @testset "asset_panel, the build seam" begin
     pnl = asset_panel([NumericPanelInput(; name = "mcap", vals = [1.0 missing; 3.0 4.0],
-                                         alg = ForwardPanelFill(; val = 0.0)),
+                                         fill = ForwardPanelFill(; val = 0.0)),
                        CategoricalPanelInput(; name = "sector", vals = ["T" "E"; "T" "E"],
                                              levels = ["T", "E"]),
                        TensorPanelInput(; name = "beta",
@@ -718,7 +718,7 @@ end
 
     # The static entry: the rank of the raw values, no mask, and no directional fill.
     sp = asset_panel([NumericPanelInput(; name = "mcap", vals = [1.0, missing, 3.0],
-                                        alg = ConstantPanelFill(; val = 0.0)),
+                                        fill = ConstantPanelFill(; val = 0.0)),
                       CategoricalPanelInput(; name = "sector", vals = ["T", "E", "T"])])
     @test PortfolioOptimisers.panel_is_static(sp)
     @test panel_feature_matrix(sp)[1] == ["mcap", "mcap::observed", "sector=E", "sector=T"]
@@ -757,7 +757,7 @@ end
     @test_throws DomainError PortfolioOptimisers.RepeatedObservations([1.0, 2.0], 0)
     @test_throws ArgumentError asset_panel([NumericPanelInput(; name = "a",
                                                               vals = [1.0, 2.0],
-                                                              alg = BackwardPanelFill())])
+                                                              fill = BackwardPanelFill())])
 
     @test_throws IsEmptyError asset_panel(PortfolioOptimisers.AbstractPanelFieldInput[])
     @test_throws ArgumentError asset_panel([NumericPanelInput(; name = "a",
@@ -772,7 +772,7 @@ end
 @testset "ReturnsResult carries the panel through both views" begin
     pnl = asset_panel([NumericPanelInput(; name = "mcap",
                                          vals = [1.0 2.0 3.0; 4.0 missing 6.0],
-                                         alg = ForwardPanelFill(; val = 0.0))];
+                                         fill = ForwardPanelFill(; val = 0.0))];
                       amsk = [true true false; true true true],
                       emsk = [true false false; true true true])
     nx = ["A", "B", "C"]
@@ -982,7 +982,7 @@ end
     pmiss = asset_panel([NumericPanelInput(; name = "a",
                                            vals = Union{Missing, Float64}[1.0, missing,
                                                                           3.0],
-                                           alg = ConstantPanelFill(; val = 0.0))])
+                                           fill = ConstantPanelFill(; val = 0.0))])
     @test eltype(PortfolioOptimisers.panel_field(pmiss, "a").vals) === Float64
 
     # A heterogeneous raw field promotes over its cells. Issue #1972 removed the integer
@@ -1012,7 +1012,7 @@ end
     # to Float64 only on a panel with no numeric or tensor field at all (Q6, #802).
     pmsk = asset_panel([NumericPanelInput(; name = "a",
                                           vals = Union{Missing, Float32}[1, missing, 3],
-                                          alg = ConstantPanelFill(; val = 0.0f0))])
+                                          fill = ConstantPanelFill(; val = 0.0f0))])
     @test eltype(feature_matrix(pmsk)) === Float32
     @test eltype(feature_matrix(pmsk, ["a" => :observed])) === Float32
 
@@ -1037,18 +1037,18 @@ end
     # A directional fill keeps the column's own type where it writes nothing, and widens
     # to the fill value's type only where it wrote it.
     pfwd = asset_panel([NumericPanelInput(; name = "a", vals = Float32[1 2; 3 4],
-                                          alg = ForwardPanelFill()),
+                                          fill = ForwardPanelFill()),
                         NumericPanelInput(; name = "b", vals = [1 2; 3 4],
-                                          alg = BackwardPanelFill())]; amsk = trues(2, 2))
+                                          fill = BackwardPanelFill())]; amsk = trues(2, 2))
     @test eltype(PortfolioOptimisers.panel_field(pfwd, "a").vals) === Float32
     # An integer column converts to its float type at the field (#1972).
     @test eltype(PortfolioOptimisers.panel_field(pfwd, "b").vals) === Float64
     pgap = asset_panel([NumericPanelInput(; name = "a",
                                           vals = Union{Missing, Float32}[1 missing; 3 4],
-                                          alg = ForwardPanelFill(; val = 0.0f0)),
+                                          fill = ForwardPanelFill(; val = 0.0f0)),
                         NumericPanelInput(; name = "b",
                                           vals = Union{Missing, Float32}[1 missing; 3 4],
-                                          alg = ForwardPanelFill())]; amsk = trues(2, 2))
+                                          fill = ForwardPanelFill())]; amsk = trues(2, 2))
     @test eltype(PortfolioOptimisers.panel_field(pgap, "a").vals) === Float32
     @test eltype(PortfolioOptimisers.panel_field(pgap, "b").vals) === Float64
 end
@@ -1729,7 +1729,7 @@ stored type and the two policies.
     amsk = [true false; true true; true true]
     pnl = asset_panel([NumericPanelInput(; name = "mcap",
                                          vals = [1.0 NaN; 3.0 4.0; NaN 6.0],
-                                         alg = ForwardPanelFill(; val = 0.0)),
+                                         fill = ForwardPanelFill(; val = 0.0)),
                        NumericPanelInput(; name = "f32", vals = Float32[1 2; 3 4; 5 6]),
                        CategoricalPanelInput(; name = "sector",
                                              vals = ["a" "b"; "b" "b"; "a" "a"])];
@@ -1825,7 +1825,7 @@ stored type and the two policies.
         # Asset 1 has a leading blank, which the forward fill resolves to its placeholder.
         pp = asset_panel([NumericPanelInput(; name = "m",
                                             vals = [NaN 2.0; 3.0 NaN; 5.0 6.0],
-                                            alg = ForwardPanelFill(; val = -7.0))])
+                                            fill = ForwardPanelFill(; val = -7.0))])
         f = panel_field(pp, "m")
         @test f.pmsk == [true false; false false; false false]
         @test isequal(panel_field_values(pp, "m"), [NaN 2.0; 3.0 NaN; 5.0 6.0])
@@ -2235,16 +2235,16 @@ end
     amsk = Bool[1 1; 1 1; 0 1]
     pnl = asset_panel([NumericPanelInput(; name = "mcap",
                                          vals = [NaN 1.0; 2.0 NaN; 3.0 NaN],
-                                         alg = ForwardPanelFill()),
+                                         fill = ForwardPanelFill()),
                        CategoricalPanelInput(; name = "sector",
                                              vals = [missing "a"; "b" "a"; "b" missing],
-                                             alg = ForwardPanelFill(; val = "z")),
+                                             fill = ForwardPanelFill(; val = "z")),
                        TensorPanelInput(; name = "beta", axis = "factor",
                                         labels = ["u", "v"],
                                         vals = permutedims(cat([NaN 1.0; 2.0 3.0; 4.0 5.0],
                                                                [1.0 NaN; 2.0 3.0; 4.0 5.0];
                                                                dims = 3), (2, 3, 1)),
-                                        alg = ForwardPanelFill())]; amsk = amsk)
+                                        fill = ForwardPanelFill())]; amsk = amsk)
     @test panel_field(pnl, "mcap").pmsk == Bool[1 0; 0 0; 0 0]
     @test panel_field(pnl, "sector").pmsk == Bool[1 0; 0 0; 0 0]
     mf = panel_manifest(pnl; nx = ["A", "B"])
@@ -2327,7 +2327,7 @@ end
     @test PO.panel_table_eltype([1, 2], tab, ["b=u", "b=v"]) === Float64
     # A cell outside the universe of a long table comes back with a false placeholder mask.
     fp = asset_panel([NumericPanelInput(; name = "m", vals = [NaN 1.0; 2.0 NaN; 3.0 4.0],
-                                        alg = ForwardPanelFill())];
+                                        fill = ForwardPanelFill())];
                      amsk = Bool[1 1; 1 0; 1 1])
     @test panel_field(fp, "m").pmsk == Bool[1 0; 0 1; 0 0]
     fp2 = asset_panel(panel_dataframe(fp; layout = :long), panel_manifest(fp))

@@ -1624,12 +1624,12 @@ StepRangeLen(0.3333333333333333, 0.0, 3)
 
 # Related
 
-  - [`VectorAbstractEstimatorValueAlgorithm`](@ref)
+  - [`AbstractVectorEstimatorValueAlgorithm`](@ref)
   - [`AbstractEstimatorValueAlgorithm`](@ref)
   - [`WeightBoundsEstimator`](@ref)
   - [`WeightBounds`](@ref)
 """
-struct UniformValues <: VectorAbstractEstimatorValueAlgorithm end
+struct UniformValues <: AbstractVectorEstimatorValueAlgorithm end
 """
     estimator_to_val(::UniformValues, sets::UniverseSets, ::Any = nothing,
                      key::Option{<:AbstractString} = nothing;

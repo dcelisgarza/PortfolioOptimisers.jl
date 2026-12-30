@@ -1,24 +1,24 @@
-@windowed_estimator WindowedCokurtosis <: CokurtosisEstimator begin
-    kte::CokurtosisEstimator = Cokurtosis()
+@windowed_estimator WindowedCokurtosis <: AbstractCokurtosisEstimator begin
+    kte::AbstractCokurtosisEstimator = Cokurtosis()
     noun = "Cokurtosis"
     forward = [cokurtosis(::MatNum; mean) => :ckurt]
     doctest = """
     julia> WindowedCokurtosis()
     WindowedCokurtosis
          kte ┼ Cokurtosis
-             │      me ┼ SimpleExpectedReturns
-             │         │   w ┴ nothing
-             │      mp ┼ MatrixProcessing
-             │         │     pdm ┼ PositiveDefinite
-             │         │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-             │         │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-             │         │      dn ┼ nothing
-             │         │      dt ┼ nothing
-             │         │     alg ┼ nothing
-             │         │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
-             │     alg ┼ FullMoment()
-             │       w ┼ nothing
-             │   cache ┴ nothing
+             │          me ┼ SimpleExpectedReturns
+             │             │   w ┴ nothing
+             │          mp ┼ MatrixProcessing
+             │             │      pdm ┼ PositiveDefinite
+             │             │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+             │             │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+             │             │       dn ┼ nothing
+             │             │       dt ┼ nothing
+             │             │   custom ┼ nothing
+             │             │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
+             │   deviation ┼ FullDeviation()
+             │           w ┼ nothing
+             │       cache ┴ nothing
            w ┼ nothing
       window ┼ nothing
         rule ┴ RollingWindow()

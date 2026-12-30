@@ -93,6 +93,150 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
+Gives the warm-up of an exponentially weighted estimator from the half-life of its decay.
+
+An instance is the default `min_obs` and the default `regime_min_obs` of the exponentially weighted estimators. The estimator keeps the rule in the field and calls it with its decay where it reads the count. An estimator that a tuner rebuilds with another decay then takes the warm-up of that decay.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+n_{\\min} &= \\mathrm{round}\\left(\\max\\left(1,\\, f \\max_{k} h_k\\right)\\right)\\,, \\quad h_k = -\\frac{1}{\\log_2 \\lambda_k}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``n_{\\min}``: The warm-up, a count of observations.
+  - ``f``: The factor of the half-life, `factor`.
+  - ``\\lambda_k``: The ``k``-th decay factor of the call. One decay is the usual case. An estimator with two decays passes both, and the slower one sets the warm-up.
+  - ``h_k``: The half-life of ``\\lambda_k``, the count of observations over which a weight falls to one half.
+
+``\\mathrm{round}`` rounds by the field `rounding`. The default `RoundNearestTiesUp` rounds to the nearest integer, and an exact half rounds up. The computed ``-1 / \\log_2 \\lambda`` of ``\\lambda = 2^{-1/h}`` is often a small amount below the integer ``h``. A mode that truncates then loses one observation.
+
+After ``h`` valid observations the weight ``\\lambda^{h}`` that a cold start removes is one half.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    HalfLifeWarmup(; factor::Number = 1, rounding::RoundingMode = RoundNearestTiesUp) -> HalfLifeWarmup
+    HalfLifeWarmup(factor::Number, rounding::RoundingMode) -> HalfLifeWarmup
+
+Keywords correspond to the struct's fields.
+
+## Validation
+
+  - `factor > 0`, and `factor` is finite.
+
+# Examples
+
+```jldoctest
+julia> HalfLifeWarmup()
+HalfLifeWarmup
+    factor ┼ Int64: 1
+  rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
+
+julia> HalfLifeWarmup()(exp2(-inv(40.0)))
+40
+
+julia> HalfLifeWarmup(; factor = 1 / 2)(exp2(-inv(40.0)))
+20
+
+julia> HalfLifeWarmup()(exp2(-inv(40.0)), exp2(-inv(90.0)))
+90
+```
+
+# Related
+
+  - [`decay_half_life`](@ref)
+  - [`half_life_count`](@ref)
+  - [`ExpWeightedExpectedReturns`](@ref)
+  - [`ExpWeightedVariance`](@ref)
+  - [`ExpWeightedCovariance`](@ref)
+  - [`RegimeAdjustedExpWeightedVariance`](@ref)
+  - [`RegimeAdjustedExpWeightedCovariance`](@ref)
+"""
+@concrete struct HalfLifeWarmup <: AbstractAlgorithm
+    """
+    The factor of the half-life. A regime state takes one half, and an estimator of a moment takes one.
+    """
+    factor
+    """
+    $(field_dict[:rounding]) It rounds the scaled half-life to a count of observations.
+    """
+    rounding
+    function HalfLifeWarmup(factor::Number, rounding::RoundingMode)
+        assert_nonempty_gt0_finite_val(factor, :factor)
+        return new{typeof(factor), typeof(rounding)}(factor, rounding)
+    end
+end
+function HalfLifeWarmup(; factor::Number = 1,
+                        rounding::RoundingMode = RoundNearestTiesUp)::HalfLifeWarmup
+    return HalfLifeWarmup(factor, rounding)
+end
+function (w::HalfLifeWarmup)(decays::Number...)::Int
+    return half_life_count(w, maximum(decay_half_life, decays))
+end
+"""
+    half_life_count(w::HalfLifeWarmup, half_life::Number) -> Int
+
+Count of the observations of a half-life under a [`HalfLifeWarmup`](@ref): `factor * half_life` rounded by `rounding`, and at least one.
+
+A caller that holds the half-life passes it here. The decay of a stated half-life does not always give that half-life back, so a call through the decay can round to another count.
+
+# Related
+
+  - [`HalfLifeWarmup`](@ref)
+  - [`half_life_min_obs`](@ref)
+  - [`round_count`](@ref)
+"""
+function half_life_count(w::HalfLifeWarmup, half_life::Number)::Int
+    return round_count(max(1, w.factor * half_life), w.rounding)
+end
+"""
+    const Int_Warmup = Union{Integer, Function, HalfLifeWarmup}
+
+Alias for the warm-up slot of an exponentially weighted estimator: a count of observations, or a rule that gives the count.
+
+[`resolve_value`](@ref) calls a rule with the decay of the estimator, `rule(decay)`. The `min_obs` of a [`RegimeAdjustedExpWeightedCovariance`](@ref) with a `cor_decay` calls it with both decays, `rule(decay, cor_decay)`. A rule returns an `Integer` that is at least one.
+
+# Related
+
+  - [`HalfLifeWarmup`](@ref)
+  - [`assert_warmup`](@ref)
+"""
+const Int_Warmup = Union{Integer, Function, HalfLifeWarmup}
+"""
+    assert_warmup(n::Integer, sym::Symbol, decays::Number...) -> Nothing
+    assert_warmup(rule::Union{Function, HalfLifeWarmup}, sym::Symbol, decays::Number...) -> Nothing
+
+Refuse a warm-up that is not a positive count.
+
+The constructor of the estimator holds the decays, so it checks the count of a rule. No reader of the count checks it again.
+
+# Validation
+
+  - The count is an `Integer`, else a `TypeError` for the count of a rule, and it is positive, else a `DomainError`.
+
+# Related
+
+  - [`Int_Warmup`](@ref)
+  - [`HalfLifeWarmup`](@ref)
+"""
+function assert_warmup(n::Integer, sym::Symbol, ::Number...)::Nothing
+    assert_nonempty_gt0_finite_val(n, sym)
+    return nothing
+end
+function assert_warmup(rule::Union{Function, HalfLifeWarmup}, sym::Symbol,
+                       decays::Number...)::Nothing
+    return assert_warmup(rule(decays...)::Integer, sym)
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
 Estimates expected returns by an exponentially weighted recursion that freezes on a holiday and resets on an inactive period.
 
 The state of each asset starts at zero, so a newly listed asset starts cold, and by default the answer divides out the weight that the zero start removes. `debias = nothing` keeps the undivided state, which shrinks the expected return of an asset with a short history toward zero, as [`ZeroStartDebias`](@ref) states. An asset with fewer than `min_obs` valid observations is `NaN`, and so is an asset that is inactive at the last observation.
@@ -147,20 +291,16 @@ $(DocStringExtensions.FIELDS)
 
     ExpWeightedExpectedReturns(;
         decay::Number = exp2(-inv(40.0)),
-        min_obs::Option{<:Integer} = nothing,
+        min_obs::Int_Warmup = HalfLifeWarmup(),
         debias::Option{<:AbstractZeroStartDebias} = ZeroStartDebias(),
-        cache::Option{<:AbstractPartialFitState} = nothing,
-        rounding::RoundingMode = RoundNearestTiesUp
+        cache::Option{<:AbstractPartialFitState} = nothing
     ) -> ExpWeightedExpectedReturns
 
-    ExpWeightedExpectedReturns(decay::Number, min_obs::Option{<:Integer},
+    ExpWeightedExpectedReturns(decay::Number, min_obs::Int_Warmup,
                                debias::Option{<:AbstractZeroStartDebias},
-                               cache::Option{<:AbstractPartialFitState},
-                               rounding::RoundingMode = RoundNearestTiesUp)
+                               cache::Option{<:AbstractPartialFitState})
 
-Keywords correspond to the struct's fields, except `rounding`, which is an argument and not a field. The positional constructor takes it last. `min_obs = nothing` takes the default warm-up below, which the constructor rounds by `rounding`. A stated `min_obs` does not read `rounding`.
-
-The default `min_obs` is the half-life ``h = -1 / \\log_2 \\lambda`` of [`decay_half_life`](@ref) rounded to an integer by `rounding`, and at least one. The default `RoundNearestTiesUp` rounds to the nearest integer, and an exact half rounds up. The half-life is the count of observations over which a weight falls to one half, so after ``h`` valid observations the weight ``\\lambda^{n_i}`` that the cold start removes is one half. The default `decay` is ``2^{-1/40}``, a half-life of 40. The rule rounds, and does not truncate, because ``-1 / \\log_2 \\lambda`` of ``\\lambda = 2^{-1/h}`` often comes back a small amount below the integer ``h``.
+Keywords correspond to the struct's fields. The default `min_obs` is the half-life of `decay`, and [`HalfLifeWarmup`](@ref) states the rule and its rounding.
 
 ## Validation
 
@@ -175,7 +315,7 @@ julia> me = ExpWeightedExpectedReturns();
 julia> me.decay ≈ exp2(-inv(40.0))
 true
 
-julia> me.min_obs
+julia> me.min_obs(me.decay)
 40
 
 julia> pe = EmpiricalPrior(; me = WindowedExpectedReturns(; me = me, window = 500));
@@ -188,6 +328,7 @@ julia> pe.me.window
 
   - [`AbstractExpectedReturnsEstimator`](@ref)
   - [`ExpWeightedExpectedReturnsState`](@ref)
+  - [`HalfLifeWarmup`](@ref)
   - [`ZeroStartDebias`](@ref)
   - [`WindowedExpectedReturns`](@ref)
   - [`ExpWeightedVariance`](@ref)
@@ -202,7 +343,7 @@ julia> pe.me.window
     """
     decay
     """
-    $(field_dict[:min_obs])
+    $(field_dict[:ew_min_obs])
     """
     min_obs
     """
@@ -213,15 +354,11 @@ julia> pe.me.window
     $(field_dict[:ew_cache])
     """
     cache
-    function ExpWeightedExpectedReturns(decay::Number, min_obs::Option{<:Integer},
+    function ExpWeightedExpectedReturns(decay::Number, min_obs::Int_Warmup,
                                         debias::Option{<:AbstractZeroStartDebias},
-                                        cache::Option{<:AbstractPartialFitState},
-                                        rounding::RoundingMode = RoundNearestTiesUp)
+                                        cache::Option{<:AbstractPartialFitState})
         assert_unit_interval(decay, :decay)
-        if isnothing(min_obs)
-            min_obs = round_count(max(1, decay_half_life(decay)), rounding)
-        end
-        assert_nonempty_gt0_finite_val(min_obs, :min_obs)
+        assert_warmup(min_obs, :min_obs, decay)
         return new{typeof(decay), typeof(min_obs), typeof(debias), typeof(cache)}(decay,
                                                                                   min_obs,
                                                                                   debias,
@@ -229,11 +366,10 @@ julia> pe.me.window
     end
 end
 function ExpWeightedExpectedReturns(; decay::Number = exp2(-inv(40.0)),
-                                    min_obs::Option{<:Integer} = nothing,
+                                    min_obs::Int_Warmup = HalfLifeWarmup(),
                                     debias::Option{<:AbstractZeroStartDebias} = ZeroStartDebias(),
-                                    cache::Option{<:AbstractPartialFitState} = nothing,
-                                    rounding::RoundingMode = RoundNearestTiesUp)::ExpWeightedExpectedReturns
-    return ExpWeightedExpectedReturns(decay, min_obs, debias, cache, rounding)
+                                    cache::Option{<:AbstractPartialFitState} = nothing)::ExpWeightedExpectedReturns
+    return ExpWeightedExpectedReturns(decay, min_obs, debias, cache)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -330,8 +466,8 @@ Folds one observation into the state of an exponentially weighted mean.
 
 # Algorithm
 
- 1. Mark each asset valid when its return is finite and `active_mask` marks it active. With `active_mask = nothing`, every asset is active.
- 2. If `active_mask` is not `nothing`, find each asset that `cache.active` marks active and `active_mask` marks inactive. Set its `mu` and its `obs_count` to zero. Then copy `active_mask` into `cache.active`. With `active_mask = nothing`, set every entry of `cache.active` to `true`.
+ 1. Mark each asset valid when its return is finite and `amsk` marks it active. With `amsk = nothing`, every asset is active.
+ 2. If `amsk` is not `nothing`, find each asset that `cache.active` marks active and `amsk` marks inactive. Set its `mu` and its `obs_count` to zero. Then copy `amsk` into `cache.active`. With `amsk = nothing`, set every entry of `cache.active` to `true`.
  3. If no asset is valid, return `cache`.
  4. For each valid asset, set `mu = decay * mu + (1 - decay) * x`, and add one to its `obs_count`. Every other asset keeps its `mu` and its `obs_count`.
 
@@ -340,7 +476,7 @@ Folds one observation into the state of an exponentially weighted mean.
   - `cache::ExpWeightedExpectedReturnsState`: State to fold the observation into. The method changes its arrays in place.
   - `me::ExpWeightedExpectedReturns`: Exponentially weighted expected returns estimator.
   - `X::VecNum`: Returns of the assets at one observation.
-  - `active_mask::Option{<:AbstractVector{<:Bool}}`: Optional mask of the assets that are active at this observation. With `nothing` every asset is active, so a return that is not finite is a holiday.
+  - `amsk::Option{<:AbstractVector{<:Bool}}`: Optional mask of the assets that are active at this observation. With `nothing` every asset is active, so a return that is not finite is a holiday.
 
 # Returns
 
@@ -353,17 +489,17 @@ Folds one observation into the state of an exponentially weighted mean.
 """
 function process_observation!(cache::ExpWeightedExpectedReturnsState,
                               me::ExpWeightedExpectedReturns, X::VecNum,
-                              active_mask::Option{<:AbstractVector{<:Bool}})
+                              amsk::Option{<:AbstractVector{<:Bool}})
     finite_mask = isfinite.(X)
-    valid = isnothing(active_mask) ? finite_mask : (finite_mask .& active_mask)
+    valid = isnothing(amsk) ? finite_mask : (finite_mask .& amsk)
 
-    if !isnothing(active_mask)
-        newly_inactive = .!active_mask .& cache.active
+    if !isnothing(amsk)
+        newly_inactive = .!amsk .& cache.active
         if any(newly_inactive)
             cache.mu[newly_inactive] .= zero(eltype(cache.mu))
             cache.obs_count[newly_inactive] .= 0
         end
-        cache.active .= active_mask
+        cache.active .= amsk
     else
         cache.active .= true
     end
@@ -387,10 +523,10 @@ Each verb of [`ExpWeightedExpectedReturns`](@ref) runs the recursion through thi
 
 # Algorithm
 
- 1. Check `dims`, and check that `active_mask` has the size of `X`.
+ 1. Check `dims`, and check that `amsk` has the size of `X`.
  2. Count the assets `N` along the dimension that is not `dims`.
  3. If `state` is `nothing`, make a cold state: `mu` is `N` zeros, `obs_count` is `N` zeros, and `active` is `N` values `true`. The element type of `mu` is `eltype(X)`, so a `Float32` `X` gives a `Float32` state, and a `Rational` `X` gives an exact state. Otherwise, check that `state` holds `N` assets, and continue from it.
- 4. For each observation `i` along `dims`, in order, fold the observation and its row of `active_mask` into the cache with [`process_observation!`](@ref). Then call `f(i, cache)`.
+ 4. For each observation `i` along `dims`, in order, fold the observation and its row of `amsk` into the cache with [`process_observation!`](@ref). Then call `f(i, cache)`.
  5. Return the cache.
 
 # Arguments
@@ -399,13 +535,13 @@ Each verb of [`ExpWeightedExpectedReturns`](@ref) runs the recursion through thi
   - `est`: Estimator of the exponentially weighted family.
   - $(arg_dict[:X])
   - `dims::Int`: Dimension along which the observations run.
-  - `active_mask::Option{<:AbstractMatrix{<:Bool}}`: Optional boolean matrix with the same size as `X`.
+  - `amsk::Option{<:AbstractMatrix{<:Bool}}`: Optional boolean matrix with the same size as `X`.
   - `state`: Optional state to continue from. A `nothing` starts from the cold state.
 
 # Validation
 
   - $(val_dict[:dims])
-  - If `active_mask` is not `nothing`, `size(X) == size(active_mask)`.
+  - If `amsk` is not `nothing`, `size(X) == size(amsk)`.
   - If `state` is not `nothing`, it holds as many assets as `X`.
 
 # Returns
@@ -418,16 +554,16 @@ Each verb of [`ExpWeightedExpectedReturns`](@ref) runs the recursion through thi
   - [`exp_weighted_moment`](@ref)
 """
 function exp_weighted_pass!(f, est::ExpWeightedExpectedReturns, X::MatNum, dims::Int,
-                            active_mask::Option{<:AbstractMatrix{<:Bool}},
+                            amsk::Option{<:AbstractMatrix{<:Bool}},
                             state::Option{<:ExpWeightedExpectedReturnsState} = nothing)
     assert_dims(dims)
     itr, v = ifelse(isone(dims), (eachrow, (x, y) -> view(x, y, :)),
                     (eachcol, (x, y) -> view(x, :, y)))
-    if !isnothing(active_mask)
-        @argcheck(size(X) == size(active_mask),
-                  DimensionMismatch("size(X) ($(size(X))) must match size(active_mask) ($(size(active_mask)))"))
+    if !isnothing(amsk)
+        @argcheck(size(X) == size(amsk),
+                  DimensionMismatch("size(X) ($(size(X))) must match size(amsk) ($(size(amsk)))"))
     end
-    amsk = excluding_mask(active_mask)
+    amsk = excluding_mask(amsk)
     N = size(X, setdiff((1, 2), (dims,))[1])
 
     cache = if isnothing(state)
@@ -457,7 +593,7 @@ The method reads the cache and does not write it, so the same cache answers this
 
  1. Copy `cache.mu`.
  2. For each asset with `obs_count > 0`, read its entry through [`zero_start_mean`](@ref) under `est.debias`. The default divides it by `1 - decay^obs_count`, and `nothing` keeps it. An asset with `obs_count = 0` keeps its zero.
- 3. Set to `NaN` each asset that `cache.active` marks inactive, or that has `obs_count < est.min_obs`.
+ 3. Set to `NaN` each asset that `cache.active` marks inactive, or whose `obs_count` is below the warm-up of `est.min_obs`.
  4. Return the vector.
 
 # Arguments
@@ -467,7 +603,7 @@ The method reads the cache and does not write it, so the same cache answers this
 
 # Returns
 
-  - `mu::Vector{<:Number}`: Per-asset expected returns vector. An asset that is inactive, or that has fewer than `est.min_obs` valid observations, is `NaN`.
+  - `mu::Vector{<:Number}`: Per-asset expected returns vector. An asset that is inactive, or that has fewer valid observations than the warm-up of `est.min_obs`, is `NaN`.
 
 # Related
 
@@ -484,7 +620,8 @@ function exp_weighted_moment(cache::ExpWeightedExpectedReturnsState,
             mu[i] = zero_start_mean(est.debias, mu[i], est.decay, n)
         end
     end
-    not_ready = .!cache.active .| (cache.obs_count .< est.min_obs)
+    min_obs = resolve_value(est.min_obs, est.decay)
+    not_ready = .!cache.active .| (cache.obs_count .< min_obs)
     if any(not_ready)
         mu[not_ready] .= NaN
     end
@@ -496,7 +633,7 @@ end
         me::ExpWeightedExpectedReturns,
         X::MatNum;
         dims::Int = 1,
-        active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+        amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
         kwargs...
     ) -> Matrix{<:Number}
 
@@ -515,13 +652,13 @@ Compute the exponentially weighted expected returns of each asset.
   - `me`: Exponentially weighted expected returns estimator.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `active_mask`: Optional boolean matrix with the same size as `X`. An asset whose entry is `false` is inactive at that observation. Its state is reset, and its answer is `NaN` while it stays inactive. With `nothing` every asset is active, so a return that is not finite is a holiday and the mean does not change.
+  - `amsk`: Optional boolean matrix with the same size as `X`. An asset whose entry is `false` is inactive at that observation. Its state is reset, and its answer is `NaN` while it stays inactive. With `nothing` every asset is active, so a return that is not finite is a holiday and the mean does not change.
   - $(arg_dict[:ignkwargs])
 
 # Validation
 
   - $(val_dict[:dims])
-  - If `active_mask` is not `nothing`, `size(X) == size(active_mask)`.
+  - If `amsk` is not `nothing`, `size(X) == size(amsk)`.
 
 # Returns
 
@@ -548,8 +685,8 @@ julia> size(mean(me, X'; dims = 2))
   - [`exp_weighted_moment`](@ref)
 """
 function Statistics.mean(me::ExpWeightedExpectedReturns, X::MatNum; dims::Int = 1,
-                         active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
-    cache = exp_weighted_pass!(Returns(nothing), me, X, dims, active_mask)
+                         amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+    cache = exp_weighted_pass!(Returns(nothing), me, X, dims, amsk)
     return asset_axis_moment(exp_weighted_moment(cache, me), dims)
 end
 # The weights of the mean are proportional to `decay^k` over the rows, so the count is their
@@ -591,14 +728,14 @@ The estimator reads the active mask of the panel itself. So this method replaces
 function Statistics.mean(me::ExpWeightedExpectedReturns, X::MatNum,
                          pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
     amsk, _ = dims_oriented(dims, panel_moment_masks(pnl)...)
-    return Statistics.mean(me, X; dims = dims, active_mask = amsk, kwargs...)
+    return Statistics.mean(me, X; dims = dims, amsk = amsk, kwargs...)
 end
 """
     partial_fit!(
         me::ExpWeightedExpectedReturns,
         X::MatNum;
         dims::Int = 1,
-        active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+        amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
         kwargs...
     ) -> ExpWeightedExpectedReturns
 
@@ -611,13 +748,13 @@ The estimator keeps the state in its `cache` field, so a second call continues t
   - `me`: Exponentially weighted expected returns estimator.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `active_mask`: Optional boolean matrix with the same size as `X`.
+  - `amsk`: Optional boolean matrix with the same size as `X`.
   - $(arg_dict[:ignkwargs])
 
 # Validation
 
   - $(val_dict[:dims])
-  - If `active_mask` is not `nothing`, `size(X) == size(active_mask)`.
+  - If `amsk` is not `nothing`, `size(X) == size(amsk)`.
   - If `me.cache` is not `nothing`, it holds as many assets as `X`.
 
 # Returns
@@ -634,15 +771,15 @@ The estimator keeps the state in its `cache` field, so a second call continues t
 function partial_fit!(me::ExpWeightedExpectedReturns{<:Any, <:Any, <:Any,
                                                      <:Option{<:ExpWeightedExpectedReturnsState}},
                       X::MatNum; dims::Int = 1,
-                      active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
-    cache = exp_weighted_pass!(Returns(nothing), me, X, dims, active_mask, me.cache)
+                      amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+    cache = exp_weighted_pass!(Returns(nothing), me, X, dims, amsk, me.cache)
     return cache === me.cache ? me : rebuild_struct(me, (; cache = cache))
 end
 """
     partial_fit!(
         me::ExpWeightedExpectedReturns,
         x::VecNum;
-        active_mask::Option{<:AbstractVector{<:Bool}} = nothing,
+        amsk::Option{<:AbstractVector{<:Bool}} = nothing,
         kwargs...
     ) -> ExpWeightedExpectedReturns
 
@@ -654,12 +791,12 @@ The entries of `x` are the returns of the assets at one observation. The method 
 
   - `me`: Exponentially weighted expected returns estimator.
   - `x::VecNum`: One observation, with one entry per asset.
-  - `active_mask`: Optional boolean vector with the same length as `x`.
+  - `amsk`: Optional boolean vector with the same length as `x`.
   - $(arg_dict[:ignkwargs])
 
 # Validation
 
-  - If `active_mask` is not `nothing`, `length(x) == length(active_mask)`.
+  - If `amsk` is not `nothing`, `length(x) == length(amsk)`.
   - If `me.cache` is not `nothing`, it holds as many assets as `x`.
 
 # Returns
@@ -681,18 +818,17 @@ true
 
 # Related
 
-  - [`partial_fit!(me::ExpWeightedExpectedReturns, X::MatNum; dims::Int = 1, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
+  - [`partial_fit!(me::ExpWeightedExpectedReturns, X::MatNum; dims::Int = 1, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
   - [`ExpWeightedExpectedReturns`](@ref)
 """
 function partial_fit!(me::ExpWeightedExpectedReturns{<:Any, <:Any, <:Any,
                                                      <:Option{<:ExpWeightedExpectedReturnsState}},
-                      x::VecNum; active_mask::Option{<:AbstractVector{<:Bool}} = nothing,
+                      x::VecNum; amsk::Option{<:AbstractVector{<:Bool}} = nothing,
                       kwargs...)
-    return partial_fit!(me, permutedims(x); dims = 1,
-                        active_mask = if isnothing(active_mask)
+    return partial_fit!(me, permutedims(x); dims = 1, amsk = if isnothing(amsk)
                             nothing
                         else
-                            permutedims(active_mask)
+                            permutedims(amsk)
                         end)
 end
 """
@@ -763,7 +899,7 @@ ERROR: ArgumentError: `me` holds no partial-fit state, so there is nothing to re
 
 # Related
 
-  - [`partial_fit!(me::ExpWeightedExpectedReturns, X::MatNum; dims::Int = 1, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
+  - [`partial_fit!(me::ExpWeightedExpectedReturns, X::MatNum; dims::Int = 1, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
   - [`Statistics.mean(me::ExpWeightedExpectedReturns, state::ExpWeightedExpectedReturnsState; kwargs...)`](@ref)
   - [`ExpWeightedExpectedReturnsState`](@ref)
 """
@@ -834,4 +970,4 @@ function reads_active_mask(::ExpWeightedExpectedReturns)
     return true
 end
 public zero_start_mean
-export ExpWeightedExpectedReturns, ZeroStartDebias
+export ExpWeightedExpectedReturns, HalfLifeWarmup, ZeroStartDebias

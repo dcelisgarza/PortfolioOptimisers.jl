@@ -62,13 +62,13 @@ slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
 #=
 ## 2. The optimiser and one pass over the rows
 
-[`OnlinePortfolioSelection`](@ref) is a naive optimiser, and its `alg` field holds the rule.
+[`OnlinePortfolioSelection`](@ref) is a naive optimiser, and its `rule` field holds the rule.
 [`optimise`](@ref) runs that rule over every row in order, from the allocation the optimiser
 starts at, and returns the portfolio to hold for the period after the last row. It estimates nothing
 and it solves nothing.
 =#
 
-eg = OnlinePortfolioSelection(; alg = ExponentiatedGradient())
+eg = OnlinePortfolioSelection(; rule = ExponentiatedGradient())
 res = optimise(eg, rd)
 
 pretty_table(DataFrame("Asset" => rd.nx, "Next-period allocation" => res.w);
@@ -107,7 +107,7 @@ rules = ["Buy and hold" => BuyAndHold(),
          "Moving-average reversion" => MovingAverageReversion(),
          "Robust median reversion" => RobustMedianReversion()]
 
-head(alg) = OnlinePortfolioSelection(; alg = alg, fees = fees)
+head(alg) = OnlinePortfolioSelection(; rule = alg, fees = fees)
 preds = Dict(name => cross_val_predict(head(alg), rd, cv) for (name, alg) in rules)
 wealth(pred) = prod(1 .+ pred.mrd.X)
 
@@ -118,7 +118,7 @@ difference between the two wealth columns is what the fee took.
 =#
 
 cv0 = OnlineIndexWalkForward(60, 1)
-free = Dict(name => cross_val_predict(OnlinePortfolioSelection(; alg = alg), rd, cv0)
+free = Dict(name => cross_val_predict(OnlinePortfolioSelection(; rule = alg), rd, cv0)
             for (name, alg) in rules)
 
 function summary_table(preds, free)
@@ -152,17 +152,17 @@ table. Nothing inside a rule tells it which market it is running on.
 ## 4. Tuning a rate
 
 The parameters of a rule are fields, and a search names one by its path. The score here is
-[`MeanReturn`](@ref) with `flag = true`, the mean log return per period. The user-guide
+[`MeanReturn`](@ref) with `log_returns = true`, the mean log return per period. The user-guide
 chapter gives the reason it ranks the candidates in the same order as the regret against any
 fixed comparator.
 =#
 
-grid = GridSearchCrossValidation(["alg.eta" => [0.01, 0.05, 0.2, 0.5, 1.0]]; cv = cv,
-                                 r = MeanReturn(; flag = true))
+grid = GridSearchCrossValidation(["rule.eta" => [0.01, 0.05, 0.2, 0.5, 1.0]]; cv = cv,
+                                 r = MeanReturn(; log_returns = true))
 tuned = search_cross_validation(head(ExponentiatedGradient()), grid, rd)
 tuned_pred = cross_val_predict(tuned.opt, rd, cv)
 
-(; eta = tuned.opt.alg.eta, wealth = wealth(tuned_pred),
+(; eta = tuned.opt.rule.eta, wealth = wealth(tuned_pred),
  default = wealth(preds["Exponentiated gradient"]))
 
 #=
@@ -232,12 +232,12 @@ budgeted = predict(optimise(BudgetedHindsightPath(; L = 5 * sqrt(2), slv = slv_p
 #-
 
 best_stock = Pipeline(;
-                      steps = (ScoreSelector(; score = MeanReturn(; flag = true),
+                      steps = (ScoreSelector(; score = MeanReturn(; log_returns = true),
                                              rule = RankRule(; best = 1)), EqualWeighted()))
 comparators = ["Best CRP" => predict(bcrp_jump, rdt),
                "Best stock" => predict(fit(best_stock, rdt), rdt),
                "Uniform CRP" => cross_val_predict(OnlinePortfolioSelection(;
-                                                                           alg = ConstantRebalancedPortfolio()),
+                                                                           rule = ConstantRebalancedPortfolio()),
                                                   rd, cv), "Budgeted path" => budgeted]
 
 regret = DataFrame("Rule" => first.(rules))
@@ -288,7 +288,7 @@ because the fee no longer takes the turnover. The limit is the optimiser's own
 every row with the allocation the step trades from.
 =#
 
-capped = OnlinePortfolioSelection(; alg = MovingAverageReversion(), fees = fees,
+capped = OnlinePortfolioSelection(; rule = MovingAverageReversion(), fees = fees,
                                   set = ProgrammeAllocationSet(; slv = slv,
                                                                wb = WeightBounds(0, 0.2),
                                                                tn = Turnover(; w = zeros(N),
@@ -321,7 +321,7 @@ them, which is [`MAEG`](@ref) on the exponentiated gradient. None of them needs 
 many rows are coming, and none needs a second pass over the data.
 =#
 
-schedules = ["Fixed rate, tuned" => tuned.opt.alg, "Windowed best rate" => MAEG(),
+schedules = ["Fixed rate, tuned" => tuned.opt.rule, "Windowed best rate" => MAEG(),
              "Self-confident rate" => ExponentiatedGradient(; eta = SelfConfidentRate())]
 scheduled = Dict(name => cross_val_predict(head(alg), rd, cv) for (name, alg) in schedules)
 
@@ -352,9 +352,9 @@ expert. The experts here are the seven rules of the roster that carry no randomn
 experts = [alg for (name, alg) in rules if name != "Universal portfolio"]
 weightings = ["Weak aggregating" => WeakAggregatingAlgorithm(),
               "Aggregating" => AggregatingAlgorithm(), "Top two" => TopK(; k = 2)]
-mixtures = Dict(name =>
-                    cross_val_predict(head(ExpertMixture(; experts = experts, alg = alg)),
-                                      rd, cv) for (name, alg) in weightings)
+mixtures = Dict(name => cross_val_predict(head(ExpertMixture(; experts = experts,
+                                                             weighting = alg)), rd, cv)
+                for (name, alg) in weightings)
 
 pretty_table(DataFrame("Weighting" => first.(weightings),
                        "Net wealth" => [wealth(mixtures[n]) for n in first.(weightings)],
@@ -376,7 +376,7 @@ drops them and reaches 1.53. A mixture spreads your bet over several rules, and 
 pays is the turnover of the average it plays, not the turnover of its best expert.
 
 [`Ader`](@ref) and [`Sword`](@ref) are mixtures of this kind over `K` gradient-projection
-experts whose rates double from `eta_min`, and the exponentiated gradient weights the experts.
+experts whose rates double from `min_eta`, and the exponentiated gradient weights the experts.
 You choose the grid and the rate of the weighting in place of a single step rate.
 
 ## 9. Risk in the loss, and risk on the set
@@ -430,7 +430,7 @@ fold, which carries a record for a held row and `nothing` otherwise.
 =#
 
 ceiling = Variance(; settings = RiskMeasureSettings(; ub = (0.25 / sqrt(252))^2))
-ceiled = OnlinePortfolioSelection(; alg = MovingAverageReversion(), fees = fees,
+ceiled = OnlinePortfolioSelection(; rule = MovingAverageReversion(), fees = fees,
                                   set = ProgrammeAllocationSet(; slv = slv, r = ceiling))
 ceiled_pred = cross_val_predict(ceiled, rd, cv)
 ps_ceiled = performance_summary(ceiled_pred; ppy = 252)
@@ -519,15 +519,15 @@ rdp = prices_to_returns(price_ingestion(PriceIngestion(; span = calendar), X))
 
 cvp = OnlineIndexWalkForward(60, 1)
 relist_runs = ["Exponentiated gradient, resume" =>
-                   OnlinePortfolioSelection(; alg = ExponentiatedGradient()),
+                   OnlinePortfolioSelection(; rule = ExponentiatedGradient()),
                "Exponentiated gradient, reset" =>
-                   OnlinePortfolioSelection(; alg = ExponentiatedGradient(),
+                   OnlinePortfolioSelection(; rule = ExponentiatedGradient(),
                                             relist = ResetRelisting()),
-               "Buy and hold, resume" => OnlinePortfolioSelection(; alg = BuyAndHold()),
-               "Buy and hold, reset" => OnlinePortfolioSelection(; alg = BuyAndHold(),
+               "Buy and hold, resume" => OnlinePortfolioSelection(; rule = BuyAndHold()),
+               "Buy and hold, reset" => OnlinePortfolioSelection(; rule = BuyAndHold(),
                                                                  relist = ResetRelisting()),
-               "Buy and hold, zero" =>
-                   OnlinePortfolioSelection(; alg = BuyAndHold(; relist = ZeroRelisting()))]
+               "Buy and hold, zero" => OnlinePortfolioSelection(;
+                                                                rule = BuyAndHold(; relist = ZeroRelisting()))]
 bac_weight = Dict(name => [p.res.w[bac] for p in cross_val_predict(o, rdp, cvp).pred]
                   for (name, o) in relist_runs)
 
@@ -589,8 +589,8 @@ w0 ./= sum(w0)
 restart_runs = ["Uniform" => UniformRestart(),
                 "Start allocation" => StartAllocationRestart()]
 restart_pred = Dict(name => cross_val_predict(OnlinePortfolioSelection(;
-                                                                       alg = ConstantRebalancedPortfolio(;
-                                                                                                         w = target),
+                                                                       rule = ConstantRebalancedPortfolio(;
+                                                                                                          w = target),
                                                                        w0 = w0, restart = rule),
                                               rdp, cvp) for (name, rule) in restart_runs)
 first_out = findfirst(iszero, w_ref)
@@ -623,7 +623,7 @@ with an equal weight.
 calendar_cut = trues(360, N)
 calendar_cut[300:360, bac] .= false
 rd_cut = prices_to_returns(price_ingestion(PriceIngestion(; span = calendar_cut), X[1:360]))
-held = optimise(OnlinePortfolioSelection(; alg = ConstantRebalancedPortfolio(; w = target),
+held = optimise(OnlinePortfolioSelection(; rule = ConstantRebalancedPortfolio(; w = target),
                                          w0 = w0, restart = nothing, fb = EqualWeighted()),
                 rd_cut)
 @assert held.w[bac] == 0 && held.w[others] ≈ fill(1 / (N - 1), N - 1)
@@ -646,10 +646,10 @@ test row, `p.idx`, so the last of them is `first(p.idx) - 1`.
 
 function loss_run(eta)
     o = OnlinePortfolioSelection(;
-                                 alg = GradientProjection(; eta = eta,
-                                                          obj = RiskLoss(;
-                                                                         r = StandardDeviation(),
-                                                                         window = 5)))
+                                 rule = GradientProjection(; eta = eta,
+                                                           obj = RiskLoss(;
+                                                                          r = StandardDeviation(),
+                                                                          window = 5)))
     return cross_val_predict(o, rdp, OnlineIndexWalkForward(380, 1)).pred
 end
 loss_pred = loss_run(GradientProjection().eta)
@@ -677,7 +677,7 @@ sets do not hold.
 sets = UniverseSets(; dict = Dict("nx" => rd.nx, "staples" => ["KO", "PEP", "PG", "WMT"]))
 bounds = WeightBoundsEstimator(; ub = ["staples" => 0.1, "utilities" => 0.1])
 function head(; set_strict = false, head_strict = false)
-    return OnlinePortfolioSelection(; alg = ExponentiatedGradient(), strict = head_strict,
+    return OnlinePortfolioSelection(; rule = ExponentiatedGradient(), strict = head_strict,
                                     set = ProgrammeAllocationSet(; slv = slv, sets = sets,
                                                                  wb = bounds,
                                                                  strict = set_strict))

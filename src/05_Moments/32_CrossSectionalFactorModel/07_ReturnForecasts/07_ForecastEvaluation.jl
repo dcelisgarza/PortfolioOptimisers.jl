@@ -309,7 +309,7 @@ Producing `alpha` can cost a rolling refit, so the Result stores it rather than 
 
 # The dates are row indices
 
-`dates` indexes the rows of `alpha` and `y`, which live on the observation axis of the factor-model block rather than on that of the returns data. A caller who wants timestamps reads them off the `ts` of the returns data at the block's rows, through [`return_forecast_rows`](@ref).
+`idx` indexes the rows of `alpha` and `y`, which live on the observation axis of the factor-model block rather than on that of the returns data. A caller who wants timestamps reads them off the `ts` of the returns data at the block's rows, through [`return_forecast_rows`](@ref).
 
 # The universe is carried, not re-read
 
@@ -326,10 +326,10 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     ForecastEvaluationResult(
-        alpha, y, umsk, dates, target, horizon, lag, step, min_count, ties, ppy
+        alpha, y, umsk, idx, target, horizon, lag, step, min_count, ties, ppy
     ) -> ForecastEvaluationResult
     ForecastEvaluationResult(; alpha::MatNum, y::MatNum, umsk::AbstractMatrix{Bool},
-                             dates::AbstractVector{<:Integer},
+                             idx::AbstractVector{<:Integer},
                              target::AbstractForecastTarget, horizon::Integer,
                              lag::Integer, step::Integer, min_count::Integer,
                              ties::Symbol, ppy::Number) -> ForecastEvaluationResult
@@ -362,7 +362,7 @@ field of an evaluation rebuilds it through [`rebuild_struct`](@ref).
     """
     Row indices of the observations the evaluation scores, in increasing order.
     """
-    dates
+    idx
     """
     The [`AbstractForecastTarget`](@ref) the forward target was taken over.
     """
@@ -384,7 +384,7 @@ field of an evaluation rebuilds it through [`rebuild_struct`](@ref).
     """
     min_count
     """
-    $(field_dict[:cs_ties]) Every rank statistic of the evaluation reads it.
+    $(field_dict[:cross_sectional_ties]) Every rank statistic of the evaluation reads it.
     """
     ties
     """
@@ -393,11 +393,11 @@ field of an evaluation rebuilds it through [`rebuild_struct`](@ref).
     ppy
 end
 function ForecastEvaluationResult(; alpha::MatNum, y::MatNum, umsk::AbstractMatrix{Bool},
-                                  dates::AbstractVector{<:Integer},
+                                  idx::AbstractVector{<:Integer},
                                   target::AbstractForecastTarget, horizon::Integer,
                                   lag::Integer, step::Integer, min_count::Integer,
                                   ties::Symbol, ppy::Number)::ForecastEvaluationResult
-    return ForecastEvaluationResult(alpha, y, umsk, dates, target, horizon, lag, step,
+    return ForecastEvaluationResult(alpha, y, umsk, idx, target, horizon, lag, step,
                                     min_count, ties, ppy)
 end
 """
@@ -414,7 +414,7 @@ Each method of [`forecast_evaluation`](@ref) runs this check first. The two meth
   - $(arg_dict[:rf_lag])
   - `step`: Number of observations between two evaluation dates.
   - `min_count`: Least number of assets a cross-section needs before a statistic of it is reported.
-  - $(arg_dict[:cs_ties])
+  - $(arg_dict[:cross_sectional_ties])
   - `ppy`: Observations per year.
 
 # Validation
@@ -475,7 +475,7 @@ The two methods of [`forecast_evaluation`](@ref) that take returns data and a bl
   - $(arg_dict[:rf_lag])
   - `step`: Number of observations between two evaluation dates.
   - `min_count`: Least number of assets a cross-section needs before a statistic of it is reported.
-  - $(arg_dict[:cs_ties])
+  - $(arg_dict[:cross_sectional_ties])
   - `ppy`: Observations per year.
 
 # Validation
@@ -561,7 +561,7 @@ The evaluation and every statistic above it compute in the element types of `alp
   - $(arg_dict[:rf_lag])
   - `step`: Number of observations between two evaluation dates. The default of `horizon` gives forward windows that do not overlap. A smaller stride scores more dates whose windows overlap, and the t-statistic of every summary reads that overlap through [`forecast_ic_lags`](@ref), so a smaller stride does not inflate it.
   - `min_count`: Least number of assets a cross-section needs before a statistic of it is reported. It is carried rather than applied here, because the pairing is the same whatever the threshold.
-  - $(arg_dict[:cs_ties]) It is carried rather than applied here, and [`forecast_ic`](@ref), [`forecast_factor_correlation`](@ref) and the `:rank` book of [`forecast_portfolio`](@ref) read it. The default gives equal forecasts equal ranks. A caller who wants the other rule on the same pairing calls the bare method again on `fe.alpha`, `fe.y` and `umsk = fe.umsk`, which refits nothing.
+  - $(arg_dict[:cross_sectional_ties]) It is carried rather than applied here, and [`forecast_ic`](@ref), [`forecast_factor_correlation`](@ref) and the `:rank` book of [`forecast_portfolio`](@ref) read it. The default gives equal forecasts equal ranks. A caller who wants the other rule on the same pairing calls the bare method again on `fe.alpha`, `fe.y` and `umsk = fe.umsk`, which refits nothing.
   - `ppy`: Observations per year, whatever the `horizon` is. `252` annualises a daily fit, and the default of `1` reports the statistics per observation. It is carried rather than applied here. A forward target is the mean of `horizon` observations, so the verbs above read `ppy / horizon` windows in a year, as [`forecast_book_summary`](@ref) states.
 
 # Validation
@@ -586,7 +586,7 @@ julia> y = PortfolioOptimisers.forward_mean_returns(alpha, 1, 1);
 
 julia> fe = forecast_evaluation(alpha, y);
 
-julia> fe.dates
+julia> fe.idx
 3-element Vector{Int64}:
  1
  2

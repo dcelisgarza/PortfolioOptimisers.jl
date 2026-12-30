@@ -1,5 +1,5 @@
 ```@meta
-Description = "Type aliases, private API of PortfolioOptimisers.jl: AbstractCustomValue, Option, UnresolvedValue, VecNum, VecInt, MatNum, ArrNum, Arr3Num, VecNum_MatNum, …"
+Description = "Type aliases, private API of PortfolioOptimisers.jl: AbstractCustomValue, Option, UnresolvedValue, resolve_value, VecNum, VecInt, MatNum, ArrNum, Arr3Num, …"
 ```
 
 # Type aliases: private API
@@ -10,6 +10,7 @@ Many functions and fields of `PortfolioOptimisers.jl` accept more than one type,
 AbstractCustomValue
 Option{T}
 UnresolvedValue
+resolve_value
 VecNum
 VecInt
 MatNum

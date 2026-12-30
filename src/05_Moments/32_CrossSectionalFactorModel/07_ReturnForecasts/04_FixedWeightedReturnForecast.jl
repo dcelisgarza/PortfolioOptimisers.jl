@@ -193,13 +193,13 @@ FixedWeightedReturnForecast
                │    neutralise ┼ nothing
                │            nw ┼ EstimationMaskWeights()
                │           cre ┼ CrossSectionalLinearRegression
-               │               │         alg ┼ PseudoInverseFallback()
+               │               │       solve ┼ PseudoInverseFallback()
                │               │   intercept ┼ Bool: true
                │               │    leverage ┼ Bool: true
                │               │          ex ┴ Transducers.ThreadedEx{@NamedTuple{}}: Transducers.ThreadedEx()
                │       outlier ┼ CrossSectionalWinsoriser
-               │               │    low ┼ Float64: 0.01
-               │               │   high ┴ Float64: 0.99
+               │               │   lb ┼ Float64: 0.01
+               │               │   ub ┴ Float64: 0.99
                │       scoring ┼ CrossSectionalStandardiser
                │               │   min_group_size ┼ Int64: 8
                │               │             atol ┴ Float64: 1.0e-12
@@ -328,7 +328,7 @@ Compute the Return Forecast of a fixed signed combination of Descriptor scores.
 
 # Returns
 
-  - `rf::FixedWeightedReturnForecastResult`: The fitted forecast, its history and the normalised weights.
+  - `forecast::FixedWeightedReturnForecastResult`: The fitted forecast, its history and the normalised weights.
 
 # Examples
 

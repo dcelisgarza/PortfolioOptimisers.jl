@@ -13,6 +13,7 @@ set_maximum_ratio_factor_variables!
 maximum_ratio_normalisation
 set_maximum_ratio_normalisation!
 set_maximum_ratio_scale_floor!
+sets_scale_floor
 book_size_estimate
 return_characteristic
 tangency_sums
@@ -32,7 +33,7 @@ relaxation_risk_floor
 relaxation_objective_floor
 relaxation_least_value
 relaxation_minimum
-scale_ceiling(::JuMP.Model, ::ScaleCeiling{<:RiskJuMPOptimisationEstimator})
+scale_ceiling(::JuMP.Model, ::ScaleCeiling{<:AbstractRiskJuMPOptimisationEstimator})
 add_penalty_to_objective!
 set_portfolio_objective_function!
 ```

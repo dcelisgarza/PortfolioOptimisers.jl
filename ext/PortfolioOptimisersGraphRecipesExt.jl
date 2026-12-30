@@ -5,8 +5,9 @@ module PortfolioOptimisersGraphRecipesExt
 # code of a caller. A session that draws no network then loads neither package (#2186).
 using PortfolioOptimisers, GraphRecipes
 
-import PortfolioOptimisers: MatNum, VecNum, Option, Pr_RR, NwE_ClE_Cl, OptimisationResult,
-                            investable_plot_view, plot_returns_data, result_investable_view,
+import PortfolioOptimisers: MatNum, VecNum, Option, Pr_RR, NwE_ClE_Cl,
+                            AbstractOptimisationResult, investable_plot_view,
+                            plot_returns_data, result_investable_view,
                             result_investable_returns
 
 function PortfolioOptimisers.plot_network(pl::NwE_ClE_Cl, X::MatNum,
@@ -36,7 +37,7 @@ function PortfolioOptimisers.plot_network(pl::NwE_ClE_Cl, pr::Pr_RR,
     return PortfolioOptimisers.plot_network(pl, pr_i.X, nx_i, w_i; pr = pr_i,
                                             rd = plot_returns_data(pr, rd), kwargs...)
 end
-function PortfolioOptimisers.plot_network(pl::NwE_ClE_Cl, res::OptimisationResult;
+function PortfolioOptimisers.plot_network(pl::NwE_ClE_Cl, res::AbstractOptimisationResult;
                                           pr::Option{<:Pr_RR} = nothing,
                                           rd::Option{<:ReturnsResult} = nothing,
                                           nx::AbstractVector = 1:length(res.w), kwargs...)

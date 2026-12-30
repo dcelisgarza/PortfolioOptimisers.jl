@@ -108,7 +108,7 @@ julia> AverageDrawdown(; w = pweights([1.0, 1.0, 1.0, 1.0, 4.0]))(x)
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`MaximumDrawdown`](@ref)
   - [`UlcerIndex`](@ref)
@@ -122,7 +122,7 @@ julia> AverageDrawdown(; w = pweights([1.0, 1.0, 1.0, 1.0, 4.0]))(x)
 
   - $(ref_dict[:cdar]) Section 3.1, Definition 3.2, Equation 3.4.
 """
-@propagatable @concrete struct AverageDrawdown <: RiskMeasure
+@propagatable @concrete struct AverageDrawdown <: AbstractRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -148,7 +148,7 @@ Aggregate a drawdown series into its mean drawdown, returned as a nonnegative lo
 
 [`AverageDrawdown`](@ref) and [`RelativeAverageDrawdown`](@ref) both call this kernel. They differ only in the series that they give it: [`absolute_drawdown_vec`](@ref) for the first, and [`relative_drawdown_vec`](@ref) for the second. [`ulcer_index`](@ref) is the kernel of the root-mean-square drawdown.
 
-The type of the second argument selects the method. Callers resolve the observation weights with [`checked_observation_weights`](@ref) first, so the kernel sees a weight vector or `nothing`, and never a [`DynamicAbstractWeights`](@ref). The weighted method takes any weight vector, a plain one too.
+The type of the second argument selects the method. Callers resolve the observation weights with [`checked_observation_weights`](@ref) first, so the kernel sees a weight vector or `nothing`, and never an [`AbstractDynamicWeights`](@ref). The weighted method takes any weight vector, a plain one too.
 
 # Mathematical definition
 
@@ -199,7 +199,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Measures the Relative Average Drawdown, the mean depth of the compounded drawdown over the sample.
 
-The drawdown series is the one of [`relative_drawdown_vec`](@ref): the wealth compounds the returns, and its running peak starts at ``C_0 = 1``. Each drawdown is thus a fraction of the peak wealth. [`AverageDrawdown`](@ref) takes the same mean of the uncompounded series. The compounded wealth is a product of linear functions of the weights, so the library states no JuMP formulation of the measure, and it is a [`HierarchicalRiskMeasure`](@ref).
+The drawdown series is the one of [`relative_drawdown_vec`](@ref): the wealth compounds the returns, and its running peak starts at ``C_0 = 1``. Each drawdown is thus a fraction of the peak wealth. [`AverageDrawdown`](@ref) takes the same mean of the uncompounded series. The compounded wealth is a product of linear functions of the weights, so the library states no JuMP formulation of the measure, and it is an [`AbstractHierarchicalRiskMeasure`](@ref).
 
 # Mathematical definition
 
@@ -286,7 +286,7 @@ julia> RelativeAverageDrawdown()(x)
 
 # Related
 
-  - [`HierarchicalRiskMeasure`](@ref)
+  - [`AbstractHierarchicalRiskMeasure`](@ref)
   - [`HierarchicalRiskMeasureSettings`](@ref)
   - [`AverageDrawdown`](@ref)
   - [`RelativeMaximumDrawdown`](@ref)
@@ -299,7 +299,7 @@ julia> RelativeAverageDrawdown()(x)
 
   - $(ref_dict[:cdar]) Section 3, Equation 3.2.
 """
-@propagatable @concrete struct RelativeAverageDrawdown <: HierarchicalRiskMeasure
+@propagatable @concrete struct RelativeAverageDrawdown <: AbstractHierarchicalRiskMeasure
     """
     $(field_dict[:settings_rm])
     """

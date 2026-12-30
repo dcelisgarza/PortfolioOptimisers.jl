@@ -1,13 +1,13 @@
 ```@meta
-Description = "Moment Risk Measures, private API of PortfolioOptimisers.jl: MomentMeasureAlgorithm, LowOrderMomentMeasureAlgorithm, HighOrderMomentMeasureAlgorithm, …"
+Description = "Moment Risk Measures, private API of PortfolioOptimisers.jl: AbstractMomentMeasureAlgorithm, AbstractLowOrderMomentMeasureAlgorithm, …"
 ```
 
 # Moment Risk Measures: private API
 
 ```@docs
-MomentMeasureAlgorithm
-LowOrderMomentMeasureAlgorithm
-HighOrderMomentMeasureAlgorithm
+AbstractMomentMeasureAlgorithm
+AbstractLowOrderMomentMeasureAlgorithm
+AbstractHighOrderMomentMeasureAlgorithm
 LoHiOrderMoment
 calc_moment_target(::LoHiOrderMoment{<:Any, Nothing, Nothing, <:Any}, ::Any, x::VecNum)
 calc_moment_target(r::LoHiOrderMoment{<:Any, <:StatsBase.AbstractWeights, Nothing, <:Any}, ::Any, x::VecNum)

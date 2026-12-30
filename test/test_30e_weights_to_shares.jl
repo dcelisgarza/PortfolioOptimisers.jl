@@ -33,7 +33,7 @@ struct NoFoldEx <: PortfolioOptimisers.FLoops.Transducers.Executor end
 
     @testset "the fields are those of the input, with its defaults" begin
         fs = filter(f -> !(f in (:w, :prices)), fieldnames(FiniteAllocationInput))
-        @test fieldnames(WeightsToShares) == (:alg, fs..., :mws, :in_folds)
+        @test fieldnames(WeightsToShares) == (:allocator, fs..., :mws, :in_folds)
         @test po.WEIGHTS_TO_SHARES_FIELDS == fs
         s = WeightsToShares()
         fai = FiniteAllocationInput(; w = [1.0], prices = [1.0])
@@ -41,7 +41,7 @@ struct NoFoldEx <: PortfolioOptimisers.FLoops.Transducers.Executor end
             @test isequal(getfield(s, f), getfield(fai, f))
         end
         @test WeightsToShares(; cash = 7.0).prev_cash == 7.0
-        @test s.alg isa GreedyAllocation
+        @test s.allocator isa GreedyAllocation
         @test s.mws isa RealisedWeights
         @test s.in_folds === true
         # Each generated field takes the type of the input, and a schedule.
@@ -74,7 +74,7 @@ struct NoFoldEx <: PortfolioOptimisers.FLoops.Transducers.Executor end
 
     @testset "the allocation equals the allocation by hand" begin
         for alg in (GreedyAllocation(), DiscreteAllocation(; slv = mip))
-            res = fit(mk(; alg = alg), pr)
+            res = fit(mk(; allocator = alg), pr)
             hand = by_hand(res, alg, P[end, :])
             @test res.ctx.allocation.shares == hand.shares
             @test res.ctx.allocation.cash ≈ hand.cash
@@ -250,7 +250,7 @@ struct NoFoldEx <: PortfolioOptimisers.FLoops.Transducers.Executor end
     @testset "a long-short book keeps the budget of each side" begin
         w = [0.7, 0.5, -0.12, -0.08]
         for alg in (GreedyAllocation(), DiscreteAllocation(; slv = mip))
-            res = fit(mk(PreviousWeights(; w = w); alg = alg), pr)
+            res = fit(mk(PreviousWeights(; w = w); allocator = alg), pr)
             a = res.ctx.allocation
             @test isa(a.retcode, OptimisationSuccess)
             @test a.shares == by_hand(res, alg, P[end, :]).shares
@@ -267,17 +267,17 @@ struct NoFoldEx <: PortfolioOptimisers.FLoops.Transducers.Executor end
     @testset "a universe cut views the step" begin
         lu = LotUnit(; val = [1.0, 2.0, 5.0, 10.0])
         sel = ScoreSelector(; score = SCM(), rule = RankRule(; best = CountOf(3)))
-        step = WeightsToShares(; cash = 1e4, alg = GreedyAllocation(; unit = lu),
+        step = WeightsToShares(; cash = 1e4, allocator = GreedyAllocation(; unit = lu),
                                wr = AssetRedistribution(; idx = [2, 4]), imsk = trues(N))
         res = fit(Pipeline(; steps = (PricesToReturns(), sel, InverseVolatility(), step)),
                   pr)
         kept = indexin(res.ctx.returns.nx, nx)
         @test length(kept) == 3
         vstep = po.pipeline_step_view(step, kept, nothing)
-        @test vstep.alg.unit.val == lu.val[kept]
+        @test vstep.allocator.unit.val == lu.val[kept]
         @test vstep.imsk == trues(3) && vstep.imsk isa BitVector
         @test vstep.wr.idx == findall(in([2, 4]), kept)
-        hand = optimise(vstep.alg,
+        hand = optimise(vstep.allocator,
                         FiniteAllocationInput(res.ctx.opt; prices = P[end, kept],
                                               cash = 1e4, wr = vstep.wr, imsk = vstep.imsk))
         @test res.ctx.allocation.shares == hand.shares
@@ -374,7 +374,7 @@ struct NoFoldEx <: PortfolioOptimisers.FLoops.Transducers.Executor end
         gp = Pipeline(;
                       steps = (PricesToReturns(), InverseVolatility(),
                                "alloc" => WeightsToShares(; cash = 1e4)))
-        p = ["alloc.alg.unit" => [LotUnit(; val = 1.0), LotUnit(; val = 10.0)],
+        p = ["alloc.allocator.unit" => [LotUnit(; val = 1.0), LotUnit(; val = 10.0)],
              "alloc.cash" => [1e4, 1e5],
              "alloc.mws" => [TargetWeights(), RealisedWeights()]]
         g = search_cross_validation(gp,
@@ -453,7 +453,7 @@ struct NoFoldEx <: PortfolioOptimisers.FLoops.Transducers.Executor end
         # A plain fit resets each schedule to its default.
         @test sum(fit(mk(; cash = TimeDependent(cs)), pr).ctx.allocation.cost) > 9e5
         @test_throws DomainError WeightsToShares(; cash = TimeDependent([1e4, -1.0]))
-        vals = (; alg = [GreedyAllocation(), DiscreteAllocation(; slv = mip)],
+        vals = (; allocator = [GreedyAllocation(), DiscreteAllocation(; slv = mip)],
                 prev_cash = [1e4, 2e4], horizon = [1, 2],
                 fees = [nothing, Fees(; l = 1e-3)],
                 imsk = [trues(N), BitVector([true, true, false, true])],

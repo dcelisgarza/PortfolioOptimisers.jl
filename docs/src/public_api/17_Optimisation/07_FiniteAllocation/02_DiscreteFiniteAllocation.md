@@ -1,5 +1,5 @@
 ```@meta
-Description = "Discrete finite allocation, public API of PortfolioOptimisers.jl: DiscreteAllocationResult, DiscreteAllocation, factory, _optimise."
+Description = "Discrete finite allocation, public API of PortfolioOptimisers.jl: DiscreteAllocationResult, DiscreteAllocation, factory, optimise_once."
 ```
 
 # Discrete finite allocation
@@ -8,7 +8,7 @@ Description = "Discrete finite allocation, public API of PortfolioOptimisers.jl:
 DiscreteAllocationResult
 DiscreteAllocation
 factory(res::DiscreteAllocationResult, fb::Option{<:FOptE_FOpt_FbChain})
-_optimise(da::DiscreteAllocation, fai::FiniteAllocationInput)
+optimise_once(da::DiscreteAllocation, fai::FiniteAllocationInput)
 ```
 
 ## References

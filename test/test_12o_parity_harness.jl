@@ -54,8 +54,8 @@ include(joinpath(@__DIR__, "parity_harness.jl"))
         dir = parity_write(mktempdir(), rd)
         X = parity_read(joinpath(dir, "returns.csv"))
         @test isequal(X, rd.X)
-        @test parity_read(joinpath(dir, "active_mask.csv")) == fx.amsk
-        @test parity_read(joinpath(dir, "estimation_mask.csv")) == fx.emsk
+        @test parity_read(joinpath(dir, "amsk.csv")) == fx.amsk
+        @test parity_read(joinpath(dir, "emsk.csv")) == fx.emsk
         @test readlines(joinpath(dir, "assets.csv")) == rd.nx
         kinds = split.(readlines(joinpath(dir, "fields.csv")), ',')
         @test length(kinds) == length(rd.pnl.pf)
@@ -152,7 +152,7 @@ stretch, and the regime statistic read an active asset outside the estimation un
 
 @testset "The prior reads both masks on a panel with gaps, at parity (#1377)" begin
     # Each stored case is the fit of `parity_small_panel()` with a market factor and the two
-    # passthrough styles, `minra = 5`, and the default of every other parameter. `MasksOnePass`
+    # passthrough styles, `min_assets = 5`, and the default of every other parameter. `MasksOnePass`
     # keeps the market-cap weights, and `MasksTwoPass` blends them half-way towards the inverse
     # idiosyncratic variance. The outputs are the idiosyncratic variance history, the
     # regression weights, `mu` and `sigma`.
@@ -169,8 +169,8 @@ stretch, and the regime statistic read an active asset outside the estimation un
     pe = EmpiricalPrior(; me = ExpWeightedExpectedReturns(),
                         ce = RegimeAdjustedExpWeightedCovariance(; centring = PreCentred(),
                                                                  debias = nothing,
-                                                                 regime_lohi_mult = (0.7,
-                                                                                     1.6)))
+                                                                 regime_mult_bounds = (0.7,
+                                                                                       1.6)))
     load(c, o) = parity_load("CrossSectionalFactorPrior", c, o)
     i4 = at.relist[1]
 
@@ -178,8 +178,9 @@ stretch, and the regime statistic read an active asset outside the estimation un
                                     ("MasksTwoPass",
                                      BlendedInverseVarianceWeights(; lambda = 0.5,
                                                                    inverse_variance_fill = ZeroInverseVarianceFill())))
-        pr = prior(CrossSectionalFactorPrior(; lambda = 1, factors = factors, minra = 5,
-                                             wa = wa, pe = pe, ve = PARITY_VE), fx.rd)
+        pr = prior(CrossSectionalFactorPrior(; lambda = 1, factors = factors,
+                                             min_assets = 5, wa = wa, pe = pe,
+                                             ve = PARITY_VE), fx.rd)
         # The variance resets when the asset delists, and warms up again after it lists, so
         # the non-finite cells of the relisted asset match. The regime statistic reads the
         # estimation universe alone. Measured maxrel 1.5e-15.
@@ -241,7 +242,7 @@ function parity_fill_case()
     return (; T, N, amsk, x, X)
 end
 function parity_fill_field(fc, alg)
-    pnl = asset_panel([NumericPanelInput(; name = "x", vals = fc.x, alg = alg)];
+    pnl = asset_panel([NumericPanelInput(; name = "x", vals = fc.x, fill = alg)];
                       amsk = fc.amsk, emsk = fc.amsk)
     return panel_field(pnl, "x")
 end
@@ -364,7 +365,7 @@ end
         # definition: the conversion drops the first price row of every Panel Field.
         ic = parity_ingest_case()
         ppnl = asset_panel([NumericPanelInput(; name = "shares", vals = ic.P .* 1e6,
-                                              alg = ForwardPanelFill()),
+                                              fill = ForwardPanelFill()),
                             CategoricalPanelInput(; name = "sector",
                                                   vals = repeat(["A" "B" "A" "C" "B"], 15))])
         pr = price_ingestion(PriceIngestion(), ic.X; pnl = ppnl,
@@ -419,7 +420,7 @@ end
                              ifelse.(live[rows, :], od, NaN); rtol = 1e-12, name = "cut").ok
         # CatchUpGapReturn books the catch-up of the oracle's fill route on the first priced
         # observation and keeps the Held Gap, where the fill route books zeros (#963).
-        r1 = prices_to_returns(ic.X; gap_return_alg = CatchUpGapReturn())
+        r1 = prices_to_returns(ic.X; gap_return = CatchUpGapReturn())
         m = isfinite.(r1.X)
         @test parity_compare(r1.X[m], ok[m]; rtol = 1e-12, name = "catch-up").ok
         @test all(isnan, r1.X[6:7, 3]) && all(iszero, ok[6:7, 3]) && isnan(r1.X[9, 5])
@@ -561,7 +562,7 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
         csfm = block(fix, c)
         n = "Diag$(fix)$(c)"
         R = load(n, "Regression")
-        t = cs_regression_t_stats(csfm).X
+        t = cross_sectional_regression_t_stats(csfm).X
         K = size(t, 2)
         kap = exposure_condition_number(csfm)
         okap = R[:, 2K + 1]
@@ -586,14 +587,14 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
         # fit reads, so on a singular row its t-statistic equals that of the fit on a
         # pivoted basis of the weighted design, which has full rank. Every coefficient
         # outside the basis is unidentified. Measured maxrel 3.3e-15 over 233 coefficients.
-        d = PO.cs_regression_data(csfm)
-        mask, u = PO.cs_diagnostic_mask_weights(d.B, d.eps, d.w)
+        d = PO.cross_sectional_regression_data(csfm)
+        mask, u = PO.cross_sectional_diagnostic_mask_weights(d.B, d.eps, d.w)
         for r in findall(.!idf)
             A = sqrt.(u[r, mask[r, :]]) .* d.B[mask[r, :], :, r]
             kb = sort(qr(A, ColumnNorm()).p[1:rank(A)])
             wr = isnothing(d.w) ? nothing : d.w[r:r, :]
-            tb = vec(cs_regression_t_stats(d.B[:, kb, r:r], d.f[r:r, kb], d.eps[r:r, :],
-                                           wr))
+            tb = vec(cross_sectional_regression_t_stats(d.B[:, kb, r:r], d.f[r:r, kb],
+                                                        d.eps[r:r, :], wr))
             ib = .!isnan.(t[r, kb])
             @test any(ib) && pc(t[r, kb][ib], tb[ib], "$(n) basis t $(r)"; rtol = 1e-13)
             nb = setdiff(1:K, kb)
@@ -602,25 +603,30 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
         end
         # `1 - rss / tss` of a small score loses digits. Measured maxrel 2.5e-12 at a score
         # near 0.02 under the exposure lag of two, and maxscaled 6.5e-16.
-        @test pc(cs_regression_r2(csfm), R[:, 2K + 2], "$(n) r2"; rtol = 3e-12)
+        @test pc(cross_sectional_regression_r2(csfm), R[:, 2K + 2], "$(n) r2"; rtol = 3e-12)
         # A score charges the rank of each row, which the oracle's column count `k = K`
         # exceeds on a singular row. So the default is at parity on the rows of full rank,
         # `k = K` is at parity on every row, and on a singular row the AIC is the oracle's
         # less `2 (K - rank)`. Measured maxrel 4.3e-14 on the adjusted score.
-        rk = PO.cs_score_regressors(nothing, d.B,
-                                    PO.cs_regression_score_parts(d.B, d.f, d.eps, d.w)[4])
+        rk = PO.cross_sectional_score_regressors(nothing, d.B,
+                                                 PO.cross_sectional_regression_score_parts(d.B,
+                                                                                           d.f,
+                                                                                           d.eps,
+                                                                                           d.w)[4])
         @test all(==(K), rk[idf]) && all(<(K), rk[.!idf])
-        aic = cs_regression_aic(csfm)
+        aic = cross_sectional_regression_aic(csfm)
         @test pc(aic[.!idf], R[.!idf, 2K + 4] .- 2 .* (K .- rk[.!idf]), "$(n) aic rank")
-        for (j, verb) in ((3, cs_regression_adjusted_r2), (4, cs_regression_aic),
-                          (5, cs_regression_bic))
+        for (j, verb) in ((3, cross_sectional_regression_adjusted_r2),
+                          (4, cross_sectional_regression_aic), (5, cross_sectional_regression_bic))
             @test pc(verb(csfm)[idf], R[idf, 2K + j], "$(n) score $(j)")
             @test pc(verb(csfm; k = K), R[:, 2K + j], "$(n) score $(j) k")
         end
         if !(c in fam)
             tr = load(n, "TRate")
-            @test pc(cs_regression_t_stat_exceedance_rate(csfm).X, tr[:, 1], "$(n) rate")
-            @test pc(cs_regression_t_stat_exceedance_rate(csfm; threshold = 1.5).X,
+            @test pc(cross_sectional_regression_t_stat_exceedance_rate(csfm).X, tr[:, 1],
+                     "$(n) rate")
+            @test pc(cross_sectional_regression_t_stat_exceedance_rate(csfm;
+                                                                       threshold = 1.5).X,
                      tr[:, 2], "$(n) rate 1.5")
         end
     end
@@ -630,9 +636,9 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
         # compares against its largest entry. Measured maxscaled 4.1e-16, and maxrel 1.1e-10
         # cell by cell on the market-by-style entries.
         csfm = block("Small", "Base")
-        d = PO.cs_regression_data(csfm)
+        d = PO.cross_sectional_regression_data(csfm)
         u = ifelse.(isfinite.(d.eps), d.w, 0.0)
-        G = cs_gram(d.B, u)
+        G = cross_sectional_gram(d.B, u)
         K = size(G, 2)
         @test pc(reshape(permutedims(G, (3, 2, 1)), size(G, 3), K * K),
                  load("DiagSmallBase", "Gram"), "gram"; scale = :array)
@@ -665,7 +671,7 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
         D = load(n, "Dispersion")
         for (j, (wn, wt)) in
             enumerate(zip(("bench", "identity", "regression"), weightings))
-            u = j == 1 ? bw : PO.cs_diagnostic_weights(wt, csfm)
+            u = j == 1 ? bw : PO.cross_sectional_diagnostic_weights(wt, csfm)
             cols = ((j - 1) * K + 1):(j * K)
             @test pc(exposure_correlation(B, u), C[cols, :], "$(n) correlation $(wn)")
             @test pc(exposure_stability(B, u), S[:, cols], "$(n) stability $(wn)")
@@ -683,7 +689,7 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
             end
         end
         # The verbs over the block read the block's own weights through the same kernels.
-        u = PO.cs_diagnostic_weights(BenchmarkWeightMetric(), csfm)
+        u = PO.cross_sectional_diagnostic_weights(BenchmarkWeightMetric(), csfm)
         @test isequal(exposure_correlation(csfm).X, exposure_correlation(B, u))
         @test isequal(exposure_stability(csfm).X, exposure_stability(B, u))
         @test isequal(exposure_dispersion(csfm).X, exposure_dispersion(B, u))
@@ -761,7 +767,7 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
             # Every row of `FamTwo` is singular, so there the check reads ours alone and tests
             # the statistics. Measured maxrel 8.2e-16 on the mean absolute t, 2.9e-16 on the
             # mean VIF, and an exact rate.
-            t = cs_regression_t_stats(csfm).X
+            t = cross_sectional_regression_t_stats(csfm).X
             vif = exposure_vif(csfm).X
             R = load(n, "Regression")
             K = size(t, 2)
@@ -779,8 +785,8 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
             @test any(isinf, mvif)
             for (thr, step) in ((2, 1), (1.5, 5))
                 fs = factor_model_summary(csfm; ppy = 252, threshold = thr, step = step)
-                rate = PO.factor_summary_mapped(cs_regression_t_stat_exceedance_rate(th;
-                                                                                     threshold = thr),
+                rate = PO.factor_summary_mapped(cross_sectional_regression_t_stat_exceedance_rate(th;
+                                                                                                  threshold = thr),
                                                 pos)
                 @test pc(fs.mean_abs_t, mabs, "$(n) mean abs t $(thr)")
                 @test pc(fs.t_rate, rate, "$(n) t rate $(thr)")
@@ -1019,7 +1025,7 @@ function parity_ratio_case(kind::Symbol = :clean; fx = parity_small_panel())
     for (_, A) in numeric
         A[.!amsk] .= NaN
     end
-    pf = [NumericPanelInput(; name = k, vals = A, alg = ForwardPanelFill(; val = 0.0))
+    pf = [NumericPanelInput(; name = k, vals = A, fill = ForwardPanelFill(; val = 0.0))
           for (k, A) in numeric]
     rd = ReturnsResult(; nx = fx.rd.nx, X = fx.rd.X,
                        pnl = asset_panel(pf; amsk = amsk, emsk = pnl.emsk))
@@ -1078,8 +1084,9 @@ end
 # guard, a logarithm and a scale with `gt0 = false`. It gives NaN in every cell that a guard
 # would refuse, which is the oracle's rule for a denominator it does not refuse.
 function parity_unguarded(de::PanelFieldRatio)
-    pos = unique([something(de.pos, String[]); something(de.gt0, String[])])
-    return PanelFieldRatio(; num = de.num, den = de.den, pos = isempty(pos) ? nothing : pos)
+    pos = unique([something(de.mask_gt0, String[]); something(de.gt0, String[])])
+    return PanelFieldRatio(; num = de.num, den = de.den,
+                           mask_gt0 = isempty(pos) ? nothing : pos)
 end
 parity_unguarded(de::PanelFieldLog) = PanelFieldLog(; field = de.field)
 function parity_unguarded(de::ChangeToScale)

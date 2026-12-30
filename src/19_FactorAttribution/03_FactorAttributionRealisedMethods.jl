@@ -105,7 +105,8 @@ function factor_attribution(w::VecNum, pr::AbstractPriorResult, rd::ReturnsResul
                             window::Integer; kwargs...)
     return factor_attribution(w, pr, rd, nothing, window; kwargs...)
 end
-function factor_attribution(res::OptimisationResult, pr::Option{<:Pr_RR}, rd::ReturnsResult;
+function factor_attribution(res::AbstractOptimisationResult, pr::Option{<:Pr_RR},
+                            rd::ReturnsResult;
                             nx::Option{<:Union{VecStr, VecInt}} = nothing,
                             kwargs...)::FactorAttributionResult
     # The caller's `rd` is on the universe of `res.w`, as a caller's `pr` is, so it takes
@@ -116,9 +117,9 @@ function factor_attribution(res::OptimisationResult, pr::Option{<:Pr_RR}, rd::Re
     return factor_attribution(w, pr, investable_returns_view(imsk, rd), fees; nx = nx,
                               kwargs...)
 end
-function factor_attribution(res::OptimisationResult, pr::Option{<:Pr_RR}, rd::ReturnsResult,
-                            window::Integer; nx::Option{<:Union{VecStr, VecInt}} = nothing,
-                            kwargs...)
+function factor_attribution(res::AbstractOptimisationResult, pr::Option{<:Pr_RR},
+                            rd::ReturnsResult, window::Integer;
+                            nx::Option{<:Union{VecStr, VecInt}} = nothing, kwargs...)
     imsk, w, pr, fees, nx = result_investable_view(res, pr, nothing,
                                                    something(nx, eachindex(res.w)))
     return factor_attribution(w, pr, investable_returns_view(imsk, rd), fees, window;

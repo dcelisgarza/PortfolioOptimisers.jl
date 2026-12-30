@@ -223,7 +223,7 @@
         obs = [x for x in train_vals if !isnan(x)]
         expected = winner.fill isa MeanValue ? mean(obs) : median(obs)
         j = findfirst(==(:A1), fitted.nx)
-        @test fitted.v[j] ≈ expected
+        @test fitted.vals[j] ≈ expected
     end
 
     @testset "MultipleRandomised tunes a returns-level pipeline" begin

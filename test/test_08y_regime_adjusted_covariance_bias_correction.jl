@@ -78,7 +78,7 @@ function oracle_estimator(; kwargs...)
     return RegimeAdjustedExpWeightedCovariance(; decay = 0.9, min_obs = 3,
                                                regime_decay = exp2(-2 / inv(log2(inv(0.9)))),
                                                regime_min_obs = 2,
-                                               regime_lohi_mult = (0.7, 1.6),
+                                               regime_mult_bounds = (0.7, 1.6),
                                                centring = PreCentred(), min_val = 1e-12,
                                                debias = nothing, kwargs...)
 end
@@ -122,7 +122,7 @@ field of the target until #1428 moved it to the estimator.
     A = randn(rng, na, na)
     U = cholesky(Symmetric(A * transpose(A) / na + Diagonal(rand(rng, na)))).U
     R = randn(rng, nr, na) * U .* 0.01
-    base = (; decay = 2.0^(-1 / 10), min_obs = 5, regime_lohi_mult = nothing,
+    base = (; decay = 2.0^(-1 / 10), min_obs = 5, regime_mult_bounds = nothing,
             regime_decay = 2.0^(-1 / 1000), regime_min_obs = 1, centring = PreCentred())
     function squared_multiplier(target; extra...)
         rms = RegimeAdjustedExpWeightedCovariance(; base..., extra...,
@@ -190,7 +190,7 @@ by that moment, from the exact table `regime_bias_table`. `DiagonalTarget` divid
     A = randn(rng, na, na)
     U = cholesky(Symmetric(A * transpose(A) / na + Diagonal(rand(rng, na)))).U
     R = randn(rng, nr, na) * U .* 0.01
-    base = (; decay = 2.0^(-1 / 10), min_obs = 5, regime_lohi_mult = nothing,
+    base = (; decay = 2.0^(-1 / 10), min_obs = 5, regime_mult_bounds = nothing,
             regime_decay = 2.0^(-1 / 500), regime_min_obs = 1, centring = PreCentred())
     function covariance_multiplier(target, method; extra...)
         on = RegimeAdjustedExpWeightedCovariance(; base..., extra...,

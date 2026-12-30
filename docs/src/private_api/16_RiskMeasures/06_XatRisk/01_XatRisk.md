@@ -1,11 +1,11 @@
 ```@meta
-Description = "X at Risk, private API of PortfolioOptimisers.jl: ValueatRiskFormulation, CholRM, compute_value_at_risk_z, compute_value_at_risk_cz, gain_tail_distribution, …"
+Description = "X at Risk, private API of PortfolioOptimisers.jl: AbstractValueatRiskFormulation, CholRM, compute_value_at_risk_z, compute_value_at_risk_cz, …"
 ```
 
 # X at Risk: private API
 
 ```@docs
-ValueatRiskFormulation
+AbstractValueatRiskFormulation
 CholRM
 compute_value_at_risk_z
 compute_value_at_risk_cz

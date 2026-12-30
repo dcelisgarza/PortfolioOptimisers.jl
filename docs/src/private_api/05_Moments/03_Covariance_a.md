@@ -34,10 +34,10 @@ With a [`CoveragePolicy`](@ref) in its `cvg` field, the estimator computes the c
 
 ```@docs
 PortfolioOptimisers.coverage_covariance
-PortfolioOptimisers.coverage_covariance(f, ce::Covariance{<:Any, <:Any, <:FullMoment}, ::Nothing, X::MatNum)
-PortfolioOptimisers.coverage_covariance(f, ce::Covariance{<:Any, <:Any, <:FullMoment, Nothing}, cvg::CoveragePolicy, X::MatNum)
-PortfolioOptimisers.coverage_covariance(f, ce::Covariance{<:Any, <:Any, <:SemiMoment}, ::Nothing, X::MatNum)
-PortfolioOptimisers.coverage_covariance(f, ce::Covariance{<:Any, <:Any, <:SemiMoment, Nothing}, cvg::CoveragePolicy, X::MatNum)
+PortfolioOptimisers.coverage_covariance(f, ce::Covariance{<:Any, <:Any, <:FullDeviation}, ::Nothing, X::MatNum)
+PortfolioOptimisers.coverage_covariance(f, ce::Covariance{<:Any, <:Any, <:FullDeviation, Nothing}, cvg::CoveragePolicy, X::MatNum)
+PortfolioOptimisers.coverage_covariance(f, ce::Covariance{<:Any, <:Any, <:DownsideDeviation}, ::Nothing, X::MatNum)
+PortfolioOptimisers.coverage_covariance(f, ce::Covariance{<:Any, <:Any, <:DownsideDeviation, Nothing}, cvg::CoveragePolicy, X::MatNum)
 PortfolioOptimisers.coverage_correlation
 gap_fill_value(::Covariance{<:Any, <:Any, <:Any, <:Any, <:CoveragePolicy})
 ```

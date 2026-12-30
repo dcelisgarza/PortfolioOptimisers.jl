@@ -138,7 +138,7 @@ function parity_panel(; T::Integer = 80, N::Integer = 12, seed::Integer = 1376)
     end
     X[.!amsk] .= NaN
     # Every numeric field blanks outside the active mask, so each one carries a fill policy.
-    pf = [[NumericPanelInput(; name = k, vals = A, alg = ForwardPanelFill(; val = 0.0))
+    pf = [[NumericPanelInput(; name = k, vals = A, fill = ForwardPanelFill(; val = 0.0))
            for (k, A) in numeric];
           CategoricalPanelInput(; name = "industry", vals = repeat(permutedims(ind), T));
           CategoricalPanelInput(; name = "currency",
@@ -236,7 +236,7 @@ parity_field_kind(::CategoricalPanelField) = "categorical"
 Write `rd` and its panel to CSV files in `dir`:
 
   - `returns.csv`: `X`, `NaN` outside the active mask;
-  - `active_mask.csv`, `estimation_mask.csv`: `0` or `1`;
+  - `amsk.csv`, `emsk.csv`: `0` or `1`;
   - `assets.csv`: one asset name a line;
   - `fields.csv`: one line `<name>,numeric` or `<name>,categorical` for each Panel Field;
   - `field_<name>.csv`: the values, or the zero-based codes, of each Panel Field;
@@ -252,8 +252,8 @@ function parity_write(dir::AbstractString, rd::ReturnsResult; filled::Bool = fal
     pnl = rd.pnl
     amsk = pnl.amsk
     parity_write_rows(joinpath(dir, "returns.csv"), ifelse.(amsk, rd.X, NaN))
-    parity_write_rows(joinpath(dir, "active_mask.csv"), Int.(amsk))
-    parity_write_rows(joinpath(dir, "estimation_mask.csv"), Int.(pnl.emsk))
+    parity_write_rows(joinpath(dir, "amsk.csv"), Int.(amsk))
+    parity_write_rows(joinpath(dir, "emsk.csv"), Int.(pnl.emsk))
     parity_write_rows(joinpath(dir, "assets.csv"), rd.nx)
     open(joinpath(dir, "fields.csv"), "w") do io
         for f in pnl.pf

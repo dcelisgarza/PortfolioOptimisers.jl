@@ -26,12 +26,12 @@ end
     # The largest violation of the optimality conditions at the strength `a`, relative to the
     # norms of the column and of the response.
     function worst(prob, z, a)
-        (; P, Q, y, pen, nrm2) = prob
+        (; P, Q, y, penalised, nrm2) = prob
         c = transpose(Q) * (y - P * z)
         out = zero(eltype(c))
         for k in eachindex(z)
             iszero(nrm2[k]) && continue
-            v = if !pen[k]
+            v = if !penalised[k]
                 abs(c[k])
             elseif iszero(z[k])
                 max(abs(c[k]) - a, zero(a))
@@ -44,10 +44,10 @@ end
     end
     # The minimiser from a dense solve on each sign pattern.
     function dense_lasso(prob, a)
-        (; P, Q, y, pen) = prob
-        K = length(pen)
+        (; P, Q, y, penalised) = prob
+        K = length(penalised)
         best, zb = Inf, zeros(K)
-        for pat in Iterators.product(ntuple(k -> pen[k] ? (-1, 0, 1) : (2,), K)...)
+        for pat in Iterators.product(ntuple(k -> penalised[k] ? (-1, 0, 1) : (2,), K)...)
             A = findall(!iszero, collect(pat))
             s = [pat[k] == 2 ? 0 : pat[k] for k in A]
             z = zeros(K)
@@ -64,7 +64,7 @@ end
     # docstring of `ElasticNet` states it.
     function resolved(prob)
         T = eltype(prob.r)
-        return length(prob.pen) * eps(T) * sqrt(maximum(prob.nrm2)) * norm(prob.y) /
+        return length(prob.penalised) * eps(T) * sqrt(maximum(prob.nrm2)) * norm(prob.y) /
                sqrt(T(Lasso().gap_tol))
     end
     function design(rng, T, K)
@@ -120,13 +120,13 @@ end
             X, y = design(rng, T, K)
             P = icpt ? [ones(T) X] : X
             tgt = Lasso(; w = weighted ? aweights(rand(rng, T) .+ 0.1) : nothing,
-                        ic = icpt ? 1 : nothing)
+                        intercept_col = icpt ? 1 : nothing)
             prob = problem(tgt, P, y)
             ms = @test_logs strength_path(tgt, P, y)
             gs = knots(ms)
             @test issorted(gs; rev = true) && allunique(gs) && iszero(last(gs))
             @test first(gs) ≈ maximum(abs, prob.g)
-            @test iszero(first(ms).b[prob.pen])
+            @test iszero(first(ms).b[prob.penalised])
             for (i, m) in enumerate(ms)
                 @test worst(prob, m.b, m.gamma) < 1e-13
                 if i > 1
@@ -135,7 +135,7 @@ end
                     a = (m.gamma + p.gamma) / 2
                     zm = (m.b + p.b) / 2
                     @test worst(prob, zm, a) < 1e-13
-                    f = S.fit(at(a; w = tgt.w, ic = tgt.ic), P, y)
+                    f = S.fit(at(a; w = tgt.w, intercept_col = tgt.intercept_col), P, y)
                     @test isapprox(f.b, zm; rtol = 1e-10)
                     drops += any(k -> iszero(m.b[k]) && !iszero(p.b[k]), eachindex(m.b))
                 end
@@ -152,14 +152,14 @@ end
         X, y = design(rng, 60, 5)
         w = aweights(rand(rng, 60) .+ 0.1)
         for wt in (nothing, w), (ic, P) in ((nothing, X), (1, [ones(60) X]))
-            tgt = Lasso(; w = wt, ic = ic)
+            tgt = Lasso(; w = wt, intercept_col = ic)
             prob = problem(tgt, P, y)
             gmax = maximum(abs, prob.g)
             for sh in (0.9, 0.5, 0.1, 0.01, 1e-4)
                 a = sh * gmax
-                m = S.fit(at(a; w = wt, ic = ic), P, y)
+                m = S.fit(at(a; w = wt, intercept_col = ic), P, y)
                 @test isapprox(m.b, dense_lasso(prob, a); rtol = 1e-10)
-                cd = S.fit(sweeps(a; w = wt, ic = ic), P, y)
+                cd = S.fit(sweeps(a; w = wt, intercept_col = ic), P, y)
                 @test isapprox(m.b, cd.b; rtol = 1e-7)
                 @test m.df ≈ cd.df && m.rdof ≈ cd.rdof && m.rss ≈ cd.rss
             end
@@ -271,14 +271,14 @@ end
         for (th, alg) in algs
             # A rule of the caller can return any number. The fit refuses it for each algorithm.
             for gamma in (NaN, Inf, -1.0), z in (y, zero(y))
-                tgt = ElasticNet(; theta = th, alg = alg, ic = 1,
+                tgt = ElasticNet(; theta = th, alg = alg, intercept_col = 1,
                                  strength = StatedStrength2932(gamma))
                 @test_throws DomainError S.fit(tgt, P, z)
             end
             # Above the largest strength the intercept alone is left, also when the strength has
             # no finite value in the element type of the data.
             for Tf in (Float32, Float64)
-                tgt = ElasticNet(; theta = th, alg = alg, ic = 1,
+                tgt = ElasticNet(; theta = th, alg = alg, intercept_col = 1,
                                  strength = FixedStrength(; gamma = 1e300))
                 m = @test_logs S.fit(tgt, Tf.(P), Tf.(y))
                 @test all(iszero, m.b[2:end])

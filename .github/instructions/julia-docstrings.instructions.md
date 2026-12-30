@@ -23,7 +23,7 @@ To read a complete docstring, open a Unit that [Reference docstrings](#reference
 This file gives five words a precise meaning.
 
 - **Unit.** One documented name: a module, a type, a function, a macro or a constant. [`code_health/sweep_manifest.toml`](../../code_health/sweep_manifest.toml) records the unit count of every file under `src/` and `ext/`, and `test/test_45_sweep_census.jl` fails when the count of a file leaves its row.
-- **Family.** A leaf abstract supertype, together with the concrete types that subtype it. Leaf-most means that no abstract type subtypes it. So a generic root such as `RiskMeasure` or `AbstractResult` is not a Family, because its members are in many files and share no notation. Most families are inside one file, so a rule about a Family is local to one sweep ticket. [Notation is fixed by symbol and by family](#notation-is-fixed-by-symbol-and-by-family) is such a rule.
+- **Family.** A leaf abstract supertype, together with the concrete types that subtype it. Leaf-most means that no abstract type subtypes it. So a generic root such as `AbstractRiskMeasure` or `AbstractResult` is not a Family, because its members are in many files and share no notation. Most families are inside one file, so a rule about a Family is local to one sweep ticket. [Notation is fixed by symbol and by family](#notation-is-fixed-by-symbol-and-by-family) is such a rule.
 - **Reference docstring.** A docstring that the [Reference docstrings](#reference-docstrings) table names. The sweep manifest marks its file `swept = true`, so a Gate holds it. Read one in place of a worked example.
 - **Capability Catalogue.** The user-facing inventory of everything the package offers. [`docs/capability_catalogue.jl`](../../docs/capability_catalogue.jl) builds it under ADR 0040. It extracts the first sentence of the summary paragraph of a type verbatim.
 - **Coverage Exemption.** A named ruling in [`code_health/rulings.toml`](../../code_health/rulings.toml) that excuses a stated number of uncovered lines in one file. [ADR 0082](../../docs/adr/0082-the-coverage-terminal-condition-is-a-per-file-ratchet-and-a-named-exemption.md) owns it.
@@ -858,7 +858,7 @@ The second check reads the table itself. It fails when two keys open with one de
 
 **Siblings of one Family state a shared quantity in the same form.** They use the same symbol and the same shape of equation. A condition that one sibling writes in a parenthesis, the second in set notation and the third in its `Where:` list is one fact written three ways, and the three do not read as one Family. Take the shape from the sibling that states it most completely, and write the others to match it.
 
-The Family is the leaf-most abstract supertype, never a generic root. `RiskMeasure` and `AbstractResult` span many files and their members share no notation, so neither is a Family in this sense.
+The Family is the leaf-most abstract supertype, never a generic root. `AbstractRiskMeasure` and `AbstractResult` span many files and their members share no notation, so neither is a Family in this sense.
 
 The form of an equation is not a token, so no parser finds a breach. This rule is **unenforced**. It holds by review, in the sense of [`CODING_STANDARDS.md`](../../CODING_STANDARDS.md). That state is known, and it is not hidden.
 
@@ -888,7 +888,7 @@ Rules:
  3. Eigendecompose `X`, giving the ascending eigenvalues `vals` and the eigenvectors `vecs`.
  4. Fit the Marčenko-Pastur density to `vals`, giving `max_val`, the upper edge of the noise band.
  5. Count the eigenvalues that do not exceed `max_val`, giving `num_factors`, the number of noise eigenvalues.
- 6. Rebuild `X` from the split spectrum, through the branch that `alg` selects.
+ 6. Rebuild `X` from the split spectrum, through the branch that `noise` selects.
  7. Repair the rebuilt matrix with `posdef!`.
  8. When step 2 converted a covariance matrix, convert `X` back with `StatsBase.cor2cov!`.
 """

@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Pairs a distance algorithm with an optional integer power, and applies it to a correlation matrix or to the data.
 
-Every clustering, network and phylogeny routine uses this estimator to get a distance matrix. `alg` selects the transform. `power` raises the input of that transform to the integer power ``p``.
+Every clustering, network and phylogeny routine uses this estimator to get a distance matrix. `transform` selects the transform. `power` raises the input of that transform to the integer power ``p``.
 
 !!! note
 
@@ -62,14 +62,14 @@ $(DocStringExtensions.FIELDS)
 
     Distance(;
         power::Option{<:Integer} = nothing,
-        alg::AbstractDistanceAlgorithm = SimpleDistance()
+        transform::AbstractDistanceAlgorithm = SimpleDistance()
     ) -> Distance
 
 Keywords correspond to the struct's fields.
 
-!!! note "Why the default `alg` is `SimpleDistance`"
+!!! note "Why the default `transform` is `SimpleDistance`"
 
-    [`CanonicalDistance`](@ref) selects an algorithm from the covariance estimator. It uses [`SimpleDistance`](@ref) for every estimator outside its table. A bare `Distance()` also works at the matrix entry point `distance(de, rho)`, which has no estimator to select from. So the two defaults agree, except on the estimators in the table of [`CanonicalDistance`](@ref). A library entry point that always has a covariance estimator uses `Distance(; alg = CanonicalDistance())` as its default, so that each estimator in the table gets its own algorithm.
+    [`CanonicalDistance`](@ref) selects an algorithm from the covariance estimator. It uses [`SimpleDistance`](@ref) for every estimator outside its table. A bare `Distance()` also works at the matrix entry point `distance(de, rho)`, which has no estimator to select from. So the two defaults agree, except on the estimators in the table of [`CanonicalDistance`](@ref). A library entry point that always has a covariance estimator uses `Distance(; transform = CanonicalDistance())` as its default, so that each estimator in the table gets its own algorithm.
 
 ## Validation
 
@@ -80,8 +80,8 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> Distance()
 Distance
-  power ┼ nothing
-    alg ┴ SimpleDistance()
+      power ┼ nothing
+  transform ┴ SimpleDistance()
 ```
 
 # Related
@@ -103,19 +103,19 @@ Distance
     """
     $(field_dict[:dalg])
     """
-    alg
-    function Distance(power::Option{<:Integer}, alg::AbstractDistanceAlgorithm)
+    transform
+    function Distance(power::Option{<:Integer}, transform::AbstractDistanceAlgorithm)
         if !isnothing(power)
             @argcheck(one(power) <= power,
                       DomainError(power,
                                   "`Distance.power` is $power, but it must be at least `1`. State an integer in `1:typemax(Int)`, or `nothing` for the plain distance."))
         end
-        return new{typeof(power), typeof(alg)}(power, alg)
+        return new{typeof(power), typeof(transform)}(power, transform)
     end
 end
 function Distance(; power::Option{<:Integer} = nothing,
-                  alg::AbstractDistanceAlgorithm = SimpleDistance())::Distance
-    return Distance(power, alg)
+                  transform::AbstractDistanceAlgorithm = SimpleDistance())::Distance
+    return Distance(power, transform)
 end
 """
     const RhoDistanceAlgorithm = Union{SimpleDistance, SimpleAbsoluteDistance,
@@ -294,7 +294,7 @@ This is the data entry point of the correlation-based family. [`cor_and_dist`](@
 # Algorithm
 
  1. Compute the correlation matrix from `ce` and `X` with `Statistics.cor`, along `dims`. The method gives `kwargs` to `Statistics.cor`, and `Statistics.cor` refuses a `dims` outside ``(1,\\, 2)``.
- 2. Transform that correlation matrix with [`_dist_from_cor`](@ref), under `de.alg` and `de.power`.
+ 2. Transform that correlation matrix with [`_dist_from_cor`](@ref), under `de.transform` and `de.power`.
 
 A [`CanonicalDistance`](@ref) `de` does one step first. It rebuilds `de` with [`SimpleDistance`](@ref) and keeps `de.power`, because the last row of the redirect table gives that algorithm to a plain `StatsBase.CovarianceEstimator`. The estimators of the other rows have their own methods, and the table on [`CanonicalDistance`](@ref) lists them.
 
@@ -337,13 +337,13 @@ A [`CanonicalDistance`](@ref) `de` does one step first. It rebuilds `de` with [`
 """
 function distance(de::Distance{<:Any, <:RhoDistanceAlgorithm},
                   ce::StatsBase.CovarianceEstimator, X::MatNum; dims::Int = 1, kwargs...)
-    return _dist_from_cor(de.alg, de.power,
+    return _dist_from_cor(de.transform, de.power,
                           Statistics.cor(library_covariance_estimator(ce), X; dims = dims,
                                          kwargs...))
 end
 function distance(de::Distance{<:Any, <:CanonicalDistance},
                   ce::StatsBase.CovarianceEstimator, X::MatNum; dims::Int = 1, kwargs...)
-    return distance(Distance(; power = de.power, alg = SimpleDistance()), ce, X;
+    return distance(Distance(; power = de.power, transform = SimpleDistance()), ce, X;
                     dims = dims, kwargs...)
 end
 """
@@ -378,7 +378,7 @@ It is the one algorithm of the family that reads `X` and not a correlation matri
 # Algorithm
 
  1. Orient `X` with [`dims_oriented`](@ref), which transposes it when `dims` is `2` and refuses any other value.
- 2. Read `de.alg.bins` and `de.alg.normalise` off the algorithm, and pass both to [`variation_info`](@ref), which builds the joint histograms and forms the distance. [`VariationOfInformationDistance`](@ref) states those steps.
+ 2. Read `de.transform.bins` and `de.transform.normalise` off the algorithm, and pass both to [`variation_info`](@ref), which builds the joint histograms and forms the distance. [`VariationOfInformationDistance`](@ref) states those steps.
  3. When `de.power` is an `Integer`, raise the distance matrix of step 2 to it entry by entry. When `de.power` is `nothing`, return that matrix unchanged.
 
 # Arguments
@@ -387,7 +387,7 @@ It is the one algorithm of the family that reads `X` and not a correlation matri
   - `::Any`: Placeholder for the covariance estimator, so that this method takes the same call as the other methods. The method ignores it.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `kwargs...`: Keyword arguments that the method ignores. `bins` and `normalise` come from `de.alg`, never from a keyword.
+  - `kwargs...`: Keyword arguments that the method ignores. `bins` and `normalise` come from `de.transform`, never from a keyword.
 
 # Validation
 
@@ -403,18 +403,18 @@ It is the one algorithm of the family that reads `X` and not a correlation matri
   - [`VariationOfInformationDistance`](@ref)
   - [`variation_info`](@ref)
   - [`MutualInformationCovariance`](@ref)
-  - [`CanonicalDistance`](@ref): copies `bins` and `normalise` from a [`MutualInformationCovariance`](@ref) to `de.alg`.
+  - [`CanonicalDistance`](@ref): copies `bins` and `normalise` from a [`MutualInformationCovariance`](@ref) to `de.transform`.
   - [`cor_and_dist`](@ref)
 """
 function distance(de::Distance{Nothing, <:VariationOfInformationDistance}, ::Any, X::MatNum;
                   dims::Int = 1, kwargs...)
     X = dims_oriented(dims, X)
-    return variation_info(X, de.alg.bins, de.alg.normalise)
+    return variation_info(X, de.transform.bins, de.transform.normalise)
 end
 function distance(de::Distance{<:Integer, <:VariationOfInformationDistance}, ::Any,
                   X::MatNum; dims::Int = 1, kwargs...)
     X = dims_oriented(dims, X)
-    return variation_info(X, de.alg.bins, de.alg.normalise) .^ de.power
+    return variation_info(X, de.transform.bins, de.transform.normalise) .^ de.power
 end
 """
     distance(::Distance{<:Any,
@@ -429,7 +429,7 @@ This is the matrix entry point of the correlation-based family, for a caller tha
 # Algorithm
 
  1. Convert `rho` to a correlation matrix with [`_as_correlation`](@ref), which also checks that it is square.
- 2. Transform that correlation matrix with [`_dist_from_cor`](@ref), under `de.alg` and `de.power`.
+ 2. Transform that correlation matrix with [`_dist_from_cor`](@ref), under `de.transform` and `de.power`.
 
 A [`CanonicalDistance`](@ref) `de` does one step first. It rebuilds `de` with [`SimpleDistance`](@ref) and keeps `de.power`. Here there is no covariance estimator to select from, so the method uses the last row of the redirect table.
 
@@ -471,10 +471,11 @@ A [`CanonicalDistance`](@ref) `de` does one step first. It rebuilds `de` with [`
 """
 function distance(de::Distance{<:Any, <:RhoDistanceAlgorithm}, rho::MatNum, args...;
                   kwargs...)
-    return _dist_from_cor(de.alg, de.power, _as_correlation(rho))
+    return _dist_from_cor(de.transform, de.power, _as_correlation(rho))
 end
 function distance(de::Distance{<:Any, <:CanonicalDistance}, rho::MatNum, args...; kwargs...)
-    return distance(Distance(; power = de.power, alg = SimpleDistance()), rho; kwargs...)
+    return distance(Distance(; power = de.power, transform = SimpleDistance()), rho;
+                    kwargs...)
 end
 """
     reads_sample_values(alg::Union{RhoDistanceAlgorithm, CanonicalDistance}) -> Bool
@@ -482,14 +483,14 @@ end
 
 [`Distance`](@ref) methods of [`reads_sample_values`](@ref).
 
-The matrix methods of [`distance`](@ref) above compute the distance of a [`RhoDistanceAlgorithm`](@ref) from the correlation matrix alone, and they ignore `X`. A [`CanonicalDistance`](@ref) selects [`SimpleDistance`](@ref) on a matrix. So both answer `false`, and a [`LoGo`](@ref) step over them runs from the state of an incremental fit. A `Distance` reads `X` only through its algorithm, so it gives the answer of `de.alg`. A distance algorithm of your own answers `true` unless it adds a method of its own.
+The matrix methods of [`distance`](@ref) above compute the distance of a [`RhoDistanceAlgorithm`](@ref) from the correlation matrix alone, and they ignore `X`. A [`CanonicalDistance`](@ref) selects [`SimpleDistance`](@ref) on a matrix. So both answer `false`, and a [`LoGo`](@ref) step over them runs from the state of an incremental fit. A `Distance` reads `X` only through its algorithm, so it gives the answer of `de.transform`. A distance algorithm of your own answers `true` unless it adds a method of its own.
 
 # Algorithm
 
 The method that Julia selects is the algorithm.
 
  1. A [`RhoDistanceAlgorithm`](@ref) or a [`CanonicalDistance`](@ref) answers `false`.
- 2. A `Distance` answers `reads_sample_values(de.alg)`.
+ 2. A `Distance` answers `reads_sample_values(de.transform)`.
 
 # Arguments
 
@@ -511,7 +512,7 @@ function reads_sample_values(::Union{RhoDistanceAlgorithm, CanonicalDistance})
     return false
 end
 function reads_sample_values(de::Distance)
-    return reads_sample_values(de.alg)
+    return reads_sample_values(de.transform)
 end
 """
     cor_and_dist(de::Distance{<:Any,
@@ -526,7 +527,7 @@ It returns the same `D` that [`distance`](@ref) returns for the same arguments. 
 
 # Algorithm
 
-`de.alg` selects one of three routes.
+`de.transform` selects one of three routes.
 
  1. A correlation-based algorithm computes the correlation matrix with `Statistics.cor`. Then it transforms that same matrix with [`_dist_from_cor`](@ref). On this route the correlation is computed once.
  2. [`VariationOfInformationDistance`](@ref) checks `dims` with [`assert_dims`](@ref), computes the correlation matrix for the caller, and calls [`distance`](@ref) for the distance. The distance reads `X` and not the correlation, so the two computations share nothing.
@@ -560,7 +561,7 @@ function cor_and_dist(de::Distance{<:Any, <:RhoDistanceAlgorithm},
                       ce::StatsBase.CovarianceEstimator, X::MatNum; dims::Int = 1,
                       kwargs...)
     rho = Statistics.cor(library_covariance_estimator(ce), X; dims = dims, kwargs...)
-    return rho, _dist_from_cor(de.alg, de.power, rho)
+    return rho, _dist_from_cor(de.transform, de.power, rho)
 end
 function cor_and_dist(de::Distance{<:Any, <:VariationOfInformationDistance},
                       ce::StatsBase.CovarianceEstimator, X::MatNum; dims::Int = 1,
@@ -572,8 +573,9 @@ end
 function cor_and_dist(de::Distance{<:Any, <:CanonicalDistance},
                       ce::MutualInformationCovariance, X::MatNum; dims::Int = 1, kwargs...)
     return cor_and_dist(Distance(; power = de.power,
-                                 alg = VariationOfInformationDistance(; bins = ce.bins,
-                                                                      normalise = ce.normalise)),
+                                 transform = VariationOfInformationDistance(;
+                                                                            bins = ce.bins,
+                                                                            normalise = ce.normalise)),
                         ce, X; dims = dims, kwargs...)
 end
 """
@@ -592,13 +594,14 @@ const AllInternalMutualInfoCov = Union{PortfolioOptimisersCovariance{<:MutualInf
 function cor_and_dist(de::Distance{<:Any, <:CanonicalDistance},
                       ce::AllInternalMutualInfoCov, X::MatNum; dims::Int = 1, kwargs...)
     return cor_and_dist(Distance(; power = de.power,
-                                 alg = VariationOfInformationDistance(; bins = ce.ce.bins,
-                                                                      normalise = ce.ce.normalise)),
+                                 transform = VariationOfInformationDistance(;
+                                                                            bins = ce.ce.bins,
+                                                                            normalise = ce.ce.normalise)),
                         ce, X; dims = dims, kwargs...)
 end
 function cor_and_dist(de::Distance{<:Any, <:CanonicalDistance},
                       ce::LTDCov_AllInternalLTDCov, X::MatNum; dims::Int = 1, kwargs...)
-    return cor_and_dist(Distance(; power = de.power, alg = LogDistance()), ce, X;
+    return cor_and_dist(Distance(; power = de.power, transform = LogDistance()), ce, X;
                         dims = dims, kwargs...)
 end
 """
@@ -618,13 +621,13 @@ const DistCov_AllInternalDistCov = Union{DistanceCovariance,
                                          PortfolioOptimisersCovariance{<:DistanceCovariance}}
 function cor_and_dist(de::Distance{<:Any, <:CanonicalDistance},
                       ce::DistCov_AllInternalDistCov, X::MatNum; dims::Int = 1, kwargs...)
-    return cor_and_dist(Distance(; power = de.power, alg = CorrelationDistance()), ce, X;
-                        dims = dims, kwargs...)
+    return cor_and_dist(Distance(; power = de.power, transform = CorrelationDistance()), ce,
+                        X; dims = dims, kwargs...)
 end
 function cor_and_dist(de::Distance{<:Any, <:CanonicalDistance},
                       ce::StatsBase.CovarianceEstimator, X::MatNum; dims::Int = 1,
                       kwargs...)
-    return cor_and_dist(Distance(; power = de.power, alg = SimpleDistance()), ce, X;
+    return cor_and_dist(Distance(; power = de.power, transform = SimpleDistance()), ce, X;
                         dims = dims, kwargs...)
 end
 """
@@ -681,25 +684,25 @@ The last row is the fallback. On every estimator of that row, the redirect and a
 function distance(de::Distance{<:Any, <:CanonicalDistance}, ce::MutualInformationCovariance,
                   X::MatNum; dims::Int = 1, kwargs...)
     return distance(Distance(; power = de.power,
-                             alg = VariationOfInformationDistance(; bins = ce.bins,
-                                                                  normalise = ce.normalise)),
+                             transform = VariationOfInformationDistance(; bins = ce.bins,
+                                                                        normalise = ce.normalise)),
                     ce, X; dims = dims, kwargs...)
 end
 function distance(de::Distance{<:Any, <:CanonicalDistance}, ce::AllInternalMutualInfoCov,
                   X::MatNum; dims::Int = 1, kwargs...)
     return distance(Distance(; power = de.power,
-                             alg = VariationOfInformationDistance(; bins = ce.ce.bins,
-                                                                  normalise = ce.ce.normalise)),
+                             transform = VariationOfInformationDistance(; bins = ce.ce.bins,
+                                                                        normalise = ce.ce.normalise)),
                     ce, X; dims = dims, kwargs...)
 end
 function distance(de::Distance{<:Any, <:CanonicalDistance}, ce::LTDCov_AllInternalLTDCov,
                   X::MatNum; dims::Int = 1, kwargs...)
-    return distance(Distance(; power = de.power, alg = LogDistance()), ce, X; dims = dims,
-                    kwargs...)
+    return distance(Distance(; power = de.power, transform = LogDistance()), ce, X;
+                    dims = dims, kwargs...)
 end
 function distance(de::Distance{<:Any, <:CanonicalDistance}, ce::DistCov_AllInternalDistCov,
                   X::MatNum; dims::Int = 1, kwargs...)
-    return distance(Distance(; power = de.power, alg = CorrelationDistance()), ce, X;
+    return distance(Distance(; power = de.power, transform = CorrelationDistance()), ce, X;
                     dims = dims, kwargs...)
 end
 

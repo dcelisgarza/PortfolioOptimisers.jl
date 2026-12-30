@@ -8,7 +8,7 @@ Description = "Near optimal centering in PortfolioOptimisers.jl: give up a littl
 A plain optimiser returns the one point that maximises or minimises its objective, such as
 the maximum-ratio portfolio or the minimum-variance portfolio. That point often sits in a
 corner of the feasible set. It puts most of the money on a few assets, and a small change to
-the inputs moves it a long way. [`NearOptimalCentering`](@ref), or NOC, gives up a little of
+the inputs moves it a long way. [`NearOptimalCentring`](@ref), or NOC, gives up a little of
 the objective to move less. It returns the analytic centre of the near-optimal region, which
 holds the portfolios whose objective is close to the best one. `bins` sets the size of that
 region by splitting the efficient frontier into that many steps.
@@ -21,8 +21,8 @@ point of the same objective.
     Reach for NOC when the [`MeanRisk`](@ref) objective is the one you want and its corner
     solution is not. You get a portfolio with a high risk-adjusted return that does not rest on
     two assets, and it moves less when the prior changes. Use
-    [`UnconstrainedNearOptimalCentering`](@ref) when weight bounds and budgets are the only
-    constraints the centred portfolio must meet, and [`ConstrainedNearOptimalCentering`](@ref)
+    [`UnconstrainedNearOptimalCentring`](@ref) when weight bounds and budgets are the only
+    constraints the centred portfolio must meet, and [`ConstrainedNearOptimalCentring`](@ref)
     when it must also meet the linear, cardinality, turnover and other constraints you set,
     which is a harder solve. If the extreme point is what you want, use [`MeanRisk`](@ref).
 =#
@@ -88,28 +88,28 @@ res_mr = optimise(MeanRisk(; r = StandardDeviation(), obj = MaximumRatio(; rf = 
 ## 4. Unconstrained near optimal centering
 
 The next cell runs the same objective through NOC.
-[`UnconstrainedNearOptimalCentering`](@ref) keeps the weight bounds and the budgets on the
+[`UnconstrainedNearOptimalCentring`](@ref) keeps the weight bounds and the budgets on the
 centred portfolio and leaves the other constraints of the problem off it, which keeps the solve
 cheap.
 =#
 
-res_noc_u = optimise(NearOptimalCentering(; r = StandardDeviation(),
-                                          obj = MaximumRatio(; rf = rf), opt = opt,
-                                          alg = UnconstrainedNearOptimalCentering()))
+res_noc_u = optimise(NearOptimalCentring(; r = StandardDeviation(),
+                                         obj = MaximumRatio(; rf = rf), opt = opt,
+                                         constraints = UnconstrainedNearOptimalCentring()))
 
 #=
 ## 5. Constrained near optimal centering
 
-[`ConstrainedNearOptimalCentering`](@ref) asks the centred portfolio to meet every constraint
+[`ConstrainedNearOptimalCentring`](@ref) asks the centred portfolio to meet every constraint
 of the problem, the linear, cardinality, turnover and other constraints you set on the optimiser
 as well as the bounds and budgets. It is the harder solve of the two, which is why section 2
 passes seven solvers. This page sets no constraint beyond the default bounds and budget, so here
 both variants centre under the same bounds.
 =#
 
-res_noc_c = optimise(NearOptimalCentering(; r = StandardDeviation(),
-                                          obj = MaximumRatio(; rf = rf), opt = opt,
-                                          alg = ConstrainedNearOptimalCentering()))
+res_noc_c = optimise(NearOptimalCentring(; r = StandardDeviation(),
+                                         obj = MaximumRatio(; rf = rf), opt = opt,
+                                         constraints = ConstrainedNearOptimalCentring()))
 
 #=
 ## 6. Comparing the allocations
@@ -157,7 +157,7 @@ plot_stacked_bar_composition([res_mr, res_noc_u, res_noc_c], rd)
 #src   *single* Clarabel solver here ("Failed to solve optimisation problem"), but succeeds
 #src   with the 7-solver decreasing-max_step_fraction fallback vector. The harder NOC solve is
 #src   noticeably more solver-sensitive than plain MeanRisk (which solves single-solver). Worth
-#src   a note in the NearOptimalCentering docstring recommending a solver fallback vector.
+#src   a note in the NearOptimalCentring docstring recommending a solver fallback vector.
 #src - ERGO (record-only → issue #125): NOC with a plain quadratic `Variance()` emits
 #src   "Risk measures that produce JuMP.QuadExpr risk expressions are not guaranteed to work"
 #src   and then fails, whereas the SOC `StandardDeviation()` (NOC's default `r`) works. The

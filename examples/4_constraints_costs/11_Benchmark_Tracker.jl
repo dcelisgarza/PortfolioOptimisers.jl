@@ -62,7 +62,7 @@ index_returns = vec(values(percentchange(idx)))[(end - 251):end]
 ## 2. The tracking error and the solver
 
 [`TrackingRiskMeasure`](@ref) with a [`ReturnsTracking`](@ref) benchmark measures the distance
-between the returns of the portfolio and the returns of the index. Its `alg` field sets the norm
+between the returns of the portfolio and the returns of the index. Its `norm` field sets the norm
 of the daily differences. We use [`L1Norm`](@ref), so the tracking error is the mean absolute
 difference between the daily return of the portfolio and the daily return of the index. It is
 in the units of a daily return.
@@ -71,7 +71,7 @@ With [`L1Norm`](@ref), the tracker is a linear program, and the tracker with a c
 mixed-integer linear program. HiGHS solves both.
 =#
 
-tr = TrackingRiskMeasure(; tr = ReturnsTracking(; w = index_returns), alg = L1Norm())
+tr = TrackingRiskMeasure(; tr = ReturnsTracking(; B = index_returns), norm = L1Norm())
 te(w) = expected_risk(tr, w, pr)
 
 slv = Solver(; name = :highs,

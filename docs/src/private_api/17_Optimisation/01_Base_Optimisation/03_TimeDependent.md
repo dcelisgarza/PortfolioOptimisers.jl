@@ -37,13 +37,13 @@ assert_time_dependent_fields_fold_count
 rebuild_struct
 is_time_dependent(::Any)
 is_time_dependent(opt::VecOptE_Opt)
-is_time_dependent(opt::BaseOptimisationEstimator)
+is_time_dependent(opt::AbstractBaseOptimisationEstimator)
 is_time_dependent(::TimeDependent)
 is_time_dependent(opt::VecOptE_Opt_TD)
 update_time_dependent_estimator
 update_time_dependent_fields
-reset_time_dependent_estimator(opt::Union{OptimisationEstimator, OptimisationResult})
-reset_time_dependent_estimator(opt::BaseOptimisationEstimator)
+reset_time_dependent_estimator(opt::Union{AbstractPortfolioOptimiser, AbstractOptimisationResult})
+reset_time_dependent_estimator(opt::AbstractBaseOptimisationEstimator)
 reset_time_dependent_estimator(td::TD_OptE_Opt)
 reset_time_dependent_fields
 assert_no_nearest_bind_optimiser_schedule(x, field::Symbol, host::Symbol)

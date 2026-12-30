@@ -96,8 +96,8 @@ function synthetic_panel(; T = 500, N = 80, seed = 661_001)
     for (_, a) in fields
         a[.!amsk] .= NaN
     end
-    inputs = [[NumericPanelInput(; name = n, vals = a, alg = ForwardPanelFill(; val = 0.0))
-               for (n, a) in fields]
+    inputs = [[NumericPanelInput(; name = n, vals = a,
+                                 fill = ForwardPanelFill(; val = 0.0)) for (n, a) in fields]
               CategoricalPanelInput(; name = "industry",
                                     vals = repeat(reshape(industries[ind], 1, N), T, 1),
                                     levels = industries)]
@@ -243,7 +243,7 @@ function systematic_pairs(pr, B, f)
     fitted = Float64[]
     truth = Float64[]
     for t in (1 + rr.lag):Tf, i in axes(rr.csr.eps, 2)
-        u = dot(view(rr.Ms, i, :, t - rr.lag), view(pr.fpr.X, t, :))
+        u = dot(view(rr.Ms, i, :, t - rr.lag), view(pr.f_pr.X, t, :))
         v = dot(view(B, i, :), view(ftail, t, :))
         if isfinite(u) && isfinite(v)
             push!(fitted, u)
@@ -280,7 +280,7 @@ function reconciliation(pr, X)
     worst = 0.0
     n = 0
     for t in (1 + rr.lag):Tf, i in axes(rr.csr.eps, 2)
-        v = dot(view(rr.Ms, i, :, t - rr.lag), view(pr.fpr.X, t, :)) + rr.csr.eps[t, i]
+        v = dot(view(rr.Ms, i, :, t - rr.lag), view(pr.f_pr.X, t, :)) + rr.csr.eps[t, i]
         if isfinite(v) && isfinite(Xtail[t, i])
             worst = max(worst, abs(v - Xtail[t, i]))
             n += 1
@@ -297,7 +297,7 @@ pretty_table(DataFrame("max |Ms*f + eps - X|" => recon, "Pairs" => recon_pairs,
                                                         transpose(pr.chol[:, inv_i]) * pr.chol[:, inv_i] -
                                                         pr.sigma[inv_i, inv_i]),
                        "max |mu - M*f - b|" => maximum(abs,
-                                                       view(pr.mu, inv_i) - view(rr.M * pr.fpr.mu + rr.b, inv_i)));
+                                                       view(pr.mu, inv_i) - view(rr.M * pr.f_pr.mu + rr.b, inv_i)));
              formatters = [numfmt], title = "Three residuals of the fit")
 
 #=
@@ -309,7 +309,7 @@ own terms, and the cell prints the largest of those relative sums.
 function family_zero_sum(pr, family)
     rr = pr.rr
     worst = 0.0
-    for u in axes(pr.fpr.X, 1)
+    for u in axes(pr.f_pr.X, 1)
         #! The factor return of row u pairs with the exposures of row u - lag.
         t = u - rr.lag
         if t < 1
@@ -323,8 +323,8 @@ function family_zero_sum(pr, family)
                 e = rr.Ms[a, k, t]
                 isfinite(e) && (c += rr.bw[t, a] * e)
             end
-            total += c * pr.fpr.X[u, k]
-            magnitude += abs(c * pr.fpr.X[u, k])
+            total += c * pr.f_pr.X[u, k]
+            magnitude += abs(c * pr.f_pr.X[u, k])
         end
         worst = max(worst, abs(total) / max(magnitude, eps()))
     end
@@ -385,7 +385,7 @@ end
 
 function book(; radius = 0.0, kappa = 1.0, obj = MinimumRisk(), constraint = nothing,
               data = rd)
-    u = OrthogonalUncertaintySet(; kappa = kappa, method = radius)
+    u = OrthogonalUncertaintySet(; kappa = kappa, mu_radius = radius)
     return optimise(MeanRisk(; r = UncertaintySetVariance(; ucs = u), obj = obj,
                              opt = JuMPOptimiser(; pe = pe, slv = solver, bgt = 1.0,
                                                  wb = WeightBounds(; lb = 0.0, ub = 0.1),
@@ -439,7 +439,7 @@ Two rules ship, and they answer two different questions.
 =#
 
 calibrated = ["Stated" => 100.0, "ResidualInflation()" => ResidualInflation(),
-              "ResidualInflation(; q = 0.01)" => ResidualInflation(; q = 0.01),
+              "ResidualInflation(; alpha = 0.01)" => ResidualInflation(; alpha = 0.01),
               "VarianceFraction(; f = 0.1)" => VarianceFraction(; f = 0.1),
               "VarianceFraction(; f = 0.5)" => VarianceFraction(; f = 0.5)]
 calibrated_sets = [sigma_ucs(OrthogonalUncertaintySet(; kappa = k), rd, pr)
@@ -491,10 +491,10 @@ needs the degrees of freedom behind them. It reads them from `rr.edof`, and it r
 block that records none unless its own `dof` states them.
 `VarianceFraction` does not use them, but the set's default metric,
 [`InverseIdiosyncraticVarianceMetric`](@ref), inverts them and raises the same error. On such a
-model, give the set `metric = nothing` as well, which weighs every asset equally. The `q` of
-`ResidualInflation` defaults to the `q` of the `OrthogonalUncertaintySet`, so one confidence level
-sizes both the mean set and the covariance set unless you set them apart. The two `q`s are tail
-probabilities of different errors, and a smaller `q` gives a larger radius in both sets.
+model, give the set `weighting = nothing` as well, which weighs every asset equally. The `alpha` of
+`ResidualInflation` defaults to the `alpha` of the `OrthogonalUncertaintySet`, so one confidence level
+sizes both the mean set and the covariance set unless you set them apart. The two `alpha`s are tail
+probabilities of different errors, and a smaller `alpha` gives a larger radius in both sets.
 =#
 
 vf_book = book(; kappa = VarianceFraction(; f = 0.1, w0 = InverseVolatility()))
@@ -554,7 +554,7 @@ pretty_table(DataFrame("Radius" => radius_grid,
     [`MaximumRatio`](@ref) solves a homogenised problem in a scaled variable `k`. A mean
     uncertainty set wide enough that no feasible portfolio's worst case beats `rf` leaves nothing
     to pin that scale. The objective is then non-positive along every ray, and its supremum is
-    at the origin. `MaximumRatio` writes a floor `k >= kmin` for this case, so the constraints
+    at the origin. `MaximumRatio` writes a floor `k >= min_k` for this case, so the constraints
     keep their meaning and the recovered weights keep the mandate. A `k` that comes back on the
     floor tells you that there was no tangency portfolio to find, and that the weights beside it
     maximise the return expression at that scale rather than the ratio. The books on this page use
@@ -711,7 +711,7 @@ unmasked = prior(variant(; pe = factor_prior, ufmask = UnmaskedUnfittedReturn())
 
 energy_k = findfirst(isequal("industry=Energy"), masked.rr.nf)
 unfitted = count(any, eachrow(masked.rr.csr.uf))
-annual(p) = sqrt(252 * p.fpr.sigma[energy_k, energy_k])
+annual(p) = sqrt(252 * p.f_pr.sigma[energy_k, energy_k])
 
 pretty_table(DataFrame("ufmask" => ["MaskedUnfittedReturn", "UnmaskedUnfittedReturn"],
                        "Dates with no data for a factor" => [unfitted, unfitted],
@@ -743,14 +743,14 @@ The field `ce` of the prior estimates the correlations between idiosyncratic ret
 above its threshold `t`. A robust estimator inside it, such as [`MinimumCovarianceDeterminant`](@ref), needs rows with
 no block of filled gaps. It therefore reads a core of the assets, and two settings handle the rest.
 
-  - `mincore` is the share or number of observations at which an asset must have a return to join
+  - `min_core` is the share or number of observations at which an asset must have a return to join
     the core. The default is `FractionOf(0.5)`, more than half. With a rounding mode, such as
     `FractionOf(0.5; rounding = RoundUp)`, exactly half is enough. A [`CountOf`](@ref) states a
     number of observations, and `nothing` sets no bound. An asset that is not active on every date
     stays outside the core.
   - `scomp` states the correlations of an asset outside the core. [`DiagonalCompletion`](@ref), the
     default, gives it none. [`PairwiseCompletion`](@ref) fits that estimator on each pair over the dates that
-    the two share, when there are at least `minobs` of them.
+    the two share, when there are at least `min_obs` of them.
 
 We remove three returns in five from one asset that is listed from the start, and take the last
 asset to list as the second case.
@@ -762,9 +762,9 @@ X_thin = copy(rd.X)
 X_thin[[t for t in 1:T if t % 5 < 3], thin] .= NaN
 rd_thin = ReturnsResult(; nx = rd.nx, ts = rd.ts, X = X_thin, pnl = rd.pnl)
 
-settings = ["mincore = FractionOf(0.5)" => (;),
-            "mincore = nothing" => (; mincore = nothing),
-            "mincore = CountOf(60)" => (; mincore = CountOf(60)),
+settings = ["min_core = FractionOf(0.5)" => (;),
+            "min_core = nothing" => (; min_core = nothing),
+            "min_core = CountOf(60)" => (; min_core = CountOf(60)),
             "scomp = PairwiseCompletion()" => (; scomp = PairwiseCompletion())]
 robust_ce = ThresholdedCovariance(; ce = MinimumCovarianceDeterminant(), t = 0.05)
 robust = [prior(variant(; ce = robust_ce, kw...), rd_thin) for (_, kw) in settings]

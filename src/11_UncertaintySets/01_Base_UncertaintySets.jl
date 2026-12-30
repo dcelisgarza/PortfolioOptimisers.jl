@@ -226,9 +226,9 @@ Computes the radius ``\\kappa`` of a compact covariance uncertainty set from the
 
 The radius of a [`CompactCovarianceUncertaintySet`](@ref) then changes when the sample or the factor span changes. A member goes in the `kappa` field of an [`OrthogonalUncertaintySet`](@ref), whose type bound is [`Num_CptRad`](@ref). A plain number in that field is the radius, and [`k_compact`](@ref) returns it unchanged.
 
-**This family is separate from the Calibration Rules, and the two do not mix.** A **Calibration Rule** reads `(pr, w, slv, ctx)` and nothing more. These four inputs cannot size the compact radius, because its units change with a different field of the same estimator. The penalty is ``\\kappa \\lVert (\\mathbf{I} - \\mathbf{Q}\\mathbf{Q}^{\\intercal})\\mathbf{C}\\boldsymbol{w} \\rVert_{2}^{2}`` with ``\\mathbf{C} = \\mathbf{W}^{-1/2}``. Under `metric = nothing`, ``\\kappa`` has the units of a variance. Under [`InverseIdiosyncraticVarianceMetric`](@ref), it has no units.
+**This family is separate from the Calibration Rules, and the two do not mix.** A **Calibration Rule** reads `(pr, w, slv, ctx)` and nothing more. These four inputs cannot size the compact radius, because its units change with a different field of the same estimator. The penalty is ``\\kappa \\lVert (\\mathbf{I} - \\mathbf{Q}\\mathbf{Q}^{\\intercal})\\mathbf{C}\\boldsymbol{w} \\rVert_{2}^{2}`` with ``\\mathbf{C} = \\mathbf{W}^{-1/2}``. Under `weighting = nothing`, ``\\kappa`` has the units of a variance. Under [`InverseIdiosyncraticVarianceMetric`](@ref), it has no units.
 
-A rule that reads only the Prior Result must select one of the two units, and it is wrong under the other. So a rule of this family computes the radius **inside the family**, which has the metric, the loadings block and the span. The mean radius of the same estimator follows the same pattern through [`k_norm_ball`](@ref) and the `method` field. A field that holds a radius also accepts the rule that computes it.
+A rule that reads only the Prior Result must select one of the two units, and it is wrong under the other. So a rule of this family computes the radius **inside the family**, which has the metric, the loadings block and the span. The mean radius of the same estimator follows the same pattern through [`k_norm_ball`](@ref) and the `radius` field. A field that holds a radius also accepts the rule that computes it.
 
 The name of a rule is the name of the **method** that it runs, and no other part of the library uses either word. [`ResidualInflation`](@ref) increases the residual variance to a confidence bound. [`VarianceFraction`](@ref) sets the penalty to a fraction of the nominal variance at a reference portfolio.
 
@@ -263,6 +263,41 @@ The field holds the radius, or a rule of [`AbstractCompactRadiusAlgorithm`](@ref
   - [`OrthogonalUncertaintySet`](@ref)
 """
 const Num_CptRad = Union{AbstractCompactRadiusAlgorithm, Number}
+"""
+    assert_radius_not_bool(::Num_CptRad, ::Sym_Str) -> Nothing
+    assert_radius_not_bool(val::Bool, sym::Sym_Str)
+
+Refuse a `Bool` as the radius of a set.
+
+A `Bool` is an `Integer` in Julia, so a range check takes `true` as the radius one. The method over a `Bool` refuses it by name, and the other method accepts every number and every rule. The constructor of the set checks the range of the radius with a separate call.
+
+# Arguments
+
+  - `val`: The radius, or the rule that computes it.
+  - $(arg_dict[:sym_msg])
+
+# Validation
+
+  - `val` is not a `Bool`. Raises an `ArgumentError`.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`Num_CptRad`](@ref)
+  - [`OrthogonalUncertaintySet`](@ref)
+  - [`CompactCovarianceUncertaintySet`](@ref)
+  - [`NormBallUncertaintySet`](@ref)
+  - [`EllipsoidalUncertaintySet`](@ref)
+"""
+function assert_radius_not_bool(::Num_CptRad, ::Sym_Str)::Nothing
+    return nothing
+end
+function assert_radius_not_bool(val::Bool, sym::Sym_Str)
+    return throw(ArgumentError("$sym is a radius, so it must be a number and not a Bool. Got\n$sym => $val."))
+end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -506,7 +541,7 @@ end
 
 Writes a set fitted on the Investable Mask back onto the full asset universe.
 
-The `nothing` method is the path of [`investable_ucs_reduction`](@ref) where all assets are investable. It returns the set unchanged, so a set that an optimiser fits on a reduced result costs nothing here. Each built set that a route through a Prior Result makes adds its own `BitVector` method beside its [`port_opt_view`](@ref). The expansion is the inverse of that view. It writes the blocks of the set on the asset axis into a frame of the full width. It sets `val` to the full `pr.mu` or `pr.sigma`, with its `NaN` entries.
+The `nothing` method is the path of [`investable_ucs_reduction`](@ref) where all assets are investable. It returns the set unchanged, so a set that an optimiser fits on a reduced result costs nothing here. Each built set that a route through a Prior Result makes adds its own `BitVector` method beside its [`port_opt_view`](@ref). The expansion is the inverse of that view. It writes the blocks of the set on the asset axis into a frame of the full width. It sets `centre` to the full `pr.mu` or `pr.sigma`, with its `NaN` entries.
 
 So `port_opt_view(expand_investable_ucs(set, imsk, pr), findall(imsk))` gives back `set`. This lets a caller fit a set outside an optimiser on a point-in-time prior, and give it to an optimiser on the full universe. The frame is `NaN` for a box and zero for an ellipsoid, and each method states the reason.
 
@@ -988,9 +1023,9 @@ Holds the element-wise lower and upper bounds of a box uncertainty set on a mean
 
 A box is a convex polytope, so it is a polyhedral confidence interval on the entries that it bounds. Section 3.1 of [sousalobo2000](@cite) states the worst case on the mean axis, ``\\hat{\\boldsymbol{\\mu}}^{\\intercal} \\boldsymbol{w} - \\delta^{\\intercal} \\lvert \\boldsymbol{w} \\rvert`` for a box symmetric about ``\\hat{\\boldsymbol{\\mu}}``. Section 5.2.6 of the same work states the worst case on the covariance axis as Equation 7. Equation 7 is the dual of the semidefinite programme of Equation 6. Its constraint ``\\mathbf{Z} + \\mathbf{\\Lambda}_u - \\mathbf{\\Lambda}_l = -\\boldsymbol{w} \\boldsymbol{w}^\\intercal`` has the wrong sign: the dual of the worst case needs ``\\mathbf{\\Lambda}_u - \\mathbf{\\Lambda}_l \\succeq \\boldsymbol{w} \\boldsymbol{w}^\\intercal``.
 
-**The two axes read the bounds differently, so a set fitted for one axis is not a set for the other.** On the mean axis, [`set_ucs_return_constraints!`](@ref) reads only the half-width ``(\\boldsymbol{u} - \\boldsymbol{\\ell}) / 2`` of the bounds, which is the ``\\delta`` of the definition below. It centres that width on `val`. So neither `lb` nor `ub` is a bound on the mean alone. This is why two estimators can write one set in two ways and agree. [`ARCHUncertaintySet`](@ref) stores the two quantiles of the bootstrap mean. [`DeltaUncertaintySet`](@ref) and the normal box write ``\\boldsymbol{\\ell} = \\boldsymbol{0}`` and put the full width in ``\\boldsymbol{u}``.
+**The two axes read the bounds differently, so a set fitted for one axis is not a set for the other.** On the mean axis, [`set_ucs_return_constraints!`](@ref) reads only the half-width ``(\\boldsymbol{u} - \\boldsymbol{\\ell}) / 2`` of the bounds, which is the ``\\delta`` of the definition below. It centres that width on `centre`. So neither `lb` nor `ub` is a bound on the mean alone. This is why two estimators can write one set in two ways and agree. [`ARCHUncertaintySet`](@ref) stores the two quantiles of the bootstrap mean. [`DeltaUncertaintySet`](@ref) and the normal box write ``\\boldsymbol{\\ell} = \\boldsymbol{0}`` and put the full width in ``\\boldsymbol{u}``.
 
-On the covariance axis, [`set_ucs_variance_risk!`](@ref) reads ``\\operatorname{tr}(\\mathbf{A}_{u} \\mathbf{\\Sigma}_{u}) - \\operatorname{tr}(\\mathbf{A}_{l} \\mathbf{\\Sigma}_{l})`` under ``\\mathbf{A}_{u} - \\mathbf{A}_{l} = \\mathbf{W}``. So each bound binds alone, and the covariance box is absolute. That route has no centre, so it never reads `val`.
+On the covariance axis, [`set_ucs_variance_risk!`](@ref) reads ``\\operatorname{tr}(\\mathbf{A}_{u} \\mathbf{\\Sigma}_{u}) - \\operatorname{tr}(\\mathbf{A}_{l} \\mathbf{\\Sigma}_{l})`` under ``\\mathbf{A}_{u} - \\mathbf{A}_{l} = \\mathbf{W}``. So each bound binds alone, and the covariance box is absolute. That route has no centre, so it never reads `centre`.
 
 # Mathematical definition
 
@@ -1020,7 +1055,7 @@ $(DocStringExtensions.FIELDS)
     BoxUncertaintySet(;
         lb::ArrNum,
         ub::ArrNum,
-        val::Option{<:ArrNum} = nothing
+        centre::Option{<:ArrNum} = nothing
     ) -> BoxUncertaintySet
 
 The keywords are the fields of the struct.
@@ -1030,16 +1065,16 @@ The keywords are the fields of the struct.
   - `!isempty(lb)`.
   - `!isempty(ub)`.
   - `size(lb) == size(ub)`.
-  - If `val` is an array, `size(val) == size(lb)`.
+  - If `centre` is an array, `size(centre) == size(lb)`.
 
 # Examples
 
 ```jldoctest
 julia> BoxUncertaintySet(; lb = [0.1, 0.2], ub = [0.3, 0.4])
 BoxUncertaintySet
-   lb ┼ Vector{Float64}: [0.1, 0.2]
-   ub ┼ Vector{Float64}: [0.3, 0.4]
-  val ┴ nothing
+      lb ┼ Vector{Float64}: [0.1, 0.2]
+      ub ┼ Vector{Float64}: [0.3, 0.4]
+  centre ┴ nothing
 ```
 
 # Related
@@ -1064,25 +1099,25 @@ BoxUncertaintySet
     """
     $(field_dict[:val_ucs])
     """
-    val
-    function BoxUncertaintySet(lb::ArrNum, ub::ArrNum, val::Option{<:ArrNum})
+    centre
+    function BoxUncertaintySet(lb::ArrNum, ub::ArrNum, centre::Option{<:ArrNum})
         @argcheck(!isempty(lb), IsEmptyError("lb cannot be empty"))
         @argcheck(!isempty(ub), IsEmptyError("ub cannot be empty"))
         @argcheck(size(lb) == size(ub),
                   DimensionMismatch("lb ($(size(lb))) must match ub ($(size(ub)))"))
-        if isa(val, ArrNum)
-            @argcheck(size(val) == size(lb),
-                      DimensionMismatch("val ($(size(val))) must match lb ($(size(lb)))"))
+        if isa(centre, ArrNum)
+            @argcheck(size(centre) == size(lb),
+                      DimensionMismatch("centre ($(size(centre))) must match lb ($(size(lb)))"))
         end
-        return new{typeof(lb), typeof(ub), typeof(val)}(lb, ub, val)
+        return new{typeof(lb), typeof(ub), typeof(centre)}(lb, ub, centre)
     end
 end
 function BoxUncertaintySet(lb::ArrNum, ub::ArrNum)::BoxUncertaintySet
     return BoxUncertaintySet(lb, ub, nothing)
 end
 function BoxUncertaintySet(; lb::ArrNum, ub::ArrNum,
-                           val::Option{<:ArrNum} = nothing)::BoxUncertaintySet
-    return BoxUncertaintySet(lb, ub, val)
+                           centre::Option{<:ArrNum} = nothing)::BoxUncertaintySet
+    return BoxUncertaintySet(lb, ub, centre)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1094,7 +1129,7 @@ The method applies to the mean axis, where each bound has one entry for each ass
 # Algorithm
 
  1. Take `view(risk_ucs.lb, i)` and `view(risk_ucs.ub, i)`, the two bounds restricted to the selected assets.
- 2. Take `nothing_scalar_array_view(risk_ucs.val, i)`, the centre restricted to the same assets. It returns `nothing` unchanged.
+ 2. Take `nothing_scalar_array_view(risk_ucs.centre, i)`, the centre restricted to the same assets. It returns `nothing` unchanged.
  3. Build a [`BoxUncertaintySet`](@ref) from the three views. The bounds stay a pair, so the half-width that the mean route reads is the half-width of the restricted box.
 
 # Arguments
@@ -1115,7 +1150,7 @@ The method applies to the mean axis, where each bound has one entry for each ass
 function port_opt_view(risk_ucs::BoxUncertaintySet{<:VecNum, <:VecNum}, i,
                        args...)::BoxUncertaintySet
     return BoxUncertaintySet(; lb = view(risk_ucs.lb, i), ub = view(risk_ucs.ub, i),
-                             val = nothing_scalar_array_view(risk_ucs.val, i))
+                             centre = nothing_scalar_array_view(risk_ucs.centre, i))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1127,7 +1162,7 @@ The expansion is the inverse of [`port_opt_view`](@ref). The view slices the two
 # Algorithm
 
  1. Write `set.lb` and `set.ub` at the rows that the mask keeps into two `NaN` frames of `length(imsk)` entries, with [`expand_moment`](@ref).
- 2. Build a [`BoxUncertaintySet`](@ref) from the two frames, with `pr.mu` as `val`.
+ 2. Build a [`BoxUncertaintySet`](@ref) from the two frames, with `pr.mu` as `centre`.
 
 # Arguments
 
@@ -1149,7 +1184,7 @@ The expansion is the inverse of [`port_opt_view`](@ref). The view slices the two
 function expand_investable_ucs(set::BoxUncertaintySet{<:VecNum, <:VecNum}, imsk::BitVector,
                                pr::AbstractPriorResult)::BoxUncertaintySet
     return BoxUncertaintySet(; lb = expand_moment(set.lb, imsk),
-                             ub = expand_moment(set.ub, imsk), val = pr.mu)
+                             ub = expand_moment(set.ub, imsk), centre = pr.mu)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1161,7 +1196,7 @@ The method applies to the covariance axis, where each bound is an `N × N` matri
 # Algorithm
 
  1. Take `view(risk_ucs.lb, i, i)` and `view(risk_ucs.ub, i, i)`, the two bounds restricted to the selected assets on the two axes. The two bounds stay symmetric, because the source bounds are symmetric and the method applies the same index two times.
- 2. Take `nothing_scalar_array_view(risk_ucs.val, i)`, the fitted covariance restricted to the same assets. It returns `nothing` unchanged.
+ 2. Take `nothing_scalar_array_view(risk_ucs.centre, i)`, the fitted covariance restricted to the same assets. It returns `nothing` unchanged.
  3. Build a [`BoxUncertaintySet`](@ref) from the three views. On this axis each bound binds alone, so the method restricts each bound and does not combine them.
 
 # Arguments
@@ -1182,7 +1217,7 @@ The method applies to the covariance axis, where each bound is an `N × N` matri
 function port_opt_view(risk_ucs::BoxUncertaintySet{<:MatNum, <:MatNum}, i,
                        args...)::BoxUncertaintySet
     return BoxUncertaintySet(; lb = view(risk_ucs.lb, i, i), ub = view(risk_ucs.ub, i, i),
-                             val = nothing_scalar_array_view(risk_ucs.val, i))
+                             centre = nothing_scalar_array_view(risk_ucs.centre, i))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1194,7 +1229,7 @@ The expansion is the inverse of [`port_opt_view`](@ref). The view slices the two
 # Algorithm
 
  1. Write `set.lb` and `set.ub` at `(imsk, imsk)` into two `NaN` frames of `length(imsk)` rows and columns, with the covariance method of [`expand_moment`](@ref).
- 2. Build a [`BoxUncertaintySet`](@ref) from the two frames, with `pr.sigma` as `val`.
+ 2. Build a [`BoxUncertaintySet`](@ref) from the two frames, with `pr.sigma` as `centre`.
 
 # Arguments
 
@@ -1216,7 +1251,7 @@ The expansion is the inverse of [`port_opt_view`](@ref). The view slices the two
 function expand_investable_ucs(set::BoxUncertaintySet{<:MatNum, <:MatNum}, imsk::BitVector,
                                pr::AbstractPriorResult)::BoxUncertaintySet
     return BoxUncertaintySet(; lb = expand_moment(set.lb, imsk),
-                             ub = expand_moment(set.ub, imsk), val = pr.sigma)
+                             ub = expand_moment(set.ub, imsk), centre = pr.sigma)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1249,21 +1284,21 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     NormalKUncertaintyAlgorithm(;
-        kwargs::NamedTuple = (;)
+        q_kwargs::NamedTuple = (;)
     )
 
 The keyword is the field above.
 
 ## Validation
 
-  - `kwargs` is a `NamedTuple`.
+  - `q_kwargs` is a `NamedTuple`.
 
 # Examples
 
 ```jldoctest
 julia> NormalKUncertaintyAlgorithm()
 NormalKUncertaintyAlgorithm
-  kwargs ┴ @NamedTuple{}: NamedTuple()
+  q_kwargs ┴ @NamedTuple{}: NamedTuple()
 ```
 
 # Related
@@ -1279,16 +1314,16 @@ NormalKUncertaintyAlgorithm
 """
 @concrete struct NormalKUncertaintyAlgorithm <: AbstractUncertaintyKAlgorithm
     """
-    $(field_dict[:kwargs])
+    $(field_dict[:q_kwargs])
     """
-    kwargs
-    function NormalKUncertaintyAlgorithm(kwargs::NamedTuple)
-        return new{typeof(kwargs)}(kwargs)
+    q_kwargs
+    function NormalKUncertaintyAlgorithm(q_kwargs::NamedTuple)
+        return new{typeof(q_kwargs)}(q_kwargs)
     end
 end
 function NormalKUncertaintyAlgorithm(;
-                                     kwargs::NamedTuple = (;))::NormalKUncertaintyAlgorithm
-    return NormalKUncertaintyAlgorithm(kwargs)
+                                     q_kwargs::NamedTuple = (;))::NormalKUncertaintyAlgorithm
+    return NormalKUncertaintyAlgorithm(q_kwargs)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1399,7 +1434,7 @@ Each of the first three methods does one procedure. The fourth method, `k_ucs(ty
 
  1. Compute `k_mus = LinearAlgebra.diag(X * (sigma_X \\ transpose(X)))`, the squared Mahalanobis distance of each row of `X` against the shape matrix. The method does the solve one time for the full sample, not one row at a time.
  2. When `sigma_X` has a zero variance, as of a constant asset, do step 1 on the block of [`positive_variance_mask`](@ref). The set does not extend along such an axis, and the deviation there is zero, so it adds nothing to a distance.
- 3. Take the `1 - q` quantile of `k_mus` with the keywords `km.kwargs`, and return its square root as the radius.
+ 3. Take the `1 - q` quantile of `k_mus` with the keywords `km.q_kwargs`, and return its square root as the radius.
 
 [`GeneralKUncertaintyAlgorithm`](@ref):
 
@@ -1446,7 +1481,7 @@ function k_ucs(km::NormalKUncertaintyAlgorithm, q::Number, X::MatNum, sigma_X::M
     end
     A = sigma_X \ transpose(X)
     k_mus = [transpose(view(X, i, :)) * view(A, :, i) for i in axes(X, 1)]
-    return sqrt(Statistics.quantile(k_mus, one(q) - q; km.kwargs...))
+    return sqrt(Statistics.quantile(k_mus, one(q) - q; km.q_kwargs...))
 end
 function k_ucs(::GeneralKUncertaintyAlgorithm, q::Number, args...)
     return sqrt((one(q) - q) / q)
@@ -1472,11 +1507,11 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     EllipsoidalUncertaintySetAlgorithm(;
-        method::Num_UcSK = ChiSquaredKUncertaintyAlgorithm(),
+        radius::Num_UcSK = ChiSquaredKUncertaintyAlgorithm(),
         diagonal::Bool = true
     ) -> EllipsoidalUncertaintySetAlgorithm
 
-  - `method`: The radius algorithm, or the radius as a number.
+  - `radius`: The radius algorithm, or the radius as a number.
   - `diagonal`: Whether the shape matrix keeps only its diagonal.
 
 # Examples
@@ -1484,7 +1519,7 @@ $(DocStringExtensions.FIELDS)
 ```jldoctest
 julia> EllipsoidalUncertaintySetAlgorithm()
 EllipsoidalUncertaintySetAlgorithm
-    method ┼ ChiSquaredKUncertaintyAlgorithm()
+    radius ┼ ChiSquaredKUncertaintyAlgorithm()
   diagonal ┴ Bool: true
 ```
 
@@ -1504,19 +1539,19 @@ EllipsoidalUncertaintySetAlgorithm
     """
     $(field_dict[:method_ucs])
     """
-    method
+    radius
     """
     $(field_dict[:diagonal])
     """
     diagonal
-    function EllipsoidalUncertaintySetAlgorithm(method::Num_UcSK, diagonal::Bool)
-        return new{typeof(method), typeof(diagonal)}(method, diagonal)
+    function EllipsoidalUncertaintySetAlgorithm(radius::Num_UcSK, diagonal::Bool)
+        return new{typeof(radius), typeof(diagonal)}(radius, diagonal)
     end
 end
 function EllipsoidalUncertaintySetAlgorithm(;
-                                            method::Num_UcSK = ChiSquaredKUncertaintyAlgorithm(),
+                                            radius::Num_UcSK = ChiSquaredKUncertaintyAlgorithm(),
                                             diagonal::Bool = true)::EllipsoidalUncertaintySetAlgorithm
-    return EllipsoidalUncertaintySetAlgorithm(method, diagonal)
+    return EllipsoidalUncertaintySetAlgorithm(radius, diagonal)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1534,7 +1569,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     NormBallUncertaintySetAlgorithm(;
-        method::Num_UcSK = ChiSquaredKUncertaintyAlgorithm(),
+        radius::Num_UcSK = ChiSquaredKUncertaintyAlgorithm(),
         diagonal::Bool = true,
         p::Number = 2,
         mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot()
@@ -1551,7 +1586,7 @@ The keywords are the fields of the struct.
 ```jldoctest
 julia> NormBallUncertaintySetAlgorithm()
 NormBallUncertaintySetAlgorithm
-    method ┼ ChiSquaredKUncertaintyAlgorithm()
+    radius ┼ ChiSquaredKUncertaintyAlgorithm()
   diagonal ┼ Bool: true
          p ┼ Int64: 2
   mtx_sqrt ┴ EigenFallbackSquareRoot()
@@ -1577,7 +1612,7 @@ NormBallUncertaintySetAlgorithm
     """
     Radius algorithm of the ball, or the radius as a `Number`. The algorithm reads the geometry map and not a shape matrix, so [`k_norm_ball`](@ref) computes the radius, and [`k_ucs`](@ref) does not.
     """
-    method
+    radius
     """
     $(field_dict[:diagonal])
     """
@@ -1590,20 +1625,20 @@ NormBallUncertaintySetAlgorithm
     Square-root algorithm of the full asymptotic covariance, which gives the geometry map. `nothing` selects the plain Cholesky factor, which throws a [`SingularFitError`](@ref) on a matrix that is not positive definite. [`matrix_square_root`](@ref) states each algorithm. The covariance of the covariance is always singular, and only the repair of `pdm` makes it positive definite. When the repair is off, the default takes the square root from the eigendecomposition. A [`NormalKUncertaintyAlgorithm`](@ref) radius applies the pseudo-inverse of the map. So it reads the eigen square root of a singular matrix, in the subspace that the cut of [`norm_ball_coordinates`](@ref) keeps. A ridge gives a map of full rank and a different set, and a diagonal shape reads no square root.
     """
     mtx_sqrt
-    function NormBallUncertaintySetAlgorithm(method::Num_UcSK, diagonal::Bool, p::Number,
+    function NormBallUncertaintySetAlgorithm(radius::Num_UcSK, diagonal::Bool, p::Number,
                                              mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm})
         @argcheck(!isnan(p) && p >= one(p), DomainError(p, "p must be >= 1"))
-        return new{typeof(method), typeof(diagonal), typeof(p), typeof(mtx_sqrt)}(method,
+        return new{typeof(radius), typeof(diagonal), typeof(p), typeof(mtx_sqrt)}(radius,
                                                                                   diagonal,
                                                                                   p,
                                                                                   mtx_sqrt)
     end
 end
 function NormBallUncertaintySetAlgorithm(;
-                                         method::Num_UcSK = ChiSquaredKUncertaintyAlgorithm(),
+                                         radius::Num_UcSK = ChiSquaredKUncertaintyAlgorithm(),
                                          diagonal::Bool = true, p::Number = 2,
                                          mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot())::NormBallUncertaintySetAlgorithm
-    return NormBallUncertaintySetAlgorithm(method, diagonal, p, mtx_sqrt)
+    return NormBallUncertaintySetAlgorithm(radius, diagonal, p, mtx_sqrt)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1692,7 +1727,7 @@ $(DocStringExtensions.FIELDS)
         sigma::MatNum,
         k::Number,
         class::AbstractUncertaintySetClass,
-        val::Option{<:ArrNum} = nothing,
+        centre::Option{<:ArrNum} = nothing,
         chol::Option{<:MatNum} = nothing
     ) -> EllipsoidalUncertaintySet
 
@@ -1704,7 +1739,7 @@ The keywords are the fields of the struct.
   - `size(sigma, 1) == size(sigma, 2)`.
   - `!(k isa Bool)`, else an `ArgumentError`. The converter to [`NormBallUncertaintySet`](@ref) puts `k` in its radius `kappa`, which also refuses a `Bool`.
   - `k >= 0`. A radius of zero is the nominal value alone, which is the set of a sample of constant assets.
-  - If `val` is an array, `length(val) == size(sigma, 1)`. The rule reads a length and not a size, so it holds on the two axes. On the mean axis, `val` is a vector of length ``N`` beside an ``N \\times N`` shape matrix. On the covariance axis, it is an ``N \\times N`` covariance matrix beside an ``N^{2} \\times N^{2}`` shape matrix.
+  - If `centre` is an array, `length(centre) == size(sigma, 1)`. The rule reads a length and not a size, so it holds on the two axes. On the mean axis, `centre` is a vector of length ``N`` beside an ``N \\times N`` shape matrix. On the covariance axis, it is an ``N \\times N`` covariance matrix beside an ``N^{2} \\times N^{2}`` shape matrix.
   - If `chol` is a matrix, `!isempty(chol)` and `size(chol, 2) == size(sigma, 1)`. The constructor does not check that `transpose(chol) * chol` is `sigma`, because that check costs as much as the root.
 
 # Examples
@@ -1712,11 +1747,11 @@ The keywords are the fields of the struct.
 ```jldoctest
 julia> EllipsoidalUncertaintySet([1.0 0.2; 0.2 1.0], 2.5, SigmaUncertaintySetClass())
 EllipsoidalUncertaintySet
-  sigma ┼ 2×2 Matrix{Float64}
-      k ┼ Float64: 2.5
-  class ┼ SigmaUncertaintySetClass()
-    val ┼ nothing
-   chol ┴ nothing
+   sigma ┼ 2×2 Matrix{Float64}
+       k ┼ Float64: 2.5
+   class ┼ SigmaUncertaintySetClass()
+  centre ┼ nothing
+    chol ┴ nothing
 ```
 
 # Related
@@ -1747,45 +1782,44 @@ EllipsoidalUncertaintySet
     """
     $(field_dict[:val_ucs])
     """
-    val
+    centre
     """
     Optional factor ``\\mathbf{G}`` of the shape matrix, with ``\\mathbf{G}^{\\intercal} \\mathbf{G}`` equal to `sigma`, or `nothing`. The cone of the model and the worst-case value read it in place of a square root of `sigma`, so a consumer that evaluates many portfolios pays for the root one time. A risk measure or a return term fills it under its own `mtx_sqrt` when it resolves the set, and a stated factor wins over that algorithm. [`ellipsoid_chol`](@ref) reads it.
     """
     chol
     function EllipsoidalUncertaintySet(sigma::MatNum, k::Number,
                                        class::AbstractUncertaintySetClass,
-                                       val::Option{<:ArrNum}, chol::Option{<:MatNum})
+                                       centre::Option{<:ArrNum}, chol::Option{<:MatNum})
         @argcheck(!isempty(sigma), IsEmptyError("sigma cannot be empty"))
         assert_matrix_issquare(sigma, :sigma)
-        @argcheck(!isa(k, Bool),
-                  ArgumentError("k is a radius, so it must be a number and not a Bool. Got\nk => $k."))
+        assert_radius_not_bool(k, :k)
         @argcheck(k >= zero(k), DomainError(k, "k must be >= 0"))
-        if isa(val, ArrNum)
-            @argcheck(length(val) == size(sigma, 1),
-                      DimensionMismatch("val ($(length(val))) must match sigma ($(size(sigma, 1)))"))
+        if isa(centre, ArrNum)
+            @argcheck(length(centre) == size(sigma, 1),
+                      DimensionMismatch("centre ($(length(centre))) must match sigma ($(size(sigma, 1)))"))
         end
         if isa(chol, MatNum)
             @argcheck(!isempty(chol), IsEmptyError("chol cannot be empty"))
             @argcheck(size(chol, 2) == size(sigma, 1),
                       DimensionMismatch("the columns of chol ($(size(chol, 2))) must match sigma ($(size(sigma, 1)))"))
         end
-        return new{typeof(sigma), typeof(k), typeof(class), typeof(val), typeof(chol)}(sigma,
-                                                                                       k,
-                                                                                       class,
-                                                                                       val,
-                                                                                       chol)
+        return new{typeof(sigma), typeof(k), typeof(class), typeof(centre), typeof(chol)}(sigma,
+                                                                                          k,
+                                                                                          class,
+                                                                                          centre,
+                                                                                          chol)
     end
 end
 function EllipsoidalUncertaintySet(sigma::MatNum, k::Number,
                                    class::AbstractUncertaintySetClass,
-                                   val::Option{<:ArrNum} = nothing)::EllipsoidalUncertaintySet
-    return EllipsoidalUncertaintySet(sigma, k, class, val, nothing)
+                                   centre::Option{<:ArrNum} = nothing)::EllipsoidalUncertaintySet
+    return EllipsoidalUncertaintySet(sigma, k, class, centre, nothing)
 end
 function EllipsoidalUncertaintySet(; sigma::MatNum, k::Number,
                                    class::AbstractUncertaintySetClass,
-                                   val::Option{<:ArrNum} = nothing,
+                                   centre::Option{<:ArrNum} = nothing,
                                    chol::Option{<:MatNum} = nothing)::EllipsoidalUncertaintySet
-    return EllipsoidalUncertaintySet(sigma, k, class, val, chol)
+    return EllipsoidalUncertaintySet(sigma, k, class, centre, chol)
 end
 """
     ellipsoid_chol(ucs::EllipsoidalUncertaintySet, mtx_sqrt) -> AbstractMatrix
@@ -1854,7 +1888,7 @@ The set bounds a vectorised covariance. So its shape matrix is on the ``N^{2}`` 
 
 # Algorithm
 
- 1. Take `nothing_scalar_array_view(risk_ucs.val, i)`, the fitted ``N \\times N`` covariance restricted to the selected assets. It takes the plain asset index, and it returns `nothing` unchanged. This step is first, because step 2 writes a new value to `i`.
+ 1. Take `nothing_scalar_array_view(risk_ucs.centre, i)`, the fitted ``N \\times N`` covariance restricted to the selected assets. It takes the plain asset index, and it returns `nothing` unchanged. This step is first, because step 2 writes a new value to `i`.
  2. Find `N` as `floor(Int, sqrt(size(risk_ucs.sigma, 1)))` from the shape matrix. Expand `i` with `fourth_moment_index_generator(N, i)`, which gives the positions of the selected assets in the vectorised covariance.
  3. Take `view(risk_ucs.sigma, i, i)` with the expanded index, which gives the restricted shape matrix.
  4. Rebuild the set from the two views with [`rebuild_struct`](@ref), and with the columns of `chol` at the expanded index, which factor the restricted shape matrix. `k` and `class` do not change. The method does not calibrate the radius again on the smaller dimension. So under every radius algorithm except [`GeneralKUncertaintyAlgorithm`](@ref), the view is more conservative than a fit on the subset.
@@ -1881,10 +1915,10 @@ function port_opt_view(risk_ucs::EllipsoidalUncertaintySet{<:MatNum, <:Any,
                        args...)::EllipsoidalUncertaintySet
     # `val` is the N x N covariance the set is a neighbourhood of, so it takes the asset
     # index, whereas the N^2 x N^2 shape matrix takes the fourth-moment index.
-    val = nothing_scalar_array_view(risk_ucs.val, i)
+    val = nothing_scalar_array_view(risk_ucs.centre, i)
     i = fourth_moment_index_generator(floor(Int, sqrt(size(risk_ucs.sigma, 1))), i)
     return rebuild_struct(risk_ucs,
-                          (; sigma = view(risk_ucs.sigma, i, i), val = val,
+                          (; sigma = view(risk_ucs.sigma, i, i), centre = val,
                            chol = if isnothing(risk_ucs.chol)
                                nothing
                            else
@@ -1904,7 +1938,7 @@ The frame is zero and not `NaN`, because the shape matrix is geometry. The same 
 
  1. Find the positions of the investable pairs in the vectorised covariance with [`coverage_pair_index`](@ref), in the order of [`fourth_moment_index_generator`](@ref).
  2. Make a zero frame of `length(imsk)^2` rows and columns. Write `set.sigma` at those positions on the two axes.
- 3. Rebuild the set from the frame, with `pr.sigma` as `val` and the factor `chol` expanded by [`expand_chol_columns`](@ref), with [`rebuild_struct`](@ref). `k` and `class` do not change.
+ 3. Rebuild the set from the frame, with `pr.sigma` as `centre` and the factor `chol` expanded by [`expand_chol_columns`](@ref), with [`rebuild_struct`](@ref). `k` and `class` do not change.
 
 # Arguments
 
@@ -1933,7 +1967,7 @@ function expand_investable_ucs(set::EllipsoidalUncertaintySet{<:MatNum, <:Any,
     sigma = zeros(eltype(set.sigma), N2, N2)
     sigma[idx, idx] = set.sigma
     return rebuild_struct(set,
-                          (; sigma = sigma, val = pr.sigma,
+                          (; sigma = sigma, centre = pr.sigma,
                            chol = expand_chol_columns(set.chol, idx, N2)))
 end
 """
@@ -1966,7 +2000,7 @@ The set bounds a mean vector, so its shape matrix and its centre are both on the
 # Algorithm
 
  1. Take `view(risk_ucs.sigma, i, i)`, the ``N \\times N`` shape matrix restricted to the selected assets on the two dimensions.
- 2. Take `nothing_scalar_array_view(risk_ucs.val, i)`, the fitted mean vector restricted to the same assets. It returns `nothing` unchanged.
+ 2. Take `nothing_scalar_array_view(risk_ucs.centre, i)`, the fitted mean vector restricted to the same assets. It returns `nothing` unchanged.
  3. Rebuild the set from the two views with [`rebuild_struct`](@ref), and with the columns `i` of `chol`, which factor the restricted shape matrix. `k` and `class` do not change. The method does not calibrate the radius again on the smaller dimension. So under every radius algorithm except [`GeneralKUncertaintyAlgorithm`](@ref), the view is more conservative than a fit on the subset.
 
 # Arguments
@@ -1990,7 +2024,7 @@ function port_opt_view(risk_ucs::EllipsoidalUncertaintySet{<:MatNum, <:Any,
                        args...)::EllipsoidalUncertaintySet
     return rebuild_struct(risk_ucs,
                           (; sigma = view(risk_ucs.sigma, i, i),
-                           val = nothing_scalar_array_view(risk_ucs.val, i),
+                           centre = nothing_scalar_array_view(risk_ucs.centre, i),
                            chol = if isnothing(risk_ucs.chol)
                                nothing
                            else
@@ -2009,7 +2043,7 @@ The frame is zero and not `NaN`, because the shape matrix is geometry. The same 
 # Algorithm
 
  1. Make a zero frame of `length(imsk)` rows and columns. Write `set.sigma` at `(imsk, imsk)`.
- 2. Rebuild the set from the frame, with `pr.mu` as `val` and the factor `chol` expanded by [`expand_chol_columns`](@ref), with [`rebuild_struct`](@ref). `k` and `class` do not change.
+ 2. Rebuild the set from the frame, with `pr.mu` as `centre` and the factor `chol` expanded by [`expand_chol_columns`](@ref), with [`rebuild_struct`](@ref). `k` and `class` do not change.
 
 # Arguments
 
@@ -2036,7 +2070,7 @@ function expand_investable_ucs(set::EllipsoidalUncertaintySet{<:MatNum, <:Any,
     sigma = zeros(eltype(set.sigma), N, N)
     sigma[imsk, imsk] = set.sigma
     return rebuild_struct(set,
-                          (; sigma = sigma, val = pr.mu,
+                          (; sigma = sigma, centre = pr.mu,
                            chol = expand_chol_columns(set.chol, imsk, N)))
 end
 """
@@ -2257,14 +2291,14 @@ Every ellipsoidal method of [`ucs`](@ref), [`mu_ucs`](@ref) and [`sigma_ucs`](@r
 # Algorithm
 
  1. If `alg.diagonal` is `true`, replace `cov` with `LinearAlgebra.Diagonal(cov)`. This removes the correlations of the estimation errors between entries. The result is a `Diagonal`, not a dense matrix.
- 2. Compute the radius `k = k_ucs(alg.method, q, samples, cov, df)` against the shape that step 1 gives. `df` is the dimension of the set, which is ``N(N+1)/2`` on a full covariance shape, and not the side of the shape.
+ 2. Compute the radius `k = k_ucs(alg.radius, q, samples, cov, df)` against the shape that step 1 gives. `df` is the dimension of the set, which is ``N(N+1)/2`` on a full covariance shape, and not the side of the shape.
  3. Build an [`EllipsoidalUncertaintySet`](@ref) from `cov`, `k`, `class` and `val`.
 
 # Arguments
 
-  - `alg`: Ellipsoidal uncertainty set algorithm, which holds the radius algorithm `alg.method` and the diagonal switch `alg.diagonal`.
+  - `alg`: Ellipsoidal uncertainty set algorithm, which holds the radius algorithm `alg.radius` and the diagonal switch `alg.diagonal`.
   - `q`: Significance level.
-  - `samples`: Sampled estimation errors, or the container that `alg.method` reads. An algorithm that runs no simulation ignores it.
+  - `samples`: Sampled estimation errors, or the container that `alg.radius` reads. An algorithm that runs no simulation ignores it.
   - `cov`: Asymptotic covariance of the statistic, which becomes the shape matrix.
   - `class`: Axis tag, which sets the size of the shape matrix and the index that a view applies.
   - `val`: Quantity that the set is a neighbourhood of. It is the fitted mean vector on the mean axis, and the fitted covariance on the covariance axis. Every caller has it, because every caller fits a prior before it calls this function.
@@ -2290,8 +2324,8 @@ function ellipsoidal_set(alg::EllipsoidalUncertaintySetAlgorithm, q::Number, sam
     if alg.diagonal
         cov = LinearAlgebra.Diagonal(cov)
     end
-    k = k_ucs(alg.method, q, samples, cov, df)
-    return EllipsoidalUncertaintySet(; sigma = cov, k = k, class = class, val = val)
+    k = k_ucs(alg.radius, q, samples, cov, df)
+    return EllipsoidalUncertaintySet(; sigma = cov, k = k, class = class, centre = val)
 end
 
 export ucs, mu_ucs, sigma_ucs, BoxUncertaintySetAlgorithm, BoxUncertaintySet,

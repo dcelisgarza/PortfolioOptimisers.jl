@@ -100,20 +100,20 @@ to [`OrderedWeightsArray`](@ref) to build a risk measure.
 | `owa_gmd(T)` | Gini mean difference | The mean absolute difference over all pairs of returns, a dispersion measure |
 | `owa_cvar(T)` | CVaR | The CVaR at 5 %, written as an OWA measure |
 | `owa_tg(T)` | Tail Gini | The Gini spread within the worst tail, which depends on the shape of the tail as well as its level |
-| `owa_tgrg(T)` | Tail Gini range | The tail Gini of the worst returns and of the best returns together, a measure of both tails |
+| `owa_tg_rg(T)` | Tail Gini range | The tail Gini of the worst returns and of the best returns together, a measure of both tails |
 | `owa_wr(T)` | Worst realisation | The negative of the worst return, so only the worst day counts |
 | `owa_rg(T)` | Range | The best return minus the worst return |
-| `owa_cvarrg(T)` | CVaR range | The mean of the best 5 % of returns minus the mean of the worst 5 % |
+| `owa_cvar_rg(T)` | CVaR range | The mean of the best 5 % of returns minus the mean of the worst 5 % |
 | `owa_l_moment_crm(T)` | L-moment CRM | A convex risk measure built from the L-moments of order 2 to `k`, with `k = 2` by default |
 =#
 
 r_gmd = OrderedWeightsArray(; owa = owa_gmd(T))
 r_cvar = OrderedWeightsArray(; owa = owa_cvar(T))
 r_tg = OrderedWeightsArray(; owa = owa_tg(T))
-r_tgrg = OrderedWeightsArray(; owa = owa_tgrg(T))
+r_tgrg = OrderedWeightsArray(; owa = owa_tg_rg(T))
 r_wr = OrderedWeightsArray(; owa = owa_wr(T))
 r_rg = OrderedWeightsArray(; owa = owa_rg(T))
-r_cvarrg = OrderedWeightsArray(; owa = owa_cvarrg(T))
+r_cvarrg = OrderedWeightsArray(; owa = owa_cvar_rg(T))
 r_lcrm = OrderedWeightsArray(; owa = owa_l_moment_crm(T; k = 5))
 
 #=
@@ -186,7 +186,7 @@ best returns. If you give `owa_hi`, you must give it reversed, with `reverse(v)`
 `reverse ∘ f` for a function. An unreversed `owa_hi` cancels the worst returns of `owa_lo` instead of
 adding the best returns.
 
-The default range takes `owa_tg` for both tails, which gives the same weights as `owa_tgrg`.
+The default range takes `owa_tg` for both tails, which gives the same weights as `owa_tg_rg`.
 Its portfolio still differs from the `TailGiniRange` column of section 3. The approximate
 formulation of a range approximates each tail on its own and adds the two, and the
 `TailGiniRange` measure of section 3 approximates the combined weights in one block. The two

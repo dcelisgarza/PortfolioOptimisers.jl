@@ -151,7 +151,7 @@ becomes a set of linear rows, and the default [`OptimEntropyPooling`](@ref) solv
 exception is `alpha = 1`, where the three measures are the mean loss. A view at that level is one
 linear row for every operator, so the default optimiser solves it too, and `alg` is not read.
 
-The `alg` field of a tail view group sets how the model writes each view. Left at `nothing`, a
+The `formulation` field of a tail view group sets how the model writes each view. Left at `nothing`, a
 lower bound, or an equality at or above the prior value, takes
 [`LinearConditionalValueatRiskView`](@ref), [`ConicEntropicValueatRiskView`](@ref) or
 [`ConicRelativisticValueatRiskView`](@ref), each of which states the view exactly. An upper
@@ -170,7 +170,7 @@ variable. The same formulation gives the CVaR that option, because the view grou
 formulation, names the measure.
 
 For an [`EntropicValueatRiskView`](@ref) or a [`RelativisticValueatRiskView`](@ref), a grid
-formulation in `alg` sets how the library builds the grid: its width `pct`, its number of points
+formulation in `formulation` sets how the library builds the grid: its width `pct`, its number of points
 `K`, and a multiplier `M` of its big-M constants. A big-M constant is a number large enough that
 adding it to a row of the grid makes the row hold at any posterior, so that a binary variable
 can switch the row off. The library builds the grid itself from the data when it computes the

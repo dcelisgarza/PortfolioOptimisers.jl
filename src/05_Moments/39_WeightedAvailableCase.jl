@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Refuses a weighted available-case fit in which no asset has an observation of positive weight.
 
-An asset with no observation of positive weight has no weighted value, and its entry is `NaN`, as [`has_positive_weight`](@ref) states. When no asset of the block has such an observation, the whole fit has no value. A view can cut fixed weights to such a window, and a [`DynamicAbstractWeights`](@ref) can resolve to zeros on it. Then the fit raises a [`SingularFitError`](@ref), as every weighted fit does, see [`fit_observation_weights`](@ref). A prior catches it and gives the `NaN` estimate. A block with no valid entry is a matter of coverage and not of the weights, so the function passes it.
+An asset with no observation of positive weight has no weighted value, and its entry is `NaN`, as [`has_positive_weight`](@ref) states. When no asset of the block has such an observation, the whole fit has no value. A view can cut fixed weights to such a window, and an [`AbstractDynamicWeights`](@ref) can resolve to zeros on it. Then the fit raises a [`SingularFitError`](@ref), as every weighted fit does, see [`fit_observation_weights`](@ref). A prior catches it and gives the `NaN` estimate. A block with no valid entry is a matter of coverage and not of the weights, so the function passes it.
 
 # Algorithm
 
@@ -32,11 +32,11 @@ An asset with no observation of positive weight has no weighted value, and its e
 """
 function assert_weighted_assets(Xo::MatNum, msk::AbstractMatrix{Bool}, w::ObsWeights)
     @argcheck(has_weighted_asset(Xo, msk, w) || !any(msk),
-              SingularFitError("the observation weights have no entry above zero on the valid observations of any asset, so no asset has a weighted value, and the available-case fit has none. A view that cuts fixed weights to the window gives such weights, and so does a `DynamicAbstractWeights` that resolves to zeros on it. Give weights with an entry above zero in each window."))
+              SingularFitError("the observation weights have no entry above zero on the valid observations of any asset, so no asset has a weighted value, and the available-case fit has none. A view that cuts fixed weights to the window gives such weights, and so does an `AbstractDynamicWeights` that resolves to zeros on it. Give weights with an entry above zero in each window."))
     return nothing
 end
 """
-    has_weighted_asset(Xo::MatNum, msk::AbstractMatrix{Bool}, w::DynamicAbstractWeights) -> Bool
+    has_weighted_asset(Xo::MatNum, msk::AbstractMatrix{Bool}, w::AbstractDynamicWeights) -> Bool
     has_weighted_asset(::MatNum, msk::AbstractMatrix{Bool}, w::StatsBase.AbstractWeights) -> Bool
 
 Returns `true` when an asset of the block has a valid observation of positive weight.
@@ -47,7 +47,7 @@ Returns `true` when an asset of the block has a valid observation of positive we
 
 The method that Julia selects on the type of `w` is the algorithm.
 
- 1. A [`DynamicAbstractWeights`](@ref): walk the assets in order. Read the observed sample of each with [`observed_sample`](@ref). Stop at the first asset that [`has_positive_weight`](@ref).
+ 1. An [`AbstractDynamicWeights`](@ref): walk the assets in order. Read the observed sample of each with [`observed_sample`](@ref). Stop at the first asset that [`has_positive_weight`](@ref).
  2. A weight vector: check its length with [`observed_weights`](@ref) when it does not have one entry for each observation. Then stop at the first valid entry whose weight is above zero.
 
 # Arguments
@@ -71,7 +71,7 @@ The method that Julia selects on the type of `w` is the algorithm.
   - [`observed_sample`](@ref)
 """
 function has_weighted_asset(Xo::MatNum, msk::AbstractMatrix{Bool},
-                            w::DynamicAbstractWeights)
+                            w::AbstractDynamicWeights)
     return any(axes(Xo, 2)) do j
         x, wj = observed_sample(view(Xo, :, j), w, view(msk, :, j))
         return has_positive_weight(wj, length(x))
@@ -90,7 +90,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Returns the weighted available-case mean of each asset, over the valid observations of that asset.
 
-An available-case fit under observation weights reads each asset over its own valid observations. Each observation that the fit drops takes its weight with it, through [`observed_sample`](@ref). The kept weights keep their type and are not scaled, and a [`DynamicAbstractWeights`](@ref) resolves on the observations of the asset. An asset with no observation of positive weight has no mean, so its entry is `NaN`, as [`has_positive_weight`](@ref) states.
+An available-case fit under observation weights reads each asset over its own valid observations. Each observation that the fit drops takes its weight with it, through [`observed_sample`](@ref). The kept weights keep their type and are not scaled, and an [`AbstractDynamicWeights`](@ref) resolves on the observations of the asset. An asset with no observation of positive weight has no mean, so its entry is `NaN`, as [`has_positive_weight`](@ref) states.
 
 # Arguments
 
@@ -138,9 +138,9 @@ A weighted mean does not fold, because the weights of a sample describe the whol
 """
 function coverage_mean(me::SimpleExpectedReturns{<:ObsWeights}, cvg::CoveragePolicy,
                        X::MatNum; dims::Int = 1,
-                       active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+                       amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
     assert_dims(dims)
-    Xo, msk, _, active, stale = coverage_valid_block(X, active_mask, cvg.alg; dims = dims)
+    Xo, msk, _, active, stale = coverage_valid_block(X, amsk, cvg.delist; dims = dims)
     assert_weighted_assets(Xo, msk, me.w)
     nu = vec(count(msk; dims = 1))
     cmsk = coverage_admission(cvg, CoverageCounts(nu, nothing, active, stale, nothing),
@@ -209,12 +209,12 @@ Each asset is centred on its weighted mean over its own valid observations, as `
 function coverage_variance(f::F, ve::SimpleVariance{<:Any, <:ObsWeights},
                            cvg::CoveragePolicy, ::AbstractExpectedReturnsEstimator,
                            X::MatNum; dims::Int = 1, mean = nothing,
-                           active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                           amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
                            kwargs...) where {F}
     assert_dims(dims)
     @argcheck(isnothing(mean),
               ArgumentError("an available-case variance centres each asset on that asset's own observations, so it cannot take a centre fitted over the whole window. Pass `mean = nothing`, or clear `cvg`."))
-    Xo, msk, _, active, stale = coverage_valid_block(X, active_mask, cvg.alg; dims = dims)
+    Xo, msk, _, active, stale = coverage_valid_block(X, amsk, cvg.delist; dims = dims)
     assert_weighted_assets(Xo, msk, ve.w)
     nu = vec(count(msk; dims = 1))
     cmsk = coverage_admission(cvg, CoverageCounts(nu, nothing, active, stale, nothing),
@@ -244,7 +244,7 @@ function coverage_variance(f::F, ve::SimpleVariance{<:Any, <:ObsWeights},
     obs = isfinite.(X)
     assert_weighted_assets(reshape(X, :, 1), reshape(obs, :, 1), ve.w)
     share = count_share(count(obs), max(length(X), 1), cvg.min_coverage)
-    v = if admits(cvg.alg, share, true, 0, cvg.min_coverage)
+    v = if admits(cvg.delist, share, true, 0, cvg.min_coverage)
         weighted_observed_variance(X, ve.w, obs, ve.corrected)
     else
         eltype(X)(NaN)
@@ -328,14 +328,14 @@ function coverage_inner_corrected(::ObsWeights, ce::GeneralCovariance)
     return partial_fit_corrected(ce.ce)
 end
 """
-    weighted_pair_sample(alg::FullMoment, Xo::MatNum, msk::AbstractMatrix{Bool},
+    weighted_pair_sample(alg::FullDeviation, Xo::MatNum, msk::AbstractMatrix{Bool},
                          w::ObsWeights) -> Tuple
-    weighted_pair_sample(alg::SemiMoment, Xo::MatNum, msk::AbstractMatrix{Bool},
+    weighted_pair_sample(alg::DownsideDeviation, Xo::MatNum, msk::AbstractMatrix{Bool},
                          w::ObsWeights) -> Tuple
 
 Returns the sample that each pair of a weighted available-case covariance reads, and the centre of the pair.
 
-The two moment algorithms take the centre at a different level, as the unweighted arms do. [`FullMoment`](@ref) centres each pair on the weighted mean of the observations that the pair shares, so the pair reads the block itself and `StatsBase` centres it. [`SemiMoment`](@ref) clips each asset about its own weighted available-case mean, with [`weighted_coverage_centres`](@ref), and it takes the co-moment about zero.
+The two moment algorithms take the centre at a different level, as the unweighted arms do. [`FullDeviation`](@ref) centres each pair on the weighted mean of the observations that the pair shares, so the pair reads the block itself and `StatsBase` centres it. [`DownsideDeviation`](@ref) clips each asset about its own weighted available-case mean, with [`weighted_coverage_centres`](@ref), and it takes the co-moment about zero.
 
 # Arguments
 
@@ -353,11 +353,11 @@ The two moment algorithms take the centre at a different level, as the unweighte
   - [`weighted_pair_covariance`](@ref)
   - [`coverage_comoment_deviations`](@ref)
 """
-function weighted_pair_sample(::FullMoment, Xo::MatNum, ::AbstractMatrix{Bool},
+function weighted_pair_sample(::FullDeviation, Xo::MatNum, ::AbstractMatrix{Bool},
                               ::ObsWeights)
     return Xo, nothing
 end
-function weighted_pair_sample(alg::SemiMoment, Xo::MatNum, msk::AbstractMatrix{Bool},
+function weighted_pair_sample(alg::DownsideDeviation, Xo::MatNum, msk::AbstractMatrix{Bool},
                               w::ObsWeights)
     D = coverage_comoment_deviations(alg, Xo, weighted_coverage_centres(Xo, msk, w))
     return D, zeros(eltype(D), 1, 2)
@@ -367,7 +367,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Returns the weighted covariance of the pair of assets `i` and `j` over the observations that both share, and the two weighted variances over them. Each one is `NaN` when the sample gives it no value. The weights of the fit come last, under a dynamic weight.
 
-The pair reads the rows at which both assets are valid, with their weights, through [`observed_sample`](@ref). A [`DynamicAbstractWeights`](@ref) resolves on those rows of `Xo`. The covariance goes through [`robust_cov`](@ref) with a `StatsBase.SimpleCovariance`, the call of the weighted path of [`GeneralCovariance`](@ref). It takes the divisor of [`weighted_moment`](@ref), which writes `NaN` when the divisor of the weights is not positive. A pair with no observation of positive weight is `NaN`.
+The pair reads the rows at which both assets are valid, with their weights, through [`observed_sample`](@ref). An [`AbstractDynamicWeights`](@ref) resolves on those rows of `Xo`. The covariance goes through [`robust_cov`](@ref) with a `StatsBase.SimpleCovariance`, the call of the weighted path of [`GeneralCovariance`](@ref). It takes the divisor of [`weighted_moment`](@ref), which writes `NaN` when the divisor of the weights is not positive. A pair with no observation of positive weight is `NaN`.
 
 # Arguments
 
@@ -395,7 +395,7 @@ function weighted_pair_covariance(D::MatNum, Xo::MatNum, msk::AbstractMatrix{Boo
     obs = view(msk, :, i) .& view(msk, :, j)
     _, wo = observed_sample(view(Xo, :, [i, j]), w, obs)
     # Fixed weights that store a range change their type at a cut, and a return of them allocates.
-    w_ij = isa(w, DynamicAbstractWeights) ? wo : nothing
+    w_ij = isa(w, AbstractDynamicWeights) ? wo : nothing
     Tf = eltype(D)
     if !has_positive_weight(wo, count(obs))
         return Tf(NaN), Tf(NaN), Tf(NaN), w_ij
@@ -405,12 +405,12 @@ function weighted_pair_covariance(D::MatNum, Xo::MatNum, msk::AbstractMatrix{Boo
     return Tf(sigma[1, 2]), Tf(sigma[1, 1]), Tf(sigma[2, 2]), w_ij
 end
 """
-    own_sample_weights(Xo::MatNum, msk::AbstractMatrix{Bool}, w::DynamicAbstractWeights) -> AbstractVector
+    own_sample_weights(Xo::MatNum, msk::AbstractMatrix{Bool}, w::AbstractDynamicWeights) -> AbstractVector
     own_sample_weights(::MatNum, ::AbstractMatrix{Bool}, ::StatsBase.AbstractWeights) -> Nothing
 
 Returns the weights that the variance of each asset takes on the diagonal of a weighted available-case covariance.
 
-A [`DynamicAbstractWeights`](@ref) can read the values, so the weights of a pair can differ from the weights of each of its assets. [`is_own_sample`](@ref) compares the two. The weights resolve as in the fit of the diagonal, which reads the asset as a pair with itself. Fixed weights do not depend on the values. They need no comparison, and their method returns `nothing`.
+An [`AbstractDynamicWeights`](@ref) can read the values, so the weights of a pair can differ from the weights of each of its assets. [`is_own_sample`](@ref) compares the two. The weights resolve as in the fit of the diagonal, which reads the asset as a pair with itself. Fixed weights do not depend on the values. They need no comparison, and their method returns `nothing`.
 
 # Arguments
 
@@ -429,7 +429,7 @@ A [`DynamicAbstractWeights`](@ref) can read the values, so the weights of a pair
   - [`observed_sample`](@ref)
 """
 function own_sample_weights(Xo::MatNum, msk::AbstractMatrix{Bool},
-                            w::DynamicAbstractWeights)
+                            w::AbstractDynamicWeights)
     return map(axes(Xo, 2)) do j
         return last(observed_sample(view(Xo, :, [j, j]), w, view(msk, :, j)))
     end
@@ -538,11 +538,11 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-The weighted [`FullMoment`](@ref) and [`SemiMoment`](@ref) method of the available-case arm of [`coverage_covariance`](@ref). It computes the weighted available-case covariance of a [`Covariance`](@ref) with observation weights and a [`CoveragePolicy`](@ref). The unweighted methods take `nothing` in the slot of the weights, so the two arms do not overlap.
+The weighted [`FullDeviation`](@ref) and [`DownsideDeviation`](@ref) method of the available-case arm of [`coverage_covariance`](@ref). It computes the weighted available-case covariance of a [`Covariance`](@ref) with observation weights and a [`CoveragePolicy`](@ref). The unweighted methods take `nothing` in the slot of the weights, so the two arms do not overlap.
 
 Each pair reads the observations that its two assets share, with their weights, through [`weighted_pair_covariance`](@ref). The arm reads the valid entries, the admission and the peel of the unweighted arms, so the two arms read one universe. The counts of the admission are counts of observations, and the weights do not change them. A pair whose weighted sample gives no covariance is `NaN`, also when it shares observations: every shared observation can have a weight of zero, or the divisor of the weights can be not positive. The peel counts no observation for such a pair, so the pair is undetermined, and the peel removes an asset of it or refuses it under `strict`, as it does for a pair with no shared observation.
 
-The fit of a pair gives the two variances over its shared observations too. The `pair_variance` rule of the policy normalises the pair by them, as in the unweighted arms. A [`DynamicAbstractWeights`](@ref) that reads the values gives a pair weights of its own. [`SharedRowVariance`](@ref) then normalises the pair by the two variances under those weights, also when every asset has the same observations.
+The fit of a pair gives the two variances over its shared observations too. The `pair_variance` rule of the policy normalises the pair by them, as in the unweighted arms. An [`AbstractDynamicWeights`](@ref) that reads the values gives a pair weights of its own. [`SharedRowVariance`](@ref) then normalises the pair by the two variances under those weights, also when every asset has the same observations.
 
 # Algorithm
 
@@ -563,7 +563,7 @@ The fit of a pair gives the two variances over its shared observations too. The 
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
   - `mean`: Must be `nothing`.
-  - `active_mask`: The active mask of the Asset Panel, or `nothing`.
+  - `amsk`: The active mask of the Asset Panel, or `nothing`.
   - `strict`: Whether a peel refuses rather than warns.
   - `kwargs...`: Ignored. The unweighted arms take them too.
 
@@ -579,18 +579,19 @@ The fit of a pair gives the two variances over its shared observations too. The 
   - [`coverage_peel`](@ref)
 """
 function coverage_covariance(f::F,
-                             ce::Covariance{<:Any, <:Any, <:Union{FullMoment, SemiMoment},
+                             ce::Covariance{<:Any, <:Any,
+                                            <:Union{FullDeviation, DownsideDeviation},
                                             <:ObsWeights}, cvg::CoveragePolicy, X::MatNum;
                              dims::Int = 1, mean = nothing,
-                             active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                             amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
                              strict::Bool = false, kwargs...) where {F}
     assert_dims(dims)
     @argcheck(isnothing(mean),
               ArgumentError("an available-case covariance centres each asset on that asset's own observations, so it cannot take a centre fitted over the whole window. Pass `mean = nothing`, or clear `cvg`."))
     corrected = coverage_inner_corrected(ce.w, ce.ce)
-    Xo, msk, _, active, stale = coverage_valid_block(X, active_mask, cvg.alg; dims = dims)
+    Xo, msk, _, active, stale = coverage_valid_block(X, amsk, cvg.delist; dims = dims)
     assert_weighted_assets(Xo, msk, ce.w)
-    D, m = weighted_pair_sample(ce.alg, Xo, msk, ce.w)
+    D, m = weighted_pair_sample(ce.deviation, Xo, msk, ce.w)
     N = size(Xo, 2)
     nu = Matrix{Int}(undef, N, N)
     for j in 1:N, i in 1:j
@@ -616,17 +617,15 @@ end
 # `forecast_location` documents every method.
 function forecast_location(ce::Covariance{<:Any, <:Any, <:Any, <:ObsWeights},
                            cvg::CoveragePolicy, X::MatNum; dims::Int = 1,
-                           active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
-                           kwargs...)
-    Xo, msk = coverage_valid_block(X, active_mask, cvg.alg; dims = dims)
+                           amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+    Xo, msk = coverage_valid_block(X, amsk, cvg.delist; dims = dims)
     assert_weighted_assets(Xo, msk, ce.w)
     return weighted_coverage_centres(Xo, msk, ce.w)
 end
 function forecast_location(ve::SimpleVariance{<:Any, <:ObsWeights}, cvg::CoveragePolicy,
                            X::MatNum; dims::Int = 1,
-                           active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
-                           kwargs...)
-    Xo, msk = coverage_valid_block(X, active_mask, cvg.alg; dims = dims)
+                           amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+    Xo, msk = coverage_valid_block(X, amsk, cvg.delist; dims = dims)
     assert_weighted_assets(Xo, msk, ve.w)
     return weighted_coverage_centres(Xo, msk, ve.w)
 end
@@ -635,7 +634,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Returns the weighted co-moment of one cell of a higher-order available-case fit, or `NaN` when the cell has no observation of positive weight.
 
-The cell reads the observations at which every asset of `idx` is valid, with their weights, through [`observed_sample`](@ref). A [`DynamicAbstractWeights`](@ref) resolves on those rows of `Xo`. The co-moment is the weighted mean of the product of the deviations of the assets of the cell. A higher-order co-moment takes no bias correction, so the divisor is the sum of the kept weights, as the count of observations is the divisor of the unweighted arm.
+The cell reads the observations at which every asset of `idx` is valid, with their weights, through [`observed_sample`](@ref). An [`AbstractDynamicWeights`](@ref) resolves on those rows of `Xo`. The co-moment is the weighted mean of the product of the deviations of the assets of the cell. A higher-order co-moment takes no bias correction, so the divisor is the sum of the kept weights, as the count of observations is the divisor of the unweighted arm.
 
 # Arguments
 
@@ -721,7 +720,7 @@ It is the weighted form of [`coverage_comoment_block`](@ref). It refuses a block
   - `alg`: The moment algorithm of the estimator.
   - `cvg`: The policy of the estimator.
   - $(arg_dict[:X])
-  - `active_mask`: The active mask of the Asset Panel, or `nothing`.
+  - `amsk`: The active mask of the Asset Panel, or `nothing`.
   - $(arg_dict[:oow])
   - $(arg_dict[:dims])
 
@@ -734,10 +733,10 @@ It is the weighted form of [`coverage_comoment_block`](@ref). It refuses a block
   - [`coverage_comoment_block`](@ref)
   - [`weighted_comoment`](@ref)
 """
-function weighted_comoment_block(alg::AbstractMomentAlgorithm, cvg::CoveragePolicy,
-                                 X::MatNum, active_mask::Option{<:AbstractMatrix{<:Bool}},
-                                 w::ObsWeights, dims::Int)
-    Xo, msk, _, active, stale = coverage_valid_block(X, active_mask, cvg.alg; dims = dims)
+function weighted_comoment_block(alg::AbstractDeviationForm, cvg::CoveragePolicy, X::MatNum,
+                                 amsk::Option{<:AbstractMatrix{<:Bool}}, w::ObsWeights,
+                                 dims::Int)
+    Xo, msk, _, active, stale = coverage_valid_block(X, amsk, cvg.delist; dims = dims)
     assert_weighted_assets(Xo, msk, w)
     Y = coverage_comoment_deviations(alg, Xo, weighted_coverage_centres(Xo, msk, w))
     counts = CoverageCounts(vec(count(msk; dims = 1)), nothing, active, stale, nothing)
@@ -747,12 +746,11 @@ end
 # steps.
 function coskewness(ske::Coskewness{<:Any, <:Any, <:Any, <:ObsWeights, <:CoveragePolicy},
                     X::MatNum; dims::Int = 1, mean = nothing,
-                    active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+                    amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
     assert_dims(dims)
     @argcheck(isnothing(mean),
               ArgumentError("an available-case coskewness centres each asset on that asset's own observations, so it cannot take a centre fitted over the whole window. Pass `mean = nothing`, or clear `cvg`."))
-    Xo, Y, msk, cmsk = weighted_comoment_block(ske.alg, ske.cvg, X, active_mask, ske.w,
-                                               dims)
+    Xo, Y, msk, cmsk = weighted_comoment_block(ske.deviation, ske.cvg, X, amsk, ske.w, dims)
     N = size(Xo, 2)
     cskew = reshape(weighted_comoment(Y, Xo, msk, ske.w, Val(3)), N, N^2)
     coverage_refuse_comoment!(cskew, cmsk, Val(:sk))
@@ -762,12 +760,11 @@ end
 # steps.
 function cokurtosis(kte::Cokurtosis{<:Any, <:Any, <:Any, <:ObsWeights, <:CoveragePolicy},
                     X::MatNum; dims::Int = 1, mean = nothing,
-                    active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+                    amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
     assert_dims(dims)
     @argcheck(isnothing(mean),
               ArgumentError("an available-case cokurtosis centres each asset on that asset's own observations, so it cannot take a centre fitted over the whole window. Pass `mean = nothing`, or clear `cvg`."))
-    Xo, Y, msk, cmsk = weighted_comoment_block(kte.alg, kte.cvg, X, active_mask, kte.w,
-                                               dims)
+    Xo, Y, msk, cmsk = weighted_comoment_block(kte.deviation, kte.cvg, X, amsk, kte.w, dims)
     N = size(Xo, 2)
     ckurt = reshape(weighted_comoment(Y, Xo, msk, kte.w, Val(4)), N^2, N^2)
     coverage_refuse_comoment!(ckurt, cmsk, Val(:kt))

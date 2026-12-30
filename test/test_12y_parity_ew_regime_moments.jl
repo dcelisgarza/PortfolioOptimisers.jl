@@ -36,7 +36,7 @@ THE MEASURE. Every case below agreed on the `NaN` pattern.
 | the first moment of the diagonal target on the raw statistic | Defect found and fixed: the constant `√n` became the expected root of a χ²(n) variate, which is exact at independent returns | 4.2e-16 by cell on "Full" |
 | the separate path on a constant asset | Better: the variance 0, where the report floored it at `min_val` | `test_08y` |
 | the separate path in the warm-up | Parity: each product divides by the bias-corrected variance, the default `cor_vol` (#1729); the oracle took the same rule later, and its outputs were stored again | within 1e-14 by cell on "Full" |
-| the portfolio target on a young block with a negative eigenvalue | Better: `indefinite = RefuseIndefiniteWarmUp()` refuses it, `ScoreIndefiniteBlock()` is the oracle's rule (#1736) | `test_08y` |
+| the portfolio target on a young block with a negative eigenvalue | Better: `indefinite = RefuseIndefiniteWarmup()` refuses it, `ScoreIndefiniteBlock()` is the oracle's rule (#1736) | `test_08y` |
 
 The Mahalanobis target with `min_obs = 5` on 12 assets reads a singular block, so its cases here
 use `min_obs = 13`. Every case takes the oracle's raw statistic, `debias = nothing`. The default
@@ -49,7 +49,7 @@ const P1383 = PortfolioOptimisers
 p1383_dk(hl) = 2.0^(-1.0 / hl)
 # The oracle's clip, floor, centring and raw statistic. The first two are the defaults since
 # #1383. The default statistic divides by the bias of the estimate it reads (#1415, #1428).
-const P1383_ORC = (; regime_lohi_mult = (0.7, 1.6), min_val = 1e-12,
+const P1383_ORC = (; regime_mult_bounds = (0.7, 1.6), min_val = 1e-12,
                    centring = PreCentred(), debias = nothing)
 
 function p1383_rv(; hl = 10, min_obs = 5, rhl = hl / 2, rmin = floor(Int, rhl), kw...)
@@ -102,8 +102,8 @@ const P1383_RV = ["RVDefault" => () -> p1383_rv(; hl = 40, min_obs = 40),
                       () -> p1383_rv(; regime_method = P1383.RootMeanSquaredAdjusted()),
                   "RVHac2" => () -> p1383_rv(; hac_lags = 2),
                   "RVRegimeHL3" => () -> p1383_rv(; rhl = 3, rmin = 4),
-                  "RVNoClip" => () -> p1383_rv(; regime_lohi_mult = nothing),
-                  "RVClipAboveOne" => () -> p1383_rv(; regime_lohi_mult = (1.1, 2.0)),
+                  "RVNoClip" => () -> p1383_rv(; regime_mult_bounds = nothing),
+                  "RVClipAboveOne" => () -> p1383_rv(; regime_mult_bounds = (1.1, 2.0)),
                   "RVUncentred" => () -> p1383_rv(; centring = ZeroStartCentring()),
                   "RVMinObs3" => () -> p1383_rv(; min_obs = 3)]
 # Two portfolios: equal weights, and weights proportional to the index of the asset.
@@ -125,15 +125,15 @@ const P1383_RC = ["RCDefault" => (n) -> p1383_rc(; hl = 40, min_obs = 40),
                       (n) -> p1383_rc(; regime_method = P1383.RootMeanSquaredAdjusted()),
                   "RCMahalanobisFirstFull" =>
                       (n) -> p1383_rc(; regime_target = P1383.MahalanobisTarget(),
-                                      min_obs = 13, regime_lohi_mult = nothing),
+                                      min_obs = 13, regime_mult_bounds = nothing),
                   "RCMahalanobisLogFull" =>
                       (n) -> p1383_rc(; regime_target = P1383.MahalanobisTarget(),
                                       regime_method = P1383.LogRegimeAdjusted(),
-                                      min_obs = 13, regime_lohi_mult = nothing),
+                                      min_obs = 13, regime_mult_bounds = nothing),
                   "RCMahalanobisRmsFull" =>
                       (n) -> p1383_rc(; regime_target = P1383.MahalanobisTarget(),
                                       regime_method = P1383.RootMeanSquaredAdjusted(),
-                                      min_obs = 13, regime_lohi_mult = nothing),
+                                      min_obs = 13, regime_mult_bounds = nothing),
                   "RCCorrHL5" => (n) -> p1383_rc(; cor_decay = p1383_dk(5)),
                   "RCHac2" => (n) -> p1383_rc(; hac_lags = 2),
                   "RCWeights" =>
@@ -141,8 +141,8 @@ const P1383_RC = ["RCDefault" => (n) -> p1383_rc(; hl = 40, min_obs = 40),
                                       regime_target = P1383.PortfolioTarget(;
                                                                             w = p1383_w(n),
                                                                             P1383_PT...)),
-                  "RCNoClip" => (n) -> p1383_rc(; regime_lohi_mult = nothing),
-                  "RCClipAboveOne" => (n) -> p1383_rc(; regime_lohi_mult = (1.1, 2.0)),
+                  "RCNoClip" => (n) -> p1383_rc(; regime_mult_bounds = nothing),
+                  "RCClipAboveOne" => (n) -> p1383_rc(; regime_mult_bounds = (1.1, 2.0)),
                   "RCUncentred" => (n) -> p1383_rc(; centring = ZeroStartCentring()),
                   "RCRegimeHL3" => (n) -> p1383_rc(; rhl = 3, rmin = 4)]
 const P1383_RC_SERIES = ["RCDefault", "RCDiagonalLog", "RCMahalanobisFirstFull",
@@ -161,12 +161,12 @@ const P1383_SMALL_MULT = [0.7562660923140582, 0.8580233539546605, 0.821142546327
 
 # The multiplier the report applies, read from the state after the fit.
 function p1383_mult(ce, X, am, em)
-    c = partial_fit!(ce, X; active_mask = am, estimation_mask = em).cache
-    if c.n_regime_obs < ce.regime_min_obs
+    c = partial_fit!(ce, X; amsk = am, emsk = em).cache
+    if c.n_regime_obs < P1383.resolve_value(ce.regime_min_obs, ce.decay)
         return one(eltype(X))
     end
     f = P1383.regime_multiplier(ce.regime_method, c.regime_state)
-    return isnothing(ce.regime_lohi_mult) ? f : clamp(f, ce.regime_lohi_mult...)
+    return isnothing(ce.regime_mult_bounds) ? f : clamp(f, ce.regime_mult_bounds...)
 end
 # Column `k` of a file that holds its cases side by side, each `n` columns wide.
 p1383_col(A, k, n = 1) = A[:, ((k - 1) * n + 1):(k * n)]
@@ -191,12 +191,12 @@ p1383_col(A, k, n = 1) = A[:, ((k - 1) * n + 1):(k * n)]
             Omu = parity_load("ExpWeightedExpectedReturns", case, "Mu")
             Ovar = parity_load("ExpWeightedVariance", case, "Var")
             for (k, (name, make)) in enumerate(P1383_MU)
-                r = parity_compare(vec(mean(make(), Xc; active_mask = am)), Omu[:, k];
+                r = parity_compare(vec(mean(make(), Xc; amsk = am)), Omu[:, k];
                                    name = "$case $name")
                 @test r.ok
             end
             for (k, (name, make)) in enumerate(P1383_VAR)
-                r = parity_compare(vec(var(make(), Xc; active_mask = am)), Ovar[:, k];
+                r = parity_compare(vec(var(make(), Xc; amsk = am)), Ovar[:, k];
                                    name = "$case $name")
                 @test r.ok
             end
@@ -207,7 +207,7 @@ p1383_col(A, k, n = 1) = A[:, ((k - 1) * n + 1):(k * n)]
         # maxrel 3.3e-16, so the tolerance leaves a factor of thirty for another host.
         Ocov = parity_load("ExpWeightedCovariance", "Full", "Cov")
         for (k, (name, make)) in enumerate(P1383_COV)
-            r = parity_compare(cov(make(), XF; active_mask = aF), p1383_col(Ocov, k, NF);
+            r = parity_compare(cov(make(), XF; amsk = aF), p1383_col(Ocov, k, NF);
                                rtol = 1e-14, name = "Full $name")
             @test r.ok
         end
@@ -222,14 +222,14 @@ p1383_col(A, k, n = 1) = A[:, ((k - 1) * n + 1):(k * n)]
         for (case, Xc, out) in (("Small", X, "Cov"), ("Holiday", Xh, "CovRaw"))
             O = parity_load("ExpWeightedCovariance", case, out)
             for (k, (name, make)) in enumerate(P1383_COV)
-                st = partial_fit!(make(), Xc; active_mask = am).cache
+                st = partial_fit!(make(), Xc; amsk = am).cache
                 Ok = p1383_col(O, k, N)
                 f = findall(isfinite, LinearAlgebra.diag(Ok))
                 w = sqrt.(LinearAlgebra.diag(st.weight))
                 # Measured maxrel 2.2e-16 cell by cell.
                 @test parity_compare(st.covariance[f, f], (Ok .* (w * transpose(w)))[f, f];
                                      rtol = 1e-14, name = "$case $name raw").ok
-                S = cov(make(), Xc; active_mask = am)
+                S = cov(make(), Xc; amsk = am)
                 @test !parity_compare(S[f, f], Ok[f, f]; rtol = 1e-4, scale = :array,
                                       quiet = true).ok
                 @test minimum(LinearAlgebra.eigvals(LinearAlgebra.Symmetric(S[f, f]))) >=
@@ -243,7 +243,7 @@ p1383_col(A, k, n = 1) = A[:, ((k - 1) * n + 1):(k * n)]
             Ov = parity_load("RegimeAdjustedExpWeightedVariance", case, "Var")
             Om = parity_load("RegimeAdjustedExpWeightedVariance", case, "Mult")
             for (k, (name, make)) in enumerate(P1383_RV)
-                v = vec(var(make(), Xc; active_mask = am, estimation_mask = em))
+                v = vec(var(make(), Xc; amsk = am, emsk = em))
                 @test parity_compare(v, Ov[:, k]; name = "$case $name").ok
                 @test parity_compare([p1383_mult(make(), Xc, am, em)], Om[:, k];
                                      name = "$case $name multiplier").ok
@@ -253,7 +253,7 @@ p1383_col(A, k, n = 1) = A[:, ((k - 1) * n + 1):(k * n)]
         Os = parity_load("RegimeAdjustedExpWeightedVariance", "Small", "Series")
         for (k, name) in enumerate(P1383_RV_SERIES)
             make = Dict(P1383_RV)[name]
-            s = P1383.variance_series(make(), X; active_mask = am, estimation_mask = em)
+            s = P1383.variance_series(make(), X; amsk = am, emsk = em)
             @test parity_compare(s, p1383_col(Os, k, N); rtol = 1e-14,
                                  name = "$name series").ok
         end
@@ -266,15 +266,14 @@ p1383_col(A, k, n = 1) = A[:, ((k - 1) * n + 1):(k * n)]
         Oc = parity_load("RegimeAdjustedExpWeightedCovariance", "Full", "Cov")
         Om = parity_load("RegimeAdjustedExpWeightedCovariance", "Full", "Mult")
         for (k, (name, make)) in enumerate(P1383_RC)
-            S = cov(make(NF), XF; active_mask = aF, estimation_mask = eF)
+            S = cov(make(NF), XF; amsk = aF, emsk = eF)
             @test parity_compare(S, p1383_col(Oc, k, NF); rtol = 1e-14, name = "Full $name").ok
             @test parity_compare([p1383_mult(make(NF), XF, aF, eF)], Om[:, k];
                                  name = "Full $name multiplier").ok
         end
         Os = parity_load("RegimeAdjustedExpWeightedCovariance", "Full", "Series")
         for (k, name) in enumerate(P1383_RC_SERIES)
-            s = P1383.variance_series(Dict(P1383_RC)[name](NF), XF; active_mask = aF,
-                                      estimation_mask = eF)
+            s = P1383.variance_series(Dict(P1383_RC)[name](NF), XF; amsk = aF, emsk = eF)
             @test parity_compare(s, p1383_col(Os, k, NF); rtol = 1e-14,
                                  name = "Full $name series").ok
         end
@@ -293,11 +292,11 @@ p1383_col(A, k, n = 1) = A[:, ((k - 1) * n + 1):(k * n)]
             m = p1383_mult(make(N), X, am, em)
             O = p1383_col(Oc, k, N)
             if P1383.has_separate_cor_decay(make(N))
-                S = cov(make(N), X; active_mask = am, estimation_mask = em)
+                S = cov(make(N), X; amsk = am, emsk = em)
                 @test parity_compare(S ./ m^2, O ./ Om[1, k]^2; rtol = 1e-14,
                                      name = "Small $name report").ok
             else
-                st = partial_fit!(make(N), X; active_mask = am, estimation_mask = em).cache
+                st = partial_fit!(make(N), X; amsk = am, emsk = em).cache
                 f = findall(isfinite, LinearAlgebra.diag(O))
                 # The report reads the state of the lagged products where the case has lags.
                 S = isnothing(st.hac) ? st.covariance : st.hac.total
@@ -321,10 +320,9 @@ p1383_col(A, k, n = 1) = A[:, ((k - 1) * n + 1):(k * n)]
         # again with 40 observations against 80, and asset 2 lists late with 60.
         lc = p1383_dk(5)
         ce = p1383_rc(; cor_decay = lc, regime_method = nothing)
-        c = partial_fit!(ce, X; active_mask = am, estimation_mask = em).cache
+        c = partial_fit!(ce, X; amsk = am, emsk = em).cache
         n = c.obs_count
-        R = P1383.regime_adjusted_correlation(cov(ce, X; active_mask = am,
-                                                  estimation_mask = em))
+        R = P1383.regime_adjusted_correlation(cov(ce, X; amsk = am, emsk = em))
         for (i, j) in ((1, 4), (2, 4), (1, 2), (5, 4))
             Q = c.cor_state
             old = Q[i, j] / sqrt(Q[i, i] * Q[j, j])
@@ -346,7 +344,7 @@ p1383_col(A, k, n = 1) = A[:, ((k - 1) * n + 1):(k * n)]
         # #1383, decided by the maintainer: both estimators clip the multiplier to (0.7, 1.6)
         # and floor at 1e-12 by default, as the oracle does. The centring stays the library's.
         for E in (RegimeAdjustedExpWeightedVariance, RegimeAdjustedExpWeightedCovariance)
-            @test E().regime_lohi_mult == (0.7, 1.6)
+            @test E().regime_mult_bounds == (0.7, 1.6)
             @test E().min_val == 1e-12
             @test isa(E().centring, EstimatedCentring)
         end
@@ -375,10 +373,10 @@ p1383_col(A, k, n = 1) = A[:, ((k - 1) * n + 1):(k * n)]
             mc = p1383_mult(make(), X .* c, am, em)
             @test isapprox(mc, m1; rtol = 1e-12)
             @test parity_compare([mc], Om[:, k]; name = "$ce milli multiplier").ok
-            v = vec(var(make(), X .* c; active_mask = am, estimation_mask = em))
+            v = vec(var(make(), X .* c; amsk = am, emsk = em))
             @test parity_compare(v, Ov[:, k]; name = "$ce milli").ok
         end
-        # The covariance holds the same identity, `cov(cX) = c^2 cov(X)`. At the old floor the
+        # The covariance holds the same identity, `cov(cumulative) = c^2 cov(X)`. At the old floor the
         # multiplier of the diagonal target fell from 0.839 to the clip 0.7.
         for (k, t) in
             enumerate(((P1383.DiagonalTarget(), P1383.FirstMomentRegimeAdjusted()),
@@ -389,8 +387,8 @@ p1383_col(A, k, n = 1) = A[:, ((k - 1) * n + 1):(k * n)]
                                                      regime_target = t[1],
                                                      regime_method = t[2],
                                                      centring = PreCentred())
-            S1 = cov(ce, X; active_mask = am, estimation_mask = em)
-            Sc = cov(ce, X .* c; active_mask = am, estimation_mask = em)
+            S1 = cov(ce, X; amsk = am, emsk = em)
+            Sc = cov(ce, X .* c; amsk = am, emsk = em)
             @test parity_compare(Sc, c^2 .* S1; scale = :array, name = "milli $k").ok
         end
     end
@@ -401,14 +399,14 @@ p1383_col(A, k, n = 1) = A[:, ((k - 1) * n + 1):(k * n)]
         for (E, f) in ((RegimeAdjustedExpWeightedVariance, var),
                        (RegimeAdjustedExpWeightedCovariance, cov))
             plain = f(E(; decay = p1383_dk(10), min_obs = 5, regime_method = nothing,
-                        regime_lohi_mult = nothing), X; active_mask = am)
+                        regime_mult_bounds = nothing), X; amsk = am)
             for lohi in ((1.1, 2.0), (0.2, 0.5))
                 off = f(E(; decay = p1383_dk(10), min_obs = 5, regime_method = nothing,
-                          regime_lohi_mult = lohi), X; active_mask = am)
+                          regime_mult_bounds = lohi), X; amsk = am)
                 @test isequal(off, plain)
                 # Before `regime_min_obs` comparisons the multiplier is one.
                 warm = f(E(; decay = p1383_dk(10), min_obs = 5, regime_min_obs = 1000,
-                           regime_lohi_mult = lohi), X; active_mask = am)
+                           regime_mult_bounds = lohi), X; amsk = am)
                 @test isequal(warm, plain)
             end
         end
@@ -424,7 +422,7 @@ p1383_col(A, k, n = 1) = A[:, ((k - 1) * n + 1):(k * n)]
                        (RegimeAdjustedExpWeightedCovariance, cov))
             e = E(; decay = p1383_dk(10), min_obs = 5, regime_decay = p1383_dk(200),
                   regime_min_obs = 5)
-            @test_logs min_level = Logging.Warn f(e, X; active_mask = am)
+            @test_logs min_level = Logging.Warn f(e, X; amsk = am)
         end
     end
 end

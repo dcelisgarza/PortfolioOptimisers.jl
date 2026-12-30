@@ -1,11 +1,11 @@
 ```@meta
-Description = "Dimension reduction regression, private API of PortfolioOptimisers.jl: DimensionReductionTarget, ReducedBasisFit, _regression, prep_dim_red_reg, …"
+Description = "Dimension reduction regression, private API of PortfolioOptimisers.jl: AbstractDimensionReductionTarget, ReducedBasisFit, _regression, prep_dim_red_reg, …"
 ```
 
 # Dimension reduction regression: private API
 
 ```@docs
-DimensionReductionTarget
+AbstractDimensionReductionTarget
 ReducedBasisFit
 _regression(re::DimensionReductionRegression, y::VecNum, mu::VecNum, sigma::VecNum, x1::MatNum, Vp::MatNum, i::Integer, mu_r::VecNum = mu)
 prep_dim_red_reg

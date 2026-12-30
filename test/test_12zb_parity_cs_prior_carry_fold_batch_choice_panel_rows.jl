@@ -124,7 +124,7 @@ end
                same(x.sigma, b.sigma) &&
                same(x.X, b.X) &&
                same(x.o_X, b.o_X) &&
-               same(x.fpr.X, b.fpr.X) &&
+               same(x.f_pr.X, b.f_pr.X) &&
                same(x.rr.csr.f, b.rr.csr.f) &&
                same(x.rr.vs, b.rr.vs) &&
                same(x.rr.Ms, b.rr.Ms) &&
@@ -147,7 +147,7 @@ end
     function near(x, b; tol = 1e-12, mtol = tol)
         return close_to(x.mu, b.mu; tol = mtol) &&
                all(((p, q),) -> close_to(p, q; tol = tol),
-                   ((x.sigma, b.sigma), (x.X, b.X), (x.o_X, b.o_X), (x.fpr.X, b.fpr.X),
+                   ((x.sigma, b.sigma), (x.X, b.X), (x.o_X, b.o_X), (x.f_pr.X, b.f_pr.X),
                     (x.rr.csr.f, b.rr.csr.f), (x.rr.vs, b.rr.vs), (x.rr.Ms, b.rr.Ms),
                     (x.rr.rw, b.rr.rw))) &&
                x.rr.idx == b.rr.idx
@@ -181,7 +181,7 @@ end
         # Row 226 is the fitted observation 225, and the step before the move fits it. Under
         # `SolvedUnseenMember()` its answer depends on the dropped member (#1613).
         pe = CrossSectionalFactorPrior(; factors = dlf, families = ["industry" => nothing],
-                                       minra = 5, unseen = SolvedUnseenMember())
+                                       min_assets = 5, unseen = SolvedUnseenMember())
         dl, de = energy_panel(229, 100.0), (0, 228, 260, 300)
         xs = stream(pe, dl, de)
         s1 = xs[1].pe.cache
@@ -204,16 +204,16 @@ end
         for (alg, own) in ((PseudoInverseFallback(), b),
                            (DependentColumnDrop(),
                             batch(CrossSectionalFactorPrior(; factors = dlf,
-                                                            families = ["industry" => nothing], minra = 5,
-                                                            unseen = SolvedUnseenMember(),
+                                                            families = ["industry" => nothing],
+                                                            min_assets = 5, unseen = SolvedUnseenMember(),
                                                             cre = CrossSectionalLinearRegression(;
-                                                                                                 alg = DependentColumnDrop())),
+                                                                                                 solve = DependentColumnDrop())),
                                   2, dl, de)))
             pt = CrossSectionalFactorPrior(; factors = dlf,
-                                           families = ["industry" => nothing], minra = 5,
-                                           unseen = SolvedUnseenMember(),
+                                           families = ["industry" => nothing],
+                                           min_assets = 5, unseen = SolvedUnseenMember(),
                                            cre = CrossSectionalTargetRegression(;
-                                                                                alg = alg))
+                                                                                solve = alg))
             xt = stream(pt, dl, de)
             bt = batch(pt, 2, dl, de)
             @test xt[2].pe.cache.csr.f isa SubArray
@@ -226,9 +226,9 @@ end
         # A `GeneralisedLinearModel` target solves that row again through the target too
         # (#1615). Measured: each step equals the batch fit to 4.2e-16 or better.
         pg = CrossSectionalFactorPrior(; factors = dlf, families = ["industry" => nothing],
-                                       minra = 5, unseen = SolvedUnseenMember(),
+                                       min_assets = 5, unseen = SolvedUnseenMember(),
                                        cre = CrossSectionalTargetRegression(;
-                                                                            tgt = GeneralisedLinearModel()))
+                                                                            target = GeneralisedLinearModel()))
         xg = stream(pg, dl, de)
         @test xg[2].pe.cache.csr.f isa SubArray
         @test only(dropped(xg[2].pr)) == "industry=Energy"
@@ -267,8 +267,9 @@ end
             cre in (CrossSectionalLinearRegression(), CrossSectionalTargetRegression())
 
             pe = CrossSectionalFactorPrior(; factors = fs,
-                                           families = ["industry" => nothing], minra = 5,
-                                           unseen = unseen, pe = GRID_PE, cre = cre)
+                                           families = ["industry" => nothing],
+                                           min_assets = 5, unseen = unseen, pe = GRID_PE,
+                                           cre = cre)
             xs = stream(pe, dl, de)
             @test only(dropped(xs[2].pr)) == "industry=Energy"
             @test xs[2].pe.cache.csr.f isa SubArray
@@ -288,12 +289,12 @@ end
         # The pivot of `DependentColumnDrop()` reads the basis too, so the move solves each
         # rank-deficient row again under it, and the two estimators agree (#1625).
         for unseen in (ZeroUnseenMember(), SolvedUnseenMember())
-            pes = map((CrossSectionalLinearRegression(; alg = DependentColumnDrop()),
-                       CrossSectionalTargetRegression(; alg = DependentColumnDrop()))) do cre
+            pes = map((CrossSectionalLinearRegression(; solve = DependentColumnDrop()),
+                       CrossSectionalTargetRegression(; solve = DependentColumnDrop()))) do cre
                 return CrossSectionalFactorPrior(; factors = [dlf; beta],
                                                  families = ["industry" => nothing],
-                                                 minra = 5, unseen = unseen, pe = GRID_PE,
-                                                 cre = cre)
+                                                 min_assets = 5, unseen = unseen,
+                                                 pe = GRID_PE, cre = cre)
             end
             for pe in pes
                 xs = stream(pe, dl, de)
@@ -321,12 +322,12 @@ end
         # whose Unseen Member makes it rank-deficient. Both name the position of the
         # observation among the fitted observations, not its position within the step (#1629).
         dr = de[1:5]
-        for cre in (CrossSectionalLinearRegression(; alg = RankDeficiencyRefusal()),
-                    CrossSectionalTargetRegression(; alg = RankDeficiencyRefusal()))
+        for cre in (CrossSectionalLinearRegression(; solve = RankDeficiencyRefusal()),
+                    CrossSectionalTargetRegression(; solve = RankDeficiencyRefusal()))
             pe = CrossSectionalFactorPrior(; factors = dlf,
-                                           families = ["industry" => nothing], minra = 5,
-                                           unseen = SolvedUnseenMember(), pe = GRID_PE,
-                                           cre = cre)
+                                           families = ["industry" => nothing],
+                                           min_assets = 5, unseen = SolvedUnseenMember(),
+                                           pe = GRID_PE, cre = cre)
             ps, ms = pe, String[]
             for k in 1:(length(dr) - 1)
                 m = try

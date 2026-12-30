@@ -3,7 +3,7 @@
 using PortfolioOptimisers, StatsBase, Clarabel, HiGHS, JuMP, StableRNGs, Test
 # A formulation with no method of `set_robust_tail_difference!`, which a programme that has no
 # exceedance row never calls.
-struct UncalledRobustTail <: PortfolioOptimisers.RobustTailFormulation end
+struct UncalledRobustTail <: PortfolioOptimisers.AbstractRobustTailFormulation end
 @testset "The robust tail measures at the ends of the level" begin
     PO = PortfolioOptimisers
     drc(a; kw...) = DistributionallyRobustConditionalValueatRisk(; alpha = a, kw...)
@@ -108,9 +108,10 @@ struct UncalledRobustTail <: PortfolioOptimisers.RobustTailFormulation end
             # The mean loss of the plain measure adds no variable.
             n = JuMP.num_variables(solved(ConditionalValueatRisk(; alpha = 1), slv)[3])
             @test JuMP.num_variables(m) == n + 4
-            for r in (drd(1), drr(1, 1), drc(1; alg = AuxiliaryDifferenceRobustTail()),
-                      drc(1; alg = UncalledRobustTail()), drc(1; l = 3, w = wt), drd(1; w = wt),
-                      drc(1; r = 5))
+            for r in
+                (drd(1), drr(1, 1), drc(1; formulation = AuxiliaryDifferenceRobustTail()),
+                 drc(1; formulation = UncalledRobustTail()), drc(1; l = 3, w = wt),
+                 drd(1; w = wt), drc(1; r = 5))
                 @test !holds(solved(r, slv)[3], general_names...)
             end
         end
@@ -196,7 +197,7 @@ struct UncalledRobustTail <: PortfolioOptimisers.RobustTailFormulation end
             n = JuMP.num_variables(solved(ConditionalValueatRisk(; alpha = 1), slv)[3])
             @test JuMP.num_variables(m) == n + 5
             for r in (drd(0), drr(0, 0), drr(0, 0.05), drr(0.05, 0), drc(0; l = 3, w = wt),
-                      drd(0; w = wt), drc(0; alg = UncalledRobustTail()),
+                      drd(0; w = wt), drc(0; formulation = UncalledRobustTail()),
                       GenericValueatRiskRange(; loss = drc(0), gain = drc(1)))
                 solved(r, slv)
             end
@@ -247,7 +248,7 @@ struct UncalledRobustTail <: PortfolioOptimisers.RobustTailFormulation end
         wn = [0.6, 0.4, -1e-10]
         generic = GenericValueatRiskRange(; loss = drc(0), gain = drc(0.5))
         for r in (drc(0), drd(0), drr(0, 0), drr(0.5, 0), generic, PO.GainTail(drc(0)),
-                  RiskRatio(; r1 = drc(0), r2 = StandardDeviation()),
+                  RiskRatio(; num = drc(0), den = StandardDeviation()),
                   [drc(0), ConditionalValueatRisk()]), w in (w0, wn)
 
             pr = prior(EmpiricalPrior(), X4)
@@ -260,7 +261,7 @@ struct UncalledRobustTail <: PortfolioOptimisers.RobustTailFormulation end
         end
         # The active weights are zero where the portfolio is the benchmark.
         tr = RiskTrackingRiskMeasure(; r = drc(0), tr = WeightsTracking(; w = w0),
-                                     alg = IndependentVariableTracking())
+                                     tracking = IndependentVariableTracking())
         @test all(isfinite, risk_gradient(tr, w0, X4))
         # The marker is for a tail at level zero with a radius, on weights with no short.
         ws = [0.8, 0.6, -0.4]
@@ -344,14 +345,14 @@ struct UncalledRobustTail <: PortfolioOptimisers.RobustTailFormulation end
             @test all(rc -> isa(rc, OptimisationSuccess), res.retcode)
             @test all(isfinite, expected_risk(f(0), res.w, pr))
         end
-        res = optimise(NearOptimalCentering(; r = drc(0), obj = MinimumRisk(),
-                                            opt = opt(clarabel)), rd)
+        res = optimise(NearOptimalCentring(; r = drc(0), obj = MinimumRisk(),
+                                           opt = opt(clarabel)), rd)
         @test isa(res.retcode, OptimisationSuccess)
         @test isfinite(expected_risk(drc(0), res.w, pr))
         # The benchmark sums to less than the budget, so the active weights are free above it.
         wb = [0.3, 0.2, 0.1, 0, 0, 0, 0, -0.1]
         tr = RiskTrackingRiskMeasure(; r = drc(0), tr = WeightsTracking(; w = wb),
-                                     alg = IndependentVariableTracking())
+                                     tracking = IndependentVariableTracking())
         for slv in (default, highs)
             res = optimise(MeanRisk(; r = tr, obj = MaximumReturn(), opt = opt(slv)), rd)
             @test minimum(res.w - wb) >= -1e-15
@@ -387,20 +388,20 @@ struct UncalledRobustTail <: PortfolioOptimisers.RobustTailFormulation end
                                                                short..., kw...)), rd)
         for r in (drc(0), drd(0), drr(0.05, 0))
             @test_throws DomainError book(RiskTrackingRiskMeasure(; r = r, tr = ws,
-                                                                  alg = alg))
+                                                                  tracking = alg))
             @test_throws DomainError book(Variance();
                                           tr = RiskTrackingError(; r = r, tr = ws,
-                                                                 err = 0.1, alg = alg))
+                                                                 err = 0.1, tracking = alg))
         end
         err = try
-            book(RiskTrackingRiskMeasure(; r = drc(0), tr = ws, alg = alg))
+            book(RiskTrackingRiskMeasure(; r = drc(0), tr = ws, tracking = alg))
         catch e
             e
         end
         @test occursin("benchmark", sprint(showerror, err))
         # A finite risk of the benchmark still builds.
         for r in (drc(0; r = 0), drc(0.05))
-            res = book(RiskTrackingRiskMeasure(; r = r, tr = ws, alg = alg))
+            res = book(RiskTrackingRiskMeasure(; r = r, tr = ws, tracking = alg))
             @test isa(res.retcode, OptimisationSuccess)
         end
     end

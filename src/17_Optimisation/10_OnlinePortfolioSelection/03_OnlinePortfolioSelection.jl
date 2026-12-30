@@ -1,7 +1,7 @@
 """
 $(DocStringExtensions.TYPEDEF)
 
-Updates its allocation from each realised price relative through the Online Selection Rule on `alg`.
+Updates its allocation from each realised price relative through the Online Selection Rule on `rule`.
 
 The head is a naive optimiser. It fits no moment and solves no programme of its own. Every rule of the family is one recursion, which rebalances the allocation to its target at the start of every period, and the head does all the work that the rules share. `# Mathematical definition` states the recursion and the wealth it earns.
 
@@ -67,7 +67,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     OnlinePortfolioSelection(;
-        alg::AbstractOnlinePortfolioSelectionAlgorithm = ExponentiatedGradient(),
+        rule::AbstractOnlinePortfolioSelectionAlgorithm = ExponentiatedGradient(),
         set::TD{<:AbstractAllocationSet} = BoundedAllocationSet(),
         w0::Option{<:AbstractVector} = nothing,
         relist::AbstractRelistingAlgorithm = ResumeRelisting(),
@@ -80,9 +80,9 @@ $(DocStringExtensions.FIELDS)
         cache::Option{<:OnlinePortfolioSelectionState} = nothing
     ) -> OnlinePortfolioSelection
 
-Keywords correspond to the struct's fields. `set`, `fees` and `fb` can hold a [`TimeDependent`](@ref) per-fold schedule. `alg`, `w0`, `relist`, `restart`, `unpriced`, `x_src` and `strict` are static. A field of an optimiser that the rule tree on `alg` holds, such as the leader of a [`FollowTheLeader`](@ref), can hold a schedule too.
+Keywords correspond to the struct's fields. `set`, `fees` and `fb` can hold a [`TimeDependent`](@ref) per-fold schedule. `rule`, `w0`, `relist`, `restart`, `unpriced`, `x_src` and `strict` are static. A field of an optimiser that the rule tree on `rule` holds, such as the leader of a [`FollowTheLeader`](@ref), can hold a schedule too.
 
-A field at any depth below `set` or `alg` can hold a schedule too, such as the views of the prior of a [`ProgrammeAllocationSet`](@ref).
+A field at any depth below `set` or `rule` can hold a schedule too, such as the views of the prior of a [`ProgrammeAllocationSet`](@ref).
 
 In a walk-forward, fold `i` runs its whole history under entry `i` of each schedule in `set` and in the rule tree. The recursion reads both at every row, so each allocation depends on them. Fold `i` thus starts from the Start Allocation and runs over every row that it trains on. An Online Scheme does so at a fold whose entry changes, and it folds the new rows alone at every other fold, see [`swap_step_schedules`](@ref). Each fold gives the allocation of its batch fit, also when the head is a member of a [`Blend`](@ref) or the fallback of a [`PreviousWeights`](@ref). A schedule on `fees` or `fb` does not enter the recursion, and it starts nothing again.
 
@@ -94,7 +94,7 @@ A fallback runs at a fold whose Recursion Result fails. A schedule in `fb`, or i
   - `relist` is not [`ZeroRelisting`](@ref), which only [`BuyAndHold`](@ref) takes. An `ArgumentError` is thrown otherwise.
   - If `fees` is a [`FeesEstimator`](@ref): `!isnothing(set.sets)`. A schedule on `set` is held to it per entry.
   - Everything [`assert_geometry_admits_set`](@ref) refuses: a negative lower bound under an entropic, Tsallis or log-barrier rule. A schedule on `set` is held to it per entry.
-  - Everything [`assert_rule_admits_set`](@ref) refuses: a solver-free leader under a programme set, and a leader under a programme set whose fallback chain holds a [`NearOptimalCentering`](@ref) under [`UnconstrainedNearOptimalCentering`](@ref), or a [`FactorRiskContribution`](@ref) beside a semidefinite phylogeny of the set, see [`assert_leader_keeps_programme_set`](@ref). A schedule on `set` is held to it per entry.
+  - Everything [`assert_rule_admits_set`](@ref) refuses: a solver-free leader under a programme set, and a leader under a programme set whose fallback chain holds a [`NearOptimalCentring`](@ref) under [`UnconstrainedNearOptimalCentring`](@ref), or a [`FactorRiskContribution`](@ref) beside a semidefinite phylogeny of the set, see [`assert_leader_keeps_programme_set`](@ref). A schedule on `set` is held to it per entry.
   - `fb` schedules: `bind !== :nearest`.
   - `x_src` is `nothing`, `DataSource()` or `ExcessSource()`, see [`assert_returns_source`](@ref). The step reads no prior, so it refuses `PriorSource()`.
   - A reader that states no source and reads the raw returns data, beside a reader that states `x_src = ExcessSource()`, logs one warning that names its path, see [`warn_raw_readers`](@ref). The head then builds as configured.
@@ -108,14 +108,14 @@ A fallback runs at a fold whose Recursion Result fails. A schedule in `fb`, or i
 
 ## View parameters
 
-[`port_opt_view`](@ref) takes the view of the fields with a per-asset axis at the selected indices: `alg` and `set` recursively, `w0` sliced and renormalised, `fees` viewed at the indices, and `cache` through the state's own view. `relist`, `restart`, `unpriced`, `x_src` and `strict` carry over unchanged.
+[`port_opt_view`](@ref) takes the view of the fields with a per-asset axis at the selected indices: `rule` and `set` recursively, `w0` sliced and renormalised, `fees` viewed at the indices, and `cache` through the state's own view. `relist`, `restart`, `unpriced`, `x_src` and `strict` carry over unchanged.
 
 # Examples
 
 ```jldoctest
 julia> OnlinePortfolioSelection()
 OnlinePortfolioSelection
-       alg ┼ MirrorDescent
+      rule ┼ MirrorDescent
            │         eta ┼ Float64: 0.05
            │        proj ┼ EntropicProjection()
            │       alpha ┼ Int64: 0
@@ -139,7 +139,7 @@ OnlinePortfolioSelection
 
 # Related
 
-  - [`NaiveOptimisationEstimator`](@ref)
+  - [`AbstractNaiveOptimisationEstimator`](@ref)
   - [`AbstractOnlinePortfolioSelectionAlgorithm`](@ref)
   - [`OnlinePortfolioSelectionState`](@ref)
   - [`BoundedAllocationSet`](@ref)
@@ -154,11 +154,11 @@ OnlinePortfolioSelection
   - $(ref_dict[:lihoi2014]) Section 2, Algorithm 1.
   - $(ref_dict[:cover1991]) Section 1, Equation 1.1.
 """
-@concrete struct OnlinePortfolioSelection <: NaiveOptimisationEstimator
+@concrete struct OnlinePortfolioSelection <: AbstractNaiveOptimisationEstimator
     """
     The Online Selection Rule: the update, its parameters and its Projection Geometry.
     """
-    alg
+    rule
     """
     The Allocation Set every allocation of the recursion lies in, or a [`TimeDependent`](@ref) schedule of one set per fold. Entry `i` is the complete set of fold `i`. Every row that fold `i` trains on steps inside entry `i`, and the Recursion Result reports it.
     """
@@ -199,7 +199,7 @@ OnlinePortfolioSelection
     The Partial Fit State of the recursion, `nothing` until [`partial_fit!`](@ref) writes one. [`factory`](@ref) carries it unchanged and [`port_opt_view`](@ref) slices it to the selected assets.
     """
     cache
-    function OnlinePortfolioSelection(alg::AbstractOnlinePortfolioSelectionAlgorithm,
+    function OnlinePortfolioSelection(rule::AbstractOnlinePortfolioSelectionAlgorithm,
                                       set::TD{<:AbstractAllocationSet},
                                       w0::Option{<:AbstractVector},
                                       relist::AbstractRelistingAlgorithm,
@@ -214,8 +214,8 @@ OnlinePortfolioSelection
         if !isa(set, TimeDependent)
             # A schedule holds no set of its own, so the two set refusals and the fee's
             # read of `set.sets` run per entry, in the substitution pass below.
-            assert_geometry_admits_set(projection_geometry(alg), set)
-            assert_rule_admits_set(alg, set)
+            assert_geometry_admits_set(projection_geometry(rule), set)
+            assert_rule_admits_set(rule, set)
             if isa(fees, FeesEstimator)
                 @argcheck(!isnothing(set.sets),
                           IsNothingError("set.sets cannot be nothing when fees is a FeesEstimator"))
@@ -228,18 +228,18 @@ OnlinePortfolioSelection
         @argcheck(!isa(relist, ZeroRelisting),
                   ArgumentError("`OnlinePortfolioSelection` refuses `relist = ZeroRelisting()`: a zero is absorbing for a rule that multiplies its own allocation, and it has no meaning for a state that is not an allocation, such as the gradient sums of a `NewtonStep`. It is the literal buy-and-hold of `BuyAndHold(; relist = ZeroRelisting())` alone."))
         assert_time_dependent_substitution(OnlinePortfolioSelection,
-                                           (; alg, set, w0, fees, fb, x_src, strict),
+                                           (; rule, set, w0, fees, fb, x_src, strict),
                                            online_portfolio_selection_td_defaults())
-        opt = new{typeof(alg), typeof(set), typeof(w0), typeof(relist), typeof(restart),
+        opt = new{typeof(rule), typeof(set), typeof(w0), typeof(relist), typeof(restart),
                   typeof(unpriced), typeof(fees), typeof(fb), typeof(x_src), typeof(strict),
-                  typeof(cache)}(alg, set, w0, relist, restart, unpriced, fees, fb, x_src,
+                  typeof(cache)}(rule, set, w0, relist, restart, unpriced, fees, fb, x_src,
                                  strict, cache)
         warn_raw_readers(opt)
         return opt
     end
 end
 function OnlinePortfolioSelection(;
-                                  alg::AbstractOnlinePortfolioSelectionAlgorithm = ExponentiatedGradient(),
+                                  rule::AbstractOnlinePortfolioSelectionAlgorithm = ExponentiatedGradient(),
                                   set::TD{<:AbstractAllocationSet} = BoundedAllocationSet(),
                                   w0::Option{<:AbstractVector} = nothing,
                                   relist::AbstractRelistingAlgorithm = ResumeRelisting(),
@@ -250,7 +250,7 @@ function OnlinePortfolioSelection(;
                                   x_src::Option{<:AbstractReturnsSource} = nothing,
                                   strict::Bool = false,
                                   cache::Option{<:OnlinePortfolioSelectionState} = nothing)::OnlinePortfolioSelection
-    return OnlinePortfolioSelection(alg, set, w0, relist, restart, unpriced, fees, fb,
+    return OnlinePortfolioSelection(rule, set, w0, relist, restart, unpriced, fees, fb,
                                     x_src, strict, cache)
 end
 """
@@ -322,9 +322,9 @@ end
     assert_time_dependent_fold_count(opt::OnlinePortfolioSelection, n::Integer, all_binds::Bool = true)
     update_time_dependent_estimator(opt::OnlinePortfolioSelection, ctx::TimeDependentContext, all_binds::Bool = true)
 
-Reads the schedules of the head: those in its own fields, in its fallback `fb`, and in the optimisers of its rule tree on `alg`.
+Reads the schedules of the head: those in its own fields, in its fallback `fb`, and in the optimisers of its rule tree on `rule`.
 
-The methods of a naive optimiser read the fields and the fallback. The head adds `alg`, because a leader in the rule tree solves at each step, and a schedule in a field of the leader must resolve at the fold, see [`rule_tree_fields`](@ref). The update rebuilds the head through its keyword constructor, so the constructor checks every resolved value. A rule that holds no schedule comes back as the same object.
+The methods of a naive optimiser read the fields and the fallback. The head adds `rule`, because a leader in the rule tree solves at each step, and a schedule in a field of the leader must resolve at the fold, see [`rule_tree_fields`](@ref). The update rebuilds the head through its keyword constructor, so the constructor checks every resolved value. A rule that holds no schedule comes back as the same object.
 
 # Algorithm
 
@@ -332,7 +332,7 @@ The update of the head:
 
  1. Return `opt` unchanged when [`is_time_dependent`](@ref) is `false` for it.
  2. Replace each scheduled field of `opt` with its value at the fold, through [`update_time_dependent_fields`](@ref), giving the new `opt`.
- 3. Resolve the fallback `opt.fb` and the rule `opt.alg` of the new `opt` at the same `ctx`.
+ 3. Resolve the fallback `opt.fb` and the rule `opt.rule` of the new `opt` at the same `ctx`.
  4. Rebuild `opt` with the two resolved values through [`rebuild_struct`](@ref).
 
 # Arguments
@@ -356,13 +356,13 @@ The update of the head:
 function is_time_dependent(opt::OnlinePortfolioSelection)
     return (!isempty(time_dependent_fields(opt)) ||
             is_time_dependent(opt.fb) ||
-            is_time_dependent(opt.alg))
+            is_time_dependent(opt.rule))
 end
 function assert_time_dependent_fold_count(opt::OnlinePortfolioSelection, n::Integer,
                                           all_binds::Bool = true)::Nothing
     assert_time_dependent_fields_fold_count(opt, n, all_binds)
     assert_time_dependent_fold_count(opt.fb, n, all_binds)
-    assert_time_dependent_fold_count(opt.alg, n, all_binds)
+    assert_time_dependent_fold_count(opt.rule, n, all_binds)
     return nothing
 end
 function update_time_dependent_estimator(opt::OnlinePortfolioSelection,
@@ -373,12 +373,12 @@ function update_time_dependent_estimator(opt::OnlinePortfolioSelection,
     opt = update_time_dependent_fields(opt, ctx, all_binds)
     return rebuild_struct(opt,
                           (; fb = update_time_dependent_estimator(opt.fb, ctx, all_binds),
-                           alg = update_time_dependent_estimator(opt.alg, ctx, all_binds)))
+                           rule = update_time_dependent_estimator(opt.rule, ctx, all_binds)))
 end
 function step_schedule_fields(opt::OnlinePortfolioSelection)
     # The step reads no fee, and the fallback steps apart.
-    return (:alg,
-            filter(f -> !(f in (:alg, :fees, :fb)),
+    return (:rule,
+            filter(f -> !(f in (:rule, :fees, :fb)),
                    time_dependent_candidate_fields(opt))...)
 end
 function resolve_step_schedules(f, opt::OnlinePortfolioSelection)
@@ -398,7 +398,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Returns `true` if the fold loop must give the head the weights of the previous fold.
 
-The previous weights reach the head on two paths. [`factory`](@ref) gives them to `fees` and to `fb`, so the head reads the turnover and fee terms of those two fields, and every schedule in its own fields, as a naive optimiser does. A schedule in a leader of the rule tree on `alg` can read them from `ctx.w_prev` of its context. The head reads `alg` through [`schedule_reads_previous_weights`](@ref) alone. A turnover or a fee of a leader measures its trade from the Price-Adjusted Allocation of the step, which `factory` gives the leader inside the rule, so it needs no weights from the loop.
+The previous weights reach the head on two paths. [`factory`](@ref) gives them to `fees` and to `fb`, so the head reads the turnover and fee terms of those two fields, and every schedule in its own fields, as a naive optimiser does. A schedule in a leader of the rule tree on `rule` can read them from `ctx.w_prev` of its context. The head reads `rule` through [`schedule_reads_previous_weights`](@ref) alone. A turnover or a fee of a leader measures its trade from the Price-Adjusted Allocation of the step, which `factory` gives the leader inside the rule, so it needs no weights from the loop.
 
 # Related
 
@@ -411,18 +411,18 @@ function needs_previous_weights(opt::OnlinePortfolioSelection)::Bool
                 time_dependent_fields(opt)) ||
             needs_previous_weights(opt.fees) ||
             needs_previous_weights(opt.fb) ||
-            schedule_reads_previous_weights(opt.alg))
+            schedule_reads_previous_weights(opt.rule))
 end
 function schedule_reads_previous_weights(opt::OnlinePortfolioSelection)::Bool
     return (any(f -> schedule_reads_previous_weights(getfield(opt, f)),
-                schedule_tree_fields(opt)) || schedule_reads_previous_weights(opt.alg))
+                schedule_tree_fields(opt)) || schedule_reads_previous_weights(opt.rule))
 end
 """
     factory(opt::OnlinePortfolioSelection, w::VecNum)
 
 Thread the previous fold's weights into the head's fee and fallback, and nowhere else.
 
-The recursion never reads them, so the method carries `alg`, `set`, `w0`, `relist`, `restart`, `x_src`, `strict` and `cache` unchanged.
+The recursion never reads them, so the method carries `rule`, `set`, `w0`, `relist`, `restart`, `x_src`, `strict` and `cache` unchanged.
 
 # Related
 
@@ -445,7 +445,7 @@ The rule, the set and the fee take their own views. The Start Allocation is slic
   - [`port_opt_view`](@ref)
 """
 function port_opt_view(opt::OnlinePortfolioSelection, i, args...)
-    return OnlinePortfolioSelection(; alg = port_opt_view(opt.alg, i, args...),
+    return OnlinePortfolioSelection(; rule = port_opt_view(opt.rule, i, args...),
                                     set = port_opt_view(opt.set, i, args...),
                                     w0 = renormalised_view(opt.w0, i), relist = opt.relist,
                                     restart = opt.restart, unpriced = opt.unpriced,
@@ -474,7 +474,7 @@ A count of `nothing` is unbounded, and it wins the maximum. The seed sizes the b
   - [`OnlinePortfolioSelection`](@ref)
 """
 function rows_needed(opt::OnlinePortfolioSelection)
-    return rows_needed_max(rows_needed(opt.alg), rows_needed(static_allocation_set(opt)))
+    return rows_needed_max(rows_needed(opt.rule), rows_needed(static_allocation_set(opt)))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -548,8 +548,8 @@ function online_selection_seed(opt::OnlinePortfolioSelection, rd::ReturnsResult,
     # meets the start once, uniform or given. The rule's seed projects its experts' starts
     # in the same step, and a hold at the start is warned as a row's is.
     step = ProjectionStep(opt, nothing, nothing)
-    w0 = project_start(projection_geometry(opt.alg), set, start, step)
-    st = rule_state_seed(opt.alg, w0, set, step)
+    w0 = project_start(projection_geometry(opt.rule), set, start, step)
+    st = rule_state_seed(opt.rule, w0, set, step)
     report_held_steps(step.held, "the start")
     need = rows_needed(opt)
     X = if isnothing(need)
@@ -788,7 +788,7 @@ function online_selection_step(opt::OnlinePortfolioSelection, st, w::AbstractVec
         return (st, w), HeldStep[]
     end
     step = ProjectionStep(opt, rows, ts, relative_mask(x))
-    return online_update!(opt.alg, st, w, x, rows, set, step), step.held
+    return online_update!(opt.rule, st, w, x, rows, set, step), step.held
 end
 """
     ProjectionStep(opt::OnlinePortfolioSelection, rows::Option{<:ReturnsResult}, ts,
@@ -1303,19 +1303,19 @@ Runs the Causal Pass.
   - [`online_selection_result`](@ref)
   - [`partial_fit!`](@ref)
   - [`optimise`](@ref)
-  - [`_optimise`](@ref)
+  - [`optimise_once`](@ref)
 """
-function _optimise(opt::OnlinePortfolioSelection, rd::ReturnsResult; kwargs...)
+function optimise_once(opt::OnlinePortfolioSelection, rd::ReturnsResult; kwargs...)
     opt = reset_time_dependent_estimator(opt)
     state = fold_online_selection(opt, nothing, rd)
     return online_selection_result(opt, state)
 end
 # The docstring of `no_returns_data_refusal` states this method.
-function _optimise(opt::OnlinePortfolioSelection, ::Nothing; kwargs...)
+function optimise_once(opt::OnlinePortfolioSelection, ::Nothing; kwargs...)
     return throw(no_returns_data_refusal(opt))
 end
 """
-    optimise(opt::OnlinePortfolioSelection; kwargs...) -> OptimisationResult
+    optimise(opt::OnlinePortfolioSelection; kwargs...) -> AbstractOptimisationResult
 
 Returns the Recursion Result, the allocation of the state as a Result, and runs no batch path.
 
@@ -1341,7 +1341,7 @@ The Recursion Result fails in one way, when the allocation has no mass on the as
 
 # Returns
 
-  - `res::OptimisationResult`: The Next-Period Allocation, or the Result of the fallback chain when the Recursion Result fails.
+  - `res::AbstractOptimisationResult`: The Next-Period Allocation, or the Result of the fallback chain when the Recursion Result fails.
 
 # Related
 
@@ -1406,9 +1406,9 @@ end
 function update_online_estimator(opt::Union{OnlinePortfolioSelection{<:Any, <:Any, <:Any,
                                                                      <:Any, <:Any, <:Any,
                                                                      <:Any,
-                                                                     <:OptimisationEstimator},
+                                                                     <:AbstractPortfolioOptimiser},
                                             PreviousWeights{<:Any, <:Any,
-                                                            <:OptimisationEstimator}})
+                                                            <:AbstractPortfolioOptimiser}})
     return if holds_step_schedule(opt.fb)
         opt
     else

@@ -9,8 +9,8 @@ PCA
 PPCA
 DimensionReductionRegression
 standardisation_mean
-fit(drtgt::PCA, X::MatNum)
-fit(drtgt::PPCA, X::MatNum)
+fit(dr_target::PCA, X::MatNum)
+fit(dr_target::PPCA, X::MatNum)
 regression(re::DimensionReductionRegression, X::MatNum, F::MatNum)
 returns_source(re::Union{StepwiseRegression, DimensionReductionRegression})
 ```

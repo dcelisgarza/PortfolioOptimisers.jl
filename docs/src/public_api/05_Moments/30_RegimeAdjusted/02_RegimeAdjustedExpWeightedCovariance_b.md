@@ -7,10 +7,10 @@ Description = "Regime adjusted exp weighted covariance (b), public API of Portfo
 ## Functions
 
 ```@docs
-cov(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum; dims::Int = 1, estimation_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
-cor(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum; dims::Int = 1, estimation_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
-partial_fit!(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum; dims::Int = 1, estimation_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
-partial_fit!(ce::RegimeAdjustedExpWeightedCovariance, x::VecNum; estimation_mask::Option{<:AbstractVector{<:Bool}} = nothing, active_mask::Option{<:AbstractVector{<:Bool}} = nothing, kwargs...)
+cov(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum; dims::Int = 1, emsk::Option{<:AbstractMatrix{<:Bool}} = nothing, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+cor(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum; dims::Int = 1, emsk::Option{<:AbstractMatrix{<:Bool}} = nothing, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+partial_fit!(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum; dims::Int = 1, emsk::Option{<:AbstractMatrix{<:Bool}} = nothing, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+partial_fit!(ce::RegimeAdjustedExpWeightedCovariance, x::VecNum; emsk::Option{<:AbstractVector{<:Bool}} = nothing, amsk::Option{<:AbstractVector{<:Bool}} = nothing, kwargs...)
 cov(ce::RegimeAdjustedExpWeightedCovariance, state::RegimeAdjustedCovarianceState; kwargs...)
 cov(ce::RegimeAdjustedExpWeightedCovariance; kwargs...)
 cor(ce::RegimeAdjustedExpWeightedCovariance, state::RegimeAdjustedCovarianceState; kwargs...)

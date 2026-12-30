@@ -124,7 +124,7 @@ end
                same(x.sigma, b.sigma) &&
                same(x.X, b.X) &&
                same(x.o_X, b.o_X) &&
-               same(x.fpr.X, b.fpr.X) &&
+               same(x.f_pr.X, b.f_pr.X) &&
                same(x.rr.csr.f, b.rr.csr.f) &&
                same(x.rr.vs, b.rr.vs) &&
                same(x.rr.Ms, b.rr.Ms) &&
@@ -146,7 +146,7 @@ end
     function near(x, b; tol = 1e-12)
         return all(((p, q),) -> close_to(p, q; tol = tol),
                    ((x.mu, b.mu), (x.sigma, b.sigma), (x.X, b.X), (x.o_X, b.o_X),
-                    (x.fpr.X, b.fpr.X), (x.rr.csr.f, b.rr.csr.f), (x.rr.vs, b.rr.vs),
+                    (x.f_pr.X, b.f_pr.X), (x.rr.csr.f, b.rr.csr.f), (x.rr.vs, b.rr.vs),
                     (x.rr.Ms, b.rr.Ms), (x.rr.rw, b.rr.rw))) && x.rr.idx == b.rr.idx
     end
     dropped(pr) = pr.rr.nf[po.dropped_factor_indices(pr.rr.fcb)]
@@ -202,9 +202,10 @@ end
                 b = batch(pe, k)
                 @test relerr(x.pr.mu, b.mu) < 1e-12 &&
                       relerr(x.pr.sigma, b.sigma) < 1e-12 &&
-                      relerr(x.pr.fpr.X, b.fpr.X) < 1e-12
+                      relerr(x.pr.f_pr.X, b.f_pr.X) < 1e-12
                 @test isequal(isnan.(x.pr.sigma), isnan.(b.sigma))
-                @test isnothing(pe.rfe) || relerr(x.pr.rr.rf.hist, b.rr.rf.hist) < 1e-12
+                @test isnothing(pe.rfe) ||
+                      relerr(x.pr.rr.forecast.hist, b.rr.forecast.hist) < 1e-12
             end
         end
         # A constrained Family reduces the factor axis, and the observed factor returns fill its

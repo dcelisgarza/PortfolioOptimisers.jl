@@ -1,11 +1,11 @@
 ```@meta
-Description = "Smyth-Broby Covariance, public API of PortfolioOptimisers.jl: BaseSmythBrobyCovariance, SmythBroby0, SmythBroby1, SmythBroby2, SmythBrobyGerber0, …"
+Description = "Smyth-Broby Covariance, public API of PortfolioOptimisers.jl: AbstractBaseSmythBrobyCovariance, SmythBroby0, SmythBroby1, SmythBroby2, SmythBrobyGerber0, …"
 ```
 
 # Smyth-Broby Covariance
 
 ```@docs
-BaseSmythBrobyCovariance
+AbstractBaseSmythBrobyCovariance
 SmythBroby0
 SmythBroby1
 SmythBroby2

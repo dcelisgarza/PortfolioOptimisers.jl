@@ -132,7 +132,7 @@ GenericValueatRiskRange
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`ValueatRisk`](@ref)
   - [`ConditionalValueatRisk`](@ref)
@@ -152,7 +152,7 @@ GenericValueatRiskRange
   - [`factory`](@ref)
   - [`port_opt_view`](@ref)
 """
-@propagatable @concrete struct GenericValueatRiskRange <: RangeRiskMeasure
+@propagatable @concrete struct GenericValueatRiskRange <: AbstractRangeRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -190,8 +190,8 @@ calibration_slots(r::GenericValueatRiskRange) = (; loss = r.loss, gain = r.gain)
 # their risk-expression contribution. Their `ub` is *kept*, so a caller can bound one tail.
 range_tails(r::GenericValueatRiskRange) = RangeTails(r.loss, r.gain)
 # A tail keeps its `ub`, so a copy without bounds must clear the bound of each tail as well as
-# the bound of the container. The method for a `RiskMeasure` rebuilds `settings` alone, so the
-# corner solves of `NearOptimalCentering` would keep a tail bound. The tails keep `rke` and
+# the bound of the container. The method for an `AbstractRiskMeasure` rebuilds `settings` alone, so the
+# corner solves of `NearOptimalCentring` would keep a tail bound. The tails keep `rke` and
 # `scale`, as `no_bounds_risk_measure` states.
 function no_bounds_risk_measure(r::GenericValueatRiskRange)
     return GenericValueatRiskRange(;
@@ -214,8 +214,8 @@ function (r::GenericValueatRiskRange)(x::VecNum)
     return loss + gain
 end
 """
-    range_tail_risk(r::RiskMeasure, w::VecNum, x::VecNum,
-                    kind::RiskInputKind = risk_input_kind(r))
+    range_tail_risk(r::AbstractRiskMeasure, w::VecNum, x::VecNum,
+                    kind::AbstractRiskInputKind = risk_input_kind(r))
     range_tail_risk(r::Union{ValueatRisk{<:Any, <:Any, <:Any, <:DistributionValueatRisk},
                              ValueatRiskRange{<:Any, <:Any, <:Any, <:Any,
                                               <:DistributionValueatRisk}},
@@ -237,7 +237,7 @@ The gain tail of a returns measure reads `-x`, not the net returns of `-w`. A fe
   - `r`: Tail measure.
   - `w::VecNum`: Portfolio weights vector `assets × 1`, negated for the gain tail.
   - `x::VecNum`: Net portfolio returns vector `observations × 1`, negated for the gain tail.
-  - `kind::RiskInputKind`: Input kind of the tail, which selects the method.
+  - `kind::AbstractRiskInputKind`: Input kind of the tail, which selects the method.
 
 # Validation
 
@@ -255,14 +255,14 @@ The gain tail of a returns measure reads `-x`, not the net returns of `-w`. A fe
   - [`risk_input_kind`](@ref)
   - [`DistributionValueatRisk`](@ref)
 """
-function range_tail_risk(r::RiskMeasure, ::VecNum, ::VecNum,
+function range_tail_risk(r::AbstractRiskMeasure, ::VecNum, ::VecNum,
                          ::WeightsReturnsFeesInput = risk_input_kind(r))
     return throw(ArgumentError("`$(typeof(r))` is a `WeightsReturnsFeesInput` risk measure, so a range cannot value it as a tail. Its functor reads the asset returns and the fees, and the gain tail of a range reads the negated weights and the negated net returns. Use a tail that reads the net returns or the weights alone, a `ValueatRisk` or a `ValueatRiskRange` with `DistributionValueatRisk`, a `LowOrderMoment` that is symmetric, or a range that reads the weights. For a measure of your own, declare a method of `PortfolioOptimisers.gain_tail_risk` that gives its value on the negated portfolio."))
 end
-function range_tail_risk(r::RiskMeasure, ::VecNum, x::VecNum, ::NetReturnsInput)
+function range_tail_risk(r::AbstractRiskMeasure, ::VecNum, x::VecNum, ::NetReturnsInput)
     return r(x)
 end
-function range_tail_risk(r::RiskMeasure, w::VecNum, ::VecNum, ::WeightsInput)
+function range_tail_risk(r::AbstractRiskMeasure, w::VecNum, ::VecNum, ::WeightsInput)
     return r(w)
 end
 function range_tail_risk(r::Union{ValueatRisk{<:Any, <:Any, <:Any,
@@ -273,14 +273,14 @@ function range_tail_risk(r::Union{ValueatRisk{<:Any, <:Any, <:Any,
     return r(w)
 end
 """
-    gain_tail_measure(r::RiskMeasure)
+    gain_tail_measure(r::AbstractRiskMeasure)
     gain_tail_measure(r::Union{ValueatRisk{<:Any, <:Any, <:Any, <:DistributionValueatRisk},
                                ValueatRiskRange{<:Any, <:Any, <:Any, <:Any,
                                                 <:DistributionValueatRisk}})
 
 Return the measure that the gain tail of a range evaluates on the negated portfolio.
 
-  - The method for a [`RiskMeasure`](@ref) returns `r` unchanged. A tail that reads a return series reads the negated returns, and a tail that reads the weights alone reads the negated weights.
+  - The method for an [`AbstractRiskMeasure`](@ref) returns `r` unchanged. A tail that reads a return series reads the negated returns, and a tail that reads the weights alone reads the negated weights.
   - A [`ValueatRisk`](@ref) tail with [`DistributionValueatRisk`](@ref) is rebuilt with the law that [`gain_tail_distribution`](@ref) gives, the law of the standardised loss of `-w`. On `-w`, the rebuilt tail then equals the gain tail of a [`ValueatRiskRange`](@ref) with the same `dist`, also for a `Normal` with a nonzero mean. A law that is symmetric about zero is its own reflection, so the method returns `r` itself. A [`ValueatRiskRange`](@ref) tail with that formulation is rebuilt in the same way.
 
 # Arguments
@@ -299,19 +299,20 @@ Return the measure that the gain tail of a range evaluates on the negated portfo
   - [`gain_tail_distribution`](@ref)
   - [`DistributionValueatRisk`](@ref)
 """
-gain_tail_measure(r::RiskMeasure) = r
+gain_tail_measure(r::AbstractRiskMeasure) = r
 function gain_tail_measure(r::Union{ValueatRisk{<:Any, <:Any, <:Any,
                                                 <:DistributionValueatRisk},
                                     ValueatRiskRange{<:Any, <:Any, <:Any, <:Any,
                                                      <:DistributionValueatRisk}})
-    alg = rebuild_with_slots(r.alg, (; dist = gain_tail_distribution(r.alg.dist)))
-    return rebuild_with_slots(r, (; alg = alg))
+    alg = rebuild_with_slots(r.formulation,
+                             (; dist = gain_tail_distribution(r.formulation.dist)))
+    return rebuild_with_slots(r, (; formulation = alg))
 end
 """
     const SymmetricLowOrderMoment = LowOrderMoment{<:Any, <:Any, <:Option{<:VecNum},
                                                    <:Union{MeanAbsoluteDeviation,
-                                                           SecondMoment{<:Any, <:FullMoment},
-                                                           EvenMoment{<:Any, <:Any, <:FullMoment}}}
+                                                           SecondMoment{<:Any, <:FullDeviation},
+                                                           EvenMoment{<:Any, <:Any, <:FullDeviation}}}
 
 Alias for a [`LowOrderMoment`](@ref) that has one value on a portfolio and on the negated portfolio.
 
@@ -323,20 +324,20 @@ A moment of this kind reads the deviations of both signs alike, and its target, 
   - [`MeanAbsoluteDeviation`](@ref)
   - [`SecondMoment`](@ref)
   - [`EvenMoment`](@ref)
-  - [`FullMoment`](@ref)
+  - [`FullDeviation`](@ref)
   - [`supports_gain_tail`](@ref)
   - [`gain_tail_risk`](@ref)
 """
 const SymmetricLowOrderMoment = LowOrderMoment{<:Any, <:Any, <:Option{<:VecNum},
                                                <:Union{MeanAbsoluteDeviation,
-                                                       SecondMoment{<:Any, <:FullMoment},
+                                                       SecondMoment{<:Any, <:FullDeviation},
                                                        EvenMoment{<:Any, <:Any,
-                                                                  <:FullMoment}}}
+                                                                  <:FullDeviation}}}
 """
-    gain_tail_risk(r::RiskMeasure, w, X, fees, kind::RiskInputKind = risk_input_kind(r))
+    gain_tail_risk(r::AbstractRiskMeasure, w, X, fees, kind::AbstractRiskInputKind = risk_input_kind(r))
     gain_tail_risk(r::SymmetricLowOrderMoment, w::VecNum, X::MatNum, fees::Option{<:Fees},
                    kind::WeightsReturnsFeesInput)
-    gain_tail_risk(r::RangeRiskMeasure, w, X, fees, kind::WeightsReturnsFeesInput)
+    gain_tail_risk(r::AbstractRangeRiskMeasure, w, X, fees, kind::WeightsReturnsFeesInput)
     gain_tail_risk(r::ValueatRiskRange{<:Any, <:Any, <:Any, <:Any, <:DistributionValueatRisk},
                    w::VecNum, X::MatNum, fees::Option{<:Fees},
                    kind::WeightsReturnsFeesInput)
@@ -345,13 +346,13 @@ const SymmetricLowOrderMoment = LowOrderMoment{<:Any, <:Any, <:Option{<:VecNum},
 
 Evaluate the measure `r` as the gain tail of a range, on the portfolio `w`.
 
-  - The method for a [`RiskMeasure`](@ref) evaluates [`gain_tail_measure`](@ref) of `r` on `-w` and on the negated net returns, with [`range_tail_risk`](@ref).
+  - The method for an [`AbstractRiskMeasure`](@ref) evaluates [`gain_tail_measure`](@ref) of `r` on `-w` and on the negated net returns, with [`range_tail_risk`](@ref).
   - A [`SymmetricLowOrderMoment`](@ref) has one value on both sides, so the method evaluates `r` on `w`.
-  - A range that reads the weights exchanges the sides of its tails, as the builder of a [`RangeRiskMeasure`](@ref) does. The method returns the sum of the value of its loss tail as a gain tail and of the value of its gain tail on the portfolio.
+  - A range that reads the weights exchanges the sides of its tails, as the builder of an [`AbstractRangeRiskMeasure`](@ref) does. The method returns the sum of the value of its loss tail as a gain tail and of the value of its gain tail on the portfolio.
   - A [`ValueatRiskRange`](@ref) with [`DistributionValueatRisk`](@ref) declares no tails, so the method evaluates [`gain_tail_measure`](@ref) of `r` on `-w`.
   - A [`DistributionallyRobustConditionalValueatRisk`](@ref) reads the negated net returns in its rows and `1 .- X` in its transport term, with the weights `w`. Its builder reads the same data under `loss = false`. The method gives that value with [`robust_tail_risk`](@ref).
 
-A measure of your own that reads the weights, the returns and the fees, and that declares [`supports_gain_tail`](@ref), also declares a method of this function, `gain_tail_risk(r::MyRisk, w, X, fees, ::WeightsReturnsFeesInput)`. The methods for a [`RiskMeasure`](@ref) and for a [`RangeRiskMeasure`](@ref) with five arguments type only `r` and `kind`, so such a method needs no other type to be more specific. A fee keeps its sign when the weights change sign, so no generic value of such a measure on the negated portfolio exists. A range of your own with a formulation that fuses and declares no [`range_tails`](@ref) is such a measure, as the `# Interfaces` section of [`RangeRiskMeasure`](@ref) states.
+A measure of your own that reads the weights, the returns and the fees, and that declares [`supports_gain_tail`](@ref), also declares a method of this function, `gain_tail_risk(r::MyRisk, w, X, fees, ::WeightsReturnsFeesInput)`. The methods for an [`AbstractRiskMeasure`](@ref) and for an [`AbstractRangeRiskMeasure`](@ref) with five arguments type only `r` and `kind`, so such a method needs no other type to be more specific. A fee keeps its sign when the weights change sign, so no generic value of such a measure on the negated portfolio exists. A range of your own with a formulation that fuses and declares no [`range_tails`](@ref) is such a measure, as the `# Interfaces` section of [`AbstractRangeRiskMeasure`](@ref) states.
 
 # Arguments
 
@@ -359,7 +360,7 @@ A measure of your own that reads the weights, the returns and the fees, and that
   - `w::VecNum`: Portfolio weights vector `assets × 1`, not negated.
   - `X::MatNum`: Returns matrix `observations × assets`.
   - `fees::Option{<:Fees}`: The fees that the net returns pay, or `nothing`.
-  - `kind::RiskInputKind`: Input kind of `r`, which selects the method (default: [`risk_input_kind`](@ref) of `r`).
+  - `kind::AbstractRiskInputKind`: Input kind of `r`, which selects the method (default: [`risk_input_kind`](@ref) of `r`).
 
 # Returns
 
@@ -374,7 +375,8 @@ A measure of your own that reads the weights, the returns and the fees, and that
   - [`range_tail_risk`](@ref)
   - [`risk_input_kind`](@ref)
 """
-function gain_tail_risk(r::RiskMeasure, w, X, fees, ::RiskInputKind = risk_input_kind(r))
+function gain_tail_risk(r::AbstractRiskMeasure, w, X, fees,
+                        ::AbstractRiskInputKind = risk_input_kind(r))
     # The two methods that a method of a user meets type `r` and the kind alone, so that a
     # method of a user with untyped `w`, `X` and `fees` is more specific and not ambiguous.
     return range_tail_risk(gain_tail_measure(r), -w, -calc_net_returns(w, X, fees))
@@ -387,7 +389,7 @@ function gain_tail_risk(r::DistributionallyRobustConditionalValueatRisk, w::VecN
                         X::MatNum, fees::Option{<:Fees}, ::WeightsReturnsFeesInput)
     return robust_tail_risk(r, -calc_net_returns(w, X, fees), w, X, -one(eltype(X)))
 end
-function gain_tail_risk(r::RangeRiskMeasure, w, X, fees, ::WeightsReturnsFeesInput)
+function gain_tail_risk(r::AbstractRangeRiskMeasure, w, X, fees, ::WeightsReturnsFeesInput)
     (; loss, gain) = range_tails(r)
     return gain_tail_risk(loss, w, X, fees) + expected_risk(gain, w, X, fees)
 end
@@ -401,7 +403,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Measures the gain tail of a range alone: the tail measure `r` on the negated portfolio.
 
-The builders of a [`RangeRiskMeasure`](@ref) record a `GainTail` as the owner of the [`Frontier`](@ref) that the gain tail holds, as [`set_risk_frontier_owner!`](@ref) states. The tail measure itself is no owner, because on the portfolio it gives the value of a loss tail. The loss tail reads the portfolio, so it is its own owner.
+The builders of an [`AbstractRangeRiskMeasure`](@ref) record a `GainTail` as the owner of the [`Frontier`](@ref) that the gain tail holds, as [`set_risk_frontier_owner!`](@ref) states. The tail measure itself is no owner, because on the portfolio it gives the value of a loss tail. The loss tail reads the portfolio, so it is its own owner.
 
 # Mathematical definition
 
@@ -425,8 +427,8 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    GainTail(r::RiskMeasure) -> GainTail
-    GainTail(; r::RiskMeasure) -> GainTail
+    GainTail(r::AbstractRiskMeasure) -> GainTail
+    GainTail(; r::AbstractRiskMeasure) -> GainTail
 
 Keywords correspond to the struct's fields.
 
@@ -465,8 +467,8 @@ julia> r([1.0], [-0.1; 0.25; 0.5;;])
 
 # Related
 
-  - [`NonOptimisationRiskMeasure`](@ref)
-  - [`RangeRiskMeasure`](@ref)
+  - [`AbstractNonOptimisationRiskMeasure`](@ref)
+  - [`AbstractRangeRiskMeasure`](@ref)
   - [`RangeTails`](@ref)
   - [`GenericValueatRiskRange`](@ref)
   - [`set_risk_frontier_owner!`](@ref)
@@ -474,16 +476,16 @@ julia> r([1.0], [-0.1; 0.25; 0.5;;])
   - [`gain_tail_measure`](@ref)
   - [`range_tail_risk`](@ref)
 """
-@propagatable @concrete struct GainTail <: NonOptimisationRiskMeasure
+@propagatable @concrete struct GainTail <: AbstractNonOptimisationRiskMeasure
     """
     The point measure of the gains, the `gain` of a [`RangeTails`](@ref).
     """
     @fprop @vprop r
-    function GainTail(r::RiskMeasure)
+    function GainTail(r::AbstractRiskMeasure)
         return new{typeof(r)}(r)
     end
 end
-function GainTail(; r::RiskMeasure)::GainTail
+function GainTail(; r::AbstractRiskMeasure)::GainTail
     return GainTail(r)
 end
 # Deferrable and calibration slots — see `deferred_slots` and `calibration_slots`. The functor
@@ -497,14 +499,14 @@ function (r::GainTail)(w::VecNum, X::MatNum, fees::Option{<:Fees} = nothing)
     return gain_tail_risk(r.r, w, X, fees)
 end
 """
-    supports_gain_tail(r::RiskMeasure) -> Bool
-    supports_gain_tail(r::RangeRiskMeasure) -> Bool
+    supports_gain_tail(r::AbstractRiskMeasure) -> Bool
+    supports_gain_tail(r::AbstractRangeRiskMeasure) -> Bool
     supports_gain_tail(r::Union{ValueatRiskRMs, OrderedWeightsArray, NoRisk}) -> Bool
     supports_gain_tail(r::Union{Variance, StandardDeviation, UncertaintySetVariance, Kurtosis,
                                 BrownianDistanceVariance, SymmetricLowOrderMoment}) -> Bool
     supports_gain_tail(r::Union{Range, OrderedWeightsArrayRange, ValueatRiskRange}) -> Bool
 
-Return whether the risk measure `r` can be the gain tail of a [`RangeRiskMeasure`](@ref).
+Return whether the risk measure `r` can be the gain tail of an [`AbstractRangeRiskMeasure`](@ref).
 
 A gain tail measures the negated portfolio. Its value reads the negated net returns, or the negated weights, as its [`risk_input_kind`](@ref) states, and its builder must build that value under `loss = false`. A builder that ignores the keyword builds the loss tail a second time, and the model then optimises a value that is not the value of the range. So [`RangeTails`](@ref) refuses a gain tail whose answer is `false`.
 
@@ -524,15 +526,15 @@ A gain tail measures the negated portfolio. Its value reads the negated net retu
 
 # Related
 
-  - [`RangeRiskMeasure`](@ref)
+  - [`AbstractRangeRiskMeasure`](@ref)
   - [`RangeTails`](@ref)
   - [`GainTail`](@ref)
   - [`gain_tail_measure`](@ref)
   - [`range_tails`](@ref)
   - [`set_risk_constraints!`](@ref)
 """
-supports_gain_tail(::RiskMeasure)::Bool = false
-function supports_gain_tail(r::RangeRiskMeasure)::Bool
+supports_gain_tail(::AbstractRiskMeasure)::Bool = false
+function supports_gain_tail(r::AbstractRangeRiskMeasure)::Bool
     return supports_gain_tail(range_tails(r).loss)
 end
 # The builder of each of these measures reads the side of its `loss` keyword.
@@ -566,7 +568,7 @@ function risk_input_kind(r::GenericValueatRiskRange)
     return range_input_kind(risk_input_kind(r.loss), risk_input_kind(r.gain))
 end
 """
-    range_input_kind(loss::RiskInputKind, gain::RiskInputKind) -> RiskInputKind
+    range_input_kind(loss::AbstractRiskInputKind, gain::AbstractRiskInputKind) -> AbstractRiskInputKind
 
 Return the input kind of a [`GenericValueatRiskRange`](@ref) from the input kinds of its two tails.
 
@@ -574,26 +576,28 @@ A range whose two tails read a return series reads the net returns, [`NetReturns
 
 # Arguments
 
-  - `loss::RiskInputKind`: Input kind of the loss tail.
-  - `gain::RiskInputKind`: Input kind of the gain tail.
+  - `loss::AbstractRiskInputKind`: Input kind of the loss tail.
+  - `gain::AbstractRiskInputKind`: Input kind of the gain tail.
 
 # Returns
 
-  - `kind::RiskInputKind`: Input kind of the range.
+  - `kind::AbstractRiskInputKind`: Input kind of the range.
 
 # Related
 
   - [`risk_input_kind`](@ref)
   - [`GenericValueatRiskRange`](@ref)
-  - [`RiskInputKind`](@ref)
+  - [`AbstractRiskInputKind`](@ref)
 """
 range_input_kind(::NetReturnsInput, ::NetReturnsInput) = NetReturnsInput()
-range_input_kind(::RiskInputKind, ::RiskInputKind) = WeightsReturnsFeesInput()
+function range_input_kind(::AbstractRiskInputKind, ::AbstractRiskInputKind)
+    return WeightsReturnsFeesInput()
+end
 # The range reads a precomputed return series only when both tails do.
 function supports_precomputed_returns(r::GenericValueatRiskRange)
     return all(supports_precomputed_returns, (r.loss, r.gain))
 end
 
 export GenericValueatRiskRange
-# The verbs the `# Interfaces` sections of `RiskMeasure` and `RangeRiskMeasure` name (ADR 0154).
+# The verbs the `# Interfaces` sections of `AbstractRiskMeasure` and `AbstractRangeRiskMeasure` name (ADR 0154).
 public supports_gain_tail, gain_tail_risk

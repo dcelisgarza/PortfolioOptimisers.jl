@@ -166,7 +166,7 @@ re-derive them:
     =#
     @testset "Every entry point resolves a *name* selector off a bare carrier" begin
         fde = FeatureDistance(; sel = ["z1", "z3"], strict = true)
-        nte = NetworkEstimator(; de = fde, alg = KruskalTree())
+        nte = NetworkEstimator(; de = fde, graph = KruskalTree())
         cle = ClustersEstimator(; de = fde)
         cte = CentralityEstimator(; pl = nte)
 
@@ -211,7 +211,7 @@ re-derive them:
     =#
     @testset "The four `Pipeline` sites carry the panel" begin
         fde = FeatureDistance(; sel = ["z1", "z3"], strict = true)
-        nte = NetworkEstimator(; de = fde, alg = KruskalTree())
+        nte = NetworkEstimator(; de = fde, graph = KruskalTree())
         cle = ClustersEstimator(; de = fde)
         cte = CentralityEstimator(; pl = nte)
         ctx = PO.PipelineContext(; returns = rd)

@@ -20,7 +20,7 @@ form compares a prediction result against the benchmark of its own rows (#1664).
     end
     # A seeded Mean Test, so two calls draw the same law draw for draw.
     mt = WildBootstrapMeanTest(; seed = 1787)
-    test_fields(r) = (r.t_stat, r.p_value, r.mean_ci_lower, r.mean_ci_upper)
+    test_fields(r) = (r.t_stat, r.p_value, r.mean_ci_lb, r.mean_ci_ub)
 
     @testset "The hand example" begin
         a = [0.02, -0.01, 0.03]
@@ -43,7 +43,7 @@ form compares a prediction result against the benchmark of its own rows (#1664).
         # The test is the Mean Test of the difference at a window of one row (#1787).
         @test test_fields(reg) ==
               test_fields(po.mean_test(mt, reg.difference, 1, po.mean_test_rng(mt)))
-        @test reg.mean_ci_lower < reg.regret_per_period < reg.mean_ci_upper
+        @test reg.mean_ci_lb < reg.regret_per_period < reg.mean_ci_ub
         # The rule of zero lags of Diebold and Mariano: the mean over its standard error,
         # against a Student law.
         rego = log_wealth_regret(bare_prediction(a, ts), bare_prediction(b, ts);
@@ -131,7 +131,7 @@ form compares a prediction result against the benchmark of its own rows (#1664).
 
     @testset "The best-stock recipe composes" begin
         pipe = Pipeline(;
-                        steps = (ScoreSelector(; score = MeanReturn(; flag = true),
+                        steps = (ScoreSelector(; score = MeanReturn(; log_returns = true),
                                                rule = RankRule(; best = 1)),
                                  EqualWeighted()))
         res = fit(pipe, rd)
@@ -143,7 +143,7 @@ form compares a prediction result against the benchmark of its own rows (#1664).
         @test predict(res, rd).rd.X ≈ X[:, best]
         # The best `k` stocks equal-weighted is the same recipe at `best = k`.
         pipe2 = Pipeline(;
-                         steps = (ScoreSelector(; score = MeanReturn(; flag = true),
+                         steps = (ScoreSelector(; score = MeanReturn(; log_returns = true),
                                                 rule = RankRule(; best = 2)),
                                   EqualWeighted()))
         res2 = fit(pipe2, rd)
@@ -175,7 +175,7 @@ form compares a prediction result against the benchmark of its own rows (#1664).
         # The best stock in hindsight is a weaker comparator than the best constant
         # rebalanced portfolio on a pumping fixture, so the regret against it is lower.
         pipe = Pipeline(;
-                        steps = (ScoreSelector(; score = MeanReturn(; flag = true),
+                        steps = (ScoreSelector(; score = MeanReturn(; log_returns = true),
                                                rule = RankRule(; best = 1)),
                                  EqualWeighted()))
         stock = predict(fit(pipe, rd_test), rd_test)
@@ -256,7 +256,7 @@ form compares a prediction result against the benchmark of its own rows (#1664).
                                             hand_comparator(Bm[21:T, :] * fill(1 / N, N),
                                                             tst); mt = mt))
         ocv = OnlineIndexWalkForward(20, 1)
-        ops = po.OnlinePortfolioSelection(; alg = ExponentiatedGradient())
+        ops = po.OnlinePortfolioSelection(; rule = ExponentiatedGradient())
         ov = cross_val_predict(ops, rdv, ocv)
         @test same_fields(log_wealth_regret(ov; mt = mt),
                           log_wealth_regret(ov, hand_comparator(Bv[21:T], tst); mt = mt))
@@ -273,11 +273,11 @@ form compares a prediction result against the benchmark of its own rows (#1664).
              (om, bom))
             ps = performance_summary(p; ppy = 252)
             @test same_fields(ps, performance_summary(p; ppy = 252, benchmark = bser))
-            @test isfinite(ps.excess_ret) &&
+            @test isfinite(ps.excess_return) &&
                   isfinite(ps.tracking_error) &&
                   isfinite(ps.information_ratio)
             off = performance_summary(p; ppy = 252, benchmark = nothing)
-            @test isnan(off.excess_ret) &&
+            @test isnan(off.excess_return) &&
                   isnan(off.tracking_error) &&
                   isnan(off.information_ratio)
             for f in
@@ -294,13 +294,13 @@ form compares a prediction result against the benchmark of its own rows (#1664).
         for (j, (x, y)) in enumerate(((a, b), (b, a)))
             alone = performance_summary(x; benchmark = y)
             for f in (:n_periods, :ann_return, :ann_volatility, :sharpe, :sharpe_stderr,
-                      :sortino, :calmar, :max_drawdown, :cvar, :excess_ret, :tracking_error,
+                      :sortino, :calmar, :max_drawdown, :cvar, :excess_return, :tracking_error,
                       :information_ratio)
                 @test isequal(getfield(two, f)[j], getfield(alone, f))
             end
         end
         ew = performance_summary(cross_val_predict(EqualWeighted(), rd, cv))
-        @test isnan(ew.excess_ret) &&
+        @test isnan(ew.excess_return) &&
               isnan(ew.tracking_error) &&
               isnan(ew.information_ratio)
     end
@@ -336,14 +336,14 @@ and be-the-leader collapses onto the static comparator.
     bcrp_mr = MeanRisk(; opt = JuMPOptimiser(; slv = slv, ret = LogarithmicReturn()),
                        obj = MaximumReturn())
     best_stock = Pipeline(;
-                          steps = (ScoreSelector(; score = MeanReturn(; flag = true),
+                          steps = (ScoreSelector(; score = MeanReturn(; log_returns = true),
                                                  rule = RankRule(; best = 1)),
                                    EqualWeighted()))
 
     @testset "The splitter" begin
         hs = HindsightSplit()
-        @test hs.prefix && hs.start == 1
-        @test isa(hs, po.WalkForwardEstimator)
+        @test hs.expand_train && hs.start == 1
+        @test isa(hs, po.AbstractWalkForwardEstimator)
         @test !po.folds_are_stepped(hs)
         @test po.fold_evaluation(hs) ===
               po.FoldEvaluation(nothing, nothing, nothing, false, false)
@@ -356,7 +356,7 @@ and be-the-leader collapses onto the static comparator.
         @test sp.test_idx == [1:1, 2:2, 3:3]
         @test n_splits(hs, rd3) == 3
         # Row-alone folds, from a later start.
-        hs2 = HindsightSplit(; prefix = false, start = 2)
+        hs2 = HindsightSplit(; expand_train = false, start = 2)
         sp2 = split(hs2, rd3)
         @test sp2.train_idx == [2:2, 3:3]
         @test sp2.test_idx == [2:2, 3:3]
@@ -436,13 +436,13 @@ and be-the-leader collapses onto the static comparator.
         @test isapprox(btl_mr1.pred[1].res.w, [1.0, 0.0]; atol = 1e-4)
         @test isapprox(btl_mr1.pred[2].res.w, [23 / 44, 21 / 44]; atol = 2e-4)
         @test isapprox(btl_mr1.pred[3].res.w, [1.0, 0.0]; atol = 1e-4)
-        pp_mr1 = cross_val_predict(bcrp_mr1, rd3, HindsightSplit(; prefix = false))
+        pp_mr1 = cross_val_predict(bcrp_mr1, rd3, HindsightSplit(; expand_train = false))
         @test isapprox(pp_mr1.pred[1].res.w, [1.0, 0.0]; atol = 1e-4)
         @test isapprox(pp_mr1.pred[2].res.w, [0.0, 1.0]; atol = 1e-4)
         @test isapprox(pp_mr1.pred[3].res.w, [1.0, 0.0]; atol = 1e-4)
         # The per-period minimiser: one-hot on each row's best asset, wealth Π_t max_i x_t,i,
         # path length 2√2 for two switches between corners.
-        pp = cross_val_predict(best_stock, rd3, HindsightSplit(; prefix = false))
+        pp = cross_val_predict(best_stock, rd3, HindsightSplit(; expand_train = false))
         @test [p.rd.nx for p in pp.pred] == [["A"], ["B"], ["A"]]
         @test all(p.res.w == [1.0] for p in pp.pred)
         reg_p = log_wealth_regret(ew, pp)
@@ -468,7 +468,7 @@ and be-the-leader collapses onto the static comparator.
         # the Result carries the threaded estimator where the batch one carries none.
         for start in (1, 2)
             oh = OnlineHindsightSplit(; start = start)
-            @test oh.est.prefix && oh.est.start == start
+            @test oh.est.expand_train && oh.est.start == start
             @test split(oh, rd3).train_idx ==
                   split(HindsightSplit(; start = start), rd3).train_idx
             batch = cross_val_predict(BestConstantRebalancedPortfolio(), rd3,
@@ -489,9 +489,9 @@ and be-the-leader collapses onto the static comparator.
         for (po_, pb) in zip(online_mr.pred, batch_mr.pred)
             @test isapprox(po_.res.w, pb.res.w; atol = 1e-6)
         end
-        # The row-alone split has no online form: `prefix` is not a keyword.
-        @test_throws MethodError OnlineHindsightSplit(; prefix = false)
-        @test_throws ArgumentError Online(HindsightSplit(; prefix = false))
+        # The row-alone split has no online form: `expand_train` is not a keyword.
+        @test_throws MethodError OnlineHindsightSplit(; expand_train = false)
+        @test_throws ArgumentError Online(HindsightSplit(; expand_train = false))
     end
 
     @testset "The stacked fold weights embed by name" begin
@@ -523,7 +523,7 @@ and be-the-leader collapses onto the static comparator.
         X[1:100, 4] .= NaN
         ts = collect(Date(2024, 1, 1):Day(1):Date(2024, 10, 26))
         rd = ReturnsResult(; nx = ["A", "B", "C", "D"], X = X, ts = ts)
-        p = cross_val_predict(HierarchicalRiskParity(), rd, KFold(; n = 3))
+        p = cross_val_predict(HierarchicalRiskParity(), rd, KFold(; n_folds = 3))
         @test any(f -> length(f.res.w) != length(f.rd.nx), p.pred)
         for f in p.pred
             @test length(fold_target(f)) == length(fold_held(f)) == length(f.rd.nx)
@@ -550,13 +550,13 @@ and be-the-leader collapses onto the static comparator.
         rd = ReturnsResult(; nx = ["A", "B", "C", "D"], X = X, ts = ts)
         slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
                      settings = Dict("verbose" => false))
-        good = cross_val_predict(HierarchicalRiskParity(), rd, KFold(; n = 3))
+        good = cross_val_predict(HierarchicalRiskParity(), rd, KFold(; n_folds = 3))
         # No allocation meets a lower bound of 0.6 on four assets, so every fold fails.
         bad = cross_val_predict(MeanRisk(;
                                          opt = JuMPOptimiser(; slv = slv,
                                                              wb = WeightBounds(; lb = 0.6,
                                                                                ub = 1.0))),
-                                rd, KFold(; n = 3))
+                                rd, KFold(; n_folds = 3))
         @test isa(bad.pred[2].res.retcode, OptimisationFailure)
         @test bad.pred[2].rd.nx == ["A", "B", "C"]
         path = MultiPeriodPredictionResult(;
@@ -680,7 +680,7 @@ and be-the-leader collapses onto the static comparator.
         for j in 1:3
             alone = performance_summary(fr.mrd.X[j]; benchmark = fr.mrd.B[j])
             @test isequal(psf.sharpe[j], alone.sharpe)
-            @test isequal(psf.excess_ret[j], alone.excess_ret)
+            @test isequal(psf.excess_return[j], alone.excess_return)
             @test isequal(psf.turnover[j], po.held_path_turnover(fr, j))
             @test psf.n_eff[j] ≈
                   mean(f -> number_effective_assets(po.fold_target(f, j)), fr.pred)
@@ -693,11 +693,11 @@ and be-the-leader collapses onto the static comparator.
         bench = [0.01, 0.0, 0.01]
         ps = performance_summary(ret; ppy = 252, benchmark = bench)
         e = ret .- bench
-        @test isapprox(ps.excess_ret, mean(e) * 252)
-        @test isapprox(ps.excess_ret, 1.68; atol = 1e-6)
+        @test isapprox(ps.excess_return, mean(e) * 252)
+        @test isapprox(ps.excess_return, 1.68; atol = 1e-6)
         @test isapprox(ps.tracking_error, std(e) * sqrt(252))
         @test isapprox(ps.tracking_error, 0.242; atol = 1e-3)
-        @test isapprox(ps.information_ratio, ps.excess_ret / ps.tracking_error)
+        @test isapprox(ps.information_ratio, ps.excess_return / ps.tracking_error)
         @test isapprox(ps.information_ratio, 6.9; atol = 0.05)
         @test isnan(ps.turnover)
         # The seven released statistics do not move under a benchmark.
@@ -706,14 +706,14 @@ and be-the-leader collapses onto the static comparator.
                   :max_drawdown, :cvar, :n_periods, :ppy, :alpha, :compound)
             @test isequal(getproperty(ps, f), getproperty(ps0, f))
         end
-        @test isnan(ps0.excess_ret) &&
+        @test isnan(ps0.excess_return) &&
               isnan(ps0.tracking_error) &&
               isnan(ps0.information_ratio) &&
               isnan(ps0.turnover)
         # A zero tracking error gives a `NaN` ratio, and a benchmark of the wrong length is
         # refused.
         pse = performance_summary(ret; benchmark = ret)
-        @test pse.excess_ret == 0
+        @test pse.excess_return == 0
         @test pse.tracking_error == 0 && isnan(pse.information_ratio)
         @test_throws DimensionMismatch performance_summary(ret; benchmark = bench[1:2])
         # Every route takes the keyword.
@@ -721,15 +721,15 @@ and be-the-leader collapses onto the static comparator.
         w = [0.5, 0.5]
         rd = ReturnsResult(; nx = ["A", "B"], X = X, ts = ts3)
         pw = performance_summary(w, X; benchmark = bench)
-        @test isapprox(pw.excess_ret,
-                       performance_summary(X * w; benchmark = bench).excess_ret)
-        @test isapprox(performance_summary(w, rd; benchmark = bench).excess_ret,
-                       pw.excess_ret)
+        @test isapprox(pw.excess_return,
+                       performance_summary(X * w; benchmark = bench).excess_return)
+        @test isapprox(performance_summary(w, rd; benchmark = bench).excess_return,
+                       pw.excess_return)
         res = optimise(EqualWeighted(), rd)
-        @test isapprox(performance_summary(res, rd; benchmark = bench).excess_ret,
-                       pw.excess_ret)
-        @test isapprox(performance_summary(predict(res, rd); benchmark = bench).excess_ret,
-                       pw.excess_ret)
+        @test isapprox(performance_summary(res, rd; benchmark = bench).excess_return,
+                       pw.excess_return)
+        @test isapprox(performance_summary(predict(res, rd); benchmark = bench).excess_return,
+                       pw.excess_return)
         @test_throws DimensionMismatch performance_summary(w, X; benchmark = bench[1:2])
     end
 
@@ -748,7 +748,7 @@ and be-the-leader collapses onto the static comparator.
         @test isnothing(po.held_path_turnover(folds[1]))
         # The per-period minimiser switches corners on a one-name universe per fold: the
         # embedding by name makes every switch a full turnover of `2`.
-        pp = cross_val_predict(best_stock, rd3, HindsightSplit(; prefix = false))
+        pp = cross_val_predict(best_stock, rd3, HindsightSplit(; expand_train = false))
         @test isapprox(performance_summary(pp).turnover, 2.0)
         # With a drift the trade starts from the holding after the fold's last observation,
         # not from the target: fold 2 of be-the-leader drifts `u_2` on `x_2` before the
@@ -909,8 +909,8 @@ be-the-leader's own path length, which is the gap the issue measured.
 
     @testset "The estimator, the result, and the refusals" begin
         est = BudgetedHindsightPath(; L = 1.0, slv = slv)
-        @test isa(est, po.OptimisationEstimator)
-        @test !isa(est, po.NonFiniteAllocationOptimisationEstimator)
+        @test isa(est, po.AbstractPortfolioOptimiser)
+        @test !isa(est, po.AbstractNonFiniteAllocationOptimisationEstimator)
         @test est.L == 1.0 && est.p == 2 && est.wb == WeightBounds() && isnothing(est.sets)
         @test !est.strict && est.slv === slv && isnothing(est.fb)
         # The constructor refuses a negative budget, a norm order below one, an empty
@@ -923,7 +923,7 @@ be-the-leader's own path length, which is the gap the issue measured.
         # The fit is the path itself, bound to its rows.
         res = optimise(est, rd3)
         @test isa(res, BudgetedHindsightPathResult)
-        @test isa(res, po.OptimisationResult)
+        @test isa(res, po.AbstractOptimisationResult)
         @test size(res.w) == (3, 2)
         @test all(isapprox(sum(res.w[t, :]), 1; atol = 1e-6) for t in 1:3)
         @test isnothing(res.imsk) && res.nx == ["A", "B"] && res.ts == ts3
@@ -1072,7 +1072,7 @@ be-the-leader's own path length, which is the gap the issue measured.
         @test isapprox(path_weights(floored)[2], [0.1, 0.9]; atol = 1e-5)
         # The row's universe reads the Asset Panel's active mask too: asset B's return is
         # finite on row 2, but the panel says it is inactive there, so the row holds A
-        # alone, as a `HindsightSplit(; prefix = false)` fold would.
+        # alone, as a `HindsightSplit(; expand_train = false)` fold would.
         amsk = BitMatrix([true false; true false; false true])
         rdp = ReturnsResult(; nx = ["A", "B"], X = Xn, ts = ts3,
                             pnl = AssetPanel(; amsk = amsk, emsk = copy(amsk)))
@@ -1125,10 +1125,12 @@ be-the-leader's own path length, which is the gap the issue measured.
         @test reg_bud.regret > reg_b.regret + 0.1
         @test isapprox(reg_bud.path_length, reg_b.path_length; atol = 1e-4)
         best_stock = Pipeline(;
-                              steps = (ScoreSelector(; score = MeanReturn(; flag = true),
+                              steps = (ScoreSelector(;
+                                                     score = MeanReturn(;
+                                                                        log_returns = true),
                                                      rule = RankRule(; best = 1)),
                                        EqualWeighted()))
-        pp = cross_val_predict(best_stock, rd_test, HindsightSplit(; prefix = false))
+        pp = cross_val_predict(best_stock, rd_test, HindsightSplit(; expand_train = false))
         reg_p = log_wealth_regret(ew, pp)
         @test isapprox(reg_p.regret, 12.014; atol = 1e-2)
         slack = path_of(rd_test, reg_p.path_length; slv = slv)
@@ -1149,7 +1151,7 @@ end
     X2 = [[0.01, 0.02, 0.03], [0.0, 0.01, -0.01]]
     @testset "A split result splits to itself" begin
         rd = ReturnsResult(; nx = ["a", "b"], X = randn(StableRNG(1), 12, 2) / 100)
-        res = split(KFold(; n = 3), rd)
+        res = split(KFold(; n_folds = 3), rd)
         @test split(res, rd) === res
         @test n_splits(res) == n_splits(res, rd) == 3
     end
@@ -1209,7 +1211,7 @@ end
         r = ConditionalValueatRisk()
         @test expected_risk(r, [mp, mp]) == fill(expected_risk(r, mp), 2)
         rd = ReturnsResult(; nx = ["a", "b"], X = randn(StableRNG(2), 12, 2) / 100)
-        res = split(KFold(; n = 3), rd)
+        res = split(KFold(; n_folds = 3), rd)
         preds = [fold([Float64(i)]) for i in 1:3]
         perm = sortperm(res.test_idx; by = first)
         @test PortfolioOptimisers.sort_predictions(res, preds) == preds[perm]

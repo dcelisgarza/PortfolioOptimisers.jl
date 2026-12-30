@@ -16,23 +16,24 @@
     pw = pweights(fill(inv(size(rd.X, 1)), size(rd.X, 1)))
     rf = 4.34 / 100 / size(rd.X, 1)
     @testset "Expected ReturnsResult" begin
-        mes = [ShrunkExpectedReturns(; alg = JamesStein()),
-               ShrunkExpectedReturns(; alg = JamesStein(; tgt = VolatilityWeighted())),
-               ShrunkExpectedReturns(; alg = JamesStein(; tgt = MeanSquaredError())),
-               ShrunkExpectedReturns(; alg = JamesStein(),
+        mes = [ShrunkExpectedReturns(; shr = JamesStein()),
+               ShrunkExpectedReturns(; shr = JamesStein(; target = VolatilityWeighted())),
+               ShrunkExpectedReturns(; shr = JamesStein(; target = MeanSquaredError())),
+               ShrunkExpectedReturns(; shr = JamesStein(),
                                      me = SimpleExpectedReturns(; w = ew)),
-               ShrunkExpectedReturns(; alg = BayesStein()),
-               ShrunkExpectedReturns(; alg = BayesStein(; tgt = VolatilityWeighted())),
-               ShrunkExpectedReturns(; alg = BayesStein(; tgt = MeanSquaredError())),
-               ShrunkExpectedReturns(; alg = BayesStein(),
+               ShrunkExpectedReturns(; shr = BayesStein()),
+               ShrunkExpectedReturns(; shr = BayesStein(; target = VolatilityWeighted())),
+               ShrunkExpectedReturns(; shr = BayesStein(; target = MeanSquaredError())),
+               ShrunkExpectedReturns(; shr = BayesStein(),
                                      me = SimpleExpectedReturns(; w = ew)),
-               ShrunkExpectedReturns(; alg = BodnarOkhrinParolya()),
+               ShrunkExpectedReturns(; shr = BodnarOkhrinParolya()),
                ShrunkExpectedReturns(;
-                                     alg = BodnarOkhrinParolya(;
-                                                               tgt = VolatilityWeighted())),
+                                     shr = BodnarOkhrinParolya(;
+                                                               target = VolatilityWeighted())),
                ShrunkExpectedReturns(;
-                                     alg = BodnarOkhrinParolya(; tgt = MeanSquaredError())),
-               ShrunkExpectedReturns(; alg = BodnarOkhrinParolya(),
+                                     shr = BodnarOkhrinParolya(;
+                                                               target = MeanSquaredError())),
+               ShrunkExpectedReturns(; shr = BodnarOkhrinParolya(),
                                      me = SimpleExpectedReturns(; w = ew)),
                EquilibriumExpectedReturns(), ExcessExpectedReturns(; rf = rf)]
         df = CSV.read(joinpath(@__DIR__, "./assets/expected_returns.csv.gz"), DataFrame)
@@ -62,21 +63,21 @@
         me0 = ShrunkExpectedReturns(;
                                     ce = PortfolioOptimisersCovariance(;
                                                                        ce = Covariance(;
-                                                                                       alg = SemiMoment())),
-                                    alg = JamesStein(; tgt = VolatilityWeighted()))
+                                                                                       deviation = DownsideDeviation())),
+                                    shr = JamesStein(; target = VolatilityWeighted()))
         me = PortfolioOptimisers.factory(me0, ew)
         @test !(me.me === me0.me)
         @test !(me.ce === me0.ce)
-        @test me.alg === me0.alg
+        @test me.shr === me0.shr
         @test me.me.w === ew
         @test me.ce.ce.me.w === ew
         @test me.ce.ce.ce.w === ew
-        @test me.ce.ce.alg === me0.ce.ce.alg
+        @test me.ce.ce.deviation === me0.ce.ce.deviation
 
         me0 = EquilibriumExpectedReturns(;
                                          ce = PortfolioOptimisersCovariance(;
                                                                             ce = Covariance(;
-                                                                                            alg = SemiMoment())),
+                                                                                            deviation = DownsideDeviation())),
                                          w = [1, 2])
         me = PortfolioOptimisers.factory(me0, ew)
         @test !(me.ce === me0.ce)
@@ -336,19 +337,22 @@
                                                                                                                                               :w)
     end
     @testset "Covariance Estimators" begin
-        ces = [Covariance(; alg = FullMoment()),
-               Covariance(; alg = FullMoment(), me = SimpleExpectedReturns(; w = ew),
+        ces = [Covariance(; deviation = FullDeviation()),
+               Covariance(; deviation = FullDeviation(),
+                          me = SimpleExpectedReturns(; w = ew),
                           ce = GeneralCovariance(;
                                                  ce = SimpleCovariance(; corrected = false),
                                                  w = ew)),
-               Covariance(; alg = FullMoment(),
+               Covariance(; deviation = FullDeviation(),
                           ce = GeneralCovariance(; ce = AnalyticalNonlinearShrinkage())),
-               Covariance(; alg = SemiMoment()),
-               Covariance(; alg = SemiMoment(), me = SimpleExpectedReturns(; w = ew),
+               Covariance(; deviation = DownsideDeviation()),
+               Covariance(; deviation = DownsideDeviation(),
+                          me = SimpleExpectedReturns(; w = ew),
                           ce = GeneralCovariance(;
                                                  ce = SimpleCovariance(; corrected = false),
                                                  w = ew)),
-               Covariance(; alg = SemiMoment(), me = SimpleExpectedReturns(; w = fw),
+               Covariance(; deviation = DownsideDeviation(),
+                          me = SimpleExpectedReturns(; w = fw),
                           ce = GeneralCovariance(; ce = AnalyticalNonlinearShrinkage(),
                                                  w = fw)), SpearmanCovariance(),
                KendallCovariance(), MutualInformationCovariance(),
@@ -363,39 +367,39 @@
                                                                corrected = false, w = ew)),
                DistanceCovariance(), DistanceCovariance(; w = ew),
                LowerTailDependenceCovariance(),
-               GerberCovariance(; alg = Gerber0(), me = CustomValueExpectedReturns()),
-               GerberCovariance(; alg = Gerber0(), me = CustomValueExpectedReturns(),
+               GerberCovariance(; stat = Gerber0(), me = CustomValueExpectedReturns()),
+               GerberCovariance(; stat = Gerber0(), me = CustomValueExpectedReturns(),
                                 ve = SimpleVariance(; me = SimpleExpectedReturns(; w = ew),
                                                     corrected = false, w = ew)),
-               GerberCovariance(; alg = Gerber0(), me = SimpleExpectedReturns(;)),
-               GerberCovariance(; alg = Gerber0(), me = SimpleExpectedReturns(; w = ew),
+               GerberCovariance(; stat = Gerber0(), me = SimpleExpectedReturns(;)),
+               GerberCovariance(; stat = Gerber0(), me = SimpleExpectedReturns(; w = ew),
                                 ve = SimpleVariance(; me = SimpleExpectedReturns(; w = ew),
                                                     corrected = false, w = ew)),
-               GerberCovariance(; alg = Gerber1(), me = CustomValueExpectedReturns()),
-               GerberCovariance(; alg = Gerber1()),
-               GerberCovariance(; alg = Gerber2(), me = CustomValueExpectedReturns()),
-               GerberCovariance(; alg = Gerber2()),
-               SmythBrobyCovariance(; alg = SmythBroby0()),
-               SmythBrobyCovariance(; alg = SmythBroby0(),
+               GerberCovariance(; stat = Gerber1(), me = CustomValueExpectedReturns()),
+               GerberCovariance(; stat = Gerber1()),
+               GerberCovariance(; stat = Gerber2(), me = CustomValueExpectedReturns()),
+               GerberCovariance(; stat = Gerber2()),
+               SmythBrobyCovariance(; stat = SmythBroby0()),
+               SmythBrobyCovariance(; stat = SmythBroby0(),
                                     ve = SimpleVariance(;
                                                         me = SimpleExpectedReturns(;
                                                                                    w = ew),
                                                         corrected = false, w = ew)),
-               SmythBrobyCovariance(; alg = SmythBroby1()),
-               SmythBrobyCovariance(; alg = SmythBroby2()),
-               SmythBrobyCovariance(; alg = SmythBrobyGerber0()),
-               SmythBrobyCovariance(; alg = SmythBrobyGerber1()),
-               SmythBrobyCovariance(; alg = SmythBrobyGerber2()),
-               SmythBrobyCovariance(; alg = SmythBrobyCount0()),
-               SmythBrobyCovariance(; alg = SmythBrobyCount1()),
-               SmythBrobyCovariance(; alg = SmythBrobyCount2()),
-               DenoiseCovariance(; dn = Denoise(; alg = SpectralDenoise())),
-               DetoneCovariance(), ProcessedCovariance(; alg = LoGo()),
-               GerberIQCovariance(; kind = BasicGerberIQ(), alg = Gerber0()),
-               GerberIQCovariance(; kind = FullGerberIQ(), alg = Gerber1(),
+               SmythBrobyCovariance(; stat = SmythBroby1()),
+               SmythBrobyCovariance(; stat = SmythBroby2()),
+               SmythBrobyCovariance(; stat = SmythBrobyGerber0()),
+               SmythBrobyCovariance(; stat = SmythBrobyGerber1()),
+               SmythBrobyCovariance(; stat = SmythBrobyGerber2()),
+               SmythBrobyCovariance(; stat = SmythBrobyCount0()),
+               SmythBrobyCovariance(; stat = SmythBrobyCount1()),
+               SmythBrobyCovariance(; stat = SmythBrobyCount2()),
+               DenoiseCovariance(; dn = Denoise(; noise = SpectralDenoise())),
+               DetoneCovariance(), ProcessedCovariance(; custom = LoGo()),
+               GerberIQCovariance(; template = BasicGerberIQ(), stat = Gerber0()),
+               GerberIQCovariance(; template = FullGerberIQ(), stat = Gerber1(),
                                   decay = ExpGerberIQDecay(; y = 1 / 252, e = 110),
-                                  sc = (x, y) -> (min(x, y), min(x, y))),
-               GerberIQCovariance(; kind = PartialGerberIQ(), alg = Gerber2(),
+                                  scaler = (x, y) -> (min(x, y), min(x, y))),
+               GerberIQCovariance(; template = PartialGerberIQ(), stat = Gerber2(),
                                   decay = ExpGerberIQDecay(;
                                                            y = (x) -> inv(div(size(x, 2),
                                                                               2)),
@@ -403,7 +407,7 @@
                                                                               3)) +
                                                                       inv(div(size(x, 2),
                                                                               5))),
-                                  sc = (x, y) -> (min(x, y), min(x, y)))]
+                                  scaler = (x, y) -> (min(x, y), min(x, y)))]
         df = CSV.read(joinpath(@__DIR__, "./assets/covariance.csv.gz"), DataFrame)
         for (i, ce) in pairs(ces)
             cei = PortfolioOptimisersCovariance(; ce = ce)
@@ -429,7 +433,7 @@
                        vec(cov(PortfolioOptimisersCovariance(;
                                                              mp = MatrixProcessing(;
                                                                                    dn = Denoise(;
-                                                                                                alg = SpectralDenoise()))),
+                                                                                                noise = SpectralDenoise()))),
                                rd.X)))
         @test isapprox(df[!, 37],
                        vec(cov(PortfolioOptimisersCovariance(;
@@ -441,7 +445,7 @@
                                                              mp = MatrixProcessing(;
                                                                                    order = (:pdm,
                                                                                             :dn,
-                                                                                            :alg,
+                                                                                            :custom,
                                                                                             :dt),
                                                                                    dt = Detone())),
                                rd.X)))
@@ -451,7 +455,7 @@
                                                                                    order = (:pdm,
                                                                                             :dt,
                                                                                             :dn,
-                                                                                            :alg),
+                                                                                            :custom),
                                                                                    dt = Detone())),
                                rd.X)))
         @test isapprox(df[!, 37],
@@ -459,7 +463,7 @@
                                                              mp = MatrixProcessing(;
                                                                                    order = (:pdm,
                                                                                             :dt,
-                                                                                            :alg,
+                                                                                            :custom,
                                                                                             :dn),
                                                                                    dt = Detone())),
                                rd.X)))
@@ -467,7 +471,7 @@
                        vec(cov(PortfolioOptimisersCovariance(;
                                                              mp = MatrixProcessing(;
                                                                                    order = (:pdm,
-                                                                                            :alg,
+                                                                                            :custom,
                                                                                             :dn,
                                                                                             :dt),
                                                                                    dt = Detone())),
@@ -476,7 +480,7 @@
                        vec(cov(PortfolioOptimisersCovariance(;
                                                              mp = MatrixProcessing(;
                                                                                    order = (:pdm,
-                                                                                            :alg,
+                                                                                            :custom,
                                                                                             :dt,
                                                                                             :dn),
                                                                                    dt = Detone())),
@@ -484,7 +488,7 @@
         @test isapprox(df[!, 38],
                        vec(cov(PortfolioOptimisersCovariance(;
                                                              mp = MatrixProcessing(;
-                                                                                   alg = LoGo())),
+                                                                                   custom = LoGo())),
                                rd.X)))
 
         @test isapprox(var(SimpleVariance(; w = ew, corrected = false), rd.X; dims = 1),
@@ -533,15 +537,17 @@
             mu492 = mean(SimpleExpectedReturns(), rd.X; dims = 1),
             muw492 = mean(SimpleExpectedReturns(; w = aw492), rd.X; dims = 1)
 
-            for malg in (FullMoment(), SemiMoment())
-                @test isapprox(cov(Covariance(; alg = malg, w = aw492), rd.X),
-                               cov(factory(Covariance(; alg = malg), aw492), rd.X))
-                @test isapprox(cor(Covariance(; alg = malg, w = aw492), rd.X),
-                               cor(factory(Covariance(; alg = malg), aw492), rd.X))
-                @test isapprox(coskewness(Coskewness(; alg = malg, w = aw492), rd.X)[1],
-                               coskewness(factory(Coskewness(; alg = malg), aw492), rd.X)[1])
-                @test isapprox(cokurtosis(Cokurtosis(; alg = malg, w = aw492), rd.X),
-                               cokurtosis(factory(Cokurtosis(; alg = malg), aw492), rd.X))
+            for malg in (FullDeviation(), DownsideDeviation())
+                @test isapprox(cov(Covariance(; deviation = malg, w = aw492), rd.X),
+                               cov(factory(Covariance(; deviation = malg), aw492), rd.X))
+                @test isapprox(cor(Covariance(; deviation = malg, w = aw492), rd.X),
+                               cor(factory(Covariance(; deviation = malg), aw492), rd.X))
+                @test isapprox(coskewness(Coskewness(; deviation = malg, w = aw492), rd.X)[1],
+                               coskewness(factory(Coskewness(; deviation = malg), aw492),
+                                          rd.X)[1])
+                @test isapprox(cokurtosis(Cokurtosis(; deviation = malg, w = aw492), rd.X),
+                               cokurtosis(factory(Cokurtosis(; deviation = malg), aw492),
+                                          rd.X))
             end
             # The weighted centre is not the unweighted one, so each fix is measurable.
             @test !isapprox(cov(Covariance(; w = aw492), rd.X),
@@ -553,18 +559,22 @@
             # The `mean` keyword reaches the semi-moment method of each as well. Handing it
             # the centre the estimator would compute itself changes nothing, and handing it
             # the unweighted centre changes which observations fall below the centre.
-            @test isapprox(coskewness(Coskewness(; alg = SemiMoment(), w = aw492), rd.X;
-                                      mean = muw492)[1],
-                           coskewness(Coskewness(; alg = SemiMoment(), w = aw492), rd.X)[1])
-            @test isapprox(cokurtosis(Cokurtosis(; alg = SemiMoment(), w = aw492), rd.X;
-                                      mean = muw492),
-                           cokurtosis(Cokurtosis(; alg = SemiMoment(), w = aw492), rd.X))
-            @test !isapprox(coskewness(Coskewness(; alg = SemiMoment(), w = aw492), rd.X;
-                                       mean = mu492)[1],
-                            coskewness(Coskewness(; alg = SemiMoment(), w = aw492), rd.X)[1])
-            @test !isapprox(cokurtosis(Cokurtosis(; alg = SemiMoment(), w = aw492), rd.X;
-                                       mean = mu492),
-                            cokurtosis(Cokurtosis(; alg = SemiMoment(), w = aw492), rd.X))
+            @test isapprox(coskewness(Coskewness(; deviation = DownsideDeviation(),
+                                                 w = aw492), rd.X; mean = muw492)[1],
+                           coskewness(Coskewness(; deviation = DownsideDeviation(),
+                                                 w = aw492), rd.X)[1])
+            @test isapprox(cokurtosis(Cokurtosis(; deviation = DownsideDeviation(),
+                                                 w = aw492), rd.X; mean = muw492),
+                           cokurtosis(Cokurtosis(; deviation = DownsideDeviation(),
+                                                 w = aw492), rd.X))
+            @test !isapprox(coskewness(Coskewness(; deviation = DownsideDeviation(),
+                                                  w = aw492), rd.X; mean = mu492)[1],
+                            coskewness(Coskewness(; deviation = DownsideDeviation(),
+                                                  w = aw492), rd.X)[1])
+            @test !isapprox(cokurtosis(Cokurtosis(; deviation = DownsideDeviation(),
+                                                  w = aw492), rd.X; mean = mu492),
+                            cokurtosis(Cokurtosis(; deviation = DownsideDeviation(),
+                                                  w = aw492), rd.X))
             # `w` wins over the weights that `me` and `ce` carry, which is what `factory`
             # does on every other path.
             @test isapprox(cov(Covariance(; me = SimpleExpectedReturns(; w = aw492b),
@@ -582,30 +592,30 @@
         end
 
         ce0 = PortfolioOptimisersCovariance(;
-                                            ce = GerberCovariance(; alg = Gerber2(),
+                                            ce = GerberCovariance(; stat = Gerber2(),
                                                                   me = SimpleExpectedReturns(;),
                                                                   t = 0.1))
         ce = PortfolioOptimisers.factory(ce0, ew)
         @test !(ce.ce.ve === ce0.ce.ve)
         @test !(ce.ce.me === ce0.ce.me)
         @test ce.ce.pdm === ce0.ce.pdm
-        @test ce.ce.alg === ce0.ce.alg
+        @test ce.ce.stat === ce0.ce.stat
         @test ce.ce.t == ce0.ce.t
         @test ce.mp === ce0.mp
         @test ce.ce.ve.w === ew
         @test ce.ce.ve.me.w === ew
         @test ce.mp === ce0.mp
-        @test isapprox(cov(GerberCovariance(; alg = Gerber0()), rd.X),
-                       cov(GerberCovariance(; alg = Gerber0()), rd.X'; dims = 2))
-        @test isapprox(cov(GerberCovariance(; alg = Gerber0(),
+        @test isapprox(cov(GerberCovariance(; stat = Gerber0()), rd.X),
+                       cov(GerberCovariance(; stat = Gerber0()), rd.X'; dims = 2))
+        @test isapprox(cov(GerberCovariance(; stat = Gerber0(),
                                             me = SimpleExpectedReturns()), rd.X),
-                       cov(GerberCovariance(; alg = Gerber0(),
+                       cov(GerberCovariance(; stat = Gerber0(),
                                             me = SimpleExpectedReturns()), rd.X'; dims = 2))
-        @test isapprox(cor(GerberCovariance(; alg = Gerber0()), rd.X),
-                       cor(GerberCovariance(; alg = Gerber0()), rd.X'; dims = 2))
-        @test isapprox(cor(GerberCovariance(; alg = Gerber0(),
+        @test isapprox(cor(GerberCovariance(; stat = Gerber0()), rd.X),
+                       cor(GerberCovariance(; stat = Gerber0()), rd.X'; dims = 2))
+        @test isapprox(cor(GerberCovariance(; stat = Gerber0(),
                                             me = SimpleExpectedReturns()), rd.X),
-                       cor(GerberCovariance(; alg = Gerber0(),
+                       cor(GerberCovariance(; stat = Gerber0(),
                                             me = SimpleExpectedReturns()), rd.X'; dims = 2))
 
         # A constant column never crosses its own threshold, so every Gerber denominator
@@ -622,8 +632,8 @@
         for (galg, salg) in
             ((Gerber0(), SmythBrobyCount0()), (Gerber1(), SmythBrobyCount1()),
              (Gerber2(), SmythBrobyCount2()))
-            rho = cor(GerberCovariance(; alg = galg, pdm = nothing), Xq)
-            sbrho = cor(SmythBrobyCovariance(; alg = salg, pdm = nothing), Xq)
+            rho = cor(GerberCovariance(; stat = galg, pdm = nothing), Xq)
+            sbrho = cor(SmythBrobyCovariance(; stat = salg, pdm = nothing), Xq)
             @test all(isfinite, rho)
             @test all(isfinite, sbrho)
             @test all(iszero, view(rho, [1, 2, 4], 3))
@@ -631,12 +641,13 @@
             @test isone(sbrho[3, 3])
             # The threshold crossings are unchanged away from the degenerate asset.
             @test isapprox(rho[1:2, 1:2],
-                           cor(GerberCovariance(; alg = galg, pdm = nothing),
+                           cor(GerberCovariance(; stat = galg, pdm = nothing),
                                Xq[:, [1, 2, 4]])[1:2, 1:2])
         end
 
         ce0 = PortfolioOptimisersCovariance(;
-                                            ce = SmythBrobyCovariance(; alg = SmythBroby2(),
+                                            ce = SmythBrobyCovariance(;
+                                                                      stat = SmythBroby2(),
                                                                       me = SimpleExpectedReturns(),
                                                                       c1 = 0.6, c2 = 0.2,
                                                                       c3 = 2.2, n = 3))
@@ -651,11 +662,11 @@
         @test ce.ce.c3 == ce0.ce.c3
         @test ce.ce.n == ce0.ce.n
         @test ce.ce.ex === ce0.ce.ex
-        @test ce.ce.alg === ce0.ce.alg
-        @test isapprox(cov(SmythBrobyCovariance(; alg = SmythBroby0()), rd.X),
-                       cov(SmythBrobyCovariance(; alg = SmythBroby0()), rd.X'; dims = 2))
-        @test isapprox(cor(SmythBrobyCovariance(; alg = SmythBroby0()), rd.X),
-                       cor(SmythBrobyCovariance(; alg = SmythBroby0()), rd.X'; dims = 2))
+        @test ce.ce.stat === ce0.ce.stat
+        @test isapprox(cov(SmythBrobyCovariance(; stat = SmythBroby0()), rd.X),
+                       cov(SmythBrobyCovariance(; stat = SmythBroby0()), rd.X'; dims = 2))
+        @test isapprox(cor(SmythBrobyCovariance(; stat = SmythBroby0()), rd.X),
+                       cor(SmythBrobyCovariance(; stat = SmythBroby0()), rd.X'; dims = 2))
 
         ce0 = PortfolioOptimisersCovariance(;
                                             ce = DistanceCovariance(; args = (3,),
@@ -751,16 +762,16 @@
         @test isapprox(cor(DetoneCovariance(), rd.X),
                        cor(DetoneCovariance(), rd.X'; dims = 2))
 
-        ce0 = PortfolioOptimisersCovariance(; ce = ProcessedCovariance(; alg = LoGo()))
+        ce0 = PortfolioOptimisersCovariance(; ce = ProcessedCovariance(; custom = LoGo()))
         ce = PortfolioOptimisers.factory(ce0, ew)
         @test ce.ce.ce.ce.w === ew
         @test ce.ce.ce.me.w === ew
-        @test ce.ce.mp.alg == ce0.ce.mp.alg
+        @test ce.ce.mp.custom == ce0.ce.mp.custom
         @test ce.ce.mp.pdm == ce0.ce.mp.pdm
-        @test isapprox(cov(ProcessedCovariance(; alg = LoGo()), rd.X),
-                       cov(ProcessedCovariance(; alg = LoGo()), rd.X'; dims = 2))
-        @test isapprox(cor(ProcessedCovariance(; alg = LoGo()), rd.X),
-                       cor(ProcessedCovariance(; alg = LoGo()), rd.X'; dims = 2))
+        @test isapprox(cov(ProcessedCovariance(; custom = LoGo()), rd.X),
+                       cov(ProcessedCovariance(; custom = LoGo()), rd.X'; dims = 2))
+        @test isapprox(cor(ProcessedCovariance(; custom = LoGo()), rd.X),
+                       cor(ProcessedCovariance(; custom = LoGo()), rd.X'; dims = 2))
 
         ce0 = factory(WindowedCovariance(;
                                          ce = PortfolioOptimisersCovariance(;
@@ -826,13 +837,14 @@
               [4, 6, 12, 16, 17, 19]
 
         for alg in (Gerber0(), Gerber2())
-            ce0 = GerberCovariance(; me = CustomValueExpectedReturns(), alg = alg, t = 0.5)
+            ce0 = GerberCovariance(; me = CustomValueExpectedReturns(), stat = alg, t = 0.5)
             for kind in
                 (BasicGerberIQ(; n = 1.0, d = 0.5), PartialGerberIQ(; dcp = 0.5, n1 = 1.0),
                  FullGerberIQ(; dp1 = 0.5, n1 = 1.0, n4 = 1.0))
                 ce1 = GerberIQCovariance(; me = CustomValueExpectedReturns(), c = 0.5,
-                                         kind = kind, decay = ExpGerberIQDecay(; y = 0),
-                                         alg = alg, sc = AssetVolatilityGerberIQScaler())
+                                         template = kind, decay = ExpGerberIQDecay(; y = 0),
+                                         stat = alg,
+                                         scaler = AssetVolatilityGerberIQScaler())
                 res = isapprox(cor(ce0, rd.X), cor(ce1, rd.X))
                 if !res
                     println("GerberIQ failed")
@@ -882,7 +894,7 @@
         @test nconch .+ ndisch == transpose(UpDh) * UpDh
 
         # ---- the three tags give three different matrices ------------------------------
-        rh = Dict(a => cor(GerberCovariance(; t = 0.5, pdm = nothing, alg = a), Xh)
+        rh = Dict(a => cor(GerberCovariance(; t = 0.5, pdm = nothing, stat = a), Xh)
                   for a in (Gerber0(), Gerber1(), Gerber2()))
         # Gerber0 divides by nconc + ndisc = 5, Gerber1 by nconc + ndisc + nneut = 7, and
         # Gerber2 by sqrt(6 * 6) = 6.
@@ -895,7 +907,7 @@
         end
 
         Xg = randn(StableRNG(454454454), 40, 12)
-        mg = [cor(GerberCovariance(; alg = a, pdm = nothing), Xg)
+        mg = [cor(GerberCovariance(; stat = a, pdm = nothing), Xg)
               for a in (Gerber0(), Gerber1(), Gerber2())]
         @test !isapprox(mg[1], mg[2])
         @test !isapprox(mg[1], mg[3])
@@ -911,17 +923,17 @@
         # than a measurement, so `comovement_unit_diagonal!` writes one onto it and the
         # matrix stays a correlation matrix. #495, ADR 0093.
         for a in (Gerber0(), Gerber1(), Gerber2())
-            rbig = cor(GerberCovariance(; t = 1e3, pdm = nothing, alg = a), Xg)
+            rbig = cor(GerberCovariance(; t = 1e3, pdm = nothing, stat = a), Xg)
             @test all(isfinite, rbig)
             @test isapprox(rbig, I(12))
             # `posdef!` divided by the square root of the old zero diagonal and raised
             # `ArgumentError: matrix contains Infs or NaNs`. It now takes the identity.
-            @test isapprox(cor(GerberCovariance(; t = 1e3, alg = a), Xg), I(12))
+            @test isapprox(cor(GerberCovariance(; t = 1e3, stat = a), Xg), I(12))
         end
         # A zero threshold: every observation whose centred return is not exactly zero
         # crosses, so no observation is neutral and Gerber0 and Gerber1 coincide.
-        r0lo = cor(GerberCovariance(; t = 0.0, pdm = nothing, alg = Gerber0()), Xg)
-        r1lo = cor(GerberCovariance(; t = 0.0, pdm = nothing, alg = Gerber1()), Xg)
+        r0lo = cor(GerberCovariance(; t = 0.0, pdm = nothing, stat = Gerber0()), Xg)
+        r1lo = cor(GerberCovariance(; t = 0.0, pdm = nothing, stat = Gerber1()), Xg)
         @test isapprox(r0lo, r1lo)
         @test isapprox(diag(r0lo), ones(12))
         # `t = 0` puts the band edge at zero, where `>= 0` and `<= 0` both hold at an
@@ -939,7 +951,7 @@
         @test !any(Uh0[4:6, :] .& Dh0[4:6, :])
         @test Uh0[6, :] == Dh0[6, :] == Bool[0, 0]
         for a in (Gerber0(), Gerber1(), Gerber2())
-            rh0 = cor(GerberCovariance(; t = 0.0, pdm = nothing, alg = a), Xh)
+            rh0 = cor(GerberCovariance(; t = 0.0, pdm = nothing, stat = a), Xh)
             @test isapprox(rh0, rh[a])
             @test isapprox(diag(rh0), ones(2))
         end
@@ -947,7 +959,7 @@
         # ---- the cor and cov pair -------------------------------------------------------
         sdg = vec(std(GerberCovariance().ve, Xg; dims = 1))
         for a in (Gerber0(), Gerber1(), Gerber2())
-            ceg = GerberCovariance(; alg = a, pdm = nothing)
+            ceg = GerberCovariance(; stat = a, pdm = nothing)
             rho = cor(ceg, Xg)
             sigma = cov(ceg, Xg)
             @test isapprox(sigma, rho .* (sdg * transpose(sdg)))
@@ -958,9 +970,9 @@
         # ---- positive definiteness -------------------------------------------------------
         # A Gerber matrix is a matrix of pairwise votes, so it is not positive definite in
         # general. `Gerber0` is indefinite on this sample, and `pdm` repairs it.
-        rho_raw = cor(GerberCovariance(; alg = Gerber0(), pdm = nothing), Xg)
+        rho_raw = cor(GerberCovariance(; stat = Gerber0(), pdm = nothing), Xg)
         @test minimum(eigvals(Symmetric(rho_raw))) < 0
-        rho_pdm = cor(GerberCovariance(; alg = Gerber0(), pdm = PositiveDefinite()), Xg)
+        rho_pdm = cor(GerberCovariance(; stat = Gerber0(), pdm = PositiveDefinite()), Xg)
         @test minimum(eigvals(Symmetric(rho_pdm))) >= 0
         @test !isapprox(rho_raw, rho_pdm)
 
@@ -971,7 +983,7 @@
         Xk = randn(StableRNG(454), 60, 4)
         mk = fill(0.4, 1, 4)
         for a in (Gerber0(), Gerber1(), Gerber2())
-            cek = GerberCovariance(; alg = a, pdm = nothing)
+            cek = GerberCovariance(; stat = a, pdm = nothing)
             sdk = std(cek.ve, Xk; dims = 1, mean = mk)
             sdk .= max.(sdk, eps(eltype(sdk)))
             rhok = cor(cek, Xk; mean = mk)
@@ -985,7 +997,7 @@
         # ends in a period, and once rendered as "estimator.. Configured".
         gerber_doc = string(@doc PortfolioOptimisers.gerber)
         @test !occursin(r"\.\. ", gerber_doc)
-        @test count("Its `alg` field is a `Gerber", gerber_doc) == 3
+        @test count("Its `stat` field is a `Gerber", gerber_doc) == 3
     end
     @testset "Gerber IQ zero threshold (#498)" begin
         # `c = 0` puts the noise threshold at zero. The gate `abs(x) < 0` then drops
@@ -1012,10 +1024,10 @@
         # Column 1 is centred exactly, so rows 2 and 5 carry an exactly zero return for
         # asset 1. Column 2 carries none.
         Xq = [1.0 2.0; 0.0 0.0; -1.0 3.0; 2.0 -1.0; 0.0 1.0; -2.0 -2.0]
-        ceq(a) = GerberIQCovariance(; c = 0.0, kind = BasicGerberIQ(; d = 0.0, n = 1.0),
-                                    sc = AssetVolatilityGerberIQScaler(),
+        ceq(a) = GerberIQCovariance(; c = 0.0, template = BasicGerberIQ(; d = 0.0, n = 1.0),
+                                    scaler = AssetVolatilityGerberIQScaler(),
                                     decay = ExpGerberIQDecay(; e = 0.0, y = 0.0),
-                                    pdm = nothing, alg = a)
+                                    pdm = nothing, stat = a)
         for a in (Gerber0(), Gerber1(), Gerber2())
             @test isapprox(diag(cor(ceq(a), Xq)), ones(2))
         end
@@ -1055,11 +1067,11 @@
         Yq = randn(StableRNG(987654321), 60, 5)
         Yq[3, 2] = 0.0
         for t in (0.0, 0.5), a in (Gerber0(), Gerber1(), Gerber2())
-            cgq = GerberCovariance(; t = t, pdm = nothing, alg = a)
-            ciq = GerberIQCovariance(; c = t, kind = BasicGerberIQ(; d = t, n = 1.0),
-                                     sc = AssetVolatilityGerberIQScaler(),
+            cgq = GerberCovariance(; t = t, pdm = nothing, stat = a)
+            ciq = GerberIQCovariance(; c = t, template = BasicGerberIQ(; d = t, n = 1.0),
+                                     scaler = AssetVolatilityGerberIQScaler(),
                                      decay = ExpGerberIQDecay(; e = 0.0, y = 0.0),
-                                     pdm = nothing, alg = a)
+                                     pdm = nothing, stat = a)
             @test isapprox(cor(cgq, Yq), cor(ciq, Yq))
         end
     end
@@ -1097,16 +1109,16 @@
         for a in galgs
             # The quiet asset gets a zero row: it has no measured co-movement with anyone.
             # Its diagonal entry is one, so the matrix is a correlation matrix.
-            for ce in (GerberCovariance(; t = 1.5, alg = a, pdm = nothing),
-                       GerberIQCovariance(; c = 1.5, alg = a, pdm = nothing))
+            for ce in (GerberCovariance(; t = 1.5, stat = a, pdm = nothing),
+                       GerberIQCovariance(; c = 1.5, stat = a, pdm = nothing))
                 rq = cor(ce, Xq)
                 @test isapprox(diag(rq), ones(6))
                 @test all(iszero, rq[1:5, 6])
                 @test all(iszero, rq[6, 1:5])
             end
             # The default `pdm` raised before the fix. It now answers a repaired matrix.
-            @test isposdef(cor(GerberCovariance(; t = 1.5, alg = a), Xq))
-            @test isposdef(cor(GerberIQCovariance(; c = 1.5, alg = a), Xq))
+            @test isposdef(cor(GerberCovariance(; t = 1.5, stat = a), Xq))
+            @test isposdef(cor(GerberIQCovariance(; c = 1.5, stat = a), Xq))
         end
 
         # The Smyth-Broby family reaches the same zero through the confusion zone. `c1`
@@ -1119,9 +1131,9 @@
                   SmythBrobyGerber1(), SmythBrobyGerber2(), SmythBrobyCount0(),
                   SmythBrobyCount1(), SmythBrobyCount2())
         for a in sbalgs
-            rq = cor(SmythBrobyCovariance(; c1 = 1.885, alg = a, pdm = nothing), Xq)
+            rq = cor(SmythBrobyCovariance(; c1 = 1.885, stat = a, pdm = nothing), Xq)
             @test isapprox(diag(rq), ones(6))
-            @test isposdef(cor(SmythBrobyCovariance(; c1 = 1.885, alg = a), Xq))
+            @test isposdef(cor(SmythBrobyCovariance(; c1 = 1.885, stat = a), Xq))
         end
 
         # ---- the write is a no-op wherever the asset votes at least once ----------------
@@ -1133,8 +1145,8 @@
         # one and the guard writes nothing there either.
         Xu = randn(StableRNG(495495495), 60, 8)
         for a in galgs
-            for ce in (GerberCovariance(; alg = a, pdm = nothing),
-                       GerberIQCovariance(; alg = a, pdm = nothing))
+            for ce in (GerberCovariance(; stat = a, pdm = nothing),
+                       GerberIQCovariance(; stat = a, pdm = nothing))
                 ru = cor(ce, Xu)
                 @test isapprox(diag(ru), ones(8))
                 rc = copy(ru)
@@ -1143,7 +1155,7 @@
             end
         end
         for a in sbalgs
-            ru = cor(SmythBrobyCovariance(; alg = a, pdm = nothing), Xu)
+            ru = cor(SmythBrobyCovariance(; stat = a, pdm = nothing), Xu)
             @test isapprox(diag(ru), ones(8))
             rc = copy(ru)
             PortfolioOptimisers.comovement_unit_diagonal!(rc)
@@ -1154,10 +1166,10 @@
         # sample the rounding shows. An unconditional write would move `posdef!` onto its
         # other branch for such a matrix.
         for a in (Gerber0(), Gerber1())
-            @test diag(cor(GerberCovariance(; alg = a, pdm = nothing), Xu)) == ones(8)
+            @test diag(cor(GerberCovariance(; stat = a, pdm = nothing), Xu)) == ones(8)
         end
-        @test diag(cor(GerberCovariance(; alg = Gerber2(), pdm = nothing), Xu)) != ones(8)
-        @test isapprox(diag(cor(GerberCovariance(; alg = Gerber2(), pdm = nothing), Xu)),
+        @test diag(cor(GerberCovariance(; stat = Gerber2(), pdm = nothing), Xu)) != ones(8)
+        @test isapprox(diag(cor(GerberCovariance(; stat = Gerber2(), pdm = nothing), Xu)),
                        ones(8))
 
         # ---- the function writes a zero diagonal entry and nothing else -----------------
@@ -1182,7 +1194,7 @@
         # answer does not move. It now follows from a unit correlation diagonal.
         sdqr = vec(std(GerberCovariance().ve, Xq; dims = 1))
         for a in galgs
-            @test isapprox(diag(cov(GerberCovariance(; t = 1.5, alg = a, pdm = nothing),
+            @test isapprox(diag(cov(GerberCovariance(; t = 1.5, stat = a, pdm = nothing),
                                     Xq)), sdqr .^ 2)
         end
     end
@@ -1211,7 +1223,7 @@
         # Both column means are exactly zero, so rows 3 and 4 carry an exactly zero centred
         # return for asset 1. `c3` is wide enough to admit every observation.
         Xs = [2.0 2.0; -2.0 -2.0; 0.0 1.0; 0.0 -1.0]
-        ces(a) = SmythBrobyCovariance(; alg = a, c1 = 0.0, c2 = 0.0, c3 = 1e6,
+        ces(a) = SmythBrobyCovariance(; stat = a, c1 = 0.0, c2 = 0.0, c3 = 1e6,
                                       pdm = nothing,
                                       me = SimpleExpectedReturns(; w = nothing))
         salgs = (SmythBroby0(), SmythBroby1(), SmythBroby2(), SmythBrobyGerber0(),
@@ -1266,7 +1278,7 @@
         # on the same sample and at a positive threshold. Both column sums of `Xs` are
         # exactly zero, so the two zero entries of column 1 centre to exactly zero.
         for c2 in (0.25, 0.5, 1.0), a in salgs
-            ce1 = SmythBrobyCovariance(; alg = a, c1 = 0.0, c2 = c2, c3 = 1e6,
+            ce1 = SmythBrobyCovariance(; stat = a, c1 = 0.0, c2 = c2, c3 = 1e6,
                                        pdm = nothing,
                                        me = SimpleExpectedReturns(; w = nothing))
             @test isapprox(diag(cor(ce1, Xs)), ones(2))
@@ -1322,22 +1334,27 @@
     end
     # A subtype of each of the three Gerber IQ rule families is a callable struct, as a
     # function is (#1878, #2876). One with no call raises a `MethodError`.
-    struct NoCallGerberIQScaler <: PortfolioOptimisers.GerberIQScalerEstimator end
-    struct NoCallGerberIQEps <: PortfolioOptimisers.GerberIQEpsilonEstimator end
-    struct NoCallGerberIQGamma <: PortfolioOptimisers.GerberIQGammaEstimator end
-    struct PairMeanScaler2876 <: PortfolioOptimisers.GerberIQScalerEstimator end
+    struct NoCallGerberIQScaler <: PortfolioOptimisers.AbstractGerberIQScalerEstimator end
+    struct NoCallGerberIQEps <: PortfolioOptimisers.AbstractGerberIQEpsilonEstimator end
+    struct NoCallGerberIQGamma <: PortfolioOptimisers.AbstractGerberIQGammaEstimator end
+    struct PairMeanScaler2876 <: PortfolioOptimisers.AbstractGerberIQScalerEstimator end
     (::PairMeanScaler2876)(sdi, sdj) = ((sdi + sdj) / 2, (sdi + sdj) / 2)
-    struct FixedEps2876 <: PortfolioOptimisers.GerberIQEpsilonEstimator end
+    struct FixedEps2876 <: PortfolioOptimisers.AbstractGerberIQEpsilonEstimator end
     (::FixedEps2876)(X) = size(X, 1) - size(X, 1) / size(X, 2)
-    struct FixedGamma2876 <: PortfolioOptimisers.GerberIQGammaEstimator end
+    struct FixedGamma2876 <: PortfolioOptimisers.AbstractGerberIQGammaEstimator end
     (::FixedGamma2876)(X) = log(2) / size(X, 2)
-    @testset "Gerber IQ: `nothing` is the pair-mean scaler, and a subtype is a callable struct (#1878, #1867, #2876)" begin
-        # `nothing` gives both assets of the pair the mean of their volatilities.
-        @test PortfolioOptimisers.gerber_iq_scaling(nothing, 1.0, 3.0) == (2.0, 2.0)
+    @testset "Gerber IQ: the default scaler is the pair mean, and a subtype is a callable struct (#1878, #1867, #2876, #2923)" begin
+        # The default gives both assets of the pair the mean of their volatilities, bit for
+        # bit the formula that the unset slot held.
+        @test GerberIQCovariance().scaler === PairMeanGerberIQScaler()
+        for (a, b) in ((1.0, 3.0), (0.1, 0.7), (1e-3, 0.2), (0.1f0, 0.7f0))
+            @test PairMeanGerberIQScaler()(a, b) === ((a + b) / 2, (a + b) / 2)
+        end
+        @test_throws TypeError GerberIQCovariance(; scaler = nothing)
         Xg = randn(StableRNG(1878), 60, 4)
         seq = PortfolioOptimisers.FLoops.SequentialEx()
         pair_mean = (sdi, sdj) -> ((sdi + sdj) / 2, (sdi + sdj) / 2)
-        @test cov(GerberIQCovariance(; sc = pair_mean, ex = seq), Xg) ==
+        @test cov(GerberIQCovariance(; scaler = pair_mean, ex = seq), Xg) ==
               cov(GerberIQCovariance(; ex = seq), Xg)
         # The default rules give the default delay and the default rate.
         @test ExpGerberIQDecay().e === SampleShapeGerberIQDelay()
@@ -1346,11 +1363,9 @@
         @test AssetHalfLifeGerberIQRate()(Xg) == log(2) / 4
         # A callable subtype of each family runs through the estimator, and equals the
         # function or the default that it states.
-        @test PortfolioOptimisers.gerber_iq_scaling(PairMeanScaler2876(), 1.0, 3.0) ==
-              (2.0, 2.0)
-        @test PortfolioOptimisers.gerber_iq_eps(FixedEps2876(), Xg) == 45
-        @test PortfolioOptimisers.gerber_iq_gamma(FixedGamma2876(), Xg) == log(2) / 4
-        @test cov(GerberIQCovariance(; sc = PairMeanScaler2876(), ex = seq), Xg) ==
+        @test PortfolioOptimisers.resolve_value(FixedEps2876(), Xg) == 45
+        @test PortfolioOptimisers.resolve_value(FixedGamma2876(), Xg) == log(2) / 4
+        @test cov(GerberIQCovariance(; scaler = PairMeanScaler2876(), ex = seq), Xg) ==
               cov(GerberIQCovariance(; ex = seq), Xg)
         dc = PortfolioOptimisers.regenerate_decay(ExpGerberIQDecay(; e = FixedEps2876(),
                                                                    y = FixedGamma2876()),
@@ -1362,33 +1377,32 @@
                                      ex = seq), Xg) ==
               cov(GerberIQCovariance(; decay = ExpGerberIQDecay(), ex = seq), Xg)
         # A subtype with no call has no method. It got the default in silence before #1878.
-        @test_throws MethodError PortfolioOptimisers.gerber_iq_scaling(NoCallGerberIQScaler(),
-                                                                       1.0, 3.0)
-        @test_throws MethodError cov(GerberIQCovariance(; sc = NoCallGerberIQScaler(),
+        @test_throws MethodError cov(GerberIQCovariance(; scaler = NoCallGerberIQScaler(),
                                                         ex = seq), Xg)
-        @test_throws MethodError PortfolioOptimisers.gerber_iq_eps(NoCallGerberIQEps(), Xg)
-        @test_throws MethodError PortfolioOptimisers.gerber_iq_gamma(NoCallGerberIQGamma(),
-                                                                     Xg)
+        for d in (ExpGerberIQDecay(; e = NoCallGerberIQEps()),
+                  ExpGerberIQDecay(; y = NoCallGerberIQGamma()))
+            @test_throws MethodError PortfolioOptimisers.regenerate_decay(d, Xg)
+        end
     end
     @testset "Regression" begin
-        res = [StepwiseRegression(; alg = ForwardSelection()),
-               StepwiseRegression(; alg = ForwardSelection(), crit = :aic),
-               StepwiseRegression(; alg = ForwardSelection(), crit = :aicc),
-               StepwiseRegression(; alg = ForwardSelection(), crit = :bic),
-               StepwiseRegression(; alg = ForwardSelection(), crit = :r2),
-               StepwiseRegression(; alg = ForwardSelection(), crit = :adjr2),
-               StepwiseRegression(; alg = BackwardElimination()),
-               StepwiseRegression(; alg = BackwardElimination(), crit = :aic),
-               StepwiseRegression(; alg = BackwardElimination(), crit = :aicc),
-               StepwiseRegression(; alg = BackwardElimination(), crit = :bic),
-               StepwiseRegression(; alg = BackwardElimination(), crit = :r2),
-               StepwiseRegression(; alg = BackwardElimination(), crit = :adjr2),
+        res = [StepwiseRegression(; direction = ForwardSelection()),
+               StepwiseRegression(; direction = ForwardSelection(), crit = :aic),
+               StepwiseRegression(; direction = ForwardSelection(), crit = :aicc),
+               StepwiseRegression(; direction = ForwardSelection(), crit = :bic),
+               StepwiseRegression(; direction = ForwardSelection(), crit = :r2),
+               StepwiseRegression(; direction = ForwardSelection(), crit = :adjr2),
+               StepwiseRegression(; direction = BackwardElimination()),
+               StepwiseRegression(; direction = BackwardElimination(), crit = :aic),
+               StepwiseRegression(; direction = BackwardElimination(), crit = :aicc),
+               StepwiseRegression(; direction = BackwardElimination(), crit = :bic),
+               StepwiseRegression(; direction = BackwardElimination(), crit = :r2),
+               StepwiseRegression(; direction = BackwardElimination(), crit = :adjr2),
                DimensionReductionRegression(),
-               DimensionReductionRegression(; retgt = GeneralisedLinearModel(;)),
-               DimensionReductionRegression(; drtgt = PPCA()),
-               StepwiseRegression(; crit = PValue(; t = 1e-15)),
-               StepwiseRegression(; crit = PValue(; t = 1e-15),
-                                  alg = BackwardElimination())]
+               DimensionReductionRegression(; target = GeneralisedLinearModel(;)),
+               DimensionReductionRegression(; dr_target = PPCA()),
+               StepwiseRegression(; crit = PValue(; alpha = 1e-15)),
+               StepwiseRegression(; crit = PValue(; alpha = 1e-15),
+                                  direction = BackwardElimination())]
         df = CSV.read(joinpath(@__DIR__, "./assets/Regression.csv.gz"), DataFrame)
         for (i, re) in pairs(res)
             rr = regression(re, rd)
@@ -1412,38 +1426,38 @@
         for crit in PortfolioOptimisers.STEPWISE_REGRESSION_CRITERIA,
             alg in (ForwardSelection(), BackwardElimination())
 
-            re = StepwiseRegression(; crit = crit, alg = alg,
-                                    tgt = GeneralisedLinearModel())
+            re = StepwiseRegression(; crit = crit, direction = alg,
+                                    target = GeneralisedLinearModel())
             @test isa(regression(re, rd), Regression)
         end
         # The default variant is :devianceratio, which matches the classical R² of the
         # LinearModel path for the default Normal() response.
         for crit in PortfolioOptimisers.MAX_VAL_STEPWISE_REGRESSION_CRITERIA
             r1 = regression(StepwiseRegression(; crit = crit,
-                                               tgt = GeneralisedLinearModel()), rd)
+                                               target = GeneralisedLinearModel()), rd)
             r2 = regression(StepwiseRegression(; crit = crit,
-                                               tgt = GeneralisedLinearModel(;
-                                                                            variant = :devianceratio)),
+                                               target = GeneralisedLinearModel(;
+                                                                               variant = :devianceratio)),
                             rd)
             @test isapprox(r1.M, r2.M)
         end
         # Every variant of the wider set is accepted by :r2.
         for variant in PortfolioOptimisers.PSEUDO_R2_VARIANTS
             re = StepwiseRegression(; crit = :r2,
-                                    tgt = GeneralisedLinearModel(; variant = variant))
+                                    target = GeneralisedLinearModel(; variant = variant))
             @test isa(regression(re, rd), Regression)
         end
         # :adjr2 accepts the narrower set only.
         for variant in PortfolioOptimisers.ADJUSTED_PSEUDO_R2_VARIANTS
             re = StepwiseRegression(; crit = :adjr2,
-                                    tgt = GeneralisedLinearModel(; variant = variant))
+                                    target = GeneralisedLinearModel(; variant = variant))
             @test isa(regression(re, rd), Regression)
         end
         for variant in setdiff(PortfolioOptimisers.PSEUDO_R2_VARIANTS,
                                PortfolioOptimisers.ADJUSTED_PSEUDO_R2_VARIANTS)
             @test_throws ArgumentError StepwiseRegression(; crit = :adjr2,
-                                                          tgt = GeneralisedLinearModel(;
-                                                                                       variant = variant))
+                                                          target = GeneralisedLinearModel(;
+                                                                                          variant = variant))
         end
         # The criterion symbol and the variant symbol are both checked at construction.
         @test_throws ArgumentError StepwiseRegression(; crit = :nonesuch)
@@ -1458,7 +1472,8 @@
                                           pw).variant == :McFadden
     end
     @testset "Coskewness" begin
-        skes = [Coskewness(; alg = FullMoment()), Coskewness(; alg = SemiMoment())]
+        skes = [Coskewness(; deviation = FullDeviation()),
+                Coskewness(; deviation = DownsideDeviation())]
         df = CSV.read(joinpath(@__DIR__, "./assets/coskewness.csv.gz"), DataFrame)
         for (i, ske) in pairs(skes)
             sk, v = coskewness(ske, rd.X'; dims = 2)
@@ -1470,10 +1485,10 @@
             @test success
         end
         @test (nothing, nothing) === coskewness(nothing)
-        sk0 = Coskewness(; alg = SemiMoment())
+        sk0 = Coskewness(; deviation = DownsideDeviation())
         sk = PortfolioOptimisers.factory(sk0, ew)
         @test sk.me.w === ew
-        @test sk.alg === sk0.alg
+        @test sk.deviation === sk0.deviation
 
         sk, v = coskewness(factory(Coskewness(), pw), rd.X)
         @test isapprox([vec(sk); vec(v)], df[!, 1])
@@ -1486,7 +1501,8 @@
         @test isapprox(V0, V)
     end
     @testset "Cokurtosis" begin
-        ktes = [Cokurtosis(; alg = FullMoment()), Cokurtosis(; alg = SemiMoment())]
+        ktes = [Cokurtosis(; deviation = FullDeviation()),
+                Cokurtosis(; deviation = DownsideDeviation())]
         df = CSV.read(joinpath(@__DIR__, "./assets/cokurtosis.csv.gz"), DataFrame)
         for (i, kte) in pairs(ktes)
             kt = cokurtosis(kte, rd.X'; dims = 2)
@@ -1498,10 +1514,10 @@
             @test success
         end
         @test isnothing(cokurtosis(nothing))
-        kt0 = Cokurtosis(; alg = SemiMoment())
+        kt0 = Cokurtosis(; deviation = DownsideDeviation())
         kt = PortfolioOptimisers.factory(kt0, ew)
         @test kt.me.w === ew
-        @test kt.alg === kt0.alg
+        @test kt.deviation === kt0.deviation
 
         kt = cokurtosis(factory(Cokurtosis(), pw), rd.X)
         @test isapprox(vec(kt), df[!, 1])
@@ -1628,10 +1644,12 @@
                                                                   MatrixProcessing())
         @test !isapprox(V462cp, V462cn)
 
-        # --- SemiMoment against FullMoment ------------------------------------
+        # --- DownsideDeviation against FullDeviation ------------------------------------
         Yneg462 = min.(Y462, 0.0)
-        cskews462, Vs462 = coskewness(Coskewness(; mp = mp462, alg = SemiMoment()), X462)
-        ckurts462 = cokurtosis(Cokurtosis(; mp = mp462, alg = SemiMoment()), X462)
+        cskews462, Vs462 = coskewness(Coskewness(; mp = mp462,
+                                                 deviation = DownsideDeviation()), X462)
+        ckurts462 = cokurtosis(Cokurtosis(; mp = mp462, deviation = DownsideDeviation()),
+                               X462)
         @test isapprox(cskews462, comoment3(Yneg462))
         @test isapprox(ckurts462, comoment4(Yneg462))
         @test isapprox(Vs462, negspec(cskews462))
@@ -1669,13 +1687,14 @@
         @test isnothing(cokurtosis(nothing, X462))
     end
     @testset "Distance" begin
-        des = [Distance(; alg = SimpleAbsoluteDistance()),
-               DistanceDistance(; alg = SimpleAbsoluteDistance()),
-               Distance(; alg = LogDistance()), DistanceDistance(; alg = LogDistance())]
-        desg = [Distance(; power = 1, alg = SimpleAbsoluteDistance()),
-                DistanceDistance(; power = 1, alg = SimpleAbsoluteDistance()),
-                Distance(; power = 1, alg = LogDistance()),
-                DistanceDistance(; power = 1, alg = LogDistance())]
+        des = [Distance(; transform = SimpleAbsoluteDistance()),
+               DistanceDistance(; transform = SimpleAbsoluteDistance()),
+               Distance(; transform = LogDistance()),
+               DistanceDistance(; transform = LogDistance())]
+        desg = [Distance(; power = 1, transform = SimpleAbsoluteDistance()),
+                DistanceDistance(; power = 1, transform = SimpleAbsoluteDistance()),
+                Distance(; power = 1, transform = LogDistance()),
+                DistanceDistance(; power = 1, transform = LogDistance())]
         df = CSV.read(joinpath(@__DIR__, "./assets/distance1.csv.gz"), DataFrame)
         ce = PortfolioOptimisersCovariance()
         for (i, (de, deg)) in enumerate(zip(des, desg))
@@ -1707,8 +1726,8 @@
         nonsquare = rand(3, 4)
         for alg in (SimpleDistance(), SimpleAbsoluteDistance(), LogDistance(),
                     CorrelationDistance())
-            @test_throws DimensionMismatch distance(Distance(; alg = alg), nonsquare)
-            @test_throws DimensionMismatch distance(Distance(; power = 1, alg = alg),
+            @test_throws DimensionMismatch distance(Distance(; transform = alg), nonsquare)
+            @test_throws DimensionMismatch distance(Distance(; power = 1, transform = alg),
                                                     nonsquare)
         end
         # Kernel exercised directly through the matrix entry point on a hand-built
@@ -1717,35 +1736,36 @@
                0.5 1.0 0.0
                -0.5 0.0 1.0]
         # SimpleDistance: sqrt((1 - rho) / 2)
-        @test distance(Distance(; alg = SimpleDistance()), rho) ≈ sqrt.((1 .- rho) ./ 2)
+        @test distance(Distance(; transform = SimpleDistance()), rho) ≈
+              sqrt.((1 .- rho) ./ 2)
         # CorrelationDistance: sqrt(clamp(1 - rho, 0, 1)) — the -0.5 entry clamps to 1.
-        @test distance(Distance(; alg = CorrelationDistance()), rho) ≈
+        @test distance(Distance(; transform = CorrelationDistance()), rho) ≈
               sqrt.(clamp.(1 .- rho, 0, 1))
         # SimpleAbsoluteDistance: abs-guard folds the sign, then sqrt(1 - |rho|).
-        @test distance(Distance(; alg = SimpleAbsoluteDistance()), rho) ≈
+        @test distance(Distance(; transform = SimpleAbsoluteDistance()), rho) ≈
               sqrt.(1 .- abs.(rho))
         # LogDistance: -log(|rho|); the off-diagonal 0.5 gives -log(0.5).
-        @test distance(Distance(; alg = LogDistance()), rho) ≈ -log.(abs.(rho))
+        @test distance(Distance(; transform = LogDistance()), rho) ≈ -log.(abs.(rho))
         # Power path: SimpleDistance p=2 is even, scale = 1.
-        @test distance(Distance(; power = 2, alg = SimpleDistance()), rho) ≈
+        @test distance(Distance(; power = 2, transform = SimpleDistance()), rho) ≈
               sqrt.(clamp.(1 .- rho .^ 2, 0, 1))
         # A covariance matrix (diagonal ≠ 1) is coerced to correlation, and must
         # still be square.
         cov = [4.0 1.0; 1.0 9.0]
-        @test distance(Distance(; alg = CorrelationDistance()), cov) ≈
-              distance(Distance(; alg = CorrelationDistance()), [1.0 1/6; 1/6 1.0])
-        @test_throws DimensionMismatch distance(Distance(; alg = SimpleDistance()),
+        @test distance(Distance(; transform = CorrelationDistance()), cov) ≈
+              distance(Distance(; transform = CorrelationDistance()), [1.0 1/6; 1/6 1.0])
+        @test_throws DimensionMismatch distance(Distance(; transform = SimpleDistance()),
                                                 rand(2, 3))
     end
     @testset "Canonical Distance" begin
-        ces = [Covariance(; alg = FullMoment()), SpearmanCovariance(), KendallCovariance(),
-               MutualInformationCovariance(), DistanceCovariance(),
+        ces = [Covariance(; deviation = FullDeviation()), SpearmanCovariance(),
+               KendallCovariance(), MutualInformationCovariance(), DistanceCovariance(),
                LowerTailDependenceCovariance(),
                GerberCovariance(; me = CustomValueExpectedReturns()),
                SmythBrobyCovariance(), MutualInformationCovariance(; bins = 3)]
         df = CSV.read(joinpath(@__DIR__, "./assets/CanonicalDistance.csv.gz"), DataFrame)
-        de = Distance(; alg = CanonicalDistance())
-        deg = Distance(; power = 1, alg = CanonicalDistance())
+        de = Distance(; transform = CanonicalDistance())
+        deg = Distance(; power = 1, transform = CanonicalDistance())
         for (i, ce) in pairs(ces)
             cei = PortfolioOptimisersCovariance(; ce = ce)
             r1, d1 = cor_and_dist(de, cei, rd.X'; dims = 2)
@@ -1758,13 +1778,15 @@
                 @test isapprox(d1, distance(de, ce, rd.X'; dims = 2))
                 @test isapprox(d1, distance(de, cei, rd.X'; dims = 2))
                 distance(Distance(;
-                                  alg = VariationOfInformationDistance(; bins = ce.bins,
-                                                                       normalise = ce.normalise)),
+                                  transform = VariationOfInformationDistance(;
+                                                                             bins = ce.bins,
+                                                                             normalise = ce.normalise)),
                          cov(ce, rd.X'; dims = 2), rd.X'; dims = 2)
             elseif isa(ce, DistanceCovariance)
-                distance(Distance(; alg = CorrelationDistance(;)), cov(cei, rd.X), rd.X)
+                distance(Distance(; transform = CorrelationDistance(;)), cov(cei, rd.X),
+                         rd.X)
             elseif isa(ce, LowerTailDependenceCovariance)
-                distance(Distance(; alg = LogDistance()), cov(cei, rd.X), rd.X)
+                distance(Distance(; transform = LogDistance()), cov(cei, rd.X), rd.X)
             else
                 distance(de, cov(cei, rd.X), rd.X)
             end
@@ -1774,14 +1796,16 @@
                 @test isapprox(d1, distance(deg, ce, rd.X))
                 @test isapprox(d1, distance(deg, cei, rd.X))
                 distance(Distance(; power = 1,
-                                  alg = VariationOfInformationDistance(; bins = ce.bins,
-                                                                       normalise = ce.normalise)),
+                                  transform = VariationOfInformationDistance(;
+                                                                             bins = ce.bins,
+                                                                             normalise = ce.normalise)),
                          cov(ce, rd.X'; dims = 2), rd.X'; dims = 2)
             elseif isa(ce, DistanceCovariance)
-                distance(Distance(; power = 1, alg = CorrelationDistance(;)), cov(ce, rd.X),
-                         rd.X)
+                distance(Distance(; power = 1, transform = CorrelationDistance(;)),
+                         cov(ce, rd.X), rd.X)
             elseif isa(ce, LowerTailDependenceCovariance)
-                distance(Distance(; power = 1, alg = LogDistance()), cov(ce, rd.X), rd.X)
+                distance(Distance(; power = 1, transform = LogDistance()), cov(ce, rd.X),
+                         rd.X)
             else
                 distance(deg, cov(ce, rd.X), rd.X)
             end
@@ -1800,8 +1824,8 @@
 
         df = CSV.read(joinpath(@__DIR__, "./assets/CanonicalDistanceDistance.csv.gz"),
                       DataFrame)
-        de = DistanceDistance(; alg = CanonicalDistance())
-        deg = DistanceDistance(; power = 1, alg = CanonicalDistance())
+        de = DistanceDistance(; transform = CanonicalDistance())
+        deg = DistanceDistance(; power = 1, transform = CanonicalDistance())
         for (i, ce) in pairs(ces)
             cei = PortfolioOptimisersCovariance(; ce = ce)
             r1, d1 = cor_and_dist(de, cei, rd.X'; dims = 2)
@@ -1811,31 +1835,32 @@
             d3 = distance(de, cei, rd.X)
             d4 = if isa(ce, MutualInformationCovariance)
                 distance(DistanceDistance(;
-                                          alg = VariationOfInformationDistance(;
-                                                                               bins = ce.bins,
-                                                                               normalise = ce.normalise)),
+                                          transform = VariationOfInformationDistance(;
+                                                                                     bins = ce.bins,
+                                                                                     normalise = ce.normalise)),
                          cov(ce, rd.X'; dims = 2), rd.X'; dims = 2)
             elseif isa(ce, DistanceCovariance)
-                distance(DistanceDistance(; alg = CorrelationDistance(;)), cov(cei, rd.X),
-                         rd.X)
+                distance(DistanceDistance(; transform = CorrelationDistance(;)),
+                         cov(cei, rd.X), rd.X)
             elseif isa(ce, LowerTailDependenceCovariance)
-                distance(DistanceDistance(; alg = LogDistance()), cov(cei, rd.X), rd.X)
+                distance(DistanceDistance(; transform = LogDistance()), cov(cei, rd.X),
+                         rd.X)
             else
                 distance(de, cov(cei, rd.X), rd.X)
             end
             d5 = distance(deg, ce, rd.X)
             d6 = if isa(ce, MutualInformationCovariance)
                 distance(DistanceDistance(; power = 1,
-                                          alg = VariationOfInformationDistance(;
-                                                                               bins = ce.bins,
-                                                                               normalise = ce.normalise)),
+                                          transform = VariationOfInformationDistance(;
+                                                                                     bins = ce.bins,
+                                                                                     normalise = ce.normalise)),
                          cov(ce, rd.X), rd.X)
             elseif isa(ce, DistanceCovariance)
-                distance(DistanceDistance(; power = 1, alg = CorrelationDistance(;)),
+                distance(DistanceDistance(; power = 1, transform = CorrelationDistance(;)),
                          cov(ce, rd.X), rd.X)
             elseif isa(ce, LowerTailDependenceCovariance)
-                distance(DistanceDistance(; power = 1, alg = LogDistance()), cov(ce, rd.X),
-                         rd.X)
+                distance(DistanceDistance(; power = 1, transform = LogDistance()),
+                         cov(ce, rd.X), rd.X)
             else
                 distance(deg, cov(ce, rd.X), rd.X)
             end
@@ -1879,7 +1904,7 @@
                                                 mp = PortfolioOptimisers.MatrixProcessing(;
                                                                                           dt = Detone())))
 
-            @test all(iszero, diag(distance(Distance(; alg = a), c, Xd)))
+            @test all(iszero, diag(distance(Distance(; transform = a), c, Xd)))
         end
         # The correlation diagonal is one by definition, and `Denoise` now leaves it exact.
         cdn = PortfolioOptimisersCovariance(;
@@ -1927,31 +1952,31 @@
              (CorrelationDistance(), hC)), p in (nothing, 1, 2, 3, 4)
 
             R = isa(a, Union{SimpleAbsoluteDistance, LogDistance}) ? abs.(rhos) : rhos
-            @test distance(Distance(; power = p, alg = a), rhos) ==
+            @test distance(Distance(; power = p, transform = a), rhos) ==
                   [h(R[i, j], p) for i in axes(R, 1), j in axes(R, 2)]
         end
         # --- `power = 1` is the neutral position of the knob, for every algorithm ---
         for a in (SimpleDistance(), SimpleAbsoluteDistance(), LogDistance(),
                   CorrelationDistance())
-            @test distance(Distance(; power = 1, alg = a), rhos) ==
-                  distance(Distance(; alg = a), rhos)
+            @test distance(Distance(; power = 1, transform = a), rhos) ==
+                  distance(Distance(; transform = a), rhos)
         end
         # --- `SimpleDistance`'s scale is 1 / (1 - min rho^p) over |rho| <= 1 ---
         for p in 1:6
             b = [-1.0, 0.0, 1.0] .^ p
             sc = 1 / (1 - minimum(b))
-            @test distance(Distance(; power = p, alg = SimpleDistance()), rhos) ==
+            @test distance(Distance(; power = p, transform = SimpleDistance()), rhos) ==
                   sqrt.(clamp.(sc .* (1 .- rhos .^ p), 0, 1))
         end
         # --- the two identities, on a non-negative correlation where they hold ---
         rhop = abs.(rhos)
-        DS = distance(Distance(; alg = SimpleDistance()), rhop)
-        DC = distance(Distance(; alg = CorrelationDistance()), rhop)
-        DA = distance(Distance(; alg = SimpleAbsoluteDistance()), rhop)
+        DS = distance(Distance(; transform = SimpleDistance()), rhop)
+        DC = distance(Distance(; transform = CorrelationDistance()), rhop)
+        DA = distance(Distance(; transform = SimpleAbsoluteDistance()), rhop)
         @test isapprox(DC, sqrt(2) .* DS)
         @test DC == DA
         # --- and their failure on the negative half: `CorrelationDistance` saturates at 1 ---
-        DCs = distance(Distance(; alg = CorrelationDistance()), rhos)
+        DCs = distance(Distance(; transform = CorrelationDistance()), rhos)
         neg = rhos .< 0
         @test any(neg)
         @test all(isone, DCs[neg])
@@ -1967,16 +1992,17 @@
             @test PortfolioOptimisers._absguard(M) == abs.(M)
         end
         # --- `LogDistance` at an exactly-zero correlation is `Inf`, and `max` does not hide it ---
-        @test distance(Distance(; alg = LogDistance()), withzero)[1, 2] == Inf
-        @test distance(Distance(; power = 3, alg = LogDistance()), withzero)[1, 2] == Inf
+        @test distance(Distance(; transform = LogDistance()), withzero)[1, 2] == Inf
+        @test distance(Distance(; power = 3, transform = LogDistance()), withzero)[1, 2] ==
+              Inf
         # --- the guard reads the magnitude: -0.5 and +0.5 give the same distance ---
-        @test distance(Distance(; alg = LogDistance()), signed) ==
-              distance(Distance(; alg = LogDistance()), nonneg)
+        @test distance(Distance(; transform = LogDistance()), signed) ==
+              distance(Distance(; transform = LogDistance()), nonneg)
         # --- the clamp keeps a correlation from round-off a real number ---
         for alg in (SimpleDistance(), SimpleAbsoluteDistance(), LogDistance(),
                     CorrelationDistance())
             for M in ([1.0 1+1e-12; 1+1e-12 1.0], [1.0 -1-1e-12; -1-1e-12 1.0])
-                D = distance(Distance(; alg = alg), M)
+                D = distance(Distance(; transform = alg), M)
                 @test all(isfinite, D)
                 @test all(>=(0), D)
             end
@@ -1991,23 +2017,24 @@
         for a in (SimpleDistance(), SimpleAbsoluteDistance(), LogDistance(),
                   CorrelationDistance()), p in (nothing, 2, 3)
 
-            @test isapprox(distance(Distance(; power = p, alg = a), Sig),
-                           distance(Distance(; power = p, alg = a), rhos))
+            @test isapprox(distance(Distance(; power = p, transform = a), Sig),
+                           distance(Distance(; power = p, transform = a), rhos))
         end
         # --- the element type survives the transform, `SimpleDistance` included ---
         rho32 = Float32.(rhos)
         for a in (SimpleDistance(), SimpleAbsoluteDistance(), LogDistance(),
                   CorrelationDistance()), p in (nothing, 2, 3)
 
-            @test eltype(distance(Distance(; power = p, alg = a), rho32)) === Float32
+            @test eltype(distance(Distance(; power = p, transform = a), rho32)) === Float32
         end
-        @test eltype(distance(Distance(; alg = SimpleDistance()), [1 0; 0 1])) === Float64
+        @test eltype(distance(Distance(; transform = SimpleDistance()), [1 0; 0 1])) ===
+              Float64
         # --- every `CanonicalDistance` redirect, wrapped and bare ---
         cemi = MutualInformationCovariance(; bins = 7, normalise = false)
         celtd = LowerTailDependenceCovariance()
         cedc = DistanceCovariance()
         cepl = Covariance()
-        can = Distance(; alg = CanonicalDistance())
+        can = Distance(; transform = CanonicalDistance())
         for (ce, expect) in
             ((cemi, VariationOfInformationDistance(; bins = 7, normalise = false)),
              (PortfolioOptimisersCovariance(; ce = cemi),
@@ -2018,10 +2045,11 @@
              (PortfolioOptimisersCovariance(; ce = cedc), CorrelationDistance()),
              (cepl, SimpleDistance()),
              (PortfolioOptimisersCovariance(; ce = cepl), SimpleDistance()))
-            @test distance(can, ce, Xs) == distance(Distance(; alg = expect), ce, Xs)
+            @test distance(can, ce, Xs) == distance(Distance(; transform = expect), ce, Xs)
         end
         # --- the `bins` and `normalise` copy is load-bearing ---
-        Ddefault = distance(Distance(; alg = VariationOfInformationDistance()), cemi, Xs)
+        Ddefault = distance(Distance(; transform = VariationOfInformationDistance()), cemi,
+                            Xs)
         @test !isapprox(distance(can, cemi, Xs), Ddefault)
         @test !isapprox(distance(can, PortfolioOptimisersCovariance(; ce = cemi), Xs),
                         Ddefault)
@@ -2030,9 +2058,9 @@
                    PortfolioOptimisersCovariance(; ce = celtd), cedc,
                    PortfolioOptimisersCovariance(; ce = cedc),
                    PortfolioOptimisersCovariance(; ce = cepl)),
-            de in (Distance(; alg = SimpleDistance()),
-                   Distance(; power = 3, alg = SimpleAbsoluteDistance()), can,
-                   Distance(; power = 2, alg = CanonicalDistance()))
+            de in (Distance(; transform = SimpleDistance()),
+                   Distance(; power = 3, transform = SimpleAbsoluteDistance()), can,
+                   Distance(; power = 2, transform = CanonicalDistance()))
 
             r, D = cor_and_dist(de, ce, Xs)
             @test D == distance(de, ce, Xs)
@@ -2040,10 +2068,11 @@
         end
         # --- `dims` on the variation-of-information route, and the `power` it raises ---
         devi = Distance(;
-                        alg = VariationOfInformationDistance(; bins = 7, normalise = false))
+                        transform = VariationOfInformationDistance(; bins = 7,
+                                                                   normalise = false))
         devi3 = Distance(; power = 3,
-                         alg = VariationOfInformationDistance(; bins = 7,
-                                                              normalise = false))
+                         transform = VariationOfInformationDistance(; bins = 7,
+                                                                    normalise = false))
         D1 = distance(devi, nothing, Xs; dims = 1)
         @test D1 == distance(devi, nothing, permutedims(Xs); dims = 2)
         @test D1 == PortfolioOptimisers.variation_info(Xs, 7, false)
@@ -2078,8 +2107,8 @@
         for (power, alg) in
             ((nothing, SimpleDistance()), (2, SimpleAbsoluteDistance()), (3, LogDistance()),
              (nothing, CorrelationDistance()))
-            dd = DistanceDistance(; power = power, alg = alg)
-            base = Distance(; power = power, alg = alg)
+            dd = DistanceDistance(; power = power, transform = alg)
+            base = Distance(; power = power, transform = alg)
             @test distance(dd, ced, Xd) ==
                   Dist.pairwise(Dist.Euclidean(), distance(base, ced, Xd))
             @test distance(dd, Cd) == Dist.pairwise(Dist.Euclidean(), distance(base, Cd))
@@ -2115,12 +2144,13 @@
         @test size(distance(dda, Cd)) == (6, 3)
         # --- the `CanonicalDistance` redirect happens inside step 1 ---
         cemi = MutualInformationCovariance()
-        ddc = DistanceDistance(; alg = CanonicalDistance())
+        ddc = DistanceDistance(; transform = CanonicalDistance())
         @test distance(ddc, cemi, Xd) == Dist.pairwise(Dist.Euclidean(),
-                                                       distance(Distance(; alg = CanonicalDistance()), cemi, Xd))
+                                                       distance(Distance(; transform = CanonicalDistance()), cemi, Xd))
         # There is no covariance estimator on the matrix route, so the redirect table
         # cannot select a row and its `SimpleDistance` fallback is taken.
-        @test distance(ddc, Cd) == distance(DistanceDistance(; alg = SimpleDistance()), Cd)
+        @test distance(ddc, Cd) ==
+              distance(DistanceDistance(; transform = SimpleDistance()), Cd)
         # --- `power = 1` reproduces the base distance, so it equals `power = nothing` ---
         @test distance(DistanceDistance(; power = 1), Cd) ==
               distance(DistanceDistance(; power = nothing), Cd)
@@ -2197,7 +2227,8 @@
         # --- the semi-moment target is the mean, and the divisor stays `T - 1` ---
         Xsm = [0.01 0.02; 0.03 0.04; 0.02 0.03]
         let mu = mean(Xsm; dims = 1), Y = min.(Xsm .- mu, 0.0)
-            @test cov(Covariance(; alg = SemiMoment()), Xsm) == Y'Y / (size(Xsm, 1) - 1)
+            @test cov(Covariance(; deviation = DownsideDeviation()), Xsm) ==
+                  Y'Y / (size(Xsm, 1) - 1)
         end
         # --- the fallback variance and standard deviation read the covariance diagonal ---
         @test vec(var(Covariance(), Xsm)) == diag(cov(Covariance(), Xsm))
@@ -2276,7 +2307,7 @@
             sd = vec(std(ve, Xs))
             Xd = Xs .- mean(Xs; dims = 1)
             for alg in (Gerber0(), Gerber1(), Gerber2())
-                ce = GerberCovariance(; ve = ve, alg = alg)
+                ce = GerberCovariance(; ve = ve, stat = alg)
                 R = PortfolioOptimisers.gerber(ce, Xd, reshape(sd, 1, :), nothing)
                 @test all(isfinite, R) && isapprox(cor(ce, Xs), R; rtol = 1e-10)
                 @test isapprox(cov(ce, Xs), cor2cov(R, sd); rtol = 1e-10)
@@ -2284,7 +2315,8 @@
             # The counts of one pair, by hand.
             m1, m3 = (ifelse.(abs.(Xd[:, i]) .>= 0.5 * sd[i], sign.(Xd[:, i]), 0.0)
                       for i in (1, 3))
-            r13 = cor(GerberCovariance(; ve = ve, alg = Gerber0(), pdm = nothing), Xs)[1, 3]
+            r13 = cor(GerberCovariance(; ve = ve, stat = Gerber0(), pdm = nothing), Xs)[1,
+                                                                                        3]
             @test r13 ≈ dot(m1, m3) / dot(abs.(m1), abs.(m3))
         end
         # A matrix and a covariance estimator still pass the `sigma` slot.
@@ -2297,8 +2329,8 @@
                                  order = (:pdm, :dn))
         mp_dt = MatrixProcessing(; pdm = PositiveDefinite(), dt = Detone(),
                                  order = (:pdm, :dt))
-        mp_al = MatrixProcessing(; pdm = PositiveDefinite(), alg = nothing,
-                                 order = (:pdm, :alg))
+        mp_al = MatrixProcessing(; pdm = PositiveDefinite(), custom = nothing,
+                                 order = (:pdm, :custom))
         function processed(mp, X)
             s = Matrix(cov(Covariance(), X))
             matrix_processing!(mp, s, X)
@@ -2524,7 +2556,7 @@
         @test 11 isa PO.Int_Bin
         @test HacineGharbiRavier() isa PO.Int_Bin
         #=
-        A `BinWidthBins` divides the range by the width. The self pair takes one variable's
+        An `AbstractBinWidthBins` divides the range by the width. The self pair takes one variable's
         count; an off-diagonal pair takes the LARGER of the two.
         =#
         k1 = (maximum(xh) - minimum(xh)) / sc
@@ -2809,9 +2841,9 @@
         PMFG needs nine assets or more, so this part reads ten.
         =#
         mp = MatrixProcessing(;
-                              alg = LoGo(;
-                                         de = Distance(;
-                                                       alg = VariationOfInformationDistance())))
+                              custom = LoGo(;
+                                            de = Distance(;
+                                                          transform = VariationOfInformationDistance())))
         Zl = randn(StableRNG(24620), 240, 10)
         Zlg = copy(Zl)
         Zlg[1:30, 2] .= NaN
@@ -2887,8 +2919,8 @@ end
     @test WindowedExpectedReturns() isa PortfolioOptimisers.AbstractExpectedReturnsEstimator
     @test WindowedCovariance() isa PortfolioOptimisers.AbstractCovarianceEstimator
     @test WindowedVariance() isa PortfolioOptimisers.AbstractVarianceEstimator
-    @test WindowedCoskewness() isa PortfolioOptimisers.CoskewnessEstimator
-    @test WindowedCokurtosis() isa PortfolioOptimisers.CokurtosisEstimator
+    @test WindowedCoskewness() isa PortfolioOptimisers.AbstractCoskewnessEstimator
+    @test WindowedCokurtosis() isa PortfolioOptimisers.AbstractCokurtosisEstimator
 
     # `factory` propagates weights into the inner estimator and replaces `w`; `window`
     # passes through untouched. Uniform across the family.
@@ -3403,7 +3435,8 @@ end
                  (0.02, (X; dims = 1, kwargs...) -> fill(0.02, size(X, 3 - dims))))
         readers = ((me, X, dims) -> cov(Covariance(; me = me), X; dims = dims),
                    (me, X, dims) -> cor(Covariance(; me = me), X; dims = dims),
-                   (me, X, dims) -> cov(Covariance(; me = me, alg = SemiMoment()), X;
+                   (me, X, dims) -> cov(Covariance(; me = me,
+                                                   deviation = DownsideDeviation()), X;
                                         dims = dims),
                    (me, X, dims) -> var(SimpleVariance(; me = me), X; dims = dims),
                    (me, X, dims) -> std(SimpleVariance(; me = me), X; dims = dims),
@@ -3437,7 +3470,7 @@ end
                 return mean(ShrunkExpectedReturns(;
                                                   me = CustomValueExpectedReturns(;
                                                                                   val = val),
-                                                  alg = alg), Xt; dims = dims)
+                                                  shr = alg), Xt; dims = dims)
             end
             @test size(mus[2]) == (isone(dims) ? (1, 4) : (4, 1))
             @test isapprox(mus[2], mus[1]; rtol = 1e-10)
@@ -3529,12 +3562,14 @@ end
                 a_js = (N460 * mean(evals460) - 2 * maximum(evals460)) /
                        (T460 * dot(mb, mb))
                 @test isapprox(vec(mean(ShrunkExpectedReturns(;
-                                                              alg = JamesStein(; tgt = tgt)),
+                                                              shr = JamesStein(;
+                                                                               target = tgt)),
                                         X460)), (1 - a_js) * vm + a_js * b)
 
                 a_bs = (N460 + 2) / ((N460 + 2) + T460 * dot(mb, isigma460, mb))
                 @test isapprox(vec(mean(ShrunkExpectedReturns(;
-                                                              alg = BayesStein(; tgt = tgt)),
+                                                              shr = BayesStein(;
+                                                                               target = tgt)),
                                         X460)), (1 - a_bs) * vm + a_bs * b)
 
                 u = dot(vm, isigma460, vm)
@@ -3545,8 +3580,8 @@ end
                 # Equation 3.45 of Cajas (2025) divides by `u`, and the method copied it.
                 b_bop = (1 - a_bop) * w / v
                 r_bop = vec(mean(ShrunkExpectedReturns(;
-                                                       alg = BodnarOkhrinParolya(;
-                                                                                 tgt = tgt)),
+                                                       shr = BodnarOkhrinParolya(;
+                                                                                 target = tgt)),
                                  X460))
                 @test isapprox(r_bop, a_bop * vm + b_bop * b)
                 # `beta * b` is the projection of `(1 - alpha) * mu` onto the target in the
@@ -3562,7 +3597,7 @@ end
             # uncovered code before #460.
             Xt460 = permutedims(X460)
             for alg in algs460, tgt in tgts460
-                me = ShrunkExpectedReturns(; alg = alg(; tgt = tgt))
+                me = ShrunkExpectedReturns(; shr = alg(; target = tgt))
                 r1 = mean(me, X460; dims = 1)
                 r2 = mean(me, Xt460; dims = 2)
                 @test size(r1) == (1, N460)
@@ -3582,7 +3617,8 @@ end
                 mb = vm - b
                 a_bs = (N460 + 2) / ((N460 + 2) + T460 * dot(mb, isigma460, mb))
                 @test 0 < a_bs <= 1
-                r = vec(mean(ShrunkExpectedReturns(; alg = BayesStein(; tgt = tgt)), X460))
+                r = vec(mean(ShrunkExpectedReturns(; shr = BayesStein(; target = tgt)),
+                             X460))
                 @test all(min.(vm, b) .- sqrt(eps()) .<= r .<= max.(vm, b) .+ sqrt(eps()))
             end
             # The raw James-Stein intensity is convex on this sample, and the
@@ -3608,7 +3644,7 @@ end
             rng_eq = StableRNG(24680)
             Xeq = randn(rng_eq, 60, 4) ./ 100
             Xeq .-= mean(Xeq; dims = 1)
-            me_eq = ShrunkExpectedReturns(; alg = BayesStein())
+            me_eq = ShrunkExpectedReturns(; shr = BayesStein())
             mu_eq = mean(me_eq.me, Xeq; dims = 1)
             b_eq = collect(PortfolioOptimisers.target_mean(GrandMean(), mu_eq,
                                                            cov(me_eq.ce, Xeq; dims = 1)))
@@ -3632,8 +3668,8 @@ end
             @test all(a -> isapprox(a, first(alphas)), alphas)
             results = map(tgts460) do tgt
                 return vec(mean(ShrunkExpectedReturns(;
-                                                      alg = BodnarOkhrinParolya(;
-                                                                                tgt = tgt)),
+                                                      shr = BodnarOkhrinParolya(;
+                                                                                target = tgt)),
                                 X460))
             end
             @test isapprox(results[1], results[2])
@@ -3663,7 +3699,7 @@ end
                 return m_raw, b_raw, a_raw
             end
             js_mean(X, rule) = vec(mean(ShrunkExpectedReturns(;
-                                                              alg = JamesStein(;
+                                                              shr = JamesStein(;
                                                                                intensity = rule)),
                                         X))
             @test JamesStein().intensity isa UnitIntervalIntensity
@@ -3703,9 +3739,9 @@ end
             # covariance, so no rule moves it.
             for rule in (UnitIntervalIntensity(), NonNegativeIntensity())
                 @test vec(mean(ShrunkExpectedReturns(;
-                                                     alg = BayesStein(; intensity = rule)),
+                                                     shr = BayesStein(; intensity = rule)),
                                X460)) == vec(mean(ShrunkExpectedReturns(;
-                                                                        alg = BayesStein(; intensity = nothing)),
+                                                                        shr = BayesStein(; intensity = nothing)),
                                                   X460))
             end
             # Each rule on a scalar, and a `NaN` that stays a `NaN`.
@@ -3735,7 +3771,7 @@ end
             proj = E.vectors' * d
             function bs_mean(S, rule)
                 return vec(mean(ShrunkExpectedReturns(; ce = FixedMatrixCovariance(S),
-                                                      alg = BayesStein(; intensity = rule)),
+                                                      shr = BayesStein(; intensity = rule)),
                                 X460))
             end
             for a in (2.0, -1.0)
@@ -3752,7 +3788,7 @@ end
                 end
                 @test bs_mean(S, UnitIntervalIntensity()) ==
                       vec(mean(ShrunkExpectedReturns(; ce = FixedMatrixCovariance(S),
-                                                     alg = BayesStein()), X460))
+                                                     shr = BayesStein()), X460))
             end
         end
 
@@ -3767,19 +3803,19 @@ end
             # `MeanSquaredError` never reads the sample mean, so it stays finite there.
             @test all(isfinite,
                       mean(ShrunkExpectedReturns(;
-                                                 alg = JamesStein(;
-                                                                  tgt = MeanSquaredError())),
+                                                 shr = JamesStein(;
+                                                                  target = MeanSquaredError())),
                            X1))
             # At one asset the Cauchy-Schwarz gap `u v - w^2` is exactly zero, so
             # Bodnar-Okhrin-Parolya raises under every target. `T > N` holds here, so the
             # gap guard is the one that fires, and its message names the gap.
             for tgt in tgts460
                 @test_throws DomainError mean(ShrunkExpectedReturns(;
-                                                                    alg = BodnarOkhrinParolya(;
-                                                                                              tgt = tgt)),
+                                                                    shr = BodnarOkhrinParolya(;
+                                                                                              target = tgt)),
                                               X1)
                 err = try
-                    mean(ShrunkExpectedReturns(; alg = BodnarOkhrinParolya(; tgt = tgt)),
+                    mean(ShrunkExpectedReturns(; shr = BodnarOkhrinParolya(; target = tgt)),
                          X1)
                     nothing
                 catch e
@@ -3790,15 +3826,16 @@ end
             # Bayes-Stein has a strictly positive denominator, so it survives one asset.
             for tgt in tgts460
                 @test all(isfinite,
-                          mean(ShrunkExpectedReturns(; alg = BayesStein(; tgt = tgt)), X1))
+                          mean(ShrunkExpectedReturns(; shr = BayesStein(; target = tgt)),
+                               X1))
             end
             # A square returns matrix. `N / (T - N)` is undefined, so the `T > N` guard
             # raises before the coefficients are formed.
             Xsq = X460[1:N460, :]
             for tgt in tgts460
                 @test_throws DomainError mean(ShrunkExpectedReturns(;
-                                                                    alg = BodnarOkhrinParolya(;
-                                                                                              tgt = tgt)),
+                                                                    shr = BodnarOkhrinParolya(;
+                                                                                              target = tgt)),
                                               Xsq)
             end
             # Two observations and five assets. The covariance estimator repairs the
@@ -3806,14 +3843,14 @@ end
             X2 = X460[1:2, :]
             for alg in (JamesStein, BayesStein), tgt in tgts460
                 @test all(isfinite,
-                          mean(ShrunkExpectedReturns(; alg = alg(; tgt = tgt)), X2))
+                          mean(ShrunkExpectedReturns(; shr = alg(; target = tgt)), X2))
             end
             # `T < N` makes `N / (T - N)` negative, which silently flipped the sign of the
             # coefficient before #497. The same guard refuses it.
             for tgt in tgts460
                 @test_throws DomainError mean(ShrunkExpectedReturns(;
-                                                                    alg = BodnarOkhrinParolya(;
-                                                                                              tgt = tgt)),
+                                                                    shr = BodnarOkhrinParolya(;
+                                                                                              target = tgt)),
                                               X2)
             end
         end
@@ -3848,7 +3885,7 @@ end
                 @test m == k .* off
                 S = cov(me460.ce, X0; dims = 1)
                 @test iszero(PortfolioOptimisers.target_mean(GrandMean(), m, S))
-                me = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya())
+                me = ShrunkExpectedReturns(; shr = BodnarOkhrinParolya())
                 r = mean(me, X0)
                 @test size(r) == (1, 4)
                 @test vec(r) ≈ loss_minimiser(m, zeros(4), S, 40) rtol = 1e-10
@@ -3859,8 +3896,8 @@ end
                 for tgt in (VolatilityWeighted(), MeanSquaredError())
                     b = collect(PortfolioOptimisers.target_mean(tgt, m, S; T = 40))
                     rt = vec(mean(ShrunkExpectedReturns(;
-                                                        alg = BodnarOkhrinParolya(;
-                                                                                  tgt = tgt)),
+                                                        shr = BodnarOkhrinParolya(;
+                                                                                  target = tgt)),
                                   X0))
                     @test rt ≈ loss_minimiser(m, b, S, 40) rtol = 1e-8
                     @test !isapprox(rt, vec(r); rtol = 1e-6)
@@ -3870,7 +3907,7 @@ end
             # lower bound, and the estimate grows without a bound near it.
             for tgt in tgts460
                 err = try
-                    mean(ShrunkExpectedReturns(; alg = BodnarOkhrinParolya(; tgt = tgt)),
+                    mean(ShrunkExpectedReturns(; shr = BodnarOkhrinParolya(; target = tgt)),
                          Xc)
                     nothing
                 catch e
@@ -3885,8 +3922,8 @@ end
             # `u v` and `w^2` round apart when the target is a multiple of the sample mean
             # and not the mean itself, so 1228 of 2000 one-asset samples returned a value.
             mse = ShrunkExpectedReturns(;
-                                        alg = BodnarOkhrinParolya(;
-                                                                  tgt = MeanSquaredError()))
+                                        shr = BodnarOkhrinParolya(;
+                                                                  target = MeanSquaredError()))
             rng = StableRNG(1)
             @test all(1:200) do _
                 X = randn(rng, 30, 1) ./ 100
@@ -3911,7 +3948,8 @@ end
             for tgt in tgts460
                 r = mean(ShrunkExpectedReturns(; me = CustomValueExpectedReturns(; val = m),
                                                ce = FixedMatrixCovariance(S),
-                                               alg = BodnarOkhrinParolya(; tgt = tgt)), Xe)
+                                               shr = BodnarOkhrinParolya(; target = tgt)),
+                         Xe)
                 @test vec(r) ≈ ref rtol = 1e-9
             end
         end
@@ -3932,7 +3970,7 @@ end
                 @test !allequal(mean(X; dims = 1))
                 @test allequal(mean(W.(X); dims = 1))
                 for tgt in tgts460
-                    me = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya(; tgt = tgt))
+                    me = ShrunkExpectedReturns(; shr = BodnarOkhrinParolya(; target = tgt))
                     @test_throws DomainError mean(me, W.(X))
                     # The estimate of the computed means is of the order of the reciprocal
                     # of their rounding.
@@ -3950,7 +3988,7 @@ end
                                            me = CustomValueExpectedReturns(;
                                                                            val = [0.1, bad,
                                                                                   0.2]),
-                                           alg = alg(; tgt = tgt))
+                                           shr = alg(; target = tgt))
                 r = mean(me, X460[:, 1:3])
                 @test size(r) == (1, 3)
                 @test all(isnan, r)
@@ -3966,13 +4004,13 @@ end
             # sample mean, and an infinite one has no limit, so the estimator raises.
             function js(X, rule = UnitIntervalIntensity(); tgt = GrandMean(), kwargs...)
                 return mean(ShrunkExpectedReturns(;
-                                                  alg = JamesStein(; tgt = tgt,
+                                                  shr = JamesStein(; target = tgt,
                                                                    intensity = rule)), X;
                             kwargs...)
             end
             function bs(X, rule = UnitIntervalIntensity(); tgt = GrandMean())
                 return mean(ShrunkExpectedReturns(;
-                                                  alg = BayesStein(; tgt = tgt,
+                                                  shr = BayesStein(; target = tgt,
                                                                    intensity = rule)), X)
             end
             # One asset. The trace is less than twice the largest eigenvalue, so the raw
@@ -4015,7 +4053,7 @@ end
                 @test mean(ShrunkExpectedReturns(;
                                                  ce = FixedMatrixCovariance(Matrix(1.0I, 2,
                                                                                    2)),
-                                                 alg = JamesStein(; intensity = rule)),
+                                                 shr = JamesStein(; intensity = rule)),
                            Xe[:, 1:2]) == mue[:, 1:2]
             end
             # A constant series has an exactly zero covariance (here at dyadic constants, and
@@ -4060,8 +4098,8 @@ end
             @test js(X12; tgt = VolatilityWeighted()) == mu12
             err = try
                 mean(ShrunkExpectedReturns(;
-                                           alg = BodnarOkhrinParolya(;
-                                                                     tgt = VolatilityWeighted())),
+                                           shr = BodnarOkhrinParolya(;
+                                                                     target = VolatilityWeighted())),
                      X12)
                 nothing
             catch e
@@ -4084,55 +4122,55 @@ end
             @test PO.target_mean(GrandMean(), mu3, cov(me460.ce, X3)) == vec(mu3)
             @test_throws DomainError js(X3, nothing)
             @test_throws DomainError mean(ShrunkExpectedReturns(;
-                                                                alg = BodnarOkhrinParolya()),
+                                                                shr = BodnarOkhrinParolya()),
                                           X3)
             @test js(X3) == mu3
             # The counts of `N / (T - N)` take the type of the data, so a `Float32` sample
             # keeps its type (#2397).
             X32 = Float32.(0.01 .* randn(StableRNG(11), 60, 4))
-            @test @inferred(mean(ShrunkExpectedReturns(; alg = BodnarOkhrinParolya()), X32)) isa
+            @test @inferred(mean(ShrunkExpectedReturns(; shr = BodnarOkhrinParolya()), X32)) isa
                   Matrix{Float32}
             # Where the numerator is zero, the zero intensity passes through the rule, as
             # every other intensity does. A rule that maps it to `NaN` therefore raises.
             Xg = Xe[:, 1:2]
             ce2 = FixedMatrixCovariance(Matrix(1.0I, 2, 2))
             @test_throws DomainError mean(ShrunkExpectedReturns(; ce = ce2,
-                                                                alg = JamesStein(;
+                                                                shr = JamesStein(;
                                                                                  intensity = NaNAtZeroIntensity())),
                                           Xg)
         end
     end
 end
-@testset "A moment form is FullMoment or SemiMoment, and every other algorithm is refused (#1929)" begin
+@testset "A moment form is FullDeviation or DownsideDeviation, and every other algorithm is refused (#1929)" begin
     using Test, PortfolioOptimisers, Statistics, StableRNGs
     PO = PortfolioOptimisers
     # The Gerber, Smyth-Broby and Gerber IQ algorithms and the shrinkage targets select
     # something other than a form of the deviations, so they are not moment forms.
     others = (Gerber1(), SmythBroby1(), BasicGerberIQ(), IdentityTarget())
     for a in others
-        @test !(a isa PO.AbstractMomentAlgorithm)
+        @test !(a isa PO.AbstractDeviationForm)
         @test a isa PO.AbstractAlgorithm
         # Each type that bounds its form to the family refuses the algorithm in its
-        # constructor. Before the fix, `cov(Covariance(; alg = IdentityTarget()), X)` overflowed
+        # constructor. Before the fix, `cov(Covariance(; deviation = IdentityTarget()), X)` overflowed
         # the stack, because no `cov` method implements a shrinkage target.
-        @test_throws TypeError Covariance(; alg = a)
-        @test_throws TypeError Coskewness(; alg = a)
-        @test_throws TypeError Cokurtosis(; alg = a)
-        @test_throws TypeError SecondMoment(; alg1 = a)
-        @test_throws TypeError EvenMoment(; alg = a)
-        @test_throws TypeError FourthMoment(; alg = a)
-        @test_throws TypeError ExpWeightedVolatility(; alg = a)
-        @test_throws TypeError ExpWeightedResidualVolatility(; alg = a)
+        @test_throws TypeError Covariance(; deviation = a)
+        @test_throws TypeError Coskewness(; deviation = a)
+        @test_throws TypeError Cokurtosis(; deviation = a)
+        @test_throws TypeError SecondMoment(; deviation = a)
+        @test_throws TypeError EvenMoment(; deviation = a)
+        @test_throws TypeError FourthMoment(; deviation = a)
+        @test_throws TypeError ExpWeightedVolatility(; deviation = a)
+        @test_throws TypeError ExpWeightedResidualVolatility(; deviation = a)
     end
-    for a in (FullMoment(), SemiMoment())
-        @test a isa PO.AbstractMomentAlgorithm
+    for a in (FullDeviation(), DownsideDeviation())
+        @test a isa PO.AbstractDeviationForm
     end
     # The estimators that own the four families still take them.
     X = randn(StableRNG(1929), 60, 3) ./ 100
     for ce in
-        (GerberCovariance(; alg = Gerber1()), SmythBrobyCovariance(; alg = SmythBroby1()),
-         GerberIQCovariance(; kind = BasicGerberIQ()),
-         GeodesicShrinkageCovariance(; tgt = IdentityTarget(), alpha = 0.4))
+        (GerberCovariance(; stat = Gerber1()), SmythBrobyCovariance(; stat = SmythBroby1()),
+         GerberIQCovariance(; template = BasicGerberIQ()),
+         GeodesicShrinkageCovariance(; target = IdentityTarget(), alpha = 0.4))
         @test all(isfinite, cov(ce, X))
     end
 end

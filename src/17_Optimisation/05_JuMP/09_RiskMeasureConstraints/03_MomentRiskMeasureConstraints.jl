@@ -291,7 +291,7 @@ scale and the transformation as their `factor` and their `bound`.
 
 # Arguments
 
-  - `alg::SecondMomentFormulation`: Second-moment risk formulation (e.g. `SOCRiskExpression`).
+  - `alg::AbstractSecondMomentFormulation`: Second-moment risk formulation (e.g. `SOCRiskExpression`).
   - `ub`: Upper bound value (scalar, vector, `Frontier`, [`TrackedRiskBound`](@ref), or `nothing`).
   - `factor::Number`: Variance correction factor.
 
@@ -303,23 +303,26 @@ scale and the transformation as their `factor` and their `bound`.
 
   - [`set_second_moment_risk!`](@ref)
 """
-function second_moment_bound_val(::SecondMomentFormulation, ub::Frontier, factor::Number)
+function second_moment_bound_val(::AbstractSecondMomentFormulation, ub::Frontier,
+                                 factor::Number)
     return Frontier(ub.N, inv(factor), SquareRootBound())
 end
 function second_moment_bound_val(::SOCRiskExpression, ub::Frontier, factor::Number)
     return Frontier(ub.N, inv(factor), LinearBound())
 end
-function second_moment_bound_val(::SecondMomentFormulation, ub::TrackedRiskBound,
+function second_moment_bound_val(::AbstractSecondMomentFormulation, ub::TrackedRiskBound,
                                  factor::Number)
     return TrackedRiskBound(ub, inv(factor), SquareRootBound())
 end
 function second_moment_bound_val(::SOCRiskExpression, ub::TrackedRiskBound, factor::Number)
     return TrackedRiskBound(ub, inv(factor), LinearBound())
 end
-function second_moment_bound_val(::SecondMomentFormulation, ub::VecNum, factor::Number)
+function second_moment_bound_val(::AbstractSecondMomentFormulation, ub::VecNum,
+                                 factor::Number)
     return inv(factor) * sqrt.(ub)
 end
-function second_moment_bound_val(::SecondMomentFormulation, ub::Number, factor::Number)
+function second_moment_bound_val(::AbstractSecondMomentFormulation, ub::Number,
+                                 factor::Number)
     return inv(factor) * sqrt(ub)
 end
 function second_moment_bound_val(::SOCRiskExpression, ub::VecNum, factor::Number)
@@ -416,7 +419,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
                                     JuMP.@variable(model))
     second_moment = state_set!(model, prefix, :second_moment_, i,
                                JuMP.@expression(model, net_X .- tgt))
-    if isa(r.alg.alg1, SemiMoment)
+    if isa(r.moment.deviation, DownsideDeviation)
         second_lower_moment = state_set!(model, prefix, :second_lower_moment_, i,
                                          JuMP.@variable(model, [1:T], (lower_bound = 0)))
         state_set!(model, prefix, :csecond_lower_moment_mar_, i,
@@ -426,15 +429,15 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
     wi = nothing_scalar_array_selector(r.w, pr.w)
     wi = checked_observation_weights(wi, net_X)
     second_moment_risk, factor = if isnothing(wi)
-        factor = StatsBase.varcorrection(T, r.alg.ve.corrected)
-        set_second_moment_risk!(model, r.alg.alg2, i, factor, second_moment,
+        factor = StatsBase.varcorrection(T, r.moment.ve.corrected)
+        set_second_moment_risk!(model, r.moment.formulation, i, factor, second_moment,
                                 :tsecond_moment_risk_, :csecond_moment_rsoc_,
                                 sqrt_second_moment; prefix = prefix)
     else
-        factor, wi = second_moment_weights(wi, r.alg.ve.corrected)
+        factor, wi = second_moment_weights(wi, r.moment.ve.corrected)
         second_moment = state_set!(model, prefix, :scaled_second_moment_, i,
                                    JuMP.@expression(model, wi .* second_moment))
-        set_second_moment_risk!(model, r.alg.alg2, i, factor, second_moment,
+        set_second_moment_risk!(model, r.moment.formulation, i, factor, second_moment,
                                 :tsecond_moment_risk_, :csecond_moment_rsoc_,
                                 sqrt_second_moment; prefix = prefix)
     end
@@ -442,7 +445,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
                JuMP.@constraint(model,
                                 [sc * sqrt_second_moment
                                  sc * second_moment] in JuMP.SecondOrderCone()))
-    ub = second_moment_bound_val(r.alg.alg2, r.settings.ub, factor)
+    ub = second_moment_bound_val(r.moment.formulation, r.settings.ub, factor)
     set_variance_risk_bounds_and_expression!(model, opt, sqrt_second_moment, ub,
                                              :sqrt_second_moment_, i, second_moment_risk,
                                              r.settings; prefix = prefix)
@@ -505,7 +508,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
     even_moment = state_set!(model, prefix, :even_moment_, i,
                              JuMP.@expression(model, net_X .- tgt))
     # Each name is assigned once, because the closure below captures it.
-    Td = even_moment_divisor(ow, T, r.alg.ddof)
+    Td = even_moment_divisor(ow, T, r.moment.ddof)
     wi = isnothing(ow) ? nothing : view(ow, rows)
     ub = r.settings.ub
     level, exact = risk_bound_level(ub)
@@ -515,16 +518,16 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
             bp = nested_prefix(prefix, :bound_)
             scaled_moment = state_set!(model, bp, :even_moment_, i,
                                        JuMP.@expression(model, even_moment ./ sqrt(level)))
-            set_even_moment_risk!(model, i, r.alg, scaled_moment, rows, wi, Td,
+            set_even_moment_risk!(model, i, r.moment, scaled_moment, rows, wi, Td,
                                   get_k(model); prefix = bp)
         else
-            set_even_moment_bound!(model, i, r.alg, even_moment, rows, wi, Td, level;
+            set_even_moment_bound!(model, i, r.moment, even_moment, rows, wi, Td, level;
                                    prefix = prefix)
         end
         ub = even_moment_bound_val(ub)
         # A measure that is only a bound has no term to build.
         risk = if reads_risk_term(term)
-            set_even_moment_risk!(model, i, r.alg, even_moment, rows, wi, Td,
+            set_even_moment_risk!(model, i, r.moment, even_moment, rows, wi, Td,
                                   effective_k(model); prefix = prefix)
         else
             bound
@@ -532,7 +535,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
     else
         risk, bound = set_risk_epigraphs!(model, reads_risk_term(term), !isnothing(ub);
                                           prefix = prefix) do k, p
-            return set_even_moment_risk!(model, i, r.alg, even_moment, rows, wi, Td, k;
+            return set_even_moment_risk!(model, i, r.moment, even_moment, rows, wi, Td, k;
                                          prefix = p)
         end
     end
@@ -545,8 +548,8 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the deviations that an even moment reads, over the observations in `rows`.
 
-  - [`FullMoment`](@ref) reads the deviations from the target.
-  - [`SemiMoment`](@ref) reads the lower deviations. The method adds them as variables on the first call for the measure, and a later call returns them.
+  - [`FullDeviation`](@ref) reads the deviations from the target.
+  - [`DownsideDeviation`](@ref) reads the lower deviations. The method adds them as variables on the first call for the measure, and a later call returns them.
 
 # JuMP formulation
 
@@ -570,7 +573,7 @@ Each name carries the index `i` of the measure, and the namespace `prefix`.
 
   - $(arg_dict[:model])
   - $(arg_dict[:ci])
-  - `alg`: The moment algorithm, [`FullMoment`](@ref) or [`SemiMoment`](@ref).
+  - `alg`: The moment algorithm, [`FullDeviation`](@ref) or [`DownsideDeviation`](@ref).
   - `even_moment::VecJuMPScalar`: The deviations from the target, one for each observation.
   - `rows`: The observations of positive weight.
 
@@ -588,12 +591,12 @@ Each name carries the index `i` of the measure, and the namespace `prefix`.
   - [`set_even_moment_risk!`](@ref)
   - [`set_even_moment_bound!`](@ref)
 """
-function set_even_moment_deviations!(::JuMP.Model, ::Any, ::FullMoment,
+function set_even_moment_deviations!(::JuMP.Model, ::Any, ::FullDeviation,
                                      even_moment::VecJuMPScalar, rows;
                                      prefix::Symbol = Symbol(""))
     return view(even_moment, rows)
 end
-function set_even_moment_deviations!(model::JuMP.Model, i::Any, ::SemiMoment,
+function set_even_moment_deviations!(model::JuMP.Model, i::Any, ::DownsideDeviation,
                                      even_moment::VecJuMPScalar, rows;
                                      prefix::Symbol = Symbol(""))
     return state_build!(model, prefix, :even_lower_moment_, i) do
@@ -688,7 +691,8 @@ function set_even_moment_risk!(model::JuMP.Model, i::Any, alg::EvenMoment,
                JuMP.@constraint(model, [j = 1:N],
                                 [sc * u[j] * Td, sc * even_moment_risk, sc * t[j]] in
                                 JuMP.MOI.PowerCone(inv(alg.p))))
-    dev = set_even_moment_deviations!(model, i, alg.alg, even_moment, rows; prefix = prefix)
+    dev = set_even_moment_deviations!(model, i, alg.deviation, even_moment, rows;
+                                      prefix = prefix)
     state_set!(model, prefix, :cpoweven_moment_, i,
                JuMP.@constraint(model, [j = 1:N],
                                 [sc * t[j], sc * k, sc * dev[j]] in JuMP.MOI.PowerCone(0.5)))
@@ -810,7 +814,8 @@ function set_even_moment_bound!(model::JuMP.Model, i::Any, alg::EvenMoment,
     # is equal.
     iub = inv(sqrt(ub))
     c = isnothing(wi) ? fill(iub, N) : iub .* wi .^ inv(2 * alg.p)
-    dev = set_even_moment_deviations!(model, i, alg.alg, even_moment, rows; prefix = prefix)
+    dev = set_even_moment_deviations!(model, i, alg.deviation, even_moment, rows;
+                                      prefix = prefix)
     u = state_set!(model, bp, :even_moment_u_, i, JuMP.@variable(model, [1:N]))
     t = state_set!(model, bp, :even_moment_t_, i, JuMP.@variable(model, [1:N]))
     state_set!(model, bp, :cpoweven_moment_p_, i,

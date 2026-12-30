@@ -75,10 +75,10 @@ opt = JuMPOptimiser(; pe = pr, slv = slv)
 #=
 ## 2. Brownian distance variance
 
-### 2.1 `alg2`: the mean distance
+### 2.1 `mean_distance`: the mean distance
 
 The measure is twice the variance of the portfolio returns plus the square of their mean
-pairwise distance. The variance needs no extra rows, and `alg2` selects the rows of the mean
+pairwise distance. The variance needs no extra rows, and `mean_distance` selects the rows of the mean
 distance. The mean distance is an ordered weighted average of the returns, so by default
 [`BrownianDistanceVariance`](@ref) writes it with a sorting network,
 `SortingNetworkOrderedWeightsArray`. Section 2.3 shows the other choices.
@@ -94,13 +94,13 @@ number of observations, and on a short sample with few assets it can be the fast
 
 res_bdvar_ineq = optimise(MeanRisk(;
                                    r = BrownianDistanceVariance(;
-                                                                alg2 = InequalityBrownianDistanceVariance()),
+                                                                mean_distance = InequalityBrownianDistanceVariance()),
                                    opt = opt))
 
 #=
-### 2.2 `alg1`: the sum of squares
+### 2.2 `formulation`: the sum of squares
 
-A second choice, `alg1`, sets how the model writes the two squares. The default,
+A second choice, `formulation`, sets how the model writes the two squares. The default,
 `QuadraticRiskExpression`, writes them as a quadratic expression. `RSOCRiskExpression` writes each one with a
 rotated second-order cone. The docstring of [`BrownianDistanceVariance`](@ref) gives the
 measured advice for each choice. We print the weights of the three formulations side by side.
@@ -108,7 +108,7 @@ measured advice for each choice. We print the weights of the three formulations 
 
 res_bdvar_rsoc = optimise(MeanRisk(;
                                    r = BrownianDistanceVariance(;
-                                                                alg1 = RSOCRiskExpression()),
+                                                                formulation = RSOCRiskExpression()),
                                    opt = opt))
 
 pretty_table(DataFrame(; :assets => rd.nx, :BDVar_default => res_bdvar.w,
@@ -133,7 +133,7 @@ closed_form = 2 * var(x; corrected = false) + mean(abs(a - b) for a in x, b in x
                  rtol = 1e-10)
 
 #=
-The mean distance is an ordered weighted average of the returns, so `alg2` also takes the two
+The mean distance is an ordered weighted average of the returns, so `mean_distance` also takes the two
 exact formulations of an [`OrderedWeightsArray`](@ref).
 [`SortingNetworkOrderedWeightsArray`](@ref) is the default, and
 [`ExactOrderedWeightsArray`](@ref) writes the assignment form, whose rows grow with `T²`. With
@@ -156,12 +156,12 @@ formulations = ["sorting network" => SortingNetworkOrderedWeightsArray(),
                 "exact OWA" => ExactOrderedWeightsArray(),
                 "pair inequalities" => InequalityBrownianDistanceVariance(),
                 "pair cones" => NormOneConeBrownianDistanceVariance()]
-res_alg2 = [optimise(MeanRisk(; r = BrownianDistanceVariance(; alg2 = a), opt = opt))
-            for (_, a) in formulations]
+res_alg2 = [optimise(MeanRisk(; r = BrownianDistanceVariance(; mean_distance = a),
+                              opt = opt)) for (_, a) in formulations]
 risks = [expected_risk(BrownianDistanceVariance(), r.w, rd.X) for r in res_alg2]
 @assert all(isapprox(risks[1]; rtol = 1e-4), risks)
 
-pretty_table(DataFrame(; :alg2 => first.(formulations), :risk => risks,
+pretty_table(DataFrame(; :mean_distance => first.(formulations), :risk => risks,
                        :weight_gap =>
                            [maximum(abs.(r.w - res_alg2[1].w)) for r in res_alg2],
                        :variables => [JuMP.num_variables(r.model) for r in res_alg2],
@@ -253,7 +253,7 @@ plot_stacked_bar_composition([res_var_scs, res_vsk, res_vsk_heavy], rd)
 ## Summary
 
   - We minimised [`BrownianDistanceVariance`](@ref) with Clarabel on 50 returns. Its value is
-    ``2 \sigma^2 + \bar{D}^2``, and `alg2` picks how the model writes the mean distance
+    ``2 \sigma^2 + \bar{D}^2``, and `mean_distance` picks how the model writes the mean distance
     ``\bar{D}``. Keep `T` moderate, because the solve time grows faster than the model.
   - We minimised [`VarianceSkewKurtosis`](@ref) with SCS, because the model is a
     large semidefinite problem. Pair it with [`HighOrderPriorEstimator`](@ref), whose

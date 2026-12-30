@@ -18,9 +18,9 @@ $(DocStringExtensions.TYPEDEF)
 
 Turns the target weights of a `Pipeline` into share counts at the last price, as its last step.
 
-The step reads the target weights of the `opt` slot and the last price of the `prices` slot. It writes the [`FiniteAllocationOptimisationResult`](@ref) to the `allocation` slot. One `fit` then goes from price data to share counts. The step is the last step of the pipeline, after its optimisation step, see [`assert_terminal_order`](@ref). A bare finite allocator in the steps, such as a [`GreedyAllocation`](@ref), runs as `WeightsToShares(; alg = it)`.
+The step reads the target weights of the `opt` slot and the last price of the `prices` slot. It writes the [`AbstractFiniteAllocationOptimisationResult`](@ref) to the `allocation` slot. One `fit` then goes from price data to share counts. The step is the last step of the pipeline, after its optimisation step, see [`assert_terminal_order`](@ref). A bare finite allocator in the steps, such as a [`GreedyAllocation`](@ref), runs as `WeightsToShares(; allocator = it)`.
 
-The step builds the [`FiniteAllocationInput`](@ref) of the optimisation result with `FiniteAllocationInput(ctx.opt; prices, cash, prev_cash, horizon, fees, imsk, ca, wr)`, and calls `optimise(alg, fai)`. It reads the prices of the last row of the `prices` slot by name. The names are those of the `returns` slot, which are the assets of the weights. A price step before [`PricesToReturns`](@ref), such as a [`PriceGapFill`](@ref), has already run on that row. A `NaN` price is an Unpriced Asset, which the rule `wr` treats. In a fold, the last row is the last row of the training window.
+The step builds the [`FiniteAllocationInput`](@ref) of the optimisation result with `FiniteAllocationInput(ctx.opt; prices, cash, prev_cash, horizon, fees, imsk, ca, wr)`, and calls `optimise(allocator, fai)`. It reads the prices of the last row of the `prices` slot by name. The names are those of the `returns` slot, which are the assets of the weights. A price step before [`PricesToReturns`](@ref), such as a [`PriceGapFill`](@ref), has already run on that row. A `NaN` price is an Unpriced Asset, which the rule `wr` treats. In a fold, the last row is the last row of the training window.
 
 | Input of the allocation | Source                                                                                       |
 |:----------------------- |:-------------------------------------------------------------------------------------------- |
@@ -44,7 +44,7 @@ The fees of the optimisation result price the scored weights in both cases. The 
 
 The realised weights of each side sum to the budget of that side of the target weights. The rounding leftover of the share counts is spread over the positions. Only the weight of an Unpriced Asset under `wr = nothing` leaves the positions, and that cash earns a zero return.
 
-The step has no state. Under an Online Scheme, `partial_fit!(pipe, data)` folds the row owner, and `fit(pipe)` allocates at the last price row that the [`PricesToReturns`](@ref) step holds. A universe step that cuts the assets views the step at the kept assets. `alg` takes its own [`port_opt_view`](@ref), the fees and the Investable Mask take the kept positions, and an [`AssetRedistribution`](@ref) maps its positions to the kept assets. A rule that keeps none of them becomes `nothing`.
+The step has no state. Under an Online Scheme, `partial_fit!(pipe, data)` folds the row owner, and `fit(pipe)` allocates at the last price row that the [`PricesToReturns`](@ref) step holds. A universe step that cuts the assets views the step at the kept assets. `allocator` takes its own [`port_opt_view`](@ref), the fees and the Investable Mask take the kept positions, and an [`AssetRedistribution`](@ref) maps its positions to the kept assets. A rule that keeps none of them becomes `nothing`.
 
 # Fields
 
@@ -53,7 +53,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     WeightsToShares(;
-        alg::Union{FiniteAllocationOptimisationEstimator, TimeDependent} = GreedyAllocation(),
+        allocator::Union{AbstractFiniteAllocationOptimisationEstimator, TimeDependent} = GreedyAllocation(),
         cash::Union{Number, TimeDependent} = 1e6,
         prev_cash::Union{Number, TimeDependent} = cash,
         horizon::Union{Nothing, Number, TimeDependent} = nothing,
@@ -65,7 +65,7 @@ $(DocStringExtensions.FIELDS)
         in_folds::Union{Bool, TimeDependent} = true,
     ) -> WeightsToShares
 
-Keywords correspond to the struct's fields. The fields between `alg` and `mws` are those of [`WEIGHTS_TO_SHARES_FIELDS`](@ref). Each one takes the types and the default of the keyword of the same name of [`FiniteAllocationInput`](@ref). Each field takes a [`TimeDependent`](@ref) schedule, which a fold loop resolves at each fold, such as a deposit that changes `cash` at a date. The checks below then run on each entry of the schedule.
+Keywords correspond to the struct's fields. The fields between `allocator` and `mws` are those of [`WEIGHTS_TO_SHARES_FIELDS`](@ref). Each one takes the types and the default of the keyword of the same name of [`FiniteAllocationInput`](@ref). Each field takes a [`TimeDependent`](@ref) schedule, which a fold loop resolves at each fold, such as a deposit that changes `cash` at a date. The checks below then run on each entry of the schedule.
 
 ## Validation
 
@@ -102,7 +102,7 @@ true
     """
     The finite allocator, such as a [`GreedyAllocation`](@ref) or a [`DiscreteAllocation`](@ref), whole, or a [`TimeDependent`](@ref) schedule of allocators. A search reaches its fields through it, such as the Lot unit by `steps[k].alg.unit`.
     """
-    alg
+    allocator
     """
     The `cash` of the allocation, which its long and its short side share, or a schedule of it, such as a deposit at a date.
     """
@@ -139,8 +139,9 @@ true
     Whether a fold of a cross-validation runs the step, or a [`TimeDependent`](@ref) schedule of it. `false` skips the step in the folds, and a plain `fit` still allocates.
     """
     in_folds
-    function WeightsToShares(alg::Union{FiniteAllocationOptimisationEstimator,
-                                        TimeDependent}, cash::Union{Number, TimeDependent},
+    function WeightsToShares(allocator::Union{AbstractFiniteAllocationOptimisationEstimator,
+                                              TimeDependent},
+                             cash::Union{Number, TimeDependent},
                              prev_cash::Union{Number, TimeDependent},
                              horizon::Union{Nothing, Number, TimeDependent},
                              fees::Union{Nothing, Fees, TimeDependent},
@@ -149,16 +150,17 @@ true
                              wr::Union{Nothing, RedistributionAlg_Func, TimeDependent},
                              mws::Union{TargetW_RealisedW, TimeDependent},
                              in_folds::Union{Bool, TimeDependent})
-        assert_weights_to_shares((; alg, cash, prev_cash, horizon, fees, imsk, ca, wr, mws,
-                                  in_folds))
-        return new{typeof(alg), typeof(cash), typeof(prev_cash), typeof(horizon),
+        assert_weights_to_shares((; allocator, cash, prev_cash, horizon, fees, imsk, ca, wr,
+                                  mws, in_folds))
+        return new{typeof(allocator), typeof(cash), typeof(prev_cash), typeof(horizon),
                    typeof(fees), typeof(imsk), typeof(ca), typeof(wr), typeof(mws),
-                   typeof(in_folds)}(alg, cash, prev_cash, horizon, fees, imsk, ca, wr, mws,
-                                     in_folds)
+                   typeof(in_folds)}(allocator, cash, prev_cash, horizon, fees, imsk, ca,
+                                     wr, mws, in_folds)
     end
 end
 function WeightsToShares(;
-                         alg::Union{FiniteAllocationOptimisationEstimator, TimeDependent} = GreedyAllocation(),
+                         allocator::Union{AbstractFiniteAllocationOptimisationEstimator,
+                                          TimeDependent} = GreedyAllocation(),
                          cash::Union{Number, TimeDependent} = 1e6,
                          prev_cash::Union{Number, TimeDependent} = cash,
                          horizon::Union{Nothing, Number, TimeDependent} = nothing,
@@ -168,7 +170,8 @@ function WeightsToShares(;
                          wr::Union{Nothing, RedistributionAlg_Func, TimeDependent} = nothing,
                          mws::Union{TargetW_RealisedW, TimeDependent} = RealisedWeights(),
                          in_folds::Union{Bool, TimeDependent} = true)::WeightsToShares
-    return WeightsToShares(alg, cash, prev_cash, horizon, fees, imsk, ca, wr, mws, in_folds)
+    return WeightsToShares(allocator, cash, prev_cash, horizon, fees, imsk, ca, wr, mws,
+                           in_folds)
 end
 """
     assert_weights_to_shares(args::NamedTuple) -> Nothing
@@ -220,12 +223,12 @@ Internal machinery, not part of the user-facing API.
   - [`time_dependent_field_defaults`](@ref)
 """
 function weights_to_shares_td_defaults()
-    return (; alg = GreedyAllocation(), cash = 1e6, prev_cash = 1e6,
+    return (; allocator = GreedyAllocation(), cash = 1e6, prev_cash = 1e6,
             ca = ProceedsCollateral(), mws = RealisedWeights(), in_folds = true)
 end
 """
-    pipe_writes(::Union{WeightsToShares, FiniteAllocationOptimisationEstimator}) -> Symbol
-    pipe_reads(::Union{WeightsToShares, FiniteAllocationOptimisationEstimator}) -> Tuple
+    pipe_writes(::Union{WeightsToShares, AbstractFiniteAllocationOptimisationEstimator}) -> Symbol
+    pipe_reads(::Union{WeightsToShares, AbstractFiniteAllocationOptimisationEstimator}) -> Tuple
 
 A [`WeightsToShares`](@ref) step writes the terminal `:allocation` slot, and reads the target weights of `:opt` and the prices of `:prices`. A bare finite allocator runs as that step.
 
@@ -234,22 +237,25 @@ A [`WeightsToShares`](@ref) step writes the terminal `:allocation` slot, and rea
   - [`PIPELINE_TERMINAL_SLOTS`](@ref)
   - [`is_allocation_step`](@ref)
 """
-pipe_writes(::Union{WeightsToShares, FiniteAllocationOptimisationEstimator}) = :allocation
-function pipe_reads(::Union{WeightsToShares, FiniteAllocationOptimisationEstimator})
+function pipe_writes(::Union{WeightsToShares,
+                             AbstractFiniteAllocationOptimisationEstimator})
+    return :allocation
+end
+function pipe_reads(::Union{WeightsToShares, AbstractFiniteAllocationOptimisationEstimator})
     return (:opt, :prices)
 end
 """
-    run_step(s::WeightsToShares, ctx::PipelineContext, ps = nothing) -> (FiniteAllocationOptimisationResult, PipelineContext)
-    run_step(alg::FiniteAllocationOptimisationEstimator, ctx::PipelineContext, ps = nothing)
+    run_step(s::WeightsToShares, ctx::PipelineContext, ps = nothing) -> (AbstractFiniteAllocationOptimisationResult, PipelineContext)
+    run_step(alg::AbstractFiniteAllocationOptimisationEstimator, ctx::PipelineContext, ps = nothing)
 
-Run a [`WeightsToShares`](@ref) step: allocate the target weights of `ctx.opt` at the last price of `ctx.prices`, and write the Result to the `allocation` slot. A bare finite allocator runs as `WeightsToShares(; alg)`.
+Run a [`WeightsToShares`](@ref) step: allocate the target weights of `ctx.opt` at the last price of `ctx.prices`, and write the Result to the `allocation` slot. A bare finite allocator runs as `WeightsToShares(; allocator)`.
 
 # Algorithm
 
  1. Require the `opt` and the `prices` slots.
  2. When the optimisation failed, return `nothing` and `ctx` unchanged. A failure has no weights to allocate, and the prediction scores the failure of the optimiser.
  3. Read the prices of the last row of `ctx.prices` for the assets of `ctx.returns` with [`allocation_prices`](@ref).
- 4. Build `FiniteAllocationInput(ctx.opt; prices, fields...)` from the fields of [`WEIGHTS_TO_SHARES_FIELDS`](@ref), and call `optimise(s.alg, fai)`.
+ 4. Build `FiniteAllocationInput(ctx.opt; prices, fields...)` from the fields of [`WEIGHTS_TO_SHARES_FIELDS`](@ref), and call `optimise(s.allocator, fai)`.
  5. Return the Result, and `ctx` with the Result in its `allocation` slot.
 
 # Validation
@@ -273,12 +279,12 @@ function run_step(s::WeightsToShares, ctx::PipelineContext,
     prices = allocation_prices(ctx.prices, ctx.returns)
     kw = NamedTuple{WEIGHTS_TO_SHARES_FIELDS}(map(f -> getfield(s, f),
                                                   WEIGHTS_TO_SHARES_FIELDS))
-    res = optimise(s.alg, FiniteAllocationInput(opt; prices = prices, kw...))
+    res = optimise(s.allocator, FiniteAllocationInput(opt; prices = prices, kw...))
     return res, set_slot(ctx, :allocation, res)
 end
-function run_step(alg::FiniteAllocationOptimisationEstimator, ctx::PipelineContext,
+function run_step(alg::AbstractFiniteAllocationOptimisationEstimator, ctx::PipelineContext,
                   ps::Option{PipelineStep} = nothing)
-    return run_step(WeightsToShares(; alg = alg), ctx, ps)
+    return run_step(WeightsToShares(; allocator = alg), ctx, ps)
 end
 """
     allocation_prices(pr::AbstractPricesResult, rd::Option{<:AbstractReturnsResult}) -> AbstractVector
@@ -309,7 +315,7 @@ function allocation_prices(pr::AbstractPricesResult, rd::Option{<:AbstractReturn
     return [row[something(i)] for i in idx]
 end
 """
-    maybe_inject_step(s::Union{WeightsToShares, FiniteAllocationOptimisationEstimator, PipelineStep{<:FiniteAllocationOptimisationEstimator}}, ctx::PipelineContext)
+    maybe_inject_step(s::Union{WeightsToShares, AbstractFiniteAllocationOptimisationEstimator, PipelineStep{<:AbstractFiniteAllocationOptimisationEstimator}}, ctx::PipelineContext)
 
 Return an allocation step unchanged. The step reads no prior, no phylogeny, no uncertainty set and no constraint, so the context injects nothing into it.
 
@@ -318,10 +324,11 @@ Return an allocation step unchanged. The step reads no prior, no phylogeny, no u
   - [`maybe_inject_step`](@ref)
   - [`WeightsToShares`](@ref)
 """
-function maybe_inject_step(alg::FiniteAllocationOptimisationEstimator, ::PipelineContext)
+function maybe_inject_step(alg::AbstractFiniteAllocationOptimisationEstimator,
+                           ::PipelineContext)
     return alg
 end
-function maybe_inject_step(ps::PipelineStep{<:FiniteAllocationOptimisationEstimator},
+function maybe_inject_step(ps::PipelineStep{<:AbstractFiniteAllocationOptimisationEstimator},
                            ::PipelineContext)
     return ps
 end
@@ -330,7 +337,7 @@ end
 
 View a [`WeightsToShares`](@ref) step at the assets `idx` that the universe steps of a [`Pipeline`](@ref) kept.
 
-`alg` is viewed with its own [`port_opt_view`](@ref), so the Lot unit follows the kept assets. Each field of [`WEIGHTS_TO_SHARES_FIELDS`](@ref) is viewed with [`allocation_input_view`](@ref).
+`allocator` is viewed with its own [`port_opt_view`](@ref), so the Lot unit follows the kept assets. Each field of [`WEIGHTS_TO_SHARES_FIELDS`](@ref) is viewed with [`allocation_input_view`](@ref).
 
 # Related
 
@@ -340,7 +347,7 @@ View a [`WeightsToShares`](@ref) step at the assets `idx` that the universe step
 function pipeline_step_view(s::WeightsToShares, idx, X)
     vals = map(f -> allocation_input_view(getfield(s, f), idx), WEIGHTS_TO_SHARES_FIELDS)
     return rebuild_struct(s,
-                          merge((; alg = view_child(s.alg, idx, X)),
+                          merge((; allocator = view_child(s.allocator, idx, X)),
                                 NamedTuple{WEIGHTS_TO_SHARES_FIELDS}(vals)))
 end
 """
@@ -412,7 +419,7 @@ end
 """
     step_weights_source(step) -> TargetW_RealisedW
 
-Return the Weights Source of an allocation step of a [`Pipeline`](@ref). It is the `mws` of a [`WeightsToShares`](@ref). A bare finite allocator runs as `WeightsToShares(; alg)`, so it gives [`RealisedWeights`](@ref).
+Return the Weights Source of an allocation step of a [`Pipeline`](@ref). It is the `mws` of a [`WeightsToShares`](@ref). A bare finite allocator runs as `WeightsToShares(; allocator)`, so it gives [`RealisedWeights`](@ref).
 
 Internal machinery, not part of the user-facing API.
 
@@ -421,7 +428,7 @@ Internal machinery, not part of the user-facing API.
   - [`pipeline_weights_source`](@ref)
 """
 step_weights_source(s::WeightsToShares) = s.mws
-step_weights_source(::FiniteAllocationOptimisationEstimator) = RealisedWeights()
+step_weights_source(::AbstractFiniteAllocationOptimisationEstimator) = RealisedWeights()
 step_weights_source(ps::PipelineStep) = step_weights_source(ps.est)
 """
     pipeline_weights_source(steps, ctx::PipelineContext) -> Option{<:TargetW_RealisedW}
@@ -481,8 +488,8 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    RealisedWeightsResult(; opt::NonFiniteAllocationOptimisationResult,
-                          alc::FiniteAllocationOptimisationResult) -> RealisedWeightsResult
+    RealisedWeightsResult(; opt::AbstractNonFiniteAllocationOptimisationResult,
+                          alc::AbstractFiniteAllocationOptimisationResult) -> RealisedWeightsResult
 
 Keywords correspond to the fields `opt` and `alc`. The constructor reads `retcode` and `w` from `alc`, and sets `fb` to `nothing`. A lens write of one of these three fields raises an `ArgumentError`.
 
@@ -491,13 +498,13 @@ Keywords correspond to the fields `opt` and `alc`. The constructor reads `retcod
   - [`weights_source_result`](@ref)
   - [`WeightsToShares`](@ref)
 """
-@concrete struct RealisedWeightsResult <: NonFiniteAllocationOptimisationResult
+@concrete struct RealisedWeightsResult <: AbstractNonFiniteAllocationOptimisationResult
     """
-    The optimisation result ([`NonFiniteAllocationOptimisationResult`](@ref)).
+    The optimisation result ([`AbstractNonFiniteAllocationOptimisationResult`](@ref)).
     """
     opt
     """
-    The finite allocation result of its weights ([`FiniteAllocationOptimisationResult`](@ref)).
+    The finite allocation result of its weights ([`AbstractFiniteAllocationOptimisationResult`](@ref)).
     """
     alc
     """
@@ -512,8 +519,8 @@ Keywords correspond to the fields `opt` and `alc`. The constructor reads `retcod
     Always `nothing`. The fallback chain is that of the optimisation result, `opt.fb`.
     """
     fb
-    function RealisedWeightsResult(opt::NonFiniteAllocationOptimisationResult,
-                                   alc::FiniteAllocationOptimisationResult)
+    function RealisedWeightsResult(opt::AbstractNonFiniteAllocationOptimisationResult,
+                                   alc::AbstractFiniteAllocationOptimisationResult)
         return new{typeof(opt), typeof(alc), typeof(alc.retcode), typeof(alc.w), Nothing}(opt,
                                                                                           alc,
                                                                                           alc.retcode,
@@ -521,8 +528,8 @@ Keywords correspond to the fields `opt` and `alc`. The constructor reads `retcod
                                                                                           nothing)
     end
 end
-function RealisedWeightsResult(; opt::NonFiniteAllocationOptimisationResult,
-                               alc::FiniteAllocationOptimisationResult)::RealisedWeightsResult
+function RealisedWeightsResult(; opt::AbstractNonFiniteAllocationOptimisationResult,
+                               alc::AbstractFiniteAllocationOptimisationResult)::RealisedWeightsResult
     return RealisedWeightsResult(opt, alc)
 end
 # The inner constructor reads `retcode` and `w` from `alc`, and sets `fb` to `nothing`, so a
@@ -566,7 +573,7 @@ assert_allocation_input(::Any, ::AbstractPricesResult)::Nothing = nothing
 function assert_allocation_input(pipe, ::AbstractReturnsResult)::Nothing
     p = allocation_pipeline(pipe)
     @argcheck(!is_allocation_step(p.steps[end]),
-              ArgumentError("the last step of the Pipeline turns the target weights into share counts at the last price, and returns data holds no price. Fit the Pipeline on a PricesResult with a PricesToReturns step, or drop the allocation step and call `optimise(alg, FiniteAllocationInput(res.ctx.opt; prices))` on the fitted result."))
+              ArgumentError("the last step of the Pipeline turns the target weights into share counts at the last price, and returns data holds no price. Fit the Pipeline on a PricesResult with a PricesToReturns step, or drop the allocation step and call `optimise(allocator, FiniteAllocationInput(res.ctx.opt; prices))` on the fitted result."))
     return nothing
 end
 """

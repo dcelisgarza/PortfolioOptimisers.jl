@@ -12,7 +12,7 @@ end
     using Test
 
     #=
-    Issue #1752. `set_sdp_variance_risk!` returned early on a condition that `r.ratio_alg`
+    Issue #1752. `set_sdp_variance_risk!` returned early on a condition that `r.ratio_formulation`
     decided, and the maintainer ruled that such a branch is a method of its own.
     `.github/instructions/julia-source-code.instructions.md` § *Multiple Dispatch* is the
     Authority.

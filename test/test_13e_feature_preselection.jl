@@ -47,11 +47,11 @@ end
     rd_bare = ReturnsResult(; nx = nx, X = X)
 
     sel_feat = RedundancySelector(;
-                                  alg = ClusterGroups(;
-                                                      cle = ClustersEstimator(;
-                                                                              de = FeatureDistance())),
+                                  rule = ClusterGroups(;
+                                                       cle = ClustersEstimator(;
+                                                                               de = FeatureDistance())),
                                   score = SCM())
-    sel_ret = RedundancySelector(; alg = ClusterGroups(), score = SCM())
+    sel_ret = RedundancySelector(; rule = ClusterGroups(), score = SCM())
 
     @testset "ClusterGroups carries no source selector" begin
         # A knob restricted to the data carrier has one legal position, and a throw needs
@@ -59,7 +59,7 @@ end
         # fact settles `x_src`: neither carrier selector exists on a selector.
         @test fieldnames(ClusterGroups) == (:cle,)
         @test !hasproperty(ClusterGroups(), :z_src)
-        @test !hasproperty(RedundancySelector(; alg = ClusterGroups(), score = SCM()),
+        @test !hasproperty(RedundancySelector(; rule = ClusterGroups(), score = SCM()),
                            :z_src)
         # The `cle` reads `rd.X` as it arrived, so it states no source (#1698, #1705).
         for x_src in (DataSource(), ExcessSource(), PriorSource())
@@ -156,10 +156,10 @@ end
 
         # A producer that *does* read a prior is the other refusal, and it names the site.
         sel_reg = RedundancySelector(;
-                                     alg = ClusterGroups(;
-                                                         cle = ClustersEstimator(;
-                                                                                 de = FeatureDistance(;
-                                                                                                      ape = RegressionPanel()))),
+                                     rule = ClusterGroups(;
+                                                          cle = ClustersEstimator(;
+                                                                                  de = FeatureDistance(;
+                                                                                                       ape = RegressionPanel()))),
                                      score = SCM())
         err = try
             fit_preprocessing(sel_reg, rd_tax)
@@ -172,10 +172,10 @@ end
 
         # And a producer that reads none runs here, which is what makes the site usable.
         sel_phy = RedundancySelector(;
-                                     alg = ClusterGroups(;
-                                                         cle = ClustersEstimator(;
-                                                                                 de = FeatureDistance(;
-                                                                                                      ape = PhylogenyPanel()))),
+                                     rule = ClusterGroups(;
+                                                          cle = ClustersEstimator(;
+                                                                                  de = FeatureDistance(;
+                                                                                                       ape = PhylogenyPanel()))),
                                      score = SCM())
         @test !isempty(fit_preprocessing(sel_phy, rd_bare).nx)
     end
@@ -185,7 +185,7 @@ end
         # but unused panel stays silent — matching `iv`/`ivpa`/`F`/`B`.
         for cle in (ClustersEstimator(), ClustersEstimator(; alg = DBHT()),
                     ClustersEstimator(; alg = KMeansAlgorithm()))
-            sel = RedundancySelector(; alg = ClusterGroups(; cle = cle), score = SCM())
+            sel = RedundancySelector(; rule = ClusterGroups(; cle = cle), score = SCM())
             # `KMeansAlgorithm` draws its starts from the global RNG, so the two calls must
             # begin from the same state or the comparison measures the RNG rather than the
             # presence of `Z`.
@@ -260,18 +260,18 @@ end
 
         # The whole `Sector` field, by name, and the same block written level by level.
         sel_key = RedundancySelector(;
-                                     alg = ClusterGroups(;
-                                                         cle = ClustersEstimator(;
-                                                                                 de = FeatureDistance(;
-                                                                                                      sel = ["Sector"]))),
+                                     rule = ClusterGroups(;
+                                                          cle = ClustersEstimator(;
+                                                                                  de = FeatureDistance(;
+                                                                                                       sel = ["Sector"]))),
                                      score = SCM())
         levels = PO.panel_field(rd_tax.pnl, "Sector").levels
         sel_lvl = RedundancySelector(;
-                                     alg = ClusterGroups(;
-                                                         cle = ClustersEstimator(;
-                                                                                 de = FeatureDistance(;
-                                                                                                      sel = ["Sector" =>
-                                                                                                                 levels]))),
+                                     rule = ClusterGroups(;
+                                                          cle = ClustersEstimator(;
+                                                                                  de = FeatureDistance(;
+                                                                                                       sel = ["Sector" =>
+                                                                                                                  levels]))),
                                      score = SCM())
         # Selecting the sector block out of the full carrier is the same preselection as
         # carrying the sector block alone.
@@ -282,11 +282,11 @@ end
         # `ClusterGroups` carries no source selector and needs none, but it does need the
         # panel's names: a name that resolves against nothing still diagnoses here.
         sel_bad = RedundancySelector(;
-                                     alg = ClusterGroups(;
-                                                         cle = ClustersEstimator(;
-                                                                                 de = FeatureDistance(;
-                                                                                                      sel = ["nope"],
-                                                                                                      strict = true))),
+                                     rule = ClusterGroups(;
+                                                          cle = ClustersEstimator(;
+                                                                                  de = FeatureDistance(;
+                                                                                                       sel = ["nope"],
+                                                                                                       strict = true))),
                                      score = SCM())
         @test_throws ArgumentError fit_preprocessing(sel_bad, rd_tax)
     end
@@ -328,16 +328,16 @@ function hand_rd(; V = [1.0 2 9; 2 4 9; 3 9 5; 4 9 7], A = Bool[1 1 0; 1 1 0; 1 
     X = randn(StableRNG(1454), T, N)
     return ReturnsResult(; nx = nx, X = X, pnl = pnl)
 end
-function fdist(alg; metric = Euclidean(), kwargs...)
-    return FeatureDistance(; metric = metric, alg = alg, sel = ["f"], kwargs...)
+function fdist(collapse; metric = Euclidean(), kwargs...)
+    return FeatureDistance(; metric = metric, collapse = collapse, sel = ["f"], kwargs...)
 end
 hand_distance(de, rd) = distance(de, nothing, rd.X; rd = rd)
 
 @testset "A FeatureDistance reads each asset and each pair at its own active rows (#1454)" begin
     rd = hand_rd()
-    @testset "LastObservation" begin
-        @test LastRow() isa PO.LastObservation
-        @test LastActiveRow() isa PO.LastObservation
+    @testset "AbstractLastObservation" begin
+        @test LastRow() isa PO.AbstractLastObservation
+        @test LastActiveRow() isa PO.AbstractLastObservation
         # LastRow reads the last row, where `b` is inactive: a direct call refuses it by name.
         msg = "FeatureDistance has no value to read for the assets [\"b\"]: each is inactive at the last row of the window, or a value column of `sel` holds a placeholder there."
         @test_throws msg hand_distance(fdist(LastRow()), rd)
@@ -359,7 +359,7 @@ hand_distance(de, rd) = distance(de, nothing, rd.X; rd = rd)
         D = hand_distance(fdist(AggregateFeatures()), rd)
         @test D ≈ [0 0.5 3.5; 0.5 0 3; 3.5 3 0] rtol = 1e-15
         # The median of each asset over its active rows is the same here.
-        D = hand_distance(fdist(AggregateFeatures(; alg = MedianCollapse())), rd)
+        D = hand_distance(fdist(AggregateFeatures(; agg = MedianCollapse())), rd)
         @test D ≈ [0 0.5 3.5; 0.5 0 3; 3.5 3 0] rtol = 1e-15
         # Weights 1:4 are restricted to each asset's rows and renormalised:
         # a = 30 / 10, b = 10 / 3, c = 43 / 7.
@@ -401,7 +401,7 @@ hand_distance(de, rd) = distance(de, nothing, rd.X; rd = rd)
         w4 = StatsBase.Weights(1.0:4.0)
         fbd(fb) = hand_distance(fdist(AggregateDistances(; pair = fb)), rd3)[2, 3]
         @test fbd(FeatureFallback()) ≈ 2 rtol = 1e-15
-        @test fbd(FeatureFallback(; alg = MedianCollapse())) ≈ 3 rtol = 1e-15
+        @test fbd(FeatureFallback(; agg = MedianCollapse())) ≈ 3 rtol = 1e-15
         @test fbd(FeatureFallback(; w = w4)) ≈ 7 - 37 / 6 rtol = 1e-14
         D = hand_distance(fdist(StackObservations(; pair = FeatureFallback(; w = w4))), rd3)
         @test D[2, 3] ≈ 2 * (7 - 37 / 6) rtol = 1e-14
@@ -475,8 +475,8 @@ hand_distance(de, rd) = distance(de, nothing, rd.X; rd = rd)
                                 NumericPanelField(; name = "g", vals = G)],
                           amsk = rd.pnl.amsk, emsk = rd.pnl.emsk)
         rdg = ReturnsResult(; nx = rd.nx, X = rd.X, pnl = pnl2)
-        de2 = FeatureDistance(; metric = Euclidean(), alg = StackObservations(; pair = fb),
-                              sel = ["f", "g"])
+        de2 = FeatureDistance(; metric = Euclidean(),
+                              collapse = StackObservations(; pair = fb), sel = ["f", "g"])
         D = hand_distance(de2, rdg)
         # (a, b): (1, 2, 0.5, 1) against (2, 4, 1, 3) on four of eight coordinates.
         @test D[1, 2] ≈ sqrt(1 + 4 + 0.25 + 4) * sqrt(2) rtol = 1e-15
@@ -508,7 +508,7 @@ hand_distance(de, rd) = distance(de, nothing, rd.X; rd = rd)
         Z = permutedims(reshape([1.0 2 9; 2 4 9; 3 9 5; 4 9 7], 4, 3, 1), (2, 3, 1))
         A = Bool[1 1 0; 1 1 0; 1 0 1; 1 0 1]
         de = FeatureDistance(; metric = Euclidean(),
-                             alg = AggregateDistances(; pair = FeatureFallback()))
+                             collapse = AggregateDistances(; pair = FeatureFallback()))
         @test distance(de, Z; amsk = A) ==
               hand_distance(fdist(AggregateDistances(; pair = FeatureFallback())), rd)
         # The same window with the assets on the last axis.
@@ -550,7 +550,7 @@ hand_distance(de, rd) = distance(de, nothing, rd.X; rd = rd)
         for v in (-9.0, NaN, Inf), metric in metrics, alg in algs
             Zv = copy(Z)
             Zv[3, 1, 1] = v
-            de = FeatureDistance(; metric = metric, alg = alg)
+            de = FeatureDistance(; metric = metric, collapse = alg)
             @test distance(de, Zv; amsk = A) == distance(de, Z; amsk = A)
             @test distance(de, permutedims(Zv, (2, 1, 3)); dims = 2, amsk = A) ==
                   distance(de, Z; amsk = A)
@@ -568,7 +568,7 @@ hand_distance(de, rd) = distance(de, nothing, rd.X; rd = rd)
         @test_throws "all(isfinite, Z) must hold" distance(fdist(AggregateFeatures()), Zv;
                                                            amsk = A)
         Zv[1, 1, 1] = -1
-        de = FeatureDistance(; metric = ChiSqDist(), alg = AggregateFeatures())
+        de = FeatureDistance(; metric = ChiSqDist(), collapse = AggregateFeatures())
         @test_throws DomainError distance(de, Zv; amsk = A)
         # A static matrix refuses an unreadable asset as unreadable, whatever its cells hold.
         msg = "no value to read for the assets at the positions [2]"
@@ -742,7 +742,7 @@ function pair_rd()
 end
 
 @testset "The entry of a fit drops an asset that a FeatureDistance cannot read (#1454)" begin
-    cvg = CoveragePolicy(; alg = ExpireCoverage(; after = 100))
+    cvg = CoveragePolicy(; delist = ExpireCoverage(; after = 100))
     pe = EmpiricalPrior(; me = SimpleExpectedReturns(; cvg = cvg),
                         ce = PortfolioOptimisersCovariance(; ce = Covariance(; cvg = cvg)))
     rd = drop_rd()
@@ -804,7 +804,8 @@ end
     res = optimise(HierarchicalRiskParity(; opt = ho, ser = sr), rd)
     @test PO.result_investable_mask(res) == BitVector([1, 1, 1, 0, 1])
     # LastActiveRow reads `d` at row 20, so nothing drops.
-    cla = ClustersEstimator(; de = FeatureDistance(; sel = ["f"], alg = LastActiveRow()))
+    cla = ClustersEstimator(;
+                            de = FeatureDistance(; sel = ["f"], collapse = LastActiveRow()))
     res = optimise(HierarchicalRiskParity(; opt = HierarchicalOptimiser(; pe = pe),
                                           ser = HierarchicalSeriation(; cle = cla)), rd)
     @test res.w[4] > 0
@@ -815,8 +816,8 @@ end
                                                                    cle = ClustersEstimator(;
                                                                                            de = FeatureDistance(;
                                                                                                                 sel = ["f"],
-                                                                                                                alg = AggregateDistances(;
-                                                                                                                                         pair = p)))))
+                                                                                                                collapse = AggregateDistances(;
+                                                                                                                                              pair = p)))))
         @test_throws "the assets (\"d\", \"e\") share no active row" optimise(hq(RefusePair()),
                                                                               rdq)
         # A tie of 20 rows each: the later asset, `e`, departs.

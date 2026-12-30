@@ -63,11 +63,12 @@ shrinkage toward different targets.
 =#
 
 mes = ["Vanilla" => SimpleExpectedReturns(),
-       "BS(GM)" => ShrunkExpectedReturns(; alg = BayesStein(; tgt = GrandMean())),
-       "BS(VW)" => ShrunkExpectedReturns(; alg = BayesStein(; tgt = VolatilityWeighted())),
-       "BOP(MSE)" =>
-           ShrunkExpectedReturns(; alg = BodnarOkhrinParolya(; tgt = MeanSquaredError())),
-       "JS(GM)" => ShrunkExpectedReturns(; alg = JamesStein(; tgt = GrandMean()))]
+       "BS(GM)" => ShrunkExpectedReturns(; shr = BayesStein(; target = GrandMean())),
+       "BS(VW)" =>
+           ShrunkExpectedReturns(; shr = BayesStein(; target = VolatilityWeighted())),
+       "BOP(MSE)" => ShrunkExpectedReturns(;
+                                           shr = BodnarOkhrinParolya(; target = MeanSquaredError())),
+       "JS(GM)" => ShrunkExpectedReturns(; shr = JamesStein(; target = GrandMean()))]
 
 prs = [k => prior(EmpiricalPrior(; me = me), rd) for (k, me) in mes]
 

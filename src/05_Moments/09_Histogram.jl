@@ -47,7 +47,7 @@ julia> PortfolioOptimisers.calc_num_bins(MyBins(), [1.0, 2.0, 3.0], [3.0, 2.0, 1
 
 # Related
 
-  - [`BinWidthBins`](@ref)
+  - [`AbstractBinWidthBins`](@ref)
   - [`Knuth`](@ref)
   - [`FreedmanDiaconis`](@ref)
   - [`Scott`](@ref)
@@ -76,15 +76,15 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for all histogram binning algorithms based on a bin width selection rule.
 
-A subtype of `BinWidthBins` computes a bin width from the data, and the bin count follows from that width. The library has three of them: [`Knuth`](@ref), [`FreedmanDiaconis`](@ref) and [`Scott`](@ref).
+A subtype of `AbstractBinWidthBins` computes a bin width from the data, and the bin count follows from that width. The library has three of them: [`Knuth`](@ref), [`FreedmanDiaconis`](@ref) and [`Scott`](@ref).
 
 A subtype computes the bin width of one variable. The shared [`calc_num_bins`](@ref) method turns that width into a bin count for the pair, so a subtype has no `calc_num_bins` method of its own.
 
 # Interfaces
 
-To add a bin width rule, subtype `BinWidthBins`, keep its parameters in the fields of the struct, and add this method:
+To add a bin width rule, subtype `AbstractBinWidthBins`, keep its parameters in the fields of the struct, and add this method:
 
-  - `bin_width(bins::BinWidthBins, x::VecNum) -> Number`: Returns the histogram bin width of `x` under the rule.
+  - `bin_width(bins::AbstractBinWidthBins, x::VecNum) -> Number`: Returns the histogram bin width of `x` under the rule.
 
 A rule that also accepts observation weights adds the method `bin_width(bins, x, w::StatsBase.AbstractWeights)`. A weighted estimate of the mutual information calls it. A rule without it raises a `MethodError` on observation weights.
 
@@ -104,7 +104,7 @@ A rule that also accepts observation weights adds the method `bin_width(bins, x,
 The example below defines a minimal bin width rule that divides the range of the data into four bins.
 
 ```jldoctest
-julia> struct MyWidth <: PortfolioOptimisers.BinWidthBins end
+julia> struct MyWidth <: PortfolioOptimisers.AbstractBinWidthBins end
 
 julia> function PortfolioOptimisers.bin_width(bins::MyWidth, x::PortfolioOptimisers.VecNum)
            return (maximum(x) - minimum(x)) / 4
@@ -123,7 +123,7 @@ julia> PortfolioOptimisers.calc_num_bins(MyWidth(), [1.0, 2.0, 3.0], [3.0, 2.0, 
   - [`bin_width`](@ref)
   - [`calc_num_bins`](@ref)
 """
-abstract type BinWidthBins <: AbstractBins end
+abstract type AbstractBinWidthBins <: AbstractBins end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -153,7 +153,7 @@ Knuth
 
 # Related
 
-  - [`BinWidthBins`](@ref)
+  - [`AbstractBinWidthBins`](@ref)
   - [`FreedmanDiaconis`](@ref)
   - [`Scott`](@ref)
   - [`HacineGharbiRavier`](@ref)
@@ -163,7 +163,7 @@ Knuth
 
   - $(ref_dict[:knuth2019]) Section 2.3, Equations 31 and 32.
 """
-@concrete struct Knuth <: BinWidthBins
+@concrete struct Knuth <: AbstractBinWidthBins
     """
     $(field_dict[:optargs])
     """
@@ -206,7 +206,7 @@ FreedmanDiaconis
 
 # Related
 
-  - [`BinWidthBins`](@ref)
+  - [`AbstractBinWidthBins`](@ref)
   - [`Knuth`](@ref)
   - [`Scott`](@ref)
   - [`HacineGharbiRavier`](@ref)
@@ -216,7 +216,7 @@ FreedmanDiaconis
 
   - $(ref_dict[:freedman1981]) Section 1, Rule 1.8.
 """
-@concrete struct FreedmanDiaconis <: BinWidthBins
+@concrete struct FreedmanDiaconis <: AbstractBinWidthBins
     """
     $(field_dict[:rounding]) [`calc_num_bins`](@ref) rounds the bin count by it.
     """
@@ -255,7 +255,7 @@ Scott
 
 # Related
 
-  - [`BinWidthBins`](@ref)
+  - [`AbstractBinWidthBins`](@ref)
   - [`Knuth`](@ref)
   - [`FreedmanDiaconis`](@ref)
   - [`HacineGharbiRavier`](@ref)
@@ -265,7 +265,7 @@ Scott
 
   - $(ref_dict[:scott1979]) Section 5, Equation 6.
 """
-@concrete struct Scott <: BinWidthBins
+@concrete struct Scott <: AbstractBinWidthBins
     """
     $(field_dict[:rounding]) [`calc_num_bins`](@ref) rounds the bin count by it.
     """
@@ -335,7 +335,7 @@ HacineGharbiRavier
 # Related
 
   - [`AbstractBins`](@ref)
-  - [`BinWidthBins`](@ref)
+  - [`AbstractBinWidthBins`](@ref)
   - [`Knuth`](@ref)
   - [`FreedmanDiaconis`](@ref)
   - [`Scott`](@ref)
@@ -394,7 +394,7 @@ Theorem 1.6 of [freedman1981](@cite) gives the width that minimises the integrat
 # Related
 
   - [`Scott`](@ref)
-  - [`BinWidthBins`](@ref)
+  - [`AbstractBinWidthBins`](@ref)
   - [`calc_num_bins`](@ref)
 
 # References
@@ -473,7 +473,7 @@ A zero interquartile range gives a zero width, and so an infinite bin count. Dat
 # Related
 
   - [`FreedmanDiaconis`](@ref)
-  - [`BinWidthBins`](@ref)
+  - [`AbstractBinWidthBins`](@ref)
   - [`calc_num_bins`](@ref)
 
 # References
@@ -536,7 +536,7 @@ The maximiser is an integer, so no closed form gives it. The method searches for
 # Related
 
   - [`Knuth`](@ref)
-  - [`BinWidthBins`](@ref)
+  - [`AbstractBinWidthBins`](@ref)
   - [`FreedmanDiaconis`](@ref)
   - [`calc_num_bins`](@ref)
 
@@ -575,9 +575,9 @@ function bin_width(bins::Knuth, x::VecNum, w::Option{<:StatsBase.AbstractWeights
     return rx / clamp(floor(Int, first(Optim.minimizer(res))), 1, floor(Int, n))
 end
 """
-    bin_rounding(bins::BinWidthBins) -> RoundingMode
+    bin_rounding(bins::AbstractBinWidthBins) -> RoundingMode
 
-Return the `RoundingMode` by which [`calc_num_bins`](@ref) rounds the bin count of a [`BinWidthBins`](@ref) rule.
+Return the `RoundingMode` by which [`calc_num_bins`](@ref) rounds the bin count of an [`AbstractBinWidthBins`](@ref) rule.
 
 The fallback returns `RoundNearestTiesUp`, and [`Knuth`](@ref) takes it. The range over the `Knuth` width is a whole number up to the last bit, and a nearest mode recovers it. A rule with a `rounding` field returns the field.
 
@@ -591,12 +591,12 @@ The fallback returns `RoundNearestTiesUp`, and [`Knuth`](@ref) takes it. The ran
 
 # Related
 
-  - [`BinWidthBins`](@ref)
+  - [`AbstractBinWidthBins`](@ref)
   - [`FreedmanDiaconis`](@ref)
   - [`Scott`](@ref)
   - [`calc_num_bins`](@ref)
 """
-function bin_rounding(::BinWidthBins)
+function bin_rounding(::AbstractBinWidthBins)
     return RoundNearestTiesUp
 end
 function bin_rounding(bins::Union{FreedmanDiaconis, Scott})
@@ -724,12 +724,12 @@ function count_side(side, T::Number, w::StatsBase.AbstractWeights)
     return side(sum(v)^2 // sum(abs2, v))
 end
 """
-    axis_bin_count(bins::BinWidthBins, x::VecNum,
+    axis_bin_count(bins::AbstractBinWidthBins, x::VecNum,
                    w::Option{<:StatsBase.AbstractWeights}) -> Int
     axis_bin_count(bins::FreedmanDiaconis, x::VecNum,
                    w::Option{<:StatsBase.AbstractWeights}) -> Int
 
-Return the number of bins that a [`BinWidthBins`](@ref) rule gives for one variable.
+Return the number of bins that an [`AbstractBinWidthBins`](@ref) rule gives for one variable.
 
 The count is the range of `x` over the width of [`bin_width`](@ref), rounded by [`bin_rounding`](@ref). Under a mode that rounds down it can be zero, and [`calc_num_bins`](@ref) returns at least one bin.
 
@@ -776,7 +776,7 @@ Where:
   - [`bin_rounding`](@ref)
   - [`round_root`](@ref)
 """
-function axis_bin_count(bins::BinWidthBins, x::VecNum,
+function axis_bin_count(bins::AbstractBinWidthBins, x::VecNum,
                         w::Option{<:StatsBase.AbstractWeights})::Int
     xl, xu = extrema(x)
     rx = xu - xl
@@ -813,7 +813,7 @@ function axis_bin_count(bins::FreedmanDiaconis, x::VecNum,
     end
 end
 """
-    calc_num_bins(bins::BinWidthBins, xj::VecNum, xi::VecNum, j::Integer, i::Integer,
+    calc_num_bins(bins::AbstractBinWidthBins, xj::VecNum, xi::VecNum, j::Integer, i::Integer,
                   T::Any = nothing, w::Option{<:StatsBase.AbstractWeights} = nothing)
     calc_num_bins(bins::HacineGharbiRavier, xj::VecNum, xi::VecNum, j::Integer,
                   i::Integer, T::Number, w::Option{<:StatsBase.AbstractWeights} = nothing)
@@ -825,7 +825,7 @@ The function dispatches on the type of `bins`, and the three methods read differ
 
 # Algorithm
 
-The [`BinWidthBins`](@ref) method turns a bin width into a bin count.
+The [`AbstractBinWidthBins`](@ref) method turns a bin width into a bin count.
 
  1. Take the count `k1` of `xj` from [`axis_bin_count`](@ref), which rounds by [`bin_rounding`](@ref) of `bins`.
  2. When `j` and `i` differ, take the count of `xi` too, and select the larger of the two. The joint histogram is square, so one count is for both axes, and the larger of the two keeps the finer resolution. When `j` and `i` are equal, the pair is a variable against itself, so select `k1` and do not read `xi`.
@@ -833,7 +833,7 @@ The [`BinWidthBins`](@ref) method turns a bin width into a bin count.
 
 The [`HacineGharbiRavier`](@ref) method reads the pair instead of a width.
 
- 1. Return one bin when [`constant_row`](@ref) finds that one variable is constant, as in step 1 of the [`BinWidthBins`](@ref) method. The correlation of the pair is then `0 / 0`.
+ 1. Return one bin when [`constant_row`](@ref) finds that one variable is constant, as in step 1 of the [`AbstractBinWidthBins`](@ref) method. The correlation of the pair is then `0 / 0`.
  2. Take the Pearson correlation of the pair into `corr`. With weights, it is the weighted Pearson correlation, clamped to ``[-1, 1]``. A pair of equal columns gives exactly one.
  3. Return one bin when `corr` is `NaN`, as for a variance that rounds to zero.
  4. Select the closed form of [`HacineGharbiRavier`](@ref) that `corr` falls under.
@@ -859,7 +859,7 @@ The `Integer` method returns `bins` unchanged.
 # Related
 
   - [`AbstractBins`](@ref)
-  - [`BinWidthBins`](@ref)
+  - [`AbstractBinWidthBins`](@ref)
   - [`Knuth`](@ref)
   - [`FreedmanDiaconis`](@ref)
   - [`Scott`](@ref)
@@ -868,8 +868,9 @@ The `Integer` method returns `bins` unchanged.
   - [`axis_bin_count`](@ref)
   - [`round_root`](@ref)
 """
-function calc_num_bins(bins::BinWidthBins, xj::VecNum, xi::VecNum, j::Integer, i::Integer,
-                       ::Any = nothing, w::Option{<:StatsBase.AbstractWeights} = nothing)
+function calc_num_bins(bins::AbstractBinWidthBins, xj::VecNum, xi::VecNum, j::Integer,
+                       i::Integer, ::Any = nothing,
+                       w::Option{<:StatsBase.AbstractWeights} = nothing)
     k1 = axis_bin_count(bins, xj, w)
     # A range of less than one width rounds to zero bins under `RoundDown`, and a histogram
     # holds at least one bin.
@@ -1590,4 +1591,4 @@ function mutual_info(X::MatNum, bins::Int_Bin = HacineGharbiRavier(),
 end
 
 export Knuth, FreedmanDiaconis, Scott, HacineGharbiRavier
-public AbstractBins, BinWidthBins, calc_num_bins, bin_width, bin_rounding
+public AbstractBins, AbstractBinWidthBins, calc_num_bins, bin_width, bin_rounding

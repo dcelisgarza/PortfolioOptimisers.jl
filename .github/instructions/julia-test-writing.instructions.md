@@ -106,10 +106,10 @@ reasonable tolerances".
 When a function has several dispatch variants, such as one per algorithm type, test each variant by name:
 
 ```julia
-@testset "FullMoment vs SemiMoment algorithm dispatch" begin
+@testset "FullDeviation vs DownsideDeviation algorithm dispatch" begin
     X = rand(50, 4)
-    ce_full = Covariance(; alg = FullMoment())
-    ce_semi = Covariance(; alg = SemiMoment())
+    ce_full = Covariance(; deviation = FullDeviation())
+    ce_semi = Covariance(; deviation = DownsideDeviation())
     sigma_full = Statistics.cov(ce_full, X)
     sigma_semi = Statistics.cov(ce_semi, X)
     @test size(sigma_full) == (4, 4)
@@ -125,7 +125,7 @@ Test that a nested or composed estimator gives correct results:
 ```julia
 @testset "Composed estimator" begin
     X = rand(50, 4)
-    ce = PortfolioOptimisersCovariance(; ce = Covariance(; alg = SemiMoment()))
+    ce = PortfolioOptimisersCovariance(; ce = Covariance(; deviation = DownsideDeviation()))
     sigma = Statistics.cov(ce, X)
     @test size(sigma) == (4, 4)
     @test LinearAlgebra.isposdef(sigma)

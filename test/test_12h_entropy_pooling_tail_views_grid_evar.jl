@@ -226,7 +226,7 @@ end
     fit = (key, v) -> prior(EntropyPoolingPrior(; sets = gsets, opt = ep_mopt,
                                                 (key => v,)...), grd)
     pr = fit(:evar_views,
-             EntropicValueatRiskView(; alpha = ep_a, alg = GridTailView(),
+             EntropicValueatRiskView(; alpha = ep_a, formulation = GridTailView(),
                                      views = LinearConstraintEstimator(;
                                                                        val = "A <= $etgt")))
     @test PO.ep_evar(x, pr.w, ep_a).evar <= etgt * (1 + 1e-6)
@@ -235,7 +235,8 @@ end
     # The relativistic grid met this view before the fix, with its smallest bound at 1e-7.
     # It stays met.
     pr = fit(:rlvar_views,
-             RelativisticValueatRiskView(; alpha = ep_a, kappa = ep_k, alg = GridTailView(),
+             RelativisticValueatRiskView(; alpha = ep_a, kappa = ep_k,
+                                         formulation = GridTailView(),
                                          views = LinearConstraintEstimator(;
                                                                            val = "A <= $rtgt")))
     @test PO.ep_rlvar(x, pr.w, ep_a, ep_k).rlvar <= rtgt * (1 + 1e-5)

@@ -51,13 +51,13 @@ const IntCodes_KnownGroups = Union{AbstractVecOrMat{<:Integer}, KnownGroups}
 
 Resolve the Known Groups of one fit from the codes of the caller or from a Panel Field.
 
-The labels read the active mask of the fit, which [`fit_active_mask`](@ref) gives. An `active_mask` keyword takes the place of the mask of the panel. A cell that the keyword opens then holds its label, and a cell that it closes holds none. Codes and resolved Known Groups of the caller read no mask here.
+The labels read the active mask of the fit, which [`fit_active_mask`](@ref) gives. An `amsk` keyword takes the place of the mask of the panel. A cell that the keyword opens then holds its label, and a cell that it closes holds none. Codes and resolved Known Groups of the caller read no mask here.
 
 # Algorithm
 
 The method that Julia selects is the algorithm.
 
- 1. `groups` holds codes: check them, and take them. The codes of the caller take the place of the Panel Field, as an `active_mask` keyword takes the place of the mask of the panel.
+ 1. `groups` holds codes: check them, and take them. The codes of the caller take the place of the Panel Field, as an `amsk` keyword takes the place of the mask of the panel.
  2. `groups` holds resolved Known Groups: check the shape of their codes, and return them. A caller that fits a part of a panel reads the labels over the whole panel, and gives them in this form with their names.
  3. `group` names a Panel Field, and `pnl` is an Asset Panel: look the field up with [`panel_field`](@ref), and take its codes with [`panel_group_codes`](@ref). The names are its levels.
  4. `group` names a Panel Field, and the estimator got no panel and no codes: throw an `ArgumentError`. This is also the case of a `BlockDiagonalCovariance` in a [`Covariance`](@ref) or a [`GeneralCovariance`](@ref), which give no panel to the estimator that they hold.
@@ -524,7 +524,7 @@ function warn_weak_groups(bad::AbstractSet, names::Option{<:VecStr},
     if !isempty(bad)
         ids = sort!(collect(bad))
         labels = isnothing(names) ? string.(ids) : names[ids]
-        @warn("$(length(ids)) Known Group(s) of a `BlockDiagonalCovariance` hold a pair of assets whose absolute correlation is below $(weak): $(join(labels, ", ")). The estimate keeps each group. Check the labels, or set `weak = nothing` for no check.",
+        @warn("$(length(ids)) Known Group(s) of a `BlockDiagonalCovariance` hold a pair of assets whose absolute correlation is below $(weak): $(join(labels, ", ")). The estimate keeps each group. Check the labels, or set `min_group_cor = nothing` for no check.",
               maxlog = log_limit(:warn), _id = @log_id())
     end
     return nothing

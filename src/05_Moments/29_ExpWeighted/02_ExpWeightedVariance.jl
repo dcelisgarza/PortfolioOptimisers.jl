@@ -17,23 +17,21 @@ $(DocStringExtensions.FIELDS)
 
     ExpWeightedVariance(;
         decay::Number = exp2(-inv(40.0)),
-        min_obs::Option{<:Integer} = nothing,
+        min_obs::Int_Warmup = HalfLifeWarmup(),
         centring::AbstractCentring = EstimatedCentring(),
-        cache::Option{<:AbstractPartialFitState} = nothing,
-        rounding::RoundingMode = RoundNearestTiesUp
+        cache::Option{<:AbstractPartialFitState} = nothing
     ) -> ExpWeightedVariance
 
-    ExpWeightedVariance(decay::Number, min_obs::Option{<:Integer},
+    ExpWeightedVariance(decay::Number, min_obs::Int_Warmup,
                         centring::AbstractCentring,
-                        cache::Option{<:AbstractPartialFitState},
-                        rounding::RoundingMode = RoundNearestTiesUp)
+                        cache::Option{<:AbstractPartialFitState})
 
-Keywords correspond to the struct's fields, except `rounding`, which is an argument and not a field. The positional constructor takes it last. `min_obs = nothing` takes the default warm-up: the half-life of `decay`, which the constructor rounds to an integer by `rounding`, and at least one. The default `RoundNearestTiesUp` rounds to the nearest integer, and an exact half rounds up. A stated `min_obs` does not read `rounding`.
+Keywords correspond to the struct's fields. The default `min_obs` is the half-life of `decay`, and [`HalfLifeWarmup`](@ref) states the rule and its rounding.
 
 ## Validation
 
   - $(val_dict[:decay])
-  - `min_obs > 0`.
+  - $(val_dict[:min_obs])
 
 # Mathematical definition
 
@@ -78,7 +76,7 @@ julia> ce = ExpWeightedVariance();
 julia> ce.decay ≈ exp2(-inv(40.0))
 true
 
-julia> ce.min_obs
+julia> ce.min_obs(ce.decay)
 40
 
 julia> ve = WindowedVariance(; ve = ce, window = 500);
@@ -94,6 +92,7 @@ julia> pe.ve.window
   - [`WindowedVariance`](@ref)
   - [`AbstractVarianceEstimator`](@ref)
   - [`ExpWeightedVarianceState`](@ref)
+  - [`HalfLifeWarmup`](@ref)
   - [`ExpWeightedExpectedReturns`](@ref)
   - [`ExpWeightedCovariance`](@ref)
   - [`RegimeAdjustedExpWeightedVariance`](@ref)
@@ -107,7 +106,7 @@ julia> pe.ve.window
     """
     decay
     """
-    $(field_dict[:min_obs])
+    $(field_dict[:ew_min_obs])
     """
     min_obs
     """
@@ -118,15 +117,11 @@ julia> pe.ve.window
     $(field_dict[:ew_cache])
     """
     cache
-    function ExpWeightedVariance(decay::Number, min_obs::Option{<:Integer},
+    function ExpWeightedVariance(decay::Number, min_obs::Int_Warmup,
                                  centring::AbstractCentring,
-                                 cache::Option{<:AbstractPartialFitState},
-                                 rounding::RoundingMode = RoundNearestTiesUp)
+                                 cache::Option{<:AbstractPartialFitState})
         assert_unit_interval(decay, :decay)
-        if isnothing(min_obs)
-            min_obs = round_count(max(1, decay_half_life(decay)), rounding)
-        end
-        assert_nonempty_gt0_finite_val(min_obs, :min_obs)
+        assert_warmup(min_obs, :min_obs, decay)
         return new{typeof(decay), typeof(min_obs), typeof(centring), typeof(cache)}(decay,
                                                                                     min_obs,
                                                                                     centring,
@@ -134,11 +129,10 @@ julia> pe.ve.window
     end
 end
 function ExpWeightedVariance(; decay::Number = exp2(-inv(40.0)),
-                             min_obs::Option{<:Integer} = nothing,
+                             min_obs::Int_Warmup = HalfLifeWarmup(),
                              centring::AbstractCentring = EstimatedCentring(),
-                             cache::Option{<:AbstractPartialFitState} = nothing,
-                             rounding::RoundingMode = RoundNearestTiesUp)::ExpWeightedVariance
-    return ExpWeightedVariance(decay, min_obs, centring, cache, rounding)
+                             cache::Option{<:AbstractPartialFitState} = nothing)::ExpWeightedVariance
+    return ExpWeightedVariance(decay, min_obs, centring, cache)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -182,9 +176,9 @@ An asset is valid when its return is finite and the active mask admits it. A val
 
 # Algorithm
 
- 1. Mark each asset whose return is finite and that `active_mask` admits, giving `valid`. With `nothing`, `valid` is the finite mask alone.
- 2. Where `active_mask` is not `nothing`, mark each asset that was active before this observation and is inactive now, giving `newly_inactive`. Set its `variance` and `obs_count` to zero, and its `location` to `NaN`.
- 3. Store `active_mask` in `active`. With `nothing`, set every entry of `active` to `true`.
+ 1. Mark each asset whose return is finite and that `amsk` admits, giving `valid`. With `nothing`, `valid` is the finite mask alone.
+ 2. Where `amsk` is not `nothing`, mark each asset that was active before this observation and is inactive now, giving `newly_inactive`. Set its `variance` and `obs_count` to zero, and its `location` to `NaN`.
+ 3. Store `amsk` in `active`. With `nothing`, set every entry of `active` to `true`.
  4. If no entry of `valid` is `true`, return the cache unchanged.
  5. Take the deviations, and the mask `dvalid` of the assets that give a term, with [`centring_location!`](@ref). It also moves the `location` of each valid asset.
  6. Divide the square of each deviation by its factor, [`centring_factor`](@ref) of the count before the observation. Give the `variance` of each asset of `dvalid` one step of the recursion of ``S_i``, and add one to the `obs_count` of each valid asset.
@@ -197,7 +191,7 @@ An active asset whose return is not finite is not in `valid`, so steps 5 and 6 l
   - `cache::ExpWeightedVarianceState`: The online variance cache, which this call mutates.
   - `ce::ExpWeightedVariance`: Variance estimator configuration.
   - `X::VecNum`: Returns vector for the current observation.
-  - `active_mask::Option{<:AbstractVector{<:Bool}}`: Optional mask of currently active assets. An asset that becomes inactive has its variance, its location and its count reset. With `nothing` every asset is active, so a non-finite return reads as a holiday.
+  - `amsk::Option{<:AbstractVector{<:Bool}}`: Optional mask of currently active assets. An asset that becomes inactive has its variance, its location and its count reset. With `nothing` every asset is active, so a non-finite return reads as a holiday.
 
 # Returns
 
@@ -209,18 +203,18 @@ An active asset whose return is not finite is not in `valid`, so steps 5 and 6 l
   - [`ExpWeightedVariance`](@ref)
 """
 function process_observation!(cache::ExpWeightedVarianceState, ce::ExpWeightedVariance,
-                              X::VecNum, active_mask::Option{<:AbstractVector{<:Bool}})
+                              X::VecNum, amsk::Option{<:AbstractVector{<:Bool}})
     finite_mask = isfinite.(X)
-    valid = isnothing(active_mask) ? finite_mask : (finite_mask .& active_mask)
+    valid = isnothing(amsk) ? finite_mask : (finite_mask .& amsk)
 
-    if !isnothing(active_mask)
-        newly_inactive = .!active_mask .& cache.active
+    if !isnothing(amsk)
+        newly_inactive = .!amsk .& cache.active
         if any(newly_inactive)
             cache.variance[newly_inactive] .= zero(eltype(cache.variance))
             cache.location[newly_inactive] .= convert(eltype(cache.location), NaN)
             cache.obs_count[newly_inactive] .= 0
         end
-        cache.active .= active_mask
+        cache.active .= amsk
     else
         cache.active .= true
     end
@@ -251,16 +245,16 @@ Variance method of [`exp_weighted_pass!`](@ref). Runs one forward pass of the on
   - [`exp_weighted_pass!`](@ref)
 """
 function exp_weighted_pass!(f, est::ExpWeightedVariance, X::MatNum, dims::Int,
-                            active_mask::Option{<:AbstractMatrix{<:Bool}},
+                            amsk::Option{<:AbstractMatrix{<:Bool}},
                             state::Option{<:ExpWeightedVarianceState} = nothing)
     assert_dims(dims)
     itr, v = ifelse(isone(dims), (eachrow, (x, y) -> view(x, y, :)),
                     (eachcol, (x, y) -> view(x, :, y)))
-    if !isnothing(active_mask)
-        @argcheck(size(X) == size(active_mask),
-                  DimensionMismatch("size(X) ($(size(X))) must match size(active_mask) ($(size(active_mask)))"))
+    if !isnothing(amsk)
+        @argcheck(size(X) == size(amsk),
+                  DimensionMismatch("size(X) ($(size(X))) must match size(amsk) ($(size(amsk)))"))
     end
-    amsk = excluding_mask(active_mask)
+    amsk = excluding_mask(amsk)
     N = size(X, setdiff((1, 2), (dims,))[1])
 
     # The state takes the type of `X`, so a `Float32` panel keeps a `Float32` state.
@@ -288,7 +282,7 @@ Variance method of [`exp_weighted_moment`](@ref). Reads the exponentially weight
 
 Applies the cold-start bias correction and sets every asset that is not ready to `NaN`. This method reads the cache and never writes it, so the same cache answers this call after every observation of a forward pass.
 
-`min_obs` is the count of the estimator by default. [`warmup_variance`](@ref) reads the same cache at a count of one.
+`min_obs` is the warm-up of the estimator by default. [`warmup_variance`](@ref) reads the same cache at a count of one.
 
 # Algorithm
 
@@ -313,7 +307,7 @@ Because ``0 < \\lambda < 1``, ``1 - \\lambda^{K_i} \\geq 1 - \\lambda > 0`` for 
   - [`warmup_variance`](@ref)
 """
 function exp_weighted_moment(cache::ExpWeightedVarianceState, est::ExpWeightedVariance,
-                             min_obs::Integer = est.min_obs)
+                             min_obs::Integer = resolve_value(est.min_obs, est.decay))
     variance = copy(cache.variance)
     K = centring_terms.(Ref(est.centring), cache.obs_count)
     counted = K .> zero(eltype(K))
@@ -332,7 +326,7 @@ end
         ce::ExpWeightedVariance,
         X::MatNum;
         dims::Int = 1,
-        active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+        amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
         kwargs...
     ) -> Matrix{<:Number}
 
@@ -345,13 +339,13 @@ Runs the recursion over the observations of `X` in one forward pass. Then it app
   - `ce`: Exponentially weighted variance estimator.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `active_mask`: Optional boolean matrix with the same size as `X`. An asset whose entry is `false` is inactive at that observation. The estimator resets its state, and answers `NaN` for it while it stays inactive. With `nothing` every asset is active, so a non-finite return reads as a holiday and the variance freezes.
+  - `amsk`: Optional boolean matrix with the same size as `X`. An asset whose entry is `false` is inactive at that observation. The estimator resets its state, and answers `NaN` for it while it stays inactive. With `nothing` every asset is active, so a non-finite return reads as a holiday and the variance freezes.
   - $(arg_dict[:ignkwargs])
 
 # Validation
 
   - $(val_dict[:dims])
-  - If `active_mask` is not `nothing`, `size(X) == size(active_mask)`.
+  - If `amsk` is not `nothing`, `size(X) == size(amsk)`.
 
 # Returns
 
@@ -375,11 +369,11 @@ julia> size(var(ce, X'; dims = 2))
 
   - [`ExpWeightedVariance`](@ref)
   - [`ExpWeightedVarianceState`](@ref)
-  - [`Statistics.std(ce::ExpWeightedVariance, X::MatNum; dims::Int = 1, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
+  - [`Statistics.std(ce::ExpWeightedVariance, X::MatNum; dims::Int = 1, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
 """
 function Statistics.var(ce::ExpWeightedVariance, X::MatNum; dims::Int = 1,
-                        active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
-    cache = exp_weighted_pass!(Returns(nothing), ce, X, dims, active_mask)
+                        amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+    cache = exp_weighted_pass!(Returns(nothing), ce, X, dims, amsk)
     return asset_axis_moment(exp_weighted_moment(cache, ce), dims)
 end
 """
@@ -387,7 +381,7 @@ end
         ce::ExpWeightedVariance,
         X::MatNum;
         dims::Int = 1,
-        active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+        amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
         kwargs...
     ) -> Matrix{<:Number}
 
@@ -400,7 +394,7 @@ This is the square root of the variance of the same call.
   - `ce`: Exponentially weighted variance estimator.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `active_mask`: Optional boolean matrix with the same size as `X`.
+  - `amsk`: Optional boolean matrix with the same size as `X`.
   - $(arg_dict[:ignkwargs])
 
 # Returns
@@ -410,18 +404,18 @@ This is the square root of the variance of the same call.
 # Related
 
   - [`ExpWeightedVariance`](@ref)
-  - [`Statistics.var(ce::ExpWeightedVariance, X::MatNum; dims::Int = 1, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
+  - [`Statistics.var(ce::ExpWeightedVariance, X::MatNum; dims::Int = 1, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
 """
 function Statistics.std(ce::ExpWeightedVariance, X::MatNum; dims::Int = 1,
-                        active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
-    return sqrt.(var(ce, X; dims = dims, active_mask = active_mask, kwargs...))
+                        amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+    return sqrt.(var(ce, X; dims = dims, amsk = amsk, kwargs...))
 end
 """
     variance_series(
         ce::ExpWeightedVariance,
         X::MatNum;
         dims::Int = 1,
-        active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+        amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
         kwargs...
     ) -> Matrix{<:Number}
 
@@ -436,32 +430,32 @@ The fallback cannot answer this estimator. It slices `X` once per row and passes
   - `ce`: Exponentially weighted variance estimator.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `active_mask`: Optional boolean matrix with the same size as `X`.
+  - `amsk`: Optional boolean matrix with the same size as `X`.
   - $(arg_dict[:ignkwargs])
 
 # Validation
 
   - $(val_dict[:dims])
-  - If `active_mask` is not `nothing`, `size(X) == size(active_mask)`.
+  - If `amsk` is not `nothing`, `size(X) == size(amsk)`.
 
 # Returns
 
   - `val::Matrix{<:Number}`: Variance series, shaped as `(T, N)` if `dims == 1` or `(N, T)` if
-    `dims == 2`. An asset with fewer than `ce.min_obs` observations at row `t` is `NaN` there.
+    `dims == 2`. An asset with fewer observations than the warm-up of `ce.min_obs` at row `t` is `NaN` there.
 
 # Related
 
   - [`ExpWeightedVariance`](@ref)
-  - [`exp_weighted_moment(cache::ExpWeightedVarianceState, est::ExpWeightedVariance, min_obs::Integer = est.min_obs)`](@ref)
+  - [`exp_weighted_moment(cache::ExpWeightedVarianceState, est::ExpWeightedVariance, min_obs::Integer = resolve_value(est.min_obs, est.decay))`](@ref)
   - [`variance_series(ce::AbstractCovarianceEstimator, X::MatNum; dims::Int = 1, kwargs...)`](@ref)
 """
 function variance_series(ce::ExpWeightedVariance, X::MatNum; dims::Int = 1,
-                         active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+                         amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
     assert_dims(dims)
     T = eltype(X)
     N = size(X, setdiff((1, 2), (dims,))[1])
     val = Matrix{T}(undef, size(X, dims), N)
-    exp_weighted_pass!(ce, X, dims, active_mask) do i, cache
+    exp_weighted_pass!(ce, X, dims, amsk) do i, cache
         val[i, :] = exp_weighted_moment(cache, ce)
         return nothing
     end
@@ -502,7 +496,7 @@ This estimator reads the active mask of the panel itself, so it overrides the re
 function Statistics.var(ce::ExpWeightedVariance, X::MatNum, pnl::Option{<:AssetPanel};
                         dims::Int = 1, kwargs...)
     amsk, _ = dims_oriented(dims, panel_moment_masks(pnl)...)
-    return Statistics.var(ce, X; dims = dims, active_mask = amsk, kwargs...)
+    return Statistics.var(ce, X; dims = dims, amsk = amsk, kwargs...)
 end
 """
     Statistics.std(
@@ -537,7 +531,7 @@ This is the square root of the variance of the same call, and it reads the panel
 function Statistics.std(ce::ExpWeightedVariance, X::MatNum, pnl::Option{<:AssetPanel};
                         dims::Int = 1, kwargs...)
     amsk, _ = dims_oriented(dims, panel_moment_masks(pnl)...)
-    return Statistics.std(ce, X; dims = dims, active_mask = amsk, kwargs...)
+    return Statistics.std(ce, X; dims = dims, amsk = amsk, kwargs...)
 end
 """
     variance_series(
@@ -568,20 +562,20 @@ This is the variance of the same call, read after each observation, and it reads
 # Related
 
   - [`ExpWeightedVariance`](@ref)
-  - [`variance_series(ce::ExpWeightedVariance, X::MatNum; dims::Int = 1, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
+  - [`variance_series(ce::ExpWeightedVariance, X::MatNum; dims::Int = 1, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
   - [`variance_series(ce::AbstractCovarianceEstimator, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)`](@ref)
 """
 function variance_series(ce::ExpWeightedVariance, X::MatNum, pnl::Option{<:AssetPanel};
                          dims::Int = 1, kwargs...)
     amsk, _ = dims_oriented(dims, panel_moment_masks(pnl)...)
-    return variance_series(ce, X; dims = dims, active_mask = amsk, kwargs...)
+    return variance_series(ce, X; dims = dims, amsk = amsk, kwargs...)
 end
 """
     partial_fit!(
         ce::ExpWeightedVariance,
         X::MatNum;
         dims::Int = 1,
-        active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+        amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
         kwargs...
     ) -> ExpWeightedVariance
 
@@ -594,13 +588,13 @@ The estimator carries the state in its `cache` field, so a second call continues
   - `ce`: Exponentially weighted variance estimator.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `active_mask`: Optional boolean matrix with the same size as `X`.
+  - `amsk`: Optional boolean matrix with the same size as `X`.
   - $(arg_dict[:ignkwargs])
 
 # Validation
 
   - $(val_dict[:dims])
-  - If `active_mask` is not `nothing`, `size(X) == size(active_mask)`.
+  - If `amsk` is not `nothing`, `size(X) == size(amsk)`.
   - If `ce.cache` is not `nothing`, it holds as many assets as `X`.
 
 # Returns
@@ -616,15 +610,15 @@ The estimator carries the state in its `cache` field, so a second call continues
 function partial_fit!(ce::ExpWeightedVariance{<:Any, <:Any, <:Any,
                                               <:Option{<:ExpWeightedVarianceState}},
                       X::MatNum; dims::Int = 1,
-                      active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
-    cache = exp_weighted_pass!(Returns(nothing), ce, X, dims, active_mask, ce.cache)
+                      amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+    cache = exp_weighted_pass!(Returns(nothing), ce, X, dims, amsk, ce.cache)
     return cache === ce.cache ? ce : rebuild_struct(ce, (; cache = cache))
 end
 """
     partial_fit!(
         ce::ExpWeightedVariance,
         x::VecNum;
-        active_mask::Option{<:AbstractVector{<:Bool}} = nothing,
+        amsk::Option{<:AbstractVector{<:Bool}} = nothing,
         kwargs...
     ) -> ExpWeightedVariance
 
@@ -636,12 +630,12 @@ The entries of `x` are the assets of a single observation, which is the row the 
 
   - `ce`: Exponentially weighted variance estimator.
   - `x::VecNum`: One observation, with one entry per asset.
-  - `active_mask`: Optional boolean vector with the same length as `x`.
+  - `amsk`: Optional boolean vector with the same length as `x`.
   - $(arg_dict[:ignkwargs])
 
 # Validation
 
-  - If `active_mask` is not `nothing`, `length(x) == length(active_mask)`.
+  - If `amsk` is not `nothing`, `length(x) == length(amsk)`.
   - If `ce.cache` is not `nothing`, it holds as many assets as `x`.
 
 # Returns
@@ -663,18 +657,17 @@ true
 
 # Related
 
-  - [`partial_fit!(ce::ExpWeightedVariance, X::MatNum; dims::Int = 1, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
+  - [`partial_fit!(ce::ExpWeightedVariance, X::MatNum; dims::Int = 1, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
   - [`ExpWeightedVariance`](@ref)
 """
 function partial_fit!(ce::ExpWeightedVariance{<:Any, <:Any, <:Any,
                                               <:Option{<:ExpWeightedVarianceState}},
-                      x::VecNum; active_mask::Option{<:AbstractVector{<:Bool}} = nothing,
+                      x::VecNum; amsk::Option{<:AbstractVector{<:Bool}} = nothing,
                       kwargs...)
-    return partial_fit!(ce, permutedims(x); dims = 1,
-                        active_mask = if isnothing(active_mask)
+    return partial_fit!(ce, permutedims(x); dims = 1, amsk = if isnothing(amsk)
                             nothing
                         else
-                            permutedims(active_mask)
+                            permutedims(amsk)
                         end)
 end
 """
@@ -737,7 +730,7 @@ ERROR: ArgumentError: `ce` holds no partial-fit state, so there is nothing to re
 
 # Related
 
-  - [`partial_fit!(ce::ExpWeightedVariance, X::MatNum; dims::Int = 1, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
+  - [`partial_fit!(ce::ExpWeightedVariance, X::MatNum; dims::Int = 1, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)`](@ref)
   - [`Statistics.var(ce::ExpWeightedVariance, state::ExpWeightedVarianceState; kwargs...)`](@ref)
 """
 function Statistics.var(ce::ExpWeightedVariance; kwargs...)

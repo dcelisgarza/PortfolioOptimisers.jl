@@ -234,7 +234,7 @@ The method with no data reads the folded matrix of `ce.ce`, so it gives the batc
   - $(arg_dict[:X])
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
-  - `kwargs...`: Keywords of the inner estimator, such as `active_mask`.
+  - `kwargs...`: Keywords of the inner estimator, such as `amsk`.
 
 # Validation
 
@@ -333,7 +333,7 @@ No threshold and no repair changes a variance, so the methods threshold no matri
   - $(arg_dict[:X])
   - $(arg_dict[:pnl_moment])
   - $(arg_dict[:dims])
-  - `kwargs...`: Keywords of the inner estimator, such as `active_mask`.
+  - `kwargs...`: Keywords of the inner estimator, such as `amsk`.
 
 # Returns
 
@@ -459,9 +459,8 @@ function assert_centre_rows(ce::ThresholdedCovariance, X::MatNum, dims::Int, off
 end
 function fixed_centre_rows_message(ce::ThresholdedCovariance, X::MatNum,
                                    pnl::Option{<:AssetPanel},
-                                   active_mask::Option{<:AbstractMatrix{<:Bool}},
-                                   off_hull::Bool)
-    return fixed_centre_rows_message(ce.ce, X, pnl, active_mask, off_hull)
+                                   amsk::Option{<:AbstractMatrix{<:Bool}}, off_hull::Bool)
+    return fixed_centre_rows_message(ce.ce, X, pnl, amsk, off_hull)
 end
 function variance_count(ce::ThresholdedCovariance, X::MatNum,
                         amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)

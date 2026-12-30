@@ -6,7 +6,7 @@ Description = "Randomised search cross validation, public API of PortfolioOptimi
 
 ```@docs
 RandomisedSearchCrossValidation
-search_cross_validation(opt::NonFiniteAllocationOptimisationEstimator, rscv::RandomisedSearchCrossValidation, rd::ReturnsResult)
+search_cross_validation(opt::AbstractNonFiniteAllocationOptimisationEstimator, rscv::RandomisedSearchCrossValidation, rd::ReturnsResult)
 ```
 
 ## References

@@ -118,7 +118,7 @@ Fits a box, an ellipsoidal or a norm-ball uncertainty set from the sampling laws
 
 Under normal returns, the sample mean has a normal law, and the sample covariance has a Wishart law. Equation 11.16 of [cajas2025](@cite) states the two laws. The Wishart law is the distribution of Equation 9 of [wishart1928](@cite). Corollary 4.2 of [magnus1979](@cite) gives the covariance of that law, which is the shape of the ellipsoid on the covariance axis. Equation 11.17 of [cajas2025](@cite) takes the box from the quantiles of the two laws.
 
-`alg` selects the shape of the set. `n_sim` sets the number of draws on each route that simulates. [`DeltaUncertaintySet`](@ref) fits a box with no sample, and [`ARCHUncertaintySet`](@ref) fits a set with no assumed law.
+`shape` selects the shape of the set. `n_sim` sets the number of draws on each route that simulates. [`DeltaUncertaintySet`](@ref) fits a box with no sample, and [`ARCHUncertaintySet`](@ref) fits a set with no assumed law.
 
 !!! warning
 
@@ -134,15 +134,15 @@ $(DocStringExtensions.FIELDS)
 
     NormalUncertaintySet(;
         pe::Option{<:AbstractLowOrderPriorEstimator} = EmpiricalPrior(),
-        alg::AbstractUncertaintySetAlgorithm = BoxUncertaintySetAlgorithm(),
+        shape::AbstractUncertaintySetAlgorithm = BoxUncertaintySetAlgorithm(),
         n_sim::Integer = 3_000,
-        q::Number = 0.05,
+        alpha::Number = 0.05,
         rng::Random.AbstractRNG = Random.default_rng(),
         seed::Option{<:Integer} = nothing,
         ens::Option{<:Number} = nothing,
         pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
         dc::AbstractDiagonalConstruction = DiagonalOfShape(),
-        kwargs::NamedTuple = (;),
+        q_kwargs::NamedTuple = (;),
     ) -> NormalUncertaintySet
 
 The keywords are the fields of the struct.
@@ -150,47 +150,47 @@ The keywords are the fields of the struct.
 ## Validation
 
   - `n_sim > 0`.
-  - `0 < q < 1`.
+  - `0 < alpha < 1`.
 
 # Examples
 
 ```jldoctest
 julia> NormalUncertaintySet()
 NormalUncertaintySet
-      pe ┼ EmpiricalPrior
-         │           ce ┼ PortfolioOptimisersCovariance
-         │              │   ce ┼ Covariance
-         │              │      │    me ┼ SimpleExpectedReturns
-         │              │      │       │   w ┴ nothing
-         │              │      │    ce ┼ GeneralCovariance
-         │              │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-         │              │      │       │    w ┴ nothing
-         │              │      │   alg ┼ FullMoment()
-         │              │      │     w ┴ nothing
-         │              │   mp ┼ MatrixProcessing
-         │              │      │     pdm ┼ PositiveDefinite
-         │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-         │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-         │              │      │      dn ┼ nothing
-         │              │      │      dt ┼ nothing
-         │              │      │     alg ┼ nothing
-         │              │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
-         │           me ┼ SimpleExpectedReturns
-         │              │   w ┴ nothing
-         │      horizon ┼ nothing
-         │   fill_limit ┼ nothing
-         │        x_src ┴ nothing
-     alg ┼ BoxUncertaintySetAlgorithm()
-   n_sim ┼ Int64: 3000
-       q ┼ Float64: 0.05
-     rng ┼ Random.TaskLocalRNG: Random.TaskLocalRNG()
-    seed ┼ nothing
-     ens ┼ nothing
-     pdm ┼ PositiveDefinite
-         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-      dc ┼ DiagonalOfShape()
-  kwargs ┴ @NamedTuple{}: NamedTuple()
+        pe ┼ EmpiricalPrior
+           │           ce ┼ PortfolioOptimisersCovariance
+           │              │   ce ┼ Covariance
+           │              │      │          me ┼ SimpleExpectedReturns
+           │              │      │             │   w ┴ nothing
+           │              │      │          ce ┼ GeneralCovariance
+           │              │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+           │              │      │             │    w ┴ nothing
+           │              │      │   deviation ┼ FullDeviation()
+           │              │      │           w ┴ nothing
+           │              │   mp ┼ MatrixProcessing
+           │              │      │      pdm ┼ PositiveDefinite
+           │              │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+           │              │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+           │              │      │       dn ┼ nothing
+           │              │      │       dt ┼ nothing
+           │              │      │   custom ┼ nothing
+           │              │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
+           │           me ┼ SimpleExpectedReturns
+           │              │   w ┴ nothing
+           │      horizon ┼ nothing
+           │   fill_limit ┼ nothing
+           │        x_src ┴ nothing
+     shape ┼ BoxUncertaintySetAlgorithm()
+     n_sim ┼ Int64: 3000
+     alpha ┼ Float64: 0.05
+       rng ┼ Random.TaskLocalRNG: Random.TaskLocalRNG()
+      seed ┼ nothing
+       ens ┼ nothing
+       pdm ┼ PositiveDefinite
+           │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+           │   kwargs ┴ @NamedTuple{}: NamedTuple()
+        dc ┼ DiagonalOfShape()
+  q_kwargs ┴ @NamedTuple{}: NamedTuple()
 ```
 
 # Related
@@ -216,7 +216,7 @@ NormalUncertaintySet
     """
     $(field_dict[:ucsa])
     """
-    alg
+    shape
     """
     $(field_dict[:n_sim])
     """
@@ -224,7 +224,7 @@ NormalUncertaintySet
     """
     $(field_dict[:q_bs])
     """
-    q
+    alpha
     """
     $(field_dict[:rng])
     """
@@ -246,42 +246,42 @@ NormalUncertaintySet
     """
     dc
     """
-    $(field_dict[:kwargs])
+    $(field_dict[:q_kwargs])
     """
-    kwargs
+    q_kwargs
     function NormalUncertaintySet(pe::Option{<:AbstractLowOrderPriorEstimator},
-                                  alg::AbstractUncertaintySetAlgorithm, n_sim::Integer,
-                                  q::Number, rng::Random.AbstractRNG,
+                                  shape::AbstractUncertaintySetAlgorithm, n_sim::Integer,
+                                  alpha::Number, rng::Random.AbstractRNG,
                                   seed::Option{<:Integer}, ens::Option{<:Number},
                                   pdm::Option{<:AbstractPositiveDefiniteEstimator},
-                                  dc::AbstractDiagonalConstruction, kwargs::NamedTuple)
+                                  dc::AbstractDiagonalConstruction, q_kwargs::NamedTuple)
         @argcheck(zero(n_sim) < n_sim, DomainError(n_sim, "n_sim must be > 0"))
         assert_resource_cap(n_sim, RESOURCE_LIMITS[].max_n_sim, :n_sim, :max_n_sim)
-        assert_unit_interval(q, :q)
-        return new{typeof(pe), typeof(alg), typeof(n_sim), typeof(q), typeof(rng),
-                   typeof(seed), typeof(ens), typeof(pdm), typeof(dc), typeof(kwargs)}(pe,
-                                                                                       alg,
-                                                                                       n_sim,
-                                                                                       q,
-                                                                                       rng,
-                                                                                       seed,
-                                                                                       ens,
-                                                                                       pdm,
-                                                                                       dc,
-                                                                                       kwargs)
+        assert_unit_interval(alpha, :alpha)
+        return new{typeof(pe), typeof(shape), typeof(n_sim), typeof(alpha), typeof(rng),
+                   typeof(seed), typeof(ens), typeof(pdm), typeof(dc), typeof(q_kwargs)}(pe,
+                                                                                         shape,
+                                                                                         n_sim,
+                                                                                         alpha,
+                                                                                         rng,
+                                                                                         seed,
+                                                                                         ens,
+                                                                                         pdm,
+                                                                                         dc,
+                                                                                         q_kwargs)
     end
 end
 function NormalUncertaintySet(;
                               pe::Option{<:AbstractLowOrderPriorEstimator} = EmpiricalPrior(),
-                              alg::AbstractUncertaintySetAlgorithm = BoxUncertaintySetAlgorithm(),
-                              n_sim::Integer = 3_000, q::Number = 0.05,
+                              shape::AbstractUncertaintySetAlgorithm = BoxUncertaintySetAlgorithm(),
+                              n_sim::Integer = 3_000, alpha::Number = 0.05,
                               rng::Random.AbstractRNG = Random.default_rng(),
                               seed::Option{<:Integer} = nothing,
                               ens::Option{<:Number} = nothing,
                               pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite(),
                               dc::AbstractDiagonalConstruction = DiagonalOfShape(),
-                              kwargs::NamedTuple = (;))::NormalUncertaintySet
-    return NormalUncertaintySet(pe, alg, n_sim, q, rng, seed, ens, pdm, dc, kwargs)
+                              q_kwargs::NamedTuple = (;))::NormalUncertaintySet
+    return NormalUncertaintySet(pe, shape, n_sim, alpha, rng, seed, ens, pdm, dc, q_kwargs)
 end
 """
     commutation_matrix(X::MatNum)
@@ -309,7 +309,7 @@ For a symmetric ``\\mathbf{A}``, ``\\mathbf{K}_{n,n} \\operatorname{vec}(\\mathb
  1. Read `m, n = size(X)`, and set `mn = m * n`, the side of the result.
  2. Number the entries of an `m` by `n` matrix in column-major order. This gives `row = 1:mn`.
  3. Find the position of each entry in the vectorised transpose with `col = vec(transpose(reshape(row, m, n)))`.
- 4. Write a one at each `(row, col)` pair. The result is the sparse `mn` by `mn` matrix `cX`.
+ 4. Write a one at each `(row, col)` pair. The result is the sparse `mn` by `mn` matrix `cumulative`.
 
 # Arguments
 
@@ -317,7 +317,7 @@ For a symmetric ``\\mathbf{A}``, ``\\mathbf{K}_{n,n} \\operatorname{vec}(\\mathb
 
 # Returns
 
-  - `cX::SparseArrays.SparseMatrixCSC{<:Number, <:Integer}`: Sparse commutation matrix of size `(m*n, m*n)`, where `m, n = size(X)`.
+  - `cumulative::SparseArrays.SparseMatrixCSC{<:Number, <:Integer}`: Sparse commutation matrix of size `(m*n, m*n)`, where `m, n = size(X)`.
 
 # Examples
 
@@ -602,12 +602,12 @@ Each ellipsoidal and norm-ball method of [`ucs`](@ref) and [`sigma_ucs`](@ref) b
 
 # Algorithm
 
- 1. If `ue.alg.diagonal` is `true`, return [`diagonal_sigma_shape`](@ref) under `ue.dc`.
+ 1. If `ue.shape.diagonal` is `true`, return [`diagonal_sigma_shape`](@ref) under `ue.dc`.
  2. Otherwise, return the full shape of [`sigma_asymptotic_cov`](@ref). The function does not read `ue.dc` in this case.
 
 # Arguments
 
-  - `ue`: Normal uncertainty set estimator, whose `alg` is an [`EllipsoidalUncertaintySetAlgorithm`](@ref) or a [`NormBallUncertaintySetAlgorithm`](@ref).
+  - `ue`: Normal uncertainty set estimator, whose `shape` is an [`EllipsoidalUncertaintySetAlgorithm`](@ref) or a [`NormBallUncertaintySetAlgorithm`](@ref).
   - `sigma_mu`: Mean asymptotic covariance from [`mu_asymptotic_cov`](@ref).
   - `sigma`: Point estimate of the covariance matrix.
   - `T`: Scaling parameter from [`choose_scaling_parameter`](@ref).
@@ -624,7 +624,7 @@ Each ellipsoidal and norm-ball method of [`ucs`](@ref) and [`sigma_ucs`](@ref) b
 """
 function normal_sigma_shape(ue::NormalUncertaintySet, sigma_mu::MatNum, sigma::MatNum,
                             T::Number)
-    return if ue.alg.diagonal
+    return if ue.shape.diagonal
         diagonal_sigma_shape(ue.dc, ue.pdm, sigma_mu, sigma, T)
     else
         sigma_asymptotic_cov(ue.pdm, sigma_mu, sigma, T)
@@ -635,7 +635,7 @@ end
 
 Builds the box of the mean axis under normal returns, with a lower bound of zero and the full width in the upper bound.
 
-`q` is the significance level after the halving. [`set_ucs_return_constraints!`](@ref) reads only the half-width ``(\\boldsymbol{\\mu}_{u} - \\boldsymbol{\\mu}_{l})/2`` of the pair, and it centres that width on `val`. So the half-width is ``z_{q} \\sqrt{\\operatorname{diag}(\\mathbf{\\Sigma}_{\\boldsymbol{\\mu}})}``. Neither bound is a bound on the mean. The box methods of [`ucs`](@ref) and [`mu_ucs`](@ref) for [`NormalUncertaintySet`](@ref) call this function.
+`q` is the significance level after the halving. [`set_ucs_return_constraints!`](@ref) reads only the half-width ``(\\boldsymbol{\\mu}_{u} - \\boldsymbol{\\mu}_{l})/2`` of the pair, and it centres that width on `centre`. So the half-width is ``z_{q} \\sqrt{\\operatorname{diag}(\\mathbf{\\Sigma}_{\\boldsymbol{\\mu}})}``. Neither bound is a bound on the mean. The box methods of [`ucs`](@ref) and [`mu_ucs`](@ref) for [`NormalUncertaintySet`](@ref) call this function.
 
 # Mathematical definition
 
@@ -691,7 +691,7 @@ function mu_normal_box_set(mu::VecNum, sigma_mu::MatNum, q::Number)
            sqrt.(LinearAlgebra.diag(sigma_mu)) *
            2
     mu_l = range(zero(eltype(sigma_mu)), zero(eltype(sigma_mu)); length = size(sigma_mu, 1))
-    return BoxUncertaintySet(; lb = mu_l, ub = mu_u, val = mu)
+    return BoxUncertaintySet(; lb = mu_l, ub = mu_u, centre = mu)
 end
 """
     sigma_normal_box_set(ue::NormalUncertaintySet, pr::LowOrderPrior, T::Number,
@@ -737,7 +737,7 @@ function sigma_normal_box_set(ue::NormalUncertaintySet, pr::AbstractPriorResult,
                               sigma_mu::MatNum, q::Number)
     sigma = pr.sigma
     sigma_l, sigma_u = sigma_normal_box_bounds(ue, eltype(sigma), T, sigma_mu, q)
-    return BoxUncertaintySet(; lb = sigma_l, ub = sigma_u, val = sigma)
+    return BoxUncertaintySet(; lb = sigma_l, ub = sigma_u, centre = sigma)
 end
 """
     sigma_normal_box_bounds(ue::NormalUncertaintySet, ::Type{TE}, T::Number, sigma_mu::MatNum,
@@ -789,7 +789,7 @@ function sigma_normal_box_bounds(ue::NormalUncertaintySet, ::Type{TE}, T::Number
     rng = resolve_rng(ue.rng, ue.seed)
     sigmas = rand(rng, Distributions.Wishart(T, sigma_mu), ue.n_sim)
     sigma_l, sigma_u = box_quantile_bounds(TE, (i, j) -> getindex.(sigmas, i, j), N, q,
-                                           ue.kwargs)
+                                           ue.q_kwargs)
     posdef!(ue.pdm, sigma_l)
     posdef!(ue.pdm, sigma_u)
     return sigma_l, sigma_u
@@ -801,14 +801,14 @@ Does the first steps that the three box methods of a [`NormalUncertaintySet`](@r
 
 The function finds the scaling parameter of moment `k` from the Prior Result, and then it makes the two values that the box of that moment uses. The box methods of [`ucs`](@ref), [`mu_ucs`](@ref) and [`sigma_ucs`](@ref) all call it first. The mean box reads `k = 1` and the covariance box reads `k = 2`, so [`ucs`](@ref) calls it once for each box.
 
-The returned `q` is half of `ue.q`, and the ellipsoidal route does not halve the level. A box bounds each entry on two sides, so each tail gets half of the significance level. An ellipsoid cuts only the upper tail of a non-negative distance. So one cut at the ``1 - q`` quantile covers ``1 - q``.
+The returned `alpha` is half of `ue.alpha`, and the ellipsoidal route does not halve the level. A box bounds each entry on two sides, so each tail gets half of the significance level. An ellipsoid cuts only the upper tail of a non-negative distance. So one cut at the ``1 - q`` quantile covers ``1 - q``.
 
 # Algorithm
 
  1. Resolve the scaling parameter of moment `k` with [`choose_scaling_parameter`](@ref) to get `T`.
  2. Build the mean asymptotic covariance with [`mu_asymptotic_cov`](@ref) to get `sigma_mu`.
- 3. Halve `ue.q` to get `q`, the significance level of one tail.
- 4. Return `T`, `sigma_mu` and `q` as a tuple.
+ 3. Halve `ue.alpha` to get `alpha`, the significance level of one tail.
+ 4. Return `T`, `sigma_mu` and `alpha` as a tuple.
 
 # Arguments
 
@@ -830,7 +830,7 @@ The returned `q` is half of `ue.q`, and the ellipsoidal route does not halve the
 """
 function normal_box_preamble(ue::NormalUncertaintySet, pr::AbstractPriorResult, k::Integer)
     T = choose_scaling_parameter(ue, pr, k)
-    return T, mu_asymptotic_cov(ue.pdm, pr.sigma, T), ue.q * 0.5
+    return T, mu_asymptotic_cov(ue.pdm, pr.sigma, T), ue.alpha * 0.5
 end
 """
     normal_mu_error_sample(ue::NormalUncertaintySet, rng::Random.AbstractRNG, mu::VecNum,
@@ -963,7 +963,7 @@ So a set with a prior of its own fits on that prior alone, and the prior fits on
 # Algorithm
 
  1. Fit the prior with [`ucs_prior`](@ref) on `ue.pe`, `X` and `F` to get `pr`.
- 2. Call the prior-result method of the verb on `pr` and on the set with `pe = nothing`. That method builds the set of the shape that `ue.alg` names.
+ 2. Call the prior-result method of the verb on `pr` and on the set with `pe = nothing`. That method builds the set of the shape that `ue.shape` names.
 
 # Arguments
 
@@ -1050,9 +1050,9 @@ Where:
 # Algorithm
 
  1. Reduce the Prior Result `pr` to the Investable Mask with [`investable_ucs_reduction`](@ref) to get `prr`. Inside an optimiser, `pr` is already reduced, and the step changes nothing. Outside an optimiser, on a prior fitted on a point-in-time Asset Panel, the step makes the reduction that an optimiser makes.
- 2. Run [`normal_box_preamble`](@ref) on `prr` to get `T`, `sigma_mu` and the halved `q`.
- 3. Build the mean set with [`mu_normal_box_set`](@ref) from `prr.mu`, `sigma_mu` and `q`.
- 4. Build the covariance set with [`sigma_normal_box_set`](@ref) from `ue`, `prr`, `T`, `sigma_mu` and `q`.
+ 2. Run [`normal_box_preamble`](@ref) on `prr` to get `T`, `sigma_mu` and the halved `alpha`.
+ 3. Build the mean set with [`mu_normal_box_set`](@ref) from `prr.mu`, `sigma_mu` and `alpha`.
+ 4. Build the covariance set with [`sigma_normal_box_set`](@ref) from `ue`, `prr`, `T`, `sigma_mu` and `alpha`.
  5. Write both sets back onto the full universe with [`expand_investable_ucs`](@ref). A set fitted outside an optimiser then covers the same assets as the prior. A view of the set at the mask gives the reduced fit again.
  6. Return the two sets as a tuple, mean first.
 
@@ -1115,8 +1115,8 @@ Where:
 # Algorithm
 
  1. Reduce the Prior Result `pr` to the Investable Mask with [`investable_ucs_reduction`](@ref) to get `prr`. Inside an optimiser, `pr` is already reduced, and the step changes nothing. Outside an optimiser, on a prior fitted on a point-in-time Asset Panel, the step makes the reduction that an optimiser makes.
- 2. Run [`normal_box_preamble`](@ref) on `prr` to get `sigma_mu` and the halved `q`. The method discards `T`, because only the covariance set reads it.
- 3. Build the mean set with [`mu_normal_box_set`](@ref) from `prr.mu`, `sigma_mu` and `q`.
+ 2. Run [`normal_box_preamble`](@ref) on `prr` to get `sigma_mu` and the halved `alpha`. The method discards `T`, because only the covariance set reads it.
+ 3. Build the mean set with [`mu_normal_box_set`](@ref) from `prr.mu`, `sigma_mu` and `alpha`.
  4. Write the set back onto the full universe with [`expand_investable_ucs`](@ref), and return it. A set fitted outside an optimiser then covers the same assets as the prior. A view of the set at the mask gives the reduced fit again.
 
 # Arguments
@@ -1178,8 +1178,8 @@ Where:
 # Algorithm
 
  1. Reduce the Prior Result `pr` to the Investable Mask with [`investable_ucs_reduction`](@ref) to get `prr`. Inside an optimiser, `pr` is already reduced, and the step changes nothing. Outside an optimiser, on a prior fitted on a point-in-time Asset Panel, the step makes the reduction that an optimiser makes.
- 2. Run [`normal_box_preamble`](@ref) on `prr` to get `T`, `sigma_mu` and the halved `q`.
- 3. Build the covariance set with [`sigma_normal_box_set`](@ref) from `ue`, `prr`, `T`, `sigma_mu` and `q`.
+ 2. Run [`normal_box_preamble`](@ref) on `prr` to get `T`, `sigma_mu` and the halved `alpha`.
+ 3. Build the covariance set with [`sigma_normal_box_set`](@ref) from `ue`, `prr`, `T`, `sigma_mu` and `alpha`.
  4. Write the set back onto the full universe with [`expand_investable_ucs`](@ref), and return it. A set fitted outside an optimiser then covers the same assets as the prior. A view of the set at the mask gives the reduced fit again.
 
 # Arguments
@@ -1312,9 +1312,9 @@ function ucs(ue::NormalUncertaintySet{Nothing,
     X_mu = normal_mu_error_sample(ue, rng, mu, sigma_mu)
     X_sigma = normal_sigma_error_sample(ue, rng, sigma, sigma_mu_s, Ts, N)
     sigma_sigma = normal_sigma_shape(ue, sigma_mu_s, sigma, Ts)
-    mu_set, sigma_set = ellipsoidal_set(ue.alg, ue.q, X_mu, sigma_mu,
+    mu_set, sigma_set = ellipsoidal_set(ue.shape, ue.alpha, X_mu, sigma_mu,
                                         MuUncertaintySetClass(), prr.mu),
-                        ellipsoidal_set(ue.alg, ue.q, X_sigma, sigma_sigma,
+                        ellipsoidal_set(ue.shape, ue.alpha, X_sigma, sigma_sigma,
                                         SigmaUncertaintySetClass(), prr.sigma)
     return expand_investable_ucs(mu_set, imsk, pr),
            expand_investable_ucs(sigma_set, imsk, pr)
@@ -1350,7 +1350,7 @@ Where:
   - ``\\mathbf{K}``: Commutation matrix.
   - ``\\otimes``: Kronecker product.
 
-[`k_ucs`](@ref) gives the radius of each ellipsoid for `ue.alg.method`, and the docstring of that algorithm states the closed form. The method gives the significance level to [`k_ucs`](@ref) with no division, because an ellipsoid cuts only the upper tail of a non-negative distance.
+[`k_ucs`](@ref) gives the radius of each ellipsoid for `ue.shape.radius`, and the docstring of that algorithm states the closed form. The method gives the significance level to [`k_ucs`](@ref) with no division, because an ellipsoid cuts only the upper tail of a non-negative distance.
 
 # Algorithm
 
@@ -1395,9 +1395,9 @@ function ucs(ue::NormalUncertaintySet{Nothing,
     sigma_mu = mu_asymptotic_cov(ue.pdm, sigma, T)
     Ts, sigma_mu_s = normal_sigma_scaling(ue, prr, sigma, T, sigma_mu)
     sigma_sigma = normal_sigma_shape(ue, sigma_mu_s, sigma, Ts)
-    mu_set, sigma_set = ellipsoidal_set(ue.alg, ue.q, nothing, sigma_mu,
+    mu_set, sigma_set = ellipsoidal_set(ue.shape, ue.alpha, nothing, sigma_mu,
                                         MuUncertaintySetClass(), prr.mu),
-                        ellipsoidal_set(ue.alg, ue.q, nothing, sigma_sigma,
+                        ellipsoidal_set(ue.shape, ue.alpha, nothing, sigma_sigma,
                                         SigmaUncertaintySetClass(), prr.sigma)
     return expand_investable_ucs(mu_set, imsk, pr),
            expand_investable_ucs(sigma_set, imsk, pr)
@@ -1469,7 +1469,8 @@ function mu_ucs(ue::NormalUncertaintySet{Nothing,
     sigma_mu = mu_asymptotic_cov(ue.pdm, sigma, T)
     rng = resolve_rng(ue.rng, ue.seed)
     X_mu = normal_mu_error_sample(ue, rng, mu, sigma_mu)
-    set = ellipsoidal_set(ue.alg, ue.q, X_mu, sigma_mu, MuUncertaintySetClass(), prr.mu)
+    set = ellipsoidal_set(ue.shape, ue.alpha, X_mu, sigma_mu, MuUncertaintySetClass(),
+                          prr.mu)
     return expand_investable_ucs(set, imsk, pr)
 end
 """
@@ -1494,7 +1495,7 @@ Where:
   - ``\\mathcal{E}_{\\boldsymbol{\\mu}}``: Ellipsoidal uncertainty set for expected returns.
   - ``\\mathbf{\\Sigma}_{\\boldsymbol{\\mu}}``: Asymptotic covariance of the mean estimator.
   - ``\\hat{\\boldsymbol{\\mu}}``: Estimated expected returns vector.
-  - ``k_{\\boldsymbol{\\mu}}``: Radius, the one [`k_ucs`](@ref) returns for `ue.alg.method`.
+  - ``k_{\\boldsymbol{\\mu}}``: Radius, the one [`k_ucs`](@ref) returns for `ue.shape.radius`.
   - $(math_dict[:Sigma_hat])
   - $(math_dict[:T])
 
@@ -1536,7 +1537,8 @@ function mu_ucs(ue::NormalUncertaintySet{Nothing,
     sigma = prr.sigma
     T = choose_scaling_parameter(ue, prr, 1)
     sigma_mu = mu_asymptotic_cov(ue.pdm, sigma, T)
-    set = ellipsoidal_set(ue.alg, ue.q, nothing, sigma_mu, MuUncertaintySetClass(), prr.mu)
+    set = ellipsoidal_set(ue.shape, ue.alpha, nothing, sigma_mu, MuUncertaintySetClass(),
+                          prr.mu)
     return expand_investable_ucs(set, imsk, pr)
 end
 """
@@ -1614,8 +1616,8 @@ function sigma_ucs(ue::NormalUncertaintySet{Nothing,
     rng = resolve_rng(ue.rng, ue.seed)
     X_sigma = normal_sigma_error_sample(ue, rng, sigma, sigma_mu, T, N)
     sigma_sigma = normal_sigma_shape(ue, sigma_mu, sigma, T)
-    set = ellipsoidal_set(ue.alg, ue.q, X_sigma, sigma_sigma, SigmaUncertaintySetClass(),
-                          prr.sigma)
+    set = ellipsoidal_set(ue.shape, ue.alpha, X_sigma, sigma_sigma,
+                          SigmaUncertaintySetClass(), prr.sigma)
     return expand_investable_ucs(set, imsk, pr)
 end
 """
@@ -1643,7 +1645,7 @@ Where:
   - $(math_dict[:I_identity])
   - ``\\mathbf{K}``: Commutation matrix.
   - ``\\otimes``: Kronecker product.
-  - ``k_{\\mathbf{\\Sigma}}``: Radius, the one [`k_ucs`](@ref) returns for `ue.alg.method`.
+  - ``k_{\\mathbf{\\Sigma}}``: Radius, the one [`k_ucs`](@ref) returns for `ue.shape.radius`.
   - $(math_dict[:Sigma_hat])
   - $(math_dict[:T])
 
@@ -1688,8 +1690,8 @@ function sigma_ucs(ue::NormalUncertaintySet{Nothing,
     T = choose_scaling_parameter(ue, prr, 2)
     sigma_mu = mu_asymptotic_cov(ue.pdm, sigma, T)
     sigma_sigma = normal_sigma_shape(ue, sigma_mu, sigma, T)
-    set = ellipsoidal_set(ue.alg, ue.q, nothing, sigma_sigma, SigmaUncertaintySetClass(),
-                          prr.sigma)
+    set = ellipsoidal_set(ue.shape, ue.alpha, nothing, sigma_sigma,
+                          SigmaUncertaintySetClass(), prr.sigma)
     return expand_investable_ucs(set, imsk, pr)
 end
 
@@ -1759,9 +1761,9 @@ function ucs(ue::NormalUncertaintySet{Nothing,
     X_mu = normal_mu_error_sample(ue, rng, mu, sigma_mu)
     X_sigma = normal_sigma_error_sample(ue, rng, sigma, sigma_mu_s, Ts, N)
     sigma_sigma = normal_sigma_shape(ue, sigma_mu_s, sigma, Ts)
-    mu_set, sigma_set = norm_ball_set(ue.alg, ue.q, X_mu, sigma_mu, MuUncertaintySetClass(),
-                                      prr.mu),
-                        norm_ball_set(ue.alg, ue.q, X_sigma, sigma_sigma,
+    mu_set, sigma_set = norm_ball_set(ue.shape, ue.alpha, X_mu, sigma_mu,
+                                      MuUncertaintySetClass(), prr.mu),
+                        norm_ball_set(ue.shape, ue.alpha, X_sigma, sigma_sigma,
                                       SigmaUncertaintySetClass(), prr.sigma)
     return expand_investable_ucs(mu_set, imsk, pr),
            expand_investable_ucs(sigma_set, imsk, pr)
@@ -1827,9 +1829,9 @@ function ucs(ue::NormalUncertaintySet{Nothing,
     sigma_mu = mu_asymptotic_cov(ue.pdm, sigma, T)
     Ts, sigma_mu_s = normal_sigma_scaling(ue, prr, sigma, T, sigma_mu)
     sigma_sigma = normal_sigma_shape(ue, sigma_mu_s, sigma, Ts)
-    mu_set, sigma_set = norm_ball_set(ue.alg, ue.q, nothing, sigma_mu,
+    mu_set, sigma_set = norm_ball_set(ue.shape, ue.alpha, nothing, sigma_mu,
                                       MuUncertaintySetClass(), prr.mu),
-                        norm_ball_set(ue.alg, ue.q, nothing, sigma_sigma,
+                        norm_ball_set(ue.shape, ue.alpha, nothing, sigma_sigma,
                                       SigmaUncertaintySetClass(), prr.sigma)
     return expand_investable_ucs(mu_set, imsk, pr),
            expand_investable_ucs(sigma_set, imsk, pr)
@@ -1891,7 +1893,7 @@ function mu_ucs(ue::NormalUncertaintySet{Nothing,
     sigma_mu = mu_asymptotic_cov(ue.pdm, sigma, T)
     rng = resolve_rng(ue.rng, ue.seed)
     X_mu = normal_mu_error_sample(ue, rng, mu, sigma_mu)
-    set = norm_ball_set(ue.alg, ue.q, X_mu, sigma_mu, MuUncertaintySetClass(), prr.mu)
+    set = norm_ball_set(ue.shape, ue.alpha, X_mu, sigma_mu, MuUncertaintySetClass(), prr.mu)
     return expand_investable_ucs(set, imsk, pr)
 end
 """
@@ -1948,7 +1950,8 @@ function mu_ucs(ue::NormalUncertaintySet{Nothing,
     sigma = prr.sigma
     T = choose_scaling_parameter(ue, prr, 1)
     sigma_mu = mu_asymptotic_cov(ue.pdm, sigma, T)
-    set = norm_ball_set(ue.alg, ue.q, nothing, sigma_mu, MuUncertaintySetClass(), prr.mu)
+    set = norm_ball_set(ue.shape, ue.alpha, nothing, sigma_mu, MuUncertaintySetClass(),
+                        prr.mu)
     return expand_investable_ucs(set, imsk, pr)
 end
 """
@@ -2012,8 +2015,8 @@ function sigma_ucs(ue::NormalUncertaintySet{Nothing,
     rng = resolve_rng(ue.rng, ue.seed)
     X_sigma = normal_sigma_error_sample(ue, rng, sigma, sigma_mu, T, N)
     sigma_sigma = normal_sigma_shape(ue, sigma_mu, sigma, T)
-    set = norm_ball_set(ue.alg, ue.q, X_sigma, sigma_sigma, SigmaUncertaintySetClass(),
-                        prr.sigma)
+    set = norm_ball_set(ue.shape, ue.alpha, X_sigma, sigma_sigma,
+                        SigmaUncertaintySetClass(), prr.sigma)
     return expand_investable_ucs(set, imsk, pr)
 end
 """
@@ -2073,8 +2076,8 @@ function sigma_ucs(ue::NormalUncertaintySet{Nothing,
     T = choose_scaling_parameter(ue, prr, 2)
     sigma_mu = mu_asymptotic_cov(ue.pdm, sigma, T)
     sigma_sigma = normal_sigma_shape(ue, sigma_mu, sigma, T)
-    set = norm_ball_set(ue.alg, ue.q, nothing, sigma_sigma, SigmaUncertaintySetClass(),
-                        prr.sigma)
+    set = norm_ball_set(ue.shape, ue.alpha, nothing, sigma_sigma,
+                        SigmaUncertaintySetClass(), prr.sigma)
     return expand_investable_ucs(set, imsk, pr)
 end
 

@@ -450,8 +450,8 @@ $(DocStringExtensions.FIELDS)
         phylogeny::Option{<:AbstractPhylogenyResult} = nothing,
         uncertainty::Option{<:PipelineUncertaintySets} = nothing,
         constraints::Option{<:Union{AbstractConstraintResult, AbstractVector{<:AbstractConstraintResult}}} = nothing,
-        opt::Option{<:OptimisationResult} = nothing,
-        allocation::Option{<:FiniteAllocationOptimisationResult} = nothing,
+        opt::Option{<:AbstractOptimisationResult} = nothing,
+        allocation::Option{<:AbstractFiniteAllocationOptimisationResult} = nothing,
     ) -> PipelineContext
 
 Keywords correspond to the struct's fields.
@@ -488,11 +488,11 @@ Keywords correspond to the struct's fields.
     """
     constraints
     """
-    Terminal optimisation result ([`OptimisationResult`](@ref)), the target weights.
+    Terminal optimisation result ([`AbstractOptimisationResult`](@ref)), the target weights.
     """
     opt
     """
-    Terminal finite allocation result ([`FiniteAllocationOptimisationResult`](@ref)), the share counts of the target weights of `opt` at the last price of `prices`. A [`WeightsToShares`](@ref) step writes it.
+    Terminal finite allocation result ([`AbstractFiniteAllocationOptimisationResult`](@ref)), the share counts of the target weights of `opt` at the last price of `prices`. A [`WeightsToShares`](@ref) step writes it.
     """
     allocation
     function PipelineContext(prices::Option{<:AbstractPricesResult},
@@ -502,8 +502,8 @@ Keywords correspond to the struct's fields.
                              uncertainty::Option{<:PipelineUncertaintySets},
                              constraints::Option{<:Union{AbstractConstraintResult,
                                                          AbstractVector{<:AbstractConstraintResult}}},
-                             opt::Option{<:OptimisationResult},
-                             allocation::Option{<:FiniteAllocationOptimisationResult})
+                             opt::Option{<:AbstractOptimisationResult},
+                             allocation::Option{<:AbstractFiniteAllocationOptimisationResult})
         return new{typeof(prices), typeof(returns), typeof(prior), typeof(phylogeny),
                    typeof(uncertainty), typeof(constraints), typeof(opt),
                    typeof(allocation)}(prices, returns, prior, phylogeny, uncertainty,
@@ -517,8 +517,8 @@ function PipelineContext(; prices::Option{<:AbstractPricesResult} = nothing,
                          uncertainty::Option{<:PipelineUncertaintySets} = nothing,
                          constraints::Option{<:Union{AbstractConstraintResult,
                                                      AbstractVector{<:AbstractConstraintResult}}} = nothing,
-                         opt::Option{<:OptimisationResult} = nothing,
-                         allocation::Option{<:FiniteAllocationOptimisationResult} = nothing)::PipelineContext
+                         opt::Option{<:AbstractOptimisationResult} = nothing,
+                         allocation::Option{<:AbstractFiniteAllocationOptimisationResult} = nothing)::PipelineContext
     return PipelineContext(prices, returns, prior, phylogeny, uncertainty, constraints, opt,
                            allocation)
 end
@@ -602,7 +602,7 @@ Return the [`PipelineContext`](@ref) slot a pipeline step writes.
 
 The estimator's family determines the slot via dispatch on the existing abstract-type taxonomy. Estimators whose family cannot be inferred must be wrapped in a [`PipelineStep`](@ref); the fallback method throws an `ArgumentError` saying so.
 
-A finite allocator, such as a [`GreedyAllocation`](@ref), writes `:allocation`, and runs as `WeightsToShares(; alg = it)`, see [`WeightsToShares`](@ref). A precomputed optimisation result writes `:opt` and reads `:returns`, as an optimisation estimator does. [`run_step`](@ref) writes it to `:opt` as it is. A fold of a [`TimeDependent`](@ref) schedule puts such a result in the place of the schedule, and the constructor of the [`Pipeline`](@ref) checks the slots of that fold.
+A finite allocator, such as a [`GreedyAllocation`](@ref), writes `:allocation`, and runs as `WeightsToShares(; allocator = it)`, see [`WeightsToShares`](@ref). A precomputed optimisation result writes `:opt` and reads `:returns`, as an optimisation estimator does. [`run_step`](@ref) writes it to `:opt` as it is. A fold of a [`TimeDependent`](@ref) schedule puts such a result in the place of the schedule, and the constructor of the [`Pipeline`](@ref) checks the slots of that fold.
 
 # Arguments
 
@@ -634,10 +634,13 @@ pipe_writes(::AbstractPriorEstimator) = :prior
 pipe_writes(::AbstractPhylogenyEstimator) = :phylogeny
 pipe_writes(::AbstractUncertaintySetEstimator) = :uncertainty
 pipe_writes(::AbstractConstraintEstimator) = :constraints
-function pipe_writes(ce::JuMPConstraintEstimator)
-    return throw(ArgumentError("a $(Base.typename(typeof(ce)).wrapper) is configuration for the JuMP model rather than a value computed from data, so it is not a pipeline step; pass it to the optimiser's own field (`ccnt` for a CustomJuMPConstraint, `bgt`/`sbgt`/`gbgt` for a budget constraint) instead"))
+function pipe_writes(ce::AbstractJuMPConstraintEstimator)
+    return throw(ArgumentError("a $(Base.typename(typeof(ce)).wrapper) is configuration for the JuMP model rather than a value computed from data, so it is not a pipeline step; pass it to the optimiser's own field (`ccnt` for an AbstractCustomJuMPConstraint, `bgt`/`sbgt`/`gbgt` for a budget constraint) instead"))
 end
-pipe_writes(::Union{OptimisationEstimator, NonFiniteAllocationOptimisationResult}) = :opt
+function pipe_writes(::Union{AbstractPortfolioOptimiser,
+                             AbstractNonFiniteAllocationOptimisationResult})
+    return :opt
+end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
@@ -695,7 +698,8 @@ function pipe_reads(pce::PositionConstraintEstimator)
     reads = (pipe_reads(x) for x in vcat(pce.lce) if isa(x, ExposureConstraintEstimator))
     return Tuple(union((:returns,), reads...))
 end
-function pipe_reads(::Union{OptimisationEstimator, NonFiniteAllocationOptimisationResult})
+function pipe_reads(::Union{AbstractPortfolioOptimiser,
+                            AbstractNonFiniteAllocationOptimisationResult})
     return (:returns,)
 end
 """
@@ -842,7 +846,7 @@ The tuple's length is the contract:
 
   - **One** target: the family names its destination, and the step needs no annotation.
   - **Several**: the destination is a real choice the result cannot express, so the step must name one through its [`PipelineStep`](@ref) wrapper. This is the same rule an uncertainty-set step follows.
-  - **None**: the family has no value to contribute to the `constraints` slot, so it is not a step. [`JuMPConstraintEstimator`](@ref) is the case — it is configuration for the model, not a computation over data.
+  - **None**: the family has no value to contribute to the `constraints` slot, so it is not a step. [`AbstractJuMPConstraintEstimator`](@ref) is the case — it is configuration for the model, not a computation over data.
 
 # Arguments
 
@@ -1021,9 +1025,9 @@ pipe_writes(ps::PipelineStep) = ps.writes
 pipe_reads(ps::PipelineStep) = ps.reads
 """
     const TD_OptE_Opt_Inferable = Union{TimeDependent{<:AbstractVector{<:OptE_Opt}},
-                                        TimeDependent{<:TimeDependentOptimiserCallable}}
+                                        TimeDependent{<:AbstractTimeDependentOptimiserCallable}}
 
-The [`TimeDependent`](@ref) optimiser-position schedule forms whose pipeline slot is inferable from their type: a vector schedule whose entries are all optimisers or precomputed results, and a declared [`TimeDependentOptimiserCallable`](@ref) functor. Both are optimisation steps, so they write `:opt` and read `:returns` like any [`OptimisationEstimator`](@ref) step.
+The [`TimeDependent`](@ref) optimiser-position schedule forms whose pipeline slot is inferable from their type: a vector schedule whose entries are all optimisers or precomputed results, and a declared [`AbstractTimeDependentOptimiserCallable`](@ref) functor. Both are optimisation steps, so they write `:opt` and read `:returns` like any [`AbstractPortfolioOptimiser`](@ref) step.
 
 The other two forms of [`TD_OptE_Opt`](@ref) — a bare `ctx -> optimiser` and a [`PreviousWeightsFunction`](@ref) wrapping one — declare nothing in their type, so they keep the cannot-infer throw of [`pipe_writes`](@ref) and enter via `PipelineStep(; est = td, writes = :opt)`, their output type-checked when the fold loop swaps it in (see [`assert_time_dependent_optimiser`](@ref)).
 
@@ -1034,7 +1038,7 @@ The other two forms of [`TD_OptE_Opt`](@ref) — a bare `ctx -> optimiser` and a
   - [`PipelineStep`](@ref)
 """
 const TD_OptE_Opt_Inferable = Union{TimeDependent{<:AbstractVector{<:OptE_Opt}},
-                                    TimeDependent{<:TimeDependentOptimiserCallable}}
+                                    TimeDependent{<:AbstractTimeDependentOptimiserCallable}}
 pipe_writes(::TD_OptE_Opt_Inferable) = :opt
 pipe_reads(::TD_OptE_Opt_Inferable) = (:returns,)
 

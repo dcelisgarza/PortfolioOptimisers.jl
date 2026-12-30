@@ -161,7 +161,8 @@ The family declares no interface of its own, and no method dispatches on this su
 
   - $(ref_dict[:J_LoGo]) Section II.C, Equation 4.
 """
-abstract type InverseMatrixSparsificationAlgorithm <: AbstractMatrixProcessingAlgorithm end
+abstract type AbstractInverseMatrixSparsificationAlgorithm <:
+              AbstractMatrixProcessingAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -186,7 +187,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     LoGo(;
-        de::AbstractDistanceEstimator = Distance(; alg = CanonicalDistance()),
+        de::AbstractDistanceEstimator = Distance(; transform = CanonicalDistance()),
         sim::AbstractNonNegativeSimilarityMatrixAlgorithm = MaximumDistanceSimilarity(),
         pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite()
     ) -> LoGo
@@ -199,8 +200,8 @@ Keywords correspond to the struct's fields.
 julia> LoGo()
 LoGo
    de ┼ Distance
-      │   power ┼ nothing
-      │     alg ┴ CanonicalDistance()
+      │       power ┼ nothing
+      │   transform ┴ CanonicalDistance()
   sim ┼ MaximumDistanceSimilarity()
   pdm ┼ PositiveDefinite
       │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
@@ -209,7 +210,7 @@ LoGo
 
 # Related
 
-  - [`InverseMatrixSparsificationAlgorithm`](@ref)
+  - [`AbstractInverseMatrixSparsificationAlgorithm`](@ref)
   - [`AbstractDistanceEstimator`](@ref)
   - [`AbstractNonNegativeSimilarityMatrixAlgorithm`](@ref)
   - [`AbstractSimilarityMatrixAlgorithm`](@ref)
@@ -221,7 +222,7 @@ LoGo
 
   - $(ref_dict[:J_LoGo]) Section II.C, Equation 4 and Algorithm 1.
 """
-@concrete struct LoGo <: InverseMatrixSparsificationAlgorithm
+@concrete struct LoGo <: AbstractInverseMatrixSparsificationAlgorithm
     """
     $(field_dict[:de])
     """
@@ -240,7 +241,7 @@ LoGo
         return new{typeof(de), typeof(sim), typeof(pdm)}(de, sim, pdm)
     end
 end
-function LoGo(; de::AbstractDistanceEstimator = Distance(; alg = CanonicalDistance()),
+function LoGo(; de::AbstractDistanceEstimator = Distance(; transform = CanonicalDistance()),
               sim::AbstractNonNegativeSimilarityMatrixAlgorithm = MaximumDistanceSimilarity(),
               pdm::Option{<:AbstractPositiveDefiniteEstimator} = PositiveDefinite())
     return LoGo(de, sim, pdm)
@@ -492,7 +493,7 @@ end
     matrix_processing_algorithm!(je::LoGo, sigma::MatNum,
                                  X::Option{<:MatNum} = nothing; dims::Int = 1, kwargs...)
 
-Apply the LoGo (Local-Global) transformation to `sigma` in place, as the `:alg` step of [`matrix_processing!`](@ref).
+Apply the LoGo (Local-Global) transformation to `sigma` in place, as the `:custom` step of [`matrix_processing!`](@ref).
 
 The method runs [`logo!`](@ref) on `sigma` and returns `sigma`. When `je.pdm` is not `nothing`, [`logo!`](@ref) repairs the result to the nearest positive definite matrix.
 

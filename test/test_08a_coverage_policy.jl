@@ -21,18 +21,18 @@ end
 function Statistics.std(::VarProbe, X::PortfolioOptimisers.MatNum; dims::Int = 1, kwargs...)
     return std(SimpleVariance(), X; dims = dims)
 end
-struct SkewProbe <: PortfolioOptimisers.CoskewnessEstimator end
+struct SkewProbe <: PortfolioOptimisers.AbstractCoskewnessEstimator end
 function PortfolioOptimisers.coskewness(::SkewProbe, X::PortfolioOptimisers.MatNum;
                                         dims::Int = 1, kwargs...)
     return coskewness(Coskewness(), X; dims = dims)
 end
-struct KurtProbe <: PortfolioOptimisers.CokurtosisEstimator end
+struct KurtProbe <: PortfolioOptimisers.AbstractCokurtosisEstimator end
 function PortfolioOptimisers.cokurtosis(::KurtProbe, X::PortfolioOptimisers.MatNum;
                                         dims::Int = 1, kwargs...)
     return cokurtosis(Cokurtosis(), X; dims = dims)
 end
 # A dynamic weight of a caller's: a decay over the length of the sample it reads (#1956).
-struct DecayProbe1956 <: PortfolioOptimisers.DynamicAbstractWeights end
+struct DecayProbe1956 <: PortfolioOptimisers.AbstractDynamicWeights end
 function PortfolioOptimisers.get_observation_weights(::DecayProbe1956,
                                                      X::PortfolioOptimisers.VecNum;
                                                      kwargs...)
@@ -50,7 +50,7 @@ function coverage_panel(amsk)
 end
 # The per-cell oracle of a higher-order available-case fit: each asset is centred on its own
 # finite observations, and a cell is the mean of the product over the observations its assets
-# share. `clip` is `identity` for a `FullMoment` arm and `x -> min(x, 0)` for a `SemiMoment` one.
+# share. `clip` is `identity` for a `FullDeviation` arm and `x -> min(x, 0)` for a `DownsideDeviation` one.
 function comoment_deviations(X, clip)
     mu = [mean(filter(isfinite, view(X, :, j))) for j in axes(X, 2)]
     return clip.(X .- transpose(mu))
@@ -65,8 +65,9 @@ function comoment_cell(Y, idx)
 end
 @testset "CoveragePolicy construction and the algorithm family" begin
     @test CoveragePolicy().min_coverage == 0.0
-    @test isa(CoveragePolicy().alg, DecayCoverage)
-    @test CoveragePolicy(; min_coverage = 0.25, alg = ResetCoverage()).min_coverage == 0.25
+    @test isa(CoveragePolicy().delist, DecayCoverage)
+    @test CoveragePolicy(; min_coverage = 0.25, delist = ResetCoverage()).min_coverage ==
+          0.25
     @test_throws DomainError CoveragePolicy(; min_coverage = -0.1)
     @test_throws DomainError CoveragePolicy(; min_coverage = 1.5)
     @test ExpireCoverage().after == 0
@@ -109,8 +110,8 @@ end
     @test std(SimpleVariance(), X) == std(SimpleVariance(; cvg = nothing), X)
     @test cov(Covariance(), X) == cov(Covariance(; cvg = nothing), X)
     @test cor(Covariance(), X) == cor(Covariance(; cvg = nothing), X)
-    @test cov(Covariance(; alg = SemiMoment()), X) ==
-          cov(Covariance(; alg = SemiMoment(), cvg = nothing), X)
+    @test cov(Covariance(; deviation = DownsideDeviation()), X) ==
+          cov(Covariance(; deviation = DownsideDeviation(), cvg = nothing), X)
     # And a gapped sample is still refused with no policy.
     Xg = copy(X)
     Xg[3, 2] = NaN
@@ -127,8 +128,8 @@ end
                    rtol = 1e-13)
     @test isapprox(cov(Covariance(; cvg = cvg), X), cov(Covariance(), X); rtol = 1e-13)
     @test isapprox(cor(Covariance(; cvg = cvg), X), cor(Covariance(), X); rtol = 1e-13)
-    @test isapprox(cov(Covariance(; alg = SemiMoment(), cvg = cvg), X),
-                   cov(Covariance(; alg = SemiMoment()), X); rtol = 1e-13)
+    @test isapprox(cov(Covariance(; deviation = DownsideDeviation(), cvg = cvg), X),
+                   cov(Covariance(; deviation = DownsideDeviation()), X); rtol = 1e-13)
 end
 @testset "The available-case fit reads each cell's own observations" begin
     X = [1.0 2.0 NaN; 3.0 4.0 5.0; 5.0 NaN 7.0; 7.0 8.0 9.0]
@@ -187,9 +188,9 @@ end
                 Covariance(; cvg = cvg))
         folded = est
         for t in axes(X, 1)
-            folded = partial_fit!(folded, view(X, t, :); active_mask = view(amsk, t, :))
+            folded = partial_fit!(folded, view(X, t, :); amsk = view(amsk, t, :))
         end
-        block = partial_fit!(est, X; dims = 1, active_mask = amsk)
+        block = partial_fit!(est, X; dims = 1, amsk = amsk)
         @test folded.cache.n == block.cache.n == T
         @test folded.cache.mu == block.cache.mu
         @test folded.cache.cvg.nu == block.cache.cvg.nu
@@ -200,15 +201,15 @@ end
     me = SimpleExpectedReturns(; cvg = cvg)
     folded = me
     for t in axes(X, 1)
-        folded = partial_fit!(folded, view(X, t, :); active_mask = view(amsk, t, :))
+        folded = partial_fit!(folded, view(X, t, :); amsk = view(amsk, t, :))
     end
-    @test isequal(mean(me, X; active_mask = amsk), mean(folded))
+    @test isequal(mean(me, X; amsk = amsk), mean(folded))
     ce = Covariance(; cvg = cvg)
     foldedc = ce
     for t in axes(X, 1)
-        foldedc = partial_fit!(foldedc, view(X, t, :); active_mask = view(amsk, t, :))
+        foldedc = partial_fit!(foldedc, view(X, t, :); amsk = view(amsk, t, :))
     end
-    @test isequal(cov(ce, X; active_mask = amsk), cov(foldedc))
+    @test isequal(cov(ce, X; amsk = amsk), cov(foldedc))
 end
 @testset "The coverage floor decides which assets reach the answer" begin
     T = 20
@@ -242,10 +243,10 @@ end
     # Asset 2 delists after row 6 and lists again at row 10.
     amsk[7:9, 2] .= false
     X[7:9, 2] .= NaN
-    decay = partial_fit!(SimpleVariance(; cvg = CoveragePolicy(; alg = DecayCoverage())), X;
-                         active_mask = amsk)
-    reset = partial_fit!(SimpleVariance(; cvg = CoveragePolicy(; alg = ResetCoverage())), X;
-                         active_mask = amsk)
+    decay = partial_fit!(SimpleVariance(; cvg = CoveragePolicy(; delist = DecayCoverage())),
+                         X; amsk = amsk)
+    reset = partial_fit!(SimpleVariance(; cvg = CoveragePolicy(; delist = ResetCoverage())),
+                         X; amsk = amsk)
     # Decay keeps the history it left behind; the reset threw it away at row 7.
     @test decay.cache.cvg.nu == [12, 9]
     @test reset.cache.cvg.nu == [12, 3]
@@ -258,19 +259,20 @@ end
     amsk2[7:end, 2] .= false
     X2 = copy(X)
     X2[7:end, 2] .= NaN
-    d2 = vec(var(SimpleVariance(; cvg = CoveragePolicy(; alg = DecayCoverage())), X2;
-                 active_mask = amsk2))
+    d2 = vec(var(SimpleVariance(; cvg = CoveragePolicy(; delist = DecayCoverage())), X2;
+                 amsk = amsk2))
     e2 = vec(var(SimpleVariance(;
-                                cvg = CoveragePolicy(; alg = ExpireCoverage(; after = 10))),
-                 X2; active_mask = amsk2))
+                                cvg = CoveragePolicy(;
+                                                     delist = ExpireCoverage(; after = 10))),
+                 X2; amsk = amsk2))
     @test isnan(d2[2])
     @test isfinite(e2[2])
     @test e2[2] ≈ var(X2[1:6, 2])
     # A reset over a per-pair accumulator zeroes the whole row and column of the asset.
-    dcov = partial_fit!(Covariance(; cvg = CoveragePolicy(; alg = DecayCoverage())), X;
-                        active_mask = amsk)
-    rcov = partial_fit!(Covariance(; cvg = CoveragePolicy(; alg = ResetCoverage())), X;
-                        active_mask = amsk)
+    dcov = partial_fit!(Covariance(; cvg = CoveragePolicy(; delist = DecayCoverage())), X;
+                        amsk = amsk)
+    rcov = partial_fit!(Covariance(; cvg = CoveragePolicy(; delist = ResetCoverage())), X;
+                        amsk = amsk)
     @test dcov.cache.cvg.nu == [12 9; 9 9]
     @test rcov.cache.cvg.nu == [12 3; 3 3]
     @test rcov.cache.cvg.centre[1, 2] ≈ mean(X[10:12, 1])
@@ -291,9 +293,9 @@ end
     cvg = CoveragePolicy()
     for est in (SimpleExpectedReturns(; cvg = cvg), SimpleVariance(; cvg = cvg),
                 Covariance(; cvg = cvg))
-        whole = partial_fit!(est, X; active_mask = amsk).cache
-        a = partial_fit!(est, view(X, 1:13, :); active_mask = view(amsk, 1:13, :)).cache
-        b = partial_fit!(est, view(X, 14:T, :); active_mask = view(amsk, 14:T, :)).cache
+        whole = partial_fit!(est, X; amsk = amsk).cache
+        a = partial_fit!(est, view(X, 1:13, :); amsk = view(amsk, 1:13, :)).cache
+        b = partial_fit!(est, view(X, 14:T, :); amsk = view(amsk, 14:T, :)).cache
         merged = PortfolioOptimisers.merge_states(a, b)
         @test merged.n == whole.n
         @test merged.cvg.nu == whole.cvg.nu
@@ -334,8 +336,8 @@ end
     cvg = CoveragePolicy()
     for est in (SimpleExpectedReturns(; cvg = cvg), SimpleVariance(; cvg = cvg),
                 Covariance(; cvg = cvg))
-        a = partial_fit!(est, view(X, 1:5, :); active_mask = view(amsk, 1:5, :)).cache
-        b = partial_fit!(est, view(X, 6:10, :); active_mask = view(amsk, 6:10, :)).cache
+        a = partial_fit!(est, view(X, 1:5, :); amsk = view(amsk, 1:5, :)).cache
+        b = partial_fit!(est, view(X, 6:10, :); amsk = view(amsk, 6:10, :)).cache
         m = PortfolioOptimisers.merge_states(a, b)
         @test m.n == 10
         # The asset with no observation in either block stays at the zero seed.
@@ -438,15 +440,15 @@ end
     cvg = CoveragePolicy()
     @test_throws ArgumentError var(SimpleVariance(; cvg = cvg), X; mean = zeros(1, 3))
     @test_throws ArgumentError cov(Covariance(; cvg = cvg), X; mean = zeros(1, 3))
-    @test_throws ArgumentError cov(Covariance(; alg = SemiMoment(), cvg = cvg), X;
-                                   mean = zeros(1, 3))
+    @test_throws ArgumentError cov(Covariance(; deviation = DownsideDeviation(), cvg = cvg),
+                                   X; mean = zeros(1, 3))
     # A weight vector of equal weights states the unweighted fit (#1956).
     @test mean(SimpleExpectedReturns(; w = StatsBase.pweights(fill(1 / 16, 16)), cvg = cvg),
                X) ≈ mean(SimpleExpectedReturns(; cvg = cvg), X)
     @test_throws DimensionMismatch partial_fit!(SimpleExpectedReturns(; cvg = cvg),
-                                                view(X, 1, :); active_mask = trues(2))
+                                                view(X, 1, :); amsk = trues(2))
     @test_throws DimensionMismatch partial_fit!(Covariance(; cvg = cvg), X;
-                                                active_mask = trues(2, 3))
+                                                amsk = trues(2, 3))
 end
 #=
 Issue 1956. An estimator with observation weights and a policy refused its batch fit, with a
@@ -469,13 +471,13 @@ their type, and a dynamic weight resolves on the rows that the fit reads.
     @test mean(SimpleExpectedReturns(; w = u, cvg = cvg), X) ≈
           mean(SimpleExpectedReturns(; cvg = cvg), X)
     @test var(SimpleVariance(; w = u, cvg = cvg), X) ≈ var(SimpleVariance(; cvg = cvg), X)
-    for alg in (FullMoment(), SemiMoment())
-        @test cov(Covariance(; w = u, alg = alg, cvg = cvg), X) ≈
-              cov(Covariance(; alg = alg, cvg = cvg), X)
-        @test coskewness(Coskewness(; w = u, alg = alg, cvg = cvg), X)[1] ≈
-              coskewness(Coskewness(; alg = alg, cvg = cvg), X)[1]
-        @test cokurtosis(Cokurtosis(; w = u, alg = alg, mp = mp0, cvg = cvg), X) ≈
-              cokurtosis(Cokurtosis(; alg = alg, mp = mp0, cvg = cvg), X)
+    for alg in (FullDeviation(), DownsideDeviation())
+        @test cov(Covariance(; w = u, deviation = alg, cvg = cvg), X) ≈
+              cov(Covariance(; deviation = alg, cvg = cvg), X)
+        @test coskewness(Coskewness(; w = u, deviation = alg, cvg = cvg), X)[1] ≈
+              coskewness(Coskewness(; deviation = alg, cvg = cvg), X)[1]
+        @test cokurtosis(Cokurtosis(; w = u, deviation = alg, mp = mp0, cvg = cvg), X) ≈
+              cokurtosis(Cokurtosis(; deviation = alg, mp = mp0, cvg = cvg), X)
     end
     # Each asset, pair and cell reads its own finite rows, with the weights of those rows.
     w = StatsBase.aweights(rand(StableRNG(19561), T) .+ 0.1)
@@ -497,7 +499,7 @@ their type, and a dynamic weight resolves on the rows that the fit reads.
     semi = [(r = F[:, i] .& F[:, j];
              sum(w[r] .* Ys[r, i] .* Ys[r, j]) * StatsBase.varcorrection(w[r], true))
             for i in 1:N, j in 1:N]
-    @test cov(Covariance(; w = w, alg = SemiMoment(), cvg = ocvg), X) ≈ semi
+    @test cov(Covariance(; w = w, deviation = DownsideDeviation(), cvg = ocvg), X) ≈ semi
     Y = X .- transpose(cen)
     cell(idx) = (r = vec(all(F[:, idx]; dims = 2));
                  sum(w[r] .* vec(prod(Y[r, idx]; dims = 2))) / sum(w[r]))
@@ -525,9 +527,9 @@ their type, and a dynamic weight resolves on the rows that the fit reads.
     # The weighted arm reads the valid rows, the floor and the peel of the unweighted arm.
     am = trues(size(X))
     am[15:18, 3] .= false
-    rc = CoveragePolicy(; alg = ResetCoverage())
-    @test cov(Covariance(; w = u, cvg = rc), X; active_mask = am) ≈
-          cov(Covariance(; cvg = rc), X; active_mask = am)
+    rc = CoveragePolicy(; delist = ResetCoverage())
+    @test cov(Covariance(; w = u, cvg = rc), X; amsk = am) ≈
+          cov(Covariance(; cvg = rc), X; amsk = am)
     fl = CoveragePolicy(; min_coverage = 0.9)
     @test isequal(isnan.(var(SimpleVariance(; w = w, cvg = fl), X)),
                   isnan.(var(SimpleVariance(; cvg = fl), X)))
@@ -558,9 +560,10 @@ their type, and a dynamic weight resolves on the rows that the fit reads.
                                              mean = zeros(1, N))
     @test_throws r"cannot take a centre" var(SimpleVariance(; w = w, cvg = cvg), X[:, 1];
                                              mean = 0.0)
-    for alg in (FullMoment(), SemiMoment())
-        @test_throws r"cannot take a centre" cov(Covariance(; w = w, alg = alg, cvg = cvg),
-                                                 X; mean = zeros(1, N))
+    for alg in (FullDeviation(), DownsideDeviation())
+        @test_throws r"cannot take a centre" cov(Covariance(; w = w, deviation = alg,
+                                                            cvg = cvg), X;
+                                                 mean = zeros(1, N))
     end
     @test_throws r"cannot take a centre" coskewness(Coskewness(; w = w, cvg = cvg), X;
                                                     mean = zeros(1, N))
@@ -607,8 +610,8 @@ observation.
     # Assets 1 and 3 share the rows 15 to 20, and each of those rows has a weight of zero.
     w = StatsBase.pweights([ones(14); zeros(6); ones(20)])
     cvg = CoveragePolicy()
-    for alg in (FullMoment(), SemiMoment())
-        ce = Covariance(; w = w, alg = alg, cvg = cvg)
+    for alg in (FullDeviation(), DownsideDeviation())
+        ce = Covariance(; w = w, deviation = alg, cvg = cvg)
         s = @test_logs((:warn, r"peeled the assets at indices \[1\]"), cov(ce, X))
         @test all(isnan, s[1, :]) && all(isnan, s[:, 1])
         @test all(isfinite, s[2:3, 2:3])
@@ -671,12 +674,12 @@ end
     amsk[4, 2] = false
     strict = CoveragePolicy(; min_coverage = 0.9)
     # DecayCoverage refuses asset 2: two of four observations, and inactive at the last.
-    @test isnan(vec(mean(SimpleExpectedReturns(; cvg = strict), X; active_mask = amsk))[2])
+    @test isnan(vec(mean(SimpleExpectedReturns(; cvg = strict), X; amsk = amsk))[2])
     # A subtype that admits everything reaches the answer instead.
     @test isfinite(vec(mean(SimpleExpectedReturns(;
                                                   cvg = CoveragePolicy(;
-                                                                       alg = AdmitEverything())),
-                            X; active_mask = amsk))[2])
+                                                                       delist = AdmitEverything())),
+                            X; amsk = amsk))[2])
 end
 @testset "The third and fourth order read each cell's own observations" begin
     X = [1.0 2.0 NaN; 3.0 4.0 5.0; 5.0 NaN 7.0; 7.0 8.0 9.0; 2.0 6.0 4.0; 4.0 1.0 8.0]
@@ -706,9 +709,9 @@ end
     cvg = CoveragePolicy()
     N = size(X, 2)
     Y = comoment_deviations(X, x -> min(x, zero(x)))
-    sk, _ = coskewness(Coskewness(; alg = SemiMoment(), cvg = cvg), X)
-    kt = cokurtosis(Cokurtosis(; alg = SemiMoment(), mp = MatrixProcessing(; pdm = nothing),
-                               cvg = cvg), X)
+    sk, _ = coskewness(Coskewness(; deviation = DownsideDeviation(), cvg = cvg), X)
+    kt = cokurtosis(Cokurtosis(; deviation = DownsideDeviation(),
+                               mp = MatrixProcessing(; pdm = nothing), cvg = cvg), X)
     for a in 1:N, i in 1:N, j in 1:N
         @test sk[a, (i - 1) * N + j] ≈ comoment_cell(Y, (a, i, j))
     end
@@ -717,10 +720,10 @@ end
     end
     # The clip is taken about each asset's own available-case mean, so a centre fitted over the
     # whole window is refused, at both orders and under both moment algorithms.
-    for alg in (FullMoment(), SemiMoment())
-        @test_throws ArgumentError coskewness(Coskewness(; alg = alg, cvg = cvg), X;
+    for alg in (FullDeviation(), DownsideDeviation())
+        @test_throws ArgumentError coskewness(Coskewness(; deviation = alg, cvg = cvg), X;
                                               mean = zeros(1, N))
-        @test_throws ArgumentError cokurtosis(Cokurtosis(; alg = alg, cvg = cvg), X;
+        @test_throws ArgumentError cokurtosis(Cokurtosis(; deviation = alg, cvg = cvg), X;
                                               mean = zeros(1, N))
     end
 end
@@ -732,8 +735,8 @@ end
     # Asset 3 covers four of six observations and is inactive at the last, so `DecayCoverage`
     # refuses it above that share.
     cvg = CoveragePolicy(; min_coverage = 0.9)
-    sk, V = coskewness(Coskewness(; cvg = cvg), X; active_mask = amsk)
-    kt = cokurtosis(Cokurtosis(; cvg = cvg), X; active_mask = amsk)
+    sk, V = coskewness(Coskewness(; cvg = cvg), X; amsk = amsk)
+    kt = cokurtosis(Cokurtosis(; cvg = cvg), X; amsk = amsk)
     @test all(isnan, view(sk, 3, :))
     @test all(isfinite, view(sk, 1:2, [(i - 1) * N + j for i in 1:2 for j in 1:2]))
     for i in 1:N, j in 1:N
@@ -822,12 +825,19 @@ end
                   first(coskewness(Coskewness(; cvg = cvg), X[(end - 9):end, :])))
 end
 @testset "A policy prints only where it is set" begin
-    @test PortfolioOptimisers.show_fields(Coskewness()) == (:me, :mp, :alg, :w, :cache)
-    @test PortfolioOptimisers.show_fields(Cokurtosis()) == (:me, :mp, :alg, :w, :cache)
+    @test PortfolioOptimisers.show_fields(Covariance()) == (:me, :ce, :deviation, :w)
+    @test PortfolioOptimisers.show_fields(Covariance(; cvg = CoveragePolicy())) ==
+          (:me, :ce, :deviation, :w, :cvg)
+    @test PortfolioOptimisers.show_fields(Covariance(; ddof = 0)) ==
+          (:me, :ce, :deviation, :w, :ddof)
+    @test PortfolioOptimisers.show_fields(Coskewness()) ==
+          (:me, :mp, :deviation, :w, :cache)
+    @test PortfolioOptimisers.show_fields(Cokurtosis()) ==
+          (:me, :mp, :deviation, :w, :cache)
     @test PortfolioOptimisers.show_fields(Coskewness(; cvg = CoveragePolicy())) ==
-          (:me, :mp, :alg, :w, :cvg, :cache)
+          (:me, :mp, :deviation, :w, :cvg, :cache)
     @test PortfolioOptimisers.show_fields(Cokurtosis(; cvg = CoveragePolicy())) ==
-          (:me, :mp, :alg, :w, :cvg, :cache)
+          (:me, :mp, :deviation, :w, :cvg, :cache)
 end
 @testset "ResetCoverage reaches the two-pass arms" begin
     T, N = 14, 3
@@ -836,27 +846,29 @@ end
     # Asset 2 delists at row 6 and lists again at row 9.
     amsk[6:8, 2] .= false
     X[6:8, 2] .= NaN
-    dec = CoveragePolicy(; alg = DecayCoverage())
-    res = CoveragePolicy(; alg = ResetCoverage())
+    dec = CoveragePolicy(; delist = DecayCoverage())
+    res = CoveragePolicy(; delist = ResetCoverage())
     # The oracle: the reset is DecayCoverage over a sample whose history before the delisting
     # was never observed.
     Xr = copy(X)
     Xr[1:5, 2] .= NaN
-    semi = Covariance(; alg = SemiMoment(), cvg = res)
-    @test isequal(cov(semi, X; active_mask = amsk),
-                  cov(Covariance(; alg = SemiMoment(), cvg = dec), Xr; active_mask = amsk))
-    @test !isequal(cov(semi, X; active_mask = amsk),
-                   cov(Covariance(; alg = SemiMoment(), cvg = dec), X; active_mask = amsk))
-    @test isequal(first(coskewness(Coskewness(; cvg = res), X; active_mask = amsk)),
-                  first(coskewness(Coskewness(; cvg = dec), Xr; active_mask = amsk)))
-    @test !isequal(first(coskewness(Coskewness(; cvg = res), X; active_mask = amsk)),
-                   first(coskewness(Coskewness(; cvg = dec), X; active_mask = amsk)))
+    semi = Covariance(; deviation = DownsideDeviation(), cvg = res)
+    @test isequal(cov(semi, X; amsk = amsk),
+                  cov(Covariance(; deviation = DownsideDeviation(), cvg = dec), Xr;
+                      amsk = amsk))
+    @test !isequal(cov(semi, X; amsk = amsk),
+                   cov(Covariance(; deviation = DownsideDeviation(), cvg = dec), X;
+                       amsk = amsk))
+    @test isequal(first(coskewness(Coskewness(; cvg = res), X; amsk = amsk)),
+                  first(coskewness(Coskewness(; cvg = dec), Xr; amsk = amsk)))
+    @test !isequal(first(coskewness(Coskewness(; cvg = res), X; amsk = amsk)),
+                   first(coskewness(Coskewness(; cvg = dec), X; amsk = amsk)))
     mp = MatrixProcessing(; pdm = nothing)
-    @test isequal(cokurtosis(Cokurtosis(; mp = mp, cvg = res), X; active_mask = amsk),
-                  cokurtosis(Cokurtosis(; mp = mp, cvg = dec), Xr; active_mask = amsk))
+    @test isequal(cokurtosis(Cokurtosis(; mp = mp, cvg = res), X; amsk = amsk),
+                  cokurtosis(Cokurtosis(; mp = mp, cvg = dec), Xr; amsk = amsk))
     # The folding arm meets the same oracle, so the two arms read one universe.
-    @test cov(Covariance(; cvg = res), X; active_mask = amsk) ==
-          cov(Covariance(; cvg = dec), Xr; active_mask = amsk)
+    @test cov(Covariance(; cvg = res), X; amsk = amsk) ==
+          cov(Covariance(; cvg = dec), Xr; amsk = amsk)
     # The block and the fold agree on the bookkeeping, over two delistings of one asset and a
     # delisting that never relists.
     am2 = trues(T, N)
@@ -866,7 +878,7 @@ end
     X2 = copy(X)
     X2[.!am2] .= NaN
     X2[7, 2] = NaN
-    fold = partial_fit!(SimpleVariance(; cvg = res), X2; active_mask = am2).cache
+    fold = partial_fit!(SimpleVariance(; cvg = res), X2; amsk = am2).cache
     _, F, mu, active, stale = PortfolioOptimisers.coverage_valid_block(X2, am2,
                                                                        ResetCoverage())
     @test fold.cvg.nu == vec(sum(F; dims = 1)) == [4, 11, 0]
@@ -877,11 +889,12 @@ end
     Xh = copy(X)
     Xh[6:8, 2] .= NaN
     @test isequal(cov(Covariance(; cvg = res), Xh), cov(Covariance(; cvg = dec), Xh))
-    @test isequal(cov(semi, Xh), cov(Covariance(; alg = SemiMoment(), cvg = dec), Xh))
+    @test isequal(cov(semi, Xh),
+                  cov(Covariance(; deviation = DownsideDeviation(), cvg = dec), Xh))
     # A caller's own algorithm keeps the history in a two-pass arm.
-    own = CoveragePolicy(; alg = AdmitEverything())
-    @test isequal(first(coskewness(Coskewness(; cvg = own), X; active_mask = amsk)),
-                  first(coskewness(Coskewness(; cvg = dec), X; active_mask = amsk)))
+    own = CoveragePolicy(; delist = AdmitEverything())
+    @test isequal(first(coskewness(Coskewness(; cvg = own), X; amsk = amsk)),
+                  first(coskewness(Coskewness(; cvg = dec), X; amsk = amsk)))
 end
 @testset "The share of a relisted asset and the hold of an expiring one" begin
     # The reset keeps the number of observations folded, so a relisted asset's share is its
@@ -891,23 +904,22 @@ end
     amsk = trues(T, 2)
     amsk[4:6, 2] .= false
     X[4:6, 2] .= NaN
-    strict_reset = CoveragePolicy(; min_coverage = 0.6, alg = ResetCoverage())
-    strict_decay = CoveragePolicy(; min_coverage = 0.6, alg = DecayCoverage())
-    @test isnan(vec(mean(SimpleExpectedReturns(; cvg = strict_reset), X;
-                         active_mask = amsk))[2])
-    @test vec(mean(SimpleExpectedReturns(; cvg = strict_decay), X; active_mask = amsk))[2] ≈
+    strict_reset = CoveragePolicy(; min_coverage = 0.6, delist = ResetCoverage())
+    strict_decay = CoveragePolicy(; min_coverage = 0.6, delist = DecayCoverage())
+    @test isnan(vec(mean(SimpleExpectedReturns(; cvg = strict_reset), X; amsk = amsk))[2])
+    @test vec(mean(SimpleExpectedReturns(; cvg = strict_decay), X; amsk = amsk))[2] ≈
           mean(X[[1:3; 7:12], 2])
     # A holiday before a delisting raises the staleness, so it shortens the hold.
     Xe = [1.0 1; 2 2; 3 3; 4 4; 5 NaN; 6 NaN; 7 NaN; 8 NaN]
     ame = trues(8, 2)
     ame[7:8, 2] .= false
-    exp3 = CoveragePolicy(; alg = ExpireCoverage(; after = 3))
-    @test isnan(vec(mean(SimpleExpectedReturns(; cvg = exp3), Xe; active_mask = ame))[2])
+    exp3 = CoveragePolicy(; delist = ExpireCoverage(; after = 3))
+    @test isnan(vec(mean(SimpleExpectedReturns(; cvg = exp3), Xe; amsk = ame))[2])
     Xe[5:6, 2] .= [5.0, 6.0]
-    @test vec(mean(SimpleExpectedReturns(; cvg = exp3), Xe; active_mask = ame))[2] ≈ 3.5
+    @test vec(mean(SimpleExpectedReturns(; cvg = exp3), Xe; amsk = ame))[2] ≈ 3.5
     # ExpireCoverage keeps the history as DecayCoverage does.
-    a = partial_fit!(SimpleVariance(; cvg = exp3), X; active_mask = amsk).cache
-    b = partial_fit!(SimpleVariance(; cvg = CoveragePolicy()), X; active_mask = amsk).cache
+    a = partial_fit!(SimpleVariance(; cvg = exp3), X; amsk = amsk).cache
+    b = partial_fit!(SimpleVariance(; cvg = CoveragePolicy()), X; amsk = amsk).cache
     @test a.cvg.nu == b.cvg.nu == [12, 9]
     @test a.mu == b.mu
 end
@@ -1146,13 +1158,15 @@ end
         @test r1[keep, keep] ≈ cor(peel_covariance(GreedyPeel()), X[:, keep])
         # The semi-covariance takes its admission from the same rule.
         sm = @test_logs (:warn, r"indices \[3\]") cov(peel_covariance(MinimalPeel();
-                                                                      alg = SemiMoment()),
+                                                                      deviation = DownsideDeviation()),
                                                       X)
         @test all(isnan, sm[3, :])
         @test sm[keep, keep] ==
-              cov(peel_covariance(MinimalPeel(); alg = SemiMoment()), X[:, keep])
-        @test_throws ArgumentError cov(peel_covariance(MinimalPeel(); alg = SemiMoment()),
-                                       X; strict = true)
+              cov(peel_covariance(MinimalPeel(); deviation = DownsideDeviation()),
+                  X[:, keep])
+        @test_throws ArgumentError cov(peel_covariance(MinimalPeel();
+                                                       deviation = DownsideDeviation()), X;
+                                       strict = true)
         # The fold reads the state through the same rule, and `strict` reaches it.
         ce = partial_fit!(peel_covariance(MinimalPeel()), X)
         sf = @test_logs (:warn,) cov(ce)

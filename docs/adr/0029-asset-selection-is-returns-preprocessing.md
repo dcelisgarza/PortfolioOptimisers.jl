@@ -251,3 +251,14 @@ A floor of a Cross-Sectional Factor Prior now asks for one member of an empty se
 none, so a pair with no shared row is not fitted. The Core Bound `mincore`
 is the one site where `nothing` is not a mode: it is a strict bound, and a stated mode gives the
 rounded fraction in its place.
+
+## Amendment (2026-12-29): a threshold rule includes its bounds (#3221)
+
+Decision 5 states `ThresholdRule(; lo, hi)` as a band with open ends. The fields are now `lb` and `ub`,
+the names of a pair of bounds everywhere else in the library, and the rule keeps a score that is equal to
+a bound. The largest value that a mandate admits is then the bound itself, as in a weight bound, and
+`lb == ub` is a legal band of one value.
+
+`ZeroVarianceFilter(; tol)` stays strict, because its use is to drop an asset whose variance is zero, and
+`tol = 0` states that. It passes the smallest float above `tol` as its
+`lb`, for a `tol` of any real type.

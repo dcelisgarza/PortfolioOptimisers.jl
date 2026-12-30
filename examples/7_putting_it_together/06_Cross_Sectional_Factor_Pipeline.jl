@@ -73,8 +73,8 @@ function synthetic_panel(; T = 500, N = 80, seed = 661_001)
     for (_, a) in fields
         a[.!amsk] .= NaN
     end
-    inputs = [[NumericPanelInput(; name = n, vals = a, alg = ForwardPanelFill(; val = 0.0))
-               for (n, a) in fields]
+    inputs = [[NumericPanelInput(; name = n, vals = a,
+                                 fill = ForwardPanelFill(; val = 0.0)) for (n, a) in fields]
               CategoricalPanelInput(; name = "industry",
                                     vals = repeat(reshape(industries[ind], 1, N), T, 1),
                                     levels = industries)]

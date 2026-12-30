@@ -63,23 +63,24 @@ ellipsoid takes its radius from a chi-square quantile and draws nothing.
 =#
 
 ucs_box = sigma_ucs(NormalUncertaintySet(; pe = EmpiricalPrior(), rng = StableRNG(1),
-                                         alg = BoxUncertaintySetAlgorithm()), rd.X)
+                                         shape = BoxUncertaintySetAlgorithm()), rd.X)
 ucs_ell = sigma_ucs(NormalUncertaintySet(; pe = EmpiricalPrior(), rng = StableRNG(1),
-                                         alg = EllipsoidalUncertaintySetAlgorithm()), rd.X)
+                                         shape = EllipsoidalUncertaintySetAlgorithm()),
+                    rd.X)
 
 #=
 ## 3. The confidence level `q` sizes the set
 
-`NormalUncertaintySet` takes a confidence level `q`, whose default is `0.05`, and `q` sets the
-size of the set. A smaller `q` covers a more extreme worst case, so it gives a larger set. For a
+`NormalUncertaintySet` takes a confidence level `alpha`, whose default is `0.05`, and `alpha` sets the
+size of the set. A smaller `alpha` covers a more extreme worst case, so it gives a larger set. For a
 box set every interval widens, and for an ellipsoidal set the radius grows. We build a box set
-at four values of `q` and print the total width of each box, which is the sum of the lengths of
+at four values of `alpha` and print the total width of each box, which is the sum of the lengths of
 its intervals.
 =#
 
 qs = [0.01, 0.05, 0.10, 0.20]
-box_widths = [let u = sigma_ucs(NormalUncertaintySet(; rng = StableRNG(1), q = q,
-                                                     alg = BoxUncertaintySetAlgorithm()),
+box_widths = [let u = sigma_ucs(NormalUncertaintySet(; rng = StableRNG(1), alpha = q,
+                                                     shape = BoxUncertaintySetAlgorithm()),
                                 rd.X)
                   sum(abs, u.ub .- u.lb)
               end
@@ -141,9 +142,9 @@ when it solves, and it then needs the returns data as well.
 rf = 4.2 / 100 / 252
 
 mu_box = mu_ucs(NormalUncertaintySet(; pe = EmpiricalPrior(), rng = StableRNG(1),
-                                     alg = BoxUncertaintySetAlgorithm()), rd)
+                                     shape = BoxUncertaintySetAlgorithm()), rd)
 mu_ell = mu_ucs(NormalUncertaintySet(; pe = EmpiricalPrior(), rng = StableRNG(1),
-                                     alg = EllipsoidalUncertaintySetAlgorithm()), rd)
+                                     shape = EllipsoidalUncertaintySetAlgorithm()), rd)
 
 ret_nom = optimise(MeanRisk(; obj = MaximumRatio(; rf = rf),
                             opt = JuMPOptimiser(; pe = pr, slv = slv)))
@@ -165,7 +166,7 @@ most of the assets.
     The last cell of this section prints the largest worst-case return that a long-only
     portfolio can reach over each set, next to `rf`. When that return is below `rf`, the ratio
     is negative for every portfolio, and no tangency portfolio exists. [`MaximumRatio`](@ref) solves the ratio with a scale variable `k`, and here it returns the
-    portfolio at the floor `kmin` of that variable, so the weights still meet their constraints.
+    portfolio at the floor `min_k` of that variable, so the weights still meet their constraints.
     Read them as the best worst-case return at that scale, not as a worst-case tangency
     portfolio. The nominal problem has a tangency portfolio, so this note does not apply to
     the nominal column.
@@ -243,7 +244,7 @@ and fits the moments again on each of the `n_sim` resamples. We build a covarian
 and print its total width next to that of the Normal box.
 =#
 
-ucs_arch = sigma_ucs(ARCHUncertaintySet(; alg = BoxUncertaintySetAlgorithm(),
+ucs_arch = sigma_ucs(ARCHUncertaintySet(; shape = BoxUncertaintySetAlgorithm(),
                                         bootstrap = StationaryBootstrap(), n_sim = 100,
                                         seed = 1), rd.X)
 (arch = set_width(ucs_arch), normal = set_width(ucs_box))
@@ -256,7 +257,7 @@ other two sets.
 =#
 
 #src ## Findings (authoring dogfooding — stripped from rendered docs)
-#src - Deep-dive pass (per "examples are deep dives"): added the `q` confidence-level sweep
+#src - Deep-dive pass (per "examples are deep dives"): added the `alpha` confidence-level sweep
 #src   (set size) and a worst-case-MEAN section (mu_ucs → ArithmeticReturn ucs) alongside the
 #src   existing covariance-robust UncertaintySetVariance. All verified end-to-end on kaimon
 #src   (real SP500 slice, StableRNG(1)).
@@ -270,11 +271,11 @@ other two sets.
 #src   max 0.41 / 7 names, ellipsoid 0.19 / 16. Mean: box max 0.9995 / 2 names, ellipsoid 0.21 /
 #src   15. Best long-only worst-case return: box 1.21e-4, ellipsoid -6.69e-4, rf 1.67e-4.
 #src - q sweep verified monotone: box total width 0.0577 (q=0.01) > 0.0370 (q=0.10). Smaller q =
-#src   wider/more conservative. The `q` field docstring only said "Quantile parameter" — added a
+#src   wider/more conservative. The `alpha` field docstring only said "Quantile parameter" — added a
 #src   set-size note there (→ #126).
 #src - WIRING (→ #126): ArithmeticReturn(; ucs=…) needs a PRE-BUILT mu set (mu_ucs result).
 #src   Passing the estimator throws `isnothing(rd.X)` at solve unless rd is threaded through.
-#src   `sigma_ucs(NormalUncertaintySet(...; alg), X)` then `UncertaintySetVariance(; ucs=…)` is
+#src   `sigma_ucs(NormalUncertaintySet(...; shape), X)` then `UncertaintySetVariance(; ucs=…)` is
 #src   the symmetric pattern. Both are discoverable mainly from tests — added an ArithmeticReturn
 #src   docstring note. Closes the 2_moments_priors group.
 #src - Delta/Bootstrap pass: added §6 covering the non-Normal set estimators. `DeltaUncertaintySet()`

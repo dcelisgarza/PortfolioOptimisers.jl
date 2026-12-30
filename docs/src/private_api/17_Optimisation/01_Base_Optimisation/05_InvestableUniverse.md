@@ -9,8 +9,8 @@ investable_reduction(pr::AbstractPriorResult, opt::AbstractOptimisationEstimator
 coverage_reduction(opt::AbstractOptimisationEstimator, rd::ReturnsResult)
 expand_investable_weights
 failed_hold_weights
-assert_internal_optimiser(::NonFiniteAllocationOptimisationResult)
-assert_external_optimiser(::NonFiniteAllocationOptimisationResult)
+assert_internal_optimiser(::AbstractNonFiniteAllocationOptimisationResult)
+assert_external_optimiser(::AbstractNonFiniteAllocationOptimisationResult)
 non_investable_universe
 distance_reader_entry_mask
 PortfolioOptimisers.shared_series_solve

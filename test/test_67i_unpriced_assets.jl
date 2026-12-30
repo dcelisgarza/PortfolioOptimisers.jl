@@ -62,13 +62,13 @@ end
 
     @testset "A step on a Risk Loss is the step over the priced assets" begin
         # The call of the issue: NaN weights before, and one on the first asset now.
-        w = optimise(OPS(; alg = GradientProjection(; eta = 1e5, obj = risk)), rd)
+        w = optimise(OPS(; rule = GradientProjection(; eta = 1e5, obj = risk)), rd)
         @test isa(w.retcode, OptimisationSuccess)
         @test w.w == [1.0; zeros(7)]
         # A stated covariance of the order of one, at the default rate. The minimiser over the
         # seven priced assets is the inverse-variance portfolio. The measure is cut to them.
         stated(n) = RiskLoss(; r = Variance(; sigma = Matrix(Diagonal(1.0:n))), window = 5)
-        wm = optimise(OPS(; alg = GradientProjection(; obj = stated(N))), rd)
+        wm = optimise(OPS(; rule = GradientProjection(; obj = stated(N))), rd)
         iv = 1 ./ (1:7)
         @test wm.w[N] == 0 && maxerr(wm.w[1:7], iv ./ sum(iv)) < 1e-8
         algs = [GradientProjection(; eta = 1e5, obj = risk),
@@ -97,16 +97,16 @@ end
                                          ExponentiatedGradient(; obj = risk)],
                               grad = BlendPoint())]
         for alg in algs
-            ref = optimise(OPS(; alg = alg), pd).w
+            ref = optimise(OPS(; rule = alg), pd).w
             for r in (rd, rdn)
-                a = quiet(() -> optimise(OPS(; alg = alg), r))
+                a = quiet(() -> optimise(OPS(; rule = alg), r))
                 @test isa(a.retcode, OptimisationSuccess)
                 @test a.w[N] == 0
                 @test maxerr(a.w[1:7], ref) < 1e-12
             end
             # Every prefix past the two rows that a covariance needs answers, and the book
             # of the head holds no weight there.
-            o = OPS(; alg = alg)
+            o = OPS(; rule = alg)
             for t in 1:40
                 o = po.partial_fit!(o, rows(rd, t:t))
                 t < 2 && continue
@@ -115,7 +115,7 @@ end
         end
         # A Held Gap is a weight on a missing return, so a book with a zero there has none.
         warned = Test.TestLogger()
-        with_logger(() -> optimise(OPS(; alg = GradientProjection(; obj = risk)),
+        with_logger(() -> optimise(OPS(; rule = GradientProjection(; obj = risk)),
                                    rows(rdn, 1:20)), warned)
         @test length(warned.logs) == 2
     end
@@ -126,7 +126,7 @@ end
         al[1:20, 4] .= false
         Xl[.!al] .= NaN
         rl = ReturnsResult(; nx = nx[1:4], X = Xl, ts = ts[1:40], pnl = panel(al))
-        o = OPS(; alg = ExponentiatedGradient(; eta = 10.0, obj = risk))
+        o = OPS(; rule = ExponentiatedGradient(; eta = 10.0, obj = risk))
         s4 = Float64[]
         for t in 1:40
             o = po.partial_fit!(o, rows(rl, t:t))
@@ -139,7 +139,8 @@ end
         @test all(iszero, s4[2:24]) && all(>(0.1), s4[25:end])
         # The adaptive rule keeps the weight of the leg on its iterate, and the leg adds
         # nothing to its gradient mass while it is out.
-        oa = po.partial_fit!(OPS(; alg = AdaptiveSubgradient(; obj = risk)), rows(rl, 1:24))
+        oa = po.partial_fit!(OPS(; rule = AdaptiveSubgradient(; obj = risk)),
+                             rows(rl, 1:24))
         @test oa.cache.w[4] == 0 && oa.cache.st.s[4] == 0
         oa = po.partial_fit!(oa, rows(rl, 25:40))
         @test oa.cache.st.s[4] > 0 && sum(oa.cache.w) ≈ 1
@@ -158,7 +159,7 @@ end
         Xd = 0.01 .* randn(StableRNG(3), 20, 4)
         Xd[.!ad] .= NaN
         rdd = ReturnsResult(; nx = nx[1:4], X = Xd, ts = ts[1:20], pnl = panel(ad))
-        od = optimise(OPS(; alg = GradientProjection(; obj = risk), w0 = [1.0, 0, 0, 0]),
+        od = optimise(OPS(; rule = GradientProjection(; obj = risk), w0 = [1.0, 0, 0, 0]),
                       rdd)
         @test isa(od.retcode, OptimisationSuccess) && od.w[1] == 0 && sum(od.w) ≈ 1
     end
@@ -207,9 +208,9 @@ end
         # panel of `rd` it is inactive, and the step removes it (#2346).
         fhint = ForecastGradient(;
                                  me = PriceLevelExpectedReturns(;
-                                                                alg = MovingAverage(;
-                                                                                    window = 3)))
-        ho = OPS(; alg = GradientProjection(; eta = 0.1, predictor = fhint))
+                                                                stat = MovingAverage(;
+                                                                                     window = 3)))
+        ho = OPS(; rule = GradientProjection(; eta = 0.1, predictor = fhint))
         for t in 1:10
             ho = quiet(() -> po.partial_fit!(ho, rows(rdn, t:t)))
             @test ho.cache.w[N] > 0 && sum(ho.cache.w) ≈ 1 && all(isfinite, ho.cache.w)
@@ -295,7 +296,7 @@ end
                 KernelTrendPatternTracking(), TransactionCostOptimisation(),
                 ShortTermSparsePortfolio(), ShortTermSparsePortfolio(; alg = L1Optimum())]
         for alg in algs
-            o8, o7 = OPS(; alg = alg), OPS(; alg = alg)
+            o8, o7 = OPS(; rule = alg), OPS(; rule = alg)
             quiet() do
                 for t in 1:60
                     o8 = po.partial_fit!(o8, rows(rd, t:t))
@@ -308,7 +309,7 @@ end
         end
         # The rows at which the whole book was on the asset with no forecast.
         for t in (9, 33)
-            @test isa(optimise(OPS(; alg = MovingAverageReversion()), rows(rd, 1:t)).retcode,
+            @test isa(optimise(OPS(; rule = MovingAverageReversion()), rows(rd, 1:t)).retcode,
                       OptimisationSuccess)
         end
     end
@@ -340,7 +341,7 @@ end
         @test out == wh && out !== wh && length(held) == 1
         @test occursin("the 3 assets that the step can price", only(held).reason)
         # A mirror-descent walk through such a step warns, and goes on.
-        caps = OPS(; alg = GradientProjection(; obj = risk),
+        caps = OPS(; rule = GradientProjection(; obj = risk),
                    set = BoundedAllocationSet(; wb = WeightBounds(; lb = 0.0, ub = 0.14)))
         @test_logs (:warn, r"the 7 assets") match_mode = :any optimise(caps, rows(rd, 1:8))
         # A diagonal and a Gram geometry reduce with the raw step.
@@ -377,8 +378,8 @@ end
         for alg in (GradientProjection(; eta = 50, obj = risk),
                     ExponentiatedGradient(; eta = 50, alpha = 0.1, obj = risk),
                     MovingAverageReversion())
-            a = optimise(OPS(; alg = alg, set = plain), rows(rd, 1:20))
-            b = optimise(OPS(; alg = alg, set = bounded), rows(rd, 1:20))
+            a = optimise(OPS(; rule = alg, set = plain), rows(rd, 1:20))
+            b = optimise(OPS(; rule = alg, set = bounded), rows(rd, 1:20))
             @test isa(a.retcode, OptimisationSuccess) && a.w[N] == 0
             @test maxerr(a.w, b.w) < 1e-5
         end
@@ -394,7 +395,7 @@ end
                                         r = Variance(;
                                                      settings = RiskMeasureSettings(;
                                                                                     ub = 1.0)))
-        wf = optimise(OPS(; alg = GradientProjection(; eta = 50, obj = risk), set = fitted,
+        wf = optimise(OPS(; rule = GradientProjection(; eta = 50, obj = risk), set = fitted,
                           strict = true), rf)
         @test isa(wf.retcode, OptimisationSuccess)
         @test iszero(wf.w[2]) && iszero(wf.w[4]) && sum(wf.w) ≈ 1

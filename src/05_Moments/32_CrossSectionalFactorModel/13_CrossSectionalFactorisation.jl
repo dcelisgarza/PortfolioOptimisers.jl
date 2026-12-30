@@ -330,7 +330,7 @@ The rule states whether the variance reads the residual of a Leverage-One Pair a
 
 # Arguments
 
-  - `rule`: The Leverage-One Mask rule. The regression weights always take [`MaskedLeverageOne`](@ref), and the variance history of a [`CrossSectionalFactorPrior`](@ref) takes its `variance_l1mask`.
+  - `rule`: The Leverage-One Mask rule. The regression weights always take [`MaskedLeverageOne`](@ref), and the variance history of a [`CrossSectionalFactorPrior`](@ref) takes its `variance_leverage_one_mask`.
   - `ve`: The variance estimator.
   - `h1`: The leverage-one mask of [`CrossSectionalRegression`](@ref), `observations × assets`, or `nothing`.
   - `eps`: The residuals of the same fit, `observations × assets`.
@@ -349,7 +349,7 @@ The rule states whether the variance reads the residual of a Leverage-One Pair a
 
   - [`AbstractLeverageOneMask`](@ref)
   - [`leverage_one_nan`](@ref)
-  - [`cs_weights_refine`](@ref)
+  - [`cross_sectional_weights_refine`](@ref)
   - [`cross_sectional_fold_variance`](@ref)
 """
 function leverage_one_variance_residuals(rule::AbstractLeverageOneMask,
@@ -556,7 +556,7 @@ The residual of a Leverage-One Pair is zero by construction, so the variance tha
 
 # Arguments
 
-  - `rule`: The Leverage-One Mask rule of the variance history, the field `variance_l1mask` of the block.
+  - `rule`: The Leverage-One Mask rule of the variance history, the field `variance_leverage_one_mask` of the block.
   - `csr`: The cross-sectional fit, or `nothing` when the block holds none.
   - `vs`: The idiosyncratic variance history of the fit, `observations × assets`.
   - `am`: The active mask of the same observations, `observations × assets`, or `nothing` when every asset is active.
@@ -576,7 +576,7 @@ The residual of a Leverage-One Pair is zero by construction, so the variance tha
   - [`leverage_one_variance_mask`](@ref)
   - [`forecast_idiosyncratic_variances`](@ref)
   - [`idio_diagnostic_data`](@ref)
-  - [`cs_diagnostic_weights`](@ref)
+  - [`cross_sectional_diagnostic_weights`](@ref)
 """
 function leverage_one_variances(rule::AbstractLeverageOneMask,
                                 csr::Option{<:CrossSectionalRegression}, vs::MatNum,
@@ -619,7 +619,7 @@ function cross_sectional_least_squares(::CrossSectionalLinearRegression)::Bool
     return true
 end
 function cross_sectional_least_squares(cre::CrossSectionalTargetRegression)::Bool
-    return cross_sectional_least_squares(cre.tgt)
+    return cross_sectional_least_squares(cre.target)
 end
 function cross_sectional_least_squares(::LinearModel)::Bool
     return true

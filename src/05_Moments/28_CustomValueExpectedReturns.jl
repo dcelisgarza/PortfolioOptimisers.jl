@@ -5,7 +5,7 @@ Abstract supertype for the custom expected returns value algorithms. A subtype i
 
 # Interfaces
 
-To add a custom expected returns value algorithm, subtype `CustomExpectedReturnsValueAlgorithm` and make the subtype callable. The call must return a vector with one element per asset of the returns matrix:
+To add a custom expected returns value algorithm, subtype `AbstractCustomExpectedReturnsValueAlgorithm` and make the subtype callable. The call must return a vector with one element per asset of the returns matrix:
 
   - `(alg::MyCustomValAlg)(X::MatNum; dims::Int=1, kwargs...) -> Vector{<:Number}`
 
@@ -19,7 +19,7 @@ Where:
 # Examples
 
 ```jldoctest
-julia> struct MyCustomValAlg <: PortfolioOptimisers.CustomExpectedReturnsValueAlgorithm end
+julia> struct MyCustomValAlg <: PortfolioOptimisers.AbstractCustomExpectedReturnsValueAlgorithm end
 
 julia> function (alg::MyCustomValAlg)(X::PortfolioOptimisers.MatNum; dims::Int = 1, kwargs...)
            return fill(0.0, size(X, setdiff((1, 2), (dims,))[1]))
@@ -35,9 +35,9 @@ julia> mean(CustomValueExpectedReturns(; val = MyCustomValAlg()), [1 2 3; 4 5 6]
   - [`CustomValueExpectedReturns`](@ref)
   - [`CER_Func_Num_VecNum`](@ref)
 """
-abstract type CustomExpectedReturnsValueAlgorithm <: AbstractCustomValue end
+abstract type AbstractCustomExpectedReturnsValueAlgorithm <: AbstractCustomValue end
 """
-    const CER_Func_Num_VecNum = Union{CustomExpectedReturnsValueAlgorithm,Func_Num_VecNum}
+    const CER_Func_Num_VecNum = Union{AbstractCustomExpectedReturnsValueAlgorithm,Func_Num_VecNum}
 
 Alias for the types that the `val` field of [`CustomValueExpectedReturns`](@ref) accepts.
 
@@ -45,11 +45,12 @@ The three shapes of `val` are a scalar, a per-asset vector and a callable. The k
 
 # Related
 
-  - [`CustomExpectedReturnsValueAlgorithm`](@ref): A callable the caller subtypes, which the estimator calls as `val(X; dims = dims, kwargs...)`.
+  - [`AbstractCustomExpectedReturnsValueAlgorithm`](@ref): A callable the caller subtypes, which the estimator calls as `val(X; dims = dims, kwargs...)`.
   - [`Func_Num_VecNum`](@ref): The scalar, the per-asset vector and the plain `Function`, which this alias widens with the algorithm supertype.
   - [`CustomValueExpectedReturns`](@ref): The estimator whose `val` field carries this bound.
 """
-const CER_Func_Num_VecNum = Union{CustomExpectedReturnsValueAlgorithm, Func_Num_VecNum}
+const CER_Func_Num_VecNum = Union{AbstractCustomExpectedReturnsValueAlgorithm,
+                                  Func_Num_VecNum}
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -87,7 +88,7 @@ CustomValueExpectedReturns
 
   - [`AbstractExpectedReturnsEstimator`](@ref)
   - [`CER_Func_Num_VecNum`](@ref)
-  - [`CustomExpectedReturnsValueAlgorithm`](@ref)
+  - [`AbstractCustomExpectedReturnsValueAlgorithm`](@ref)
   - [`assert_custom_expected_returns_val`](@ref)
 """
 @concrete struct CustomValueExpectedReturns <: AbstractExpectedReturnsEstimator
@@ -96,9 +97,7 @@ CustomValueExpectedReturns
     """
     val
     function CustomValueExpectedReturns(val::CER_Func_Num_VecNum)
-        if isa(val, VecNum)
-            @argcheck(!isempty(val), IsEmptyError)
-        end
+        assert_nonempty(val, :val)
         return new{typeof(val)}(val)
     end
 end
@@ -138,7 +137,7 @@ Where:
 
       + `me.val::Number`: Fill a vector of length `_ncols` with `me.val`.
       + `me.val::VecNum`: Check the stored `me.val` against `_ncols` with [`assert_custom_expected_returns_val`](@ref), and take a copy of it. The copy shares no memory with the estimator, so a consumer that writes into the mean does not change `me.val`.
-      + `me.val::Function` or `me.val::CustomExpectedReturnsValueAlgorithm`: Call `me.val(X; dims = dims, kwargs...)`. The result is `val`. Check `val` against `_ncols` with [`assert_custom_expected_returns_val`](@ref).
+      + `me.val::Function` or `me.val::AbstractCustomExpectedReturnsValueAlgorithm`: Call `me.val(X; dims = dims, kwargs...)`. The result is `val`. Check `val` against `_ncols` with [`assert_custom_expected_returns_val`](@ref).
 
  4. Insert the reduced dimension with `insertdims`. The result of the callable branch shares its memory with the vector that the callable returned.
 
@@ -193,7 +192,7 @@ The vector field of [`CustomValueExpectedReturns`](@ref) and the result of a cal
 # Related
 
   - [`CustomValueExpectedReturns`](@ref)
-  - [`CustomExpectedReturnsValueAlgorithm`](@ref)
+  - [`AbstractCustomExpectedReturnsValueAlgorithm`](@ref)
 """
 function assert_custom_expected_returns_val(val, N::Integer,
                                             val_sym::Sym_Str = :val)::Nothing
@@ -221,7 +220,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 The callable method of [`mean(me::CustomValueExpectedReturns, X::MatNum; dims::Int = 1, kwargs...)`](@ref). It calls `me.val` with the same arguments, and checks the result against the number of assets. It returns that vector as a `(1, N)` matrix if `dims == 1` or an `(N, 1)` matrix if `dims == 2`.
 """
 function Statistics.mean(me::CustomValueExpectedReturns{<:Union{Function,
-                                                                CustomExpectedReturnsValueAlgorithm}},
+                                                                AbstractCustomExpectedReturnsValueAlgorithm}},
                          X::MatNum; dims::Int = 1, kwargs...)
     assert_dims(dims)
     _ncols = size(X, setdiff((1, 2), (dims,))[1])
@@ -278,4 +277,4 @@ function port_opt_view(me::CustomValueExpectedReturns{<:VecNum}, i,
 end
 
 export CustomValueExpectedReturns
-public CustomExpectedReturnsValueAlgorithm
+public AbstractCustomExpectedReturnsValueAlgorithm

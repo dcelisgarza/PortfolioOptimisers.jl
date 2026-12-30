@@ -16,7 +16,7 @@ using Test, PortfolioOptimisers, StableRNGs, LinearAlgebra, Statistics, Dates, C
       HiGHS, Pajarito, JuMP
 # A custom objective term that costs the weight of the first asset. On a set it tests the
 # leader re-solve of the set's `cobj` (#2032).
-struct FirstCosts <: PortfolioOptimisers.CustomJuMPObjective
+struct FirstCosts <: PortfolioOptimisers.AbstractCustomJuMPObjective
     c::Float64
 end
 function PortfolioOptimisers.add_custom_objective_term!(model::JuMP.Model, ::Any,
@@ -62,7 +62,7 @@ end
     rd = ReturnsResult(; nx = nx, X = R, ts = ts)
 
     @testset "Sample Selectors on a hand fixture" begin
-        @test_throws DomainError LastRows(; W = 0)
+        @test_throws DomainError LastRows(; window = 0)
         @test_throws DomainError HistogramMatch(; window = 0)
         @test_throws ArgumentError HistogramMatch(; edges = [1, 1])
         @test_throws ArgumentError HistogramMatch(; edges = [2, 1])
@@ -73,21 +73,21 @@ end
         @test_throws DomainError NearestNeighbourMatch(; neighbours = 1.0)
         @test_throws DomainError CorrelationMatch(; rho = 1.5)
         @test_throws DomainError ClusterMatch(; window = 0)
-        # The clusterer reads the windows of the selector, in the frame of the step, so it
+        # The cle reads the windows of the selector, in the frame of the step, so it
         # is an inner reader and states no source (ADR 0211, decisions 3 and 7).
         @test_throws ArgumentError ClusterMatch(;
-                                                clusterer = ClustersEstimator(;
-                                                                              x_src = ExcessSource()))
+                                                cle = ClustersEstimator(;
+                                                                        x_src = ExcessSource()))
         @test isnothing(po.rows_needed(Prefix()))
-        @test po.rows_needed(LastRows(; W = 7)) == 7
+        @test po.rows_needed(LastRows(; window = 7)) == 7
         @test isnothing(po.rows_needed(CorrelationMatch()))
         # Six rows of two assets: the two-row windows before rows 3, 4, 5 and 6 are
         # "up, up", "up, down", "down, up" and "up, up" in asset 1, and the latest window
         # (rows 5 and 6) is "up, up" as well.
         H = [1.1 0.9; 1.2 1.0; 1.1 1.1; 0.8 1.1; 1.3 0.9; 1.2 1.1]
         @test po.select_rows(Prefix(), H) == 1:6
-        @test po.select_rows(LastRows(; W = 4), H) == 3:6
-        @test po.select_rows(LastRows(; W = 10), H) == 1:6
+        @test po.select_rows(LastRows(; window = 4), H) == 3:6
+        @test po.select_rows(LastRows(; window = 10), H) == 1:6
         # No candidate until window + 1 rows exist.
         @test isempty(po.select_rows(HistogramMatch(; window = 2), H[1:2, :]))
         @test isempty(po.select_rows(CorrelationMatch(; window = 2), H[1:2, :]))
@@ -159,20 +159,19 @@ end
         dn = [0.9 0.9; 0.8 0.9]
         G = vcat(up, dn, up, dn, up, dn, up)
         cm = ClusterMatch(; window = 2,
-                          clusterer = ClustersEstimator(; alg = KMeansAlgorithm(; seed = 1),
-                                                        onc = OptimalNumberClusters(;
-                                                                                    max_k = 2)))
+                          cle = ClustersEstimator(; alg = KMeansAlgorithm(; seed = 1),
+                                                  onc = OptimalNumberClusters(; max_k = 2)))
         sel = po.select_rows(cm, G)
         @test !isempty(sel)
         @test 3 in sel || 7 in sel
     end
 
     @testset "Follow the leader over the solver-free optimiser" begin
-        ftl = OPS(; alg = FollowTheLeader())
+        ftl = OPS(; rule = FollowTheLeader())
         @test FollowTheLeader().gamma == 0
         @test_throws DomainError FollowTheLeader(; gamma = 1.5)
         @test isnothing(po.rows_needed(FollowTheLeader()))
-        @test po.rows_needed(FollowTheLeader(; sel = LastRows(; W = 5))) == 5
+        @test po.rows_needed(FollowTheLeader(; sel = LastRows(; window = 5))) == 5
         # The Causal Pass after rows 1:t is the best constant rebalanced portfolio of
         # those rows, at every t, and the fold on one row is the leader of one row.
         for t in (1, 2, 5, 20, T)
@@ -181,7 +180,7 @@ end
                            atol = 1e-14)
         end
         # The variable rebalanced portfolio: the last W rows, the window filling first.
-        vrp = OPS(; alg = FollowTheLeader(; sel = LastRows(; W = 6)))
+        vrp = OPS(; rule = FollowTheLeader(; sel = LastRows(; window = 6)))
         @test isapprox(optimise(vrp, rows(rd, 1:3)).w,
                        optimise(BestConstantRebalancedPortfolio(), rows(rd, 1:3)).w;
                        atol = 1e-14)
@@ -194,23 +193,23 @@ end
         @test optimise(o).w == optimise(vrp, rows(rd, 1:13)).w
         @test po.observation_count(o) == 13
         # An empty selection answers the uniform portfolio: no pattern matches yet.
-        pm = OPS(; alg = FollowTheLeader(; sel = CorrelationMatch(; window = 3)))
+        pm = OPS(; rule = FollowTheLeader(; sel = CorrelationMatch(; window = 3)))
         @test optimise(pm, rows(rd, 1:3)).w == fill(0.25, 4)
         # ... projected onto the set in the rule's geometry under a cap.
-        pmc = OPS(; alg = FollowTheLeader(; sel = CorrelationMatch(; window = 3)),
+        pmc = OPS(; rule = FollowTheLeader(; sel = CorrelationMatch(; window = 3)),
                   set = BoundedAllocationSet(; wb = WeightBounds(0, 0.2)))
         @test_throws ArgumentError optimise(pmc, rows(rd, 1:3))
-        pmc = OPS(; alg = FollowTheLeader(; sel = CorrelationMatch(; window = 3)),
+        pmc = OPS(; rule = FollowTheLeader(; sel = CorrelationMatch(; window = 3)),
                   set = BoundedAllocationSet(; wb = WeightBounds(0.1, 0.4)))
         @test optimise(pmc, rows(rd, 1:3)).w == fill(0.25, 4)
         # The damping: the mix of the leader and the held allocation, unprojected on the
         # bounded set.
-        wscrp = OPS(; alg = FollowTheLeader(; gamma = 0.3))
+        wscrp = OPS(; rule = FollowTheLeader(; gamma = 0.3))
         w1 = optimise(ftl, rows(rd, 1:1)).w
         w2 = optimise(wscrp, rows(rd, 1:1)).w
         @test w2 ≈ 0.7 .* w1 .+ 0.3 .* fill(0.25, 4)
         # A bounded set goes into the fixed point's wb: the repaired fixed point.
-        cap = OPS(; alg = FollowTheLeader(),
+        cap = OPS(; rule = FollowTheLeader(),
                   set = BoundedAllocationSet(; wb = WeightBounds(0, 0.5)))
         @test isapprox(optimise(cap, rd).w,
                        optimise(BestConstantRebalancedPortfolio(;
@@ -220,25 +219,26 @@ end
         # A programme set is refused by name on the solver-free leader, and through a
         # mixture and a leading history over it.
         pset = ProgrammeAllocationSet(; slv = slv)
-        @test_throws ArgumentError OPS(; alg = FollowTheLeader(), set = pset)
+        @test_throws ArgumentError OPS(; rule = FollowTheLeader(), set = pset)
         @test_throws ArgumentError OPS(;
-                                       alg = ExpertMixture(; experts = [FollowTheLeader()]),
+                                       rule = ExpertMixture(;
+                                                            experts = [FollowTheLeader()]),
                                        set = pset)
         @test_throws ArgumentError OPS(;
-                                       alg = FollowTheLeadingHistory(;
-                                                                     alg = FollowTheLeader()),
+                                       rule = FollowTheLeadingHistory(;
+                                                                      rule = FollowTheLeader()),
                                        set = pset)
         # Views slice the held optimiser.
-        v = po.port_opt_view(OPS(; alg = FollowTheLeader(; opt = logopt())), [1, 2])
-        @test v.alg.sel === Prefix()
+        v = po.port_opt_view(OPS(; rule = FollowTheLeader(; opt = logopt())), [1, 2])
+        @test v.rule.sel === Prefix()
         # The mode stays through a view and an online step, and the online step equals the
         # batch fit (#3018).
         sel = NearestNeighbourMatch(; window = 1,
                                     neighbours = FractionOf(0.3; rounding = RoundUp))
-        nn = OPS(; alg = FollowTheLeader(; sel = sel))
-        @test po.port_opt_view(nn, [1, 2]).alg.sel === sel
+        nn = OPS(; rule = FollowTheLeader(; sel = sel))
+        @test po.port_opt_view(nn, [1, 2]).rule.sel === sel
         o = po.partial_fit!(po.partial_fit!(nn, rows(rd, 1:5)), rows(rd, 6:9))
-        @test o.alg.sel === sel
+        @test o.rule.sel === sel
         @test optimise(o).w ≈ optimise(nn, rows(rd, 1:9)).w
         # The buffer holds returns; the selector reads relatives.
         st = po.partial_fit!(ftl, rows(rd, 1:5)).cache
@@ -246,7 +246,7 @@ end
     end
 
     @testset "Follow the leader over a JuMP head equals the walk-forward" begin
-        ftl = OPS(; alg = FollowTheLeader(; opt = logopt()))
+        ftl = OPS(; rule = FollowTheLeader(; opt = logopt()))
         k = 5
         cv = IndexWalkForward(k, 1; expand_train = true)
         pred = cross_val_predict(logopt(), rd, cv)
@@ -269,7 +269,7 @@ end
         rdi = ReturnsResult(; nx = nx, X = Xi .- 1)
         wi = optimise(ftl, rdi).w
         @test all(wi[1:2] .> 0.2)
-        @test isapprox(wi, optimise(OPS(; alg = FollowTheLeader()), rdi).w; atol = 1e-6)
+        @test isapprox(wi, optimise(OPS(; rule = FollowTheLeader()), rdi).w; atol = 1e-6)
         # A head that fits a covariance needs two rows: one row is the uniform portfolio.
         @test po.leader_min_rows(logopt()) == 2
         @test po.leader_min_rows(BestConstantRebalancedPortfolio()) == 1
@@ -277,14 +277,14 @@ end
         @test !(optimise(ftl, rows(rd, 1:2)).w == fill(0.25, 4))
         # The names the head pins reach the carrier: a set on the held optimiser by name.
         named = OPS(;
-                    alg = FollowTheLeader(;
-                                          opt = logopt(;
-                                                       wb = WeightBoundsEstimator(;
-                                                                                  ub = Dict("A" =>
-                                                                                                0.1)),
-                                                       sets = UniverseSets(;
-                                                                           dict = Dict("nx" =>
-                                                                                           nx)))))
+                    rule = FollowTheLeader(;
+                                           opt = logopt(;
+                                                        wb = WeightBoundsEstimator(;
+                                                                                   ub = Dict("A" =>
+                                                                                                 0.1)),
+                                                        sets = UniverseSets(;
+                                                                            dict = Dict("nx" =>
+                                                                                            nx)))))
         @test optimise(named, rd).w[1] <= 0.1 + 1e-8
         # The log-optimal programme by hand, an exponential cone per row, with an optional
         # squared penalty on the weights against the SUM of the logs.
@@ -313,37 +313,37 @@ end
             ec = FollowTheLeader(;
                                  opt = logopt(;
                                               l2 = L2Regularisation(; val = 0.5 / t,
-                                                                    alg = QuadraticRiskExpression())))
-            @test isapprox(optimise(OPS(; alg = ec), rows(rd, 1:t)).w, hk; atol = 1e-6)
+                                                                    formulation = QuadraticRiskExpression())))
+            @test isapprox(optimise(OPS(; rule = ec), rows(rd, 1:t)).w, hk; atol = 1e-6)
             fixed = FollowTheLeader(;
                                     opt = logopt(;
                                                  l2 = L2Regularisation(; val = 0.5,
-                                                                       alg = QuadraticRiskExpression())))
-            @test !isapprox(optimise(OPS(; alg = fixed), rows(rd, 1:t)).w, hk; atol = 1e-2)
+                                                                       formulation = QuadraticRiskExpression())))
+            @test !isapprox(optimise(OPS(; rule = fixed), rows(rd, 1:t)).w, hk; atol = 1e-2)
         end
         # A leader on a corner: the solved form is exact, and the solver-free default's fixed
-        # point stops short of it at its budget, where a larger `iters` closes the gap. Row 30
+        # point stops short of it at its budget, where a larger `max_iters` closes the gap. Row 30
         # of the fixture drops two assets.
         w30 = hand_logopt(X[1:30, :])
         @test count(<(1e-6), w30) == 2
         @test isapprox(optimise(ftl, rows(rd, 1:30)).w, w30; atol = 1e-6)
-        wfp = @test_logs (:warn, r"stopped at `iters = 20000`") match_mode = :any optimise(OPS(;
-                                                                                               alg = FollowTheLeader()),
-                                                                                           rows(rd,
-                                                                                                1:30)).w
+        wfp = @test_logs (:warn, r"stopped at `max_iters = 20000`") match_mode = :any optimise(OPS(;
+                                                                                                   rule = FollowTheLeader()),
+                                                                                               rows(rd,
+                                                                                                    1:30)).w
         @test maximum(abs.(wfp .- w30)) > 1e-2
-        # The warning keys its `maxlog = 1` on `iters` (#1690), so a second leader at the
+        # The warning keys its `maxlog = 1` on `max_iters` (#1690), so a second leader at the
         # same budget does not warn again, and a leader at another budget does.
         short_logs, _ = Test.collect_test_logs() do
-            optimise(OPS(; alg = FollowTheLeader()), rows(rd, 1:30))
-            optimise(OPS(; alg = FollowTheLeader()), rows(rd, 1:30))
+            optimise(OPS(; rule = FollowTheLeader()), rows(rd, 1:30))
+            optimise(OPS(; rule = FollowTheLeader()), rows(rd, 1:30))
             return optimise(OPS(;
-                                alg = FollowTheLeader(;
-                                                      opt = BestConstantRebalancedPortfolio(;
-                                                                                            iters = 10))),
+                                rule = FollowTheLeader(;
+                                                       opt = BestConstantRebalancedPortfolio(;
+                                                                                             max_iters = 10))),
                             rows(rd, 1:30))
         end
-        @test [match(r"iters = (\d+)", string(l.message))[1]
+        @test [match(r"max_iters = (\d+)", string(l.message))[1]
                for l in short_logs if occursin("solver-free leader", string(l.message))] ==
               ["20000", "10"]
         # The flag is the certificate's: at the budget it reads `false`, and the certificate
@@ -353,7 +353,7 @@ end
         @test log_wealth(w30, X[1:30, :]) - log_wealth(r30.w, X[1:30, :]) <=
               r30.retcode.res.gap
         # Under a budget that lets the certificate meet `tol`, the weights reach the leader.
-        long = BestConstantRebalancedPortfolio(; iters = 10_000_000)
+        long = BestConstantRebalancedPortfolio(; max_iters = 10_000_000)
         rl = optimise(long, rows(rd, 1:30))
         @test rl.retcode.res.converged
         @test isapprox(rl.w, w30; atol = 1e-8)
@@ -363,8 +363,8 @@ end
         @test 1.4e6 < rl.retcode.res.iterations < 1.5e6
         @test rl.retcode.res.gap <= 1e-12
         @test maximum(abs.(rl.w .- w30)) < 2e-9
-        @test isapprox(optimise(OPS(; alg = FollowTheLeader(; opt = long)), rows(rd, 1:30)).w,
-                       w30; atol = 1e-8)
+        @test isapprox(optimise(OPS(; rule = FollowTheLeader(; opt = long)),
+                                rows(rd, 1:30)).w, w30; atol = 1e-8)
     end
 
     @testset "The held budgets meet the head's budget of one (#2034)" begin
@@ -381,12 +381,12 @@ end
         # A cost estimator is refused in every form: with the head's row its cost is a band
         # about its reference, which the wealth recursion never pays.
         @test_throws ArgumentError ftl(; bgt = BudgetCosts(; bgt = 1.0, w = w0))
-        @test_throws "BudgetCostEstimator" ftl(;
-                                               bgt = BudgetMarketImpact(;
-                                                                        bgt = BudgetRange(;
-                                                                                          lb = 0.9,
-                                                                                          ub = 1.1),
-                                                                        w = w0))
+        @test_throws "AbstractBudgetCostEstimator" ftl(;
+                                                       bgt = BudgetMarketImpact(;
+                                                                                bgt = BudgetRange(;
+                                                                                                  lb = 0.9,
+                                                                                                  ub = 1.1),
+                                                                                w = w0))
         # Each entry and the explicit default of a schedule meet the same rules.
         @test_throws DomainError ftl(; bgt = TimeDependent([1.0, 0.5]))
         @test_throws DomainError ftl(; bgt = TimeDependent([1.0, 1.0]; default = 0.5))
@@ -416,9 +416,9 @@ end
         @test po.port_opt_view(ftl(; bgt = nothing), [1, 2]).opt.opt.bgt === nothing
         # The budgets that hold one solve on every step and play a leader that sums to one,
         # the leader of the default budget.
-        r1 = optimise(OPS(; alg = ftl()), rows(rd, 1:10))
+        r1 = optimise(OPS(; rule = ftl()), rows(rd, 1:10))
         for kw in ((; bgt = nothing), (; bgt = BudgetRange(; lb = 0.8, ub = 1.2)))
-            r = optimise(OPS(; alg = ftl(; kw...)), rows(rd, 1:10))
+            r = optimise(OPS(; rule = ftl(; kw...)), rows(rd, 1:10))
             @test !isa(r.retcode.res, po.HeldStep)
             @test isapprox(sum(r.w), 1; atol = 1e-8)
             @test isapprox(r.w, r1.w; atol = 1e-6)
@@ -497,9 +497,9 @@ end
         cap = ProgrammeAllocationSet(; slv = slv, wb = WeightBounds(; lb = 0.0, ub = 0.2))
         lead(s; fb = nothing) = MeanRisk(; obj = MaximumReturn(),
                                          opt = JuMPOptimiser(; slv = s), fb = fb)
-        free = optimise(OPS(; alg = FollowTheLeader(; opt = lead(slv))), rdf).w
-        ok = optimise(OPS(; alg = FollowTheLeader(; opt = lead(slv)), set = cap), rdf).w
-        fb = optimise(OPS(; alg = FollowTheLeader(; opt = lead(bad; fb = lead(slv))),
+        free = optimise(OPS(; rule = FollowTheLeader(; opt = lead(slv))), rdf).w
+        ok = optimise(OPS(; rule = FollowTheLeader(; opt = lead(slv)), set = cap), rdf).w
+        fb = optimise(OPS(; rule = FollowTheLeader(; opt = lead(bad; fb = lead(slv))),
                           set = cap), rdf).w
         # The leader leaves the cap without the set, so the cap binds.
         @test maximum(free) > 0.2 + 1e-3
@@ -513,7 +513,7 @@ end
     end
 
     @testset "A centring leader that drops rows of a programme set is refused (R48 of #1817)" begin
-        # The centring model of `UnconstrainedNearOptimalCentering` holds the bounds and the
+        # The centring model of `UnconstrainedNearOptimalCentring` holds the bounds and the
         # budgets of a later block alone. Under the set's row `a + b <= 0.05` the head played
         # `a + b = 0.2054` at `gamma = 0`, at `c51fe04fa1` and at `v0.33.0`, outside its set.
         rngc = StableRNG(424242)
@@ -526,45 +526,45 @@ end
                                       lcse = LinearConstraintEstimator(;
                                                                        val = ["a + b <= 0.05"]))
         bset = BoundedAllocationSet(; wb = WeightBounds(; lb = 0.0, ub = 0.2))
-        noc(alg; fb = nothing) = NearOptimalCentering(; opt = JuMPOptimiser(; slv = slv),
-                                                      alg = alg, fb = fb)
-        ucn = UnconstrainedNearOptimalCentering()
-        ccn = ConstrainedNearOptimalCentering()
+        noc(alg; fb = nothing) = NearOptimalCentring(; opt = JuMPOptimiser(; slv = slv),
+                                                     constraints = alg, fb = fb)
+        ucn = UnconstrainedNearOptimalCentring()
+        ccn = ConstrainedNearOptimalCentring()
         mr = MeanRisk(; opt = JuMPOptimiser(; slv = slv))
         # The held leader, a member of its chain, an expert of a mixture and an entry of a
         # schedule on the set are each refused.
-        @test_throws ArgumentError OPS(; alg = FollowTheLeader(; opt = noc(ucn)),
+        @test_throws ArgumentError OPS(; rule = FollowTheLeader(; opt = noc(ucn)),
                                        set = lset)
-        @test_throws "UnconstrainedNearOptimalCentering" OPS(;
-                                                             alg = FollowTheLeader(;
+        @test_throws "UnconstrainedNearOptimalCentring" OPS(;
+                                                            rule = FollowTheLeader(;
                                                                                    opt = noc(ucn)),
-                                                             set = lset)
+                                                            set = lset)
         @test_throws ArgumentError OPS(;
-                                       alg = FollowTheLeader(;
-                                                             opt = MeanRisk(;
-                                                                            opt = JuMPOptimiser(;
-                                                                                                slv = slv),
-                                                                            fb = noc(ucn))),
+                                       rule = FollowTheLeader(;
+                                                              opt = MeanRisk(;
+                                                                             opt = JuMPOptimiser(;
+                                                                                                 slv = slv),
+                                                                             fb = noc(ucn))),
                                        set = lset)
         @test_throws ArgumentError OPS(;
-                                       alg = ExpertMixture(;
-                                                           experts = [BuyAndHold(),
-                                                                      FollowTheLeader(;
-                                                                                      opt = noc(ucn))]),
+                                       rule = ExpertMixture(;
+                                                            experts = [BuyAndHold(),
+                                                                       FollowTheLeader(;
+                                                                                       opt = noc(ucn))]),
                                        set = lset)
-        @test_throws ArgumentError OPS(; alg = FollowTheLeader(; opt = noc(ucn)),
+        @test_throws ArgumentError OPS(; rule = FollowTheLeader(; opt = noc(ucn)),
                                        set = TimeDependent([lset, lset]))
         # A bounded set holds bounds alone, which the centring model keeps. The constrained
         # centring keeps every row of the set, as the other heads do.
-        wb = optimise(OPS(; alg = FollowTheLeader(; opt = noc(ucn)), set = bset), rdc).w
+        wb = optimise(OPS(; rule = FollowTheLeader(; opt = noc(ucn)), set = bset), rdc).w
         @test maximum(wb) <= 0.2 + 1e-8
         for h in (noc(ccn), mr, noc(ccn; fb = noc(ccn)))
-            w = optimise(OPS(; alg = FollowTheLeader(; opt = h), set = lset), rdc).w
+            w = optimise(OPS(; rule = FollowTheLeader(; opt = h), set = lset), rdc).w
             @test w[1] + w[2] <= 0.05 + 1e-6
             @test isapprox(sum(w), 1; atol = 1e-8)
         end
         # The leader alone gives `a` and `b` more than the row admits, so the row binds.
-        wfree = optimise(OPS(; alg = FollowTheLeader(; opt = noc(ccn))), rdc).w
+        wfree = optimise(OPS(; rule = FollowTheLeader(; opt = noc(ccn))), rdc).w
         @test wfree[1] + wfree[2] > 0.05 + 1e-3
     end
 
@@ -576,9 +576,9 @@ end
         R2 = 0.02 .* randn(StableRNG(23), 40, 3) .+ [0.01 0.0 0.0]
         rd2 = ReturnsResult(; nx = ["A", "B", "C"], X = R2)
         ftlw(; okw = (;), skw = (;)) = optimise(OPS(;
-                                                    alg = FollowTheLeader(;
-                                                                          opt = logopt(;
-                                                                                       okw...)),
+                                                    rule = FollowTheLeader(;
+                                                                           opt = logopt(;
+                                                                                        okw...)),
                                                     set = ProgrammeAllocationSet(;
                                                                                  slv = slv,
                                                                                  skw...)),
@@ -624,16 +624,16 @@ end
                 ProgrammeAllocationSet(; slv = slvp)
             else
                 ProgrammeAllocationSet(; slv = slvp,
-                                       ple = SemiDefinitePhylogeny(; A = Ap, p = p))
+                                       ple = SemiDefinitePhylogeny(; A = Ap, pen = p))
             end
         link(w) = maximum(abs, Ap .* (w * transpose(w)))
         vlead = MeanRisk(; opt = JuMPOptimiser(; slv = slvp))
         clead = MeanRisk(; r = ConditionalValueatRisk(), opt = JuMPOptimiser(; slv = slvp))
-        ftlp(h, p) = optimise(OPS(; alg = FollowTheLeader(; opt = h), set = pset(p)), rdp).w
+        ftlp(h, p) = optimise(OPS(; rule = FollowTheLeader(; opt = h), set = pset(p)), rdp).w
         batch = optimise(MeanRisk(;
                                   opt = JuMPOptimiser(; slv = slvp,
                                                       ple = SemiDefinitePhylogeny(; A = Ap,
-                                                                                  p = 0.05))),
+                                                                                  pen = 0.05))),
                          rdp).w
         @test link(batch) < 1e-6
         # The variance of the leader holds the lift down, as in the batch head, so the rows
@@ -661,12 +661,12 @@ end
         # `UnsupportedConstraint`. It now gives the weights of the phylogeny on the head.
         trk = RiskTrackingError(; tr = WeightsTracking(; w = fill(1 / Np, Np)),
                                 r = Variance(), err = 1e-4,
-                                alg = DependentVariableTracking())
+                                tracking = DependentVariableTracking())
         tlead = MeanRisk(; opt = JuMPOptimiser(; slv = slvp, tr = trk))
         tlead_pl = MeanRisk(;
                             opt = JuMPOptimiser(; slv = slvp, tr = trk,
                                                 ple = SemiDefinitePhylogeny(; A = Ap,
-                                                                            p = 0.05)))
+                                                                            pen = 0.05)))
         rt = optimise(po.leader_chain(tlead, sres, 1.0), rdv;
                       blocks = (po.leader_block(sres, tlead, fill(1 / Np, Np), rdv),))
         s0 = resolve(pset(nothing), Np)
@@ -679,18 +679,18 @@ end
         # the set with a semidefinite phylogeny on a chain that holds one.
         frc = FactorRiskContribution(; opt = JuMPOptimiser(; slv = slvp))
         @test_throws "whose `ple` holds a semidefinite phylogeny" OPS(;
-                                                                      alg = FollowTheLeader(;
-                                                                                            opt = frc),
+                                                                      rule = FollowTheLeader(;
+                                                                                             opt = frc),
                                                                       set = pset(0.05))
         @test_throws ArgumentError OPS(;
-                                       alg = FollowTheLeader(;
-                                                             opt = MeanRisk(;
-                                                                            opt = JuMPOptimiser(;
-                                                                                                slv = slvp),
-                                                                            fb = frc)),
+                                       rule = FollowTheLeader(;
+                                                              opt = MeanRisk(;
+                                                                             opt = JuMPOptimiser(;
+                                                                                                 slv = slvp),
+                                                                             fb = frc)),
                                        set = pset(0.05))
-        @test isa(OPS(; alg = FollowTheLeader(; opt = frc), set = pset(nothing)), OPS)
-        @test isa(OPS(; alg = FollowTheLeader(; opt = vlead), set = pset(0.05)), OPS)
+        @test isa(OPS(; rule = FollowTheLeader(; opt = frc), set = pset(nothing)), OPS)
+        @test isa(OPS(; rule = FollowTheLeader(; opt = vlead), set = pset(0.05)), OPS)
     end
 
     @testset "A schedule in a leader resolves at each fold (#2049)" begin
@@ -708,9 +708,9 @@ end
             (OnlineIndexWalkForward(5, 1), IndexWalkForward(5, 1; expand_train = true))
             n = length(po.split(cv, r).train_idx)
             sched = [isodd(i) ? lo : hi for i in 1:n]
-            p = cross_val_predict(OPS(; alg = ftl(; wb = TimeDependent(sched))), r, cv)
-            pl = cross_val_predict(OPS(; alg = ftl(; wb = lo)), r, cv)
-            ph = cross_val_predict(OPS(; alg = ftl(; wb = hi)), r, cv)
+            p = cross_val_predict(OPS(; rule = ftl(; wb = TimeDependent(sched))), r, cv)
+            pl = cross_val_predict(OPS(; rule = ftl(; wb = lo)), r, cv)
+            ph = cross_val_predict(OPS(; rule = ftl(; wb = hi)), r, cv)
             for i in 1:n
                 @test p.pred[i].res.w == (isodd(i) ? pl : ph).pred[i].res.w
             end
@@ -720,7 +720,7 @@ end
         # The walk enters a rule over rules: a leader among the experts of a mixture.
         cv = OnlineIndexWalkForward(5, 1)
         n = length(po.split(cv, r).train_idx)
-        mix(wb) = OPS(; alg = ExpertMixture(; experts = [BuyAndHold(), ftl(; wb = wb)]))
+        mix(wb) = OPS(; rule = ExpertMixture(; experts = [BuyAndHold(), ftl(; wb = wb)]))
         head = mix(TimeDependent(fill(lo, n)))
         @test po.is_time_dependent(head)
         pm = cross_val_predict(head, r, cv)
@@ -733,20 +733,20 @@ end
                                                                                               hi])),
                                                                            r, cv)
         # A solve with no fold reads the explicit default, else the static default.
-        wl = optimise(OPS(; alg = ftl(; wb = lo)), r).w
-        @test optimise(OPS(; alg = ftl(; wb = TimeDependent([hi, hi]; default = lo))), r).w ==
-              wl
-        @test optimise(OPS(; alg = ftl(; wb = TimeDependent([lo, lo]))), r).w ==
-              optimise(OPS(; alg = ftl()), r).w
+        wl = optimise(OPS(; rule = ftl(; wb = lo)), r).w
+        @test optimise(OPS(; rule = ftl(; wb = TimeDependent([hi, hi]; default = lo))),
+                       r).w == wl
+        @test optimise(OPS(; rule = ftl(; wb = TimeDependent([lo, lo]))), r).w ==
+              optimise(OPS(; rule = ftl()), r).w
         # A rule that holds no schedule comes back as the same object.
-        ctx = po.TimeDependentContext(; i = 1, n = 1, rd = r, train_idx = [1:5],
+        ctx = po.TimeDependentContext(; i = 1, n_folds = 1, rd = r, train_idx = [1:5],
                                       test_idx = [6:6])
         for alg in (ftl(), ExpertMixture(; experts = [BuyAndHold(), ftl()]), BuyAndHold(),
                     [BuyAndHold(), ftl()])
             @test !po.is_time_dependent(alg)
             @test po.update_time_dependent_estimator(alg, ctx) === alg
         end
-        plain = OPS(; alg = ftl())
+        plain = OPS(; rule = ftl())
         @test !po.is_time_dependent(plain)
         @test po.update_time_dependent_estimator(plain, ctx) === plain
     end
@@ -759,20 +759,20 @@ end
         lo = WeightBounds(; lb = 0.0, ub = 0.3)
         hi = WeightBounds(; lb = 0.0, ub = 1.0)
         pwf = po.PreviousWeightsFunction(; f = ctx -> (isnothing(ctx.w_prev) ? hi : lo))
-        head = OPS(; alg = ftl(; wb = TimeDependent(pwf)))
+        head = OPS(; rule = ftl(; wb = TimeDependent(pwf)))
         @test po.needs_previous_weights(head)
         @test po.schedule_reads_previous_weights(head)
         experts = [BuyAndHold(), ftl(; wb = TimeDependent(pwf))]
-        @test po.needs_previous_weights(OPS(; alg = ExpertMixture(; experts = experts)))
+        @test po.needs_previous_weights(OPS(; rule = ExpertMixture(; experts = experts)))
         # A turnover of the leader measures from the Price-Adjusted Allocation of the step,
         # which `factory` gives it inside the rule. So a cost-aware leader still runs its
         # folds in parallel, and so does a schedule whose entries are fixed values.
         tn = Turnover(; w = zeros(N), val = 0.2)
         @test po.needs_previous_weights(ftl(; tn = tn).opt)
-        @test !po.needs_previous_weights(OPS(; alg = ftl(; tn = tn)))
-        @test !po.needs_previous_weights(OPS(; alg = ftl(; wb = TimeDependent([lo, hi]))))
-        @test !po.needs_previous_weights(OPS(; alg = ftl()))
-        @test !po.schedule_reads_previous_weights(OPS(; alg = ftl()))
+        @test !po.needs_previous_weights(OPS(; rule = ftl(; tn = tn)))
+        @test !po.needs_previous_weights(OPS(; rule = ftl(; wb = TimeDependent([lo, hi]))))
+        @test !po.needs_previous_weights(OPS(; rule = ftl()))
+        @test !po.schedule_reads_previous_weights(OPS(; rule = ftl()))
         # The walk enters an optimiser entry of a schedule, and a vector of optimisers.
         lead = logopt(; wb = TimeDependent(pwf))
         @test po.schedule_reads_previous_weights(TimeDependent([logopt(), lead]))
@@ -787,8 +787,8 @@ end
             (OnlineIndexWalkForward(5, 1), IndexWalkForward(5, 1; expand_train = true))
             n = length(po.split(cv, r).train_idx)
             p = cross_val_predict(head, r, cv)
-            pl = cross_val_predict(OPS(; alg = ftl(; wb = lo)), r, cv)
-            ph = cross_val_predict(OPS(; alg = ftl(; wb = hi)), r, cv)
+            pl = cross_val_predict(OPS(; rule = ftl(; wb = lo)), r, cv)
+            ph = cross_val_predict(OPS(; rule = ftl(; wb = hi)), r, cv)
             @test p.pred[1].res.w == ph.pred[1].res.w
             for i in 2:n
                 @test p.pred[i].res.w == pl.pred[i].res.w
@@ -808,7 +808,7 @@ end
                                                           pe = EmpiricalPrior(; x_src = xs),
                                                           slv = slv))
         lead = minv(ExcessSource())
-        ftl = OPS(; alg = FollowTheLeader(; opt = lead))
+        ftl = OPS(; rule = FollowTheLeader(; opt = lead))
         win = po.buffer_returns_result(po.partial_fit!(ftl, rows(rdB, 1:8)).cache.X)
         @test win.X == R[1:8, :] &&
               win.B == Bv[1:8] &&
@@ -823,7 +823,7 @@ end
         end
         # The benchmark moves a minimum-variance leader: var(x'w - b) is not var(x'w).
         @test !isapprox(optimise(ftl, rows(rdB, 1:12)).w,
-                        optimise(OPS(; alg = FollowTheLeader(; opt = minv())),
+                        optimise(OPS(; rule = FollowTheLeader(; opt = minv())),
                                  rows(rdB, 1:12)).w; atol = 1e-2)
         # A leader in the Excess Frame on rows with no benchmark refuses: no excess return
         # exists without one.
@@ -856,7 +856,7 @@ end
         @test po.returns_source(ld(ExcessSource()).opt.opt.pe) === ExcessSource()
         @test isnothing(po.returns_source(ld(nothing).opt.opt.pe))
         for (alg, k) in ((sp(ExcessSource()), 5), (ld(ExcessSource(); xi = 0.0), 6))
-            ftl = OPS(; alg = alg)
+            ftl = OPS(; rule = alg)
             pred = cross_val_predict(alg.opt, rdm, IndexWalkForward(k, 1))
             for i in 1:6
                 @test isapprox(pred.pred[i].res.w,
@@ -865,8 +865,8 @@ end
         end
         # The benchmark moves the leader.
         for alg in (sp, ld)
-            @test !isapprox(optimise(OPS(; alg = alg(ExcessSource())), rows(rdm, 1:16)).w,
-                            optimise(OPS(; alg = alg(nothing)), rows(rdm, 1:16)).w;
+            @test !isapprox(optimise(OPS(; rule = alg(ExcessSource())), rows(rdm, 1:16)).w,
+                            optimise(OPS(; rule = alg(nothing)), rows(rdm, 1:16)).w;
                             atol = 0.5)
         end
     end
@@ -882,12 +882,12 @@ end
         X3 = 1 .+ R3
         rd3 = ReturnsResult(; nx = ["A", "B", "C"], X = R3)
         @test all(mean(X3[:, j] ./ X3[:, 1]) < 1 for j in 2:3)
-        free = optimise(OPS(; alg = FollowTheLeader(; opt = logopt())), rd3).w
+        free = optimise(OPS(; rule = FollowTheLeader(; opt = logopt())), rd3).w
         @test free[1] > 0.99
         # 1. The constrained leader on the capped set equals MeanRisk with the bound on
         #    opt, and the set enters every fold's programme.
         cset = ProgrammeAllocationSet(; slv = slv, wb = WeightBounds(0, 0.5))
-        capped = OPS(; alg = FollowTheLeader(; opt = logopt()), set = cset)
+        capped = OPS(; rule = FollowTheLeader(; opt = logopt()), set = cset)
         wc = optimise(capped, rd3).w
         wo = optimise(logopt(; wb = WeightBounds(0, 0.5)), rd3).w
         @test isapprox(wc, wo; atol = 1e-6)
@@ -903,10 +903,10 @@ end
         @test wc[3] > wp[3] + 0.1
         @test log_wealth(wc, X3) > log_wealth(wp, X3)
         # Both homes hold: a bound on opt and a bound on the set intersect.
-        both = OPS(; alg = FollowTheLeader(; opt = logopt(; wb = WeightBounds(0, 0.6))),
+        both = OPS(; rule = FollowTheLeader(; opt = logopt(; wb = WeightBounds(0, 0.6))),
                    set = cset)
         @test isapprox(optimise(both, rd3).w, wc; atol = 1e-6)
-        both2 = OPS(; alg = FollowTheLeader(; opt = logopt(; wb = WeightBounds(0, 0.4))),
+        both2 = OPS(; rule = FollowTheLeader(; opt = logopt(; wb = WeightBounds(0, 0.4))),
                     set = cset)
         @test maximum(optimise(both2, rd3).w) <= 0.4 + 1e-8
         # 3. The mix repair on the turnover example: w_t = [0.5, 0.5, 0],
@@ -967,7 +967,7 @@ end
                                       sets = UniverseSets(;
                                                           dict = Dict("nx" =>
                                                                           ["A", "B", "C"])))
-        @test optimise(OPS(; alg = FollowTheLeader(; opt = logopt()), set = lset), rd3).w[1] <=
+        @test optimise(OPS(; rule = FollowTheLeader(; opt = logopt()), set = lset), rd3).w[1] <=
               0.3 + 1e-8
         S3 = cov(R3)
         vub = 0.5 * dot(free, S3, free)
@@ -975,12 +975,12 @@ end
                                       r = Variance(;
                                                    settings = RiskMeasureSettings(;
                                                                                   ub = vub)))
-        wv = optimise(OPS(; alg = FollowTheLeader(; opt = logopt()), set = vset), rd3).w
+        wv = optimise(OPS(; rule = FollowTheLeader(; opt = logopt()), set = vset), rd3).w
         @test dot(wv, S3, wv) <= vub * (1 + 1e-4)
         @test !isapprox(wv, free; atol = 1e-3)
         # An infeasible ceiling is a Held Step, not a weaker set: four noisy assets have
         # no zero-variance portfolio.
-        vres = optimise(OPS(; alg = FollowTheLeader(; opt = logopt()),
+        vres = optimise(OPS(; rule = FollowTheLeader(; opt = logopt()),
                             set = ProgrammeAllocationSet(; slv = slv,
                                                          r = Variance(;
                                                                       settings = RiskMeasureSettings(;
@@ -1004,10 +1004,10 @@ end
         tr_norm(::LInfNorm, d) = maximum(abs, d)
         for alg in (L1Norm(), L2Norm(), SquaredL2Norm(), LpNorm(; p = 3), LInfNorm())
             eset = ProgrammeAllocationSet(; slv = slv,
-                                          tr = TrackingError(; err = 1e-4, alg = alg,
+                                          tr = TrackingError(; err = 1e-4, norm = alg,
                                                              tr = WeightsTracking(; w = b3,
                                                                                   fixed = true)))
-            res_e = optimise(OPS(; alg = FollowTheLeader(; opt = logopt()), set = eset),
+            res_e = optimise(OPS(; rule = FollowTheLeader(; opt = logopt()), set = eset),
                              rd3)
             @test !isa(res_e.retcode.res, po.HeldStep)
             d = R3 * (res_e.w .- b3)
@@ -1018,7 +1018,7 @@ end
         # A turnover on the held optimiser reads the same book the set's does, through
         # `factory`: both ceilings hold from the drifted previous target.
         tnopt = logopt(; tn = Turnover(; val = 0.05, w = b3))
-        htn = OPS(; alg = FollowTheLeader(; opt = tnopt),
+        htn = OPS(; rule = FollowTheLeader(; opt = tnopt),
                   set = ProgrammeAllocationSet(; slv = slv,
                                                tn = Turnover(; w = zeros(3), val = 0.3)))
         rtn = optimise(htn, rd3)
@@ -1037,7 +1037,7 @@ end
                                                                               false,
                                                                           "max_iter" => 1)),
                                              ret = LogarithmicReturn()))
-        hopt = OPS(; alg = FollowTheLeader(; opt = stuck), fb = EqualWeighted())
+        hopt = OPS(; rule = FollowTheLeader(; opt = stuck), fb = EqualWeighted())
         resh = @test_logs (:warn, r"Held Step at 2020-01-03") match_mode=:any optimise(hopt,
                                                                                        rows(rd,
                                                                                             1:3))
@@ -1130,7 +1130,7 @@ end
 
     @testset "ShortTermLossControlPortfolio" begin
         alg = ShortTermLossControlPortfolio(; slv = slv)
-        @test alg.sel == LastRows(; W = 5)
+        @test alg.sel == LastRows(; window = 5)
         @test alg.gamma == 0
         @test isa(alg.opt.r[1], WorstRealisation)
         @test isa(alg.opt.r[2], Variance) && alg.opt.r[2].settings.scale == 0.025
@@ -1142,14 +1142,14 @@ end
         X6 = 1 .+ W6
         rd6 = ReturnsResult(; nx = ["A", "B"], X = W6)
         w0 = optimise(OPS(;
-                          alg = ShortTermLossControlPortfolio(; window = 6, gamma = 0,
-                                                              slv = slv)), rd6).w
+                          rule = ShortTermLossControlPortfolio(; window = 6, gamma = 0,
+                                                               slv = slv)), rd6).w
         grid = 0:0.0005:1
         best = argmax([minimum(X6 * [b, 1 - b]) for b in grid])
         @test isapprox(w0[1], grid[best]; atol = 1e-3)
         # γ = 0.025 on a hand window: the paper's quadratic programme in z = [b; q].
         alg25 = ShortTermLossControlPortfolio(; window = 6, gamma = 0.025, slv = slv)
-        w25 = optimise(OPS(; alg = alg25), rd6).w
+        w25 = optimise(OPS(; rule = alg25), rd6).w
         Sro = cov(RankOneCovariance(), W6)
         m = JuMP.Model(Clarabel.Optimizer)
         JuMP.set_silent(m)
@@ -1166,13 +1166,13 @@ end
         algs = ShortTermLossControlPortfolio(; window = 6, gamma = 0.025, slv = slv, sc = 2,
                                              so = 1e-3)
         @test algs.opt.opt.sc == 2 && algs.opt.opt.so == 1e-3
-        @test isapprox(optimise(OPS(; alg = algs), rd6).w, w25; atol = 1e-5)
+        @test isapprox(optimise(OPS(; rule = algs), rd6).w, w25; atol = 1e-5)
         # The window fills before the rule reads five rows: one row is uniform, two rows
         # is the programme on two.
-        @test optimise(OPS(; alg = alg25), rows(rd, 1:1)).w == fill(0.25, 4)
-        @test sum(optimise(OPS(; alg = alg25), rows(rd, 1:2)).w) ≈ 1 atol = 1e-6
+        @test optimise(OPS(; rule = alg25), rows(rd, 1:1)).w == fill(0.25, 4)
+        @test sum(optimise(OPS(; rule = alg25), rows(rd, 1:2)).w) ≈ 1 atol = 1e-6
         # Under a cap the head's set enters the programme.
-        wcap = optimise(OPS(; alg = alg25,
+        wcap = optimise(OPS(; rule = alg25,
                             set = ProgrammeAllocationSet(; slv = slv,
                                                          wb = WeightBounds(0, 0.5))), rd6).w
         @test maximum(wcap) <= 0.5 + 1e-6
@@ -1195,55 +1195,56 @@ end
         # from the Start Allocation, the newcomer starts uniform, and the weights are
         # one half each.
         eg = ExponentiatedGradient(; eta = 0.5)
-        flh = FollowTheLeadingHistory(; alg = eg, prune = false)
+        flh = FollowTheLeadingHistory(; rule = eg, prune = false)
         u = fill(0.25, 4)
         x1 = X[1, :]
         _, h1 = po.online_update!(eg, po.rule_state_seed(eg, u), u, x1, nothing,
                                   resolve(BoundedAllocationSet(), 4),
                                   po.ProjectionStep(; ts = 1))
-        r1 = optimise(OPS(; alg = flh), rows(rd, 1:1))
+        r1 = optimise(OPS(; rule = flh), rows(rd, 1:1))
         @test isapprox(r1.w, 0.5 .* h1 .+ 0.5 .* u; atol = 1e-14)
-        st1 = po.partial_fit!(OPS(; alg = flh), rows(rd, 1:1)).cache.st
+        st1 = po.partial_fit!(OPS(; rule = flh), rows(rd, 1:1)).cache.st
         @test st1.born == [1, 2] && st1.p == [0.5, 0.5]
         # Without pruning every expert lives; with it the working set is logarithmic.
-        stf = po.partial_fit!(OPS(; alg = flh), rd).cache.st
+        stf = po.partial_fit!(OPS(; rule = flh), rd).cache.st
         @test length(stf.h) == T + 1 && stf.born == 1:(T + 1)
-        stp = po.partial_fit!(OPS(; alg = FollowTheLeadingHistory(; alg = eg)), rd).cache.st
+        stp = po.partial_fit!(OPS(; rule = FollowTheLeadingHistory(; rule = eg)), rd).cache.st
         @test length(stp.h) < T + 1
         @test all(b -> po.expert_alive(b, T + 1), stp.born)
         @test sum(stp.p) ≈ 1
         # The newcomer's share is 1 / (t + 1) before the pruning renormalises.
         @test stf.p[end] ≈ 1 / (T + 1)
         # An Expert Set caps the trust in one copy.
-        cape = FollowTheLeadingHistory(; alg = eg, prune = false,
+        cape = FollowTheLeadingHistory(; rule = eg, prune = false,
                                        eset = BoundedAllocationSet(;
                                                                    wb = WeightBounds(0.1,
                                                                                      0.6)))
-        stc = po.partial_fit!(OPS(; alg = cape), rows(rd, 1:3)).cache.st
+        stc = po.partial_fit!(OPS(; rule = cape), rows(rd, 1:3)).cache.st
         @test length(stc.p) == 4
         @test all(0.1 - 1e-12 .<= stc.p .<= 0.6 + 1e-12) && sum(stc.p) ≈ 1
         @test stc.p[end] > 1 / 4 - 1e-12
         # A bound no probability vector over the two experts of the first row meets is
         # refused there.
-        cape4 = FollowTheLeadingHistory(; alg = eg, prune = false,
+        cape4 = FollowTheLeadingHistory(; rule = eg, prune = false,
                                         eset = BoundedAllocationSet(;
                                                                     wb = WeightBounds(0,
                                                                                       0.4)))
-        @test_throws ArgumentError po.partial_fit!(OPS(; alg = cape4), rows(rd, 1:1))
+        @test_throws ArgumentError po.partial_fit!(OPS(; rule = cape4), rows(rd, 1:1))
         # The blend meets the head's set once more under a programme set with a
         # cardinality, and the identity holds.
-        o = po.partial_fit!(OPS(; alg = FollowTheLeadingHistory(; alg = eg)), rows(rd, 1:7))
+        o = po.partial_fit!(OPS(; rule = FollowTheLeadingHistory(; rule = eg)),
+                            rows(rd, 1:7))
         o = po.partial_fit!(o, rows(rd, 8:12))
         @test optimise(o).w ≈
-              optimise(OPS(; alg = FollowTheLeadingHistory(; alg = eg)), rows(rd, 1:12)).w
+              optimise(OPS(; rule = FollowTheLeadingHistory(; rule = eg)), rows(rd, 1:12)).w
         # Copy, view and merge of the carrier.
         @test copy(stp).h == stp.h && !(copy(stp).h[1] === stp.h[1])
         v = po.port_opt_view(stp, [1, 2])
         @test length(v.h[1]) == 2 && sum(v.h[1]) ≈ 1 && v.born == stp.born
         @test_throws ArgumentError po.merge_states(stp, stp)
-        @test po.port_opt_view(FollowTheLeadingHistory(; alg = eg), [1, 2]).alg === eg
+        @test po.port_opt_view(FollowTheLeadingHistory(; rule = eg), [1, 2]).rule === eg
         # Under the Newton base and a capped set the recursion stays in the set.
-        wn = optimise(OPS(; alg = FollowTheLeadingHistory(),
+        wn = optimise(OPS(; rule = FollowTheLeadingHistory(),
                           set = BoundedAllocationSet(; wb = WeightBounds(0, 0.4))), rd).w
         @test maximum(wn) <= 0.4 + 1e-10 && sum(wn) ≈ 1
     end
@@ -1279,11 +1280,11 @@ end
         for (n, a, prune) in
             ((12, 1.0, true), (12, 2.5, true), (9, 0.5, false), (T, 1.0, true))
             born_h, p_h, w_h = hand_flh(n, a, prune)
-            alg = FollowTheLeadingHistory(; alg = BuyAndHold(), alpha = a, prune = prune)
-            st = po.partial_fit!(OPS(; alg = alg), rows(rd, 1:n)).cache.st
+            alg = FollowTheLeadingHistory(; rule = BuyAndHold(), alpha = a, prune = prune)
+            st = po.partial_fit!(OPS(; rule = alg), rows(rd, 1:n)).cache.st
             @test st.born == born_h
             @test isapprox(st.p, p_h; atol = 1e-14)
-            @test isapprox(optimise(OPS(; alg = alg), rows(rd, 1:n)).w, w_h; atol = 1e-14)
+            @test isapprox(optimise(OPS(; rule = alg), rows(rd, 1:n)).w, w_h; atol = 1e-14)
         end
         # The working set: O(log t) copies, and a start period in [s, (s + t) / 2] for every
         # s <= t. A copy is alive in 2^(j + 2) + 2 periods, one more than the paper's
@@ -1318,10 +1319,10 @@ end
         experts = [FollowTheLeader(;
                                    sel = KernelMatch(; window = w, radius = 0.05 * 4 / l))
                    for w in 1:2 for l in 1:3]
-        mix = OPS(; alg = ExpertMixture(; experts = experts))
+        mix = OPS(; rule = ExpertMixture(; experts = experts))
         wm = optimise(mix, rd).w
         @test sum(wm) ≈ 1 && all(wm .>= -1e-12)
-        pathw(alg) = [optimise(OPS(; alg = alg), rows(rd, 1:t)).w for t in 1:(T - 1)]
+        pathw(alg) = [optimise(OPS(; rule = alg), rows(rd, 1:t)).w for t in 1:(T - 1)]
         wealth(path) = prod(dot(path[t], X[t + 1, :]) for t in 1:(T - 1))
         wealths = [wealth(pathw(e)) for e in experts]
         @test wealth(pathw(ExpertMixture(; experts = experts))) >=
@@ -1332,7 +1333,7 @@ end
                                                          sel = CorrelationMatch(;
                                                                                 window = w))
                                          for w in 1:3])
-        @test sum(optimise(OPS(; alg = cornu), rd).w) ≈ 1
+        @test sum(optimise(OPS(; rule = cornu), rd).w) ≈ 1
         # RACORN-K: correlation-matched samples under a standard-deviation penalty beside
         # the mean log return, over a grid of thresholds at one window and one λ, the top-k
         # of them by wealth. The paper's grid also runs over windows and λ.
@@ -1345,21 +1346,22 @@ end
                                                                                  window = 2,
                                                                                  rho = rho),
                                                           opt = sdopt) for rho in 0:0.3:0.9],
-                               alg = TopK(; k = 2))
-        wr = optimise(OPS(; alg = racorn), rows(rd, 1:12)).w
+                               weighting = TopK(; k = 2))
+        wr = optimise(OPS(; rule = racorn), rows(rd, 1:12)).w
         @test sum(wr) ≈ 1 atol = 1e-6
         @test all(wr .>= -1e-8)
-        pr = po.partial_fit!(OPS(; alg = racorn), rows(rd, 1:12)).cache.st.p
+        pr = po.partial_fit!(OPS(; rule = racorn), rows(rd, 1:12)).cache.st.p
         @test count(>(0), pr) == 2
         # A mixture of leaders under a programme set: every expert's programme takes the
         # set, and the blend is projected once more.
         wpm = optimise(OPS(;
-                           alg = ExpertMixture(;
-                                               experts = [FollowTheLeader(; opt = logopt()),
-                                                          FollowTheLeader(;
-                                                                          sel = LastRows(;
-                                                                                         W = 5),
-                                                                          opt = logopt())]),
+                           rule = ExpertMixture(;
+                                                experts = [FollowTheLeader(;
+                                                                           opt = logopt()),
+                                                           FollowTheLeader(;
+                                                                           sel = LastRows(;
+                                                                                          window = 5),
+                                                                           opt = logopt())]),
                            set = ProgrammeAllocationSet(; slv = slv,
                                                         wb = WeightBounds(0, 0.5))),
                        rows(rd, 1:10)).w

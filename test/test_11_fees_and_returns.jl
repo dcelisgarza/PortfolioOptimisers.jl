@@ -1373,7 +1373,7 @@ end
         # **`wd` alone reproduces the oracle's drift (#1518, row R102 of #1416).** The oracle
         # carries one flag: with it set, the series drifts *and* the next fold budgets its
         # turnover against the drifted ending weights. Here those are two switches, `wd` and
-        # `pws`, and an unset `pws` follows `wd`, so `wd` alone gives the same consistent
+        # `pws`, and the default `pws` follows `wd`, so `wd` alone gives the same consistent
         # pair. Before #1518 an unset `pws` meant the targets, and `wd` alone left the
         # turnover cases `3.5e-3` from the oracle. `pws = TargetWeights()` keeps that mixed
         # pair one keyword away.
@@ -1446,8 +1446,8 @@ end
         # The resolution of the two switches, on each timeline scheme's `fold_evaluation`.
         resolve = PortfolioOptimisers.resolve_previous_weights_source
         sfd = SelfFinancingDrift()
-        @test isnothing(resolve(nothing, nothing))
-        @test resolve(nothing, sfd) isa DriftedWeights
+        @test isnothing(resolve(DriftDependentWeights(), nothing))
+        @test resolve(DriftDependentWeights(), sfd) isa DriftedWeights
         @test isnothing(resolve(TargetWeights(), sfd))
         @test isnothing(resolve(TargetWeights(), nothing))
         @test resolve(DriftedWeights(), nothing) isa DriftedWeights
@@ -1491,7 +1491,7 @@ end
         # forced exit, and the folds that lose nothing charge none.
         #
         # **What can and cannot be compared.** The oracle reaches a delisting only
-        # through its exponentially weighted moments with `active_mask` routing, because its
+        # through its exponentially weighted moments with `amsk` routing, because its
         # plain prior refuses a `NaN`. This library's plain prior handles the gap natively.
         # The two therefore fit different moments and solve to different weights, so the
         # series cannot be compared. What can be compared exactly is the **charge**, which
@@ -1528,7 +1528,7 @@ end
             # The comparison is driven from the **oracle's own per fold weights**. That
             # is not a shortcut, it is the only way the cells are comparable: the oracle
             # reaches a delisting solely through its exponentially weighted moments with
-            # `active_mask` routing, because its plain prior refuses a `NaN`, while this
+            # `amsk` routing, because its plain prior refuses a `NaN`, while this
             # library's plain prior handles the gap natively. The two therefore fit
             # different moments and solve to different weights. Holding the weights fixed
             # removes that difference and leaves exactly what is being verified: the fee

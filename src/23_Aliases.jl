@@ -71,9 +71,9 @@ const FRC = FactorRiskContribution
 """
     NOC
 
-Alias for [`NearOptimalCentering`](@ref).
+Alias for [`NearOptimalCentring`](@ref).
 """
-const NOC = NearOptimalCentering
+const NOC = NearOptimalCentring
 """
     DAO
 
@@ -119,7 +119,8 @@ Alias for the First Lower Moment (FLM) risk measure, a [`LowOrderMoment`](@ref) 
 function FLM(; settings::RiskMeasureSettings = RiskMeasureSettings(),
              w::Option{<:ObsWeights} = nothing,
              mu::Option{<:Num_VecNum_VectorScalar} = nothing)::LowOrderMoment
-    return LowOrderMoment(; settings = settings, w = w, mu = mu, alg = FirstLowerMoment())
+    return LowOrderMoment(; settings = settings, w = w, mu = mu,
+                          moment = FirstLowerMoment())
 end
 """
     MAD(; settings::RiskMeasureSettings = RiskMeasureSettings(),
@@ -132,41 +133,43 @@ function MAD(; settings::RiskMeasureSettings = RiskMeasureSettings(),
              w::Option{<:ObsWeights} = nothing,
              mu::Option{<:Num_VecNum_VectorScalar} = nothing)::LowOrderMoment
     return LowOrderMoment(; settings = settings, w = w, mu = mu,
-                          alg = MeanAbsoluteDeviation())
+                          moment = MeanAbsoluteDeviation())
 end
 """
     SCM(; settings::RiskMeasureSettings = RiskMeasureSettings(),
           w::Option{<:ObsWeights} = nothing,
           mu::Option{<:Num_VecNum_VectorScalar} = nothing,
           ve::AbstractVarianceEstimator = SimpleVariance(; me = nothing),
-          alg::SecondMomentFormulation = SquaredSOCRiskExpression()) -> LowOrderMoment
+          formulation::AbstractSecondMomentFormulation = SquaredSOCRiskExpression()) -> LowOrderMoment
 
-Alias for the Second Central Moment (SCM) risk measure, a [`LowOrderMoment`](@ref) with [`SecondMoment`](@ref) and [`FullMoment`](@ref). It reports the variance of the portfolio returns over the scenarios, and their standard deviation when `alg` is [`SOCRiskExpression`](@ref).
+Alias for the Second Central Moment (SCM) risk measure, a [`LowOrderMoment`](@ref) with [`SecondMoment`](@ref) and [`FullDeviation`](@ref). It reports the variance of the portfolio returns over the scenarios, and their standard deviation when `formulation` is [`SOCRiskExpression`](@ref).
 """
 function SCM(; settings::RiskMeasureSettings = RiskMeasureSettings(),
              w::Option{<:ObsWeights} = nothing,
              mu::Option{<:Num_VecNum_VectorScalar} = nothing,
              ve::AbstractVarianceEstimator = SimpleVariance(; me = nothing),
-             alg::SecondMomentFormulation = SquaredSOCRiskExpression())::LowOrderMoment
+             formulation::AbstractSecondMomentFormulation = SquaredSOCRiskExpression())::LowOrderMoment
     return LowOrderMoment(; settings = settings, w = w, mu = mu,
-                          alg = SecondMoment(; ve = ve, alg1 = FullMoment(), alg2 = alg))
+                          moment = SecondMoment(; ve = ve, deviation = FullDeviation(),
+                                                formulation = formulation))
 end
 """
     SLM(; settings::RiskMeasureSettings = RiskMeasureSettings(),
           w::Option{<:ObsWeights} = nothing,
           mu::Option{<:Num_VecNum_VectorScalar} = nothing,
           ve::AbstractVarianceEstimator = SimpleVariance(; me = nothing),
-          alg::SecondMomentFormulation = SquaredSOCRiskExpression()) -> LowOrderMoment
+          formulation::AbstractSecondMomentFormulation = SquaredSOCRiskExpression()) -> LowOrderMoment
 
-Alias for the Second Lower Moment (SLM) risk measure, a [`LowOrderMoment`](@ref) with [`SecondMoment`](@ref) and [`SemiMoment`](@ref). It reports the semi-variance of the portfolio returns over the scenarios, and their semi-standard deviation when `alg` is [`SOCRiskExpression`](@ref).
+Alias for the Second Lower Moment (SLM) risk measure, a [`LowOrderMoment`](@ref) with [`SecondMoment`](@ref) and [`DownsideDeviation`](@ref). It reports the semi-variance of the portfolio returns over the scenarios, and their semi-standard deviation when `formulation` is [`SOCRiskExpression`](@ref).
 """
 function SLM(; settings::RiskMeasureSettings = RiskMeasureSettings(),
              w::Option{<:ObsWeights} = nothing,
              mu::Option{<:Num_VecNum_VectorScalar} = nothing,
              ve::AbstractVarianceEstimator = SimpleVariance(; me = nothing),
-             alg::SecondMomentFormulation = SquaredSOCRiskExpression())::LowOrderMoment
+             formulation::AbstractSecondMomentFormulation = SquaredSOCRiskExpression())::LowOrderMoment
     return LowOrderMoment(; settings = settings, w = w, mu = mu,
-                          alg = SecondMoment(; ve = ve, alg1 = SemiMoment(), alg2 = alg))
+                          moment = SecondMoment(; ve = ve, deviation = DownsideDeviation(),
+                                                formulation = formulation))
 end
 """
     ECM(; settings::RiskMeasureSettings = RiskMeasureSettings(),
@@ -174,14 +177,15 @@ end
           mu::Option{<:Num_VecNum_VectorScalar} = nothing, p::Integer = 2,
           ddof::Integer = 0) -> LowOrderMoment
 
-Alias for the `p`-th root of the central even moment of order `2p`, a [`LowOrderMoment`](@ref) with [`EvenMoment`](@ref) and [`FullMoment`](@ref).
+Alias for the `p`-th root of the central even moment of order `2p`, a [`LowOrderMoment`](@ref) with [`EvenMoment`](@ref) and [`FullDeviation`](@ref).
 """
 function ECM(; settings::RiskMeasureSettings = RiskMeasureSettings(),
              w::Option{<:ObsWeights} = nothing,
              mu::Option{<:Num_VecNum_VectorScalar} = nothing, p::Integer = 2,
              ddof::Integer = 0)::LowOrderMoment
     return LowOrderMoment(; settings = settings, w = w, mu = mu,
-                          alg = EvenMoment(; p = p, ddof = ddof, alg = FullMoment()))
+                          moment = EvenMoment(; p = p, ddof = ddof,
+                                              deviation = FullDeviation()))
 end
 """
     ELM(; settings::RiskMeasureSettings = RiskMeasureSettings(),
@@ -189,14 +193,15 @@ end
           mu::Option{<:Num_VecNum_VectorScalar} = nothing, p::Integer = 2,
           ddof::Integer = 0) -> LowOrderMoment
 
-Alias for the `p`-th root of the lower even moment of order `2p`, a [`LowOrderMoment`](@ref) with [`EvenMoment`](@ref) and [`SemiMoment`](@ref).
+Alias for the `p`-th root of the lower even moment of order `2p`, a [`LowOrderMoment`](@ref) with [`EvenMoment`](@ref) and [`DownsideDeviation`](@ref).
 """
 function ELM(; settings::RiskMeasureSettings = RiskMeasureSettings(),
              w::Option{<:ObsWeights} = nothing,
              mu::Option{<:Num_VecNum_VectorScalar} = nothing, p::Integer = 2,
              ddof::Integer = 0)::LowOrderMoment
     return LowOrderMoment(; settings = settings, w = w, mu = mu,
-                          alg = EvenMoment(; p = p, ddof = ddof, alg = SemiMoment()))
+                          moment = EvenMoment(; p = p, ddof = ddof,
+                                              deviation = DownsideDeviation()))
 end
 """
     TLM(; settings::RiskMeasureSettings = RiskMeasureSettings(),
@@ -208,7 +213,8 @@ Alias for the Third Lower Moment (TLM) risk measure, a [`HighOrderMoment`](@ref)
 function TLM(; settings::RiskMeasureSettings = RiskMeasureSettings(),
              w::Option{<:ObsWeights} = nothing,
              mu::Option{<:Num_VecNum_VectorScalar} = nothing)::HighOrderMoment
-    return HighOrderMoment(; settings = settings, w = w, mu = mu, alg = ThirdLowerMoment())
+    return HighOrderMoment(; settings = settings, w = w, mu = mu,
+                           moment = ThirdLowerMoment())
 end
 """
     SSK(; settings::RiskMeasureSettings = RiskMeasureSettings(),
@@ -222,34 +228,34 @@ function SSK(; settings::RiskMeasureSettings = RiskMeasureSettings(),
              w::Option{<:ObsWeights} = nothing,
              mu::Option{<:Num_VecNum_VectorScalar} = nothing,
              ve::AbstractVarianceEstimator = SimpleVariance(; me = nothing))::HighOrderMoment
-    return HighOrderMoment(; settings = settings, w = w, mu = mu, alg = ThirdLowerMoment(),
-                           ve = ve)
+    return HighOrderMoment(; settings = settings, w = w, mu = mu,
+                           moment = ThirdLowerMoment(), ve = ve)
 end
 """
     FTCM(; settings::RiskMeasureSettings = RiskMeasureSettings(),
           w::Option{<:ObsWeights} = nothing,
           mu::Option{<:Num_VecNum_VectorScalar} = nothing) -> HighOrderMoment
 
-Alias for the Fourth Central Moment (FTCM) risk measure, a [`HighOrderMoment`](@ref) with [`FourthMoment`](@ref) and [`FullMoment`](@ref).
+Alias for the Fourth Central Moment (FTCM) risk measure, a [`HighOrderMoment`](@ref) with [`FourthMoment`](@ref) and [`FullDeviation`](@ref).
 """
 function FTCM(; settings::RiskMeasureSettings = RiskMeasureSettings(),
               w::Option{<:ObsWeights} = nothing,
               mu::Option{<:Num_VecNum_VectorScalar} = nothing)::HighOrderMoment
     return HighOrderMoment(; settings = settings, w = w, mu = mu,
-                           alg = FourthMoment(; alg = FullMoment()))
+                           moment = FourthMoment(; deviation = FullDeviation()))
 end
 """
     FTLM(; settings::RiskMeasureSettings = RiskMeasureSettings(),
           w::Option{<:ObsWeights} = nothing,
           mu::Option{<:Num_VecNum_VectorScalar} = nothing) -> HighOrderMoment
 
-Alias for the Fourth Lower Moment (FTLM) risk measure, a [`HighOrderMoment`](@ref) with [`FourthMoment`](@ref) and [`SemiMoment`](@ref).
+Alias for the Fourth Lower Moment (FTLM) risk measure, a [`HighOrderMoment`](@ref) with [`FourthMoment`](@ref) and [`DownsideDeviation`](@ref).
 """
 function FTLM(; settings::RiskMeasureSettings = RiskMeasureSettings(),
               w::Option{<:ObsWeights} = nothing,
               mu::Option{<:Num_VecNum_VectorScalar} = nothing)::HighOrderMoment
     return HighOrderMoment(; settings = settings, w = w, mu = mu,
-                           alg = FourthMoment(; alg = SemiMoment()))
+                           moment = FourthMoment(; deviation = DownsideDeviation()))
 end
 """
     KT(; settings::RiskMeasureSettings = RiskMeasureSettings(),
@@ -257,14 +263,14 @@ end
          mu::Option{<:Num_VecNum_VectorScalar} = nothing,
          ve::AbstractVarianceEstimator = SimpleVariance(; me = nothing)) -> HighOrderMoment
 
-Alias for the Standardised Fourth Central Moment (KT) risk measure, a [`HighOrderMoment`](@ref) with [`FourthMoment`](@ref), [`FullMoment`](@ref) and a variance estimator in `ve`. It is the kurtosis of the portfolio returns over the scenarios.
+Alias for the Standardised Fourth Central Moment (KT) risk measure, a [`HighOrderMoment`](@ref) with [`FourthMoment`](@ref), [`FullDeviation`](@ref) and a variance estimator in `ve`. It is the kurtosis of the portfolio returns over the scenarios.
 """
 function KT(; settings::RiskMeasureSettings = RiskMeasureSettings(),
             w::Option{<:ObsWeights} = nothing,
             mu::Option{<:Num_VecNum_VectorScalar} = nothing,
             ve::AbstractVarianceEstimator = SimpleVariance(; me = nothing))::HighOrderMoment
     return HighOrderMoment(; settings = settings, w = w, mu = mu,
-                           alg = FourthMoment(; alg = FullMoment()), ve = ve)
+                           moment = FourthMoment(; deviation = FullDeviation()), ve = ve)
 end
 """
     SKT(; settings::RiskMeasureSettings = RiskMeasureSettings(),
@@ -272,14 +278,15 @@ end
           mu::Option{<:Num_VecNum_VectorScalar} = nothing,
           ve::AbstractVarianceEstimator = SimpleVariance(; me = nothing)) -> HighOrderMoment
 
-Alias for the Standardised Fourth Lower Moment (SKT) risk measure, a [`HighOrderMoment`](@ref) with [`FourthMoment`](@ref), [`SemiMoment`](@ref) and a variance estimator in `ve`. It is the semi-kurtosis of the portfolio returns over the scenarios.
+Alias for the Standardised Fourth Lower Moment (SKT) risk measure, a [`HighOrderMoment`](@ref) with [`FourthMoment`](@ref), [`DownsideDeviation`](@ref) and a variance estimator in `ve`. It is the semi-kurtosis of the portfolio returns over the scenarios.
 """
 function SKT(; settings::RiskMeasureSettings = RiskMeasureSettings(),
              w::Option{<:ObsWeights} = nothing,
              mu::Option{<:Num_VecNum_VectorScalar} = nothing,
              ve::AbstractVarianceEstimator = SimpleVariance(; me = nothing))::HighOrderMoment
     return HighOrderMoment(; settings = settings, w = w, mu = mu,
-                           alg = FourthMoment(; alg = SemiMoment()), ve = ve)
+                           moment = FourthMoment(; deviation = DownsideDeviation()),
+                           ve = ve)
 end
 
 # ── Risk measures — Value-at-Risk family ──────────────────────────────────────
@@ -456,30 +463,31 @@ const OWA = OrderedWeightsArray
 """
     OWA_GMD(; settings::RiskMeasureSettings = RiskMeasureSettings(),
               w::Option{<:ObsWeights} = nothing,
-              alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray()) -> OrderedWeightsArray
+              formulation::AbstractOrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray()) -> OrderedWeightsArray
 
 Alias for the Gini Mean Difference (GMD) [`OrderedWeightsArray`](@ref) risk measure with [`owa_gmd`](@ref) weights.
 """
 function OWA_GMD(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                  w::Option{<:ObsWeights} = nothing,
-                 alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
-    return OrderedWeightsArray(; settings = settings, owa = owa_gmd, w = w, alg = alg)
+                 formulation::AbstractOrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
+    return OrderedWeightsArray(; settings = settings, owa = owa_gmd, w = w,
+                               formulation = formulation)
 end
 """
     OWA_CVaR(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                alpha::Number = 0.05,
                w::Option{<:ObsWeights} = nothing,
-               alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray()) -> OrderedWeightsArray
+               formulation::AbstractOrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray()) -> OrderedWeightsArray
 
 Alias for the Conditional Value at Risk (CVaR) [`OrderedWeightsArray`](@ref) risk measure with [`OrderedWeightsArrayConditionalValueatRisk`](@ref) weights at significance level `alpha`.
 """
 function OWA_CVaR(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                   alpha::Number = 0.05, w::Option{<:ObsWeights} = nothing,
-                  alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
+                  formulation::AbstractOrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
     return OrderedWeightsArray(; settings = settings,
                                owa = OrderedWeightsArrayConditionalValueatRisk(;
                                                                                alpha = alpha),
-                               w = w, alg = alg)
+                               w = w, formulation = formulation)
 end
 """
     OWA_TG(; settings::RiskMeasureSettings = RiskMeasureSettings(),
@@ -487,65 +495,66 @@ end
              alpha::Number = 0.05,
              a_sim::Integer = 100,
              w::Option{<:ObsWeights} = nothing,
-             alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray()) -> OrderedWeightsArray
+             formulation::AbstractOrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray()) -> OrderedWeightsArray
 
 Alias for the Tail Gini (TG) [`OrderedWeightsArray`](@ref) risk measure with [`OrderedWeightsArrayTailGini`](@ref) weights.
 """
 function OWA_TG(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                 alpha_i::Number = 1e-4, alpha::Number = 0.05, a_sim::Integer = 100,
                 w::Option{<:ObsWeights} = nothing,
-                alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
+                formulation::AbstractOrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
     return OrderedWeightsArray(; settings = settings,
                                owa = OrderedWeightsArrayTailGini(; alpha_i = alpha_i,
                                                                  alpha = alpha,
                                                                  a_sim = a_sim), w = w,
-                               alg = alg)
+                               formulation = formulation)
 end
 """
     OWA_WR(; settings::RiskMeasureSettings = RiskMeasureSettings(),
              w::Option{<:ObsWeights} = nothing,
-             alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray()) -> OrderedWeightsArray
+             formulation::AbstractOrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray()) -> OrderedWeightsArray
 
 Alias for the Worst Realisation (WR) [`OrderedWeightsArray`](@ref) risk measure with [`owa_wr`](@ref) weights.
 """
 function OWA_WR(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                 w::Option{<:ObsWeights} = nothing,
-                alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
-    return OrderedWeightsArray(; settings = settings, owa = owa_wr, w = w, alg = alg)
+                formulation::AbstractOrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
+    return OrderedWeightsArray(; settings = settings, owa = owa_wr, w = w,
+                               formulation = formulation)
 end
 """
     OWA_RG(; settings::RiskMeasureSettings = RiskMeasureSettings(),
              w::Option{<:ObsWeights} = nothing,
-             alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray()) -> OrderedWeightsArrayRange
+             formulation::AbstractOrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray()) -> OrderedWeightsArrayRange
 
 Alias for the Range (RG) [`OrderedWeightsArrayRange`](@ref) risk measure, with [`owa_wr`](@ref) weights in the loss tail and their reversal in the gain tail. Its value is that of [`owa_rg`](@ref).
 """
 function OWA_RG(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                 w::Option{<:ObsWeights} = nothing,
-                alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
+                formulation::AbstractOrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
     return OrderedWeightsArrayRange(; settings = settings, owa_lo = owa_wr, w = w,
-                                    alg = alg)
+                                    formulation = formulation)
 end
 """
     OWA_CVaR_RG(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                   alpha::Number = 0.05,
                   beta::Number = alpha,
                   w::Option{<:ObsWeights} = nothing,
-                  alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray()) -> OrderedWeightsArrayRange
+                  formulation::AbstractOrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray()) -> OrderedWeightsArrayRange
 
-Alias for the Conditional Value at Risk Range (CVaR RG) [`OrderedWeightsArrayRange`](@ref) risk measure, with [`OrderedWeightsArrayConditionalValueatRisk`](@ref) weights at `alpha` in the loss tail and the reversed weights at `beta` in the gain tail. Its value is that of [`owa_cvarrg`](@ref).
+Alias for the Conditional Value at Risk Range (CVaR RG) [`OrderedWeightsArrayRange`](@ref) risk measure, with [`OrderedWeightsArrayConditionalValueatRisk`](@ref) weights at `alpha` in the loss tail and the reversed weights at `beta` in the gain tail. Its value is that of [`owa_cvar_rg`](@ref).
 """
 function OWA_CVaR_RG(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                      alpha::Number = 0.05, beta::Number = alpha,
                      w::Option{<:ObsWeights} = nothing,
-                     alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
+                     formulation::AbstractOrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
     return OrderedWeightsArrayRange(; settings = settings,
                                     owa_lo = OrderedWeightsArrayConditionalValueatRisk(;
                                                                                        alpha = alpha),
                                     owa_hi = reverse ∘
                                              OrderedWeightsArrayConditionalValueatRisk(;
                                                                                        alpha = beta),
-                                    w = w, alg = alg)
+                                    w = w, formulation = formulation)
 end
 """
     OWA_TG_RG(; settings::RiskMeasureSettings = RiskMeasureSettings(),
@@ -556,15 +565,15 @@ end
                 beta::Number = alpha,
                 b_sim::Integer = a_sim,
                 w::Option{<:ObsWeights} = nothing,
-                alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray()) -> OrderedWeightsArrayRange
+                formulation::AbstractOrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray()) -> OrderedWeightsArrayRange
 
-Alias for the Tail Gini Range (TG RG) [`OrderedWeightsArrayRange`](@ref) risk measure, with [`OrderedWeightsArrayTailGini`](@ref) weights at `alpha_i`, `alpha` and `a_sim` in the loss tail and the reversed weights at `beta_i`, `beta` and `b_sim` in the gain tail. Its value is that of [`owa_tgrg`](@ref).
+Alias for the Tail Gini Range (TG RG) [`OrderedWeightsArrayRange`](@ref) risk measure, with [`OrderedWeightsArrayTailGini`](@ref) weights at `alpha_i`, `alpha` and `a_sim` in the loss tail and the reversed weights at `beta_i`, `beta` and `b_sim` in the gain tail. Its value is that of [`owa_tg_rg`](@ref).
 """
 function OWA_TG_RG(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                    alpha_i::Number = 1e-4, alpha::Number = 0.05, a_sim::Integer = 100,
                    beta_i::Number = alpha_i, beta::Number = alpha, b_sim::Integer = a_sim,
                    w::Option{<:ObsWeights} = nothing,
-                   alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
+                   formulation::AbstractOrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
     return OrderedWeightsArrayRange(; settings = settings,
                                     owa_lo = OrderedWeightsArrayTailGini(;
                                                                          alpha_i = alpha_i,
@@ -574,28 +583,28 @@ function OWA_TG_RG(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                                              OrderedWeightsArrayTailGini(; alpha_i = beta_i,
                                                                          alpha = beta,
                                                                          a_sim = b_sim),
-                                    w = w, alg = alg)
+                                    w = w, formulation = formulation)
 end
 """
     OWA_LMoment(; settings::RiskMeasureSettings = RiskMeasureSettings(),
-                  method::AbstractOrderedWeightsArrayEstimator = NormalisedConstantRelativeRiskAversion(),
+                  weighting::AbstractOrderedWeightsArrayEstimator = NormalisedConstantRelativeRiskAversion(),
                   k::Integer = 2,
                   fractional_count::AbstractFractionalCountRule = NeighbourMeanCount(),
                   w::Option{<:ObsWeights} = nothing,
-                  alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray()) -> OrderedWeightsArray
+                  formulation::AbstractOrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray()) -> OrderedWeightsArray
 
 Alias for the L-Moment [`OrderedWeightsArray`](@ref) risk measure with [`LinearMoment`](@ref) weights of order `k`. `fractional_count` is the rule for a count of observations that is not whole.
 """
 function OWA_LMoment(; settings::RiskMeasureSettings = RiskMeasureSettings(),
-                     method::AbstractOrderedWeightsArrayEstimator = NormalisedConstantRelativeRiskAversion(),
+                     weighting::AbstractOrderedWeightsArrayEstimator = NormalisedConstantRelativeRiskAversion(),
                      k::Integer = 2,
                      fractional_count::AbstractFractionalCountRule = NeighbourMeanCount(),
                      w::Option{<:ObsWeights} = nothing,
-                     alg::OrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
+                     formulation::AbstractOrderedWeightsArrayFormulation = ApproximateOrderedWeightsArray())
     return OrderedWeightsArray(; settings = settings,
-                               owa = LinearMoment(; method = method, k = k,
+                               owa = LinearMoment(; weighting = weighting, k = k,
                                                   fractional_count = fractional_count),
-                               w = w, alg = alg)
+                               w = w, formulation = formulation)
 end
 
 # ── Risk measures — Drawdown family ──────────────────────────────────────
@@ -711,15 +720,15 @@ const GCov = GeneralCovariance
 """
     FMoment
 
-Alias for [`FullMoment`](@ref).
+Alias for [`FullDeviation`](@ref).
 """
-const FMoment = FullMoment
+const FMoment = FullDeviation
 """
     SMoment
 
-Alias for [`SemiMoment`](@ref).
+Alias for [`DownsideDeviation`](@ref).
 """
-const SMoment = SemiMoment
+const SMoment = DownsideDeviation
 """
     Cov
 
@@ -1080,8 +1089,9 @@ const ExposureICSummaryResult = ExposureInformationCoefficientSummaryResult
 Alias for the zero-variance asset selector, a [`ScoreSelector`](@ref) that scores with [`SCM`](@ref) and selects with a [`ThresholdRule`](@ref).
 
 It keeps the assets whose second central moment strictly exceeds `tol`, so it drops constant
-and near-constant columns before they reach a prior or an optimiser. The bound is exclusive, so
-`tol = 0` still drops an exactly-constant asset.
+and near-constant columns before they reach a prior or an optimiser. A
+[`ThresholdRule`](@ref) includes its bound, so the filter passes the smallest float above `tol`, and
+`tol = 0` still drops an exactly-constant asset. An integer and a rational `tol` are exact.
 
 It scores with `SCM()` and not with [`Variance`](@ref). `Variance` is a [`WeightsInput`](@ref)
 risk measure whose functor takes portfolio weights, so it cannot score the return series of one
@@ -1094,7 +1104,11 @@ asset.
 function ZeroVarianceFilter(; tol::Number = 1e-12)::ScoreSelector
     @argcheck(tol >= zero(tol),
               DomainError(tol, "the tolerance of a ZeroVarianceFilter must be >= 0"))
-    return ScoreSelector(; score = SCM(), rule = ThresholdRule(; lo = tol))
+    # An `Integer` and a `Rational` have no next float, so the bound is taken in the float of
+    # `tol`. That float is the bound itself when it rounds up.
+    lb = float(tol)
+    lb = lb > tol ? lb : nextfloat(lb)
+    return ScoreSelector(; score = SCM(), rule = ThresholdRule(; lb = lb))
 end
 
 # ── Distances ──────────────────────────────────────

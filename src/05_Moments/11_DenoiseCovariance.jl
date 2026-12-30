@@ -44,31 +44,31 @@ build the [`MatrixProcessing`](@ref) directly.
 julia> DenoiseCovariance()
 PortfolioOptimisersCovariance
   ce ┼ Covariance
-     │    me ┼ SimpleExpectedReturns
-     │       │   w ┴ nothing
-     │    ce ┼ GeneralCovariance
-     │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-     │       │    w ┴ nothing
-     │   alg ┼ FullMoment()
-     │     w ┴ nothing
+     │          me ┼ SimpleExpectedReturns
+     │             │   w ┴ nothing
+     │          ce ┼ GeneralCovariance
+     │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+     │             │    w ┴ nothing
+     │   deviation ┼ FullDeviation()
+     │           w ┴ nothing
   mp ┼ MatrixProcessing
-     │     pdm ┼ PositiveDefinite
-     │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-     │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-     │      dn ┼ Denoise
-     │         │      pdm ┼ PositiveDefinite
-     │         │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-     │         │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
-     │         │      alg ┼ ShrunkDenoise
-     │         │          │   alpha ┴ Float64: 0.0
-     │         │     args ┼ Tuple{}: ()
-     │         │   kwargs ┼ @NamedTuple{}: NamedTuple()
-     │         │   kernel ┼ typeof(AverageShiftedHistograms.Kernels.gaussian): AverageShiftedHistograms.Kernels.gaussian
-     │         │        m ┼ Int64: 10
-     │         │        n ┴ Int64: 1000
-     │      dt ┼ nothing
-     │     alg ┼ nothing
-     │   order ┴ Tuple{Symbol, Symbol}: (:pdm, :dn)
+     │      pdm ┼ PositiveDefinite
+     │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+     │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+     │       dn ┼ Denoise
+     │          │      pdm ┼ PositiveDefinite
+     │          │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+     │          │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+     │          │    noise ┼ ShrunkDenoise
+     │          │          │   alpha ┴ Float64: 0.0
+     │          │     args ┼ Tuple{}: ()
+     │          │   kwargs ┼ @NamedTuple{}: NamedTuple()
+     │          │   kernel ┼ typeof(AverageShiftedHistograms.Kernels.gaussian): AverageShiftedHistograms.Kernels.gaussian
+     │          │        m ┼ Int64: 10
+     │          │        n ┴ Int64: 1000
+     │       dt ┼ nothing
+     │   custom ┼ nothing
+     │    order ┴ Tuple{Symbol, Symbol}: (:pdm, :dn)
 ```
 
 # Related

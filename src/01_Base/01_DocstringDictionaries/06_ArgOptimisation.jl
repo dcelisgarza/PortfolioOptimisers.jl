@@ -6,9 +6,9 @@ unique_key_dict!(arg_dict, :arg_dict,
                  # Risk aversion, the ratio problem and the return term it maximises.
                  :l => "`l`: Risk aversion parameter.",#
                  :ohf => "`ohf`: Objective homogenisation factor for the ratio problem, or `nothing` to size it from the resolved characteristic.",#
-                 :kmin => "`kmin`: Floor on the ratio problem's homogenisation variable `k`, or `nothing` to size it from the resolved characteristic. `0` turns the floor off. It keeps the solver off the degenerate ray `k = 0`, on which every homogeneous constraint holds vacuously.",#
+                 :min_k => "`min_k`: Floor on the ratio problem's homogenisation variable `k`: a number, or a rule that takes `ohf`, the characteristic and `rf` and returns the number. The default is a [`ScaleFloorEstimate`](@ref). `0` turns the floor off. It keeps the solver off the degenerate ray `k = 0`, on which every homogeneous constraint holds vacuously.",#
                  :rtol_kceil => "`rtol`: Relative tolerance of the ceiling of the ratio problem's homogenisation variable `k`, in `[0, 1)`. A least excess return of the relaxation of the rows at or below `rtol` times the largest counts as zero. The ceiling is then an estimate, and the solve checks its certificate. An exact ceiling takes the margin `1 + rtol` for the tolerance of the solver. `nothing` reads `1e-6` in the element type of the returns of the prior.",#
-                 :kmin_rb => "`kmin`: Floor on the variable `k` that scales the risk budgeting weights, or `nothing` to size it from the budget of `opt`. `0` turns the floor off. It keeps the solver off `k = 0`, where the weights `w = y / k` have no finite value. A `k` on the floor is the signal that no portfolio meets the budget in the orthant of the solve.",#
+                 :kmin_rb => "`min_k`: Floor on the variable `k` that scales the risk budgeting weights: a number, or a rule that takes the size of the budget of `opt` and returns the number. The default is a [`ScaleFloorEstimate`](@ref). `0` turns the floor off. It keeps the solver off `k = 0`, where the weights `w = y / k` have no finite value. A `k` on the floor is the signal that no portfolio meets the budget in the orthant of the solve.",#
                  :i_ret_term => "`i`: Index of the return term to maximise.",#
                  # Errors
                  :msg => "`msg`: Error message that states the condition that caused the exception.",#
@@ -30,7 +30,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :opt_rjumpe => "`opt::RiskConstraintOwner`: The owner of the risk constraint, a risk-based JuMP optimisation estimator or a programme Allocation Set.",
                  :ci => "`i`: Constraint index for unique variable and constraint naming.",
                  :wb_arg => "`wb::WeightBounds`: Weight bound specification containing lower and upper bounds.",
-                 :ss_arg => "`ss::Option{<:Num_BoundBigM}`: Big-M scaling constant. A number states it. A [`BoundBigM`](@ref) derives it from the weight bounds, [`get_mip_ss`](@ref), and `nothing` reads `BoundBigM()`. Under a variable ``k``, the rows that read the default wait for the last row of the model, [`big_m_rows!`](@ref).",
+                 :ss_arg => "`big_m::Num_BoundBigM`: Big-M scaling constant. A number states it. A [`BoundBigM`](@ref) derives it from the weight bounds, [`get_mip_ss`](@ref). Under a variable ``k``, the rows that read the default wait for the last row of the model, [`big_m_rows!`](@ref).",
                  :lt_arg => "`lt::Option{<:Threshold}`: Long-side minimum-holding threshold.",
                  :st_arg => "`st::Option{<:Threshold}`: Short-side minimum-holding threshold.",
                  :lt_flag_arg => "`lt_flag::Bool`: Whether to apply the long-side threshold.",
@@ -42,7 +42,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :pr_sigma => "`pr::AbstractPriorResult`: Prior result containing the covariance matrix `sigma`.",
                  :pl_opt => "`pl`: Optional phylogeny constraints.",
                  :fees_opt => "`fees`: Optional fees structure.",
-                 :b1_opt => "`b1::Option{<:MatNum} = nothing`: Basis of the decision vector of [`FactorRiskContribution`](@ref), which maps it to the asset weights: the pseudoinverse of the transposed loadings, followed by the off-factor basis when `flag = true`. `nothing` for all other optimisers.",
+                 :b1_opt => "`b1::Option{<:MatNum} = nothing`: Basis of the decision vector of [`FactorRiskContribution`](@ref), which maps it to the asset weights: the pseudoinverse of the transposed loadings, followed by the off-factor basis when `off_factor` is not `nothing`. `nothing` for all other optimisers.",
                  :blocks_head => "`blocks::Tuple = ()`: The blocks after the block of the optimiser of the head, the keyword `blocks` of [`resolve_jump_optimiser`](@ref). The head adds the rows of every block to its model with [`assemble_jump_model!`](@ref). The fallback chain of [`optimise`](@ref) passes the keyword to each member, so a fallback solves on the same blocks.",
                  :optargs => "`args`: Additional positional arguments passed to the optimisation function.",
                  :optkwargs => "`kwargs`: Additional keyword arguments passed to the optimisation function.",
@@ -56,7 +56,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  # Frontier.
                  :N_fr => "`N`: Number of sweep points on the efficient frontier. The sweep solves the model `N` times, at `N` evenly spaced bound values.",#
                  :factor_fr => "`factor`: Multiplier applied to both ends of the sweep span after `bound` has transformed them. It carries a formulation's own correction factor, such as the `inv(1 / (T - ddof))` of a second-moment bound.",#
-                 :bound_fr => "`bound`: [`FrontierBoundEstimator`](@ref) that converts a bound value into the units of the risk expression the bound is applied to. The sweep points are evenly spaced in **those** units, not in the units of the measure.",#
+                 :bound_fr => "`bound`: [`AbstractFrontierBoundEstimator`](@ref) that converts a bound value into the units of the risk expression the bound is applied to. The sweep points are evenly spaced in **those** units, not in the units of the measure.",#
                  # Optimisation results.
                  :jor => "`jor`: The [`ResolvedJuMPOptimiser`](@ref) of the fit: its prior result, fees, return terms, scalariser, Investable Mask and the Resolved Constraint Block in `cbr`.",#
                  :cbr => "`cbr`: The Resolved Constraint Block of the fit, a [`ResolvedConstraintBlock`](@ref), or a vector of them.",#
@@ -71,8 +71,8 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :r_opt => "`r`: Risk measure or vector of risk measures.",#
                  :r_res => "`r`: The risk measure the optimisation ran under, or a vector of them, stored resolved. Every Deferred Quantity in it is fitted, and every unstated slot holds the prior's field. A resolved measure is fitted state, not configuration, so it belongs on the Result. Pass it back as `expected_risk(res.r, res.w, res.pr; sca = res.sca)`. The type of `r` is not a type parameter of the Result, so the Results of two risk measures have one type, and a verb that reads them compiles one time.",#
                  :obj => "`obj`: Portfolio objective function.",#
-                 :wi => "`wi`: Initial portfolio weights for warm-starting the solver.",#
-                 :sca => "`sca`: Scalariser for combining multiple risk measures. `nothing` gives the sum of [`SumScalariser`](@ref).",#
+                 :wi => "`w_ini`: Initial portfolio weights for warm-starting the solver.",#
+                 :sca => "`sca`: AbstractScalariser for combining multiple risk measures. `nothing` gives the sum of [`SumScalariser`](@ref).",#
                  :sca_res => "`sca`: The scalariser the optimisation ran under, taken from `opt.sca`. Pass it back as `expected_risk(res.r, res.w, res.pr; sca = res.sca)` so the reported figure matches the optimised one. The type of `sca` is not a type parameter, so the Results of two scalarisers have one type, and a verb that reads them compiles one time.",#
                  :wb_jmp => "`wb`: Weight bounds estimator or weight bounds.",#
                  :bgt => "`bgt`: Net budget, `1ᵀw`. A number pins it, a [`BudgetRange`](@ref) bounds it. By default a budget *bounds* the realised exposure and does not pin it, see `xbgt`. With `sbgt`, it fixes the net and gross exposures only together. To constrain the gross exposure alone, see `gbgt`.",#
@@ -104,9 +104,9 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :cbe => "`cbe`: Constraint Block that holds the feasible set of the weights and the terms of the Objective Penalty, see [`ConstraintBlock`](@ref). Its slots are flat keywords and properties of the owner.",#
                  :sc => "`sc`: Constraint scale factor.",#
                  :so => "`so`: Objective scale factor.",#
-                 :leak => "`leak`: Optional action on a Gate Leak, a binary of a solved mixed-integer model that its gate does not follow, see [`GateLeakAction`](@ref). The actions are [`PolishGateLeak`](@ref), [`RefuseGateLeak`](@ref) and [`ResolveGateLeak`](@ref). `nothing` checks nothing. A model with no gate pays nothing under any value.",#
-                 :kceil => "`kceil`: Optional action on a failed certificate of the ceiling of the scale `k`, see [`ScaleCeilingAction`](@ref). The ceiling is an estimate that sizes the big-M constant of a ratio in the return form. The actions are [`RefuseScaleCeiling`](@ref) and [`RaiseScaleCeiling`](@ref). `nothing` warns and keeps the solve. A model with no certificate pays nothing under any value.",#
-                 :ss => "`ss`: Optional big-M constant of the mixed-integer rows, where `nothing` reads `BoundBigM()`. A [`BoundBigM`](@ref) derives it from the weight bounds and the scale `k`, [`get_mip_ss`](@ref), and its field `fac` acts where a bound is infinite. Under [`MaximumRatio`](@ref) and in [`RiskBudgeting`](@ref) the rows keep `k` at or below it. The solve checks a ceiling of `k` that is an estimate, see [`ScaleCeilingAction`](@ref). A stated number has no certificate, so the solve does not report a book that it cuts. State a larger number when a book that meets every constraint fails, or to check that the default cuts no better book.",#
+                 :leak => "`leak`: Optional action on a Gate Leak, a binary of a solved mixed-integer model that its gate does not follow, see [`AbstractGateLeakAction`](@ref). The actions are [`PolishGateLeak`](@ref), [`RefuseGateLeak`](@ref) and [`ResolveGateLeak`](@ref). `nothing` checks nothing. A model with no gate pays nothing under any value.",#
+                 :kceil => "`kceil`: Optional action on a failed certificate of the ceiling of the scale `k`, see [`AbstractScaleCeilingAction`](@ref). The ceiling is an estimate that sizes the big-M constant of a ratio in the return form. The actions are [`RefuseScaleCeiling`](@ref) and [`RaiseScaleCeiling`](@ref). `nothing` warns and keeps the solve. A model with no certificate pays nothing under any value.",#
+                 :ss => "`big_m`: Big-M constant of the mixed-integer rows. The default [`BoundBigM`](@ref) derives it from the weight bounds and the scale `k`, [`get_mip_ss`](@ref), and its field `fac` acts where a bound is infinite. Under [`MaximumRatio`](@ref) and in [`RiskBudgeting`](@ref) the rows keep `k` at or below it. The solve checks a ceiling of `k` that is an estimate, see [`AbstractScaleCeilingAction`](@ref). A stated number has no certificate, so the solve does not report a book that it cuts. State a larger number when a book that meets every constraint fails, or to check that the default cuts no better book.",#
                  :card => "`card`: Global cardinality cap, the largest number of assets that the portfolio holds. An `Integer` or a [`CountOf`](@ref) is the number itself, and a number above the number of assets does not bind. A [`FractionOf`](@ref) is a fraction of the investable assets, rounded down by default to at least one asset, so it keeps its meaning when a view, a resample or the Investable Mask reduces the universe. A plain number is read through [`cardinality_cap`](@ref).",#
                  :cardr => "`card`: Global cardinality cap, the largest number of assets that the portfolio holds.",#
                  :scard => "`scard`: Sub-group cardinality cap(s), the largest number of sub-groups of `smtx` that the portfolio holds. A vector states one cap for each matrix. An `Integer` or a [`CountOf`](@ref) is the number itself, and a number above the number of sub-groups does not bind. A [`FractionOf`](@ref) is a fraction of the sub-groups of its matrix that select an investable asset, rounded down by default to at least one sub-group. A plain number is read through [`cardinality_cap`](@ref).",#
@@ -119,7 +119,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :linf => "`linf`: L∞ regularisation coefficient. It is the ambiguity radius of a type-1 Wasserstein ground metric, whose dual norm is the ``\\infty``-norm, so the bound is [`Num_AmbRadCal`](@ref) under the time-dependent wrapper and the slot takes an [`AbstractAmbiguityRadiusCalibrationAlgorithm`](@ref) that computes it from the prior result, or a plain function of the same five arguments.",#
                  :lp => "`lp`: Lp regularisation specification(s).",#
                  :l2reg_val => "`val`: L2 regularisation penalty coefficient. It is the ambiguity radius of a type-2 Wasserstein ground metric, so the bound is [`Num_AmbRadCal`](@ref) and the slot takes an [`AbstractAmbiguityRadiusCalibrationAlgorithm`](@ref) that computes it from the prior result, or a plain function of the same five arguments. That reading holds only for the un-squared penalty of [`SOCRiskExpression`](@ref), so [`assert_ambiguity_radius_formulation`](@ref) refuses a rule beside a squared formulation.",#
-                 :l2reg_alg => "`alg`: Second-moment formulation used to express the L2 penalty.",#
+                 :l2reg_alg => "`formulation`: Second-moment formulation used to express the L2 penalty.",#
                  :lpreg_p => "`p`: Norm order, `p > 1`.",#
                  :lpreg_val => "`val`: Penalty coefficient when the estimator is used as a regularisation term (the `lp` field of [`JuMPOptimiser`](@ref)), or the upper bound on the p-norm of the weights when it is used as a norm constraint (the `lpc` field). As a regularisation term it is the ambiguity radius of a type-``q`` Wasserstein ground metric with ``1/p + 1/q = 1``. As a norm constraint it is a ceiling, which is a different quantity. One field therefore carries two readings, so the bound is [`Num_AmbRadNormCeilCal`](@ref), which admits both rule families, and each of the two routes refuses the family that has no reading on it. It is the one slot that admits no plain function, because a function names no family and the two routes read the family.",#
                  # The source of the returns that a reader states, and the frame walk.
@@ -142,7 +142,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :min_solved => "`min_solved`: Number of sub-portfolios that must solve for the meta-optimiser to give an answer, as a [`CountOf`](@ref) or a [`FractionOf`](@ref) of its sub-portfolios. A count above their number asks for every one, and a fraction is the least share of them that solved, with no rounding. A plain number is read through [`count_or_fraction`](@ref). When enough sub-portfolios solve, the meta-optimiser drops the others. With fewer, its return code is an [`OptimisationFailure`](@ref), and its own fallback runs.",#
                  :pcol => "`pcol`: Rule of the panel collapse, an [`AbstractPanelCollapseAlgorithm`](@ref). It states how the collapse of the Asset Panel onto the sub-portfolios weighs a member at an observation where the member is outside the universe. [`RenormaliseActive`](@ref) divides by the weight of the active members, and [`InactiveAsCash`](@ref) reads the missing weight as cash with a zero feature.",#
                  # Cross-validation.
-                 :n_folds => "`n`: Number of folds.",#
+                 :n_folds => "`n_folds`: Number of folds.",#
                  :n_test_folds => "`n_test_folds`: Number of folds held out for testing in each combination. The remaining `n_folds - n_test_folds` folds train.",#
                  :purged_size => "`purged_size`: Number of observations to purge between train and test sets.",#
                  :embargo_size => "`embargo_size`: Number of observations to embargo after the test set.",#
@@ -162,12 +162,12 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :window_size => "`window_size`: Rolling window size for randomised cross-validation.",#
                  :n_iter => "`n_iter`: Trial count, the count of the candidates that the randomised search draws. Each trial sets every key of one parameter set. When every value is a vector and the space holds fewer points, the search takes each point once.",#
                  :cv => "`cv`: Cross-validation estimator.",#
-                 :cv_res => "`cv_res`: The split of the data by `cv`, a [`CrossValidationResult`](@ref). The default splits the data argument by `cv`. A caller that runs many estimators over one scheme splits once and passes the split to each call. Then every estimator scores the same folds, and a scheme that draws at random draws once. The method still reads the evaluation settings and the fold predicates of `cv`.",#
-                 :scorer => "`scorer`: Search scorer, a [`CrossValSearchScorer`](@ref), or a vector of them. Given the orientation-normalised score matrix (rows = CV splits, columns = parameter sets), it gives one value per parameter set, bigger is better, or the column index of the best parameter set. The matrix is normalised so that **higher is always better**, whatever the risk measure, so a scorer selects the largest aggregate score (see [`CrossValidationSearchScorer`](@ref)).",#
+                 :cv_res => "`cv_res`: The split of the data by `cv`, an [`AbstractCrossValidationResult`](@ref). The default splits the data argument by `cv`. A caller that runs many estimators over one scheme splits once and passes the split to each call. Then every estimator scores the same folds, and a scheme that draws at random draws once. The method still reads the evaluation settings and the fold predicates of `cv`.",#
+                 :scorer => "`scorer`: Search scorer, a [`CrossValSearchScorer`](@ref), or a vector of them. Given the orientation-normalised score matrix (rows = CV splits, columns = parameter sets), it gives one value per parameter set, bigger is better, or the column index of the best parameter set. The matrix is normalised so that **higher is always better**, whatever the risk measure, so a scorer selects the largest aggregate score (see [`AbstractCrossValidationSearchScorer`](@ref)).",#
                  :s_sca => "`s_sca`: Reduction of the values of a vector of search scorers in `scorer` to one value per candidate, after the values of each scorer are multiplied by its [`scorer_scale`](@ref), a [`Sca_VecToScaM`](@ref), or `nothing` for the sum that [`SumScalariser`](@ref) gives. [`EachValue`](@ref) lets each scorer order the candidates alone, and gives one ranking per scorer. Inert when `scorer` holds one scorer.",#
                  :scale_scorer => "`scale`: Weight of this search scorer in a vector of search scorers, read through [`scorer_scale`](@ref). A negative scale is a negative weight. It is inert for one scorer.",#
                  :cv_meta => "`cv`: Inner cross-validation scheme of the sub-portfolios, an [`OptCVE_Onl`](@ref), or `nothing`. A scheme gives the outer optimiser the out-of-sample returns of each sub-portfolio. `nothing` gives it the returns of the solve over the full sample.",#
-                 :scorer_meta => "`scorer`: Selects one path from the population of each sub-portfolio under a [`CombinatorialCrossValidation`](@ref), a [`PredictionScorer`](@ref) or a function, or `nothing`. `nothing` selects with [`NearestQuantilePrediction`](@ref). The constructor refuses a value that is not `nothing` when `cv` is not a `CombinatorialCrossValidation`.",#
+                 :scorer_meta => "`scorer`: Selects one path from the population of each sub-portfolio under a [`CombinatorialCrossValidation`](@ref), an [`AbstractPredictionScorer`](@ref) or a function, or `nothing`. `nothing` selects with [`NearestQuantilePrediction`](@ref). The constructor refuses a value that is not `nothing` when `cv` is not a `CombinatorialCrossValidation`.",#
                  :train_score => "`train_score`: Whether to also compute the training set score.",#
                  :rank_prediction => "`rank_prediction`: Whether the Result also keeps, in `rank_predictions`, the prediction that the search scored for each kept candidate. With `false`, the search stores no prediction.",#
                  :path_ids => "`path_ids`: Path identifiers for cross-validation splits.",#
@@ -190,10 +190,10 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :r_sca => "`r_sca`: Reduction of the oriented scores of a vector of risk measures in `r` to one score in each fold or path, a [`Sca_VecToScaM`](@ref), or `nothing` for the sum that [`SumScalariser`](@ref) gives. [`EachValue`](@ref) keeps one score matrix per measure, and gives one ranking per measure. [`PerCandidate`](@ref) keeps one score matrix per measure, and combines the measures once per candidate, after the search scorer. Inert when `r` holds one measure.",#
                  :sca_candidate => "`sca`: Reduction of the values of the risk measures of one candidate, each the value that the search scorer gives for the score matrix of the measure, a [`Sca_VecToScaM`](@ref), or `nothing` for the sum that [`SumScalariser`](@ref) gives.",#
                  :q_kwargs => "`q_kwargs`: Keyword arguments forwarded to `Statistics.quantile`, such as its `alpha` and `beta`.",#
-                 :p_cv => "`p`: Hyperparameter search grid.",#
+                 :p_cv => "`grid`: Hyperparameter search grid.",#
                  :wd => "`wd`: Weight drift the fold's return series is read under, or `nothing` to read it at the target weights of the fold.",#
                  :fa_cv => "`fa`: Fee amortisation algorithm the fold's realised series charges the two fixed fee terms on, or `nothing` to inherit the clock the fee itself states. It overrides `Fees.fa` for that series alone, and it reaches the fit not at all.",#
-                 :pws => "`pws`: Previous-weights source the fold loop threads into the next fold, or `nothing` to follow `wd`: the target weights of the previous fold when `wd` is `nothing`, and its drifted weights when `wd` is set. The table of [`AbstractPreviousWeightsSource`](@ref) gives the four settings of `wd` and `pws`.",#
+                 :pws => "`pws`: Previous-weights source the fold loop threads into the next fold, or a rule that picks it. The default [`DriftDependentWeights`](@ref) follows `wd`. It gives the target weights of the previous fold when `wd` is `nothing`, and its drifted weights when `wd` is set. The table of [`AbstractPreviousWeightsSource`](@ref) gives the four settings of `wd` and `pws`.",#
                  :mws => "`mws`: Weights Source of each member: [`TargetWeights`](@ref) reads the weights of the optimisation step of a member, and [`RealisedWeights`](@ref) reads the weights that the share counts of its finite allocation realise. A finite allocation Result gives its realised weights under both.",#
                  :store_weight_path => "`store_weight_path`: If `true`, the fold stores the weight path it computed; if `false`, a reader rebuilds it on demand.",#
                  :cv_strict => "`strict`: If `true`, a Held Gap raises an `ArgumentError`; if `false`, it warns and the pair contributes zero. A Held Gap is an (observation, asset) pair at which the fold's weight is non-zero and the asset's return is missing, which is what a delisting inside a test window makes.",#
@@ -240,33 +240,33 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :params => "`params`: Schur complement bundle, or a vector of bundles whose portfolios the allocation blends.",#
                  :gamma_schur => "`gamma`: Schur complement parameter, in `[0, 1]`. At `0` the recursion augments no block, and with a [`Variance`](@ref) measure the allocation equals that of [`HierarchicalRiskParity`](@ref) under a [`Variance`](@ref) measure. A larger value subtracts more of the cross-cluster block from the covariance block of each half, which moves the allocation towards the minimum variance portfolio. Under [`MonotonicSchurComplement`](@ref) it is the upper end of the searched range, not the value that the allocation runs at.",#
                  :gamma_schur_res => "`gamma`: The Schur complement parameter that the allocation ran at. It holds one value for one bundle, and one value per bundle for a vector of bundles. Under [`MonotonicSchurComplement`](@ref) it is the value that the search chose, which is at most the `gamma` of the bundle.",#
-                 :flag_schur => "`flag`: Whether to repair an augmented covariance block that is not positive definite. When `true`, `pdm` repairs the block, and a repair that throws raises an error. When `false`, the recursion abandons the allocation instead. The [`MonotonicSchurComplement`](@ref) search needs that, and a caller that keeps the weights gets an error that names the `gamma` that failed.",#
+                 :pdm_schur => "`pdm`: Repair of an augmented covariance block that is not positive definite. A repair that throws raises an error. With `nothing` there is no repair, and the recursion abandons the allocation at such a block. The [`MonotonicSchurComplement`](@ref) search needs that, and a caller that keeps the weights gets an error that names the `gamma` that failed.",#
                  :r_res_schur => "`r`: The measure that the optimisation ran under, resolved by [`factory`](@ref). It holds one measure for one bundle, and one measure per bundle for a vector of bundles. The type of `r` is not a type parameter of the Result, so the Results of two measures have one type.",#
                  # Iterative solvers.
                  :tol => "`tol`: Convergence tolerance.",#
                  :lambda_sspo => "`lambda`: The weight of the ``L_1`` penalty of the short-term sparse portfolio.",#
                  :gamma_sspo => "`gamma`: The soft-threshold width. The ratio `lambda / gamma` is twice the weight of the quadratic coupling in Equation 13 of [lai2018sspo](@cite).",#
-                 :iter => "`iter`: Maximum number of iterations.",#
+                 :iter => "`max_iters`: Maximum number of iterations.",#
                  # Near optimal centering.
-                 :w_opt_noc => "`w_opt`: Anchor portfolio of the objective, or one for each point of a frontier sweep. If `nothing`, a sub-problem solves it.",#
-                 :w_min_noc => "`w_min`: Anchor portfolio of minimum risk. If `nothing`, a sub-problem solves it.",#
-                 :w_max_noc => "`w_max`: Anchor portfolio of maximum return. If `nothing`, a sub-problem solves it.",#
+                 :opt_w_noc => "`opt_w`: Anchor portfolio of the objective, or one for each point of a frontier sweep. If `nothing`, a sub-problem solves it.",#
+                 :min_risk_w_noc => "`min_risk_w`: Anchor portfolio of minimum risk. If `nothing`, a sub-problem solves it.",#
+                 :max_return_w_noc => "`max_return_w`: Anchor portfolio of maximum return. If `nothing`, a sub-problem solves it.",#
                  # Optimiser config.
                  :kwargs => "`kwargs`: More keyword arguments.",#
                  # Near optimal centering result fields.
                  :attrs_noc => "`attrs`: The resolved bundle of the inner JuMP optimiser, a [`ResolvedJuMPOptimiser`](@ref), which the Model Assembly reads.",#
-                 :w_opt => "`w_opt`: Anchor portfolio of the objective, or a vector of them.",#
-                 :w_max => "`w_max`: Anchor portfolio of maximum return.",#
-                 :w_min => "`w_min`: Anchor portfolio of minimum risk.",#
-                 :w_opt_ini => "`w_opt_ini`: Initial weights of the sub-problem of the objective.",#
-                 :w_max_ini => "`w_max_ini`: Initial weights of the sub-problem of maximum return.",#
-                 :w_min_ini => "`w_min_ini`: Initial weights of the sub-problem of minimum risk.",#
-                 :w_opt_retcode => "`w_opt_retcode`: Return code of the sub-problem of the objective, or one for each point of a frontier sweep.",#
-                 :w_max_retcode => "`w_max_retcode`: Return code of the sub-problem of maximum return.",#
-                 :w_min_retcode => "`w_min_retcode`: Return code of the sub-problem of minimum risk.",#
+                 :opt_w => "`opt_w`: Anchor portfolio of the objective, or a vector of them.",#
+                 :max_return_w => "`max_return_w`: Anchor portfolio of maximum return.",#
+                 :min_risk_w => "`min_risk_w`: Anchor portfolio of minimum risk.",#
+                 :opt_w_ini => "`opt_w_ini`: Initial weights of the sub-problem of the objective.",#
+                 :max_return_w_ini => "`max_return_w_ini`: Initial weights of the sub-problem of maximum return.",#
+                 :min_risk_w_ini => "`min_risk_w_ini`: Initial weights of the sub-problem of minimum risk.",#
+                 :opt_w_retcode => "`opt_w_retcode`: Return code of the sub-problem of the objective, or one for each point of a frontier sweep.",#
+                 :max_return_w_retcode => "`max_return_w_retcode`: Return code of the sub-problem of maximum return.",#
+                 :min_risk_w_retcode => "`min_risk_w_retcode`: Return code of the sub-problem of minimum risk.",#
                  :rt_opt => "`rt_opt`: Return floor ``\\epsilon_{1}`` of the near optimal region, or one for each point of a frontier sweep.",#
-                 :rt_max => "`rt_max`: Return of the anchor of maximum return.",#
-                 :rt_min => "`rt_min`: Return of the anchor of minimum risk.",#
+                 :max_return_rt => "`max_return_rt`: Return of the anchor of maximum return.",#
+                 :min_risk_rt => "`min_risk_rt`: Return of the anchor of minimum risk.",#
                  :rt_ends => "`rt_ends`: The span of each return term that holds a [`Frontier`](@ref), as `i => (rt_min_i, rt_max_i)` pairs, or `nothing` when no return term holds one. The low end is the return of the term at the anchor of minimum risk. The high end is its return at the portfolio that maximises that term alone.",#
                  :rk_opt => "`rk_opt`: Risk ceiling ``\\epsilon_{2}`` of the near optimal region, or one for each point of a frontier sweep.",#
                  :rk_delta => "`rk_delta`: Width of the near optimal region in risk, the slack of the risk ceiling `rk_opt` at the anchor of the objective.",#
@@ -284,9 +284,9 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :g_rm => "`g`: Risk aversion parameter.",#
                  :max_phi => "`max_phi`: Maximum allowed value for any OWA weight.",#
                  :owa_lo => "`owa_lo`: OWA weights of the loss tail, a vector or a callable of the number of observations. They weigh the smallest returns.",#
-                 :owa_hi => "`owa_hi`: OWA weights of the gain tail, held reversed, so that they weigh the largest returns. The constructor stores the reversal of `owa_lo` when it receives `nothing`, and stores a given `owa_hi` as given.",#
+                 :owa_hi => "`owa_hi`: OWA weights of the gain tail, held reversed, so that they weigh the largest returns. The constructor stores the reversal of `owa_lo` when it receives the rule [`ReversedOWAWeights`](@ref), and stores a given `owa_hi` as given.",#
                  :owa_w => "`owa`: OWA weights, a vector or a callable of the number of observations.",#
-                 :owa_method => "`method`: OWA weight estimation method.",#
+                 :owa_method => "`weighting`: OWA weight estimation method.",#
                  :lm_k => "`k`: L-moment order.",#
                  :fractional_count => "`fractional_count`: Rule for a count of observations that is not whole.",#
                  :alpha_i => "`alpha_i`: Lower integration bound for the tail Gini approximation.",#
@@ -296,7 +296,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :ps_ppy => "`ppy`: Periods per year, the annualisation factor. 252 for daily, 52 for weekly, 12 for monthly returns, and 1 states each figure per period.",#
                  :ps_alpha => "`alpha`: Tail probability of the CVaR, ``\\alpha \\in [0, 1]``.",#
                  :ps_compound => "`compound`: `true` when the drawdown statistics read a compounded wealth path, and `false` when they read the cumulative sum of the returns.",#
-                 :strict_held_gap => "`strict`: Whether a Held Gap of the returns raises an `ArgumentError`. With `false`, it warns and contributes zero. Only the methods that take weights, or an [`OptimisationResult`](@ref), read it.",#
+                 :strict_held_gap => "`strict`: Whether a Held Gap of the returns raises an `ArgumentError`. With `false`, it warns and contributes zero. Only the methods that take weights, or an [`AbstractOptimisationResult`](@ref), read it.",#
                  :ps_ann_return => "`ann_return`: Annualised arithmetic mean return.",#
                  :ps_ann_volatility => "`ann_volatility`: Annualised sample standard deviation.",#
                  :ps_sharpe => "`sharpe`: Annualised Sharpe ratio, the excess of the mean return over the risk-free rate `rf`, divided by the volatility. It is `NaN` when the volatility is zero.",#
@@ -315,5 +315,5 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :cache_opt => "`cache`: Optional [`ReturnsBufferState`](@ref), the fold context of the online step. It is `nothing` until [`partial_fit!`](@ref) writes one, and `optimise(opt)` with no returns reads it. The returns themselves are carried by the prior, which owns the rows once; this holds every other column of the returns data and the context pinned at the first step. [`factory`](@ref) carries it unchanged and [`port_opt_view`](@ref) slices it to the selected assets.",#
                  :cache_rows => "`cache`: Optional [`ReturnsBufferState`](@ref), the fold context of the online step. It is `nothing` until [`partial_fit!`](@ref) writes one, and `optimise(opt)` with no returns reads it. This head holds no prior, so it is the bottom of the chain and its state carries the returns themselves, beside every other column of the returns data and the context pinned at the first step. [`factory`](@ref) carries it unchanged and [`port_opt_view`](@ref) slices it to the selected assets.",#
                  # The fold aggregations of an Asset Scorer.
-                 :fold_alg => "`alg`: The [`AbstractFoldStatistic`](@ref) that each test window gives to each asset that it covers. [`Value`](@ref) keeps the raw value of the risk measure, and [`Rank`](@ref) keeps the rank of the asset in the window.",#
+                 :fold_alg => "`stat`: The [`AbstractFoldStatistic`](@ref) that each test window gives to each asset that it covers. [`Value`](@ref) keeps the raw value of the risk measure, and [`Rank`](@ref) keeps the rank of the asset in the window.",#
                  :fold_bib => "`bib`: The orientation of the values on a test window, from [`window_bigger_is_better`](@ref): the [`bigger_is_better`](@ref) flag of one risk measure, or `true` for a vector, whose values are oriented.")

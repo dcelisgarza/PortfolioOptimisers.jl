@@ -336,9 +336,9 @@ end
     @testset "Calibrated radius drives the optimisation end to end" begin
         # The estimator form: no radius in sight, just a target active count.
         ue = CharacteristicUncertaintySet(; pe = EmpiricalPrior(),
-                                          alg = L1UncertaintySetAlgorithm(;
-                                                                          method = ActiveAssetsUncertaintyAlgorithm(;
-                                                                                                                    active = 0.2)))
+                                          shape = L1UncertaintySetAlgorithm(;
+                                                                            radius = ActiveAssetsUncertaintyAlgorithm(;
+                                                                                                                      active = 0.2)))
         r = optimise(MeanRisk(; r = NoRisk(), obj = MaximumReturn(),
                               opt = JuMPOptimiser(; pe = EmpiricalPrior(), slv = slv,
                                                   bgt = 1.0,
@@ -408,14 +408,14 @@ end
         abs_dev = AbsoluteWeightDeviation()
         rel_res(w) = w ./ w0 .- one(eltype(w0))
         for (alg, obj) in ((ErrorWeightFinaliser(), w -> norm(rel_res(w), 1)),
-                           (ErrorWeightFinaliser(; alg = L2Norm()), w -> norm(rel_res(w), 2)),
-                           (ErrorWeightFinaliser(; alg = SquaredL2Norm()), w -> norm(rel_res(w), 2)),
-                           (ErrorWeightFinaliser(; alg = LInfNorm()), w -> norm(rel_res(w), Inf)),
-                           (ErrorWeightFinaliser(; alg = LpNorm(; p = 3)), w -> norm(rel_res(w), 3)),
+                           (ErrorWeightFinaliser(; norm = L2Norm()), w -> norm(rel_res(w), 2)),
+                           (ErrorWeightFinaliser(; norm = SquaredL2Norm()), w -> norm(rel_res(w), 2)),
+                           (ErrorWeightFinaliser(; norm = LInfNorm()), w -> norm(rel_res(w), Inf)),
+                           (ErrorWeightFinaliser(; norm = LpNorm(; p = 3)), w -> norm(rel_res(w), 3)),
                            (ErrorWeightFinaliser(; dev = abs_dev), w -> norm(w - w0, 1)),
-                           (ErrorWeightFinaliser(; alg = L2Norm(), dev = abs_dev), w -> norm(w - w0, 2)),
-                           (ErrorWeightFinaliser(; alg = LInfNorm(), dev = abs_dev), w -> norm(w - w0, Inf)),
-                           (ErrorWeightFinaliser(; alg = LpNorm(; p = 3), dev = abs_dev),
+                           (ErrorWeightFinaliser(; norm = L2Norm(), dev = abs_dev), w -> norm(w - w0, 2)),
+                           (ErrorWeightFinaliser(; norm = LInfNorm(), dev = abs_dev), w -> norm(w - w0, Inf)),
+                           (ErrorWeightFinaliser(; norm = LpNorm(; p = 3), dev = abs_dev),
                             w -> norm(w - w0, 3)))
             model = JuMP.Model()
             JuMP.@expression(model, sc, 1.0)
@@ -439,14 +439,14 @@ end
         w0c = [0.6, 0.25, 0.1, 0.05]
         wbc = WeightBounds(; lb = fill(0.1, 4), ub = fill(0.3, 4))
         fin(alg) = PortfolioOptimisers.opt_weight_bounds(JuMPWeightFinaliser(; slv = slv,
-                                                                             alg = alg),
+                                                                             obj = alg),
                                                          wbc, copy(w0c))
         for dev in (RelativeWeightDeviation(), AbsoluteWeightDeviation()),
             (p, named) in ((2, L2Norm()), (Inf, LInfNorm()))
 
             res(w) = isa(dev, RelativeWeightDeviation) ? w ./ w0c .- 1 : w - w0c
-            wp = fin(ErrorWeightFinaliser(; alg = LpNorm(; p = p), dev = dev))
-            wn = fin(ErrorWeightFinaliser(; alg = named, dev = dev))
+            wp = fin(ErrorWeightFinaliser(; norm = LpNorm(; p = p), dev = dev))
+            wn = fin(ErrorWeightFinaliser(; norm = named, dev = dev))
             @test isapprox(norm(res(wp), p), norm(res(wn), p); rtol = 1e-6)
         end
     end
@@ -480,7 +480,7 @@ end
         opt = PortfolioOptimisers.opt_weight_bounds
         proj = PortfolioOptimisers.euclidean_weight_projection
         # A stall: after the clip no weight lies strictly inside its bounds, so the clipped
-        # mass has nowhere to go, and the loop sat at `[0.5, 0.5, 0.0]` for any `iter`.
+        # mass has nowhere to go, and the loop sat at `[0.5, 0.5, 0.0]` for any `max_iters`.
         # A long-short divergence: the loop spread mass over a sum of mixed signs. The third
         # case is the worst of a random census, where the loop reached `[277, -515, 933,
         # -694]`.
@@ -490,8 +490,9 @@ end
                                ub = [0.0554, 0.44, 0.1866, 0.4171]),
                   [0.703, -0.5214, 1.3316, -0.5132], [0.0554, 0.3749, 0.1866, 0.3831]))
         for (wbc, wc, wp) in cases,
-            wf in (IterativeWeightFinaliser(), IterativeWeightFinaliser(; iter = 10_000),
-                   EuclideanWeightFinaliser(), EntropicWeightFinaliser())
+            wf in
+            (IterativeWeightFinaliser(), IterativeWeightFinaliser(; max_iters = 10_000),
+             EuclideanWeightFinaliser(), EntropicWeightFinaliser())
 
             w = opt(wf, wbc, copy(wc))
             @test isapprox(w, wp; atol = 1e-4)
@@ -529,8 +530,8 @@ end
         wbj = WeightBounds(; lb = fill(0.1, 4), ub = fill(0.3, 4))
         wj = [0.6, 0.25, 0.1, 0.05]
         wq = PortfolioOptimisers.opt_weight_bounds(JuMPWeightFinaliser(; slv = slv,
-                                                                       alg = ErrorWeightFinaliser(;
-                                                                                                  alg = L2Norm(),
+                                                                       obj = ErrorWeightFinaliser(;
+                                                                                                  norm = L2Norm(),
                                                                                                   dev = AbsoluteWeightDeviation())),
                                                    wbj, copy(wj))
         @test proj(wj, wbj) ≈ [0.3, 0.3, 0.225, 0.175]
@@ -614,7 +615,7 @@ end
         @test opt(IterativeWeightFinaliser(), wb3, copy(w3)) ≈ [0.45, 0.44, 0.11]
         @test opt(EntropicWeightFinaliser(), wb3, copy(w3)) ≈ [0.45, 0.44, 0.11]
         wb3 = WeightBounds(; lb = 0.3, ub = 0.45)
-        wi = opt(IterativeWeightFinaliser(; iter = 10_000), wb3, copy(w3))
+        wi = opt(IterativeWeightFinaliser(; max_iters = 10_000), wb3, copy(w3))
         we = opt(EntropicWeightFinaliser(), wb3, copy(w3))
         @test wi ≈ [0.4, 0.3, 0.3]
         @test we ≈ [3.5, 2.8, 2.7] ./ 9
@@ -855,7 +856,7 @@ end
         # call used to pass three arguments here and to name `bgt`/`sbgt` alone, so the
         # `MaximumRatio` branch was never built and `gbgt` never reached the model.
         PO.set_maximum_ratio_factor_variables!(model, obj)
-        PO.set_w!(model, attrs.pr.X, mr.wi)
+        PO.set_w!(model, attrs.pr.X, mr.w_ini)
         PO.assemble_jump_model!(model, mr, mr.opt, attrs, rd, r, obj, b1)
         return Set(string.(keys(JuMP.object_dictionary(model))))
     end
@@ -983,13 +984,13 @@ end
 # Tests for the custom JuMP objective/constraint extension points.
 #
 # `cobj`/`ccnt` on a `JuMPOptimiser` are the user-facing escape hatch: subtype
-# `CustomJuMPObjective`/`CustomJuMPConstraint` and implement one builder method. Nothing else
+# `AbstractCustomJuMPObjective`/`AbstractCustomJuMPConstraint` and implement one builder method. Nothing else
 # in the suite exercises them, so this file pins the contract:
 #   - a single estimator reaches the model and moves the solution,
 #   - a VECTOR of them applies every element (both vector paths were broken: a `ccnt` vector
 #     silently hit the no-op `args...` fallback, a `cobj` vector raised a MethodError),
 #   - the `get_k` idiom is load-bearing under a ratio objective,
-#   - the hook still fires through `NearOptimalCentering`, which calls it from its own
+#   - the hook still fires through `NearOptimalCentring`, which calls it from its own
 #     objective builder rather than through `set_portfolio_objective_function!`,
 #   - a subtype with no method defined RAISES rather than silently contributing nothing,
 #   - the same term is sense-correct under a minimisation and a maximisation with no
@@ -1006,7 +1007,7 @@ const PO = PortfolioOptimisers
 # A soft reward on a per-asset score. Contributed as a NEGATIVE penalty: the library applies
 # the factor matching each objective's optimisation sense, so this one definition rewards
 # score exposure under a minimisation and a maximisation alike.
-struct ScoreTilt{T1, T2} <: PO.CustomJuMPObjective
+struct ScoreTilt{T1, T2} <: PO.AbstractCustomJuMPObjective
     score::T1
     lambda::T2
 end
@@ -1020,7 +1021,7 @@ end
 # A quadratic concentration penalty. Before ADR 0036 this was impossible against an affine
 # objective: the hook mutated `obj_expr` in place, and `add_to_expression!(::AffExpr,
 # ::QuadExpr)` is a MethodError. The penalty accumulator promotes instead.
-struct SpreadPenalty{T} <: PO.CustomJuMPObjective
+struct SpreadPenalty{T} <: PO.AbstractCustomJuMPObjective
     lambda::T
 end
 function PO.add_custom_objective_term!(model::JuMP.Model, obj, cobj::SpreadPenalty,
@@ -1032,7 +1033,7 @@ end
 
 # A hard floor on the same score exposure, following the model idiom: scale by the constraint
 # scale, and lift the constant bound to `k`.
-struct ScoreFloor{T1, T2} <: PO.CustomJuMPConstraint
+struct ScoreFloor{T1, T2} <: PO.AbstractCustomJuMPConstraint
     score::T1
     floor::T2
 end
@@ -1045,7 +1046,7 @@ function PO.add_custom_constraint!(model::JuMP.Model, ccnt::ScoreFloor, optimise
 end
 
 # The floor's mirror image, used to prove a `ccnt` vector applies *both* elements.
-struct ScoreCap{T1, T2} <: PO.CustomJuMPConstraint
+struct ScoreCap{T1, T2} <: PO.AbstractCustomJuMPConstraint
     score::T1
     cap::T2
 end
@@ -1058,7 +1059,7 @@ function PO.add_custom_constraint!(model::JuMP.Model, ccnt::ScoreCap, optimiser,
 end
 
 # The same floor with the `* k` omitted — correct only where `k == 1`.
-struct ScoreFloorNoK{T1, T2} <: PO.CustomJuMPConstraint
+struct ScoreFloorNoK{T1, T2} <: PO.AbstractCustomJuMPConstraint
     score::T1
     floor::T2
 end
@@ -1071,7 +1072,7 @@ end
 
 # A degree-two bound `‖w‖² ≤ c`. The perspective row is `[√c k; y] ∈ SOC`, which holds on the
 # reported weights `w = y / k`.
-struct SqNormCap{T} <: PO.CustomJuMPConstraint
+struct SqNormCap{T} <: PO.AbstractCustomJuMPConstraint
     c::T
 end
 function PO.add_custom_constraint!(model::JuMP.Model, ccnt::SqNormCap, optimiser, attrs)
@@ -1083,7 +1084,7 @@ function PO.add_custom_constraint!(model::JuMP.Model, ccnt::SqNormCap, optimiser
 end
 
 # The old recipe, "multiply the constant bound by `k`": it states `‖w‖² ≤ c / k`.
-struct SqNormCapOldRecipe{T} <: PO.CustomJuMPConstraint
+struct SqNormCapOldRecipe{T} <: PO.AbstractCustomJuMPConstraint
     c::T
 end
 function PO.add_custom_constraint!(model::JuMP.Model, ccnt::SqNormCapOldRecipe, optimiser,
@@ -1096,7 +1097,7 @@ function PO.add_custom_constraint!(model::JuMP.Model, ccnt::SqNormCapOldRecipe, 
 end
 
 # An L2 term `λ ‖y‖² / k_e`, stated as a rotated second-order cone, with `effective_k`.
-struct SqNormPenalty{T} <: PO.CustomJuMPObjective
+struct SqNormPenalty{T} <: PO.AbstractCustomJuMPObjective
     lambda::T
 end
 function PO.add_custom_objective_term!(model::JuMP.Model, obj, cobj::SqNormPenalty,
@@ -1112,7 +1113,7 @@ end
 
 # Records the arguments the objective hook is handed, without touching `obj_expr`. Used to
 # pin the calling convention on every path that invokes the hook.
-struct SpyObjective{T} <: PO.CustomJuMPObjective
+struct SpyObjective{T} <: PO.AbstractCustomJuMPObjective
     log::T
 end
 function PO.add_custom_objective_term!(model::JuMP.Model, obj, cobj::SpyObjective,
@@ -1122,8 +1123,8 @@ function PO.add_custom_objective_term!(model::JuMP.Model, obj, cobj::SpyObjectiv
 end
 
 # Subtypes that never define a builder method: they must hit the no-op fallback.
-struct InertConstraint <: PO.CustomJuMPConstraint end
-struct InertObjective <: PO.CustomJuMPObjective end
+struct InertConstraint <: PO.AbstractCustomJuMPConstraint end
+struct InertObjective <: PO.AbstractCustomJuMPObjective end
 
 @testset "custom JuMP objective/constraint hooks" begin
     rd = prices_to_returns(TimeArray(CSV.File(joinpath(@__DIR__, "./assets/SP500.csv.gz"));
@@ -1158,7 +1159,7 @@ struct InertObjective <: PO.CustomJuMPObjective end
 
     @testset "objective hook: a vector composes additively" begin
         # Regression: a `cobj` vector used to raise a MethodError, because every
-        # `set_portfolio_objective_function!` typed `cobj::Option{<:CustomJuMPObjective}`.
+        # `set_portfolio_objective_function!` typed `cobj::Option{<:AbstractCustomJuMPObjective}`.
         # Two λ terms accumulate into the same expression, so they must equal one 2λ term.
         two = minrisk(; cobj = [ScoreTilt(score, 1e-4), ScoreTilt(score, 1e-4)])
         one = minrisk(; cobj = ScoreTilt(score, 2e-4))
@@ -1216,7 +1217,9 @@ struct InertObjective <: PO.CustomJuMPObjective end
     @testset "objective hook: an L2 term with effective_k equals the built-in l2 penalty" begin
         lam = 1e-3
         mine = ratio(; cobj = SqNormPenalty(lam))
-        builtin = ratio(; l2 = L2Regularisation(; val = lam, alg = RSOCRiskExpression()))
+        builtin = ratio(;
+                        l2 = L2Regularisation(; val = lam,
+                                              formulation = RSOCRiskExpression()))
         free = ratio()
         @test !isapprox(mine.w, free.w; rtol = 1e-3) # the penalty does something
         @test isapprox(mine.w, builtin.w; rtol = 1e-5)
@@ -1253,7 +1256,7 @@ struct InertObjective <: PO.CustomJuMPObjective end
     @testset "objective hook is called with the documented argument order" begin
         # The contract is `(model, obj, cobj, optimiser, attrs)`. A caller that shifts `cobj`
         # out of position 3 means the user's method misses dispatch — which now RAISES via the
-        # typed fallback rather than silently dropping the term. `NearOptimalCentering` invokes
+        # typed fallback rather than silently dropping the term. `NearOptimalCentring` invokes
         # the hook from its own objective builder rather than through
         # `set_portfolio_objective_function!`, so assert the convention holds on both paths.
         # Only the *constrained* NOC algorithm routes through that call.
@@ -1270,25 +1273,25 @@ struct InertObjective <: PO.CustomJuMPObjective end
 
         main = spy_log(spy -> minrisk(; cobj = spy))
         @test length(main) == 1
-        @test main[1].obj isa PO.ObjectiveFunction
+        @test main[1].obj isa PO.AbstractObjectiveFunction
         @test main[1].optimiser isa MeanRisk
         @test main[1].attrs isa ResolvedJuMPOptimiser
 
-        noc = spy_log(spy -> optimise(NearOptimalCentering(; r = StandardDeviation(),
-                                                           obj = MinimumRisk(),
-                                                           alg = ConstrainedNearOptimalCentering(),
-                                                           opt = JuMPOptimiser(; pe = pr,
-                                                                               slv = slv,
-                                                                               cobj = spy))))
+        noc = spy_log(spy -> optimise(NearOptimalCentring(; r = StandardDeviation(),
+                                                          obj = MinimumRisk(),
+                                                          constraints = ConstrainedNearOptimalCentring(),
+                                                          opt = JuMPOptimiser(; pe = pr,
+                                                                              slv = slv,
+                                                                              cobj = spy))))
         # NOC also solves `MeanRisk` sub-problems for its reference points, and those reach the
         # hook through the main path — so a non-empty log proves nothing. The centring
         # objective's own call is the one under test, and it is the only invocation carrying
-        # the `NearOptimalCentering` estimator in the `optimiser` slot. (Before ADR 0036 this
+        # the `NearOptimalCentring` estimator in the `optimiser` slot. (Before ADR 0036 this
         # call was the odd one out for the wrong reason: it passed a `JuMPOptimiser` there,
         # a different branch of the type tree from every other caller.)
-        @test any(e -> isa(e.optimiser, NearOptimalCentering), noc)
-        @test all(e -> e.obj isa PO.ObjectiveFunction, noc)
-        @test all(e -> e.optimiser isa PO.OptimisationEstimator, noc)
+        @test any(e -> isa(e.optimiser, NearOptimalCentring), noc)
+        @test all(e -> e.obj isa PO.AbstractObjectiveFunction, noc)
+        @test all(e -> e.optimiser isa PO.AbstractPortfolioOptimiser, noc)
         @test all(e -> e.attrs isa ResolvedJuMPOptimiser, noc)
     end
 
@@ -1312,18 +1315,18 @@ using Test, PortfolioOptimisers, JuMP, Clarabel, HiGHS, StableRNGs, LinearAlgebr
 using InteractiveUtils: subtypes
 
 # A subtype of each hook with no method of its own. A struct is defined at the top level.
-struct HookConstraint03d <: PortfolioOptimisers.CustomJuMPConstraint end
-struct HookObjective03d <: PortfolioOptimisers.CustomJuMPObjective end
+struct HookConstraint03d <: PortfolioOptimisers.AbstractCustomJuMPConstraint end
+struct HookObjective03d <: PortfolioOptimisers.AbstractCustomJuMPObjective end
 
 @testset "Base JuMP optimisation against its docstrings" begin
     PO = PortfolioOptimisers
 
     @testset "the objective and return families have the stated members" begin
         # Four classic objectives and the internal corner objective.
-        @test Set(subtypes(PO.ObjectiveFunction)) ==
+        @test Set(subtypes(PO.AbstractObjectiveFunction)) ==
               Set([MinimumRisk, MaximumReturn, MaximumUtility, MaximumRatio,
                    PO.MaximumElementReturn])
-        @test Set(subtypes(PO.JuMPReturnsEstimator)) ==
+        @test Set(subtypes(PO.AbstractJuMPReturnsEstimator)) ==
               Set([ArithmeticReturn, LogarithmicReturn, NoReturn])
     end
 
@@ -1644,19 +1647,19 @@ struct HookObjective03d <: PortfolioOptimisers.CustomJuMPObjective end
             sprint(showerror, e)
         end
         @test occursin("Set `jr.sol.w` of the `MeanRiskResult` instead", msg)
-        noc = optimise(NearOptimalCentering(; r = Variance(),
-                                            opt = JuMPOptimiser(; slv = slv)), rd)
+        noc = optimise(NearOptimalCentring(; r = Variance(),
+                                           opt = JuMPOptimiser(; slv = slv)), rd)
         @test noc.w === getfield(noc, :jr).w && noc.r === getfield(noc, :r)
-        moved = AC.set(noc, PO.parse_lens("w_min_retcode"), noc.w_max_retcode)
-        @test moved isa NearOptimalCenteringResult &&
-              moved.w_min_retcode === noc.w_max_retcode
+        moved = AC.set(noc, PO.parse_lens("min_risk_w_retcode"), noc.max_return_w_retcode)
+        @test moved isa NearOptimalCentringResult &&
+              moved.min_risk_w_retcode === noc.max_return_w_retcode
         msg = try
             AC.setproperties(noc, (; retcode = noc.retcode))
             ""
         catch e
             sprint(showerror, e)
         end
-        @test occursin("Set `jr.retcode` of the `NearOptimalCenteringResult` instead", msg)
+        @test occursin("Set `jr.retcode` of the `NearOptimalCentringResult` instead", msg)
         # Every solver fails, so the weights are `NaN`.
         all_bad = MeanRisk(; r = Variance(), opt = JuMPOptimiser(; slv = bad))
         failed = @test_logs (:warn, r"bad: set_optimizer → no solver") match_mode = :any optimise(all_bad,
@@ -1684,7 +1687,7 @@ struct HookObjective03d <: PortfolioOptimisers.CustomJuMPObjective end
         @test PO.is_time_dependent(mr)
         reset = PO.reset_time_dependent_estimator(mr)
         @test !PO.is_time_dependent(reset)
-        @test reset.obj isa PO.ObjectiveFunction
+        @test reset.obj isa PO.AbstractObjectiveFunction
         # A static optimiser comes back unchanged.
         @test PO.reset_time_dependent_estimator(reset) === reset
     end
@@ -1719,7 +1722,7 @@ using Test, PortfolioOptimisers, Clarabel, LinearAlgebra
 using InteractiveUtils: subtypes
 
 # A result with no prior, no fees and no mask, which reaches every fallback of the family.
-struct BareResult03e <: PortfolioOptimisers.OptimisationResult
+struct BareResult03e <: PortfolioOptimisers.AbstractOptimisationResult
     w::Vector{Float64}
 end
 # A keyword constructor that records each call, for the substitution check.
@@ -1756,22 +1759,22 @@ end
 
     @testset "the result families have the stated shape" begin
         # `fb` is the last field of every concrete result, and `factory(res, fb)` needs it.
-        for R in leaves(PO.OptimisationResult)
+        for R in leaves(PO.AbstractOptimisationResult)
             @test last(fieldnames(R)) === :fb
         end
         # A return code has the one field `res`.
-        for R in leaves(PO.OptimisationReturnCode)
+        for R in leaves(PO.AbstractOptimisationReturnCode)
             @test fieldnames(R) == (:res,)
         end
         # The hierarchical family holds the three results of a `HierarchicalOptimiser`, and
         # `NestedClustered` is one of the four clustering estimators but not a member.
-        @test Set(leaves(PO.HierarchicalOptimisationResult)) ==
+        @test Set(leaves(PO.AbstractHierarchicalOptimisationResult)) ==
               Set([HierarchicalRiskParityResult, HierarchicalEqualRiskContributionResult,
                    SchurComplementHierarchicalRiskParityResult])
-        @test length(leaves(PO.ClusteringOptimisationEstimator)) == 4
-        @test NestedClustered in leaves(PO.ClusteringOptimisationEstimator)
-        @test JuMPOptimiser <: PO.BaseOptimisationEstimator
-        @test PO.HierarchicalOptimiser <: PO.BaseOptimisationEstimator
+        @test length(leaves(PO.AbstractClusteringOptimisationEstimator)) == 4
+        @test NestedClustered in leaves(PO.AbstractClusteringOptimisationEstimator)
+        @test JuMPOptimiser <: PO.AbstractBaseOptimisationEstimator
+        @test PO.HierarchicalOptimiser <: PO.AbstractBaseOptimisationEstimator
     end
 
     @testset "the fallbacks of the family" begin
@@ -1829,12 +1832,12 @@ end
     end
 
     @testset "a schedule resolves as its docstring states" begin
-        ctx = TimeDependentContext(; i = 2, n = 3, rd = rd, train_idx = [1:2, 1:3, 1:4],
-                                   test_idx = [3:3, 4:4, 4:4])
+        ctx = TimeDependentContext(; i = 2, n_folds = 3, rd = rd,
+                                   train_idx = [1:2, 1:3, 1:4], test_idx = [3:3, 4:4, 4:4])
         # A vector reads entry `ctx.i`, a function and a wrapped function read the context.
         @test PO.time_dependent_value(TimeDependent([10, 20, 30]), ctx) == 20
         @test PO.time_dependent_value(TimeDependent(c -> 5 * c.i), ctx) == 10
-        pwf = PreviousWeightsFunction(; f = c -> c.n)
+        pwf = PreviousWeightsFunction(; f = c -> c.n_folds)
         @test PO.time_dependent_value(TimeDependent(pwf), ctx) == 3
         @test PO.needs_previous_weights(pwf)
         @test PO.needs_previous_weights(TimeDependent(pwf))
@@ -1844,7 +1847,7 @@ end
         @test !PO.needs_previous_weights(c -> 1)
         @test !PO.needs_previous_weights(Any[c -> 1, :a])
         @test PO.needs_previous_weights(Any[c -> 1, pwf])
-        @test_throws DomainError TimeDependentContext(; i = 4, n = 3, rd = rd,
+        @test_throws DomainError TimeDependentContext(; i = 4, n_folds = 3, rd = rd,
                                                       train_idx = [], test_idx = [])
         # The constructor refuses the stated values.
         @test_throws IsEmptyError TimeDependent([])
@@ -1946,7 +1949,7 @@ end
         tdn = TimeDependent([ew, ew], :nearest)
         @test isnothing(PO.assert_time_dependent_fold_count(tdn, 3, false))
         @test_throws DimensionMismatch PO.assert_time_dependent_fold_count(tdn, 3, true)
-        ctx = TimeDependentContext(; i = 1, n = 2, rd = rd, train_idx = [1:2, 1:3],
+        ctx = TimeDependentContext(; i = 1, n_folds = 2, rd = rd, train_idx = [1:2, 1:3],
                                    test_idx = [3:3, 4:4])
         @test PO.update_time_dependent_estimator(tdn, ctx, false) === tdn
         @test PO.update_time_dependent_estimator(tdn, ctx, true) === ew
@@ -1974,15 +1977,15 @@ end
         # w0 = [0.7, 0.2, 0.1] under ub = 0.5 moves a mass of 0.2 to the two free weights.
         wb = WeightBounds(; lb = 0.0, ub = 0.5)
         w0 = [0.7, 0.2, 0.1]
-        fin(alg) = PO.opt_weight_bounds(JuMPWeightFinaliser(; slv = slv, alg = alg), wb, w0)
+        fin(alg) = PO.opt_weight_bounds(JuMPWeightFinaliser(; slv = slv, obj = alg), wb, w0)
         abs_dev = AbsoluteWeightDeviation()
         # The L2 norm of the absolute deviation shifts the free weights by one constant.
-        @test isapprox(fin(ErrorWeightFinaliser(; alg = L2Norm(), dev = abs_dev)),
+        @test isapprox(fin(ErrorWeightFinaliser(; norm = L2Norm(), dev = abs_dev)),
                        [0.5, 0.3, 0.2]; atol = 1e-6)
         # The L1 norm of the relative deviation moves the mass to the largest free weight.
         @test isapprox(fin(ErrorWeightFinaliser()), [0.5, 0.4, 0.1]; atol = 1e-6)
         # The L2 norm of the relative deviation gives w0 + c w0², with c = 4.
-        @test isapprox(fin(ErrorWeightFinaliser(; alg = L2Norm())), [0.5, 0.36, 0.14];
+        @test isapprox(fin(ErrorWeightFinaliser(; norm = L2Norm())), [0.5, 0.36, 0.14];
                        atol = 1e-6)
         # The L1 norm of the absolute deviation is not unique, and its value is twice the
         # moved mass.
@@ -1996,12 +1999,12 @@ end
         # A relative deviation does not change the weights of the caller.
         wz = [0.7, 0.3, 0.0]
         PO.opt_weight_bounds(JuMPWeightFinaliser(; slv = slv,
-                                                 alg = ErrorWeightFinaliser(;
-                                                                            alg = L2Norm())),
+                                                 obj = ErrorWeightFinaliser(;
+                                                                            norm = L2Norm())),
                              wb, wz)
         @test wz == [0.7, 0.3, 0.0]
         # A p-norm needs 1 < p for its power cone, so the constructor refuses p = 1.
-        @test_throws DomainError ErrorWeightFinaliser(; alg = LpNorm(; p = 1))
+        @test_throws DomainError ErrorWeightFinaliser(; norm = LpNorm(; p = 1))
         # Weights in the bounds come back unchanged, with no solve.
         wi = [0.4, 0.4, 0.2]
         @test PO.opt_weight_bounds(JuMPWeightFinaliser(; slv = slv), wb, wi) === wi
@@ -2207,7 +2210,7 @@ end
         sets = UniverseSets(; dict = Dict("nx" => nx))
         for kw in ((; wb = WeightBoundsEstimator(; lb = Dict("A" => 0.1))),
                    (; fees = FeesEstimator(; l = Dict("A" => 0.01))),
-                   (; smtx = [AssetSetsMatrixEstimator(; val = "x")],
+                   (; smtx = [AssetSetsMatrixEstimator(; group = "x")],
                     slt = [ThresholdEstimator(; val = Dict("A" => 0.1))]))
             @test_throws IsNothingError JuMPOptimiser(; slv, kw...)
             @test JuMPOptimiser(; slv, sets, kw...) isa JuMPOptimiser
@@ -2439,7 +2442,8 @@ end
         otd = JuMPOptimiser(; slv, wb = td, bgt = TimeDependent([1.0, 1.0]))
         @test PO.time_dependent_fields(otd) == (:bgt, :wb)
         @test PO.time_dependent_slot(otd, :wb) === td
-        ctx = TimeDependentContext(; i = 2, n = 2, rd = rd, train_idx = [1:100, 1:150],
+        ctx = TimeDependentContext(; i = 2, n_folds = 2, rd = rd,
+                                   train_idx = [1:100, 1:150],
                                    test_idx = [101:150, 151:200])
         @test PO.update_time_dependent_estimator(otd, ctx).wb.ub == 0.5
         @test PO.reset_time_dependent_estimator(otd).wb == WeightBounds()

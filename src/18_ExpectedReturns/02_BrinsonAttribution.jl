@@ -1,14 +1,14 @@
 """
     brinson_attribution(X::TimeArray, w::VecNum, wb::VecNum,
                         asset_classes::DataFrame, col,
-                        date0::Option{<:Dates.AbstractTime} = nothing,
-                        date1::Option{<:Dates.AbstractTime} = nothing)
+                        ts_first::Option{<:Dates.AbstractTime} = nothing,
+                        ts_last::Option{<:Dates.AbstractTime} = nothing)
 
 Compute the Brinson performance attribution of each asset class [brinson_attribution](@cite).
 
 `brinson_attribution` returns a DataFrame with the Brinson attribution of each asset class. It splits the total excess return of the class into asset allocation, security selection and interaction. The function reads the asset weights, the benchmark weights and the class of each asset over the date range.
 
-`date0` and `date1` are **positional** arguments after `col`. Each bound applies on its own, and both are inclusive. A call that gives only `date0` attributes from `date0` to the last observation of `X`, and a call that gives only `date1` attributes from the first observation of `X` to `date1`. The bounds must compare with the timestamps of `X`, see [`assert_timestamp_type`](@ref). So zoned prices take zoned bounds, and a `Date` bound of `DateTime` prices is midnight of that day.
+`ts_first` and `ts_last` are **positional** arguments after `col`. Each bound applies on its own, and both are inclusive. A call that gives only `ts_first` attributes from `ts_first` to the last observation of `X`, and a call that gives only `ts_last` attributes from the first observation of `X` to `ts_last`. The bounds must compare with the timestamps of `X`, see [`assert_timestamp_type`](@ref). So zoned prices take zoned bounds, and a `Date` bound of `DateTime` prices is midnight of that day.
 
 `X` holds **prices**, not returns. The period return of an asset is the ratio of its last value in the range to its first value, minus one. This ratio is a return only when the entries are prices.
 
@@ -49,7 +49,7 @@ Where:
 
 # Algorithm
 
- 1. Filter the date range. Check that the timestamps of `X` are unique through [`assert_unique_timestamps`](@ref). Check the type of each bound. A bound that is `nothing` becomes the first or the last timestamp of `X`. `idx1` is the first observation of `X` at or after `date0`, through `searchsortedfirst`. `idx2` is the last observation at or before `date1`, through `searchsortedlast`. Throw when `idx1 > idx2`, because the window then holds no observation.
+ 1. Filter the date range. Check that the timestamps of `X` are unique through [`assert_unique_timestamps`](@ref). Check the type of each bound. A bound that is `nothing` becomes the first or the last timestamp of `X`. `idx1` is the first observation of `X` at or after `ts_first`, through `searchsortedfirst`. `idx2` is the last observation at or before `ts_last`, through `searchsortedlast`. Throw when `idx1 > idx2`, because the window then holds no observation.
  2. Make `ret`, the period return of each asset, from the values at `idx1` and `idx2`.
  3. Take the dot product of `ret` and `wb`. This is `ret_b`, the benchmark return of the whole universe.
  4. Read the class of each asset from column `col` of `asset_classes`. Build `sets_mat`, the membership matrix. Its entry is `true` when the asset belongs to the class.
@@ -65,18 +65,18 @@ Where:
   - `wb`: Vector of benchmark weights.
   - `asset_classes`: DataFrame that gives the class of each asset.
   - `col`: Column of `asset_classes` that holds the class of each asset.
-  - `date0`: Optional start date of the attribution period, inclusive.
-  - `date1`: Optional end date of the attribution period, inclusive.
+  - `ts_first`: Optional start date of the attribution period, inclusive.
+  - `ts_last`: Optional end date of the attribution period, inclusive.
 
 # Validation
 
   - The timestamps of `X` are unique. Raises an `ArgumentError` that names the first repeated timestamp. See [`assert_unique_timestamps`](@ref).
-  - `date0` and `date1` compare with the timestamps of `X`. Raises an `ArgumentError`. See [`assert_timestamp_type`](@ref).
+  - `ts_first` and `ts_last` compare with the timestamps of `X`. Raises an `ArgumentError`. See [`assert_timestamp_type`](@ref).
   - The window holds at least one observation of `X`. Raises an `ArgumentError` that names both bounds.
 
 # Returns
 
-  - `df::DataFrame`: DataFrame with one row each for asset allocation, security selection, interaction and the total effect. It has one column for each asset class, and a `Total` column.
+  - `df::DataFrame`: DataFrame with one row each for asset allocation, security selection, interaction and the total effect. The column `effect` names the rows. The table has one column for each asset class, and a `Total` column.
 
 # Related
 
@@ -92,19 +92,19 @@ Where:
 """
 function brinson_attribution(X::TimeSeries.TimeArray, w::VecNum, wb::VecNum,
                              asset_classes::DataFrames.DataFrame, col,
-                             date0::Option{<:Dates.AbstractTime} = nothing,
-                             date1::Option{<:Dates.AbstractTime} = nothing)
+                             ts_first::Option{<:Dates.AbstractTime} = nothing,
+                             ts_last::Option{<:Dates.AbstractTime} = nothing)
     assert_unique_timestamps(X, "asset prices (X)")
     ts = TimeSeries.timestamp(X)
-    assert_timestamp_type(eltype(ts), typeof(date0), :date0)
-    assert_timestamp_type(eltype(ts), typeof(date1), :date1)
+    assert_timestamp_type(eltype(ts), typeof(ts_first), :ts_first)
+    assert_timestamp_type(eltype(ts), typeof(ts_last), :ts_last)
     #! The timestamps of a TimeArray are sorted, and the check above refuses a repeated one,
     #! so each bound is a binary search for one row. A missing bound is the first or the last timestamp, whose search gives the
     #! first or the last position.
-    idx1 = searchsortedfirst(ts, something(date0, first(ts)))
-    idx2 = searchsortedlast(ts, something(date1, last(ts)))
+    idx1 = searchsortedfirst(ts, something(ts_first, first(ts)))
+    idx2 = searchsortedlast(ts, something(ts_last, last(ts)))
     @argcheck(idx1 <= idx2,
-              ArgumentError("the attribution window from date0 = $(date0) to date1 = $(date1) holds no observation of X, whose timestamps run from $(first(ts)) to $(last(ts)). Give a window that holds at least one observation."))
+              ArgumentError("the attribution window from ts_first = $(ts_first) to ts_last = $(ts_last) holds no observation of X, whose timestamps run from $(first(ts)) to $(last(ts)). Give a window that holds at least one observation."))
 
     ret = vec(values(X[idx2]) ./ values(X[idx1]) .- 1)
     ret_b = LinearAlgebra.dot(ret, wb)
@@ -113,8 +113,8 @@ function brinson_attribution(X::TimeSeries.TimeArray, w::VecNum, wb::VecNum,
     unique_classes = unique(classes)
 
     df = DataFrames.DataFrame(;
-                              index = ["Asset Allocation", "Security Selection",
-                                       "Interaction", "Total Excess Return"])
+                              effect = ["Asset Allocation", "Security Selection",
+                                        "Interaction", "Total Excess Return"])
 
     # Precompute class membership matrix for efficiency
     sets_mat = [class_j == class_i for class_j in classes, class_i in unique_classes]

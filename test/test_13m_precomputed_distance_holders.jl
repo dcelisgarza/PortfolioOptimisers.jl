@@ -17,7 +17,7 @@ const PO = PortfolioOptimisers
 const PDH_SLV = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
                        check_sol = (; allow_local = true, allow_almost = true),
                        settings = Dict("verbose" => false))
-const PDH_CD = Distance(; alg = CanonicalDistance())
+const PDH_CD = Distance(; transform = CanonicalDistance())
 const PDH_QUIET = NullLogger()
 
 # Ten assets for the drop of a `NaN` asset, and twenty assets in two blocks of ten for the
@@ -128,12 +128,11 @@ end
 end
 
 @testset "A LoGo inside a prior reads the names of the prior (#2527, row 5)" begin
-    logo(de) = MatrixProcessing(; alg = LoGo(; de = de))
+    logo(de) = MatrixProcessing(; custom = LoGo(; de = de))
     pe(de) = EmpiricalPrior(; ce = PortfolioOptimisersCovariance(; mp = logo(de)))
     nco(de) = NestedClustered(;
                               cle = ClustersEstimator(;
-                                                      onc = OptimalNumberClusters(;
-                                                                                  alg = 2)),
+                                                      onc = OptimalNumberClusters(; k = 2)),
                               opti = pdh_mr(; pe = pe(de)), opto = pdh_mr())
     w = optimise(nco(pdh_named(PDH_D20, PDH_NX20)), PDH_RD20).w
     @test w ≈ optimise(nco(PDH_CD), PDH_RD20).w
@@ -190,7 +189,7 @@ end
                                             PDH_RDS)
     # The clustering of an asset selection, on the returns that a Pipeline step passes.
     sel(de) = RedundancySelector(;
-                                 alg = ClusterGroups(; cle = ClustersEstimator(; de = de)),
+                                 rule = ClusterGroups(; cle = ClustersEstimator(; de = de)),
                                  score = SCM())
     @test fit_preprocessing(sel(Dn), PDH_RDS).nx == fit_preprocessing(sel(Ds), PDH_RDS).nx
     @test_throws DimensionMismatch fit_preprocessing(sel(PrecomputedDistance(; D = PDH_D20)),

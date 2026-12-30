@@ -130,7 +130,7 @@ The member reads no Panel Field and fits nothing, so it does not read `rd`.
 
 # Returns
 
-  - `rf::CustomValueReturnForecastResult`: The stated forecast.
+  - `forecast::CustomValueReturnForecastResult`: The stated forecast.
 
 # Examples
 

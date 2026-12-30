@@ -226,7 +226,7 @@
         @test optimise(Blend(; members = f2), rd).w ≈ p1.res.w
         # A fold of a prediction is held in each fold of a cross-validation, and a view of
         # the Blend keeps it, because its weights carry the names of its assets.
-        ck = cross_val_predict(Blend(; members = f2, ex = seq), rd, KFold(; n = 2))
+        ck = cross_val_predict(Blend(; members = f2, ex = seq), rd, KFold(; n_folds = 2))
         @test all(p.res.w ≈ p1.res.w for p in ck.pred)
         @test PO.port_opt_view(Blend(; members = f2), 1:4, X).members[2] === f2[2]
         # A finite allocation Result is read by position, so a view refuses it as it
@@ -239,7 +239,7 @@
                                                                 members = [ga,
                                                                            InverseVolatility()],
                                                                 ex = seq), rd,
-                                                          KFold(; n = 2); cols = 1:4)
+                                                          KFold(; n_folds = 2); cols = 1:4)
         # A zero Combination Weight leaves a member out.
         pz = predict(Blend(; members = [preds[1], Blend(; members = preds[2:3])],
                            scale = [1, 0]), rd)

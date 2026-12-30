@@ -1230,7 +1230,7 @@ each channel has its own method head.
 The macro works with `@concrete`. Put `@propagatable` on the outside:
 
 ```julia
-@propagatable @concrete struct MyMeasure <: RiskMeasure
+@propagatable @concrete struct MyMeasure <: AbstractRiskMeasure
     @pprop @wprop w       # prior factory selects pr.w; ObsWeights factory fills w
     @pprop sigma          # prior-selected from pr.sigma
     @fprop alg            # threaded (recursed) with pr / args

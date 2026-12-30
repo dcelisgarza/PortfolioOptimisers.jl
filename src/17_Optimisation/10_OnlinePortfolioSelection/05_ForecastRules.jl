@@ -191,7 +191,7 @@ function forecast_relative(::AbstractExpectedReturnsEstimator, st::ForecasterSta
     t = size(rows.X, 1)
     me = if shared_row_finite(shared_benchmark(rows.B, projection_step_source(step)), t)
         partial_fit!(st.me, view(head_frame_returns(rows, step), t, :);
-                     active_mask = last_active_mask(rows.pnl))
+                     amsk = last_active_mask(rows.pnl))
     else
         st.me
     end
@@ -381,7 +381,7 @@ end
 function scale_relative(scale::AbstractPriceLevelStatistic, x::AbstractVector,
                         rows::Option{<:ReturnsResult}, step::Option{<:ProjectionStep})
     flat = () -> fill(one(eltype(x)), length(x))
-    return refit_rows(PriceLevelExpectedReturns(; alg = scale), rows, x, step
+    return refit_rows(PriceLevelExpectedReturns(; stat = scale), rows, x, step
                       ) do me, X, pnl, vols
         if isempty(X)
             return flat()
@@ -467,8 +467,8 @@ Keywords correspond to the struct's fields. The rule needs the larger of the row
 julia> ForecastReversion()
 ForecastReversion
      me ┼ PriceLevelExpectedReturns
-        │   alg ┼ MovingAverage
-        │       │   window ┴ Int64: 5
+        │   stat ┼ MovingAverage
+        │        │   window ┴ Int64: 5
     eps ┼ Int64: 10
   scale ┼ nothing
    proj ┴ EuclideanProjection()
@@ -602,8 +602,8 @@ The algorithm of [lihoi2012](@citet) takes `eps > 1` and `window >= 3`, and the 
 julia> MovingAverageReversion(; window = 3)
 ForecastReversion
      me ┼ PriceLevelExpectedReturns
-        │   alg ┼ MovingAverage
-        │       │   window ┴ Int64: 3
+        │   stat ┼ MovingAverage
+        │        │   window ┴ Int64: 3
     eps ┼ Int64: 10
   scale ┼ nothing
    proj ┴ EuclideanProjection()
@@ -625,8 +625,8 @@ function MovingAverageReversion(; window::Integer = 5, eps::Real = 10,
                                 proj::EuclideanProjection = EuclideanProjection())::ForecastReversion
     return ForecastReversion(;
                              me = PriceLevelExpectedReturns(;
-                                                            alg = MovingAverage(;
-                                                                                window = window)),
+                                                            stat = MovingAverage(;
+                                                                                 window = window)),
                              eps = eps, proj = proj)
 end
 """
@@ -644,8 +644,8 @@ The average starts at the first price, as the expansion of Equation 2 of [li2015
 julia> ExponentialMovingAverageReversion()
 ForecastReversion
      me ┼ PriceLevelExpectedReturns
-        │   alg ┼ ExponentialMovingAverage
-        │       │   alpha ┴ Float64: 0.5
+        │   stat ┼ ExponentialMovingAverage
+        │        │   alpha ┴ Float64: 0.5
     eps ┼ Int64: 10
   scale ┼ nothing
    proj ┴ EuclideanProjection()
@@ -666,18 +666,18 @@ function ExponentialMovingAverageReversion(; alpha::Real = 0.5, eps::Real = 10,
                                            proj::EuclideanProjection = EuclideanProjection())::ForecastReversion
     return ForecastReversion(;
                              me = PriceLevelExpectedReturns(;
-                                                            alg = ExponentialMovingAverage(;
-                                                                                           alpha = alpha)),
+                                                            stat = ExponentialMovingAverage(;
+                                                                                            alpha = alpha)),
                              eps = eps, proj = proj)
 end
 """
-    RobustMedianReversion(; window::Integer = 5, eps::Real = 5, iters::Integer = 100, tol::Real = 1e-8, proj::EuclideanProjection = EuclideanProjection())
+    RobustMedianReversion(; window::Integer = 5, eps::Real = 5, max_iters::Integer = 100, tol::Real = 1e-8, proj::EuclideanProjection = EuclideanProjection())
 
 Builds the robust median reversion, RMR.
 
 It is the rule of [huang2013](@citet). It is a [`ForecastReversion`](@ref) whose forecast is the [`SpatialMedian`](@ref) of the last `window` price levels over the last price. The defaults `window = 5` and `eps = 5` are the values of Section 5.1 of [huang2013](@cite). Section 4.1 of [huang2013](@cite) gives the spatial median a breakdown point of one half and the mean a breakdown point of zero, so one extreme price moves a mean without limit and moves a spatial median very little.
 
-The library reads the median on the rebuilt price path, with the last level of each asset at one. Its iteration stops by a rule different from the rule of [huang2013](@cite). [`SpatialMedian`](@ref) states both differences. Section 5.1 of [huang2013](@cite) allows 200 iterations, and the library allows `iters = 100`.
+The library reads the median on the rebuilt price path, with the last level of each asset at one. Its iteration stops by a rule different from the rule of [huang2013](@cite). [`SpatialMedian`](@ref) states both differences. Section 5.1 of [huang2013](@cite) allows 200 iterations, and the library allows `max_iters = 100`.
 
 # Examples
 
@@ -685,10 +685,10 @@ The library reads the median on the rebuilt price path, with the last level of e
 julia> RobustMedianReversion(; window = 3)
 ForecastReversion
      me ┼ PriceLevelExpectedReturns
-        │   alg ┼ SpatialMedian
-        │       │   window ┼ Int64: 3
-        │       │    iters ┼ Int64: 100
-        │       │      tol ┴ Float64: 1.0e-8
+        │   stat ┼ SpatialMedian
+        │        │      window ┼ Int64: 3
+        │        │   max_iters ┼ Int64: 100
+        │        │         tol ┴ Float64: 1.0e-8
     eps ┼ Int64: 5
   scale ┼ nothing
    proj ┴ EuclideanProjection()
@@ -704,15 +704,15 @@ ForecastReversion
 
   - $(ref_dict[:huang2013]) Section 4.1, Section 4.3 and Section 5.1, Equations 1 to 3, Proposition 2 and Algorithm 3.
 """
-function RobustMedianReversion(; window::Integer = 5, eps::Real = 5, iters::Integer = 100,
-                               tol::Real = 1e-8,
+function RobustMedianReversion(; window::Integer = 5, eps::Real = 5,
+                               max_iters::Integer = 100, tol::Real = 1e-8,
                                proj::EuclideanProjection = EuclideanProjection())::ForecastReversion
     return ForecastReversion(;
                              me = PriceLevelExpectedReturns(;
-                                                            alg = SpatialMedian(;
-                                                                                window = window,
-                                                                                iters = iters,
-                                                                                tol = tol)),
+                                                            stat = SpatialMedian(;
+                                                                                 window = window,
+                                                                                 max_iters = max_iters,
+                                                                                 tol = tol)),
                              eps = eps, proj = proj)
 end
 """
@@ -732,8 +732,8 @@ With `eps = 50` the forecast return is below the target at every step, so the st
 julia> ReweightedPriceRelativeTracking()
 ForecastReversion
      me ┼ PriceLevelExpectedReturns
-        │   alg ┼ ReweightedPriceRelative
-        │       │   theta ┴ Float64: 0.8
+        │   stat ┼ ReweightedPriceRelative
+        │        │   theta ┴ Float64: 0.8
     eps ┼ Int64: 50
   scale ┼ MovingAverage
         │   window ┴ Int64: 5
@@ -756,8 +756,8 @@ function ReweightedPriceRelativeTracking(; window::Integer = 5, theta::Real = 0.
                                          proj::EuclideanProjection = EuclideanProjection())::ForecastReversion
     return ForecastReversion(;
                              me = PriceLevelExpectedReturns(;
-                                                            alg = ReweightedPriceRelative(;
-                                                                                          theta = theta)),
+                                                            stat = ReweightedPriceRelative(;
+                                                                                           theta = theta)),
                              eps = eps, scale = MovingAverage(; window = window),
                              proj = proj)
 end
@@ -776,9 +776,9 @@ The adaptive variant of Algorithm 5 of [caiye2019](@cite), GWR-A, chooses `tau` 
 julia> GaussianWeightingReversion()
 ForecastReversion
      me ┼ PriceLevelExpectedReturns
-        │   alg ┼ GaussianWeightedDoubleEstimate
-        │       │   tau ┼ Float64: 2.8
-        │       │     t ┴ Float64: 0.005
+        │   stat ┼ GaussianWeightedDoubleEstimate
+        │        │   tau ┼ Float64: 2.8
+        │        │     t ┴ Float64: 0.005
     eps ┼ Int64: 50
   scale ┼ nothing
    proj ┴ EuclideanProjection()
@@ -797,9 +797,9 @@ function GaussianWeightingReversion(; tau::Real = 2.8, t::Real = 0.005, eps::Rea
                                     proj::EuclideanProjection = EuclideanProjection())::ForecastReversion
     return ForecastReversion(;
                              me = PriceLevelExpectedReturns(;
-                                                            alg = GaussianWeightedDoubleEstimate(;
-                                                                                                 tau = tau,
-                                                                                                 t = t)),
+                                                            stat = GaussianWeightedDoubleEstimate(;
+                                                                                                  tau = tau,
+                                                                                                  t = t)),
                              eps = eps, proj = proj)
 end
 """
@@ -817,17 +817,17 @@ It is the rule of [guanan2019](@citet). It is a [`ForecastReversion`](@ref) whos
 julia> LocalAdaptiveLearning()
 ForecastReversion
      me ┼ PriceLevelExpectedReturns
-        │   alg ┼ TrendSwitch
-        │       │      test ┼ RegressionSlope
-        │       │           │   window ┼ Int64: 5
-        │       │           │        t ┼ Float64: 0.1
-        │       │           │   lambda ┴ Int64: 0
-        │       │    rising ┼ WindowPeak
-        │       │           │   window ┴ Int64: 5
-        │       │      flat ┼ ExponentialMovingAverage
-        │       │           │   alpha ┴ Float64: 0.5
-        │       │   falling ┼ ExponentialMovingAverage
-        │       │           │   alpha ┴ Float64: 0.5
+        │   stat ┼ TrendSwitch
+        │        │      test ┼ RegressionSlope
+        │        │           │   window ┼ Int64: 5
+        │        │           │        t ┼ Float64: 0.1
+        │        │           │   lambda ┴ Int64: 0
+        │        │    rising ┼ WindowPeak
+        │        │           │   window ┴ Int64: 5
+        │        │      flat ┼ ExponentialMovingAverage
+        │        │           │   alpha ┴ Float64: 0.5
+        │        │   falling ┼ ExponentialMovingAverage
+        │        │           │   alpha ┴ Float64: 0.5
     eps ┼ Int64: 10
   scale ┼ nothing
    proj ┴ EuclideanProjection()
@@ -849,7 +849,7 @@ function LocalAdaptiveLearning(; window::Integer = 5, alpha::Real = 0.5, t::Real
     ema = ExponentialMovingAverage(; alpha = alpha)
     alg = TrendSwitch(; test = RegressionSlope(; window = window, t = t, lambda = lambda),
                       rising = WindowPeak(; window = window), flat = ema, falling = ema)
-    return ForecastReversion(; me = PriceLevelExpectedReturns(; alg = alg), eps = eps,
+    return ForecastReversion(; me = PriceLevelExpectedReturns(; stat = alg), eps = eps,
                              proj = proj)
 end
 """
@@ -900,7 +900,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     ForecastTracking(;
-        me::Union{AbstractExpectedReturnsEstimator, Online} = PriceLevelExpectedReturns(; alg = WindowPeak()),
+        me::Union{AbstractExpectedReturnsEstimator, Online} = PriceLevelExpectedReturns(; stat = WindowPeak()),
         eps::Real = 100,
         proj::EuclideanProjection = EuclideanProjection()
     ) -> ForecastTracking
@@ -919,8 +919,8 @@ Keywords correspond to the struct's fields. The rule needs the rows that `me` ne
 julia> ForecastTracking()
 ForecastTracking
     me ┼ PriceLevelExpectedReturns
-       │   alg ┼ WindowPeak
-       │       │   window ┴ Int64: 5
+       │   stat ┼ WindowPeak
+       │        │   window ┴ Int64: 5
    eps ┼ Int64: 100
   proj ┴ EuclideanProjection()
 ```
@@ -967,7 +967,7 @@ function ForecastTracking(me::Online, ::Real, ::EuclideanProjection)
 end
 function ForecastTracking(;
                           me::Union{AbstractExpectedReturnsEstimator, Online} = PriceLevelExpectedReturns(;
-                                                                                                          alg = WindowPeak()),
+                                                                                                          stat = WindowPeak()),
                           eps::Real = 100,
                           proj::EuclideanProjection = EuclideanProjection())::ForecastTracking
     return ForecastTracking(me, eps, proj)
@@ -993,8 +993,8 @@ At `eps = 100` the answer almost always puts all the wealth on the asset with th
 julia> PeakPriceTracking()
 ForecastTracking
     me ┼ PriceLevelExpectedReturns
-       │   alg ┼ WindowPeak
-       │       │   window ┴ Int64: 5
+       │   stat ┼ WindowPeak
+       │        │   window ┴ Int64: 5
    eps ┼ Int64: 100
   proj ┴ EuclideanProjection()
 ```
@@ -1012,8 +1012,8 @@ function PeakPriceTracking(; window::Integer = 5, eps::Real = 100,
                            proj::EuclideanProjection = EuclideanProjection())::ForecastTracking
     return ForecastTracking(;
                             me = PriceLevelExpectedReturns(;
-                                                           alg = WindowPeak(;
-                                                                            window = window)),
+                                                           stat = WindowPeak(;
+                                                                             window = window)),
                             eps = eps, proj = proj)
 end
 """
@@ -1031,13 +1031,13 @@ It is the rule of [lai2018aictr](@citet). It is a [`ForecastTracking`](@ref) who
 julia> AdaptiveInputCompositeTrend()
 ForecastTracking
     me ┼ PriceLevelExpectedReturns
-       │   alg ┼ CompositeTrend
-       │       │   trends ┼ 3-element Vector{PortfolioOptimisers.AbstractPriceLevelStatistic}
-       │       │          │ MovingAverage ⋯
-       │       │          │ ExponentialMovingAverage ⋯
-       │       │          │ WindowPeak ⋯
-       │       │   window ┼ Int64: 5
-       │       │   sigma2 ┴ Float64: 0.0025
+       │   stat ┼ CompositeTrend
+       │        │   trends ┼ 3-element Vector{PortfolioOptimisers.AbstractPriceLevelStatistic}
+       │        │          │ MovingAverage ⋯
+       │        │          │ ExponentialMovingAverage ⋯
+       │        │          │ WindowPeak ⋯
+       │        │   window ┼ Int64: 5
+       │        │   sigma2 ┴ Float64: 0.0025
    eps ┼ Int64: 1000
   proj ┴ EuclideanProjection()
 ```
@@ -1059,7 +1059,7 @@ function AdaptiveInputCompositeTrend(; window::Integer = 5, alpha::Real = 0.5,
                                    ExponentialMovingAverage(; alpha = alpha),
                                    WindowPeak(; window = window)], window = window,
                          sigma2 = sigma2)
-    return ForecastTracking(; me = PriceLevelExpectedReturns(; alg = alg), eps = eps,
+    return ForecastTracking(; me = PriceLevelExpectedReturns(; stat = alg), eps = eps,
                             proj = proj)
 end
 """
@@ -1077,16 +1077,16 @@ The rising branch of Equation 7 of [dai2022tppt](@cite) cannot be computed as pr
 julia> TrendPromotePriceTracking()
 ForecastTracking
     me ┼ PriceLevelExpectedReturns
-       │   alg ┼ TrendSwitch
-       │       │      test ┼ PairwiseSlopeSum
-       │       │           │   window ┴ Int64: 5
-       │       │    rising ┼ TruncatedExponentialMovingAverage
-       │       │           │    alpha ┼ Float64: 0.5
-       │       │           │   window ┴ Int64: 5
-       │       │      flat ┼ LaggedPrice
-       │       │           │   lag ┴ Int64: 0
-       │       │   falling ┼ WindowPeak
-       │       │           │   window ┴ Int64: 5
+       │   stat ┼ TrendSwitch
+       │        │      test ┼ PairwiseSlopeSum
+       │        │           │   window ┴ Int64: 5
+       │        │    rising ┼ TruncatedExponentialMovingAverage
+       │        │           │    alpha ┼ Float64: 0.5
+       │        │           │   window ┴ Int64: 5
+       │        │      flat ┼ LaggedPrice
+       │        │           │   lag ┴ Int64: 0
+       │        │   falling ┼ WindowPeak
+       │        │           │   window ┴ Int64: 5
    eps ┼ Int64: 100
   proj ┴ EuclideanProjection()
 ```
@@ -1109,7 +1109,7 @@ function TrendPromotePriceTracking(; window::Integer = 5, alpha::Real = 0.5,
                                                                  window = window),
                       flat = LaggedPrice(; lag = 0),
                       falling = WindowPeak(; window = window))
-    return ForecastTracking(; me = PriceLevelExpectedReturns(; alg = alg), eps = eps,
+    return ForecastTracking(; me = PriceLevelExpectedReturns(; stat = alg), eps = eps,
                             proj = proj)
 end
 """
@@ -1166,7 +1166,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     KernelTrendTracking(;
-        me::Union{AbstractExpectedReturnsEstimator, Online} = PriceLevelExpectedReturns(; alg = KernelTrendPattern()),
+        me::Union{AbstractExpectedReturnsEstimator, Online} = PriceLevelExpectedReturns(; stat = KernelTrendPattern()),
         eta::Real = 1000,
         q::Real = 6,
         proj::EuclideanProjection = EuclideanProjection()
@@ -1187,21 +1187,21 @@ Keywords correspond to the struct's fields, and the defaults `eta = 1000` and `q
 julia> KernelTrendTracking()
 KernelTrendTracking
     me ┼ PriceLevelExpectedReturns
-       │   alg ┼ KernelTrendPattern
-       │       │   window ┼ Int64: 5
-       │       │       nu ┼ Float64: 0.5
-       │       │      tgt ┼ ElasticNet
-       │       │          │      theta ┼ Float64: 0.99
-       │       │          │   strength ┼ MiddleOfPath
-       │       │          │            │   ratio ┴ Float64: 0.001
-       │       │          │        alg ┼ CoordinateDescent
-       │       │          │            │   max_iters ┼ Int64: 10000
-       │       │          │            │         tol ┴ Float64: 1.0e-10
-       │       │          │    gap_tol ┼ Float64: 1.0e-8
-       │       │          │       sdiv ┼ nothing
-       │       │          │         ve ┼ nothing
-       │       │          │          w ┼ nothing
-       │       │          │         ic ┴ nothing
+       │   stat ┼ KernelTrendPattern
+       │        │   window ┼ Int64: 5
+       │        │       nu ┼ Float64: 0.5
+       │        │   target ┼ ElasticNet
+       │        │          │           theta ┼ Float64: 0.99
+       │        │          │        strength ┼ MiddleOfPath
+       │        │          │                 │   ratio ┴ Float64: 0.001
+       │        │          │             alg ┼ CoordinateDescent
+       │        │          │                 │   max_iters ┼ Int64: 10000
+       │        │          │                 │         tol ┴ Float64: 1.0e-10
+       │        │          │         gap_tol ┼ Float64: 1.0e-8
+       │        │          │            sdiv ┼ nothing
+       │        │          │              ve ┼ nothing
+       │        │          │               w ┼ nothing
+       │        │          │   intercept_col ┴ nothing
    eta ┼ Int64: 1000
      q ┼ Int64: 6
   proj ┴ EuclideanProjection()
@@ -1248,7 +1248,7 @@ function KernelTrendTracking(me::Online, ::Real, ::Real, ::EuclideanProjection)
 end
 function KernelTrendTracking(;
                              me::Union{AbstractExpectedReturnsEstimator, Online} = PriceLevelExpectedReturns(;
-                                                                                                             alg = KernelTrendPattern()),
+                                                                                                             stat = KernelTrendPattern()),
                              eta::Real = 1000, q::Real = 6,
                              proj::EuclideanProjection = EuclideanProjection())::KernelTrendTracking
     return KernelTrendTracking(me, eta, q, proj)
@@ -1263,11 +1263,11 @@ function forecast_step(alg::KernelTrendTracking, w::AbstractVector, ::AbstractVe
     return w .+ alg.eta .* K .* dev
 end
 """
-    KernelTrendPatternTracking(; window::Integer = 5, nu::Real = 0.5, theta::Real = 0.99, ratio::Real = 1e-3, iters::Integer = 10_000, tol::Real = 1e-10, q::Real = 6, eta::Real = 1000, proj::EuclideanProjection = EuclideanProjection())
+    KernelTrendPatternTracking(; window::Integer = 5, nu::Real = 0.5, theta::Real = 0.99, ratio::Real = 1e-3, max_iters::Integer = 10_000, tol::Real = 1e-10, q::Real = 6, eta::Real = 1000, proj::EuclideanProjection = EuclideanProjection())
 
 Builds the kernel-based trend pattern tracking, KTPT.
 
-It is the rule of [lai2018ktpt](@citet). It is a [`KernelTrendTracking`](@ref) whose forecast is the [`KernelTrendPattern`](@ref) over `window` levels. `nu` mixes its initial state. An [`ElasticNet`](@ref) at `theta` gives its intermediate state, at the [`MiddleOfPath`](@ref) with the floor `ratio`. [`CoordinateDescent`](@ref) solves it, with at most `iters` sweeps stopped at `tol`.
+It is the rule of [lai2018ktpt](@citet). It is a [`KernelTrendTracking`](@ref) whose forecast is the [`KernelTrendPattern`](@ref) over `window` levels. `nu` mixes its initial state. An [`ElasticNet`](@ref) at `theta` gives its intermediate state, at the [`MiddleOfPath`](@ref) with the floor `ratio`. [`CoordinateDescent`](@ref) solves it, with at most `max_iters` sweeps stopped at `tol`.
 
 The defaults `window = 5`, `nu = 0.5`, `theta = 0.99`, `q = 6` and `eta = 1000` are the values of [lai2018ktpt](@cite). A [`KernelTrendPattern`](@ref) with another regression target goes into [`KernelTrendTracking`](@ref) directly.
 
@@ -1279,21 +1279,21 @@ The defaults `window = 5`, `nu = 0.5`, `theta = 0.99`, `q = 6` and `eta = 1000` 
 julia> KernelTrendPatternTracking(; window = 3)
 KernelTrendTracking
     me ┼ PriceLevelExpectedReturns
-       │   alg ┼ KernelTrendPattern
-       │       │   window ┼ Int64: 3
-       │       │       nu ┼ Float64: 0.5
-       │       │      tgt ┼ ElasticNet
-       │       │          │      theta ┼ Float64: 0.99
-       │       │          │   strength ┼ MiddleOfPath
-       │       │          │            │   ratio ┴ Float64: 0.001
-       │       │          │        alg ┼ CoordinateDescent
-       │       │          │            │   max_iters ┼ Int64: 10000
-       │       │          │            │         tol ┴ Float64: 1.0e-10
-       │       │          │    gap_tol ┼ Float64: 1.0e-8
-       │       │          │       sdiv ┼ nothing
-       │       │          │         ve ┼ nothing
-       │       │          │          w ┼ nothing
-       │       │          │         ic ┴ nothing
+       │   stat ┼ KernelTrendPattern
+       │        │   window ┼ Int64: 3
+       │        │       nu ┼ Float64: 0.5
+       │        │   target ┼ ElasticNet
+       │        │          │           theta ┼ Float64: 0.99
+       │        │          │        strength ┼ MiddleOfPath
+       │        │          │                 │   ratio ┴ Float64: 0.001
+       │        │          │             alg ┼ CoordinateDescent
+       │        │          │                 │   max_iters ┼ Int64: 10000
+       │        │          │                 │         tol ┴ Float64: 1.0e-10
+       │        │          │         gap_tol ┼ Float64: 1.0e-8
+       │        │          │            sdiv ┼ nothing
+       │        │          │              ve ┼ nothing
+       │        │          │               w ┼ nothing
+       │        │          │   intercept_col ┴ nothing
    eta ┼ Int64: 1000
      q ┼ Int64: 6
   proj ┴ EuclideanProjection()
@@ -1313,15 +1313,16 @@ KernelTrendTracking
 """
 function KernelTrendPatternTracking(; window::Integer = 5, nu::Real = 0.5,
                                     theta::Real = 0.99, ratio::Real = 1e-3,
-                                    iters::Integer = 10_000, tol::Real = 1e-10, q::Real = 6,
-                                    eta::Real = 1000,
+                                    max_iters::Integer = 10_000, tol::Real = 1e-10,
+                                    q::Real = 6, eta::Real = 1000,
                                     proj::EuclideanProjection = EuclideanProjection())::KernelTrendTracking
     alg = KernelTrendPattern(; window = window, nu = nu,
-                             tgt = ElasticNet(; theta = theta,
-                                              strength = MiddleOfPath(; ratio = ratio),
-                                              alg = CoordinateDescent(; max_iters = iters,
-                                                                      tol = tol)))
-    return KernelTrendTracking(; me = PriceLevelExpectedReturns(; alg = alg), eta = eta,
+                             target = ElasticNet(; theta = theta,
+                                                 strength = MiddleOfPath(; ratio = ratio),
+                                                 alg = CoordinateDescent(;
+                                                                         max_iters = max_iters,
+                                                                         tol = tol)))
+    return KernelTrendTracking(; me = PriceLevelExpectedReturns(; stat = alg), eta = eta,
                                q = q, proj = proj)
 end
 """
@@ -1380,7 +1381,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     TransactionCostOptimisation(;
-        me::Union{AbstractExpectedReturnsEstimator, Online} = PriceLevelExpectedReturns(; alg = LaggedPrice()),
+        me::Union{AbstractExpectedReturnsEstimator, Online} = PriceLevelExpectedReturns(; stat = LaggedPrice()),
         eta::Real = 10,
         gamma::Real = 0.001,
         proj::EuclideanProjection = EuclideanProjection()
@@ -1401,8 +1402,8 @@ Keywords correspond to the struct's fields. The rule needs the rows that `me` ne
 julia> TransactionCostOptimisation()
 TransactionCostOptimisation
      me ┼ PriceLevelExpectedReturns
-        │   alg ┼ LaggedPrice
-        │       │   lag ┴ Int64: 1
+        │   stat ┼ LaggedPrice
+        │        │   lag ┴ Int64: 1
     eta ┼ Int64: 10
   gamma ┼ Float64: 0.001
    proj ┴ EuclideanProjection()
@@ -1452,7 +1453,7 @@ function TransactionCostOptimisation(me::Online, ::Real, ::Real, ::EuclideanProj
 end
 function TransactionCostOptimisation(;
                                      me::Union{AbstractExpectedReturnsEstimator, Online} = PriceLevelExpectedReturns(;
-                                                                                                                     alg = LaggedPrice()),
+                                                                                                                     stat = LaggedPrice()),
                                      eta::Real = 10, gamma::Real = 0.001,
                                      proj::EuclideanProjection = EuclideanProjection())::TransactionCostOptimisation
     return TransactionCostOptimisation(me, eta, gamma, proj)
@@ -1519,11 +1520,11 @@ Where:
 
 The first programme is the programme that [lai2018sspo](@citet) state. [lai2018sspo](@citet) solve it by an alternating direction iteration, which couples ``\\boldsymbol{b}`` to its soft threshold ``\\boldsymbol{g}`` by a quadratic term with no multiplier. So the fixed point of that iteration solves the second programme. `alg` chooses the iterate ``\\boldsymbol{b}``:
 
-| `alg`                                | The iterate                                       | Parameters                               | Cost of a step                                 |
-|:------------------------------------ |:------------------------------------------------- |:---------------------------------------- |:---------------------------------------------- |
-| [`L1Optimum`](@ref)                  | the optimum of the stated programme               | none                                     | ``O(N)``                                       |
-| [`HuberOptimum`](@ref)               | the fixed point of that iteration, in closed form | `lambda`, `gamma`                        | ``O(N)``, or ``O(N^2)`` when ``N \\gamma > 1`` |
-| [`AlternatingDirectionMethod`](@ref) | that iteration at its published stop              | `lambda`, `gamma`, `eta`, `iters`, `tol` | up to `iters` iterations of ``O(N)``           |
+| `alg`                                | The iterate                                       | Parameters                                   | Cost of a step                                 |
+|:------------------------------------ |:------------------------------------------------- |:-------------------------------------------- |:---------------------------------------------- |
+| [`L1Optimum`](@ref)                  | the optimum of the stated programme               | none                                         | ``O(N)``                                       |
+| [`HuberOptimum`](@ref)               | the fixed point of that iteration, in closed form | `lambda`, `gamma`                            | ``O(N)``, or ``O(N^2)`` when ``N \\gamma > 1`` |
+| [`AlternatingDirectionMethod`](@ref) | that iteration at its published stop              | `lambda`, `gamma`, `eta`, `max_iters`, `tol` | up to `max_iters` iterations of ``O(N)``       |
 
 The first programme puts the whole budget on the largest forecast. The fixed point gives every other asset at most ``\\gamma``. So its scaled projection also puts the whole budget on the largest forecast while ``N \\gamma \\leq 1 - 1 / \\zeta``, with ``N`` the number of assets. At `gamma = 0.01` and `zeta = 500`, the values of [lai2018sspo](@cite), that is up to 99 assets. With more assets, the projection of the fixed point can hold a few assets.
 
@@ -1550,7 +1551,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     ShortTermSparsePortfolio(;
-        me::Union{AbstractExpectedReturnsEstimator, Online} = PriceLevelExpectedReturns(; alg = WindowPeak()),
+        me::Union{AbstractExpectedReturnsEstimator, Online} = PriceLevelExpectedReturns(; stat = WindowPeak()),
         alg::AbstractSparsePortfolioAlgorithm = HuberOptimum(),
         zeta::Real = 500,
         proj::EuclideanProjection = EuclideanProjection()
@@ -1571,8 +1572,8 @@ Keywords correspond to the struct's fields. The defaults of `zeta` and of the pa
 julia> ShortTermSparsePortfolio()
 ShortTermSparsePortfolio
     me ┼ PriceLevelExpectedReturns
-       │   alg ┼ WindowPeak
-       │       │   window ┴ Int64: 5
+       │   stat ┼ WindowPeak
+       │        │   window ┴ Int64: 5
    alg ┼ HuberOptimum
        │   lambda ┼ Float64: 0.5
        │    gamma ┴ Float64: 0.01
@@ -1626,7 +1627,7 @@ function ShortTermSparsePortfolio(me::Online, ::AbstractSparsePortfolioAlgorithm
 end
 function ShortTermSparsePortfolio(;
                                   me::Union{AbstractExpectedReturnsEstimator, Online} = PriceLevelExpectedReturns(;
-                                                                                                                  alg = WindowPeak()),
+                                                                                                                  stat = WindowPeak()),
                                   alg::AbstractSparsePortfolioAlgorithm = HuberOptimum(),
                                   zeta::Real = 500,
                                   proj::EuclideanProjection = EuclideanProjection())::ShortTermSparsePortfolio

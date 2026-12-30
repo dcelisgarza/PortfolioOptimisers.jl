@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Returns the smallest eligible asset count of an observation of a Cross-Sectional Factor Prior.
 
-The batch fit and the carry fold refuse an observation with fewer eligible assets, through [`assert_cross_sectional_coverage`](@ref). A [`FractionOf`](@ref) in `pe.minra` is a part of the `N` assets of the window, and rounds up by default with [`cross_sectional_least_count`](@ref).
+The batch fit and the carry fold refuse an observation with fewer eligible assets, through [`assert_cross_sectional_coverage`](@ref). A [`FractionOf`](@ref) in `pe.min_assets` is a part of the `N` assets of the window, and rounds up by default with [`cross_sectional_least_count`](@ref).
 
 # Arguments
 
@@ -13,7 +13,7 @@ The batch fit and the carry fold refuse an observation with fewer eligible asset
 
 # Returns
 
-  - `minra::Integer`: The count that `pe.minra` gives over `N` assets, or `max(2K, 30)` when it is `nothing`.
+  - `min_assets::Integer`: The count that `pe.min_assets` gives over `N` assets, or `max(2K, 30)` when it is `nothing`.
 
 # Related
 
@@ -23,7 +23,11 @@ The batch fit and the carry fold refuse an observation with fewer eligible asset
 """
 function cross_sectional_minra(pe::CrossSectionalFactorPrior, K::Integer,
                                N::Integer)::Integer
-    return isnothing(pe.minra) ? max(2 * K, 30) : cross_sectional_least_count(pe.minra, N)
+    return if isnothing(pe.min_assets)
+        max(2 * K, 30)
+    else
+        cross_sectional_least_count(pe.min_assets, N)
+    end
 end
 """
     cross_sectional_live_dropped(dc::Nothing, lv::AbstractVector{Bool}) -> Nothing
@@ -100,7 +104,7 @@ end
 
 Mark each Unfitted Factor Return of the regression of a [`CrossSectionalFactorPrior`](@ref): each pair of observation and estimated factor whose return the fit states with no data.
 
-The fit of an observation regresses on its design, changed by the Unseen Member rule and by the columns that [`DependentColumnDrop`](@ref) dropped, and maps the coefficients to the factor returns with the composed change ``\\mathbf{C}_{t}``, as [`cs_dropped_design`](@ref) states. A coefficient reads data when its column of the design is not zero at a pair of positive weight. A factor return is unfitted when every coefficient that it reads reads no data. So a factor that no asset of the sample loads on, an Unseen Member under [`ZeroUnseenMember`](@ref) and a dropped column are unfitted, whatever value the solve gives them. A member that carries the zero-sum condition of an observation whose dropped member is unseen reads the other members, so it is fitted.
+The fit of an observation regresses on its design, changed by the Unseen Member rule and by the columns that [`DependentColumnDrop`](@ref) dropped, and maps the coefficients to the factor returns with the composed change ``\\mathbf{C}_{t}``, as [`cross_sectional_dropped_design`](@ref) states. A coefficient reads data when its column of the design is not zero at a pair of positive weight. A factor return is unfitted when every coefficient that it reads reads no data. So a factor that no asset of the sample loads on, an Unseen Member under [`ZeroUnseenMember`](@ref) and a dropped column are unfitted, whatever value the solve gives them. A member that carries the zero-sum condition of an observation whose dropped member is unseen reads the other members, so it is fitted.
 
 # Mathematical definition
 
@@ -120,7 +124,7 @@ Where:
 
 # Algorithm
 
- 1. The method with a rule reduces `B` through `fcb` with [`reduce_exposures`](@ref), changes the design with [`unseen_member_design`](@ref) under `rule`, and drops the columns of `dc` with [`cs_dropped_design`](@ref), giving `dd`. The batch fit holds the design already, and calls the method over `dd`.
+ 1. The method with a rule reduces `B` through `fcb` with [`reduce_exposures`](@ref), changes the design with [`unseen_member_design`](@ref) under `rule`, and drops the columns of `dc` with [`cross_sectional_dropped_design`](@ref), giving `dd`. The batch fit holds the design already, and calls the method over `dd`.
  2. For each observation, mark each column of `dd.B` that is not zero at a pair of positive weight in `W`.
  3. Read the change of the observation with [`unseen_member_change_at`](@ref). Without one, mark each factor whose own column has no data. With one, mark each factor whose row of the change reads only columns with no data.
 
@@ -141,14 +145,14 @@ Where:
 
   - [`CrossSectionalRegression`](@ref)
   - [`unfitted_factor_returns`](@ref)
-  - [`cs_dropped_design`](@ref)
+  - [`cross_sectional_dropped_design`](@ref)
   - [`unseen_member_design`](@ref)
 """
 function cross_sectional_unfitted(rule::AbstractUnseenMemberRule,
                                   fcb::Option{<:FactorFamilyBasis}, B::Arr3Num, W::MatNum,
                                   dc::Option{<:AbstractMatrix{Bool}})::BitMatrix
     ud = unseen_member_design(rule, fcb, B, reduce_exposures(fcb, B), W)
-    return cross_sectional_unfitted(cs_dropped_design(ud.Z, ud.P, dc), W)
+    return cross_sectional_unfitted(cross_sectional_dropped_design(ud.Z, ud.P, dc), W)
 end
 function cross_sectional_unfitted(dd::ChangedDesign, W::MatNum)::BitMatrix
     B = dd.B

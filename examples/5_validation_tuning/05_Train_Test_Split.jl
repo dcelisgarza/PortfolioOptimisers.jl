@@ -291,7 +291,7 @@ throws an error for a pipeline with a split.
 gscv = GridSearchCrossValidation(Dict("returns" =>
                                           [PricesToReturns(; ret_method = :simple),
                                            PricesToReturns(; ret_method = :log)]);
-                                 cv = KFold(; n = 3), r = SCM())
+                                 cv = KFold(; n_folds = 3), r = SCM())
 
 try
     search_cross_validation(pipe, gscv, pr)

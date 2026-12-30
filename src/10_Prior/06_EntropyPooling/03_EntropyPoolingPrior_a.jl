@@ -1,6 +1,6 @@
 """
     ep_evar(x::VecNum, w::VecNum, alpha::Number; args::Tuple = (),
-            kwargs::NamedTuple = (;), zlo_frac::Option{<:Number} = nothing) -> EntropicValueatRiskDualMinimum
+            kwargs::NamedTuple = (;), z_lb_frac::Option{<:Number} = nothing) -> EntropicValueatRiskDualMinimum
 
 Compute the sample entropic value at risk of a loss series and the dual variable that attains it.
 
@@ -15,7 +15,7 @@ Compute the sample entropic value at risk of a loss series and the dual variable
 # Algorithm
 
  1. Normalise the observation probabilities in the logarithmic domain. The result is `lw`.
- 2. Bracket the dual variable. The upper end `hi` is `(maximum(x) - dot(w, x)) / log(inv(alpha))`. When `hi` is not positive, `eps` of its type replaces it. The lower end is `hi * zlo_frac`.
+ 2. Bracket the dual variable. The upper end `hi` is `(maximum(x) - dot(w, x)) / log(inv(alpha))`. When `hi` is not positive, `eps` of its type replaces it. The lower end is `hi * z_lb_frac`.
  3. Minimise the objective over the bracket with [`Optim.jl`](https://julianlsolvers.github.io/Optim.jl/stable/). Each evaluation uses `LogExpFunctions.logsumexp`, so a small `z` does not overflow.
  4. Return the minimum as `evar`, and the minimiser as `z`.
 
@@ -26,11 +26,11 @@ Compute the sample entropic value at risk of a loss series and the dual variable
   - `alpha`: The significance level.
   - $(arg_dict[:optargs]) An empty `args` gives `Optim.Brent()`, which `Optim.optimize` selects for a bracketed scalar minimisation.
   - $(arg_dict[:optkwargs])
-  - `zlo_frac`: The lower end of the bracket of the dual variable, as a fraction of the upper end. `nothing` gives `sqrt(eps(T))` for the element type `T`. The caller cannot state this value, because the type comes from the data. Above the upper end, `(maximum(x) - dot(w, x)) / log(inv(alpha))`, the objective is larger than `maximum(x)`, which is an upper bound of the EVaR. This is a proof, so the upper end is fixed and only the lower end is a parameter.
+  - `z_lb_frac`: The lower end of the bracket of the dual variable, as a fraction of the upper end. `nothing` gives `sqrt(eps(T))` for the element type `T`. The caller cannot state this value, because the type comes from the data. Above the upper end, `(maximum(x) - dot(w, x)) / log(inv(alpha))`, the objective is larger than `maximum(x)`, which is an upper bound of the EVaR. This is a proof, so the upper end is fixed and only the lower end is a parameter.
 
 # Validation
 
-  - `0 < zlo_frac < 1`.
+  - `0 < z_lb_frac < 1`.
   - The search converges. It is a bracketed scalar minimisation of a convex function, so it fails only when `args` or `kwargs` stop it early.
 
 # Returns
@@ -50,7 +50,7 @@ Compute the sample entropic value at risk of a loss series and the dual variable
   - $(ref_dict[:EPTail]) Section 2.3, Equation 7.
 """
 function ep_evar(x::VecNum, w::VecNum, alpha::Number; args::Tuple = (),
-                 kwargs::NamedTuple = (;), zlo_frac::Option{<:Number} = nothing)
+                 kwargs::NamedTuple = (;), z_lb_frac::Option{<:Number} = nothing)
     lw = log.(w)
     lw .-= LogExpFunctions.logsumexp(lw)
     ila = -log(alpha)
@@ -58,14 +58,14 @@ function ep_evar(x::VecNum, w::VecNum, alpha::Number; args::Tuple = (),
         return z * (LogExpFunctions.logsumexp(lw .+ x ./ z) + ila)
     end
     hi = (maximum(x) - LinearAlgebra.dot(exp.(lw), x)) / ila
-    ehi = eps(typeof(hi))
-    hi = ifelse(hi > zero(hi), hi, ehi)
+    e_hi = eps(typeof(hi))
+    hi = ifelse(hi > zero(hi), hi, e_hi)
     # The default lower end is the one the element type states, which a caller that holds no
     # data cannot, so `nothing` resolves here rather than in the view that carries it.
-    zlo_frac = isnothing(zlo_frac) ? sqrt(ehi) : zlo_frac
-    @argcheck(zero(zlo_frac) < zlo_frac < one(zlo_frac),
-              DomainError(zlo_frac, "zlo_frac must be in (0, 1)"))
-    lo = hi * zlo_frac
+    z_lb_frac = isnothing(z_lb_frac) ? sqrt(e_hi) : z_lb_frac
+    @argcheck(zero(z_lb_frac) < z_lb_frac < one(z_lb_frac),
+              DomainError(z_lb_frac, "z_lb_frac must be in (0, 1)"))
+    lo = hi * z_lb_frac
     res = Optim.optimize(f, lo, hi, args...; kwargs...)
     @argcheck(Optim.converged(res),
               ErrorException("The search for the sample EVaR did not converge. Relax the `args` and `kwargs` of the view group, or leave them empty to take the defaults."))
@@ -287,7 +287,7 @@ Where:
   - `kappa`: The deformation parameter, in `(0, 1)`.
   - $(arg_dict[:optargs]) They go to both searches. An empty `args` gives `Optim.Brent()`, which `Optim.optimize` selects for a bracketed scalar minimisation.
   - $(arg_dict[:optkwargs]) They go to both searches.
-  - `bracket`: The spans of the searches, or `nothing` for the default spans of [`RelativisticValueatRiskViewBracket`](@ref). This function reads `log_zlo` and `log_zhi`. They are the ends of the bracket of the logarithm of the dual variable, as offsets from the logarithm of the loss range. They are a margin and not a proof, so widen one if the minimiser is at an end of the bracket. [`ep_rlvar_shift`](@ref) reads `tspan`.
+  - `bracket`: The spans of the searches, or `nothing` for the default spans of [`RelativisticValueatRiskViewBracket`](@ref). This function reads `log_z_lb` and `log_z_ub`. They are the ends of the bracket of the logarithm of the dual variable, as offsets from the logarithm of the loss range. They are a margin and not a proof, so widen one if the minimiser is at an end of the bracket. [`ep_rlvar_shift`](@ref) reads `tspan`.
 
 # Validation
 
@@ -299,7 +299,7 @@ Where:
 
 # Algorithm
 
- 1. Minimise over the logarithm of the dual variable with [`Optim.jl`](https://julianlsolvers.github.io/Optim.jl/stable/). The bracket goes from `exp(log_zlo)` to `exp(log_zhi)` times the loss range, which is about `2e-9` to about `2e4` for the default bracket. The objective is convex in the pair, so the partial minimum over the shift is convex in the dual variable. The logarithm is increasing, so the function of the outer minimisation is unimodal, but it is not convex in general.
+ 1. Minimise over the logarithm of the dual variable with [`Optim.jl`](https://julianlsolvers.github.io/Optim.jl/stable/). The bracket goes from `exp(log_z_lb)` to `exp(log_z_ub)` times the loss range, which is about `2e-9` to about `2e4` for the default bracket. The objective is convex in the pair, so the partial minimum over the shift is convex in the dual variable. The logarithm is increasing, so the function of the outer minimisation is unimodal, but it is not convex in general.
  2. Minimise over the shift at each candidate dual variable with [`ep_rlvar_shift`](@ref).
  3. Do the inner minimisation again at the dual variable of the minimum, so that the returned shift is the shift that attains the value.
 
@@ -323,7 +323,7 @@ function ep_rlvar(x::VecNum, w::VecNum, alpha::Number, kappa::Number; args::Tupl
     # `nothing` resolves to the default bracket rather than to bare numbers, so the spans
     # are written once, in the constructor that validates them.
     bkt = something(bracket, RelativisticValueatRiskViewBracket())
-    log_zlo, log_zhi = bkt.log_zlo, bkt.log_zhi
+    log_z_lb, log_z_ub = bkt.log_z_lb, bkt.log_z_ub
     T = length(x)
     wi = w ./ sum(w)
     lnk = kappa_log(inv(alpha * T), kappa)
@@ -333,7 +333,7 @@ function ep_rlvar(x::VecNum, w::VecNum, alpha::Number, kappa::Number; args::Tupl
     lspan = log(span)
     res = Optim.optimize(u -> ep_rlvar_shift(x, wi, kappa, lnk, exp(u); args = args,
                                              kwargs = kwargs, bracket = bracket).risk,
-                         lspan + log_zlo, lspan + log_zhi, args...; kwargs...)
+                         lspan + log_z_lb, lspan + log_z_ub, args...; kwargs...)
     @argcheck(Optim.converged(res),
               ErrorException("The search for the dual variable of the sample RLVaR did not converge. Relax the `args` and `kwargs` of the view group, or leave them empty to take the defaults."))
     z = exp(Optim.minimizer(res))
@@ -385,7 +385,7 @@ function ep_rlvar_grid_row(x::VecNum, vbar::Number, t::Number, z::Number, alpha:
     return c ./ sc, (vbar - t - z * lnk) / sc
 end
 """
-    ep_row_tilt(w::VecNum, c::VecNum, b::Number; iters::Integer = 200)
+    ep_row_tilt(w::VecNum, c::VecNum, b::Number; max_iters::Integer = 200)
 
 Tilt a probability vector so that one linear row holds with equality, at the smallest relative entropy.
 
@@ -407,11 +407,11 @@ The value of the row under the tilt decreases strictly as ``\\theta`` increases,
   - `w`: The prior probabilities, which sum to one.
   - `c`: The coefficients of the row.
   - `b`: The value that the row must take.
-  - `iters::Integer = 200`: The largest number of bisection steps. The bisection also stops when the midpoint does not change. For `Float64` this happens near step 64, so the limit applies only to a number type of higher precision.
+  - `max_iters::Integer = 200`: The largest number of bisection steps. The bisection also stops when the midpoint does not change. For `Float64` this happens near step 64, so the limit applies only to a number type of higher precision.
 
 # Validation
 
-  - `iters >= 1`.
+  - `max_iters >= 1`.
 
 # Returns
 
@@ -421,7 +421,7 @@ The value of the row under the tilt decreases strictly as ``\\theta`` increases,
 
  1. Return `nothing` when `b` is outside the open range of `c` over the observations with `w > 0`.
  2. Bracket the root. Double the tilt away from zero until the value of the row crosses `b`.
- 3. Bisect the bracket until the midpoint does not change, or for `iters` steps if that comes first.
+ 3. Bisect the bracket until the midpoint does not change, or for `max_iters` steps if that comes first.
  4. Return `nothing` when the sum of the tilted weights is zero or not a number. Otherwise return the normalised weights.
 
 # Related
@@ -433,8 +433,8 @@ The value of the row under the tilt decreases strictly as ``\\theta`` increases,
 
   - $(ref_dict[:meucci2008]) Appendix A.3, Equation 90.
 """
-function ep_row_tilt(w::VecNum, c::VecNum, b::Number; iters::Integer = 200)
-    @argcheck(iters >= one(iters), DomainError(iters, "iters must be >= 1"))
+function ep_row_tilt(w::VecNum, c::VecNum, b::Number; max_iters::Integer = 200)
+    @argcheck(max_iters >= one(max_iters), DomainError(max_iters, "max_iters must be >= 1"))
     # The range is read over the support of `w`: a tilt leaves a zero prior probability at
     # zero, so a target past the support's extreme sends the doubling below to underflow
     # every `exp`, and the row to `0/0`. Issue #1260.
@@ -457,7 +457,7 @@ function ep_row_tilt(w::VecNum, c::VecNum, b::Number; iters::Integer = 200)
         thb *= 2
     end
     tha = zero(b)
-    for _ in 1:iters
+    for _ in 1:max_iters
         thm = (tha + thb) / 2
         if (thm == tha || thm == thb)
             break
@@ -470,9 +470,9 @@ function ep_row_tilt(w::VecNum, c::VecNum, b::Number; iters::Integer = 200)
 end
 """
     ep_evar_anchor(x::VecNum, w::VecNum, alpha::Number, rhs::Number, z::Number;
-                   iters::Integer = 50, tol::Number = 1e-10, tilt_iters::Integer = 200,
+                   max_iters::Integer = 50, tol::Number = 1e-10, max_tilt_iters::Integer = 200,
                    args::Tuple = (), kwargs::NamedTuple = (;),
-                   zlo_frac::Option{<:Number} = nothing) -> Option{<:EntropicValueatRiskAnchor}
+                   z_lb_frac::Option{<:Number} = nothing) -> Option{<:EntropicValueatRiskAnchor}
 
 Find the dual variable of the entropic value at risk that a posterior attains when it meets an upper-bound view.
 
@@ -485,12 +485,12 @@ A grid point states the view as one row. A posterior that makes the row tight re
   - `alpha`: The significance level.
   - `rhs`: The target entropic value at risk.
   - `z`: The dual variable at the start of the iteration.
-  - `iters::Integer = 50`: The largest number of steps of the iteration.
+  - `max_iters::Integer = 50`: The largest number of steps of the iteration.
   - `tol::Number = 1e-10`: The relative distance from the target at which the iteration stops.
-  - `tilt_iters::Integer = 200`: The largest number of bisection steps of the tilt of one row, in [`ep_row_tilt`](@ref).
+  - `max_tilt_iters::Integer = 200`: The largest number of bisection steps of the tilt of one row, in [`ep_row_tilt`](@ref).
   - $(arg_dict[:optargs])
   - $(arg_dict[:optkwargs])
-  - `zlo_frac`: The lower end of the bracket of the dual variable, as a fraction of the upper end, which goes to [`ep_evar`](@ref).
+  - `z_lb_frac`: The lower end of the bracket of the dual variable, as a fraction of the upper end, which goes to [`ep_evar`](@ref).
 
 # Returns
 
@@ -502,7 +502,7 @@ A grid point states the view as one row. A posterior that makes the row tight re
  2. Tilt the prior with [`ep_row_tilt`](@ref), so that the row is tight. Return `nothing` when no probability vector makes the row tight.
  3. Compute the dual variable again with [`ep_evar`](@ref), as the minimiser at the tilted probabilities.
  4. Stop when the entropic value at risk of the tilted probabilities is within `tol` of the target. Return the dual variable and those probabilities.
- 5. Return `nothing` if `iters` steps do not reach the target.
+ 5. Return `nothing` if `max_iters` steps do not reach the target.
 
 # Related
 
@@ -517,20 +517,20 @@ A grid point states the view as one row. A posterior that makes the row tight re
   - $(ref_dict[:EPTail]) Section 2.3, Equations 10 and 11, and footnote 9.
 """
 function ep_evar_anchor(x::VecNum, w::VecNum, alpha::Number, rhs::Number, z::Number;
-                        iters::Integer = 50, tol::Number = 1e-10, tilt_iters::Integer = 200,
-                        args::Tuple = (), kwargs::NamedTuple = (;),
-                        zlo_frac::Option{<:Number} = nothing)
-    for _ in 1:iters
+                        max_iters::Integer = 50, tol::Number = 1e-10,
+                        max_tilt_iters::Integer = 200, args::Tuple = (),
+                        kwargs::NamedTuple = (;), z_lb_frac::Option{<:Number} = nothing)
+    for _ in 1:max_iters
         c, isc = ep_evar_grid_row(x, rhs, z)
         b = alpha * isc
         if !(all(isfinite, c) && isfinite(b))
             return nothing
         end
-        q = ep_row_tilt(w, c, b; iters = tilt_iters)
+        q = ep_row_tilt(w, c, b; max_iters = max_tilt_iters)
         if isnothing(q)
             return nothing
         end
-        res = ep_evar(x, q, alpha; args = args, kwargs = kwargs, zlo_frac = zlo_frac)
+        res = ep_evar(x, q, alpha; args = args, kwargs = kwargs, z_lb_frac = z_lb_frac)
         if abs(res.evar - rhs) <= tol * abs(rhs)
             return EntropicValueatRiskAnchor(res.z, q)
         end
@@ -540,9 +540,9 @@ function ep_evar_anchor(x::VecNum, w::VecNum, alpha::Number, rhs::Number, z::Num
 end
 """
     ep_evar_grid(x::VecNum, w::VecNum, alpha::Number, op::Symbol, rhs::Number,
-                 zstar::Number, pct::Number, K::Integer; iters::Integer = 50,
-                 tol::Number = 1e-10, tilt_iters::Integer = 200, args::Tuple = (),
-                 kwargs::NamedTuple = (;), zlo_frac::Option{<:Number} = nothing)
+                 zstar::Number, pct::Number, K::Integer; max_iters::Integer = 50,
+                 tol::Number = 1e-10, max_tilt_iters::Integer = 200, args::Tuple = (),
+                 kwargs::NamedTuple = (;), z_lb_frac::Option{<:Number} = nothing)
 
 Build the grid of dual variables on which an entropic value-at-risk view is written.
 
@@ -558,12 +558,12 @@ Build the grid of dual variables on which an entropic value-at-risk view is writ
   - `zstar`: The dual variable that attains the prior EVaR of the asset.
   - `pct`: The half-width of the grid, as a fraction of the dual variable at its centre.
   - `K`: The number of grid points.
-  - `iters::Integer = 50`: The largest number of steps of the anchor.
+  - `max_iters::Integer = 50`: The largest number of steps of the anchor.
   - `tol::Number = 1e-10`: The relative distance from the target at which the anchor stops.
-  - `tilt_iters::Integer = 200`: The largest number of bisection steps of the tilt of one row, in [`ep_row_tilt`](@ref).
+  - `max_tilt_iters::Integer = 200`: The largest number of bisection steps of the tilt of one row, in [`ep_row_tilt`](@ref).
   - $(arg_dict[:optargs])
   - $(arg_dict[:optkwargs])
-  - `zlo_frac`: The lower end of the bracket of the dual variable, as a fraction of the upper end, which goes to [`ep_evar`](@ref).
+  - `z_lb_frac`: The lower end of the bracket of the dual variable, as a fraction of the upper end, which goes to [`ep_evar`](@ref).
 
 # Returns
 
@@ -587,9 +587,9 @@ Build the grid of dual variables on which an entropic value-at-risk view is writ
   - $(ref_dict[:EPTail]) Section 2.3, Equations 9 to 11, and footnote 9.
 """
 function ep_evar_grid(x::VecNum, w::VecNum, alpha::Number, op::Symbol, rhs::Number,
-                      zstar::Number, pct::Number, K::Integer; iters::Integer = 50,
-                      tol::Number = 1e-10, tilt_iters::Integer = 200, args::Tuple = (),
-                      kwargs::NamedTuple = (;), zlo_frac::Option{<:Number} = nothing)
+                      zstar::Number, pct::Number, K::Integer; max_iters::Integer = 50,
+                      tol::Number = 1e-10, max_tilt_iters::Integer = 200, args::Tuple = (),
+                      kwargs::NamedTuple = (;), z_lb_frac::Option{<:Number} = nothing)
     # EVaR is translation-equivariant and its dual variable is translation-invariant, so
     # the row of a grid point already carries the whole of the translation to the target.
     # The upper-bound half needs more: it reaches the target only where the grid holds the
@@ -599,9 +599,9 @@ function ep_evar_grid(x::VecNum, w::VecNum, alpha::Number, op::Symbol, rhs::Numb
     anc = if op == :geq
         nothing
     else
-        ep_evar_anchor(x, w, alpha, rhs, zstar; iters = iters, tol = tol,
-                       tilt_iters = tilt_iters, args = args, kwargs = kwargs,
-                       zlo_frac = zlo_frac)
+        ep_evar_anchor(x, w, alpha, rhs, zstar; max_iters = max_iters, tol = tol,
+                       max_tilt_iters = max_tilt_iters, args = args, kwargs = kwargs,
+                       z_lb_frac = z_lb_frac)
     end
     if !isnothing(anc)
         zc = anc.z
@@ -617,8 +617,8 @@ function ep_evar_grid(x::VecNum, w::VecNum, alpha::Number, op::Symbol, rhs::Numb
 end
 """
     ep_rlvar_anchor(x::VecNum, w::VecNum, alpha::Number, kappa::Number, rhs::Number,
-                    t::Number, z::Number; iters::Integer = 50, tol::Number = 1e-10,
-                    tilt_iters::Integer = 200, args::Tuple = (),
+                    t::Number, z::Number; max_iters::Integer = 50, tol::Number = 1e-10,
+                    max_tilt_iters::Integer = 200, args::Tuple = (),
                     kwargs::NamedTuple = (;),
                     bracket::Option{<:RelativisticValueatRiskViewBracket} = nothing) ->
         Option{<:RelativisticValueatRiskAnchor}
@@ -636,9 +636,9 @@ A grid point states the view as one row. A posterior that makes the row tight re
   - `rhs`: The target relativistic value at risk.
   - `t`: The shift variable at the start of the iteration.
   - `z`: The dual variable at the start of the iteration.
-  - `iters::Integer = 50`: The largest number of steps of the iteration.
+  - `max_iters::Integer = 50`: The largest number of steps of the iteration.
   - `tol::Number = 1e-10`: The relative distance from the target at which the iteration stops.
-  - `tilt_iters::Integer = 200`: The largest number of bisection steps of the tilt of one row, in [`ep_row_tilt`](@ref).
+  - `max_tilt_iters::Integer = 200`: The largest number of bisection steps of the tilt of one row, in [`ep_row_tilt`](@ref).
   - $(arg_dict[:optargs])
   - $(arg_dict[:optkwargs])
   - `bracket`: The spans of the searches, which go to [`ep_rlvar`](@ref) and [`ep_rlvar_shift`](@ref).
@@ -653,7 +653,7 @@ A grid point states the view as one row. A posterior that makes the row tight re
  2. Tilt the prior with [`ep_row_tilt`](@ref), so that the row is tight. Return `nothing` when no probability vector makes the row tight.
  3. Compute the pair again with [`ep_rlvar`](@ref), as the minimiser at the tilted probabilities.
  4. Stop when the relativistic value at risk of the tilted probabilities is within `tol` of the target. Return the pair and those probabilities.
- 5. Return `nothing` if `iters` steps do not reach the target.
+ 5. Return `nothing` if `max_iters` steps do not reach the target.
 
 # Related
 
@@ -668,16 +668,16 @@ A grid point states the view as one row. A posterior that makes the row tight re
   - $(ref_dict[:EPRLVaR]) Section 2, Equation 5.
 """
 function ep_rlvar_anchor(x::VecNum, w::VecNum, alpha::Number, kappa::Number, rhs::Number,
-                         t::Number, z::Number; iters::Integer = 50, tol::Number = 1e-10,
-                         tilt_iters::Integer = 200, args::Tuple = (),
+                         t::Number, z::Number; max_iters::Integer = 50, tol::Number = 1e-10,
+                         max_tilt_iters::Integer = 200, args::Tuple = (),
                          kwargs::NamedTuple = (;),
                          bracket::Option{<:RelativisticValueatRiskViewBracket} = nothing)
-    for _ in 1:iters
+    for _ in 1:max_iters
         c, b = ep_rlvar_grid_row(x, rhs, t, z, alpha, kappa)
         if !(all(isfinite, c) && isfinite(b))
             return nothing
         end
-        q = ep_row_tilt(w, c, b; iters = tilt_iters)
+        q = ep_row_tilt(w, c, b; max_iters = max_tilt_iters)
         if isnothing(q)
             return nothing
         end
@@ -692,7 +692,7 @@ end
 """
     ep_rlvar_grid(x::VecNum, w::VecNum, alpha::Number, kappa::Number, op::Symbol,
                   rhs::Number, zstar::Number, pv::Number, pct::Number, K::Integer;
-                  iters::Integer = 50, tol::Number = 1e-10, tilt_iters::Integer = 200,
+                  max_iters::Integer = 50, tol::Number = 1e-10, max_tilt_iters::Integer = 200,
                   args::Tuple = (), kwargs::NamedTuple = (;),
                   bracket::Option{<:RelativisticValueatRiskViewBracket} = nothing)
 
@@ -714,9 +714,9 @@ For a view with an upper-bound half, the centre of the grid is the pair that [`e
   - `pv`: The prior RLVaR of the asset.
   - `pct`: The half-width of the grid, as a fraction of the dual variable at its centre.
   - `K`: The number of grid points.
-  - `iters::Integer = 50`: The largest number of steps of the anchor.
+  - `max_iters::Integer = 50`: The largest number of steps of the anchor.
   - `tol::Number = 1e-10`: The relative distance from the target at which the anchor stops.
-  - `tilt_iters::Integer = 200`: The largest number of bisection steps of the tilt of one row, in [`ep_row_tilt`](@ref).
+  - `max_tilt_iters::Integer = 200`: The largest number of bisection steps of the tilt of one row, in [`ep_row_tilt`](@ref).
   - $(arg_dict[:optargs])
   - $(arg_dict[:optkwargs])
   - `bracket`: The spans of the searches, which go to [`ep_rlvar`](@ref) and [`ep_rlvar_shift`](@ref).
@@ -746,8 +746,9 @@ For a view with an upper-bound half, the centre of the grid is the pair that [`e
 """
 function ep_rlvar_grid(x::VecNum, w::VecNum, alpha::Number, kappa::Number, op::Symbol,
                        rhs::Number, zstar::Number, pv::Number, pct::Number, K::Integer;
-                       iters::Integer = 50, tol::Number = 1e-10, tilt_iters::Integer = 200,
-                       args::Tuple = (), kwargs::NamedTuple = (;),
+                       max_iters::Integer = 50, tol::Number = 1e-10,
+                       max_tilt_iters::Integer = 200, args::Tuple = (),
+                       kwargs::NamedTuple = (;),
                        bracket::Option{<:RelativisticValueatRiskViewBracket} = nothing)
     lnk = kappa_log(inv(alpha * length(x)), kappa)
     # RLVaR is translation-equivariant, and so is the shift that attains it: subtracting
@@ -764,8 +765,8 @@ function ep_rlvar_grid(x::VecNum, w::VecNum, alpha::Number, kappa::Number, op::S
         ep_rlvar_anchor(x, w, alpha, kappa, rhs,
                         ep_rlvar_shift(x, w, kappa, lnk, zstar; args = args,
                                        kwargs = kwargs, bracket = bracket).t - d0, zstar;
-                        iters = iters, tol = tol, tilt_iters = tilt_iters, args = args,
-                        kwargs = kwargs, bracket = bracket)
+                        max_iters = max_iters, tol = tol, max_tilt_iters = max_tilt_iters,
+                        args = args, kwargs = kwargs, bracket = bracket)
     end
     zc, wc, delta = isnothing(anc) ? (zstar, w, d0) : (anc.z, anc.w, zero(d0))
     # `K` is odd, so the centre is a grid point, and a grid of one point is the centre
@@ -1110,8 +1111,8 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    SequentialConditionalValueatRiskViewConstraint(xd, cd, xp, cp, c, b, alpha, rhs, iters, tol)
-    SequentialConditionalValueatRiskViewConstraint(; xd, cd, xp, cp, c, b, alpha, rhs, iters, tol)
+    SequentialConditionalValueatRiskViewConstraint(xd, cd, xp, cp, c, b, alpha, rhs, max_iters, tol)
+    SequentialConditionalValueatRiskViewConstraint(; xd, cd, xp, cp, c, b, alpha, rhs, max_iters, tol)
 
 Arguments and keywords correspond to the fields above.
 
@@ -1163,7 +1164,7 @@ Arguments and keywords correspond to the fields above.
     """
     $(field_dict[:ep_seq_iters])
     """
-    iters
+    max_iters
     """
     $(field_dict[:ep_seq_tol])
     """
@@ -1174,7 +1175,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Carries the two sides of a sequential entropic value-at-risk view, its surrogate row, its stopping rule, and the settings of the search for the dual variable.
 
-[`ep_add_evar_view!`](@ref) makes one of these for each view that uses [`SequentialTailView`](@ref), and reads its first surrogate row with [`ep_sequential_start`](@ref). [`ep_refine_tail_view`](@ref) then reads the row again at each posterior that [`entropy_pooling`](@ref) finds. Each read runs [`ep_evar`](@ref) once for each asset of the primal side, with `args`, `kwargs` and `zlo_frac`. [EPRLVaR](@citet) states the dual formulation of the dual side, and [EPTail](@citet) states the formula of the entropic value at risk that the primal side reads. The sequential formulation, the surrogate row and the later reads are the library's own.
+[`ep_add_evar_view!`](@ref) makes one of these for each view that uses [`SequentialTailView`](@ref), and reads its first surrogate row with [`ep_sequential_start`](@ref). [`ep_refine_tail_view`](@ref) then reads the row again at each posterior that [`entropy_pooling`](@ref) finds. Each read runs [`ep_evar`](@ref) once for each asset of the primal side, with `args`, `kwargs` and `z_lb_frac`. [EPRLVaR](@citet) states the dual formulation of the dual side, and [EPTail](@citet) states the formula of the entropic value at risk that the primal side reads. The sequential formulation, the surrogate row and the later reads are the library's own.
 
 # Fields
 
@@ -1182,10 +1183,10 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    SequentialEntropicValueatRiskViewConstraint(xd, cd, xp, cp, c, b, alpha, rhs, iters, tol,
-                                                args, kwargs, zlo_frac)
-    SequentialEntropicValueatRiskViewConstraint(; xd, cd, xp, cp, c, b, alpha, rhs, iters, tol,
-                                                args, kwargs, zlo_frac)
+    SequentialEntropicValueatRiskViewConstraint(xd, cd, xp, cp, c, b, alpha, rhs, max_iters, tol,
+                                                args, kwargs, z_lb_frac)
+    SequentialEntropicValueatRiskViewConstraint(; xd, cd, xp, cp, c, b, alpha, rhs, max_iters, tol,
+                                                args, kwargs, z_lb_frac)
 
 Arguments and keywords correspond to the fields above.
 
@@ -1239,7 +1240,7 @@ Arguments and keywords correspond to the fields above.
     """
     $(field_dict[:ep_seq_iters])
     """
-    iters
+    max_iters
     """
     $(field_dict[:ep_seq_tol])
     """
@@ -1253,9 +1254,9 @@ Arguments and keywords correspond to the fields above.
     """
     kwargs
     """
-    $(field_dict[:ep_tv_evar_zlo_frac])
+    $(field_dict[:ep_tv_evar_z_lb_frac])
     """
-    zlo_frac
+    z_lb_frac
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1271,9 +1272,9 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     SequentialRelativisticValueatRiskViewConstraint(xd, cd, xp, cp, c, b, alpha, kappa, rhs,
-                                                    iters, tol, args, kwargs, bracket)
+                                                    max_iters, tol, args, kwargs, bracket)
     SequentialRelativisticValueatRiskViewConstraint(; xd, cd, xp, cp, c, b, alpha, kappa, rhs,
-                                                    iters, tol, args, kwargs, bracket)
+                                                    max_iters, tol, args, kwargs, bracket)
 
 Arguments and keywords correspond to the fields above.
 
@@ -1330,7 +1331,7 @@ Arguments and keywords correspond to the fields above.
     """
     $(field_dict[:ep_seq_iters])
     """
-    iters
+    max_iters
     """
     $(field_dict[:ep_seq_tol])
     """
@@ -1612,8 +1613,8 @@ function ep_tail_surrogate_row(tv::SequentialConditionalValueatRiskViewConstrain
 end
 function ep_tail_surrogate_row(tv::SequentialEntropicValueatRiskViewConstraint, x::VecNum,
                                w::VecNum)
-    (; alpha, args, kwargs, zlo_frac) = tv
-    res = ep_evar(x, w, alpha; args = args, kwargs = kwargs, zlo_frac = zlo_frac)
+    (; alpha, args, kwargs, z_lb_frac) = tv
+    res = ep_evar(x, w, alpha; args = args, kwargs = kwargs, z_lb_frac = z_lb_frac)
     z = res.z
     # The exponentials are shifted by the largest loss, so the ratio does not overflow at
     # a small dual variable.
@@ -1630,7 +1631,7 @@ function ep_tail_surrogate_row(tv::SequentialRelativisticValueatRiskViewConstrai
     return T .* ep_rlvar_tail.(res.t .- x, res.z, kappa), res.t + res.z * lnk
 end
 function ep_refine_iters(tv::AbstractSequentialTailViewConstraint)
-    return tv.iters
+    return tv.max_iters
 end
 """
     ep_refine_tail_view(tv::AbstractSequentialTailViewConstraint, w::VecNum)
@@ -1698,7 +1699,7 @@ This happens with the relativistic value at risk. At the pair of the prior, its 
  3. Return `tv` when the largest coefficient of the row is at least `need`. A probability vector then meets the row, and the solve can start.
  4. Otherwise, tilt the probabilities with [`ep_row_tilt`](@ref), so that the row goes nine tenths of the way from its current value to its largest coefficient. Read the row again at the tilted probabilities, and go back to step 2.
  5. When the row is constant on the support of the probabilities, no tilt along the row exists. For a CVaR row this happens when the worst primal loss holds at least `alpha`. Then tilt in the same way along `l`, the coefficient-weighted sum of the primal losses, and when `l` is constant too, along the coefficient-weighted losses of each primal asset in turn. The coefficients of the primal side are negative, so each such tilt moves mass away from the worst primal losses.
- 6. Do at most `iters` steps. When no tilt exists, return `tv` with its last row.
+ 6. Do at most `max_iters` steps. When no tilt exists, return `tv` with its last row.
 
 # Arguments
 
@@ -1719,7 +1720,7 @@ This happens with the relativistic value at risk. At the pair of the prior, its 
   - [`AbstractSequentialTailViewConstraint`](@ref)
 """
 function ep_sequential_start(tv::AbstractSequentialTailViewConstraint, w::VecNum)
-    (; xd, cd, xp, cp, iters) = tv
+    (; xd, cd, xp, cp, max_iters) = tv
     wi = w ./ sum(w)
     tv, _ = ep_refine_tail_view(tv, wi)
     if isempty(xp)
@@ -1731,7 +1732,7 @@ function ep_sequential_start(tv::AbstractSequentialTailViewConstraint, w::VecNum
     # on the support, so the weighted losses of each primal asset follow it.
     l = sum(ci .* x for (x, ci) in zip(xp, cp))
     dirs = Iterators.flatten(((l,), (ci .* x for (x, ci) in zip(xp, cp))))
-    for _ in 1:iters
+    for _ in 1:max_iters
         (; c, b, rhs) = tv
         need = rhs - b
         for (x, ci) in zip(xd, cd)
@@ -1854,7 +1855,7 @@ The sequential method is a restriction of the view, and each re-solve makes it t
 
  2. **Quantity.** The coefficient-weighted sum of the posterior measures that the view names, which is a statistic of `pw`.
 
- 3. **Tightness.** The row is tight at the posterior at which the function read it. [`entropy_pooling`](@ref) reads the row again at each posterior with [`ep_refine_tail_view`](@ref), and solves again. It stops when the slack is within the `tol` of the tail view constraint, or after `iters` re-solves. At the fixed point the posterior meets the view to that tolerance. Before the fixed point, the posterior meets the view with slack.
+ 3. **Tightness.** The row is tight at the posterior at which the function read it. [`entropy_pooling`](@ref) reads the row again at each posterior with [`ep_refine_tail_view`](@ref), and solves again. It stops when the slack is within the `tol` of the tail view constraint, or after `max_iters` re-solves. At the fixed point the posterior meets the view to that tolerance. Before the fixed point, the posterior meets the view with slack.
 
 The two grid methods are also a restriction of the view.
 

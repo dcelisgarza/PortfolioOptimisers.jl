@@ -9,7 +9,7 @@ BudgetRange
 BudgetCosts
 BudgetMarketImpact
 factory(bgt::BudgetCosts, w::VecNum)
-needs_previous_weights(bgt::BudgetCostEstimator)
+needs_previous_weights(bgt::AbstractBudgetCostEstimator)
 ```
 
 ## References

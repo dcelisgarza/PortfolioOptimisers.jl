@@ -36,7 +36,7 @@ The verdicts:
     meets it to 2.7e-5. At 1e-12, with the variance as a quadratic objective, ours meets it to
     1.1e-7 and the oracle to 3.0e-6, and the two differ by 3.0e-6 (#2238).
   - Parity: the oracle's automatic number of clusters (check 12, #2239), under
-    `SecondOrderDifference(; alg = MeanValue(), centre = true)` and the rule
+    `SecondOrderDifference(; measure = MeanValue(), central = true)` and the rule
     `max_k = N -> max(7, round(Int, sqrt(N)) - 1)`, on all seven linkages, n = 7, 10, 20 and
     50 as above and n = 77, 99 with 5 seeds (`Parity_OptimalNumberClusters_Corr_*`, made by
     `graph2162/onc2239/oracle_gen.py` under the oracle at v1.15.10). The count equals the
@@ -79,7 +79,7 @@ function lnk_distance(n, s, Xs, D50)
         return D
     end
     X = lnk_rows(Xs, n, s)[:, 2:(1 + n)]
-    return cor_and_dist(Distance(; alg = CanonicalDistance()),
+    return cor_and_dist(Distance(; transform = CanonicalDistance()),
                         PortfolioOptimisersCovariance(), X)[2]
 end
 
@@ -365,7 +365,7 @@ end
 @testset "6. Each Clustering.jl member gives the tree that its Symbol gives Clustering.jl" begin
     rng = StableRNG(2175)
     X = randn(rng, 80, 12)
-    _, D = cor_and_dist(Distance(; alg = CanonicalDistance()),
+    _, D = cor_and_dist(Distance(; transform = CanonicalDistance()),
                         PortfolioOptimisersCovariance(), X)
     pairs_ = (SingleLinkage() => :single, CompleteLinkage() => :complete,
               AverageLinkage() => :average, WardLinkage() => :ward,
@@ -503,7 +503,7 @@ end
     Xz = Float64[1 1 0.3; -1 1 -0.2; 1 -1 0.5; -1 -1 0.1; 1 1 -0.4; -1 1 0.7; 1 -1 -0.6;
                  -1 -1 0.2]
     @test cor(Xz)[1, 2] == 0
-    cle(l) = ClustersEstimator(; de = Distance(; alg = LogDistance()),
+    cle(l) = ClustersEstimator(; de = Distance(; transform = LogDistance()),
                                alg = HierarchicalClusteringAlgorithm(; linkage = l))
     w = clusterise(cle(WeightedLinkage()), Xz)
     a = clusterise(cle(AverageLinkage()), Xz)
@@ -621,7 +621,7 @@ end
     # which made the bounds below read NaN. So both solvers take an ALMOST_OPTIMAL point, and
     # the bounds against the exact optimum judge it.
     almost = (; allow_local = true, allow_almost = true)
-    mrt = MeanRisk(; r = Variance(; alg = QuadraticRiskExpression()),
+    mrt = MeanRisk(; r = Variance(; formulation = QuadraticRiskExpression()),
                    opt = JuMPOptimiser(;
                                        slv = [Solver(; name = :t12,
                                                      solver = Clarabel.Optimizer,
@@ -638,7 +638,7 @@ end
         cle = ClustersEstimator(;
                                 alg = HierarchicalClusteringAlgorithm(;
                                                                       linkage = WardLinkage()),
-                                onc = OptimalNumberClusters(; alg = k))
+                                onc = OptimalNumberClusters(; k = k))
         wd = optimise(NestedClustered(; cle = cle, opti = mrd, opto = mrd), rd)
         wt = optimise(NestedClustered(; cle = cle, opti = mrt, opto = mrt), rd)
         wm = optimise(NestedClustered(; cle = cle, opti = mrm, opto = mrm), rd)
@@ -681,7 +681,7 @@ end
     @test ours_m <= 2e-4
 end
 
-@testset "12. The automatic number of clusters: `centre` and a rule in `max_k` (#2239)" begin
+@testset "12. The automatic number of clusters: `central` and a rule in `max_k` (#2239)" begin
     #=
     `Parity_OptimalNumberClusters_Corr_NClusters`: keys `n`, `s` and the linkage `li` (1 single,
     2 complete, 3 average, 4 Ward, 5 WPGMA, 6 centroid, 7 median), then `clean`, the oracle's
@@ -701,8 +701,8 @@ end
     # The oracle reads the cuts into 1 to `min(n, max(8, round(sqrt(n))))` clusters, so the
     # largest count that it names is one less.
     onc = OptimalNumberClusters(; max_k = N -> max(7, round(Int, sqrt(N)) - 1),
-                                alg = SecondOrderDifference(; alg = MeanValue(),
-                                                            centre = true))
+                                k = SecondOrderDifference(; measure = MeanValue(),
+                                                          central = true))
     function onc_distance(n, s)
         n <= 50 && return lnk_distance(n, s, Xs, D50)
         y = lnk_rows(DL, n, s)[1, :]
@@ -789,6 +789,12 @@ end
     S, Dc = cor_and_dist(de, nothing, D)
     @test Dc == D && Dc !== de.D
     @test S == 1 .- D
+    @test de.S === ComplementSimilarity()
+    @test_throws TypeError PrecomputedDistance(; D = D, S = nothing)
+    # An algorithm maps the distance of the call.
+    dA = PrecomputedDistance(; D = D, S = ExponentialSimilarity())
+    @test cor_and_dist(dA, nothing, D)[1] ==
+          PortfolioOptimisers.distance_to_similarity(ExponentialSimilarity(); D = D)
     @test distance(de, nothing, D) == D
     @test distance(de, nothing, nothing) == D
     @test_throws DimensionMismatch distance(de, nothing, D[:, 1:2])
@@ -797,20 +803,20 @@ end
     @test cor_and_dist(dS, nothing, D)[1] == 2 .* D
     v = PortfolioOptimisers.port_opt_view(dS, [1, 3])
     @test v.D == D[[1, 3], [1, 3]] && v.S == 2 .* D[[1, 3], [1, 3]]
-    @test isnothing(PortfolioOptimisers.port_opt_view(de, [2, 3]).S)
+    @test PortfolioOptimisers.port_opt_view(de, [2, 3]).S === ComplementSimilarity()
     @test !PortfolioOptimisers.reads_returns_matrix(de)
     @test !PortfolioOptimisers.reads_sample_values(de)
     # A fit drops an asset whose diagonal entry is `NaN`, for HERC and NCO too.
     Xs = parity_load("Linkage", "Corr", "X")
     X = lnk_rows(Xs, 10, 0)[:, 2:11]
-    Dn = cor_and_dist(Distance(; alg = CanonicalDistance()),
+    Dn = cor_and_dist(Distance(; transform = CanonicalDistance()),
                       PortfolioOptimisersCovariance(), X)[2]
     Dn[4, 4] = NaN
     idx = setdiff(1:10, 4)
     rd = ReturnsResult(; nx = ["a$i" for i in 1:10], X = X)
     rdi = ReturnsResult(; nx = rd.nx[idx], X = X[:, idx])
     cle(D) = ClustersEstimator(; de = PrecomputedDistance(; D = D),
-                               onc = OptimalNumberClusters(; alg = 3))
+                               onc = OptimalNumberClusters(; k = 3))
     for opt in (D -> HierarchicalEqualRiskContribution(; cle = cle(D)),
                 D -> HierarchicalRiskParity(; ser = HierarchicalSeriation(; cle = cle(D))))
         w = optimise(opt(Dn), rd).w
@@ -836,7 +842,7 @@ end
     links = (SingleLinkage(), CompleteLinkage(), AverageLinkage(), WardLinkage(),
              WeightedLinkage(), CentroidLinkage(), MedianLinkage())
     stated(l, k) = ClustersEstimator(; alg = HierarchicalClusteringAlgorithm(; linkage = l),
-                                     onc = OptimalNumberClusters(; max_k = k, alg = k))
+                                     onc = OptimalNumberClusters(; max_k = k, k = k))
     herc = zeros(length(links))
     hercs = zeros(Int, length(links))
     fewer = zeros(Int, length(links))
@@ -878,7 +884,7 @@ end
     # The strict solves state the variance as a quadratic objective and take an ALMOST_OPTIMAL
     # point, as in check 11, which states why.
     almost = (; allow_local = true, allow_almost = true)
-    mrt = MeanRisk(; r = Variance(; alg = QuadraticRiskExpression()),
+    mrt = MeanRisk(; r = Variance(; formulation = QuadraticRiskExpression()),
                    opt = JuMPOptimiser(;
                                        slv = [Solver(; name = :t12,
                                                      solver = Clarabel.Optimizer,

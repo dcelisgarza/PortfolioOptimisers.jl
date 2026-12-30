@@ -151,7 +151,7 @@ $(DocStringExtensions.FIELDS)
         alg::TD{<:AbstractMinimumCovarianceDeterminantAlgorithm} = DetMCD(),
         exact_fit::TD_Option{<:AbstractExactFitRule} = DropExactFit(),
         exact_fit_test::TD{<:AbstractExactFitTest} = PivotShareTest(),
-        iters::TD{<:Integer} = 200,
+        max_iters::TD{<:Integer} = 200,
         alpha::TD{<:Number} = 0.5,
         shr::TD_Option{<:MinimumCovarianceDeterminantShrinkage} = nothing,
         ssc::TD_Option{<:MinimumCovarianceDeterminantSmallSampleCorrection} = mcd_default_ssc(shr),
@@ -166,7 +166,7 @@ The default of `ssc` reads the value of `shr` outside every fold loop, see [`mcd
 
 ## Validation
 
-  - `iters` is positive.
+  - `max_iters` is positive.
   - `1/2 <= alpha <= 1`.
   - `0 < q < 1`.
   - `shr` or `ssc` is `nothing`.
@@ -198,7 +198,7 @@ MinimumCovarianceDeterminant
              alg ┼ DetMCD()
        exact_fit ┼ DropExactFit()
   exact_fit_test ┼ PivotShareTest()
-           iters ┼ Int64: 200
+       max_iters ┼ Int64: 200
            alpha ┼ Float64: 0.5
              shr ┼ nothing
              ssc ┼ MinimumCovarianceDeterminantSmallSampleCorrection()
@@ -252,7 +252,7 @@ MinimumCovarianceDeterminant
     """
     $(field_dict[:mcd_iters])
     """
-    iters
+    max_iters
     """
     $(field_dict[:mcd_alpha])
     """
@@ -281,13 +281,13 @@ MinimumCovarianceDeterminant
                                           alg::TD{<:AbstractMinimumCovarianceDeterminantAlgorithm},
                                           exact_fit::TD_Option{<:AbstractExactFitRule},
                                           exact_fit_test::TD{<:AbstractExactFitTest},
-                                          iters::TD{<:Integer}, alpha::TD{<:Number},
+                                          max_iters::TD{<:Integer}, alpha::TD{<:Number},
                                           shr::TD_Option{<:MinimumCovarianceDeterminantShrinkage},
                                           ssc::TD_Option{<:MinimumCovarianceDeterminantSmallSampleCorrection},
                                           rw::TD_Option{<:AbstractRobustReweighting},
                                           q::TD{<:Number},
                                           cache::Option{<:AbstractPartialFitState})
-        assert_nonempty_gt0_finite_val(iters, :iters)
+        assert_nonempty_gt0_finite_val(max_iters, :max_iters)
         if !isa(alpha, TimeDependent)
             @argcheck(one(alpha) / 2 <= alpha <= one(alpha),
                       DomainError(alpha, "`alpha` must be in [1/2, 1], got $alpha"))
@@ -302,13 +302,13 @@ MinimumCovarianceDeterminant
                       ArgumentError("the bisquare M-step needs more observations than assets, and it does not shrink. Use `rw = MinimumCovarianceDeterminantReweighting()` or `rw = nothing` with a `shr`"))
         end
         assert_time_dependent_substitution(MinimumCovarianceDeterminant,
-                                           (; me, alg, exact_fit, exact_fit_test, iters,
+                                           (; me, alg, exact_fit, exact_fit_test, max_iters,
                                             alpha, shr, ssc, rw, q, cache),
                                            merge(time_dependent_field_defaults(MinimumCovarianceDeterminant),
                                                  (; ssc = mcd_default_ssc(shr))))
         return new{typeof(me), typeof(alg), typeof(exact_fit), typeof(exact_fit_test),
-                   typeof(iters), typeof(alpha), typeof(shr), typeof(ssc), typeof(rw),
-                   typeof(q), typeof(cache)}(me, alg, exact_fit, exact_fit_test, iters,
+                   typeof(max_iters), typeof(alpha), typeof(shr), typeof(ssc), typeof(rw),
+                   typeof(q), typeof(cache)}(me, alg, exact_fit, exact_fit_test, max_iters,
                                              alpha, shr, ssc, rw, q, cache)
     end
 end
@@ -317,18 +317,19 @@ function MinimumCovarianceDeterminant(;
                                       alg::TD{<:AbstractMinimumCovarianceDeterminantAlgorithm} = DetMCD(),
                                       exact_fit::TD_Option{<:AbstractExactFitRule} = DropExactFit(),
                                       exact_fit_test::TD{<:AbstractExactFitTest} = PivotShareTest(),
-                                      iters::TD{<:Integer} = 200, alpha::TD{<:Number} = 0.5,
+                                      max_iters::TD{<:Integer} = 200,
+                                      alpha::TD{<:Number} = 0.5,
                                       shr::TD_Option{<:MinimumCovarianceDeterminantShrinkage} = nothing,
                                       ssc::TD_Option{<:MinimumCovarianceDeterminantSmallSampleCorrection} = mcd_default_ssc(shr),
                                       rw::TD_Option{<:AbstractRobustReweighting} = MinimumCovarianceDeterminantReweighting(),
                                       q::TD{<:Number} = 0.975,
                                       cache::Option{<:AbstractPartialFitState} = nothing)::MinimumCovarianceDeterminant
-    return MinimumCovarianceDeterminant(me, alg, exact_fit, exact_fit_test, iters, alpha,
-                                        shr, ssc, rw, q, cache)
+    return MinimumCovarianceDeterminant(me, alg, exact_fit, exact_fit_test, max_iters,
+                                        alpha, shr, ssc, rw, q, cache)
 end
 function time_dependent_field_defaults(::Type{<:MinimumCovarianceDeterminant})::NamedTuple
     return (; alg = DetMCD(), exact_fit = DropExactFit(), exact_fit_test = PivotShareTest(),
-            iters = 200, alpha = 0.5, ssc = NoDefault(),
+            max_iters = 200, alpha = 0.5, ssc = NoDefault(),
             rw = MinimumCovarianceDeterminantReweighting(), q = 0.975)
 end
 function time_dependent_field_defaults(ce::MinimumCovarianceDeterminant)::NamedTuple
@@ -375,7 +376,7 @@ A `cache` holds the state of an incremental fit, not a part of the configuration
 
 # Returns
 
-  - `fields::Tuple`: The names of the fields to render, `(:me, :alg, :exact_fit, :exact_fit_test, :iters, :alpha, :shr, :ssc, :rw, :q)`.
+  - `fields::Tuple`: The names of the fields to render, `(:me, :alg, :exact_fit, :exact_fit_test, :max_iters, :alpha, :shr, :ssc, :rw, :q)`.
 
 # Related
 
@@ -383,7 +384,7 @@ A `cache` holds the state of an incremental fit, not a part of the configuration
   - [`show_fields`](@ref)
 """
 function show_fields(::MinimumCovarianceDeterminant)
-    return (:me, :alg, :exact_fit, :exact_fit_test, :iters, :alpha, :shr, :ssc, :rw, :q)
+    return (:me, :alg, :exact_fit, :exact_fit_test, :max_iters, :alpha, :shr, :ssc, :rw, :q)
 end
 """
     StatsAPI.fit(ce::MinimumCovarianceDeterminant, X::MatNum; dims::Int = 1, mean = nothing, kwargs...)
@@ -444,7 +445,7 @@ function StatsAPI.fit(ce::MinimumCovarianceDeterminant, X::MatNum; dims::Int = 1
     h = mcd_subset_size(ce.shr, ce.alpha, n, p)
     smp = mcd_sample(ce.shr, X, robust_centre(ce.me, X; mean = mean, kwargs...))
     c = mcd_consistency(p, h / n)
-    idx, rho = mcd_search(ce.alg, smp, h, c, ce.iters, ce.exact_fit, ce.exact_fit_test)
+    idx, rho = mcd_search(ce.alg, smp, h, c, ce.max_iters, ce.exact_fit, ce.exact_fit_test)
     raw, C = mcd_fit(ce, smp, idx, c * mcd_correction(ce.ssc, p, n, ce.alpha, :raw), h / n,
                      rho, ce.exact_fit)
     res = mcd_reweight(ce.rw, ce, smp, raw, C)
@@ -460,22 +461,21 @@ end
 # every fold loop first, as in the fit. `fit_rows_message` documents every method.
 function fit_rows_message(ce::MinimumCovarianceDeterminant, X::MatNum,
                           pnl::Option{<:AssetPanel} = nothing;
-                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+                          amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
     ce = reset_time_dependent_fit(ce)
     off_hull = centre_off_hull(ce.me, nothing)
     return leaf_rows_message(p -> mcd_fit_message(ce, size(X, 1), p, off_hull), ce, X, pnl,
-                             active_mask)
+                             amsk)
 end
 # A start fits the estimator with the `mean` keyword, so the centre is fixed (#2672), and the
 # fit does not read `me` (#2706). A schedule takes its value outside every fold loop first, as
 # in the fit.
 function fixed_centre_rows_message(ce::MinimumCovarianceDeterminant, X::MatNum,
                                    pnl::Option{<:AssetPanel},
-                                   active_mask::Option{<:AbstractMatrix{<:Bool}},
-                                   off_hull::Bool)
+                                   amsk::Option{<:AbstractMatrix{<:Bool}}, off_hull::Bool)
     ce = reset_time_dependent_fit(ce)
     return leaf_rows_message(p -> mcd_fit_message(ce, size(X, 1), p, off_hull), ce, X, pnl,
-                             active_mask, (:me,))
+                             amsk, (:me,))
 end
 """
     mcd_fit_message(ce::MinimumCovarianceDeterminant, n::Integer, p::Integer, off_hull::Option{Bool})
@@ -556,7 +556,7 @@ function mcd_sample(shr::MinimumCovarianceDeterminantShrinkage, X::MatNum,
     Z, s, c, U = mcd_standardise(X, centre)
     # A column with no robust scale has the scale one in `s`, so its variance in the pilot is zero.
     ps = ifelse.(iszero.(quantile_scale.(eachcol(Z), nothing, c ./ s)), zero(eltype(s)), s)
-    T = robust_target(shr.tgt, mcd_pilot(shr.tgt, X, ps))
+    T = robust_target(shr.target, mcd_pilot(shr.target, X, ps))
     D = LinearAlgebra.Diagonal(inv.(s))
     R = symmetric_root(D * T * D)
     W = Z / R
@@ -791,7 +791,7 @@ function mcd_fit(ce::MinimumCovarianceDeterminant, smp::MinimumCovarianceDetermi
     # The scatter that the search factorises, so the two read one answer on an exact fit (#2827).
     C = scatter_factor(ce.exact_fit_test, shrink_scatter!(S, reg), D, length(idx) - !fixed,
                        reg)
-    f, ureg = mcd_fit_scale(rho, c, smp.tgt)
+    f, ureg = mcd_fit_scale(rho, c, smp.target)
     if exact_fit_stop(exact, C)
         return exact_fit_result(exact, ce, smp, idx, ureg, a, rho, raw), nothing
     end

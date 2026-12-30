@@ -115,38 +115,38 @@ HierarchicalSeriation
   cle ┼ ClustersEstimator
       │      ce ┼ PortfolioOptimisersCovariance
       │         │   ce ┼ Covariance
-      │         │      │    me ┼ SimpleExpectedReturns
-      │         │      │       │   w ┴ nothing
-      │         │      │    ce ┼ GeneralCovariance
-      │         │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-      │         │      │       │    w ┴ nothing
-      │         │      │   alg ┼ FullMoment()
-      │         │      │     w ┴ nothing
+      │         │      │          me ┼ SimpleExpectedReturns
+      │         │      │             │   w ┴ nothing
+      │         │      │          ce ┼ GeneralCovariance
+      │         │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+      │         │      │             │    w ┴ nothing
+      │         │      │   deviation ┼ FullDeviation()
+      │         │      │           w ┴ nothing
       │         │   mp ┼ MatrixProcessing
-      │         │      │     pdm ┼ PositiveDefinite
-      │         │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-      │         │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-      │         │      │      dn ┼ nothing
-      │         │      │      dt ┼ nothing
-      │         │      │     alg ┼ nothing
-      │         │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+      │         │      │      pdm ┼ PositiveDefinite
+      │         │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+      │         │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+      │         │      │       dn ┼ nothing
+      │         │      │       dt ┼ nothing
+      │         │      │   custom ┼ nothing
+      │         │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
       │      de ┼ Distance
-      │         │   power ┼ nothing
-      │         │     alg ┴ CanonicalDistance()
+      │         │       power ┼ nothing
+      │         │   transform ┴ CanonicalDistance()
       │     alg ┼ HierarchicalClusteringAlgorithm
       │         │       linkage ┼ WardLinkage
       │         │               │   presquared ┴ Bool: false
       │         │   branchorder ┴ nothing
       │     onc ┼ OptimalNumberClusters
-      │         │   max_k ┼ nothing
-      │         │     alg ┼ SecondOrderDifference
-      │         │         │      alg ┼ StandardisedValue
-      │         │         │          │   mv ┼ MeanValue
-      │         │         │          │      │   w ┴ nothing
-      │         │         │          │   sv ┼ StandardDeviationValue
-      │         │         │          │      │           w ┼ nothing
-      │         │         │          │      │   corrected ┴ Bool: true
-      │         │         │   centre ┴ Bool: false
+      │         │   max_k ┼ SquareRootClusterCeiling()
+      │         │       k ┼ SecondOrderDifference
+      │         │         │   measure ┼ StandardisedValue
+      │         │         │           │   mv ┼ MeanValue
+      │         │         │           │      │   w ┴ nothing
+      │         │         │           │   sv ┼ StandardDeviationValue
+      │         │         │           │      │           w ┼ nothing
+      │         │         │           │      │   corrected ┴ Bool: true
+      │         │         │   central ┴ Bool: false
       │   x_src ┴ nothing
 ```
 

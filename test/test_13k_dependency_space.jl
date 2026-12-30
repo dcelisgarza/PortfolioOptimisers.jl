@@ -350,10 +350,11 @@ PO.pipe_reads(::DSEveryRowSpace) = (:returns, :prior)
     @test PO.rows_needed(set(DependencySpace(); val = ["S <= 0.3", "T <= 0.6"])) == 1
     # The head keeps more rows when its rule reads more.
     md = MirrorDescent(; obj = RiskLoss(; window = 5))
-    @test PO.rows_needed(PO.OnlinePortfolioSelection(; alg = md, set = new)) == 5
+    @test PO.rows_needed(PO.OnlinePortfolioSelection(; rule = md, set = new)) == 5
     # The weights, the rows held and the Held Step of each step of a walk.
     function walk(set, rd; w0 = nothing)
-        o = PO.OnlinePortfolioSelection(; alg = ExponentiatedGradient(), set = set, w0 = w0)
+        o = PO.OnlinePortfolioSelection(; rule = ExponentiatedGradient(), set = set,
+                                        w0 = w0)
         W, n, held = Vector{Vector{Float64}}(), Int[], Bool[]
         with_logger(NullLogger()) do
             for t in axes(rd.X, 1)

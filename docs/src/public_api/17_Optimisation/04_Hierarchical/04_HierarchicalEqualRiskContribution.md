@@ -1,5 +1,5 @@
 ```@meta
-Description = "Hierarchical Equal Risk Contribution, public API of PortfolioOptimisers.jl: HierarchicalEqualRiskContribution, factory, port_opt_view, _optimise, …"
+Description = "Hierarchical Equal Risk Contribution, public API of PortfolioOptimisers.jl: HierarchicalEqualRiskContribution, factory, port_opt_view, optimise_once, …"
 ```
 
 # Hierarchical Equal Risk Contribution
@@ -8,7 +8,7 @@ Description = "Hierarchical Equal Risk Contribution, public API of PortfolioOpti
 HierarchicalEqualRiskContribution
 factory(hec::HierarchicalEqualRiskContribution, w::AbstractVector)
 port_opt_view(hec::HierarchicalEqualRiskContribution, i, X::MatNum, args...)
-_optimise(hec::HierarchicalEqualRiskContribution, rd::Option{<:ReturnsResult} = nothing)
+optimise_once(hec::HierarchicalEqualRiskContribution, rd::Option{<:ReturnsResult} = nothing)
 needs_previous_weights(opt::HierarchicalEqualRiskContribution)
 ```
 

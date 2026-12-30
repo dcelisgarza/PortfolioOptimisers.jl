@@ -9,11 +9,11 @@ The tensor is the ``N \\times N^{2}`` matrix of third comoments that Section 2.1
 
 # Interfaces
 
-To add a coskewness estimator, subtype `CoskewnessEstimator`, keep its parameters and its observation weights in the fields of the struct, and add these methods:
+To add a coskewness estimator, subtype `AbstractCoskewnessEstimator`, keep its parameters and its observation weights in the fields of the struct, and add these methods:
 
 ## Coskewness
 
-  - `PortfolioOptimisers.coskewness(ske::CoskewnessEstimator, X::MatNum; dims::Int = 1, mean = nothing, kwargs...) -> (MatNum, MatNum)`: Returns the coskewness tensor and its negative spectral skewness matrix.
+  - `PortfolioOptimisers.coskewness(ske::AbstractCoskewnessEstimator, X::MatNum; dims::Int = 1, mean = nothing, kwargs...) -> (MatNum, MatNum)`: Returns the coskewness tensor and its negative spectral skewness matrix.
 
 ### Arguments
 
@@ -30,7 +30,7 @@ To add a coskewness estimator, subtype `CoskewnessEstimator`, keep its parameter
 
 ## Factory
 
-  - `PortfolioOptimisers.factory(ske::CoskewnessEstimator, w::PortfolioOptimisers.ObsWeights) -> CoskewnessEstimator`: Returns a copy of the estimator that holds the new observation weights.
+  - `PortfolioOptimisers.factory(ske::AbstractCoskewnessEstimator, w::PortfolioOptimisers.ObsWeights) -> AbstractCoskewnessEstimator`: Returns a copy of the estimator that holds the new observation weights.
 
 ### Arguments
 
@@ -39,11 +39,11 @@ To add a coskewness estimator, subtype `CoskewnessEstimator`, keep its parameter
 
 ### Returns
 
-  - `ske::CoskewnessEstimator`: A new coskewness estimator of the same type, with the new weights.
+  - `ske::AbstractCoskewnessEstimator`: A new coskewness estimator of the same type, with the new weights.
 
 ## View
 
-  - `PortfolioOptimisers.port_opt_view(ske::CoskewnessEstimator, i) -> CoskewnessEstimator`: Returns the estimator for the assets that `i` selects.
+  - `PortfolioOptimisers.port_opt_view(ske::AbstractCoskewnessEstimator, i) -> AbstractCoskewnessEstimator`: Returns the estimator for the assets that `i` selects.
 
 ### Arguments
 
@@ -58,15 +58,15 @@ To add a coskewness estimator, subtype `CoskewnessEstimator`, keep its parameter
 
 The library reads two more verbs of a coskewness estimator:
 
-  - `PortfolioOptimisers.coskewness_processor(ske::CoskewnessEstimator) -> Option{<:AbstractMatrixProcessingEstimator}`: Optional. The matrix processing estimator that builds the negative spectral coskewness `V`. The fallback gives `nothing`. See [`coskewness_processor`](@ref).
-  - `PortfolioOptimisers.coskewness_expected_returns(ske::CoskewnessEstimator) -> AbstractExpectedReturnsEstimator`: The expected returns estimator of the residual moments of a [`HighOrderFactorPriorEstimator`](@ref). It is necessary under `rsd = true`. The fallback refuses the type by name, and the prior calls it at construction. See [`coskewness_expected_returns`](@ref).
+  - `PortfolioOptimisers.coskewness_processor(ske::AbstractCoskewnessEstimator) -> Option{<:AbstractMatrixProcessingEstimator}`: Optional. The matrix processing estimator that builds the negative spectral coskewness `V`. The fallback gives `nothing`. See [`coskewness_processor`](@ref).
+  - `PortfolioOptimisers.coskewness_expected_returns(ske::AbstractCoskewnessEstimator) -> AbstractExpectedReturnsEstimator`: The expected returns estimator of the residual moments of a [`HighOrderFactorPriorEstimator`](@ref). It is necessary under `rsd = true`. The fallback refuses the type by name, and the prior calls it at construction. See [`coskewness_expected_returns`](@ref).
 
 # Examples
 
 The example below defines a minimal coskewness estimator.
 
 ```jldoctest
-julia> struct MyCoskewnessEstimator{T1} <: PortfolioOptimisers.CoskewnessEstimator
+julia> struct MyCoskewnessEstimator{T1} <: PortfolioOptimisers.AbstractCoskewnessEstimator
            w::T1
            function MyCoskewnessEstimator(w::PortfolioOptimisers.Option{<:PortfolioOptimisers.ObsWeights})
                PortfolioOptimisers.assert_nonempty_nonneg_finite_val(w, :w)
@@ -126,7 +126,7 @@ MyCoskewnessEstimator
   - $(ref_dict[:jondeau2004]) Section 2.3.
   - $(ref_dict[:nskew]) Section 2.
 """
-abstract type CoskewnessEstimator <: AbstractEstimator end
+abstract type AbstractCoskewnessEstimator <: AbstractEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -145,7 +145,7 @@ $(DocStringExtensions.FIELDS)
     Coskewness(;
         me::AbstractExpectedReturnsEstimator = SimpleExpectedReturns(),
         mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
-        alg::AbstractMomentAlgorithm = FullMoment(),
+        deviation::AbstractDeviationForm = FullDeviation(),
         w::Option{<:ObsWeights} = nothing,
         cvg::Option{<:CoveragePolicy} = nothing,
         cache::Option{<:AbstractPartialFitState} = nothing
@@ -186,27 +186,27 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> Coskewness()
 Coskewness
-     me ┼ SimpleExpectedReturns
-        │   w ┴ nothing
-     mp ┼ MatrixProcessing
-        │     pdm ┼ PositiveDefinite
-        │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-        │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-        │      dn ┼ nothing
-        │      dt ┼ nothing
-        │     alg ┼ nothing
-        │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
-    alg ┼ FullMoment()
-      w ┼ nothing
-  cache ┴ nothing
+         me ┼ SimpleExpectedReturns
+            │   w ┴ nothing
+         mp ┼ MatrixProcessing
+            │      pdm ┼ PositiveDefinite
+            │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+            │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+            │       dn ┼ nothing
+            │       dt ┼ nothing
+            │   custom ┼ nothing
+            │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
+  deviation ┼ FullDeviation()
+          w ┼ nothing
+      cache ┴ nothing
 ```
 
 # Related
 
-  - [`CoskewnessEstimator`](@ref)
+  - [`AbstractCoskewnessEstimator`](@ref)
   - [`AbstractExpectedReturnsEstimator`](@ref)
   - [`AbstractMatrixProcessingEstimator`](@ref)
-  - [`AbstractMomentAlgorithm`](@ref)
+  - [`AbstractDeviationForm`](@ref)
   - [`negative_spectral_coskewness`](@ref)
   - [`factory`](@ref)
   - [`port_opt_view`](@ref)
@@ -219,7 +219,7 @@ Coskewness
   - $(ref_dict[:pkurt]) Appendix A.
   - $(ref_dict[:nskew]) Section 2.
 """
-@propagatable @concrete struct Coskewness <: CoskewnessEstimator
+@propagatable @concrete struct Coskewness <: AbstractCoskewnessEstimator
     """
     $(field_dict[:me])
     """
@@ -229,9 +229,9 @@ Coskewness
     """
     mp
     """
-    $(field_dict[:malg])
+    $(field_dict[:deviation_alg])
     """
-    alg
+    deviation
     """
     $(field_dict[:oow])
     """
@@ -245,22 +245,23 @@ Coskewness
     """
     @fprop @vprop cache
     function Coskewness(me::AbstractExpectedReturnsEstimator,
-                        mp::AbstractMatrixProcessingEstimator, alg::AbstractMomentAlgorithm,
-                        w::Option{<:ObsWeights}, cvg::Option{<:CoveragePolicy},
+                        mp::AbstractMatrixProcessingEstimator,
+                        deviation::AbstractDeviationForm, w::Option{<:ObsWeights},
+                        cvg::Option{<:CoveragePolicy},
                         cache::Option{<:AbstractPartialFitState})
         assert_nonempty_nonneg_finite_val(w, :w)
         assert_coverage_fittable(cvg, me, w, "Coskewness")
-        return new{typeof(me), typeof(mp), typeof(alg), typeof(w), typeof(cvg),
-                   typeof(cache)}(me, mp, alg, w, cvg, cache)
+        return new{typeof(me), typeof(mp), typeof(deviation), typeof(w), typeof(cvg),
+                   typeof(cache)}(me, mp, deviation, w, cvg, cache)
     end
 end
 function Coskewness(; me::AbstractExpectedReturnsEstimator = SimpleExpectedReturns(),
                     mp::AbstractMatrixProcessingEstimator = MatrixProcessing(),
-                    alg::AbstractMomentAlgorithm = FullMoment(),
+                    deviation::AbstractDeviationForm = FullDeviation(),
                     w::Option{<:ObsWeights} = nothing,
                     cvg::Option{<:CoveragePolicy} = nothing,
                     cache::Option{<:AbstractPartialFitState} = nothing)::Coskewness
-    return Coskewness(me, mp, alg, w, cvg, cache)
+    return Coskewness(me, mp, deviation, w, cvg, cache)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -275,7 +276,7 @@ A `cvg` of `nothing` selects the reduce-and-expand path, which is the default of
 
 # Returns
 
-  - `fields::Tuple`: The field names to render, which is `(:me, :mp, :alg, :w, :cache)` with no policy and `(:me, :mp, :alg, :w, :cvg, :cache)` with one.
+  - `fields::Tuple`: The field names to render, which is `(:me, :mp, :deviation, :w, :cache)` with no policy and `(:me, :mp, :deviation, :w, :cvg, :cache)` with one.
 
 # Related
 
@@ -285,9 +286,9 @@ A `cvg` of `nothing` selects the reduce-and-expand path, which is the default of
 """
 function show_fields(ske::Coskewness)
     return if isnothing(ske.cvg)
-        (:me, :mp, :alg, :w, :cache)
+        (:me, :mp, :deviation, :w, :cache)
     else
-        (:me, :mp, :alg, :w, :cvg, :cache)
+        (:me, :mp, :deviation, :w, :cvg, :cache)
     end
 end
 """
@@ -341,7 +342,7 @@ This function is the last step of [`negative_spectral_coskewness`](@ref). It has
 The method that Julia selects is the algorithm.
 
  1. A sample runs [`sample_matrix_processing!`](@ref) with `X` and `T`. When `V` is narrower than the tensor, the method first cuts `X` to the assets of `blk`.
- 2. No sample runs the shape method of [`matrix_processing!`](@ref) with `T` and the width of `V`. That method gives the `:alg` step no sample, so an `alg` that reads `X` raises an error.
+ 2. No sample runs the shape method of [`matrix_processing!`](@ref) with `T` and the width of `V`. That method gives the `:custom` step no sample, so an `custom` that reads `X` raises an error.
 
 # Arguments
 
@@ -384,7 +385,7 @@ The function finds the block from the per-asset diagonal of the tensor, `cskew[i
 
 Every site of the library that reduces a coskewness tensor to `V` calls this function, so the block rule has one definition. The callers include [`_coskewness`](@ref), the available-case arm of [`coskewness`](@ref), [`port_opt_view`](@ref) of a [`HighOrderPrior`](@ref), the high order factor prior and [`NegativeSkewness`](@ref).
 
-The estimate from the state of a [`partial_fit!`](@ref) has no sample, so it passes `X = nothing` and the count `T` of the state. The function then runs the shape method of [`matrix_processing!`](@ref), with `T` and the width of the block. That method gives the `:alg` step no sample, as the estimate of a [`PortfolioOptimisersCovariance`](@ref) does. So an `alg` that reads `X` raises an error and does not read a stand-in. The denoising step reads the ratio of `T` to the width of the block, as the matrix method reads the ratio of `T` to the columns of the cut `X`.
+The estimate from the state of a [`partial_fit!`](@ref) has no sample, so it passes `X = nothing` and the count `T` of the state. The function then runs the shape method of [`matrix_processing!`](@ref), with `T` and the width of the block. That method gives the `:custom` step no sample, as the estimate of a [`PortfolioOptimisersCovariance`](@ref) does. So an `custom` that reads `X` raises an error and does not read a stand-in. The denoising step reads the ratio of `T` to the width of the block, as the matrix method reads the ratio of `T` to the columns of the cut `X`.
 
 # Mathematical definition
 
@@ -591,7 +592,7 @@ end
 
 Computes the coskewness tensor of a dataset, and the negative spectral skewness matrix of that tensor.
 
-The method applies the observation weights of `ske.w` when they are set. [`FullMoment`](@ref) takes the centred returns, and [`SemiMoment`](@ref) clips every positive deviation to zero. When the estimator is `nothing`, the method returns `(nothing, nothing)`.
+The method applies the observation weights of `ske.w` when they are set. [`FullDeviation`](@ref) takes the centred returns, and [`DownsideDeviation`](@ref) clips every positive deviation to zero. When the estimator is `nothing`, the method returns `(nothing, nothing)`.
 
 `ske.w` weights the whole estimate, so it applies to the centre and to the deviations. When `mean` is `nothing` and `ske.w` is not, the method sends `ske.me` through [`factory`](@ref) with `ske.w`. So `ske.w` replaces the weights that `ske.me` holds. Pass `mean` for a centre that `ske.w` does not describe.
 
@@ -601,16 +602,16 @@ The two returned matrices are different objects. The first is the coskewness ten
 
 The type of `ske.cvg` selects the method, so no branch reads the value of the policy. [`coverage_covariance`](@ref) selects the arm of a covariance in the same way.
 
-When `ske.cvg` is `nothing`, the method takes the Coverage Universe arm. It centres the whole window on one vector. The [`FullMoment`](@ref) and the [`SemiMoment`](@ref) methods differ only in step 5.
+When `ske.cvg` is `nothing`, the method takes the Coverage Universe arm. It centres the whole window on one vector. The [`FullDeviation`](@ref) and the [`DownsideDeviation`](@ref) methods differ only in step 5.
 
  1. Orient `X` to observations × assets with [`dims_oriented`](@ref), which validates `dims`.
- 2. Refuse an inactive cell of `active_mask` with [`assert_finite_sample`](@ref), because a plain estimator reads that cell as a non-finite return.
+ 2. Refuse an inactive cell of `amsk` with [`assert_finite_sample`](@ref), because a plain estimator reads that cell as a non-finite return.
  3. Resolve the observation weights `w` from `ske.w` with [`fit_observation_weights`](@ref).
  4. Resolve the centre `mu` from `ske.me` and `ske.w` with [`weighted_centre`](@ref), which reads `mean` when the caller gave one.
- 5. Form the deviation matrix `Y`. [`FullMoment`](@ref) takes `X .- mu`, and [`SemiMoment`](@ref) takes `min.(X .- mu, 0)`.
+ 5. Form the deviation matrix `Y`. [`FullDeviation`](@ref) takes `X .- mu`, and [`DownsideDeviation`](@ref) takes `min.(X .- mu, 0)`.
  6. Delegate to [`_coskewness`](@ref) with `Y`, `X`, `ske.mp` and `w`, and return the pair it returns.
 
-When `ske.cvg` is a [`CoveragePolicy`](@ref), the method takes the available-case arm. It fits each triple on the observations at which its three assets are all finite and active, so each cell has its own denominator. The centre of each asset is the available-case mean of that asset, over its own finite and active observations. It is not a mean over the observations of the triple, because a centre for each triple needs `assets³` running means. The [`SemiMoment`](@ref) arm of [`coverage_covariance`](@ref) centres each asset on its own mean for the same reason. So the arm refuses an external `mean`, as that arm does. The [`FullMoment`](@ref) and [`SemiMoment`](@ref) cases differ only in the clip, so they share one method through [`coverage_comoment_block`](@ref). Neither case folds. An exact recursion for each cell at this order needs the pairwise second comoments over the observations of each triple. So the online form of an available-case coskewness refits a buffer through [`Online`](@ref).
+When `ske.cvg` is a [`CoveragePolicy`](@ref), the method takes the available-case arm. It fits each triple on the observations at which its three assets are all finite and active, so each cell has its own denominator. The centre of each asset is the available-case mean of that asset, over its own finite and active observations. It is not a mean over the observations of the triple, because a centre for each triple needs `assets³` running means. The [`DownsideDeviation`](@ref) arm of [`coverage_covariance`](@ref) centres each asset on its own mean for the same reason. So the arm refuses an external `mean`, as that arm does. The [`FullDeviation`](@ref) and [`DownsideDeviation`](@ref) cases differ only in the clip, so they share one method through [`coverage_comoment_block`](@ref). Neither case folds. An exact recursion for each cell at this order needs the pairwise second comoments over the observations of each triple. So the online form of an available-case coskewness refits a buffer through [`Online`](@ref).
 
  1. Get the valid entries, the deviations from the available-case centre of each asset, and the mask of the admitted assets with [`coverage_comoment_block`](@ref).
  2. Take the numerator as `transpose(Y) * z` and the denominator as `transpose(Mi) * zc`, where `z` and `zc` are the pairwise expansions of the zeroed deviations and of the valid mask.
@@ -627,8 +628,8 @@ When `ske.w` holds observation weights as well, the available-case arm makes one
 
   - `ske`: The coskewness estimator.
 
-      + `ske.alg::FullMoment`: The [`FullMoment`](@ref) moment algorithm gives the coskewness.
-      + `ske.alg::SemiMoment`: The [`SemiMoment`](@ref) moment algorithm gives the downside coskewness.
+      + `ske.deviation::FullDeviation`: The [`FullDeviation`](@ref) moment algorithm gives the coskewness.
+      + `ske.deviation::DownsideDeviation`: The [`DownsideDeviation`](@ref) moment algorithm gives the downside coskewness.
       + `ske::Nothing`: The method returns `(nothing, nothing)`.
 
   - `X`: The data matrix (observations × assets).
@@ -637,7 +638,7 @@ When `ske.w` holds observation weights as well, the available-case arm makes one
 
   - `mean`: The optional mean vector. When it is `nothing`, the method computes the centre with `ske.me` and `ske.w`. The available-case arm refuses a mean vector.
 
-  - `active_mask`: The active mask of the Asset Panel over the window, or `nothing`. The Coverage Universe arm refuses an inactive cell, as it refuses a non-finite return. The available-case arm leaves the cell out of each comoment of its asset.
+  - `amsk`: The active mask of the Asset Panel over the window, or `nothing`. The Coverage Universe arm refuses an inactive cell, as it refuses a non-finite return. The available-case arm leaves the cell out of each comoment of its asset.
 
   - `kwargs...`: More keyword arguments. When `ske.cvg` is `nothing`, the method passes them to [`fit_observation_weights`](@ref) and to [`weighted_centre`](@ref). The available-case arm ignores them.
 
@@ -686,23 +687,23 @@ julia> V
   - [`coverage_comoment_block`](@ref)
   - [`weighted_comoment`](@ref)
 """
-function coskewness(ske::Coskewness{<:Any, <:Any, <:FullMoment, <:Any, Nothing}, X::MatNum;
-                    dims::Int = 1, mean = nothing,
-                    active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+function coskewness(ske::Coskewness{<:Any, <:Any, <:FullDeviation, <:Any, Nothing},
+                    X::MatNum; dims::Int = 1, mean = nothing,
+                    amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
     X = dims_oriented(dims, X)
     mean, kwargs = dims_oriented_mean(dims, mean), dims_oriented_keywords(dims; kwargs...)
-    assert_finite_sample(X, dims_oriented(dims, active_mask))
+    assert_finite_sample(X, dims_oriented(dims, amsk))
     w = fit_observation_weights(ske.w, X; dims = 1, kwargs...)
     mu = weighted_centre(X, ske.me, ske.w; dims = 1, mean = mean, kwargs...)
     Y = X .- mu
     return _coskewness(Y, X, ske.mp, w)
 end
-function coskewness(ske::Coskewness{<:Any, <:Any, <:SemiMoment, <:Any, Nothing}, X::MatNum;
-                    dims::Int = 1, mean = nothing,
-                    active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+function coskewness(ske::Coskewness{<:Any, <:Any, <:DownsideDeviation, <:Any, Nothing},
+                    X::MatNum; dims::Int = 1, mean = nothing,
+                    amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
     X = dims_oriented(dims, X)
     mean, kwargs = dims_oriented_mean(dims, mean), dims_oriented_keywords(dims; kwargs...)
-    assert_finite_sample(X, dims_oriented(dims, active_mask))
+    assert_finite_sample(X, dims_oriented(dims, amsk))
     w = fit_observation_weights(ske.w, X; dims = 1, kwargs...)
     mu = weighted_centre(X, ske.me, ske.w; dims = 1, mean = mean, kwargs...)
     Y = min.(X .- mu, zero(eltype(X)))
@@ -711,12 +712,12 @@ end
 # The available-case arm. The weighted method of this arm is in `39_WeightedAvailableCase.jl`.
 function coskewness(ske::Coskewness{<:Any, <:Any, <:Any, <:Any, <:CoveragePolicy},
                     X::MatNum; dims::Int = 1, mean = nothing,
-                    active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+                    amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
     assert_dims(dims)
     assert_partial_fittable(ske.me, ske.w, "Coskewness")
     @argcheck(isnothing(mean),
               ArgumentError("an available-case coskewness centres each asset on that asset's own observations, so it cannot take a centre fitted over the whole window. Pass `mean = nothing`, or clear `cvg`."))
-    Xo, Y, Mi, z, zc, cmsk = coverage_comoment_block(ske.alg, ske.cvg, X, active_mask, dims)
+    Xo, Y, Mi, z, zc, cmsk = coverage_comoment_block(ske.deviation, ske.cvg, X, amsk, dims)
     cskew = coverage_divide(transpose(Y) * z, transpose(Mi) * zc, false, nothing)
     coverage_refuse_comoment!(cskew, cmsk, Val(:sk))
     return cskew, negative_spectral_coskewness(cskew, Xo, ske.mp)
@@ -726,15 +727,15 @@ function coskewness(::Nothing, args...; kwargs...)
 end
 # A coskewness estimator with no weights of its own reads every row with the same weight. A
 # weighted `Coskewness` is worth the count of its weights, the count that its denoiser reads.
-# The fit takes `mean` and `active_mask` by name, and the weights read the other keywords.
-function effective_observation_count(::CoskewnessEstimator, X::MatNum; kwargs...)
+# The fit takes `mean` and `amsk` by name, and the weights read the other keywords.
+function effective_observation_count(::AbstractCoskewnessEstimator, X::MatNum; kwargs...)
     return size(X, 1)
 end
 function effective_observation_count(ske::Coskewness, X::MatNum; mean = nothing,
-                                     active_mask = nothing, kwargs...)
+                                     amsk = nothing, kwargs...)
     return observation_weight_count(get_observation_weights(ske.w, X; dims = 1, kwargs...),
                                     size(X, 1))
 end
 
 export Coskewness, coskewness
-public CoskewnessEstimator
+public AbstractCoskewnessEstimator

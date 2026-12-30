@@ -191,7 +191,7 @@
         three now fail at *construction*, naming the caller's keyword, rather than inside
         `PMFG_T2s` naming `W`.
         =#
-        @test_throws TypeError NetworkEstimator(; alg = AngularSimilarity())
+        @test_throws TypeError NetworkEstimator(; graph = AngularSimilarity())
         @test_throws TypeError DBHT(; sim = AngularSimilarity())
         @test_throws TypeError LoGo(; sim = AngularSimilarity())
         #=
@@ -215,7 +215,7 @@
                                HopCount(), nothing) isa NetworkEstimator
         # Every surviving member still constructs on all three.
         for sim in nonneg
-            @test NetworkEstimator(; alg = sim).alg === sim
+            @test NetworkEstimator(; graph = sim).graph === sim
             @test DBHT(; sim = sim).sim === sim
             @test LoGo(; sim = sim).sim === sim
         end
@@ -253,7 +253,7 @@
             msg = try
                 PortfolioOptimisers.assert_similarity_domain(ComplementSimilarity(),
                                                              Distance(;
-                                                                      alg = LogDistance()),
+                                                                      transform = LogDistance()),
                                                              Dbig)
                 ""
             catch e
@@ -314,11 +314,11 @@
             must keep working -- a blanket finiteness rule on the branch would break it.
             =#
             for (de, sim, throws) in
-                ((Distance(; alg = SimpleDistance()), ComplementSimilarity(), false),
-                 (Distance(; alg = LogDistance()), ExponentialSimilarity(), false),
-                 (Distance(; alg = LogDistance()), ComplementSimilarity(), true),
+                ((Distance(; transform = SimpleDistance()), ComplementSimilarity(), false),
+                 (Distance(; transform = LogDistance()), ExponentialSimilarity(), false),
+                 (Distance(; transform = LogDistance()), ComplementSimilarity(), true),
                  (DistanceDistance(), ComplementSimilarity(), true))
-                nte = NetworkEstimator(; de = de, alg = sim)
+                nte = NetworkEstimator(; de = de, graph = sim)
                 cle = ClustersEstimator(; de = de, alg = DBHT(; sim = sim))
                 je = LoGo(; de = de, sim = sim)
                 sigma = cov(PortfolioOptimisersCovariance(), pr.X)
@@ -349,7 +349,7 @@
             weight. It is now named as what it is, at the configuration that caused it.
             =#
             ce = PortfolioOptimisersCovariance(; mp = MatrixProcessing(; dn = Denoise()))
-            de = Distance(; alg = LogDistance())
+            de = Distance(; transform = LogDistance())
             #=
             `pr.X` is too correlated to denoise to an exact zero, so this needs noise. The
             zero needs *every* eigenvalue under the fitted edge: `ShrunkDenoise` at the
@@ -360,7 +360,7 @@
             =#
             Xn = randn(StableRNG(1), 500, 20)
             @test any(isinf, PortfolioOptimisers.distance(de, ce, Xn))
-            nte = NetworkEstimator(; ce = ce, de = de, alg = MaximumDistanceSimilarity())
+            nte = NetworkEstimator(; ce = ce, de = de, graph = MaximumDistanceSimilarity())
             @test_throws DomainError PortfolioOptimisers.calc_adjacency(nte, Xn)
             #=
             `ExponentialSimilarity` declares no domain and is right not to: `exp(-Inf)` is
@@ -371,7 +371,7 @@
             PMFG comes back with `0` of its `54` edges. That empty structure used to be
             returned as an answer. `assert_pmfg_weights` names it instead.
             =#
-            nte = NetworkEstimator(; ce = ce, de = de, alg = ExponentialSimilarity())
+            nte = NetworkEstimator(; ce = ce, de = de, graph = ExponentialSimilarity())
             @test_throws DomainError PortfolioOptimisers.calc_adjacency(nte, Xn)
         end
         @testset "`PMFG_T2s`' backstop" begin
@@ -473,8 +473,8 @@
             @test eltype(distance(FeatureDistance(), Z3[:, :, end])) === Float32
             for alg in
                 (LastRow(), AggregateFeatures(), AggregateDistances(), StackObservations(),
-                 AggregateFeatures(; alg = MedianCollapse()))
-                @test eltype(distance(FeatureDistance(; alg = alg), Z3)) === Float32
+                 AggregateFeatures(; agg = MedianCollapse()))
+                @test eltype(distance(FeatureDistance(; collapse = alg), Z3)) === Float32
             end
         end
         @testset "ChordDistance, the default metric, and ChordSimilarity (#2193)" begin
@@ -561,7 +561,7 @@
             # A ratio metric: `StackObservations` rescales nothing.
             @test PortfolioOptimisers.stack_rescale(cdm, 0.3, 1:2, 5) == 0.3
             # It goes negative, so the PMFG path refuses it at construction.
-            @test_throws TypeError NetworkEstimator(; alg = ChordSimilarity())
+            @test_throws TypeError NetworkEstimator(; graph = ChordSimilarity())
             @test_throws TypeError DBHT(; sim = ChordSimilarity())
             @test_throws TypeError LoGo(; sim = ChordSimilarity())
         end
@@ -569,7 +569,7 @@
             Z = [1.0 0.0; 0.0 1.0; 1.0 1.0]
             de = FeatureDistance()
             @test de.metric === ChordDistance()
-            @test de.alg === LastRow()
+            @test de.collapse === LastRow()
             # `sim` is defaulted from the metric, and each of the two direction metrics gets
             # its exact inverse.
             @test de.sim === ChordSimilarity()
@@ -642,8 +642,8 @@
         @testset "Collapse algorithms" begin
             Z3 = permutedims(abs.(randn(rng, 6, 5, 4)), (2, 3, 1))
             algs = (LastRow(), AggregateFeatures(), AggregateDistances(),
-                    StackObservations(), AggregateFeatures(; alg = MedianCollapse()))
-            Ds = [distance(FeatureDistance(; alg = alg), Z3) for alg in algs]
+                    StackObservations(), AggregateFeatures(; agg = MedianCollapse()))
+            Ds = [distance(FeatureDistance(; collapse = alg), Z3) for alg in algs]
             for D in Ds
                 @test size(D) == (5, 5)
                 @test issymmetric(D)
@@ -655,16 +655,17 @@
             for i in 1:4, j in (i + 1):4
                 @test !isapprox(Ds[i], Ds[j])
             end
-            # `LastObservation` discards the window.
+            # `AbstractLastObservation` discards the window.
             @test Ds[1] == distance(FeatureDistance(), Z3[:, :, 6])
             # `dims = 2` swaps the asset and the feature axes, for every rule.
             Z3p = permutedims(Z3, (2, 1, 3))
             for (alg, D) in zip(algs, Ds)
-                @test isapprox(distance(FeatureDistance(; alg = alg), Z3p; dims = 2), D)
+                @test isapprox(distance(FeatureDistance(; collapse = alg), Z3p; dims = 2),
+                               D)
             end
             # At T == 1 there is nothing to collapse, so all four agree exactly.
             Z1 = Z3[:, :, 6:6]
-            D1 = [distance(FeatureDistance(; alg = alg), Z1) for alg in algs]
+            D1 = [distance(FeatureDistance(; collapse = alg), Z1) for alg in algs]
             @test all(D -> D == D1[1], D1)
             @test D1[1] == Ds[1]
             # `AggregateDistances` applies the zero-feature convention per observation, so
@@ -672,15 +673,16 @@
             Zs = zeros(3, 2, 2)
             Zs[:, :, 1] = [1.0 0.0; 0.0 0.0; 0.0 1.0]
             Zs[:, :, 2] = [1.0 1.0; 1.0 0.0; 1.0 0.0]
-            @test !isapprox(distance(FeatureDistance(; alg = StackObservations()), Zs),
-                            distance(FeatureDistance(; alg = AggregateDistances()), Zs))
+            @test !isapprox(distance(FeatureDistance(; collapse = StackObservations()), Zs),
+                            distance(FeatureDistance(; collapse = AggregateDistances()),
+                                     Zs))
             # A median of distance matrices is not a metric, so it is rejected outright.
-            @test_throws ArgumentError AggregateDistances(; alg = MedianCollapse())
-            @test AggregateFeatures(; alg = MedianCollapse()).alg === MedianCollapse()
-            # The 2-D method never consults `alg`.
+            @test_throws ArgumentError AggregateDistances(; agg = MedianCollapse())
+            @test AggregateFeatures(; agg = MedianCollapse()).agg === MedianCollapse()
+            # The 2-D method never consults `collapse`.
             Z2 = Z3[:, :, 6]
             for alg in algs
-                @test distance(FeatureDistance(; alg = alg), Z2) ==
+                @test distance(FeatureDistance(; collapse = alg), Z2) ==
                       distance(FeatureDistance(), Z2)
             end
         end
@@ -689,23 +691,23 @@
             w = pweights([1.0, 1, 1, 1, 1, 5])
             pairs = [(AggregateFeatures(), AggregateFeatures(; w = w)),
                      (AggregateDistances(), AggregateDistances(; w = w)),
-                     (AggregateFeatures(; alg = MedianCollapse()),
-                      AggregateFeatures(; w = w, alg = MedianCollapse()))]
+                     (AggregateFeatures(; agg = MedianCollapse()),
+                      AggregateFeatures(; w = w, agg = MedianCollapse()))]
             for (alg, walg) in pairs
-                unweighted = distance(FeatureDistance(; alg = alg), Z3)
-                weighted = distance(FeatureDistance(; alg = walg), Z3)
+                unweighted = distance(FeatureDistance(; collapse = alg), Z3)
+                weighted = distance(FeatureDistance(; collapse = walg), Z3)
                 @test !isapprox(unweighted, weighted)
                 @test issymmetric(weighted)
                 @test all(iszero, diag(weighted))
             end
-            # `@wprop` on the collapse algorithm plus `@fprop` on `FeatureDistance.alg`
+            # `@wprop` on the collapse algorithm plus `@fprop` on `FeatureDistance.collapse`
             # closes the chain, so `factory` installs threaded weights.
-            fd = factory(FeatureDistance(; alg = AggregateFeatures()), w)
-            @test fd.alg.w === w
+            fd = factory(FeatureDistance(; collapse = AggregateFeatures()), w)
+            @test fd.collapse.w === w
             @test fd.metric === ChordDistance()
             @test fd.sim === ChordSimilarity()
             # The rules with no observation axis to weight ignore threaded weights.
-            @test factory(FeatureDistance(), w).alg === LastRow()
+            @test factory(FeatureDistance(), w).collapse === LastRow()
             # `FeatureDistance` must be `@propagatable`, or `ClustersEstimator`'s `@fprop de`
             # has nothing to recurse into.
             @test hasmethod(factory, Tuple{FeatureDistance, Vararg{Any}})
@@ -770,7 +772,7 @@
             =#
             Zc = permutedims(abs.(randn(rng, 4, 5, 3)) .+ 0.1, (2, 3, 1))
             metric = DS.Euclidean()
-            de(alg) = FeatureDistance(; metric = metric, alg = alg)
+            de(alg) = FeatureDistance(; metric = metric, collapse = alg)
             # `LastRow` takes the last slice of the observation axis.
             @test isapprox(distance(de(LastRow()), Zc),
                            DS.pairwise(metric, Zc[:, :, 4]; dims = 1))
@@ -779,7 +781,7 @@
             @test isapprox(distance(de(AggregateFeatures()), Zc),
                            DS.pairwise(metric, Zm; dims = 1))
             Zmed = [median(Zc[j, k, :]) for j in 1:5, k in 1:3]
-            @test isapprox(distance(de(AggregateFeatures(; alg = MedianCollapse())), Zc),
+            @test isapprox(distance(de(AggregateFeatures(; agg = MedianCollapse())), Zc),
                            DS.pairwise(metric, Zmed; dims = 1))
             # `AggregateDistances` measures every observation, then collapses the matrices.
             Dad = mean([DS.pairwise(metric, Zc[:, :, t]; dims = 1) for t in 1:4])
@@ -803,7 +805,7 @@
             @test size(PortfolioOptimisers.stack_observations(Zp, 2)) == (5, 12)
             for alg in
                 (LastRow(), AggregateFeatures(), AggregateDistances(), StackObservations(),
-                 AggregateFeatures(; alg = MedianCollapse()))
+                 AggregateFeatures(; agg = MedianCollapse()))
                 @test isapprox(distance(de(alg), Zp; dims = 2), distance(de(alg), Zc))
             end
         end
@@ -814,13 +816,13 @@
             # The weighted mean is the convex combination the docstring states.
             Zm = [sum(wc .* Zc[j, k, :]) / sum(wc) for j in 1:5, k in 1:3]
             @test isapprox(distance(FeatureDistance(; metric = metric,
-                                                    alg = AggregateFeatures(; w = wc)), Zc),
-                           DS.pairwise(metric, Zm; dims = 1))
+                                                    collapse = AggregateFeatures(; w = wc)),
+                                    Zc), DS.pairwise(metric, Zm; dims = 1))
             # `AggregateDistances` weights the matrices and divides by the weight total.
             Dad = sum(wc[t] .* DS.pairwise(metric, Zc[:, :, t]; dims = 1) for t in 1:4) ./
                   sum(wc)
             @test isapprox(distance(FeatureDistance(; metric = metric,
-                                                    alg = AggregateDistances(; w = wc)),
+                                                    collapse = AggregateDistances(; w = wc)),
                                     Zc), Dad)
             #=
             `Statistics.median(v, w)` is the StatsBase 0.5-quantile, not an order statistic,
@@ -829,8 +831,8 @@
             =#
             Zmed = [median(Zc[j, k, :], wc) for j in 1:5, k in 1:3]
             @test isapprox(distance(FeatureDistance(; metric = metric,
-                                                    alg = AggregateFeatures(; w = wc,
-                                                                            alg = MedianCollapse())),
+                                                    collapse = AggregateFeatures(; w = wc,
+                                                                                 agg = MedianCollapse())),
                                     Zc), DS.pairwise(metric, Zmed; dims = 1))
             #=
             A fixed window, so the claim does not rest on a draw. Under `[1, 2, 3, 4]` the
@@ -854,19 +856,19 @@
             Zc = permutedims(abs.(randn(rng, 4, 5, 3)) .+ 0.1, (2, 3, 1))
             wc = pweights([1.0, 2.0, 3.0, 4.0])
             for alg in (AggregateFeatures(; w = wc), AggregateDistances(; w = wc),
-                        AggregateFeatures(; w = wc, alg = MedianCollapse()))
-                fde = FeatureDistance(; alg = alg)
+                        AggregateFeatures(; w = wc, agg = MedianCollapse()))
+                fde = FeatureDistance(; collapse = alg)
                 before = deepcopy(fde)
                 distance(fde, Zc)
                 cor_and_dist(fde, Zc)
-                @test collect(fde.alg.w) == collect(before.alg.w)
+                @test collect(fde.collapse.w) == collect(before.collapse.w)
                 @test fde.metric === before.metric
                 @test fde.sim === before.sim
-                @test fde.alg.alg === before.alg.alg
+                @test fde.collapse.agg === before.collapse.agg
             end
             # The window itself is read, never written.
             Zk = copy(Zc)
-            distance(FeatureDistance(; alg = AggregateDistances()), Zc)
+            distance(FeatureDistance(; collapse = AggregateDistances()), Zc)
             @test Zc == Zk
         end
         @testset "cor_and_dist carries the distance this call produced" begin
@@ -874,7 +876,7 @@
             for Zin in (Zc[:, :, 4], Zc)
                 for alg in (LastRow(), AggregateFeatures(), AggregateDistances(),
                             StackObservations())
-                    fde = FeatureDistance(; alg = alg)
+                    fde = FeatureDistance(; collapse = alg)
                     S, D = cor_and_dist(fde, Zin)
                     @test D == distance(fde, Zin)
                     # `ChordSimilarity` is the exact inverse of `ChordDistance`.
@@ -903,19 +905,19 @@
             # It is a peer of `Distance`/`DistanceDistance`, not one of their algorithms:
             # every consumer types its `de` field as `AbstractDistanceEstimator`.
             @test FeatureDistance() isa PortfolioOptimisers.AbstractDistanceEstimator
-            @test PortfolioOptimisers.LastObservation <:
+            @test PortfolioOptimisers.AbstractLastObservation <:
                   PortfolioOptimisers.AbstractFeatureCollapseAlgorithm
-            @test LastRow() isa PortfolioOptimisers.LastObservation
+            @test LastRow() isa PortfolioOptimisers.AbstractLastObservation
             @test MeanCollapse() isa PortfolioOptimisers.AbstractCollapseAlgorithm
             @test AngularDistance() isa DS.SemiMetric
         end
     end
     @testset "Clustering tests" begin
         clr = clusterise(ClustersEstimator(; ce = PortfolioOptimisersCovariance(),
-                                           de = Distance(; alg = CanonicalDistance()),
+                                           de = Distance(; transform = CanonicalDistance()),
                                            alg = HierarchicalClusteringAlgorithm(),
                                            onc = OptimalNumberClusters(;
-                                                                       alg = SecondOrderDifference())),
+                                                                       k = SecondOrderDifference())),
                          pr.X)
         @test factory(clr) === clr
         clr2 = clusterise(clr)
@@ -972,10 +974,10 @@
         @test clr.res.labels == clr_t.labels
         @test clr.res.linkage == clr_t.linkage
         clr = clusterise(ClustersEstimator(; ce = PortfolioOptimisersCovariance(),
-                                           de = Distance(; alg = CanonicalDistance()),
+                                           de = Distance(; transform = CanonicalDistance()),
                                            alg = DBHT(),
                                            onc = OptimalNumberClusters(;
-                                                                       alg = SecondOrderDifference())),
+                                                                       k = SecondOrderDifference())),
                          pr.X)
         S, D = cor_and_dist(Distance(), PortfolioOptimisersCovariance(), pr.X)
         @test isapprox(PortfolioOptimisers.distance_to_similarity(ExponentialSimilarity();
@@ -1096,71 +1098,71 @@
         @test clr.res.linkage == clr_t.linkage
 
         @test 4 == PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(;
-                                                                                     alg = SecondOrderDifference(),
-                                                                                     max_k = nothing),
+                                                                                     k = SecondOrderDifference(),
+                                                                                     max_k = SquareRootClusterCeiling()),
                                                                clr.res, clr.D)
         @test 1 == PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(;
-                                                                                     alg = SecondOrderDifference(),
+                                                                                     k = SecondOrderDifference(),
                                                                                      max_k = 1),
                                                                clr.res, clr.D)
         # An integer `max_k` is the ceiling, lowered to `N = 20`, so the score reads every cut
         # (#2526). Under `nothing` the ceiling is `floor(Int, sqrt(20)) == 4`.
         @test 8 == PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(;
-                                                                                     alg = SecondOrderDifference(),
+                                                                                     k = SecondOrderDifference(),
                                                                                      max_k = 100),
                                                                clr.res, clr.D)
         @test 2 == PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(;
-                                                                                     alg = SilhouetteScore(),
-                                                                                     max_k = nothing),
+                                                                                     k = SilhouetteScore(),
+                                                                                     max_k = SquareRootClusterCeiling()),
                                                                clr.res, clr.D)
         @test 1 == PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(;
-                                                                                     alg = SilhouetteScore(),
+                                                                                     k = SilhouetteScore(),
                                                                                      max_k = 1),
                                                                clr.res, clr.D)
         @test 2 == PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(;
-                                                                                     alg = SilhouetteScore(),
+                                                                                     k = SilhouetteScore(),
                                                                                      max_k = 100),
                                                                clr.res, clr.D)
         @test 4 ==
-              PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(; alg = 10,
-                                                                                max_k = nothing),
+              PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(; k = 10,
+                                                                                max_k = SquareRootClusterCeiling()),
                                                           clr.res, clr.D)
         @test 1 ==
-              PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(; alg = 1,
+              PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(; k = 1,
                                                                                 max_k = 5),
                                                           clr.res, clr.D)
         @test 2 ==
-              PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(; alg = 2,
+              PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(; k = 2,
                                                                                 max_k = 5),
                                                           clr.res, clr.D)
         @test 2 ==
-              PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(; alg = 3,
+              PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(; k = 3,
                                                                                 max_k = 2),
                                                           clr.res, clr.D)
 
         clr = clusterise(ClustersEstimator(; ce = PortfolioOptimisersCovariance(),
                                            de = DistanceDistance(;
-                                                                 alg = CanonicalDistance()),
+                                                                 transform = CanonicalDistance()),
                                            alg = HierarchicalClusteringAlgorithm(),
                                            onc = OptimalNumberClusters(;
-                                                                       alg = SilhouetteScore())),
+                                                                       k = SilhouetteScore())),
                          pr.X)
         @test clr.k == 2
 
         clr = clusterise(ClustersEstimator(; ce = PortfolioOptimisersCovariance(),
                                            de = DistanceDistance(;
-                                                                 alg = CanonicalDistance()),
+                                                                 transform = CanonicalDistance()),
                                            alg = DBHT(; sim = MaximumDistanceSimilarity(),
                                                       root = UniqueRoot()),
-                                           onc = OptimalNumberClusters(; alg = 5)), pr.X)
+                                           onc = OptimalNumberClusters(; k = 5)), pr.X)
         @test clr.k == 4
 
         clr = clusterise(ClustersEstimator(; ce = PortfolioOptimisersCovariance(),
                                            de = DistanceDistance(;
-                                                                 alg = CanonicalDistance()),
+                                                                 transform = CanonicalDistance()),
                                            alg = DBHT(; sim = MaximumDistanceSimilarity(),
                                                       root = EqualRoot()),
-                                           onc = OptimalNumberClusters(; alg = 2)), pr.X)
+                                           onc = OptimalNumberClusters(; k = 2)), pr.X)
         @test clr.k == 2
 
         alg = KMeansAlgorithm(; rng = StableRNG(42), seed = 42, kwargs = (; init = :kmcen))
@@ -1172,10 +1174,10 @@
         @test factory(alg, wt2) === alg
         @test !haskey(factory(alg, wt2).kwargs, :weights)
         clr = clusterise(ClustersEstimator(; ce = PortfolioOptimisersCovariance(),
-                                           de = Distance(; alg = CanonicalDistance()),
+                                           de = Distance(; transform = CanonicalDistance()),
                                            alg = alg,
                                            onc = OptimalNumberClusters(;
-                                                                       alg = SilhouetteScore())),
+                                                                       k = SilhouetteScore())),
                          pr.X)
         @test clr.res.assignments ==
               [3, 3, 3, 3, 1, 3, 3, 2, 3, 2, 2, 2, 3, 2, 2, 2, 1, 2, 1, 1]
@@ -1190,27 +1192,27 @@
         @test clr.k == 3
 
         @test 4 == PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(;
-                                                                                     alg = SecondOrderDifference(),
-                                                                                     max_k = nothing),
+                                                                                     k = SecondOrderDifference(),
+                                                                                     max_k = SquareRootClusterCeiling()),
                                                                alg, clr.D)[2]
         @test 1 == PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(;
-                                                                                     alg = SecondOrderDifference(),
+                                                                                     k = SecondOrderDifference(),
                                                                                      max_k = 1),
                                                                alg, clr.D)[2]
         @test 4 == PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(;
-                                                                                     alg = SecondOrderDifference(),
+                                                                                     k = SecondOrderDifference(),
                                                                                      max_k = 100),
                                                                alg, clr.D)[2]
         @test 3 == PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(;
-                                                                                     alg = SilhouetteScore(),
-                                                                                     max_k = nothing),
+                                                                                     k = SilhouetteScore(),
+                                                                                     max_k = SquareRootClusterCeiling()),
                                                                alg, clr.D)[2]
         @test 1 == PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(;
-                                                                                     alg = SilhouetteScore(),
+                                                                                     k = SilhouetteScore(),
                                                                                      max_k = 1),
                                                                alg, clr.D)[2]
         @test 3 == PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(;
-                                                                                     alg = SilhouetteScore(),
+                                                                                     k = SilhouetteScore(),
                                                                                      max_k = 100),
                                                                alg, clr.D)[2]
         # A single cluster has no silhouette, so `W_list[1]` is never computed — it must
@@ -1219,33 +1221,35 @@
         # since the garbage is whatever the allocator last left there. Fresh allocations
         # each iteration, so a reintroduction fails here rather than intermittently
         # somewhere downstream.
-        onc_sil = OptimalNumberClusters(; alg = SilhouetteScore(), max_k = nothing)
+        onc_sil = OptimalNumberClusters(; k = SilhouetteScore(),
+                                        max_k = SquareRootClusterCeiling())
         rng_sil = StableRNG(1234)
         for _ in 1:50
-            Dr = PortfolioOptimisers.cor_and_dist(Distance(; alg = CanonicalDistance()),
+            Dr = PortfolioOptimisers.cor_and_dist(Distance(;
+                                                           transform = CanonicalDistance()),
                                                   PortfolioOptimisersCovariance(),
                                                   randn(rng_sil, 200, 20))[2]
             alg_sil = KMeansAlgorithm(; rng = StableRNG(42), seed = 42,
                                       kwargs = (; init = :kmcen))
             k = PortfolioOptimisers.optimal_number_clusters(onc_sil, alg_sil, Dr)[2]
-            # `max_k = nothing` gives `c1 = floor(sqrt(20)) = 4`, and the silhouette of a
+            # `max_k = SquareRootClusterCeiling()` gives `c1 = floor(sqrt(20)) = 4`, and the silhouette of a
             # one-cluster partition is undefined, so `k = 1` is never a legitimate answer.
             @test 2 <= k <= 4
         end
         @test 4 ==
-              PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(; alg = 10,
-                                                                                max_k = nothing),
+              PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(; k = 10,
+                                                                                max_k = SquareRootClusterCeiling()),
                                                           alg, clr.D)[2]
         @test 1 ==
-              PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(; alg = 1,
+              PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(; k = 1,
                                                                                 max_k = 5),
                                                           alg, clr.D)[2]
         @test 2 ==
-              PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(; alg = 2,
+              PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(; k = 2,
                                                                                 max_k = 5),
                                                           alg, clr.D)[2]
         @test 2 ==
-              PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(; alg = 3,
+              PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(; k = 3,
                                                                                 max_k = 2),
                                                           alg, clr.D)[2]
 
@@ -1255,17 +1259,17 @@
         @test cle1.ce.ce.me.w === wt
         @test cle1.ce.ce.ce.w === wt
 
-        onc = OptimalNumberClusters(; alg = SilhouetteScore())
+        onc = OptimalNumberClusters(; k = SilhouetteScore())
         @test factory(onc) === onc
         onc2 = factory(onc, wt)
-        @test onc2.alg.alg.mv.w === wt
-        @test onc2.alg.alg.sv.w === wt
+        @test onc2.k.measure.mv.w === wt
+        @test onc2.k.measure.sv.w === wt
 
         onc = OptimalNumberClusters(;)
         @test factory(onc) === onc
         onc2 = factory(onc, wt)
-        @test onc2.alg.alg.mv.w === wt
-        @test onc2.alg.alg.sv.w === wt
+        @test onc2.k.measure.mv.w === wt
+        @test onc2.k.measure.sv.w === wt
 
         clr = clusterise(NetworkClustersEstimator(; nte = NetworkEstimator(;)), pr.X)
         clr_t = Hclust{Float64}([-2 -1; -7 -4; 1 -13; -20 -5; -9 -3; -6 5; -19 -14; -10 -16;
@@ -1289,7 +1293,7 @@
 
         clr = clusterise(NetworkClustersEstimator(;
                                                   nte = NetworkEstimator(;
-                                                                         alg = MaximumDistanceSimilarity()),
+                                                                         graph = MaximumDistanceSimilarity()),
                                                   alg = DBHT()), pr.X)
         #=
         `P` is zero on every PMFG edge here, so `DBHTs` sees a graph with no edge, and 380
@@ -1384,7 +1388,7 @@
         df = CSV.read(joinpath(@__DIR__, "./assets/PhylogenyMatrix2.csv.gz"), DataFrame)
         for i in 1:5
             A = phylogeny_matrix(NetworkEstimator(; sep = HopCount(; n = i),
-                                                  alg = MaximumDistanceSimilarity()), pr).X
+                                                  graph = MaximumDistanceSimilarity()), pr).X
             res = isapprox(vec(A), df[!, i])
             if !res
                 println("Iteration $i failed on MaximumDistanceSimilarity.")
@@ -1401,11 +1405,12 @@
         @test isapprox(asset_phylogeny(NetworkEstimator(), w, pr), 0.09500000000000008)
         @test isapprox(asset_phylogeny(ClustersEstimator(), w, pr), 0.4550000000000004)
 
-        A1 = PortfolioOptimisers.calc_adjacency(NetworkEstimator(; alg = KruskalTree()),
+        A1 = PortfolioOptimisers.calc_adjacency(NetworkEstimator(; graph = KruskalTree()),
                                                 pr.X)
-        A2 = PortfolioOptimisers.calc_adjacency(NetworkEstimator(; alg = BoruvkaTree()),
+        A2 = PortfolioOptimisers.calc_adjacency(NetworkEstimator(; graph = BoruvkaTree()),
                                                 pr.X)
-        A3 = PortfolioOptimisers.calc_adjacency(NetworkEstimator(; alg = PrimTree()), pr.X)
+        A3 = PortfolioOptimisers.calc_adjacency(NetworkEstimator(; graph = PrimTree()),
+                                                pr.X)
 
         @test A1 == A2
         @test A1 == A3
@@ -1435,7 +1440,7 @@
             return clamp!(P, 0, 1) - I
         end
         for alg in algs, n in 1:5
-            nte = NetworkEstimator(; alg = alg, sep = HopCount(; n = n))
+            nte = NetworkEstimator(; graph = alg, sep = HopCount(; n = n))
             A = phylogeny_matrix(nte, pr.X).X
             want = hop_oracle(nte, pr.X)
             @test A == want
@@ -1444,8 +1449,8 @@
 
         # The radius ball is `Int`-valued. #204 decided values do not widen, only selection
         # does, so this is the decision itself and not an implementation detail.
-        for alg in (KruskalTree(), MaximumDistanceSimilarity()), dmax in (1.0, 1.5, 2.0)
-            nte = NetworkEstimator(; alg = alg, sep = PathLength(; dmax = dmax))
+        for alg in (KruskalTree(), MaximumDistanceSimilarity()), max_d in (1.0, 1.5, 2.0)
+            nte = NetworkEstimator(; graph = alg, sep = PathLength(; max_d = max_d))
             A = phylogeny_matrix(nte, pr.X).X
             @test isa(A, Matrix{Int})
             @test issymmetric(A)
@@ -1459,9 +1464,9 @@
         # A larger budget relates a superset. The radius knob is a dial, not a reshuffle.
         for alg in (KruskalTree(), MaximumDistanceSimilarity())
             prev = nothing
-            for dmax in (0.75, 1.0, 1.5, 2.0, 2.5)
-                A = phylogeny_matrix(NetworkEstimator(; alg = alg,
-                                                      sep = PathLength(; dmax = dmax)),
+            for max_d in (0.75, 1.0, 1.5, 2.0, 2.5)
+                A = phylogeny_matrix(NetworkEstimator(; graph = alg,
+                                                      sep = PathLength(; max_d = max_d)),
                                      pr.X).X
                 if !isnothing(prev)
                     @test all(prev .<= A)
@@ -1474,25 +1479,26 @@
         # reachable pair -- the opposite end of the dial from `HopCount()`'s default `n = 1`.
         # Documented rather than guarded: it is the honest reading of an unstated budget.
         for alg in (KruskalTree(), MaximumDistanceSimilarity())
-            A = phylogeny_matrix(NetworkEstimator(; alg = alg, sep = PathLength()), pr.X).X
+            A = phylogeny_matrix(NetworkEstimator(; graph = alg, sep = PathLength()), pr.X).X
             @test count(isone, A) == 2 * NPAIRS
             @test all(iszero, diag(A))
         end
 
         # The gain is intermediate cardinalities *between* the hop shells, not a different
         # neighbourhood. The hop knob cannot express a count the radius knob reaches.
-        npmfg = NetworkEstimator(; alg = MaximumDistanceSimilarity(),
+        npmfg = NetworkEstimator(; graph = MaximumDistanceSimilarity(),
                                  sep = HopCount(; n = 1))
         shells = [count(isone,
                         phylogeny_matrix(NetworkEstimator(;
-                                                          alg = MaximumDistanceSimilarity(),
+                                                          graph = MaximumDistanceSimilarity(),
                                                           sep = HopCount(; n = n)), pr.X).X) ÷
                   2 for n in 1:2]
         @test shells == [54, 121]
         between = count(isone,
                         phylogeny_matrix(NetworkEstimator(;
-                                                          alg = MaximumDistanceSimilarity(),
-                                                          sep = PathLength(; dmax = 0.9768)),
+                                                          graph = MaximumDistanceSimilarity(),
+                                                          sep = PathLength(;
+                                                                           max_d = 0.9768)),
                                          pr.X).X) ÷ 2
         @test shells[1] < between < shells[2]
 
@@ -1511,7 +1517,7 @@
         # `phylogeny_matrix(plc.pl, X)` and dispatch does the rest. That reachability is the
         # entire reason the radius ball exists.
         for alg in (KruskalTree(), MaximumDistanceSimilarity())
-            nte = NetworkEstimator(; alg = alg, sep = PathLength(; dmax = 1.5))
+            nte = NetworkEstimator(; graph = alg, sep = PathLength(; max_d = 1.5))
             sdp = phylogeny_constraints(SemiDefinitePhylogenyEstimator(; pl = nte), pr.X)
             ip = phylogeny_constraints(IntegerPhylogenyEstimator(; pl = nte), pr.X)
             @test isa(sdp, SemiDefinitePhylogeny)
@@ -1527,13 +1533,13 @@
         for alg in (KruskalTree(), MaximumDistanceSimilarity())
             @test_throws MethodError clusterise(NetworkClustersEstimator(;
                                                                          nte = NetworkEstimator(;
-                                                                                                alg = alg,
+                                                                                                graph = alg,
                                                                                                 sep = PathLength())),
                                                 pr.X)
             # The hop path is unaffected.
             @test isa(clusterise(NetworkClustersEstimator(;
                                                           nte = NetworkEstimator(;
-                                                                                 alg = alg,
+                                                                                 graph = alg,
                                                                                  sep = HopCount(;
                                                                                                 n = 2))),
                                  pr.X), PortfolioOptimisers.Clusters)
@@ -1553,7 +1559,7 @@
     # that name each of the `N` leaves exactly once.
     @testset "DBHT Clustering tests" begin
         ce = PortfolioOptimisersCovariance()
-        de = Distance(; alg = SimpleDistance())
+        de = Distance(; transform = SimpleDistance())
         rho = cor(ce, pr.X)
         dist = distance(de, rho, pr.X)
         N = size(rho, 1)
@@ -1803,31 +1809,32 @@
         # `logo!` reads the correlation matrix, not the covariance matrix, so the graph the
         # assertions below rebuild is the graph of `Sc`.
         Sc = StatsBase.cov2cor(sigma, sqrt.(diag(sigma)))
-        des = [Distance(; alg = CanonicalDistance()),
-               DistanceDistance(; alg = CanonicalDistance()),
-               Distance(; alg = SimpleDistance()),
-               DistanceDistance(; alg = SimpleDistance()),
-               Distance(; alg = SimpleAbsoluteDistance()),
-               DistanceDistance(; alg = SimpleAbsoluteDistance()),
-               Distance(; alg = CorrelationDistance()),
-               DistanceDistance(; alg = CorrelationDistance()),
-               Distance(; alg = LogDistance()), DistanceDistance(; alg = LogDistance()),
-               Distance(; alg = VariationOfInformationDistance()),
-               DistanceDistance(; alg = VariationOfInformationDistance())]
+        des = [Distance(; transform = CanonicalDistance()),
+               DistanceDistance(; transform = CanonicalDistance()),
+               Distance(; transform = SimpleDistance()),
+               DistanceDistance(; transform = SimpleDistance()),
+               Distance(; transform = SimpleAbsoluteDistance()),
+               DistanceDistance(; transform = SimpleAbsoluteDistance()),
+               Distance(; transform = CorrelationDistance()),
+               DistanceDistance(; transform = CorrelationDistance()),
+               Distance(; transform = LogDistance()),
+               DistanceDistance(; transform = LogDistance()),
+               Distance(; transform = VariationOfInformationDistance()),
+               DistanceDistance(; transform = VariationOfInformationDistance())]
         # The same twelve with the power written out. `power = nothing` takes the first
         # power, so the two lists must give the same answer.
-        desg = [Distance(; power = 1, alg = CanonicalDistance()),
-                DistanceDistance(; power = 1, alg = CanonicalDistance()),
-                Distance(; power = 1, alg = SimpleDistance()),
-                DistanceDistance(; power = 1, alg = SimpleDistance()),
-                Distance(; power = 1, alg = SimpleAbsoluteDistance()),
-                DistanceDistance(; power = 1, alg = SimpleAbsoluteDistance()),
-                Distance(; power = 1, alg = CorrelationDistance()),
-                DistanceDistance(; power = 1, alg = CorrelationDistance()),
-                Distance(; power = 1, alg = LogDistance()),
-                DistanceDistance(; power = 1, alg = LogDistance()),
-                Distance(; power = 1, alg = VariationOfInformationDistance()),
-                DistanceDistance(; power = 1, alg = VariationOfInformationDistance())]
+        desg = [Distance(; power = 1, transform = CanonicalDistance()),
+                DistanceDistance(; power = 1, transform = CanonicalDistance()),
+                Distance(; power = 1, transform = SimpleDistance()),
+                DistanceDistance(; power = 1, transform = SimpleDistance()),
+                Distance(; power = 1, transform = SimpleAbsoluteDistance()),
+                DistanceDistance(; power = 1, transform = SimpleAbsoluteDistance()),
+                Distance(; power = 1, transform = CorrelationDistance()),
+                DistanceDistance(; power = 1, transform = CorrelationDistance()),
+                Distance(; power = 1, transform = LogDistance()),
+                DistanceDistance(; power = 1, transform = LogDistance()),
+                Distance(; power = 1, transform = VariationOfInformationDistance()),
+                DistanceDistance(; power = 1, transform = VariationOfInformationDistance())]
         offdiag = .!Matrix(LinearAlgebra.I(N))
         for (sim, file) in
             ((MaximumDistanceSimilarity(), "LoGo-MaximumDistanceSimilarity.csv.gz"),
@@ -1964,7 +1971,7 @@
         Known and NOT specific to these two types: `@concrete` emits a fully generic
         positional constructor (`ConcreteStructs.jl:146`) that is more specific than
         nothing and shadows the annotated one, so every type bound in the package is
-        bypassable positionally. `PhylogenyPanel(vector_shaped_result, alg, nothing)` does the
+        bypassable positionally. `PhylogenyPanel(vector_shaped_result, proximity, nothing)` does the
         same thing, and so does every other `@concrete` type with a bound. Pinned here so
         the limit of the guarantee is on the record: the keyword constructor is the
         enforced API.
@@ -2051,8 +2058,8 @@
         Xa = randn(StableRNG(11), 300, 12)
         Xa[:, 12] .= -Xa[:, 1]
         ntea = NetworkEstimator(; ce = Covariance(),
-                                de = Distance(; alg = SimpleAbsoluteDistance()),
-                                alg = KruskalTree())
+                                de = Distance(; transform = SimpleAbsoluteDistance()),
+                                graph = KruskalTree())
         Da = PortfolioOptimisers.distance(ntea.de, ntea.ce, Xa)
         @test Da[1, 12] == zero(eltype(Da))          # the pair really is at the floor,
         @test Da[1, 12] == minimum(Da)               # and nothing is closer.
@@ -2080,18 +2087,18 @@
         function tree_oracle(nte, X)
             D = PortfolioOptimisers.distance(nte.de, nte.ce, X; dims = 1)
             G = SWG.SimpleWeightedGraph(PortfolioOptimisers.graph_weight_matrix(D))
-            tree = PortfolioOptimisers.calc_mst(nte.alg, G)
+            tree = PortfolioOptimisers.calc_mst(nte.graph, G)
             return Gr.adjacency_matrix(Gr.SimpleGraph(G[tree]))
         end
         function pmfg_similarity(nte, X)
             S, D = cor_and_dist(nte.de, nte.ce, X; dims = 1)
-            return PortfolioOptimisers.distance_to_similarity(nte.alg; S = S, D = D)
+            return PortfolioOptimisers.distance_to_similarity(nte.graph; S = S, D = D)
         end
         function pmfg_oracle(nte, X)
             Rpm = PortfolioOptimisers.PMFG_T2s(pmfg_similarity(nte, X))[1]
             return Gr.adjacency_matrix(Gr.SimpleGraph(Rpm))
         end
-        # `AngularSimilarity` is absent because `NetworkEstimator.alg` now refuses it at
+        # `AngularSimilarity` is absent because `NetworkEstimator.graph` now refuses it at
         # construction: it is outside `AbstractNonNegativeSimilarityMatrixAlgorithm`, and
         # `PMFG_T2s` cannot take its negative entries. Issue #239.
         tree_algs = (KruskalTree(), BoruvkaTree(), PrimTree())
@@ -2099,7 +2106,7 @@
                      GeneralExponentialSimilarity(), ComplementSimilarity())
         for (algs, oracle) in ((tree_algs, tree_oracle), (pmfg_algs, pmfg_oracle))
             for alg in algs
-                nte = NetworkEstimator(; alg = alg)
+                nte = NetworkEstimator(; graph = alg)
                 A = PortfolioOptimisers.calc_adjacency(nte, pr.X)
                 O = oracle(nte, pr.X)
                 @test A == O
@@ -2115,10 +2122,10 @@
                 @test !all(isone, W.nzval)
             end
         end
-        # Per-branch polarity, recovered by dispatch on `nte.alg` and carried by no tag: the
+        # Per-branch polarity, recovered by dispatch on `nte.graph` and carried by no tag: the
         # tree weights are the distances `calc_mst` minimised, strictly positive after the
         # repair; the PMFG weights are the similarities `PMFG_T2s` maximised.
-        ntet = NetworkEstimator(; alg = KruskalTree())
+        ntet = NetworkEstimator(; graph = KruskalTree())
         Dt = PortfolioOptimisers.distance(ntet.de, ntet.ce, pr.X)
         Wt = PortfolioOptimisers.calc_weighted_adjacency(ntet, pr.X)
         @test all(>(zero(eltype(Wt))), Wt.nzval)
@@ -2126,7 +2133,7 @@
         # The PMFG's weighted adjacency *is* `PMFG_T2s(S)[1]` verbatim -- the graph round
         # trip is structurally the identity, because `PMFG_T2s` emits no stored zero.
         for alg in pmfg_algs
-            nte = NetworkEstimator(; alg = alg)
+            nte = NetworkEstimator(; graph = alg)
             Rpm = PortfolioOptimisers.PMFG_T2s(pmfg_similarity(nte, pr.X))[1]
             W = PortfolioOptimisers.calc_weighted_adjacency(nte, pr.X)
             @test count(iszero, Rpm.nzval) == 0
@@ -2141,7 +2148,7 @@
         matrix tier. Injected by hand, since `PMFG_T2s` never produces one -- and both the
         old path and the new one drop the edge, keeping every vertex.
         =#
-        ntep = NetworkEstimator(; alg = ComplementSimilarity())
+        ntep = NetworkEstimator(; graph = ComplementSimilarity())
         Rz = copy(PortfolioOptimisers.PMFG_T2s(pmfg_similarity(ntep, pr.X))[1])
         Rz[1, 2] = Rz[2, 1] = zero(eltype(Rz))
         @test count(iszero, Rz.nzval) == 2          # the zeros really are stored,
@@ -2171,7 +2178,7 @@
             _, D = cor_and_dist(nte.de, nte.ce, X; dims = 1)
             P = zeros(eltype(D), size(D))
             G = SWG.SimpleWeightedGraph(PortfolioOptimisers.graph_weight_matrix(D))
-            A = Gr.adjacency_matrix(G[PortfolioOptimisers.calc_mst(nte.alg, G)])
+            A = Gr.adjacency_matrix(G[PortfolioOptimisers.calc_mst(nte.graph, G)])
             for i in 0:n
                 P .+= D^i - A^i
             end
@@ -2181,7 +2188,7 @@
         function pmfg_P_oracle(nte, X, n)
             S, D = cor_and_dist(nte.de, nte.ce, X; dims = 1)
             P = zeros(eltype(D), size(D))
-            S = PortfolioOptimisers.distance_to_similarity(nte.alg; S = S, D = D)
+            S = PortfolioOptimisers.distance_to_similarity(nte.graph; S = S, D = D)
             Rpm = PortfolioOptimisers.PMFG_T2s(S)[1]
             for i in 0:n
                 P .+= S^i - Rpm^i
@@ -2195,7 +2202,7 @@
                      GeneralExponentialSimilarity(), ComplementSimilarity())
         for (algs, oracle) in ((tree_algs, tree_P_oracle), (pmfg_algs, pmfg_P_oracle))
             for alg in algs, n in 1:4
-                nte = NetworkEstimator(; alg = alg, sep = HopCount(; n = n))
+                nte = NetworkEstimator(; graph = alg, sep = HopCount(; n = n))
                 Po, Ao = oracle(nte, pr.X, n)
                 clr = clusterise(NetworkClustersEstimator(; nte = nte), pr.X)
                 @test clr.P == Symmetric(Po)
@@ -2266,7 +2273,7 @@ end
     @test PO._phylogeny_matrix(PathLength(), nte, gw) == want
     # The clamp to the observed diameter excludes the sentinel, so even a budget far above
     # the diameter cannot reach across a component.
-    @test PO._phylogeny_matrix(PathLength(; dmax = 100.0), nte, gw) == want
+    @test PO._phylogeny_matrix(PathLength(; max_d = 100.0), nte, gw) == want
     # A hop count agrees on this graph, which is what makes the comparison meaningful: the
     # two separations differ on the budget, not on reachability. It reads the same structure
     # binarised, which is `separation_graph`'s graph-taking entry point.
@@ -2307,8 +2314,8 @@ end
     =#
     Xc = randn(StableRNG(987654321), 200, 10)
     for alg in (KruskalTree(), ComplementSimilarity())
-        de = CountingDistance(Distance(; alg = CanonicalDistance()))
-        nte = NetworkEstimator(; de = de, alg = alg)
+        de = CountingDistance(Distance(; transform = CanonicalDistance()))
+        nte = NetworkEstimator(; de = de, graph = alg)
         clusterise(NetworkClustersEstimator(; nte = nte), Xc)
         @test de.n_cor_and_dist == 1
         @test de.n_distance == 0
@@ -2325,8 +2332,9 @@ end
     handed to `resolve_separation`.
     =#
     for alg in (KruskalTree(), ComplementSimilarity())
-        de = CountingDistance(Distance(; alg = CanonicalDistance()))
-        nte = NetworkEstimator(; de = de, alg = alg, sep = HopCount(; n = FractionOf(0.5)))
+        de = CountingDistance(Distance(; transform = CanonicalDistance()))
+        nte = NetworkEstimator(; de = de, graph = alg,
+                               sep = HopCount(; n = FractionOf(0.5)))
         clusterise(NetworkClustersEstimator(; nte = nte), Xc)
         @test de.n_cor_and_dist == 1
         @test de.n_distance == 0
@@ -2343,16 +2351,16 @@ end
     =#
     Xc = randn(StableRNG(123456789), 200, 10)
     seps = (HopCount(; n = 2), HopCount(; n = FractionOf(0.5)), PathLength(),
-            PathLength(; dmax = FractionOf(0.5)))
+            PathLength(; max_d = FractionOf(0.5)))
     for alg in (KruskalTree(), ComplementSimilarity()), sep in seps
-        de = CountingDistance(Distance(; alg = CanonicalDistance()))
-        nte = NetworkEstimator(; de = de, alg = alg, sep = sep)
+        de = CountingDistance(Distance(; transform = CanonicalDistance()))
+        nte = NetworkEstimator(; de = de, graph = alg, sep = sep)
         phylogeny_matrix(nte, Xc)
         # A tree branch derives `D` through `distance`, a PMFG branch derives both through
         # `cor_and_dist`, so the sum is what the count is about.
         @test de.n_cor_and_dist + de.n_distance == 1
-        de2 = CountingDistance(Distance(; alg = CanonicalDistance()))
-        nte2 = NetworkEstimator(; de = de2, alg = alg, sep = sep)
+        de2 = CountingDistance(Distance(; transform = CanonicalDistance()))
+        nte2 = NetworkEstimator(; de = de2, graph = alg, sep = sep)
         phylogeny_features(Proximity(), nte2, Xc)
         @test de2.n_cor_and_dist + de2.n_distance == 1
     end
@@ -2381,7 +2389,7 @@ struct UndeclaredCentrality <: PortfolioOptimisers.AbstractCentralityAlgorithm e
                                      timestamp = :Date)[(end - 252):end])
     X = prior(EmpiricalPrior(), rd).X
     nte_t = NetworkEstimator()                                       # tree branch
-    nte_p = NetworkEstimator(; alg = MaximumDistanceSimilarity())    # similarity branch
+    nte_p = NetworkEstimator(; graph = MaximumDistanceSimilarity())    # similarity branch
     ces = [BetweennessCentrality(), ClosenessCentrality(), DegreeCentrality(),
            EigenvectorCentrality(), KatzCentrality(), Pagerank(), RadialityCentrality(),
            StressCentrality()]
@@ -2464,7 +2472,7 @@ struct UndeclaredCentrality <: PortfolioOptimisers.AbstractCentralityAlgorithm e
         assertions evidence that the weights really did arrive.
         =#
         for alg in (KruskalTree(), BoruvkaTree(), PrimTree())
-            nte = NetworkEstimator(; alg = alg)
+            nte = NetworkEstimator(; graph = alg)
             unw(ct) = PO.calc_centrality(ct, G.SimpleGraph(phylogeny_matrix(nte, X).X))
             for ct in (BetweennessCentrality(), StressCentrality())
                 @test centrality_vector(nte, ct, X).X == unw(ct)
@@ -2545,7 +2553,7 @@ struct UndeclaredCentrality <: PortfolioOptimisers.AbstractCentralityAlgorithm e
 
         # 5. Eigenvector on a tree branch, where no similarity exists.
         for alg in (KruskalTree(), BoruvkaTree(), PrimTree())
-            nte = NetworkEstimator(; alg = alg)
+            nte = NetworkEstimator(; graph = alg)
             @test isapprox(centrality_vector(nte, EigenvectorCentrality(), X).X,
                            PO.calc_centrality(EigenvectorCentrality(),
                                               G.SimpleGraph(phylogeny_matrix(nte, X).X)))
@@ -2650,7 +2658,7 @@ on every source, and nothing warns and nothing goes inert.
                                      timestamp = :Date)[(end - 252):end])
     X = prior(EmpiricalPrior(), rd).X
     nte_t = NetworkEstimator()                                       # tree branch
-    nte_p = NetworkEstimator(; alg = MaximumDistanceSimilarity())    # similarity branch
+    nte_p = NetworkEstimator(; graph = MaximumDistanceSimilarity())    # similarity branch
 
     # The five that declare a polarity, plain and overridden. Kept as pairs so every test
     # below compares like with like.
@@ -2748,7 +2756,7 @@ on every source, and nothing warns and nothing goes inert.
         # Eigenvector on a tree branch: `SimilarityPolarity` already routes to the plain
         # graph there, because a tree carries no similarity to read.
         for alg in (KruskalTree(), BoruvkaTree(), PrimTree())
-            nte = NetworkEstimator(; alg = alg)
+            nte = NetworkEstimator(; graph = alg)
             plain, ov = pairs_ov[5]
             @test isapprox(centrality_vector(nte, ov, X).X,
                            centrality_vector(nte, plain, X).X)
@@ -2809,20 +2817,20 @@ end
 
 # Rules for a separation budget. Defined at top level because a `@testset` body becomes a
 # function, which cannot host a struct.
-struct ConstantHops{T} <: PortfolioOptimisers.HopCountAlgorithm
+struct ConstantHops{T} <: PortfolioOptimisers.AbstractHopCountAlgorithm
     n::T
 end
 function (r::ConstantHops)(nte, X, g; dims::Int = 1, kwargs...)
     return r.n
 end
-struct ConstantRadius{T} <: PortfolioOptimisers.PathLengthAlgorithm
-    dmax::T
+struct ConstantRadius{T} <: PortfolioOptimisers.AbstractPathLengthAlgorithm
+    max_d::T
 end
 function (r::ConstantRadius)(nte, X, g; dims::Int = 1, kwargs...)
-    return r.dmax
+    return r.max_d
 end
 # Records what it was handed, so the argument contract is asserted rather than assumed.
-mutable struct RecordingHops <: PortfolioOptimisers.HopCountAlgorithm
+mutable struct RecordingHops <: PortfolioOptimisers.AbstractHopCountAlgorithm
     calls::Int
     nte::Any
     size::Any
@@ -2854,7 +2862,7 @@ end
     @testset "A stated budget passes through untouched" begin
         # The fallback on the abstract type is an identity, so an extension inherits the
         # kernel and a stated budget costs nothing.
-        for sep in (HopCount(), HopCount(; n = 4), PathLength(), PathLength(; dmax = 1.5))
+        for sep in (HopCount(), HopCount(; n = 4), PathLength(), PathLength(; max_d = 1.5))
             @test resolve_separation(sep, nte, X) === sep
         end
     end
@@ -2891,13 +2899,13 @@ end
         # The point of the widening: a rule is a deferred way of writing the same budget,
         # not a second notion of one.
         @test related(HopCount(; n = ConstantHops(3))) == related(HopCount(; n = 3))
-        @test related(PathLength(; dmax = ConstantRadius(1.5))) ==
-              related(PathLength(; dmax = 1.5))
+        @test related(PathLength(; max_d = ConstantRadius(1.5))) ==
+              related(PathLength(; max_d = 1.5))
         # A bare `Function` is admitted in the same field.
         @test related(HopCount(; n = (nte, X, g; kwargs...) -> 3)) ==
               related(HopCount(; n = 3))
-        @test related(PathLength(; dmax = (nte, X, g; kwargs...) -> 1.5)) ==
-              related(PathLength(; dmax = 1.5))
+        @test related(PathLength(; max_d = (nte, X, g; kwargs...) -> 1.5)) ==
+              related(PathLength(; max_d = 1.5))
     end
 
     @testset "The return value is checked, and then validated" begin
@@ -2911,20 +2919,20 @@ end
         # `nothing` is a stated budget rather than a computed one, so a path length rule
         # may not answer with it.
         @test_throws ArgumentError resolve_separation(PathLength(;
-                                                                 dmax = ConstantRadius(nothing)),
+                                                                 max_d = ConstantRadius(nothing)),
                                                       nte, X)
         @test_throws ArgumentError resolve_separation(PathLength(;
-                                                                 dmax = ConstantRadius("1")),
+                                                                 max_d = ConstantRadius("1")),
                                                       nte, X)
         # Resolution goes back through the ordinary constructor, so a rule's answer meets
         # exactly the validation a stated budget meets.
         @test_throws DomainError resolve_separation(HopCount(; n = ConstantHops(0)), nte, X)
         @test_throws DomainError resolve_separation(PathLength(;
-                                                               dmax = ConstantRadius(-1.0)),
+                                                               max_d = ConstantRadius(-1.0)),
                                                     nte, X)
         # Storing those same rules is fine. The check belongs where the value exists.
         @test HopCount(; n = ConstantHops(0)) isa HopCount
-        @test PathLength(; dmax = ConstantRadius(-1.0)) isa PathLength
+        @test PathLength(; max_d = ConstantRadius(-1.0)) isa PathLength
     end
 
     @testset "separation_budget refuses an unresolved separation" begin
@@ -2935,7 +2943,7 @@ end
         @test_throws ArgumentError separation_budget(HopCount(; n = ConstantHops(2)), nte,
                                                      d)
         @test_throws ArgumentError separation_budget(PathLength(;
-                                                                dmax = ConstantRadius(1.5)),
+                                                                max_d = ConstantRadius(1.5)),
                                                      nte, d)
         # A resolved one answers as before.
         @test separation_budget(resolve_separation(HopCount(; n = ConstantHops(2)), nte, X),
@@ -2952,10 +2960,10 @@ end
         # Both `clusterise` branches read `n` as a matrix-power count.
         for alg in (KruskalTree(), MaximumDistanceSimilarity())
             r = clusterise(NetworkClustersEstimator(;
-                                                    nte = NetworkEstimator(; alg = alg,
+                                                    nte = NetworkEstimator(; graph = alg,
                                                                            sep = rule)), X)
             s = clusterise(NetworkClustersEstimator(;
-                                                    nte = NetworkEstimator(; alg = alg,
+                                                    nte = NetworkEstimator(; graph = alg,
                                                                            sep = stated)),
                            X)
             @test r.k == s.k
@@ -2963,13 +2971,13 @@ end
         end
 
         # The graded feature producer reads the budget through `separation_budget`.
-        prule = PathLength(; dmax = ConstantRadius(1.5))
+        prule = PathLength(; max_d = ConstantRadius(1.5))
         @test PortfolioOptimisers.phylogeny_features(Proximity(),
                                                      NetworkEstimator(; sep = prule), X) ==
               PortfolioOptimisers.phylogeny_features(Proximity(),
                                                      NetworkEstimator(;
                                                                       sep = PathLength(;
-                                                                                       dmax = 1.5)),
+                                                                                       max_d = 1.5)),
                                                      X)
 
         # Centrality reaches the separation through the unweighted route's phylogeny matrix.
@@ -2983,7 +2991,7 @@ end
         # `q` is the share of the reachable off-diagonal pairs the budget relates, so a
         # continuous budget lands on it and a discrete one cannot.
         for q in (0.1, 0.25, 0.5)
-            share = related(PathLength(; dmax = FractionOf(q))) / n_pairs
+            share = related(PathLength(; max_d = FractionOf(q))) / n_pairs
             @test isapprox(share, q; atol = 0.01)
         end
         # The hop rule rounds to a shell, and three values of `q` collapse onto one budget
@@ -2993,30 +3001,30 @@ end
         @test all(isa.(ns, CountOf))
         @test allequal(ns)
         # Wider quantiles are never narrower budgets.
-        dmaxs = [resolve_separation(PathLength(; dmax = FractionOf(q)), nte, X).dmax
+        dmaxs = [resolve_separation(PathLength(; max_d = FractionOf(q)), nte, X).max_d
                  for q in 0.1:0.1:0.9]
         @test issorted(dmaxs)
-        @test_throws DomainError PathLength(; dmax = FractionOf(1.5))
+        @test_throws DomainError PathLength(; max_d = FractionOf(1.5))
         @test_throws DomainError HopCount(; n = FractionOf(-0.1))
         # Issue #2013: a plain float is a fraction in a hop budget, and a radius in a path
-        # length. A count is no radius, so the bound of `dmax` refuses it.
+        # length. A count is no radius, so the bound of `max_d` refuses it.
         @test HopCount(; n = 0.25).n === FractionOf(0.25)
         @test HopCount(; n = 2).n === CountOf(2)
-        @test PathLength(; dmax = 0.25).dmax === 0.25
-        @test_throws TypeError PathLength(; dmax = CountOf(2))
+        @test PathLength(; max_d = 0.25).max_d === 0.25
+        @test_throws TypeError PathLength(; max_d = CountOf(2))
         @test_throws ArgumentError separation_budget(HopCount(; n = FractionOf(0.5)), nte,
                                                      zeros(2, 2))
-        @test_throws ArgumentError separation_budget(PathLength(; dmax = FractionOf(0.5)),
+        @test_throws ArgumentError separation_budget(PathLength(; max_d = FractionOf(0.5)),
                                                      nte, zeros(2, 2))
     end
 
     @testset "A quantile rule holds the pair count still across folds" begin
-        # The motivating case. A `dmax` tuned on the whole sample is a different constraint
+        # The motivating case. A `max_d` tuned on the whole sample is a different constraint
         # strength on every fold; the rule fixes the strength and moves the radius instead.
         folds = [1:63, 64:126, 127:189, 190:252]
-        fixed = [related(PathLength(; dmax = 1.0107), X[f, :]) for f in folds]
-        ruled = [related(PathLength(; dmax = FractionOf(0.25)), X[f, :]) for f in folds]
-        radii = [resolve_separation(PathLength(; dmax = FractionOf(0.25)), nte, X[f, :]).dmax
+        fixed = [related(PathLength(; max_d = 1.0107), X[f, :]) for f in folds]
+        ruled = [related(PathLength(; max_d = FractionOf(0.25)), X[f, :]) for f in folds]
+        radii = [resolve_separation(PathLength(; max_d = FractionOf(0.25)), nte, X[f, :]).max_d
                  for f in folds]
         @test !allequal(fixed)
         @test allequal(ruled)
@@ -3117,9 +3125,9 @@ end
     fixture happens to survive a Cholesky.
     =#
     ce0 = PortfolioOptimisersCovariance(; mp = MatrixProcessing(; pdm = nothing))
-    nte = NetworkEstimator(; ce = ce0, de = Distance(; alg = LogDistance()),
-                           alg = ExponentialSimilarity())
-    cle = ClustersEstimator(; ce = ce0, de = Distance(; alg = LogDistance()),
+    nte = NetworkEstimator(; ce = ce0, de = Distance(; transform = LogDistance()),
+                           graph = ExponentialSimilarity())
+    cle = ClustersEstimator(; ce = ce0, de = Distance(; transform = LogDistance()),
                             alg = DBHT(; sim = ExponentialSimilarity()))
     # The zeros survive the estimator's own correlation, which is the precondition the three
     # refusals below rest on. Assert it, so a regression names its cause.
@@ -3251,9 +3259,9 @@ end
                 return if M < 2
                     0.0
                 else
-                    PortfolioOptimisers.vec_to_real_measure(alg,
-                                                            [sub[r, c] for c in 1:M
-                                                             for r in (c + 1):M])
+                    PortfolioOptimisers.vector_to_scalar_measure(alg,
+                                                                 [sub[r, c] for c in 1:M
+                                                                  for r in (c + 1):M])
                 end
             end
         end
@@ -3264,7 +3272,7 @@ end
     @test all(isfinite, gaps[2:end])
     # The selected count is a real maximiser of that series, not the fallback.
     k = PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(;
-                                                                          alg = SecondOrderDifference()),
+                                                                          k = SecondOrderDifference()),
                                                     res, D)
     @test k == argmax(gaps)
     @test k == clr.k
@@ -3282,8 +3290,8 @@ end
         X = randn(StableRNG(987654321), 400, 40)
         k(g) = clusterise(ClustersEstimator(;
                                             onc = OptimalNumberClusters(;
-                                                                        alg = SecondOrderDifference(;
-                                                                                                    alg = g))),
+                                                                        k = SecondOrderDifference(;
+                                                                                                  measure = g))),
                           X).k
         @test k(MeanValue()) == 6
         @test k(StandardisedValue()) == 4
@@ -3293,8 +3301,8 @@ end
         # select different counts. They do on the same sample.
         ks(g) = clusterise(ClustersEstimator(;
                                              onc = OptimalNumberClusters(;
-                                                                         alg = SilhouetteScore(;
-                                                                                               alg = g))),
+                                                                         k = SilhouetteScore(;
+                                                                                             measure = g))),
                            X).k
         @test ks(MeanValue()) == 6
         @test ks(StandardisedValue()) == 4
@@ -3310,7 +3318,7 @@ end
             onc_alg in (SecondOrderDifference(), SilhouetteScore(), 2)
 
             clr = clusterise(ClustersEstimator(; alg = alg,
-                                               onc = OptimalNumberClusters(; alg = onc_alg)),
+                                               onc = OptimalNumberClusters(; k = onc_alg)),
                              X)
             @test clr.k == 1
             @test all(isone, assignments(clr))
@@ -3353,7 +3361,7 @@ end
         @test isnothing(Clusters(; res = res, S = S, D = D, k = 1).P)
         @test Clusters(; res = res, S = S, D = D, P = D, k = 1).P === D
         @test_throws DomainError OptimalNumberClusters(; max_k = 0)
-        @test_throws DomainError OptimalNumberClusters(; alg = 0)
+        @test_throws DomainError OptimalNumberClusters(; k = 0)
     end
     @testset "`factory` is the identity on a clustering algorithm" begin
         w = pweights(fill(1 / 400, 400))
@@ -3362,12 +3370,12 @@ end
         @test factory(alg, w) === alg
         dbht = DBHT()
         @test factory(dbht, w) === dbht
-        # `OptimalNumberClusters` is an estimator, so it rebuilds and propagates `alg`.
+        # `OptimalNumberClusters` is an estimator, so it rebuilds and propagates `k`.
         onc = OptimalNumberClusters(; max_k = 5,
-                                    alg = SecondOrderDifference(; alg = MeanValue()))
+                                    k = SecondOrderDifference(; measure = MeanValue()))
         fonc = factory(onc, w)
         @test fonc.max_k == 5
-        @test fonc.alg.alg.w === w
+        @test fonc.k.measure.w === w
     end
 end
 
@@ -3573,9 +3581,9 @@ end
         # `floor(Int, sqrt(64)) = 8`.
         res64 = balanced_hclust(6)
         D64 = zeros(64, 64)
-        function onc_k(k, mk = nothing)
+        function onc_k(k, mk = SquareRootClusterCeiling())
             return PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(;
-                                                                                     alg = k,
+                                                                                     k = k,
                                                                                      max_k = mk),
                                                                res64, D64)
         end
@@ -3599,22 +3607,22 @@ end
                     branchorder = :optimal)
         algk = KMeansAlgorithm(; rng = StableRNG(987654321), seed = 987654321)
         kh = PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(;
-                                                                               alg = SecondOrderDifference()),
+                                                                               k = SecondOrderDifference()),
                                                          rg, Dg)
         pk, kk = PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(;
-                                                                                   alg = SecondOrderDifference()),
+                                                                                   k = SecondOrderDifference()),
                                                              algk, Dg)
         # The hierarchical dispersion sums within-cluster pairwise distances and rises with
         # the count; the k-means per-point costs fall with it.
         @test kh == 3
         @test kk == 2
         # The two series that the docstring of the flat method quotes, at the counts 2 to 6.
-        ma = SecondOrderDifference().alg
+        ma = SecondOrderDifference().measure
         function cluster_dispersion(idx)
             m = length(idx)
             m < 2 && return 0.0
             dists = [Dg[idx[r], idx[q]] for q in 1:m for r in (q + 1):m]
-            return PortfolioOptimisers.vec_to_real_measure(ma, dists)
+            return PortfolioOptimisers.vector_to_scalar_measure(ma, dists)
         end
         function cut_dispersion(c)
             lvl = cutree(rg; k = c)
@@ -3622,7 +3630,7 @@ end
         end
         function cost_dispersion(c)
             costs = PortfolioOptimisers.get_k_clusters_from_alg(algk, Dg, c).costs
-            return PortfolioOptimisers.vec_to_real_measure(ma, costs)
+            return PortfolioOptimisers.vector_to_scalar_measure(ma, costs)
         end
         @test round.(cut_dispersion.(2:6); digits = 2) ==
               [11.27, 26.04, 47.89, 112.96, 114.11]
@@ -3639,7 +3647,8 @@ end
         # unknown keyword, so each refuses the removed keyword by name (#2399).
         for cle_b in (ClustersEstimator(), ClustersEstimator(; alg = DBHT()),
                       NetworkClustersEstimator(),
-                      NetworkClustersEstimator(; nte = NetworkEstimator(; alg = ComplementSimilarity())))
+                      NetworkClustersEstimator(;
+                                               nte = NetworkEstimator(; graph = ComplementSimilarity())))
             @test_throws PortfolioOptimisers.ConflictingArgumentError clusterise(cle_b, Xg;
                                                                                  branchorder = :r)
         end
@@ -3660,7 +3669,7 @@ end
         _, D2 = cor_and_dist(Distance(), PortfolioOptimisersCovariance(), X2)
         r2 = hclust(D2; linkage = :ward, branchorder = :optimal)
         @test PortfolioOptimisers.optimal_number_clusters(OptimalNumberClusters(;
-                                                                                alg = SecondOrderDifference()),
+                                                                                k = SecondOrderDifference()),
                                                           r2, D2) == 1
 
         # `resolve_rng` copies and seeds, so a seeded estimator never advances its own
@@ -3702,7 +3711,7 @@ end
     X470 = rd470.X
     ce470 = PortfolioOptimisersCovariance()
     rho470 = PO470.cor(ce470, X470)
-    dist470 = PO470.distance(Distance(; alg = SimpleDistance()), rho470, X470)
+    dist470 = PO470.distance(Distance(; transform = SimpleDistance()), rho470, X470)
     sim470 = MaximumDistanceSimilarity()
     S470 = PO470.distance_to_similarity(sim470; S = rho470, D = dist470)
 
@@ -4021,8 +4030,9 @@ end
         # the step with no sample. A distance for which `reads_sample_values` is `false` gives
         # the answer with `X`.
         sigma = PO470.cov(ce470, X470)
-        for d in (Distance(; alg = CanonicalDistance()), Distance(; alg = LogDistance()),
-                  DistanceDistance(; alg = SimpleDistance()))
+        for d in (Distance(; transform = CanonicalDistance()),
+                  Distance(; transform = LogDistance()),
+                  DistanceDistance(; transform = SimpleDistance()))
             @test !PO470.reads_sample_values(d)
             @test isnothing(PO470.LoGo_dist_assert(d, sigma, nothing))
             je = LoGo(; de = d)
@@ -4032,8 +4042,9 @@ end
             @test isapprox(sg, PO470.logo(je, sigma, X470); rtol = 1e-12)
         end
         # Every other distance estimator can read `X`, and refuses a call with no sample.
-        for d in (Distance(; alg = VariationOfInformationDistance()),
-                  DistanceDistance(; alg = VariationOfInformationDistance()), FeatureDistance())
+        for d in (Distance(; transform = VariationOfInformationDistance()),
+                  DistanceDistance(; transform = VariationOfInformationDistance()),
+                  FeatureDistance())
             @test PO470.reads_sample_values(d)
             @test_throws IsNothingError PO470.LoGo_dist_assert(d, sigma, nothing)
             @test_throws IsNothingError PO470.logo(LoGo(; de = d), sigma)
@@ -4050,8 +4061,8 @@ end
         `PMFG_T2s` with a `BoundsError` instead.
         =#
         sigma = PO470.cov(ce470, X470)
-        dv = Distance(; alg = VariationOfInformationDistance())
-        ddv = DistanceDistance(; alg = VariationOfInformationDistance())
+        dv = Distance(; transform = VariationOfInformationDistance())
+        ddv = DistanceDistance(; transform = VariationOfInformationDistance())
         @test dv isa PO470.DVarInfo_DDVarInfo
         @test ddv isa PO470.DVarInfo_DDVarInfo
         @test isnothing(PO470.LoGo_dist_assert(dv, sigma, X470))
@@ -4062,7 +4073,7 @@ end
 
         # An estimator outside the union reads the correlation rather than `X`, so it takes
         # the no-op method on `AbstractDistanceEstimator` and no shape is read.
-        dc = Distance(; alg = CanonicalDistance())
+        dc = Distance(; transform = CanonicalDistance())
         @test !(dc isa PO470.DVarInfo_DDVarInfo)
         @test isnothing(PO470.LoGo_dist_assert(dc, sigma[1:5, 1:5], X470))
         @test isnothing(PO470.LoGo_dist_assert(dc, sigma[1:5, 1:5], X470; dims = 2))
@@ -4094,7 +4105,7 @@ end
                                      timestamp = :Date)[(end - 252):end])
     X = rd.X
     rho = PO470b.cor(PortfolioOptimisersCovariance(), X)
-    dist = PO470b.distance(Distance(; alg = SimpleDistance()), rho, X)
+    dist = PO470b.distance(Distance(; transform = SimpleDistance()), rho, X)
     sim = MaximumDistanceSimilarity()
 
     @testset "A clique-free graph takes the empty arms of the hierarchy" begin
@@ -4297,13 +4308,12 @@ Defined at top level because a `@testset` body becomes a function.
         @test isapprox(cc(Pagerank(), C5), fill(1 / 5, 5); atol = 1e-5)
     end
 
-    @testset "`DegreeCentrality`'s divisor, and its three `kind` values" begin
+    @testset "`DegreeCentrality`'s divisor, and its three directions" begin
         #=
         The wrapper's name does not say that `Graphs._degree_centrality` divides by
-        `n - 1`. It does, and `normalize = false` recovers the count. `kind` selects the
+        `n - 1`. It does, and `normalize = false` recovers the count. `dir` selects the
         total, the in- or the out-degree, which are one number on an undirected graph and
-        three on a directed one -- so the field is kept because `Graphs.jl` takes it, not
-        because it selects anything the library builds.
+        three on a directed one.
         =#
         for g in (P4, S5, C5)
             n = Gr472.nv(g)
@@ -4311,22 +4321,23 @@ Defined at top level because a `@testset` body becomes a function.
             @test cc(DegreeCentrality(), g) == raw ./ (n - 1)
             @test raw == vec(sum(Gr472.adjacency_matrix(g); dims = 2))
             # The three coincide, exactly, on every undirected structure.
-            @test allequal(cc(DegreeCentrality(; kind = k), g) for k in 0:2)
+            @test allequal(cc(DegreeCentrality(; dir = d), g)
+                           for d in (AnyEdges(), InEdges(), OutEdges()))
         end
         # And separate on a directed one, so the field is not inert in `Graphs.jl`.
         dg = Gr472.SimpleDiGraph(4)
         for (u, v) in ((1, 2), (2, 3), (3, 4), (1, 4))
             Gr472.add_edge!(dg, u, v)
         end
-        dirs = [cc(DegreeCentrality(; kind = k, kwargs = (; normalize = false)), dg)
-                for k in 0:2]
+        dirs = [cc(DegreeCentrality(; dir = d, kwargs = (; normalize = false)), dg)
+                for d in (AnyEdges(), InEdges(), OutEdges())]
         @test dirs[1] == [2, 2, 2, 2]        # total
         @test dirs[2] == [0, 1, 1, 2]        # in
         @test dirs[3] == [2, 1, 1, 0]        # out
         @test dirs[1] == dirs[2] + dirs[3]
         @test !allequal(dirs)
-        @test_throws DomainError DegreeCentrality(; kind = 3)
-        @test_throws DomainError DegreeCentrality(; kind = -1)
+        # `BothEdges` asks for two degrees, and a score is one number for each asset.
+        @test_throws MethodError DegreeCentrality(; dir = BothEdges())
     end
 
     @testset "A forwarded argument reaches `Graphs.jl`" begin
@@ -4444,13 +4455,13 @@ Defined at top level because a `@testset` body becomes a function.
         @test resolve_separation(HopCount(; n = FractionOf(0.5)), NetworkEstimator(),
                                  zeros(0, 0), P4).n ===
               CountOf(round(Int, Statistics.quantile(offd, 0.5)))
-        @test resolve_separation(PathLength(; dmax = FractionOf(0.5)), NetworkEstimator(),
-                                 zeros(0, 0), P4).dmax == Statistics.quantile(offd, 0.5)
+        @test resolve_separation(PathLength(; max_d = FractionOf(0.5)), NetworkEstimator(),
+                                 zeros(0, 0), P4).max_d == Statistics.quantile(offd, 0.5)
     end
 
     @testset "The observed diameter is a ceiling, and a stated budget builds nothing" begin
         #=
-        `separation_budget(::PathLength, …)` returns `min(dmax, delta)`, so a budget above
+        `separation_budget(::PathLength, …)` returns `min(max_d, delta)`, so a budget above
         the observed diameter is lowered to it rather than kept. And the resolved case of
         `resolve_separation` builds no structure: a stated budget must not pay for one to
         be told that it is already a value, which a `0 x 0` sample proves -- building one
@@ -4462,14 +4473,14 @@ Defined at top level because a `@testset` body becomes a function.
         diam = maximum(d)
         @test isapprox(diam, 3.4743422191984883)
         @test separation_budget(PathLength(), nte, d) == diam
-        @test separation_budget(PathLength(; dmax = diam / 2), nte, d) == diam / 2
+        @test separation_budget(PathLength(; max_d = diam / 2), nte, d) == diam / 2
         for over in (diam + 1, 1.0e6)
-            @test separation_budget(PathLength(; dmax = over), nte, d) == diam
+            @test separation_budget(PathLength(; max_d = over), nte, d) == diam
         end
         # No structure for a stated budget, on either member.
         empty = zeros(0, 0)
         stated_h = HopCount(; n = 3)
-        stated_p = PathLength(; dmax = 1.5)
+        stated_p = PathLength(; max_d = 1.5)
         @test resolve_separation(stated_h, nte, empty) === stated_h
         @test resolve_separation(stated_p, nte, empty) === stated_p
         # The same call on a rule does build one, and therefore raises on the same sample.
@@ -4486,7 +4497,7 @@ Defined at top level because a `@testset` body becomes a function.
         the library-wide sweep recorded belonged to a structure no fixture in the
         repository builds.
         =#
-        nte = NetworkEstimator(; alg = KruskalTree())
+        nte = NetworkEstimator(; graph = KruskalTree())
         gT = PortfolioOptimisers.centrality_graph(nothing, nte, Xt)
         A = Gr472.adjacency_matrix(gT)
         @test Gr472.nv(gT) == 20
@@ -4520,7 +4531,7 @@ Defined at top level because a `@testset` body becomes a function.
         # A denser structure over the same assets lowers the bound below the default.
         gpm = PortfolioOptimisers.centrality_graph(nothing,
                                                    NetworkEstimator(;
-                                                                    alg = MaximumDistanceSimilarity()),
+                                                                    graph = MaximumDistanceSimilarity()),
                                                    Xt)
         lpm = maximum(abs.(eigvals(Matrix{Float64}(Gr472.adjacency_matrix(gpm)))))
         @test isapprox(lpm, 6.174911353215694)
@@ -4538,7 +4549,7 @@ Defined at top level because a `@testset` body becomes a function.
         about `6e-16` between calls on one graph, so each claim is pinned to the digits it
         holds, and the residual is pinned as a bound.
         =#
-        ntepm = NetworkEstimator(; alg = MaximumDistanceSimilarity())
+        ntepm = NetworkEstimator(; graph = MaximumDistanceSimilarity())
         gpmw = PortfolioOptimisers.centrality_graph(PortfolioOptimisers.centrality_polarity(EigenvectorCentrality()),
                                                     ntepm, Xt)
         Aw = Matrix{Float64}(Gr472.adjacency_matrix(gpmw))
@@ -4568,7 +4579,7 @@ Defined at top level because a `@testset` body becomes a function.
         # `_phylogeny_matrix`: the shell-by-shell form and the power sum agree, over these
         # related-pair counts.
         for (n, want) in zip(1:4, (19, 48, 84, 115))
-            Pn = phylogeny_matrix(NetworkEstimator(; alg = KruskalTree(),
+            Pn = phylogeny_matrix(NetworkEstimator(; graph = KruskalTree(),
                                                    sep = HopCount(; n = n)), Xt).X
             @test count(isone, Pn) ÷ 2 == want
             # `B_{1,l}`, accumulated shell by shell, is the same selection.
@@ -4600,8 +4611,8 @@ Defined at top level because a `@testset` body becomes a function.
         # takes 57 of the default 100 and the filtered graph 14, so the default holds
         # on both and neither has much room: at `n = 50` the tree branch RAISES.
         for (alg, want) in ((KruskalTree(), 57), (MaximumDistanceSimilarity(), 14))
-            g = PortfolioOptimisers.centrality_graph(nothing, NetworkEstimator(; alg = alg),
-                                                     Xt)
+            g = PortfolioOptimisers.centrality_graph(nothing,
+                                                     NetworkEstimator(; graph = alg), Xt)
             p = cc(Pagerank(), g)
             @test all(>=(0), p)
             @test isapprox(sum(p), 1)
@@ -4610,7 +4621,7 @@ Defined at top level because a `@testset` body becomes a function.
             @test_throws ErrorException cc(Pagerank(; n = want - 1), g)
         end
         gT = PortfolioOptimisers.centrality_graph(nothing,
-                                                  NetworkEstimator(; alg = KruskalTree()),
+                                                  NetworkEstimator(; graph = KruskalTree()),
                                                   Xt)
         @test_throws ErrorException cc(Pagerank(; n = 1, epsilon = 1e-12), gT)
         @test_throws DomainError Pagerank(; n = 0)
@@ -4668,8 +4679,8 @@ end
     @test isnothing(lcm.eq)
     @test_throws IsZeroError centrality_constraints(zc, X2; strict = true)
     @test_throws IsZeroError centrality_constraints([zc, dc], X2; strict = true)
-    @test iszero(PortfolioOptimisers.vec_to_real_measure(MinimumValue(), zeros(2)))
-    @test iszero(PortfolioOptimisers.vec_to_real_measure(MaximumValue(), zeros(2)))
+    @test iszero(PortfolioOptimisers.vector_to_scalar_measure(MinimumValue(), zeros(2)))
+    @test iszero(PortfolioOptimisers.vector_to_scalar_measure(MaximumValue(), zeros(2)))
     zcn = CentralityConstraint(; A = CentralityEstimator(; ct = BetweennessCentrality()),
                                B = -0.2)
     @test isnothing(@test_logs (:warn, r"BetweennessCentrality") centrality_constraints(zcn,
@@ -4689,7 +4700,7 @@ end
 @testset "The centrality threshold is read off the unscaled vector" begin
     using PortfolioOptimisers, Test, StableRNGs
     #=
-    `B = d * vec_to_real_measure(cc.B, A)` runs BEFORE `A .*= d`, so the measure never
+    `B = d * vector_to_scalar_measure(cc.B, A)` runs BEFORE `A .*= d`, so the measure never
     sees the sign-flipped row. Deriving it from the flipped row would negate it twice and
     turn a `MinimumValue()` into a `MaximumValue()` with the wrong sign. On this eight-asset
     degree vector the smallest entry is 1/7 and the largest 3/7, so `>=` must give exactly
@@ -4797,7 +4808,7 @@ end
     @test iu.A == ip.A && any(isodd, sum(ip.A; dims = 2))
     @test iu.B == [cld(n, 2) for n in sum(ip.A; dims = 2)[:, 1]]
     # A vector in the estimator meets the cluster count, as a vector of integers does.
-    cle = ClustersEstimator(; onc = OptimalNumberClusters(; alg = 2))
+    cle = ClustersEstimator(; onc = OptimalNumberClusters(; k = 2))
     pcl = IntegerPhylogenyEstimator(; pl = cle, B = [FractionOf(0.5), 2])
     icl = phylogeny_constraints(pcl, X)
     @test icl.B == [max(fld(sum(icl.A[1, :]), 2), 1), 2]
@@ -4810,7 +4821,7 @@ end
     `validate_length_integer_phylogeny_constraint_B` has four methods across two names,
     and only the `ClustersEstimator` one does anything. A `NetworkEstimator` reaches the
     no-op method on `NwE_ClE` and passes at any length, and so does the DEFAULT
-    `OptimalNumberClusters()`, whose `max_k` is `nothing` and whose `alg` is a
+    `OptimalNumberClusters()`, whose `max_k` is a `SquareRootClusterCeiling` and whose `k` is a
     `SecondOrderDifference` rather than an
     integer. Measured under issue #516.
     =#
@@ -4821,22 +4832,22 @@ end
     @test_throws DomainError V(ClustersEstimator(;
                                                  onc = OptimalNumberClusters(; max_k = 3)),
                                [1, 1, 1, 1])
-    # An integer `alg` bounds the length through the private delegate.
-    @test isnothing(V(ClustersEstimator(; onc = OptimalNumberClusters(; alg = 4)),
+    # An integer `k` bounds the length through the private delegate.
+    @test isnothing(V(ClustersEstimator(; onc = OptimalNumberClusters(; k = 4)),
                       collect(1:4)))
-    @test_throws DomainError V(ClustersEstimator(; onc = OptimalNumberClusters(; alg = 4)),
+    @test_throws DomainError V(ClustersEstimator(; onc = OptimalNumberClusters(; k = 4)),
                                collect(1:5))
     # Neither bound exists on the default, so a `B` of any length passes.
     dflt = ClustersEstimator()
-    @test isnothing(dflt.onc.max_k)
-    @test isa(dflt.onc.alg, SecondOrderDifference)
+    @test dflt.onc.max_k === SquareRootClusterCeiling()
+    @test isa(dflt.onc.k, SecondOrderDifference)
     @test isnothing(V(dflt, collect(1:50)))
     # Every guard is a no-op for a network source, the commonest one.
     @test isnothing(V(NetworkEstimator(), collect(1:99)))
-    @test isnothing(_V(SecondOrderDifference(), collect(1:99)))
+    @test isnothing(_V(SecondOrderDifference(), collect(1:99), :k))
     # The value checks close on the set that reaches them: any other type or arity has no
     # rule (#2108, #2096).
-    @test_throws MethodError _V(nothing, collect(1:99))
+    @test_throws MethodError _V(nothing, collect(1:99), :k)
     @test_throws MethodError _V(4)
     @test_throws MethodError V(nothing, collect(1:99))
     @test_throws MethodError V(NetworkEstimator())
@@ -4850,31 +4861,37 @@ end
     @testset "A rule sets the ceiling from the number of assets" begin
         # `nothing` stays under `floor(Int, sqrt(30)) == 5`, and an integer and a rule do not
         # (#2526).
-        @test onc_of(OptimalNumberClusters(; alg = 9), res, D) == 5
-        @test onc_of(OptimalNumberClusters(; alg = 9, max_k = 9), res, D) == 9
-        @test onc_of(OptimalNumberClusters(; alg = 9, max_k = 7), res, D) == 7
-        @test onc_of(OptimalNumberClusters(; alg = 9, max_k = N -> N), res, D) == 9
+        @test onc_of(OptimalNumberClusters(; k = 9), res, D) == 5
+        @test onc_of(OptimalNumberClusters(; k = 9, max_k = 9), res, D) == 9
+        @test onc_of(OptimalNumberClusters(; k = 9, max_k = 7), res, D) == 7
+        @test onc_of(OptimalNumberClusters(; k = 9, max_k = N -> N), res, D) == 9
         # The selection lowers an integer above `N` to `N`.
-        @test onc_of(OptimalNumberClusters(; alg = 40, max_k = 100), res, D) == 30
+        @test onc_of(OptimalNumberClusters(; k = 40, max_k = 100), res, D) == 30
         @test PortfolioOptimisers.cluster_count_ceiling(9, 30) == 9
         @test PortfolioOptimisers.cluster_count_ceiling(100, 30) == 30
         # The selection lowers a rule above `N` to `N`.
-        @test onc_of(OptimalNumberClusters(; alg = 40, max_k = N -> 100), res, D) == 30
+        @test onc_of(OptimalNumberClusters(; k = 40, max_k = N -> 100), res, D) == 30
         @test PortfolioOptimisers.cluster_count_ceiling(N -> 100, 30) == 30
-        @test PortfolioOptimisers.cluster_count_ceiling(nothing, 30) == 5
+        # The default rule gives, bit for bit, the count that the unset slot gave.
+        for N in 1:200
+            @test PortfolioOptimisers.cluster_count_ceiling(SquareRootClusterCeiling(),
+                                                            N) === floor(Int, sqrt(N))
+        end
+        @test OptimalNumberClusters().max_k === SquareRootClusterCeiling()
+        @test_throws TypeError OptimalNumberClusters(; max_k = nothing)
         @test PortfolioOptimisers.cluster_count_ceiling(3, 30) == 3
         # A rule returns an integer of at least one.
         @test_throws DomainError onc_of(OptimalNumberClusters(; max_k = N -> 0), res, D)
         @test_throws DomainError onc_of(OptimalNumberClusters(; max_k = N -> 2.5), res, D)
         # Both scores read it, on both branches.
-        @test onc_of(OptimalNumberClusters(; max_k = N -> 8, alg = SilhouetteScore()), res,
+        @test onc_of(OptimalNumberClusters(; max_k = N -> 8, k = SilhouetteScore()), res,
                      D) == 2
         km = KMeansAlgorithm(; rng = StableRNG(1), seed = 1)
-        @test onc_of(OptimalNumberClusters(; alg = 7, max_k = N -> 8), km, D)[2] == 7
-        @test onc_of(OptimalNumberClusters(; alg = 7, max_k = 8), km, D)[2] == 7
-        @test onc_of(OptimalNumberClusters(; alg = 7), km, D)[2] == 5
-        @test onc_of(OptimalNumberClusters(; max_k = N -> 8, alg = SilhouetteScore()), km,
-                     D)[2] <= 8
+        @test onc_of(OptimalNumberClusters(; k = 7, max_k = N -> 8), km, D)[2] == 7
+        @test onc_of(OptimalNumberClusters(; k = 7, max_k = 8), km, D)[2] == 7
+        @test onc_of(OptimalNumberClusters(; k = 7), km, D)[2] == 5
+        @test onc_of(OptimalNumberClusters(; max_k = N -> 8, k = SilhouetteScore()), km, D)[2] <=
+              8
         # A rule states no count before the number of assets is known, so it sets no bound
         # on the `B` of an integer phylogeny.
         V = PortfolioOptimisers.validate_length_integer_phylogeny_constraint_B
@@ -4882,45 +4899,45 @@ end
                                             onc = OptimalNumberClusters(; max_k = N -> 2)),
                           collect(1:9)))
     end
-    @testset "`centre` names the centre count of the three counts" begin
+    @testset "`central` names the centre count of the three counts" begin
         sod(; kw...) = OptimalNumberClusters(; max_k = N -> 8,
-                                             alg = SecondOrderDifference(;
-                                                                         alg = MeanValue(),
-                                                                         kw...))
-        # The hierarchical branch. Under `centre` the method reads the cuts into 1 to 9
+                                             k = SecondOrderDifference(;
+                                                                       measure = MeanValue(),
+                                                                       kw...))
+        # The hierarchical branch. Under `central` the method reads the cuts into 1 to 9
         # clusters, so 7 differences, and the difference at `i` names `i + 1`. By default it
         # reads the cuts into 1 to 10 clusters, and the difference at `i >= 2` names `i`.
         W = [PortfolioOptimisers.cut_dispersion(MeanValue(), D, cut_dendrogram(res, c))
              for c in 1:10]
         gaps = W[1:(end - 2)] .+ W[3:end] .- 2 .* W[2:(end - 1)]
-        @test onc_of(sod(; centre = true), res, D) == argmax(gaps[1:7]) + 1
+        @test onc_of(sod(; central = true), res, D) == argmax(gaps[1:7]) + 1
         @test onc_of(sod(), res, D) == argmax(gaps[2:8]) + 1
         # The two choices differ on this tree.
-        @test onc_of(sod(; centre = true), res, D) != onc_of(sod(), res, D)
+        @test onc_of(sod(; central = true), res, D) != onc_of(sod(), res, D)
         # The non-hierarchical branch, on the same reference over the costs of k-means.
         km = KMeansAlgorithm(; rng = StableRNG(1), seed = 1)
-        Wk = [PortfolioOptimisers.vec_to_real_measure(MeanValue(),
-                                                      PortfolioOptimisers.get_k_clusters_from_alg(km,
-                                                                                                  D,
-                                                                                                  c).costs)
+        Wk = [PortfolioOptimisers.vector_to_scalar_measure(MeanValue(),
+                                                           PortfolioOptimisers.get_k_clusters_from_alg(km,
+                                                                                                       D,
+                                                                                                       c).costs)
               for c in 1:9]
         gk = Wk[1:(end - 2)] .+ Wk[3:end] .- 2 .* Wk[2:(end - 1)]
-        clk, kk = onc_of(sod(; centre = true), km, D)
+        clk, kk = onc_of(sod(; central = true), km, D)
         @test kk == argmax(gk) + 1
         @test maximum(clk.assignments) == kk
-        # A ceiling of one leaves two cuts under `centre`, so no difference: the ceiling.
+        # A ceiling of one leaves two cuts under `central`, so no difference: the ceiling.
         X3 = randn(StableRNG(2239), 200, 3)
-        onc1 = OptimalNumberClusters(; alg = SecondOrderDifference(; centre = true))
+        onc1 = OptimalNumberClusters(; k = SecondOrderDifference(; central = true))
         @test clusterise(ClustersEstimator(; onc = onc1), X3).k == 1
         @test clusterise(ClustersEstimator(; alg = km, onc = onc1), X3).k == 1
         # Two assets under the rule of the oracle give its two singleton clusters.
         X2 = randn(StableRNG(2239), 200, 2)
         onc2 = OptimalNumberClusters(; max_k = N -> max(7, round(Int, sqrt(N)) - 1),
-                                     alg = SecondOrderDifference(; alg = MeanValue(),
-                                                                 centre = true))
+                                     k = SecondOrderDifference(; measure = MeanValue(),
+                                                               central = true))
         @test clusterise(ClustersEstimator(; onc = onc2), X2).k == 2
         # `factory` keeps the field.
-        @test factory(SecondOrderDifference(; centre = true), nothing).centre
+        @test factory(SecondOrderDifference(; central = true), nothing).central
     end
 end
 @testset "`phylogeny_constraints` passes a result through and keeps a vector in order" begin
@@ -4936,7 +4953,7 @@ end
     ipr = phylogeny_constraints(IntegerPhylogenyEstimator(), Xp)
     @test isa(sdp, SemiDefinitePhylogeny)
     @test size(sdp.A) == (8, 8)
-    @test sdp.p == 0.05
+    @test sdp.pen == 0.05
     @test isa(ipr, IntegerPhylogeny)
     @test ipr.B == 1
     pre = SemiDefinitePhylogeny(; A = [0.0 1.0; 1.0 0.0])
@@ -4949,8 +4966,8 @@ end
     @test isa(vres[2], SemiDefinitePhylogeny)
     @test vres[3] === pre
     # The guards of the semidefinite pair.
-    @test_throws DomainError SemiDefinitePhylogenyEstimator(; p = -1.0)
-    @test_throws DomainError SemiDefinitePhylogeny(; A = [0.0 1.0; 1.0 0.0], p = -0.5)
+    @test_throws DomainError SemiDefinitePhylogenyEstimator(; pen = -1.0)
+    @test_throws DomainError SemiDefinitePhylogeny(; A = [0.0 1.0; 1.0 0.0], pen = -0.5)
     @test_throws ArgumentError SemiDefinitePhylogeny(; A = [0.0 1.0; 0.0 0.0])
     @test_throws ArgumentError SemiDefinitePhylogeny(; A = [1.0 1.0; 1.0 1.0])
 end
@@ -4994,8 +5011,8 @@ end
     # `LoGo_dist_assert` reads the asset axis of `X` from `dims`. The transposed data of a
     # variation of information estimator gives the same matrix, and a short asset axis
     # raises on either orientation.
-    for de in (Distance(; alg = VariationOfInformationDistance()),
-               DistanceDistance(; alg = VariationOfInformationDistance()))
+    for de in (Distance(; transform = VariationOfInformationDistance()),
+               DistanceDistance(; transform = VariationOfInformationDistance()))
         je = LoGo(; de = de)
         @test isapprox(PortfolioOptimisers.logo(je, sigma469, X469),
                        PortfolioOptimisers.logo(je, sigma469, permutedims(X469); dims = 2))
@@ -5063,13 +5080,13 @@ end
     # `HClE_HCl` has three members, a network clustering estimator among them.
     @test NetworkClustersEstimator() isa PortfolioOptimisers.HClE_HCl
     # `Graphs.katz_centrality` reads a `Bool` adjacency matrix, so a weighted graph raises.
-    ntp = NetworkEstimator(; alg = MaximumDistanceSimilarity())
+    ntp = NetworkEstimator(; graph = MaximumDistanceSimilarity())
     gw = PortfolioOptimisers.calc_weighted_adjacency_graph(ntp, X471)
     @test_throws InexactError PortfolioOptimisers.calc_centrality(KatzCentrality(), gw)
-    # The three `kind` values agree on an undirected graph.
+    # The three directions agree on an undirected graph.
     gt = PortfolioOptimisers.Graphs.SimpleGraph(phylogeny_matrix(NetworkEstimator(), X471).X)
-    dc = [PortfolioOptimisers.calc_centrality(DegreeCentrality(; kind = k), gt)
-          for k in 0:2]
+    dc = [PortfolioOptimisers.calc_centrality(DegreeCentrality(; dir = d), gt)
+          for d in (AnyEdges(), InEdges(), OutEdges())]
     @test dc[1] == dc[2] == dc[3]
     # A radiality score is at most one on an unweighted graph, and can exceed one on a
     # weighted graph, where a length can be less than one.

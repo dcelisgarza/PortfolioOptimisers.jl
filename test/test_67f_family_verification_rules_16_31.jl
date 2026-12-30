@@ -74,11 +74,11 @@ and is held to the family's promises:
               "PassiveAggressiveMeanReversion(quadratic)" =>
                   PassiveAggressiveMeanReversion(; slack = QuadraticSlack()),
               "UniversalPortfolio" => UniversalPortfolio(; N = N, n_experts = 6, seed = 3),
-              "ExpertMixture(EG over CRPs)" =>
-                  ExpertMixture(; experts = crps, alg = ExponentiatedGradient(; eta = 0.5)),
+              "ExpertMixture(EG over CRPs)" => ExpertMixture(; experts = crps,
+                                                             weighting = ExponentiatedGradient(; eta = 0.5)),
               "ExpertMixture(BlendPoint)" =>
                   ExpertMixture(; experts = [ExponentiatedGradient(), GradientProjection()],
-                                alg = ExponentiatedGradient(), grad = BlendPoint()),
+                                weighting = ExponentiatedGradient(), grad = BlendPoint()),
               "MovingAverageReversion" => MovingAverageReversion(),
               "ExponentialMovingAverageReversion" => ExponentialMovingAverageReversion(),
               "RobustMedianReversion" => RobustMedianReversion(),
@@ -123,7 +123,8 @@ and is held to the family's promises:
               "MirrorDescent(RiskLoss)" => MirrorDescent(; obj = RiskLoss(; window = 5)),
               "FollowTheLeader" => FollowTheLeader(),
               "FollowTheLeader(gamma)" => FollowTheLeader(; gamma = 0.3),
-              "FollowTheLeader(LastRows)" => FollowTheLeader(; sel = LastRows(; W = 5)),
+              "FollowTheLeader(LastRows)" =>
+                  FollowTheLeader(; sel = LastRows(; window = 5)),
               "FollowTheLeader(HistogramMatch)" =>
                   FollowTheLeader(; sel = HistogramMatch(; window = 2)),
               "FollowTheLeader(KernelMatch)" =>
@@ -134,9 +135,9 @@ and is held to the family's promises:
                   FollowTheLeader(; sel = CorrelationMatch(; window = 2)),
               "FollowTheLeader(ClusterMatch)" => FollowTheLeader(;
                                                                  sel = ClusterMatch(; window = 2,
-                                                                                    clusterer = ClustersEstimator(;
-                                                                                                                  alg = KMeansAlgorithm(;
-                                                                                                                                        seed = 1)))),
+                                                                                    cle = ClustersEstimator(;
+                                                                                                            alg = KMeansAlgorithm(;
+                                                                                                                                  seed = 1)))),
               "ShortTermLossControlPortfolio" => ShortTermLossControlPortfolio(; slv = slv),
               "LowDimensionEnsemblePortfolio" =>
                   LowDimensionEnsemblePortfolio(; N = N, slv = slv,
@@ -149,8 +150,8 @@ and is held to the family's promises:
                   GradientProjection(; eta = HintResidualRate(),
                                      predictor = ForecastGradient(; me = me_ew)),
               "SwitchingPortfolio" => SwitchingPortfolio(; N = N),
-              "Ader" => Ader(; eta_min = 0.05, K = 3, eps = 0.3),
-              "Sword" => Sword(; eta_min = 0.05, K = 3, eps = 0.3)]
+              "Ader" => Ader(; min_eta = 0.05, K = 3, eps = 0.3),
+              "Sword" => Sword(; min_eta = 0.05, K = 3, eps = 0.3)]
 
     function stepped(opt, r, blocks)
         o = opt
@@ -165,7 +166,7 @@ and is held to the family's promises:
     @testset "1. The batch-online identity at every block size, and Resume, rules 16 to 31" begin
         cv = OnlineIndexWalkForward(5, 1)
         for (name, alg) in roster[16:31]
-            opt = OPS(; alg = alg)
+            opt = OPS(; rule = alg)
             # Static panel: four partitions of the same eighteen rows and one of all forty.
             b = optimise(opt, rows(rd, 1:18))
             @test isa(b.retcode, OptimisationSuccess)
@@ -205,11 +206,11 @@ and is held to the family's promises:
         # to its prior's Investable Mask, so D is zero while the window straddles the
         # listing and holds again once the window clears it (issue #1237).
         ftl = FollowTheLeader(; opt = MeanRisk(; opt = JuMPOptimiser(; slv = slv)),
-                              sel = LastRows(; W = 15))
-        l15 = optimise(OPS(; alg = ftl), rows(rdg, 1:15))
+                              sel = LastRows(; window = 15))
+        l15 = optimise(OPS(; rule = ftl), rows(rdg, 1:15))
         @test isa(l15.retcode, OptimisationSuccess) && l15.w[4] == 0
-        @test isa(optimise(OPS(; alg = ftl), rows(rdg, 1:8)).retcode, OptimisationSuccess)
-        l30 = optimise(OPS(; alg = ftl), rows(rdg, 1:30))
+        @test isa(optimise(OPS(; rule = ftl), rows(rdg, 1:8)).retcode, OptimisationSuccess)
+        l30 = optimise(OPS(; rule = ftl), rows(rdg, 1:30))
         @test isa(l30.retcode, OptimisationSuccess) && l30.w[4] > 0 && l30.w[2] == 0
         # A programme set with a fitted ceiling under any rule: the projection runs on the
         # set prior's Investable Mask and writes a zero at the unlisted leg.
@@ -217,7 +218,7 @@ and is held to the family's promises:
                                       r = Variance(;
                                                    settings = RiskMeasureSettings(;
                                                                                   ub = 1e-2)))
-        c15 = optimise(OPS(; alg = ExponentiatedGradient(), set = pset), rows(rdg, 1:15))
+        c15 = optimise(OPS(; rule = ExponentiatedGradient(), set = pset), rows(rdg, 1:15))
         @test isa(c15.retcode, OptimisationSuccess) && c15.w[4] == 0
         @test isapprox(sum(c15.w), 1; atol = 1e-6)
         tset = ProgrammeAllocationSet(; slv = slv,
@@ -225,7 +226,7 @@ and is held to the family's promises:
                                                          tr = WeightsTracking(;
                                                                               w = fill(0.25,
                                                                                        4))))
-        t15 = optimise(OPS(; alg = ExponentiatedGradient(), set = tset), rows(rdg, 1:15))
+        t15 = optimise(OPS(; rule = ExponentiatedGradient(), set = tset), rows(rdg, 1:15))
         @test isa(t15.retcode, OptimisationSuccess) && t15.w[4] == 0
     end
 end

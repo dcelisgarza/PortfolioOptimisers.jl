@@ -352,7 +352,7 @@ both pick the best single asset and the parity test says nothing about the fixed
         @test isnothing(res.imsk)
         @test res.pr.X === rd.X || res.pr.X == rd.X
         # A step budget that stops early is read off the return code, not guarded.
-        r1 = optimise(BestConstantRebalancedPortfolio(; iters = 1), rd)
+        r1 = optimise(BestConstantRebalancedPortfolio(; max_iters = 1), rd)
         @test isa(r1.retcode, OptimisationSuccess) && !r1.retcode.res.converged
         @test r1.retcode.res.iterations == 1
         @test sum(r1.w) ≈ 1
@@ -400,7 +400,7 @@ both pick the best single asset and the parity test says nothing about the fixed
     end
 
     @testset "Validation" begin
-        @test_throws DomainError BestConstantRebalancedPortfolio(; iters = 0)
+        @test_throws DomainError BestConstantRebalancedPortfolio(; max_iters = 0)
         @test_throws DomainError BestConstantRebalancedPortfolio(; tol = 0.0)
         @test_throws po.IsNothingError BestConstantRebalancedPortfolio(;
                                                                        wb = WeightBoundsEstimator(;

@@ -131,7 +131,7 @@ MyCovarianceEstimator
 # Related
 
   - [`StatsBase.CovarianceEstimator`](https://juliastats.org/StatsBase.jl/stable/cov/)
-  - [`AbstractMomentAlgorithm`](@ref)
+  - [`AbstractDeviationForm`](@ref)
   - [`forecast_location`](@ref)
   - [`robust_fit_keywords`](@ref)
 """
@@ -757,22 +757,22 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the forms of the deviations of a moment from its target.
 
-The family holds two forms. [`FullMoment`](@ref) keeps every deviation, and [`SemiMoment`](@ref) keeps the deviations below the target. A moment estimator or a moment risk measure bounds its `alg` field to this type, and it implements each form. So the bound refuses in the constructor an algorithm that the verbs do not implement.
+The family holds two forms. [`FullDeviation`](@ref) keeps every deviation, and [`DownsideDeviation`](@ref) keeps the deviations below the target. A moment estimator or a moment risk measure bounds its `deviation` field to this type, and it implements each form. So the bound refuses in the constructor an algorithm that the verbs do not implement.
 
 An algorithm that selects something other than a form of the deviations is not a member. The Gerber, Smyth-Broby and Gerber IQ algorithms and the shrinkage targets are orthogonal to the two forms, so they subtype [`AbstractAlgorithm`](@ref) directly.
 
 # Interfaces
 
-A form holds no data, and no verb takes it alone. A moment estimator holds the form in its `alg` field, and each verb of the estimator dispatches on the type of that field. So a new form needs a method of each verb of every type that bounds `alg` to `AbstractMomentAlgorithm`, and a method of `coverage_comoment_deviations`.
+A form holds no data, and no verb takes it alone. A moment estimator holds the form in its `deviation` field, and each verb of the estimator dispatches on the type of that field. So a new form needs a method of each verb of every type that bounds `deviation` to `AbstractDeviationForm`, and a method of `coverage_comoment_deviations`.
 
 # Related
 
   - [`AbstractAlgorithm`](@ref)
   - [`AbstractCovarianceEstimator`](@ref)
-  - [`FullMoment`](@ref)
-  - [`SemiMoment`](@ref)
+  - [`FullDeviation`](@ref)
+  - [`DownsideDeviation`](@ref)
 """
-abstract type AbstractMomentAlgorithm <: AbstractAlgorithm end
+abstract type AbstractDeviationForm <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -793,25 +793,27 @@ Where:
 
 # Constructors
 
-    FullMoment() -> FullMoment
+    FullDeviation() -> FullDeviation
 
 # Examples
 
 ```jldoctest
-julia> FullMoment()
-FullMoment()
+julia> FullDeviation()
+FullDeviation()
 ```
 
 # Related
 
-  - [`AbstractMomentAlgorithm`](@ref)
-  - [`SemiMoment`](@ref)
+  - [`AbstractDeviationForm`](@ref)
+  - [`DownsideDeviation`](@ref)
 """
-struct FullMoment <: AbstractMomentAlgorithm end
+struct FullDeviation <: AbstractDeviationForm end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Clips every deviation above the target to zero, so the moment measures only the downside.
+
+The type selects the deviations that a moment reads, at every order. It is not the number that is also named the downside deviation, the square root of the second lower moment.
 
 # Mathematical definition
 
@@ -828,28 +830,28 @@ Where:
 
 # Constructors
 
-    SemiMoment() -> SemiMoment
+    DownsideDeviation() -> DownsideDeviation
 
 # Examples
 
 ```jldoctest
-julia> SemiMoment()
-SemiMoment()
+julia> DownsideDeviation()
+DownsideDeviation()
 ```
 
 # Related
 
-  - [`AbstractMomentAlgorithm`](@ref)
-  - [`FullMoment`](@ref)
+  - [`AbstractDeviationForm`](@ref)
+  - [`FullDeviation`](@ref)
 """
-struct SemiMoment <: AbstractMomentAlgorithm end
+struct DownsideDeviation <: AbstractDeviationForm end
 """
-    coverage_comoment_deviations(alg::FullMoment, Xo::MatNum, mu::VecNum) -> MatNum
-    coverage_comoment_deviations(alg::SemiMoment, Xo::MatNum, mu::VecNum) -> MatNum
+    coverage_comoment_deviations(alg::FullDeviation, Xo::MatNum, mu::VecNum) -> MatNum
+    coverage_comoment_deviations(alg::DownsideDeviation, Xo::MatNum, mu::VecNum) -> MatNum
 
 Centres an available-case block on the mean of each asset, and clips the deviations when the moment algorithm is a semi-moment.
 
-The two moment algorithms change only this step of a higher-order available-case fit, so [`coverage_comoment_block`](@ref) has one body for both. [`FullMoment`](@ref) keeps every deviation, and [`SemiMoment`](@ref) clips every positive deviation to zero. The plain path without a Coverage Policy does the same.
+The two moment algorithms change only this step of a higher-order available-case fit, so [`coverage_comoment_block`](@ref) has one body for both. [`FullDeviation`](@ref) keeps every deviation, and [`DownsideDeviation`](@ref) clips every positive deviation to zero. The plain path without a Coverage Policy does the same.
 
 # Arguments
 
@@ -864,13 +866,13 @@ The two moment algorithms change only this step of a higher-order available-case
 # Related
 
   - [`coverage_comoment_block`](@ref)
-  - [`FullMoment`](@ref)
-  - [`SemiMoment`](@ref)
+  - [`FullDeviation`](@ref)
+  - [`DownsideDeviation`](@ref)
 """
-function coverage_comoment_deviations(::FullMoment, Xo::MatNum, mu::VecNum)
+function coverage_comoment_deviations(::FullDeviation, Xo::MatNum, mu::VecNum)
     return Xo .- transpose(mu)
 end
-function coverage_comoment_deviations(::SemiMoment, Xo::MatNum, mu::VecNum)
+function coverage_comoment_deviations(::DownsideDeviation, Xo::MatNum, mu::VecNum)
     return min.(Xo .- transpose(mu), zero(eltype(mu)))
 end
 """
@@ -895,7 +897,7 @@ The function centres the deviations on the available-case mean of each asset, an
   - `alg`: Moment algorithm of the estimator.
   - `cvg`: The policy the estimator carries.
   - `X`: Data matrix.
-  - `active_mask`: The active mask of the Asset Panel over the window, or `nothing`.
+  - `amsk`: The active mask of the Asset Panel over the window, or `nothing`.
   - $(arg_dict[:dims])
 
 # Returns
@@ -910,10 +912,9 @@ The function centres the deviations on the available-case mean of each asset, an
   - [`coskewness`](@ref)
   - [`cokurtosis`](@ref)
 """
-function coverage_comoment_block(alg::AbstractMomentAlgorithm, cvg::CoveragePolicy,
-                                 X::MatNum, active_mask::Option{<:AbstractMatrix{<:Bool}},
-                                 dims::Int)
-    Xo, msk, mu, active, stale = coverage_valid_block(X, active_mask, cvg.alg; dims = dims)
+function coverage_comoment_block(alg::AbstractDeviationForm, cvg::CoveragePolicy, X::MatNum,
+                                 amsk::Option{<:AbstractMatrix{<:Bool}}, dims::Int)
+    Xo, msk, mu, active, stale = coverage_valid_block(X, amsk, cvg.delist; dims = dims)
     Y = coverage_comoment_deviations(alg, Xo, mu)
     Y[.!msk] .= zero(eltype(Y))
     Mi = Int.(msk)
@@ -980,7 +981,7 @@ Return the value that replaces a gapped cell of a sample before the sample goes 
 
 A gapped sample has a non-finite cell because the asset was absent at that observation, and not because a computation failed. A consumer that holds such a sample and a covariance estimator cannot know which value the estimator needs. The consumer calls this function, and the value depends on the estimator alone.
 
-When the value is finite, the consumer writes it over every gapped cell before it gives the sample to the estimator. The estimator then gets a complete sample and no mask. When the value is not finite, the consumer keeps the gaps. It gives the active mask that explains them to `Statistics.cov(ce, X; dims, active_mask)`, and an estimator that returns a non-finite value must implement that method.
+When the value is finite, the consumer writes it over every gapped cell before it gives the sample to the estimator. The estimator then gets a complete sample and no mask. When the value is not finite, the consumer keeps the gaps. It gives the active mask that explains them to `Statistics.cov(ce, X; dims, amsk)`, and an estimator that returns a non-finite value must implement that method.
 
 The fallback value is zero. A plain moment estimator refuses a gapped sample, and zero is the neutral value of a standardised series. An estimator that accepts gaps returns `NaN`. That one method is all that such an estimator adds to this function.
 
@@ -1797,7 +1798,7 @@ function windowed_method_doc(gen, field::Symbol, name::Symbol, input::Symbol,
     # computes a standard deviation, not a variance. `Any` is the last resort (#1979): `parts`
     # becomes the arguments of an `Expr(:string, …)`.
     parts = Any["\n", sig,
-                "\n\nCompute `$(gen)` over a rolling or indexed window of observations, for $(is_pnl ? "an Asset Panel" : is_mat ? "a matrix" : "a vector") input.\n\nThe method selects a window of observations from `X`, and applies the observation weights when the estimator holds them. Then it calls the inner $(lc) estimator.$(is_pnl ? " It cuts the Asset Panel to the same observations and gives it to the inner estimator. A mask-aware inner estimator then reads the active mask of the window, and a plain one reduces to the Coverage Universe of the window." : "")\n\n# Algorithm\n\n$(is_pnl ? " 1. Cut `pnl` to the observations of the window with [`windowed_panel`](@ref).\n" : "") $(1 + n0). Resolve the window and the observation weights with [`windowed_preamble`](@ref). It returns `inner`, a copy of `$(field).$(field)` that holds the windowed weights, and the windowed `X`$(is_mat ? ", the windowed `iv`, and the `active_mask` and `estimation_mask` keywords cut to the window" : "").\n $(2 + n0). Call `$(gen)` on `inner` and the windowed `X`$(is_pnl ? " and `pnl`" : ""), and return its result. The inner estimator alone computes the value. This method changes only the observations and the weights that the inner estimator gets.\n\n# Arguments\n\n  - `$(field)`: Windowed $(lc) estimator.\n  - `X`: Data $(is_mat ? "matrix of asset returns, `observations × assets`" : "vector of returns").\n"]
+                "\n\nCompute `$(gen)` over a rolling or indexed window of observations, for $(is_pnl ? "an Asset Panel" : is_mat ? "a matrix" : "a vector") input.\n\nThe method selects a window of observations from `X`, and applies the observation weights when the estimator holds them. Then it calls the inner $(lc) estimator.$(is_pnl ? " It cuts the Asset Panel to the same observations and gives it to the inner estimator. A mask-aware inner estimator then reads the active mask of the window, and a plain one reduces to the Coverage Universe of the window." : "")\n\n# Algorithm\n\n$(is_pnl ? " 1. Cut `pnl` to the observations of the window with [`windowed_panel`](@ref).\n" : "") $(1 + n0). Resolve the window and the observation weights with [`windowed_preamble`](@ref). It returns `inner`, a copy of `$(field).$(field)` that holds the windowed weights, and the windowed `X`$(is_mat ? ", the windowed `iv`, and the `amsk` and `emsk` keywords cut to the window" : "").\n $(2 + n0). Call `$(gen)` on `inner` and the windowed `X`$(is_pnl ? " and `pnl`" : ""), and return its result. The inner estimator alone computes the value. This method changes only the observations and the weights that the inner estimator gets.\n\n# Arguments\n\n  - `$(field)`: Windowed $(lc) estimator.\n  - `X`: Data $(is_mat ? "matrix of asset returns, `observations × assets`" : "vector of returns").\n"]
     if is_pnl
         push!(parts, "  - ", :(arg_dict[:pnl_moment]), "\n")
     end
@@ -1810,10 +1811,10 @@ function windowed_method_doc(gen, field::Symbol, name::Symbol, input::Symbol,
     end
     if is_pnl
         push!(parts,
-              "  - `kwargs...`: More keyword arguments, passed to the inner estimator. The method cuts the `iv`, `active_mask` and `estimation_mask` keywords to the window.\n")
+              "  - `kwargs...`: More keyword arguments, passed to the inner estimator. The method cuts the `iv`, `amsk` and `emsk` keywords to the window.\n")
     elseif is_mat
         push!(parts, "  - ", :(arg_dict[:oiv]),
-              "\n  - `kwargs...`: More keyword arguments, passed to the inner estimator. The method cuts the `active_mask` and `estimation_mask` keywords to the window.\n")
+              "\n  - `kwargs...`: More keyword arguments, passed to the inner estimator. The method cuts the `amsk` and `emsk` keywords to the window.\n")
     end
     push!(parts, "\n# Returns\n")
     for k in ret_keys
@@ -1990,7 +1991,7 @@ One call of the macro declares all the parts of the windowed estimator:
 
 The library has five nominal types and not one parametric `Windowed{E}`. Each type implements a
 different generic, and must subtype a different abstract estimator, such as
-`AbstractCovarianceEstimator` or `CoskewnessEstimator`. Dispatch across the library reads these
+`AbstractCovarianceEstimator` or `AbstractCoskewnessEstimator`. Dispatch across the library reads these
 supertypes, and a Julia struct cannot take its supertype from a type parameter. This macro keeps
 the five types the same in every other part.
 
@@ -2182,6 +2183,6 @@ macro windowed_estimator(head, body)
                     defs..., Expr(:export, name)))
 end
 
-export FullMoment, SemiMoment
+export FullDeviation, DownsideDeviation
 public AbstractCovarianceEstimator, AbstractVarianceEstimator,
        AbstractExpectedReturnsEstimator, AbstractReturnForecastEstimator

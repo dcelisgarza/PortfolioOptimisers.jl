@@ -1,6 +1,6 @@
 """
     vertex_fit(X::MatNum, mu::VecNum, V::MatNum, d2::VecNum, wt::VecNum, m::Number,
-               reg::Option{<:ShapeShrinkage}, iters::Integer, done::Bool)
+               reg::Option{<:ShapeShrinkage}, max_iters::Integer, done::Bool)
         -> Option{Tuple{VecNum, MatNum, Bool}}
 
 Returns the joint fit of [`TylerCovariance`](@ref) at its last location, or `nothing` at observations that the others do not hold in balance.
@@ -13,7 +13,7 @@ A location on observations can also be the weighted spatial median of the data. 
 
 An observation can also be near the location and not be the location. The iterate is then the fit, and [`off_every_run`](@ref) finds that case.
 
-When the condition holds, the location and that shape are the fixed point of the joint fit, and the function returns them. The flag of that fit is `false` when `iters` iterations do not reach that shape. The last iterate can hold the terms of the observations at the location, because the iterations stop with their distances above `eps` times the median. These terms keep the direction from which the location came, so the shape of the iterate depends on rounding.
+When the condition holds, the location and that shape are the fixed point of the joint fit, and the function returns them. The flag of that fit is `false` when `max_iters` iterations do not reach that shape. The last iterate can hold the terms of the observations at the location, because the iterations stop with their distances above `eps` times the median. These terms keep the direction from which the location came, so the shape of the iterate depends on rounding.
 
 Equal weights on a window of two assets give a location that meets it often, at every intensity. A run of equal rows, such as days with no return, is a point mass that gives one too. An observation with a large share of the weight can give one on a short window.
 
@@ -34,7 +34,7 @@ Equal observations have one direction from the location, so their weights count 
   - `wt`: The weight of each observation.
   - `m`: The median of `d2`.
   - `reg`: The shrinkage of the shape, or `nothing`.
-  - `iters`: The largest number of iterations of the shape about the location.
+  - `max_iters`: The largest number of iterations of the shape about the location.
   - `done`: Whether the iterations converged to the last iterate.
 
 # Returns
@@ -49,7 +49,7 @@ Equal observations have one direction from the location, so their weights count 
   - [`joint_fit_suffices`](@ref)
 """
 @inline function vertex_fit(X::MatNum, mu::VecNum, V::MatNum, d2::VecNum, wt::VecNum,
-                            m::Number, reg::Option{<:ShapeShrinkage}, iters::Integer,
+                            m::Number, reg::Option{<:ShapeShrinkage}, max_iters::Integer,
                             done::Bool)
     # Inlined, as `tyler_steps` is, so that its result is not boxed.
     tol = sqrt(eps(eltype(d2))) * near_scale(d2, wt, m)
@@ -58,7 +58,7 @@ Equal observations have one direction from the location, so their weights count 
         return joint_fit_suffices(reg, X, wt, done) ? (mu, V, done) : nothing
     end
     # Not inlined, because few fits take this path and its code would stand in every fit.
-    fit = @noinline vertex_run_fit(X, mu, V, d2, wt, tol, reg, iters, done)
+    fit = @noinline vertex_run_fit(X, mu, V, d2, wt, tol, reg, max_iters, done)
     # A new tuple, and not `fit`, whose box would cost every fit 32 bytes.
     return isnothing(fit) ? nothing : (fit[1], fit[2], fit[3])
 end
@@ -125,12 +125,12 @@ function near_scale(d2::VecNum, wt::VecNum, m::Number)
 end
 """
     vertex_run_fit(X::MatNum, mu::VecNum, V::MatNum, d2::VecNum, wt::VecNum, tol::Number,
-                   reg::Option{<:ShapeShrinkage}, iters::Integer, done::Bool)
+                   reg::Option{<:ShapeShrinkage}, max_iters::Integer, done::Bool)
         -> Option{Tuple{VecNum, MatNum, Bool}}
 
 Returns the joint fit of [`TylerCovariance`](@ref) with observations near its last location, or `nothing` when no such fit exists.
 
-The function decides whether a near observation is the location, or is only near it. It first takes the iterate of [`settled_iterate`](@ref), which is the last one in most cases. When the iterations did not converge, equal observations count as one there, see [`joint_fit_suffices`](@ref), and the result keeps `done = false`, so the fit warns. It warns too when that iterate has not settled in `iters` iterations. An iterate that a flat collapses is no fit, see [`flat_collapses`](@ref).
+The function decides whether a near observation is the location, or is only near it. It first takes the iterate of [`settled_iterate`](@ref), which is the last one in most cases. When the iterations did not converge, equal observations count as one there, see [`joint_fit_suffices`](@ref), and the result keeps `done = false`, so the fit warns. It warns too when that iterate has not settled in `max_iters` iterations. An iterate that a flat collapses is no fit, see [`flat_collapses`](@ref).
 
 [`off_every_run`](@ref) answers whether the location of that iterate lies on none of the near observations. That iterate is then the fit, with the near observations in it. In `Float32`, `tol` is a distance of 1.9 % of the median distance, so a long window of few assets often has such an observation. With one asset and an even number of equal weights, the median is such an iterate too. It is the midpoint of the two middle observations.
 
@@ -149,7 +149,7 @@ When no run gives a fit, the function returns `nothing`. Two heavy observations 
   - `wt`: The weight of each observation.
   - `tol`: The largest squared distance of a near observation.
   - `reg`: The shrinkage of the shape, or `nothing`.
-  - `iters`: The largest number of iterations of a shape.
+  - `max_iters`: The largest number of iterations of a shape.
   - `done`: Whether the iterations converged to the last iterate.
 
 # Returns
@@ -166,11 +166,11 @@ When no run gives a fit, the function returns `nothing`. Two heavy observations 
   - [`run_fit`](@ref)
 """
 function vertex_run_fit(X::MatNum, mu::VecNum, V::MatNum, d2::VecNum, wt::VecNum,
-                        tol::Number, reg::Option{<:ShapeShrinkage}, iters::Integer,
+                        tol::Number, reg::Option{<:ShapeShrinkage}, max_iters::Integer,
                         done::Bool)
     runs = near_runs(X, mu, d2, wt, .!iszero.(wt) .& (d2 .<= tol))
     if joint_fit_suffices(reg, X, wt, done)
-        found = settled_iterate(X, mu, V, wt, reg, iters, false)
+        found = settled_iterate(X, mu, V, wt, reg, max_iters, false)
         if !isnothing(found)
             mu, V, C, e2, settled = found
             tol = sqrt(eps(eltype(e2))) * near_scale(e2, wt, Statistics.median(e2))
@@ -182,7 +182,7 @@ function vertex_run_fit(X::MatNum, mu::VecNum, V::MatNum, d2::VecNum, wt::VecNum
     end
     # The location is an observation. The fit leaves out the ones at it.
     for (x, run) in runs
-        fit = run_fit(X, x, wt, run, reg, iters)
+        fit = run_fit(X, x, wt, run, reg, max_iters)
         if !isnothing(fit)
             return fit
         end
@@ -269,7 +269,7 @@ function unit_free_distances(X::MatNum, mu::VecNum)
 end
 """
     settled_iterate(X::MatNum, mu::VecNum, V::MatNum, wt::VecNum,
-                    reg::Option{<:ShapeShrinkage}, iters::Integer, fixed::Bool)
+                    reg::Option{<:ShapeShrinkage}, max_iters::Integer, fixed::Bool)
         -> Option{Tuple{VecNum, MatNum, LinearAlgebra.Cholesky, VecNum, Bool}}
 
 Returns an iterate that has also settled near the observations, the last iterate, or `nothing`.
@@ -278,14 +278,14 @@ The function goes on until the step of [`metric_step`](@ref) is at most `sqrt(ep
 
 The tolerance rests on a measurement. With `eps^(1/4)`, some windows in `Float32` stopped at a tenth of the condition number of the fit. Near an observation, each step of the location is a share of its distance from that observation. The iterations thus go on while the location goes to the observation or away from it.
 
-[`flat_collapses`](@ref) answers whether the observations on one flat, such as a line, take the shape to zero across it. An iterate whose shape a flat collapses has not settled, and it is no fit when `iters` ends. The function returns `nothing` there, and for a shape that is singular.
+[`flat_collapses`](@ref) answers whether the observations on one flat, such as a line, take the shape to zero across it. An iterate whose shape a flat collapses has not settled, and it is no fit when `max_iters` ends. The function returns `nothing` there, and for a shape that is singular.
 
 A shape that goes to zero across a flat takes the observations of the flat to the location in its metric. The iterations then leave out the nearest ones, and the weight of the flat falls. They can stop there, with a small step and a part of the flat below its limit. That iterate is the fit of the sample without these observations. [`drops_away_row`](@ref) finds it, and the function returns `nothing`.
 
-After `iters` iterations with a larger step, the function reads whether the location reached an observation, by the rule of [`away_from_centre`](@ref).
+After `max_iters` iterations with a larger step, the function reads whether the location reached an observation, by the rule of [`away_from_centre`](@ref).
 
   - When it did, the location is one that no iteration keeps. The step from the observation leaves it, because the others do not hold it in balance. The term of the observation then brings the location back. The function returns `nothing`. The same holds for a fit whose location is nearer to an observation than the element type resolves, which is `sqrt(eps)` of the median distance. Data in `Float64` can give that fit.
-  - Otherwise the fit has only not settled yet. The function returns the last iterate with the flag `false`. In `Float32`, a small `iters` gives such an iterate on many long windows of two assets.
+  - Otherwise the fit has only not settled yet. The function returns the last iterate with the flag `false`. In `Float32`, a small `max_iters` gives such an iterate on many long windows of two assets.
 
 `Float32` does not resolve a shape that is almost singular. A window with no fit can then settle, because the rounding error stops the iterations. In a measurement on 2,800 windows with about half of the observations on one line, 5 did so. Their condition numbers were `3e4` to `4e5`. On the same windows, `Float64` raises or warns.
 
@@ -296,7 +296,7 @@ After `iters` iterations with a larger step, the function reads whether the loca
   - `V`: The shape of the last iterate.
   - `wt`: The weight of each observation.
   - `reg`: The shrinkage of the shape, or `nothing`.
-  - `iters`: The largest number of iterations.
+  - `max_iters`: The largest number of iterations.
   - `fixed`: Whether the location stays at `mu`, as for a location on an observation.
 
 # Returns
@@ -314,10 +314,10 @@ After `iters` iterations with a larger step, the function reads whether the loca
   - [`tyler_steps`](@ref)
 """
 function settled_iterate(X::MatNum, mu::VecNum, V::MatNum, wt::VecNum,
-                         reg::Option{<:ShapeShrinkage}, iters::Integer, fixed::Bool)
+                         reg::Option{<:ShapeShrinkage}, max_iters::Integer, fixed::Bool)
     tol = sqrt(eps(eltype(V)))
     reached = false
-    for _ in 1:iters
+    for _ in 1:max_iters
         C = scatter_cholesky(V, size(X, 1))
         if isnothing(C)
             return nothing
@@ -411,7 +411,7 @@ function metric_step(X::MatNum, mu::VecNum, V::MatNum, C::LinearAlgebra.Cholesky
     d2 = vec(sum(abs2, D / C.U; dims = 2))
     pos = away_from_centre(d2)
     Vs = tyler_shape_step(D, d2, wt, pos)
-    Vn = isnothing(reg) ? trace_normalise!(Vs) : shrink_shape!(reg.alg, Vs, reg.rho)
+    Vn = isnothing(reg) ? trace_normalise!(Vs) : shrink_shape!(reg.form, Vs, reg.rho)
     step = LinearAlgebra.norm(C.L \ (Vn - V) / C.U)
     if fixed
         return mu, Vn, d2, step, false
@@ -530,7 +530,7 @@ It is one with no shrinkage. A penalised shape holds the share `1 - rho` of the 
   - [`TraceNormalisedShrinkage`](@ref)
 """
 flat_share_factor(::Nothing)::Int = 1
-flat_share_factor(reg::ShapeShrinkage) = flat_share_factor(reg.alg, reg.rho)
+flat_share_factor(reg::ShapeShrinkage) = flat_share_factor(reg.form, reg.rho)
 flat_share_factor(::PenalisedShrinkage, rho::Number) = inv(one(rho) - rho)
 function flat_share_factor(::TraceNormalisedShrinkage, rho::Number)
     return iszero(rho) ? one(rho) : oftype(rho, Inf)
@@ -573,7 +573,7 @@ function off_every_run(X::MatNum, C::LinearAlgebra.Cholesky, wt::VecNum,
 end
 """
     run_fit(X::MatNum, mu::VecNum, wt::VecNum, run::AbstractVector{Bool},
-            reg::Option{<:ShapeShrinkage}, iters::Integer)
+            reg::Option{<:ShapeShrinkage}, max_iters::Integer)
         -> Option{Tuple{VecNum, MatNum, Bool}}
 
 Returns the joint fit of [`TylerCovariance`](@ref) with the location on the observations of `run`, or `nothing` when it does not exist.
@@ -591,7 +591,7 @@ The shape is the one about the location with these observations left out. [`tyle
   - `wt`: The weight of each observation.
   - `run`: The observations at the location.
   - `reg`: The shrinkage of the shape, or `nothing`.
-  - `iters`: The largest number of iterations of the shape.
+  - `max_iters`: The largest number of iterations of the shape.
 
 # Returns
 
@@ -603,13 +603,13 @@ The shape is the one about the location with these observations left out. [`tyle
   - [`tyler_steps`](@ref)
 """
 function run_fit(X::MatNum, mu::VecNum, wt::VecNum, run::AbstractVector{Bool},
-                 reg::Option{<:ShapeShrinkage}, iters::Integer)
+                 reg::Option{<:ShapeShrinkage}, max_iters::Integer)
     wk = ifelse.(run, zero(eltype(wt)), wt)
     if !run_shape_exists(reg, X, wk)
         return nothing
     end
     # The constructor, not the generic `weights` of StatsAPI, whose other methods return vectors.
-    fit = tyler_steps(X, StatsBase.Weights(wk), mu, reg, iters)
+    fit = tyler_steps(X, StatsBase.Weights(wk), mu, reg, max_iters)
     if isnothing(fit)
         return nothing
     end
@@ -619,7 +619,7 @@ function run_fit(X::MatNum, mu::VecNum, wt::VecNum, run::AbstractVector{Bool},
     if isnothing(C) || flat_collapses(reg, X, mu, C, squared_distances(X, mu, C), wk, true)
         return nothing
     end
-    found = settled_iterate(X, mu, fit[2], wk, reg, iters, true)
+    found = settled_iterate(X, mu, fit[2], wk, reg, max_iters, true)
     if isnothing(found)
         return nothing
     end
@@ -685,8 +685,8 @@ function run_shape_exists(reg::Option{<:ShapeShrinkage}, X::MatNum, wk::VecNum)
     # With no shrinkage, `away_shape_exists` reads the weights at the end of the iterations.
     return isnothing(reg) ||
            isone(p) ||
-           isnothing(tyler_intensity_message(reg.alg, reg.rho, tyler_intensity_bound(wk, p),
-                                             true))
+           isnothing(tyler_intensity_message(reg.form, reg.rho,
+                                             tyler_intensity_bound(wk, p), true))
 end
 """
     joint_rows_suffice(reg::Option{<:ShapeShrinkage}, X::MatNum, wt::VecNum, k::Integer)
@@ -775,7 +775,7 @@ function joint_weights_suffice(::Nothing, wt::VecNum, p::Integer)
     return tyler_intensity_bound(wt, p, nothing) < 0
 end
 function joint_weights_suffice(reg::ShapeShrinkage, wt::VecNum, p::Integer)
-    return isnothing(tyler_intensity_message(reg.alg, reg.rho,
+    return isnothing(tyler_intensity_message(reg.form, reg.rho,
                                              tyler_intensity_bound(wt, p, nothing),
                                              nothing))
 end
@@ -1026,7 +1026,7 @@ end
 """
     merged_row_steps(X::MatNum, w::Option{<:StatsBase.AbstractWeights}, wt::VecNum,
                      k::Integer, centre::Option{<:VecNum}, reg::Option{<:ShapeShrinkage},
-                     iters::Integer) -> Option{Tuple{VecNum, MatNum, Bool}}
+                     max_iters::Integer) -> Option{Tuple{VecNum, MatNum, Bool}}
 
 Returns the result of [`tyler_steps`](@ref) with the observations that equal `k` as one observation of their total weight.
 
@@ -1040,7 +1040,7 @@ Equal observations have one direction from every location, so the equations of t
   - `k`: The observation that more than half of the observations equal.
   - `centre`: The fixed centre, or `nothing`.
   - `reg`: The shrinkage of the shape, or `nothing`.
-  - `iters`: The largest number of iterations.
+  - `max_iters`: The largest number of iterations.
 
 # Returns
 
@@ -1053,11 +1053,11 @@ Equal observations have one direction from every location, so the equations of t
 """
 function merged_row_steps(X::MatNum, w::Option{<:StatsBase.AbstractWeights}, wt::VecNum,
                           k::Integer, centre::Option{<:VecNum},
-                          reg::Option{<:ShapeShrinkage}, iters::Integer)
+                          reg::Option{<:ShapeShrinkage}, max_iters::Integer)
     off = .!same_rows(X, k, 0)
     v = [wt[off]; sum(widen_if_integer, wt[.!off])]
     return tyler_steps([X[off, :]; transpose(view(X, k, :))], merged_weights(w, v), centre,
-                       reg, iters)
+                       reg, max_iters)
 end
 """
     merged_weights(w::Option{<:StatsBase.FrequencyWeights}, v::VecNum)

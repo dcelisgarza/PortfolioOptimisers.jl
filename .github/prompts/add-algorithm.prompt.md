@@ -25,7 +25,7 @@ An algorithm selects a dispatch branch inside the library, and the estimator tha
 Decide which abstract algorithm type this algorithm belongs to:
 
 - `AbstractAlgorithm` (base for all algorithms)
-- `AbstractMomentAlgorithm` (`FullMoment`, `SemiMoment`)
+- `AbstractDeviationForm` (`FullDeviation`, `DownsideDeviation`)
 - `AbstractDenoiseAlgorithm`, `AbstractMatrixProcessingAlgorithm`
 - `AbstractDistanceAlgorithm`
 - Other domain-specific abstract algorithm type

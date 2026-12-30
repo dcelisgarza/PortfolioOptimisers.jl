@@ -385,13 +385,13 @@ ExpWeightedReturnForecast
             │    neutralise ┼ nothing
             │            nw ┼ EstimationMaskWeights()
             │           cre ┼ CrossSectionalLinearRegression
-            │               │         alg ┼ PseudoInverseFallback()
+            │               │       solve ┼ PseudoInverseFallback()
             │               │   intercept ┼ Bool: true
             │               │    leverage ┼ Bool: true
             │               │          ex ┴ Transducers.ThreadedEx{@NamedTuple{}}: Transducers.ThreadedEx()
             │       outlier ┼ CrossSectionalWinsoriser
-            │               │    low ┼ Float64: 0.01
-            │               │   high ┴ Float64: 0.99
+            │               │   lb ┼ Float64: 0.01
+            │               │   ub ┴ Float64: 0.99
             │       scoring ┼ CrossSectionalStandardiser
             │               │   min_group_size ┼ Int64: 8
             │               │             atol ┴ Float64: 1.0e-12
@@ -581,7 +581,7 @@ Fit a Return Forecast by exponentially weighted least squares on the forward idi
 
 # Returns
 
-  - `rf::ExpWeightedReturnForecastResult`: The fitted forecast, its history and the state of the recursion.
+  - `forecast::ExpWeightedReturnForecastResult`: The fitted forecast, its history and the state of the recursion.
 
 # Related
 

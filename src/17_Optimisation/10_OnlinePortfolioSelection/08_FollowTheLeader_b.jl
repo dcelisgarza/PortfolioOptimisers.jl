@@ -1,5 +1,5 @@
 """
-    const LeaderOptimiser = Union{BestConstantRebalancedPortfolio, JuMPOptimisationEstimator}
+    const LeaderOptimiser = Union{BestConstantRebalancedPortfolio, AbstractJuMPOptimisationEstimator}
 
 Groups the optimisation estimators that a follow-the-leader rule can re-solve under the head's Allocation Set.
 
@@ -10,9 +10,10 @@ A leader of a [`FollowTheLeader`](@ref) rule must honour the set. The solver-fre
   - [`FollowTheLeader`](@ref)
   - [`leader_allocation`](@ref)
   - [`BestConstantRebalancedPortfolio`](@ref)
-  - [`JuMPOptimisationEstimator`](@ref)
+  - [`AbstractJuMPOptimisationEstimator`](@ref)
 """
-const LeaderOptimiser = Union{BestConstantRebalancedPortfolio, JuMPOptimisationEstimator}
+const LeaderOptimiser = Union{BestConstantRebalancedPortfolio,
+                              AbstractJuMPOptimisationEstimator}
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -22,11 +23,11 @@ The Sample Selector on `sel` names the sample, and the estimator on `opt` solves
 
 Every solved rule of the online selection literature is this rule under one selector and one objective. [`Prefix`](@ref) under the log-optimal objective is follow the leader, the successive constant rebalanced portfolio of [gaivoronski2000](@citet). At `gamma > 0` it is the weighted rule (WSCRP) of [gaivoronski2000](@cite). [`LastRows`](@ref) gives the successive variable rebalanced portfolio of [gaivoronski2000](@cite). The pattern-matching selectors give the histogram, kernel, nearest-neighbour, correlation and cluster rules of [gyorfischafer2003,gyorfi2006,gyorfi2008,li2011corn,khedmatiazin2020](@cite). [gyorfischafer2003,gyorfi2006,gyorfi2008,li2011corn,khedmatiazin2020](@citet) mix a grid of selectors by wealth, which is an [`ExpertMixture`](@ref) over rules of this kind.
 
-The objective is the held estimator's. [`BestConstantRebalancedPortfolio`](@ref), the default, is the log-optimal portfolio with no solver. [`MeanRisk`](@ref) under [`LogarithmicReturn`](@ref) and [`MaximumReturn`](@ref) solves the same programme on a solver. Under [`Prefix`](@ref) and on the simplex, that estimator with `l2 = L2Regularisation(; val = 1 / (2t), alg = QuadraticRiskExpression())` on its [`JuMPOptimiser`](@ref) and ``t`` rows is the Exp-Concave-FTL of [hazankale2012](@citet). [hazankale2012](@citet) subtract ``\\tfrac{1}{2} \\lVert \\boldsymbol{w} \\rVert^2`` from the sum of the log returns, and [`LogarithmicReturn`](@ref) states their mean, so the weight is ``1 / (2t)``. One fixed `val` is that leader at one sample size alone. [`MaximumUtility`](@ref) over a risk measure gives a mean-risk leader, and `fees` on the estimator gives a cost-aware leader.
+The objective is the held estimator's. [`BestConstantRebalancedPortfolio`](@ref), the default, is the log-optimal portfolio with no solver. [`MeanRisk`](@ref) under [`LogarithmicReturn`](@ref) and [`MaximumReturn`](@ref) solves the same programme on a solver. Under [`Prefix`](@ref) and on the simplex, that estimator with `l2 = L2Regularisation(; val = 1 / (2t), formulation = QuadraticRiskExpression())` on its [`JuMPOptimiser`](@ref) and ``t`` rows is the Exp-Concave-FTL of [hazankale2012](@citet). [hazankale2012](@citet) subtract ``\\tfrac{1}{2} \\lVert \\boldsymbol{w} \\rVert^2`` from the sum of the log returns, and [`LogarithmicReturn`](@ref) states their mean, so the weight is ``1 / (2t)``. One fixed `val` is that leader at one sample size alone. [`MaximumUtility`](@ref) over a risk measure gives a mean-risk leader, and `fees` on the estimator gives a cost-aware leader.
 
-The solver-free default runs Cover's fixed point, which stops on a certificate, a bound on the shortfall of its log wealth from the leader's. At a leader that drops an asset, the weight of that asset decays slowly. So the default budget can stop before the certificate meets `tol`, and the rule then warns once and names the certificate. On the first 30 rows of the returns `0.02 .* randn(StableRNG(11), 40, 4)` the default stops 0.066 from the leader in weight and 6.2e-5 short of it in log wealth. At `iters = 10_000_000` the certificate meets `tol = 1e-12` after 1 437 030 steps, 1.6e-9 from the leader in weight. A JuMP head solves the leader to the solver's tolerance, and the two forms agree to that tolerance at a leader inside the simplex.
+The solver-free default runs Cover's fixed point, which stops on a certificate, a bound on the shortfall of its log wealth from the leader's. At a leader that drops an asset, the weight of that asset decays slowly. So the default budget can stop before the certificate meets `tol`, and the rule then warns once and names the certificate. On the first 30 rows of the returns `0.02 .* randn(StableRNG(11), 40, 4)` the default stops 0.066 from the leader in weight and 6.2e-5 short of it in log wealth. At `max_iters = 10_000_000` the certificate meets `tol = 1e-12` after 1 437 030 steps, 1.6e-9 from the leader in weight. A JuMP head solves the leader to the solver's tolerance, and the two forms agree to that tolerance at a leader inside the simplex.
 
-**The re-solve takes the head's Allocation Set as its feasible region.** The rule passes the set as a second block of the entry of the held JuMP estimator, the keyword `blocks` of [`resolve_jump_optimiser`](@ref), with the rows that the head holds, see [`leader_block`](@ref). The block of the set reads the prior of the set on those rows, and the block of the held estimator reads its own prior on the sample. The rule passes the Price-Adjusted Allocation through [`factory`](@ref) to the held estimator and to the set, as a fold loop does, so a turnover term or a fee on `opt` reads the same book as the set. It plays the optimum with no projection, because the projected leader is not the leader. A constraint of the set and one of the held estimator meet in one model as two constraints, each in its own namespace. So the leader is the optimum over the set and the feasible set of the held estimator together. The constraints of the held estimator restrict the leader, but they do not bind the allocation that the rule plays. At `gamma > 0` the rule projects the damped mix onto the set alone, so the mix can leave the feasible set of the held estimator. A held estimator with no constraint of its own gives the leader over the set alone, which is the rule of the literature. The default `wb` of a [`JuMPOptimiser`](@ref) is `WeightBounds()`, the long-only bounds. So on a set that admits a negative weight, state `wb = nothing` on the held estimator, or the leader stays long-only. The budget is the exception, because the head owns it. The re-solve sets the net budget of the held estimator, and of each member of its fallback chain, to the budget of one, so the leader's model holds the row `Σw = k`, see [`leader_chain`](@ref). So the held estimator takes `bgt = nothing`, a budget of one, or a [`BudgetRange`](@ref) that holds one, and a gross budget that the budget of one can reach. The constructor refuses every other budget and every [`BudgetCostEstimator`](@ref), see [`assert_leader_budget`](@ref). The fallback chain passes the block to each member. So the constructor refuses a member that cannot take the set, see [`assert_leader_chain`](@ref). The solver-free estimator has no model. So a [`BoundedAllocationSet`](@ref) goes into its `wb` and `sets`, and the rule plays its repaired fixed point. The head refuses a [`ProgrammeAllocationSet`](@ref) over the solver-free estimator at construction. The centring model of a [`NearOptimalCentering`](@ref) under [`UnconstrainedNearOptimalCentering`](@ref) holds the bounds and the budgets of a later block alone, so the head also refuses a programme set over a chain that holds one, see [`assert_leader_keeps_programme_set`](@ref). Under a programme set the constrained leader is [`MeanRisk`](@ref) under [`LogarithmicReturn`](@ref). A semidefinite phylogeny of the set marks the weights in phase 1 of its block, so a [`Variance`](@ref) of the held estimator takes the semidefinite formulation, see [`mark_sdp_phylogeny!`](@ref). A variance that the objective minimises then holds down the lift that the rows of the phylogeny bind, as in a head with the same phylogeny in its own `ple`. A [`FactorRiskContribution`](@ref) writes no term on the lift of the asset weights, so the head refuses a programme set with a semidefinite phylogeny when any member of the chain of the held estimator is one.
+**The re-solve takes the head's Allocation Set as its feasible region.** The rule passes the set as a second block of the entry of the held JuMP estimator, the keyword `blocks` of [`resolve_jump_optimiser`](@ref), with the rows that the head holds, see [`leader_block`](@ref). The block of the set reads the prior of the set on those rows, and the block of the held estimator reads its own prior on the sample. The rule passes the Price-Adjusted Allocation through [`factory`](@ref) to the held estimator and to the set, as a fold loop does, so a turnover term or a fee on `opt` reads the same book as the set. It plays the optimum with no projection, because the projected leader is not the leader. A constraint of the set and one of the held estimator meet in one model as two constraints, each in its own namespace. So the leader is the optimum over the set and the feasible set of the held estimator together. The constraints of the held estimator restrict the leader, but they do not bind the allocation that the rule plays. At `gamma > 0` the rule projects the damped mix onto the set alone, so the mix can leave the feasible set of the held estimator. A held estimator with no constraint of its own gives the leader over the set alone, which is the rule of the literature. The default `wb` of a [`JuMPOptimiser`](@ref) is `WeightBounds()`, the long-only bounds. So on a set that admits a negative weight, state `wb = nothing` on the held estimator, or the leader stays long-only. The budget is the exception, because the head owns it. The re-solve sets the net budget of the held estimator, and of each member of its fallback chain, to the budget of one, so the leader's model holds the row `Σw = k`, see [`leader_chain`](@ref). So the held estimator takes `bgt = nothing`, a budget of one, or a [`BudgetRange`](@ref) that holds one, and a gross budget that the budget of one can reach. The constructor refuses every other budget and every [`AbstractBudgetCostEstimator`](@ref), see [`assert_leader_budget`](@ref). The fallback chain passes the block to each member. So the constructor refuses a member that cannot take the set, see [`assert_leader_chain`](@ref). The solver-free estimator has no model. So a [`BoundedAllocationSet`](@ref) goes into its `wb` and `sets`, and the rule plays its repaired fixed point. The head refuses a [`ProgrammeAllocationSet`](@ref) over the solver-free estimator at construction. The centring model of a [`NearOptimalCentring`](@ref) under [`UnconstrainedNearOptimalCentring`](@ref) holds the bounds and the budgets of a later block alone, so the head also refuses a programme set over a chain that holds one, see [`assert_leader_keeps_programme_set`](@ref). Under a programme set the constrained leader is [`MeanRisk`](@ref) under [`LogarithmicReturn`](@ref). A semidefinite phylogeny of the set marks the weights in phase 1 of its block, so a [`Variance`](@ref) of the held estimator takes the semidefinite formulation, see [`mark_sdp_phylogeny!`](@ref). A variance that the objective minimises then holds down the lift that the rows of the phylogeny bind, as in a head with the same phylogeny in its own `ple`. A [`FactorRiskContribution`](@ref) writes no term on the lift of the asset weights, so the head refuses a programme set with a semidefinite phylogeny when any member of the chain of the held estimator is one.
 
 **The rule projects the damped mix alone.** It uses the Euclidean geometry on `proj`, with the Price-Adjusted Allocation as the reference. On a static convex set the projection returns the mix unchanged. A turnover ceiling or a MIP kind needs the repair on a day when the mix leaves the set. The rule skips the projection by type on a [`BoundedAllocationSet`](@ref), and at `gamma = 0`. An empty sample, or a sample too small for the estimator, gives the uniform portfolio projected onto the set, as in [gyorfischafer2003,gyorfi2006,gyorfi2008,li2011corn](@cite). A JuMP head fits a covariance, so it needs two rows. A sample is too small also when each active asset of the row has a gap or an inactive row in it. An asset that listed after the first row of the sample is an example. The leader then prices no asset. Each member of the chain reads the sample in the frame of its prior. A gap of the benchmark in that frame is a gap of the asset, see [`window_covers_an_asset`](@ref). A re-solve that fails after the fallback chain of the held estimator is a Held Step. A programme set whose prior covers no asset in the rows of the head also gives a Held Step, see [`allocation_set_ready`](@ref). The rule then plays the Price-Adjusted Allocation, so the fund trades nothing that period.
 
@@ -101,7 +102,7 @@ Keywords correspond to the struct's fields.
   - `0 <= gamma <= 1`. A `DomainError` is thrown otherwise.
   - The budgets of a JuMP estimator on `opt` admit the budget of one of the head, see [`assert_leader_budget`](@ref):
       + `bgt` is `nothing`, one, or a [`BudgetRange`](@ref) that holds one. A `DomainError` is thrown otherwise.
-      + `bgt` is not a [`BudgetCostEstimator`](@ref). An `ArgumentError` is thrown otherwise.
+      + `bgt` is not an [`AbstractBudgetCostEstimator`](@ref). An `ArgumentError` is thrown otherwise.
       + `sbgt`, `gbgt` and `wb` pass [`assert_gross_budget_admissible`](@ref) with a net budget of one. So `gbgt` reaches one, and it is not given beside a number in `sbgt`. An `ArgumentError` is thrown otherwise.
       + The same holds for each entry and the explicit `default` of a [`TimeDependent`](@ref) schedule in these fields.
   - Each member of the fallback chain of `opt` can take the head's Allocation Set, see [`assert_leader_chain`](@ref):
@@ -121,17 +122,17 @@ julia> FollowTheLeader()
 FollowTheLeader
     sel ┼ Prefix()
     opt ┼ BestConstantRebalancedPortfolio
-        │       wb ┼ WeightBounds
-        │          │   lb ┼ Float64: 0.0
-        │          │   ub ┴ Float64: 1.0
-        │     fees ┼ nothing
-        │     sets ┼ nothing
-        │       wf ┼ IterativeWeightFinaliser
-        │          │   iter ┴ Int64: 100
-        │       fb ┼ nothing
-        │    iters ┼ Int64: 20000
-        │      tol ┼ Float64: 1.0e-12
-        │   strict ┴ Bool: false
+        │          wb ┼ WeightBounds
+        │             │   lb ┼ Float64: 0.0
+        │             │   ub ┴ Float64: 1.0
+        │        fees ┼ nothing
+        │        sets ┼ nothing
+        │          wf ┼ IterativeWeightFinaliser
+        │             │   max_iters ┴ Int64: 100
+        │          fb ┼ nothing
+        │   max_iters ┼ Int64: 20000
+        │         tol ┼ Float64: 1.0e-12
+        │      strict ┴ Bool: false
   gamma ┼ Int64: 0
    proj ┴ EuclideanProjection()
 ```
@@ -206,7 +207,7 @@ function assert_rule_admits_set(alg::FollowTheLeader{<:Any,
 end
 """
     assert_leader_budget(opt::BestConstantRebalancedPortfolio)
-    assert_leader_budget(opt::JuMPOptimisationEstimator)
+    assert_leader_budget(opt::AbstractJuMPOptimisationEstimator)
 
 Assert that the budgets of the held estimator of a [`FollowTheLeader`](@ref) rule admit the budget of one that the online head owns.
 
@@ -243,7 +244,7 @@ The JuMP method:
 function assert_leader_budget(::BestConstantRebalancedPortfolio)::Nothing
     return nothing
 end
-function assert_leader_budget(opt::JuMPOptimisationEstimator)::Nothing
+function assert_leader_budget(opt::AbstractJuMPOptimisationEstimator)::Nothing
     jo = opt.opt
     args = (; bgt = jo.bgt, sbgt = jo.sbgt, gbgt = jo.gbgt, wb = jo.wb)
     leader_budget_admits_one(; args...)
@@ -282,16 +283,16 @@ end
 """
     assert_net_budget_admits_one(bgt::Number)
     assert_net_budget_admits_one(bgt::BudgetRange)
-    assert_net_budget_admits_one(bgt::BudgetCostEstimator)
+    assert_net_budget_admits_one(bgt::AbstractBudgetCostEstimator)
     assert_net_budget_admits_one(bgt::Option{<:UnresolvedValue})
 
 Assert that the net budget `bgt` of the held optimiser of a [`FollowTheLeader`](@ref) rule admits the budget of one.
 
 The re-solve sets `bgt` to one, so the leader's model holds the head's row `Σw = k` in the place of the rows of `bgt`, see [`leader_chain`](@ref). A number writes `Σw = k · bgt`, so the replacement keeps its feasible set only when it is one. A [`BudgetRange`](@ref) writes `k · lb ≤ Σw ≤ k · ub`, so the replacement narrows it to the budget of one only when its interval holds one. `nothing` writes no row, and the head's row fixes the budget.
 
-A [`BudgetCostEstimator`](@ref) is refused in every form. It charges its cost against the budget, `Σw + c(w) ∈ k · [lb, ub]`, with `c(w) ≥ 0` the cost of the move from its reference `w`. The head's row `Σw = k` turns this into `c(w) ∈ k · [lb − 1, ub − 1]`, a band on the cost that the wealth recursion of the head never pays, and the replacement of `bgt` with one would drop the cost with no message. [`factory`](@ref factory(bgt::BudgetCosts, w::VecNum)) sets the reference to the Price-Adjusted Allocation of the step, or keeps the caller's vector when `fixed` is `true`. A budget of one pins the leader to that reference, so the leader never trades, a budget below one leaves no feasible weights, and a budget above one bounds the cost of the move from the reference. None of these is a cost charged against the budget. A cost that the series pays is the `fees` of the head. A cost that the leader weighs is the `fees` of the held [`JuMPOptimiser`](@ref), which `factory` measures from the Price-Adjusted Allocation of the step, and a ceiling on the trade is a [`Turnover`](@ref) on `tn`.
+An [`AbstractBudgetCostEstimator`](@ref) is refused in every form. It charges its cost against the budget, `Σw + c(w) ∈ k · [lb, ub]`, with `c(w) ≥ 0` the cost of the move from its reference `w`. The head's row `Σw = k` turns this into `c(w) ∈ k · [lb − 1, ub − 1]`, a band on the cost that the wealth recursion of the head never pays, and the replacement of `bgt` with one would drop the cost with no message. [`factory`](@ref factory(bgt::BudgetCosts, w::VecNum)) sets the reference to the Price-Adjusted Allocation of the step, or keeps the caller's vector when `fixed` is `true`. A budget of one pins the leader to that reference, so the leader never trades, a budget below one leaves no feasible weights, and a budget above one bounds the cost of the move from the reference. None of these is a cost charged against the budget. A cost that the series pays is the `fees` of the head. A cost that the leader weighs is the `fees` of the held [`JuMPOptimiser`](@ref), which `factory` measures from the Price-Adjusted Allocation of the step, and a ceiling on the trade is a [`Turnover`](@ref) on `tn`.
 
-`nothing`, a [`TimeDependent`](@ref) schedule and any other [`BudgetEstimator`](@ref) pass: each is `nothing` or an Unresolved Value. [`assert_leader_budget`](@ref) checks the entries of a schedule. Any other type is a `MethodError`, because the check has no rule for it.
+`nothing`, a [`TimeDependent`](@ref) schedule and any other [`AbstractBudgetEstimator`](@ref) pass: each is `nothing` or an Unresolved Value. [`assert_leader_budget`](@ref) checks the entries of a schedule. Any other type is a `MethodError`, because the check has no rule for it.
 
 # Arguments
 
@@ -301,7 +302,7 @@ A [`BudgetCostEstimator`](@ref) is refused in every form. It charges its cost ag
 
   - A number is one. A `DomainError` is thrown otherwise.
   - The interval of a `BudgetRange` holds one. A `DomainError` is thrown otherwise.
-  - `bgt` is not a `BudgetCostEstimator`. An `ArgumentError` is thrown otherwise.
+  - `bgt` is not an `AbstractBudgetCostEstimator`. An `ArgumentError` is thrown otherwise.
   - `bgt` is a number, `nothing` or an Unresolved Value. A `MethodError` is thrown otherwise.
 
 # Returns
@@ -328,8 +329,8 @@ function assert_net_budget_admits_one(bgt::BudgetRange)::Nothing
                           "the held optimiser of a `FollowTheLeader` has the net budget range `lb = $lb`, `ub = $ub`, which excludes one. The online head owns the budget of one: the re-solve sets the net budget of the held optimiser to one, so the leader's model holds the row `sum(w) == k`, which the range excludes. Use a range that holds one, `bgt = nothing` or `bgt = 1` on the held `JuMPOptimiser`."))
     return nothing
 end
-function assert_net_budget_admits_one(::BudgetCostEstimator)::Nothing
-    return throw(ArgumentError("the held optimiser of a `FollowTheLeader` has a `BudgetCostEstimator` in `bgt`. It charges its cost against the budget, `sum(w) + c(w)` in `k * [lb, ub]`, but the online head owns the budget of one: the re-solve sets the net budget of the held optimiser to one, so the leader's model holds the row `sum(w) == k`, and the cost would have no effect. With that row, the cost would leave `c(w)` in `k * [lb - 1, ub - 1]`, a band on the cost of the move from the estimator's reference `w`, which the head's wealth recursion never pays. The reference is the step's Price-Adjusted Allocation, or the caller's vector when `fixed` is `true`. A budget of one pins the leader to that reference, and a budget below one leaves no feasible weights. A cost that the series pays is the `fees` of the head. A cost that the leader weighs is the `fees` of the held `JuMPOptimiser`, measured from the step's Price-Adjusted Allocation, and a ceiling on the trade is a `Turnover` on `tn`."))
+function assert_net_budget_admits_one(::AbstractBudgetCostEstimator)::Nothing
+    return throw(ArgumentError("the held optimiser of a `FollowTheLeader` has an `AbstractBudgetCostEstimator` in `bgt`. It charges its cost against the budget, `sum(w) + c(w)` in `k * [lb, ub]`, but the online head owns the budget of one: the re-solve sets the net budget of the held optimiser to one, so the leader's model holds the row `sum(w) == k`, and the cost would have no effect. With that row, the cost would leave `c(w)` in `k * [lb - 1, ub - 1]`, a band on the cost of the move from the estimator's reference `w`, which the head's wealth recursion never pays. The reference is the step's Price-Adjusted Allocation, or the caller's vector when `fixed` is `true`. A budget of one pins the leader to that reference, and a budget below one leaves no feasible weights. A cost that the series pays is the `fees` of the head. A cost that the leader weighs is the `fees` of the held `JuMPOptimiser`, measured from the step's Price-Adjusted Allocation, and a ceiling on the trade is a `Turnover` on `tn`."))
 end
 function assert_net_budget_admits_one(::Option{<:UnresolvedValue})::Nothing
     return nothing
@@ -360,7 +361,7 @@ function leader_min_rows(opt::LeaderOptimiser)
 end
 """
     assert_leader_chain(opt::LeaderOptimiser, fb::Nothing)
-    assert_leader_chain(opt::JuMPOptimisationEstimator, fb::JuMPOptimisationEstimator)
+    assert_leader_chain(opt::AbstractJuMPOptimisationEstimator, fb::AbstractJuMPOptimisationEstimator)
     assert_leader_chain(opt::BestConstantRebalancedPortfolio, fb::BestConstantRebalancedPortfolio)
     assert_leader_chain(opt::LeaderOptimiser, fb)
 
@@ -397,8 +398,8 @@ Assert that each member of the fallback chain of the held estimator of a [`Follo
 function assert_leader_chain(::LeaderOptimiser, ::Nothing)::Nothing
     return nothing
 end
-function assert_leader_chain(::JuMPOptimisationEstimator,
-                             fb::JuMPOptimisationEstimator)::Nothing
+function assert_leader_chain(::AbstractJuMPOptimisationEstimator,
+                             fb::AbstractJuMPOptimisationEstimator)::Nothing
     assert_leader_budget(fb)
     return assert_leader_chain(fb, fb.fb)
 end
@@ -411,7 +412,7 @@ function assert_leader_chain(opt::LeaderOptimiser, fb)::Nothing
 end
 """
     leader_chain(opt::Nothing, set::AbstractAllocationSet, k::Number)
-    leader_chain(opt::JuMPOptimisationEstimator, set::AbstractAllocationSet, k::Number)
+    leader_chain(opt::AbstractJuMPOptimisationEstimator, set::AbstractAllocationSet, k::Number)
     leader_chain(opt::BestConstantRebalancedPortfolio, set::BoundedAllocationSet, k::Number)
 
 Gives the held estimator of a [`FollowTheLeader`](@ref) rule, and each member of its fallback chain, the parts of the head's Allocation Set that do not reach it as a block.
@@ -437,7 +438,8 @@ The online head owns the budget of one, and the block of the set carries no budg
 function leader_chain(::Nothing, ::AbstractAllocationSet, ::Number)::Nothing
     return nothing
 end
-function leader_chain(opt::JuMPOptimisationEstimator, set::AbstractAllocationSet, k::Number)
+function leader_chain(opt::AbstractJuMPOptimisationEstimator, set::AbstractAllocationSet,
+                      k::Number)
     return rebuild_struct(opt,
                           (; opt = rebuild_struct(opt.opt, (; bgt = k)),
                            fb = leader_chain(opt.fb, set, k)))
@@ -449,8 +451,8 @@ function leader_chain(opt::BestConstantRebalancedPortfolio, set::BoundedAllocati
                            fb = leader_chain(opt.fb, set, k)))
 end
 """
-    leader_block(set::ProgrammeAllocationSet, opt::JuMPOptimisationEstimator, w::AbstractVector, X::ReturnsResult)
-    leader_block(set::BoundedAllocationSet, opt::JuMPOptimisationEstimator, w::AbstractVector, X::ReturnsResult)
+    leader_block(set::ProgrammeAllocationSet, opt::AbstractJuMPOptimisationEstimator, w::AbstractVector, X::ReturnsResult)
+    leader_block(set::BoundedAllocationSet, opt::AbstractJuMPOptimisationEstimator, w::AbstractVector, X::ReturnsResult)
 
 Gives the entry of the head's Allocation Set in the keyword `blocks` of the entry of a held JuMP estimator.
 
@@ -473,18 +475,18 @@ The entry is `(set, X)`, as [`fit_allocation_set_block`](@ref) states: the set a
   - [`resolve_jump_optimiser`](@ref)
   - [`fit_allocation_set_block`](@ref)
 """
-function leader_block(set::ProgrammeAllocationSet, ::JuMPOptimisationEstimator,
+function leader_block(set::ProgrammeAllocationSet, ::AbstractJuMPOptimisationEstimator,
                       w::AbstractVector, X::ReturnsResult)::Tuple
     return factory(set, w), X
 end
-function leader_block(set::BoundedAllocationSet, opt::JuMPOptimisationEstimator,
+function leader_block(set::BoundedAllocationSet, opt::AbstractJuMPOptimisationEstimator,
                       ::AbstractVector, X::ReturnsResult)::Tuple
     return ProgrammeAllocationSet(; slv = opt.opt.slv, strict = opt.opt.strict, wb = set.wb,
                                   sets = set.sets), X
 end
 """
     leader_allocation(opt::BestConstantRebalancedPortfolio, rd::ReturnsResult, w::AbstractVector, set::BoundedAllocationSet, X, step)
-    leader_allocation(opt::JuMPOptimisationEstimator, rd::ReturnsResult, w::AbstractVector, set::AbstractAllocationSet, X::ReturnsResult, step::Option{<:ProjectionStep})
+    leader_allocation(opt::AbstractJuMPOptimisationEstimator, rd::ReturnsResult, w::AbstractVector, set::AbstractAllocationSet, X::ReturnsResult, step::Option{<:ProjectionStep})
 
 Re-solves the held estimator on the sample under the head's Allocation Set, and returns the leader and the Investable Mask of its Result, or `(nothing, nothing)` on a Held Step.
 
@@ -498,7 +500,7 @@ The solver-free method:
 
  1. Give `opt` and each member of its chain the bounds and the `sets` of `set` with [`leader_chain`](@ref).
  2. Optimise the result of `factory` with `w` on `rd`, giving `res`. When `res` is an [`OptimisationFailure`](@ref) and the sample covers no asset, see [`window_covers_an_asset`](@ref), return `nothing`.
- 3. When the fixed point stopped at `iters` before its certificate met `tol`, warn once and name the certificate.
+ 3. When the fixed point stopped at `max_iters` before its certificate met `tol`, warn once and name the certificate.
  4. Return `res.w` and the mask of `res`.
 
 The JuMP method:
@@ -540,12 +542,12 @@ function leader_allocation(opt::BestConstantRebalancedPortfolio, rd::ReturnsResu
     end
     fp = isa(res.retcode, OptimisationSuccess) ? res.retcode.res : nothing
     if isa(fp, NamedTuple) && !get(fp, :converged, true)
-        @warn("the solver-free leader stopped at `iters = $(opt.iters)` on $(size(rd.X, 1)) selected rows, $(fp.gap) or less short of the optimal log wealth; later short steps at this `iters` are not reported. The exact leader is `MeanRisk` under `LogarithmicReturn` and `MaximumReturn` on a solver.",
-              maxlog = log_limit(:warn, 1), _id = @log_id(opt.iters))
+        @warn("the solver-free leader stopped at `max_iters = $(opt.max_iters)` on $(size(rd.X, 1)) selected rows, $(fp.gap) or less short of the optimal log wealth; later short steps at this `max_iters` are not reported. The exact leader is `MeanRisk` under `LogarithmicReturn` and `MaximumReturn` on a solver.",
+              maxlog = log_limit(:warn, 1), _id = @log_id(opt.max_iters))
     end
     return res.w, result_investable_mask(res)
 end
-function leader_allocation(opt::JuMPOptimisationEstimator, rd::ReturnsResult,
+function leader_allocation(opt::AbstractJuMPOptimisationEstimator, rd::ReturnsResult,
                            w::AbstractVector, set::AbstractAllocationSet, X::ReturnsResult,
                            step::Option{<:ProjectionStep})
     b = leader_block(set, opt, w, X)
@@ -708,7 +710,7 @@ This is Equation 51 of [lai2020spolc](@cite) at period ``t``. On the simplex ``\
 
 # Returns
 
-  - `alg::FollowTheLeader`: The rule over [`LastRows`](@ref) at `W = window`, whose `opt` is the loss-control programme.
+  - `alg::FollowTheLeader`: The rule over [`LastRows`](@ref) at `window = window`, whose `opt` is the loss-control programme.
 
 # Examples
 
@@ -717,7 +719,7 @@ julia> alg = ShortTermLossControlPortfolio(; slv = Solver(; solver = nothing));
 
 julia> alg.sel
 LastRows
-  W ┴ Int64: 5
+  window ┴ Int64: 5
 
 julia> alg.opt.r[2].settings.scale
 0.025
@@ -743,7 +745,7 @@ function ShortTermLossControlPortfolio(; window::Integer = 5, gamma::Real = 0.02
                                        proj::EuclideanProjection = EuclideanProjection(),
                                        sc::Number = 1, so::Number = 1)::FollowTheLeader
     @argcheck(gamma >= zero(gamma), DomainError(gamma, "gamma must be non-negative"))
-    return FollowTheLeader(; sel = LastRows(; W = window),
+    return FollowTheLeader(; sel = LastRows(; window = window),
                            opt = loss_control_programme(gamma, slv, pe, sc, so),
                            proj = proj)
 end
@@ -775,7 +777,7 @@ function loss_control_programme(gamma::Real, slv::T1, pe::T2, sc::Number,
                                                    T2 <: AbstractPriorEstimator}
     return MeanRisk(;
                     r = [WorstRealisation(),
-                         Variance(; alg = QuadraticRiskExpression(),
+                         Variance(; formulation = QuadraticRiskExpression(),
                                   settings = RiskMeasureSettings(; scale = gamma))],
                     obj = MinimumRisk(),
                     opt = JuMPOptimiser(; pe = pe, slv = slv, sc = sc, so = so))
@@ -835,7 +837,7 @@ This is Equation 14 of [xi2023oldem](@cite), with one change. [xi2023oldem](@cit
 
 # Returns
 
-  - `alg::FollowTheLeader`: The rule over [`LastRows`](@ref) at `W = window + 1`, whose `opt` is the ensemble programme.
+  - `alg::FollowTheLeader`: The rule over [`LastRows`](@ref) at `window = window + 1`, whose `opt` is the ensemble programme.
 
 # Examples
 
@@ -844,7 +846,7 @@ julia> alg = LowDimensionEnsemblePortfolio(; N = 3, slv = Solver(; solver = noth
 
 julia> alg.sel
 LastRows
-  W ┴ Int64: 6
+  window ┴ Int64: 6
 
 julia> alg.opt.obj
 MaximumUtility
@@ -885,7 +887,7 @@ function LowDimensionEnsemblePortfolio(; N::Integer, window::Integer = 5,
     @argcheck(gamma >= zero(gamma), DomainError(gamma, "gamma must be non-negative"))
     @argcheck(xi >= zero(xi), DomainError(xi, "xi must be non-negative"))
     w = fill(one(xi) / N, N)
-    return FollowTheLeader(; sel = LastRows(; W = window + 1),
+    return FollowTheLeader(; sel = LastRows(; window = window + 1),
                            opt = ensemble_programme(gamma,
                                                     Fees(;
                                                          tn = Turnover(; w = w, val = xi)),
@@ -918,7 +920,7 @@ The programme is [`MeanRisk`](@ref) under [`MaximumUtility`](@ref) at the risk a
 function ensemble_programme(gamma::Real, fees::Fees, slv::T1, pe::T2, sc::Number,
                             so::Number) where {T1 <: Slv_VecSlv,
                                                T2 <: AbstractPriorEstimator}
-    return MeanRisk(; r = Variance(; alg = QuadraticRiskExpression()),
+    return MeanRisk(; r = Variance(; formulation = QuadraticRiskExpression()),
                     obj = MaximumUtility(; l = gamma),
                     opt = JuMPOptimiser(; pe = pe, slv = slv, fees = fees, sc = sc,
                                         so = so))
@@ -1029,7 +1031,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     FollowTheLeadingHistory(;
-        alg::AbstractOnlinePortfolioSelectionAlgorithm = NewtonStep(),
+        rule::AbstractOnlinePortfolioSelectionAlgorithm = NewtonStep(),
         alpha::Real = 1,
         prune::Bool = true,
         eset::Option{<:BoundedAllocationSet} = nothing,
@@ -1052,7 +1054,7 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> FollowTheLeadingHistory()
 FollowTheLeadingHistory
-    alg ┼ NewtonStep
+   rule ┼ NewtonStep
         │    beta ┼ Int64: 1
         │   delta ┼ Float64: 0.125
         │     eta ┼ Int64: 0
@@ -1080,7 +1082,7 @@ FollowTheLeadingHistory
     """
     The base rule every expert is a copy of.
     """
-    alg
+    rule
     """
     The exponent of the multiplicative update, ``\\alpha`` in [hazanseshadhri2009](@cite). At `1` the update is the wealth weighting.
     """
@@ -1097,7 +1099,7 @@ FollowTheLeadingHistory
     The geometry of the last projection of the blend onto the head's Allocation Set.
     """
     proj
-    function FollowTheLeadingHistory(alg::AbstractOnlinePortfolioSelectionAlgorithm,
+    function FollowTheLeadingHistory(rule::AbstractOnlinePortfolioSelectionAlgorithm,
                                      alpha::Real, prune::Bool,
                                      eset::Option{<:BoundedAllocationSet},
                                      proj::EuclideanProjection)
@@ -1109,29 +1111,29 @@ FollowTheLeadingHistory
                       isnothing(eset.sets),
                       ArgumentError("the Expert Set of a FollowTheLeadingHistory is stated over a working set that changes size, so it holds a `WeightBounds` of scalar bounds and no `sets`: a vector bound has no length to match."))
         end
-        return new{typeof(alg), typeof(alpha), typeof(prune), typeof(eset), typeof(proj)}(alg,
-                                                                                          alpha,
-                                                                                          prune,
-                                                                                          eset,
-                                                                                          proj)
+        return new{typeof(rule), typeof(alpha), typeof(prune), typeof(eset), typeof(proj)}(rule,
+                                                                                           alpha,
+                                                                                           prune,
+                                                                                           eset,
+                                                                                           proj)
     end
 end
 function FollowTheLeadingHistory(;
-                                 alg::AbstractOnlinePortfolioSelectionAlgorithm = NewtonStep(),
+                                 rule::AbstractOnlinePortfolioSelectionAlgorithm = NewtonStep(),
                                  alpha::Real = 1, prune::Bool = true,
                                  eset::Option{<:BoundedAllocationSet} = nothing,
                                  proj::EuclideanProjection = EuclideanProjection())::FollowTheLeadingHistory
-    return FollowTheLeadingHistory(alg, alpha, prune, eset, proj)
+    return FollowTheLeadingHistory(rule, alpha, prune, eset, proj)
 end
 function port_opt_view(alg::FollowTheLeadingHistory, i, args...)
-    return rebuild_struct(alg, (; alg = port_opt_view(alg.alg, i, args...)))
+    return rebuild_struct(alg, (; rule = port_opt_view(alg.rule, i, args...)))
 end
 function rows_needed(alg::FollowTheLeadingHistory)
-    return rows_needed(alg.alg)
+    return rows_needed(alg.rule)
 end
 function assert_rule_admits_set(alg::FollowTheLeadingHistory,
                                 set::AbstractAllocationSet)::Nothing
-    return assert_rule_admits_set(alg.alg, set)
+    return assert_rule_admits_set(alg.rule, set)
 end
 function projection_geometry(alg::FollowTheLeadingHistory)
     return alg.proj
@@ -1139,9 +1141,9 @@ end
 function rule_state_seed(alg::FollowTheLeadingHistory, w::AbstractVector,
                          set::Option{<:AbstractAllocationSet} = nothing,
                          step::Option{<:ProjectionStep} = nothing)
-    h = project_start(projection_geometry(alg.alg), set,
-                      expert_start_allocation(alg.alg, w), step)
-    return FollowTheLeadingHistoryState(0, [rule_state_seed(alg.alg, h, set, step)], [h],
+    h = project_start(projection_geometry(alg.rule), set,
+                      expert_start_allocation(alg.rule, w), step)
+    return FollowTheLeadingHistoryState(0, [rule_state_seed(alg.rule, h, set, step)], [h],
                                         [one(eltype(w))], [1])
 end
 """
@@ -1203,13 +1205,13 @@ function online_update!(alg::FollowTheLeadingHistory, st::FollowTheLeadingHistor
     q = st.p .* r .^ alg.alpha
     phat = q ./ sum(q)
     for k in 1:K
-        st.st[k], st.h[k] = online_update!(alg.alg, st.st[k], st.h[k], x, rows, set, step)
+        st.st[k], st.h[k] = online_update!(alg.rule, st.st[k], st.h[k], x, rows, set, step)
     end
     # The newcomer starts where the base rule starts, on the set: a constant rebalanced
     # base answers its own allocation, so the projection follows the start, not the reverse.
-    hn = expert_start_allocation(alg.alg, fill(one(eltype(w)) / length(w), length(w)))
-    hn = project(projection_geometry(alg.alg), set, hn, hn, nothing, step)
-    push!(st.st, rule_state_seed(alg.alg, hn, set, step))
+    hn = expert_start_allocation(alg.rule, fill(one(eltype(w)) / length(w), length(w)))
+    hn = project(projection_geometry(alg.rule), set, hn, hn, nothing, step)
+    push!(st.st, rule_state_seed(alg.rule, hn, set, step))
     push!(st.h, hn)
     push!(st.born, t + 1)
     share = one(eltype(phat)) / (t + 1)

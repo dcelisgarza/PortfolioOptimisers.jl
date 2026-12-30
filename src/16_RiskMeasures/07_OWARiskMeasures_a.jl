@@ -107,7 +107,7 @@ The encoding changes the cones of the model, not the problem. [`owa_l_moment_crm
 
   - $(ref_dict[:owa2])
 """
-abstract type EntropyFormulation <: AbstractAlgorithm end
+abstract type AbstractEntropyFormulation <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -117,7 +117,7 @@ It selects the branch of [`owa_l_moment_crm_entropy`](@ref) that writes `K - 1` 
 
 # Related
 
-  - [`EntropyFormulation`](@ref)
+  - [`AbstractEntropyFormulation`](@ref)
   - [`RelativeEntropy`](@ref)
   - [`MaximumEntropy`](@ref)
 
@@ -125,7 +125,7 @@ It selects the branch of [`owa_l_moment_crm_entropy`](@ref) that writes `K - 1` 
 
   - $(ref_dict[:owa2])
 """
-struct ExponentialConeEntropy <: EntropyFormulation end
+struct ExponentialConeEntropy <: AbstractEntropyFormulation end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -135,7 +135,7 @@ It selects the branch of [`owa_l_moment_crm_entropy`](@ref) that writes one cone
 
 # Related
 
-  - [`EntropyFormulation`](@ref)
+  - [`AbstractEntropyFormulation`](@ref)
   - [`ExponentialConeEntropy`](@ref)
   - [`MaximumEntropy`](@ref)
 
@@ -143,7 +143,7 @@ It selects the branch of [`owa_l_moment_crm_entropy`](@ref) that writes one cone
 
   - $(ref_dict[:owa2])
 """
-struct RelativeEntropy <: EntropyFormulation end
+struct RelativeEntropy <: AbstractEntropyFormulation end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -151,11 +151,11 @@ Selects the risk aversion coefficients of maximum entropy in the L-moment progra
 
 The objective is the Shannon entropy of the coefficients ``\\boldsymbol{\\phi}``. The coefficients are a probability vector, so the objective spreads the weight over the L-moments as evenly as the rows let it. The objective is strictly concave, so the programme has one maximiser, and the OWA weights ``\\mathbf{W} \\boldsymbol{\\phi}`` are unique.
 
-`alg` selects the conic encoding of the entropy, not the problem. [`RelativeEntropy`](@ref) writes one [`JuMP.MOI.RelativeEntropyCone`](https://jump.dev/JuMP.jl/stable/moi/reference/standard_form/#MathOptInterface.RelativeEntropyCone) of dimension `2K - 1`, and [`ExponentialConeEntropy`](@ref) writes `K - 1` [`JuMP.MOI.ExponentialCone`](https://jump.dev/JuMP.jl/stable/moi/reference/standard_form/#MathOptInterface.ExponentialCone) rows.
+`formulation` selects the conic encoding of the entropy, not the problem. [`RelativeEntropy`](@ref) writes one [`JuMP.MOI.RelativeEntropyCone`](https://jump.dev/JuMP.jl/stable/moi/reference/standard_form/#MathOptInterface.RelativeEntropyCone) of dimension `2K - 1`, and [`ExponentialConeEntropy`](@ref) writes `K - 1` [`JuMP.MOI.ExponentialCone`](https://jump.dev/JuMP.jl/stable/moi/reference/standard_form/#MathOptInterface.ExponentialCone) rows.
 
 !!! warning
 
-    Keep the objective scale `so` of [`OWAJuMP`](@ref) near `1e-3` for this objective. The default `so = nothing` gives `1e-3` through [`owa_objective_scale`](@ref). A stated `so = 1` makes the solver stop short of optimal, and [`owa_l_moment_crm`](@ref) then warns and returns the fallback weights. The steps of ``\\boldsymbol{\\theta}`` are of order ``1/T^{2}``, the entropy is of order one, and the maximiser touches the rows ``\\theta_{t+1} \\geq \\theta_{t}`` tangentially. With `max_phi = 0.75`, ``T`` from 30 to 5000 and the highest order from 4 to 10, Clarabel solved 8 of 39 programmes at `so = 1` and all 39 at `so = 1e-3`. On a grid of 20 of these programmes, `so = 1e-2` solved 17 or 18, by encoding, and `so = 1e-5` solved 19. The scale does not change the maximiser.
+    Keep the objective scale `so` of [`OWAJuMP`](@ref) near `1e-3` for this objective. The default `so`, an [`OWAObjectiveScale`](@ref), gives `1e-3`. A stated `so = 1` makes the solver stop short of optimal, and [`owa_l_moment_crm`](@ref) then warns and returns the fallback weights. The steps of ``\\boldsymbol{\\theta}`` are of order ``1/T^{2}``, the entropy is of order one, and the maximiser touches the rows ``\\theta_{t+1} \\geq \\theta_{t}`` tangentially. With `max_phi = 0.75`, ``T`` from 30 to 5000 and the highest order from 4 to 10, Clarabel solved 8 of 39 programmes at `so = 1` and all 39 at `so = 1e-3`. On a grid of 20 of these programmes, `so = 1e-2` solved 17 or 18, by encoding, and `so = 1e-5` solved 19. The scale does not change the maximiser.
 
 Equation 13 of [owa2](@cite) maximises ``\\sum_{t} \\ln \\psi_{t}`` over a vector ``\\boldsymbol{\\psi}`` subject to ``\\psi_{t} \\geq \\lvert \\theta_{t} \\rvert`` alone, and that objective has no maximum. Its intent, the entropy of the absolute OWA weights, does not select one vector either, and it is not a convex programme in the normalised form. The L-moment weight vector of order ``k`` has entries of absolute value at most ``1/T`` once ``T > k (k - 1) / 2``, measured for every order up to `10` and every ``T`` up to 600. So every feasible ``\\boldsymbol{\\theta}`` has ``\\lvert \\theta_{t} \\rvert \\leq 1/T``, and the uniform ``\\psi_{t} = 1/T`` bounds it. A probability vector ``\\boldsymbol{\\psi}`` that bounds ``\\lvert \\boldsymbol{\\theta} \\rvert`` from above then has the largest entropy ``\\log T`` at every feasible point. The library puts the entropy on the coefficients for this reason.
 
@@ -189,7 +189,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     MaximumEntropy(;
-        alg::EntropyFormulation = RelativeEntropy(),
+        formulation::AbstractEntropyFormulation = RelativeEntropy(),
     ) -> MaximumEntropy
 
 Keywords correspond to the struct's fields.
@@ -199,7 +199,7 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> MaximumEntropy()
 MaximumEntropy
-  alg ┴ RelativeEntropy()
+  formulation ┴ RelativeEntropy()
 ```
 
 # Related
@@ -217,13 +217,14 @@ MaximumEntropy
     """
     $(field_dict[:alg])
     """
-    alg
-    function MaximumEntropy(alg::EntropyFormulation)
-        return new{typeof(alg)}(alg)
+    formulation
+    function MaximumEntropy(formulation::AbstractEntropyFormulation)
+        return new{typeof(formulation)}(formulation)
     end
 end
-function MaximumEntropy(; alg::EntropyFormulation = RelativeEntropy())::MaximumEntropy
-    return MaximumEntropy(alg)
+function MaximumEntropy(;
+                        formulation::AbstractEntropyFormulation = RelativeEntropy())::MaximumEntropy
+    return MaximumEntropy(formulation)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -242,13 +243,14 @@ Each subtype minimises a sum of squares of the OWA weights. The parameter `T` is
 
   - $(ref_dict[:owa2])
 """
-abstract type SquaredOrderedWeightsArrayAlgorithm{T} <: AbstractOrderedWeightsArrayAlgorithm end
+abstract type AbstractSquaredOrderedWeightsArrayAlgorithm{T} <:
+              AbstractOrderedWeightsArrayAlgorithm end
 """
     const UnionAllSOCRiskExpression = Union{SquaredSOCRiskExpression, RSOCRiskExpression, SOCRiskExpression}
 
-The three conic encodings of the objective of a [`SquaredOrderedWeightsArrayAlgorithm`](@ref).
+The three conic encodings of the objective of an [`AbstractSquaredOrderedWeightsArrayAlgorithm`](@ref).
 
-[`MinimumSquaredDistance`](@ref) and [`MinimumSumSquares`](@ref) accept each of them in `alg`. The three encodings give one minimiser, so the choice changes the model and not the OWA weights.
+[`MinimumSquaredDistance`](@ref) and [`MinimumSumSquares`](@ref) accept each of them in `formulation`. The three encodings give one minimiser, so the choice changes the model and not the OWA weights.
 
 # Related
 
@@ -295,7 +297,7 @@ Selects the smoothest OWA weights in the L-moment programme of [`OWAJuMP`](@ref)
 
 The objective is the sum of the squared differences of adjacent OWA weights, so the weights change little from one order statistic to the next. Use [`MinimumSumSquares`](@ref) to keep the weights small instead.
 
-`alg` selects the conic encoding of the objective, not the problem. [`SOCRiskExpression`](@ref) minimises ``\\lVert \\boldsymbol{\\theta}_{2:T} - \\boldsymbol{\\theta}_{1:T-1} \\rVert_{2}``, and [`SquaredSOCRiskExpression`](@ref) and [`RSOCRiskExpression`](@ref) minimise its square. The square root is strictly increasing, so the three encodings give one minimiser and return the same OWA weights to solver tolerance. In [`SecondMomentFormulation`](@ref), `alg` changes the units of the reported risk instead.
+`formulation` selects the conic encoding of the objective, not the problem. [`SOCRiskExpression`](@ref) minimises ``\\lVert \\boldsymbol{\\theta}_{2:T} - \\boldsymbol{\\theta}_{1:T-1} \\rVert_{2}``, and [`SquaredSOCRiskExpression`](@ref) and [`RSOCRiskExpression`](@ref) minimise its square. The square root is strictly increasing, so the three encodings give one minimiser and return the same OWA weights to solver tolerance. In [`AbstractSecondMomentFormulation`](@ref), `formulation` changes the units of the reported risk instead.
 
 Equation 15 of [owa2](@cite) prints a maximum of this sum. The library minimises it, which is the convex problem that the name of the type states.
 
@@ -329,7 +331,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     MinimumSquaredDistance(;
-        alg::UnionAllSOCRiskExpression = SOCRiskExpression(),
+        formulation::UnionAllSOCRiskExpression = SOCRiskExpression(),
     ) -> MinimumSquaredDistance
 
 Keywords correspond to the struct's fields.
@@ -339,12 +341,12 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> MinimumSquaredDistance()
 MinimumSquaredDistance
-  alg ┴ SOCRiskExpression()
+  formulation ┴ SOCRiskExpression()
 ```
 
 # Related
 
-  - [`SquaredOrderedWeightsArrayAlgorithm`](@ref)
+  - [`AbstractSquaredOrderedWeightsArrayAlgorithm`](@ref)
   - [`OWAJuMP`](@ref)
   - [`owa_l_moment_crm`](@ref)
   - [`owa_l_moment_crm_sumsq_obj`](@ref)
@@ -353,18 +355,19 @@ MinimumSquaredDistance
 
   - $(ref_dict[:owa2]) Section 3.2, Equation 15.
 """
-struct MinimumSquaredDistance{__T_alg} <: SquaredOrderedWeightsArrayAlgorithm{__T_alg}
+struct MinimumSquaredDistance{__T_alg} <:
+       AbstractSquaredOrderedWeightsArrayAlgorithm{__T_alg}
     """
     $(field_dict[:alg])
     """
-    alg::__T_alg
-    function MinimumSquaredDistance(alg::UnionAllSOCRiskExpression)
-        return new{typeof(alg)}(alg)
+    formulation::__T_alg
+    function MinimumSquaredDistance(formulation::UnionAllSOCRiskExpression)
+        return new{typeof(formulation)}(formulation)
     end
 end
 function MinimumSquaredDistance(;
-                                alg::UnionAllSOCRiskExpression = SOCRiskExpression())::MinimumSquaredDistance
-    return MinimumSquaredDistance(alg)
+                                formulation::UnionAllSOCRiskExpression = SOCRiskExpression())::MinimumSquaredDistance
+    return MinimumSquaredDistance(formulation)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -373,7 +376,7 @@ Selects the OWA weights of least sum of squares in the L-moment programme of [`O
 
 The objective is a ridge penalty on the OWA weights, so the solution spreads the weight mass over the order statistics and does not concentrate it. Use [`MinimumSquaredDistance`](@ref) to make the weights change smoothly instead.
 
-`alg` selects the conic encoding of the objective, not the problem. [`SOCRiskExpression`](@ref) minimises ``\\lVert \\boldsymbol{\\theta} \\rVert_{2}``, and [`SquaredSOCRiskExpression`](@ref) and [`RSOCRiskExpression`](@ref) minimise its square. The square root is strictly increasing, so the three encodings give one minimiser and return the same OWA weights to solver tolerance. In [`SecondMomentFormulation`](@ref), `alg` changes the units of the reported risk instead.
+`formulation` selects the conic encoding of the objective, not the problem. [`SOCRiskExpression`](@ref) minimises ``\\lVert \\boldsymbol{\\theta} \\rVert_{2}``, and [`SquaredSOCRiskExpression`](@ref) and [`RSOCRiskExpression`](@ref) minimise its square. The square root is strictly increasing, so the three encodings give one minimiser and return the same OWA weights to solver tolerance. In [`AbstractSecondMomentFormulation`](@ref), `formulation` changes the units of the reported risk instead.
 
 # Mathematical definition
 
@@ -405,7 +408,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     MinimumSumSquares(;
-        alg::UnionAllSOCRiskExpression = SOCRiskExpression(),
+        formulation::UnionAllSOCRiskExpression = SOCRiskExpression(),
     ) -> MinimumSumSquares
 
 Keywords correspond to the struct's fields.
@@ -415,12 +418,12 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> MinimumSumSquares()
 MinimumSumSquares
-  alg ┴ SOCRiskExpression()
+  formulation ┴ SOCRiskExpression()
 ```
 
 # Related
 
-  - [`SquaredOrderedWeightsArrayAlgorithm`](@ref)
+  - [`AbstractSquaredOrderedWeightsArrayAlgorithm`](@ref)
   - [`OWAJuMP`](@ref)
   - [`owa_l_moment_crm`](@ref)
   - [`owa_l_moment_crm_sumsq_obj`](@ref)
@@ -429,18 +432,18 @@ MinimumSumSquares
 
   - $(ref_dict[:owa2]) Section 3.2, Equation 14.
 """
-struct MinimumSumSquares{__T_alg} <: SquaredOrderedWeightsArrayAlgorithm{__T_alg}
+struct MinimumSumSquares{__T_alg} <: AbstractSquaredOrderedWeightsArrayAlgorithm{__T_alg}
     """
     $(field_dict[:alg])
     """
-    alg::__T_alg
-    function MinimumSumSquares(alg::UnionAllSOCRiskExpression)
-        return new{typeof(alg)}(alg)
+    formulation::__T_alg
+    function MinimumSumSquares(formulation::UnionAllSOCRiskExpression)
+        return new{typeof(formulation)}(formulation)
     end
 end
 function MinimumSumSquares(;
-                           alg::UnionAllSOCRiskExpression = SOCRiskExpression())::MinimumSumSquares
-    return MinimumSumSquares(alg)
+                           formulation::UnionAllSOCRiskExpression = SOCRiskExpression())::MinimumSumSquares
+    return MinimumSumSquares(formulation)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -526,9 +529,78 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
+Gives the objective scale of an L-moment programme from its objective.
+
+An instance is the default `so` of [`OWAJuMP`](@ref). The scale does not change the solution, but it changes the accuracy of the solve. [`MaximumEntropy`](@ref) needs a small scale, as its docstring states, and the other objectives do not.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    OWAObjectiveScale(; entropy::Number = 1e-3, other::Number = 1.0) -> OWAObjectiveScale
+    OWAObjectiveScale(entropy::Number, other::Number) -> OWAObjectiveScale
+
+Keywords correspond to the struct's fields.
+
+## Validation
+
+  - `entropy > 0`, and `entropy` is finite.
+  - `other > 0`, and `other` is finite.
+
+# Examples
+
+```jldoctest
+julia> OWAObjectiveScale()
+OWAObjectiveScale
+  entropy ┼ Float64: 0.001
+    other ┴ Float64: 1.0
+
+julia> OWAObjectiveScale()(MaximumEntropy())
+0.001
+
+julia> OWAObjectiveScale()(MinimumSumSquares())
+1.0
+```
+
+# Related
+
+  - [`OWAJuMP`](@ref)
+  - [`MaximumEntropy`](@ref)
+  - [`MinimumSquaredDistance`](@ref)
+  - [`MinimumSumSquares`](@ref)
+"""
+@concrete struct OWAObjectiveScale <: AbstractAlgorithm
+    """
+    The scale of the objective of [`MaximumEntropy`](@ref).
+    """
+    entropy
+    """
+    The scale of every other objective.
+    """
+    other
+    function OWAObjectiveScale(entropy::Number, other::Number)
+        assert_nonempty_gt0_finite_val(entropy, :entropy)
+        assert_nonempty_gt0_finite_val(other, :other)
+        return new{typeof(entropy), typeof(other)}(entropy, other)
+    end
+end
+function OWAObjectiveScale(; entropy::Number = 1e-3, other::Number = 1.0)::OWAObjectiveScale
+    return OWAObjectiveScale(entropy, other)
+end
+function (s::OWAObjectiveScale)(::AbstractOrderedWeightsArrayAlgorithm)
+    return s.other
+end
+function (s::OWAObjectiveScale)(::MaximumEntropy)
+    return s.entropy
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
 Solves a programme for the risk aversion coefficients of an L-moment OWA weight vector.
 
-`alg` selects the objective, and every objective solves over the same feasible set. [`owa_l_moment_crm`](@ref) states the programme. `sc` scales the rows and `so` scales the objective, and neither changes the solution. A stated scale wins. When a scale is `nothing`, the objective gives it through [`owa_constraint_scale`](@ref) and [`owa_objective_scale`](@ref). So the default `so` is `1e-3` under [`MaximumEntropy`](@ref), which needs a small `so` to solve, as its docstring states, and `1.0` under the other objectives.
+`obj` selects the objective, and every objective solves over the same feasible set. [`owa_l_moment_crm`](@ref) states the programme. `sc` scales the rows and `so` scales the objective, and neither changes the solution. The default `so` is the rule [`OWAObjectiveScale`](@ref), which gives `1e-3` under [`MaximumEntropy`](@ref) and `1.0` under the other objectives. A stated number replaces the rule.
 
 When the solver fails, [`owa_model_solve`](@ref) warns and returns the weights of `NormalisedConstantRelativeRiskAversion(; g = 0.5)`. The programme is infeasible for some `max_phi` and some orders: the coefficients sum to one and each is at most `max_phi`, and the OWA weights must be nondecreasing. At `k = 2` it is always infeasible, because its one coefficient must equal one. The fallback then returns the weights of the second L-moment, which is the only answer whose coefficients sum to one. At `k = 3` with the default `max_phi = 0.5`, the rows leave the one choice ``\\boldsymbol{\\phi} = (0.5, 0.5)``, and its OWA weights decrease near the largest return, so the programme is infeasible too.
 
@@ -541,9 +613,9 @@ $(DocStringExtensions.FIELDS)
     OWAJuMP(;
         slv::Slv_VecSlv,
         max_phi::Number = 0.5,
-        sc::Option{<:Number} = nothing,
-        so::Option{<:Number} = nothing,
-        alg::AbstractOrderedWeightsArrayAlgorithm = MaximumEntropy(),
+        sc::Number = 1.0,
+        so::Union{Number, Function, OWAObjectiveScale} = OWAObjectiveScale(),
+        obj::AbstractOrderedWeightsArrayAlgorithm = MaximumEntropy(),
     ) -> OWAJuMP
 
 Keyword arguments correspond to the struct's fields.
@@ -552,8 +624,8 @@ Keyword arguments correspond to the struct's fields.
 
   - `!isempty(slv)`.
   - `0 < max_phi < 1`.
-  - If `sc` is not `nothing`, `isfinite(sc)` and `sc > 0`.
-  - If `so` is not `nothing`, `isfinite(so)` and `so > 0`.
+  - `isfinite(sc)` and `sc > 0`.
+  - The number of `so` is finite and positive. The constructor calls a rule with `obj`.
 
 # Examples
 
@@ -567,16 +639,19 @@ OWAJuMP
           │     check_sol ┼ @NamedTuple{}: NamedTuple()
           │   add_bridges ┴ Bool: true
   max_phi ┼ Float64: 0.5
-       sc ┼ nothing
-       so ┼ nothing
-      alg ┼ MaximumEntropy
-          │   alg ┴ RelativeEntropy()
+       sc ┼ Float64: 1.0
+       so ┼ OWAObjectiveScale
+          │   entropy ┼ Float64: 0.001
+          │     other ┴ Float64: 1.0
+      obj ┼ MaximumEntropy
+          │   formulation ┴ RelativeEntropy()
 ```
 
 # Related
 
   - [`AbstractOrderedWeightsArrayEstimator`](@ref)
   - [`AbstractOrderedWeightsArrayAlgorithm`](@ref)
+  - [`OWAObjectiveScale`](@ref)
   - [`owa_l_moment_crm`](@ref)
   - [`owa_model_setup`](@ref)
   - [`owa_model_solve`](@ref)
@@ -601,118 +676,33 @@ OWAJuMP
     """
     sc
     """
-    $(field_dict[:so])
+    $(field_dict[:so]) A rule takes `obj` and returns the number.
     """
     so
     """
-    $(field_dict[:alg])
+    Objective of the problem that finds the weights, an [`AbstractOrderedWeightsArrayAlgorithm`](@ref).
     """
-    alg
-    function OWAJuMP(slv::Slv_VecSlv, max_phi::Number, sc::Option{<:Number},
-                     so::Option{<:Number}, alg::AbstractOrderedWeightsArrayAlgorithm)
+    obj
+    function OWAJuMP(slv::Slv_VecSlv, max_phi::Number, sc::Number,
+                     so::Union{Number, Function, OWAObjectiveScale},
+                     obj::AbstractOrderedWeightsArrayAlgorithm)
         if isa(slv, VecSlv)
             @argcheck(!isempty(slv), IsEmptyError("slv cannot be empty"))
         end
         assert_unit_interval(max_phi, :max_phi)
         assert_nonempty_gt0_finite_val(sc, :sc)
-        assert_nonempty_gt0_finite_val(so, :so)
-        return new{typeof(slv), typeof(max_phi), typeof(sc), typeof(so), typeof(alg)}(slv,
+        assert_nonempty_gt0_finite_val(resolve_value(so, obj), :so)
+        return new{typeof(slv), typeof(max_phi), typeof(sc), typeof(so), typeof(obj)}(slv,
                                                                                       max_phi,
                                                                                       sc,
                                                                                       so,
-                                                                                      alg)
+                                                                                      obj)
     end
 end
-function OWAJuMP(; slv::Slv_VecSlv, max_phi::Number = 0.5, sc::Option{<:Number} = nothing,
-                 so::Option{<:Number} = nothing,
-                 alg::AbstractOrderedWeightsArrayAlgorithm = MaximumEntropy())::OWAJuMP
-    return OWAJuMP(slv, max_phi, sc, so, alg)
-end
-"""
-    owa_constraint_scale(sc::Option{<:Number}, alg::AbstractOrderedWeightsArrayAlgorithm)
-
-Return the constraint scale of the L-moment programme of [`OWAJuMP`](@ref).
-
-A stated `sc` wins. When `sc` is `nothing`, the objective `alg` gives the scale, so each objective can set the value that its programme solves at. Every objective gives `1.0` now.
-
-# Arguments
-
-  - `sc`: The `sc` field of [`OWAJuMP`](@ref).
-  - `alg`: The objective of the programme.
-
-# Returns
-
-  - `sc::Number`: The constraint scale.
-
-# Examples
-
-```jldoctest
-julia> PortfolioOptimisers.owa_constraint_scale(nothing, MaximumEntropy())
-1.0
-
-julia> PortfolioOptimisers.owa_constraint_scale(2.0, MaximumEntropy())
-2.0
-```
-
-# Related
-
-  - [`OWAJuMP`](@ref)
-  - [`AbstractOrderedWeightsArrayAlgorithm`](@ref)
-  - [`owa_objective_scale`](@ref)
-  - [`owa_model_setup`](@ref)
-"""
-function owa_constraint_scale(sc::Number, ::AbstractOrderedWeightsArrayAlgorithm)
-    return sc
-end
-function owa_constraint_scale(::Nothing, ::AbstractOrderedWeightsArrayAlgorithm)
-    return 1.0
-end
-"""
-    owa_objective_scale(so::Option{<:Number}, alg::AbstractOrderedWeightsArrayAlgorithm)
-
-Return the objective scale of the L-moment programme of [`OWAJuMP`](@ref).
-
-A stated `so` wins. When `so` is `nothing`, the objective `alg` gives the scale, so each objective can set the value that its programme solves at. [`MaximumEntropy`](@ref) gives `1e-3`, and its docstring states why. The other objectives give `1.0`.
-
-# Arguments
-
-  - `so`: The `so` field of [`OWAJuMP`](@ref).
-  - `alg`: The objective of the programme.
-
-# Returns
-
-  - `so::Number`: The objective scale.
-
-# Examples
-
-```jldoctest
-julia> PortfolioOptimisers.owa_objective_scale(nothing, MaximumEntropy())
-0.001
-
-julia> PortfolioOptimisers.owa_objective_scale(nothing, MinimumSumSquares())
-1.0
-
-julia> PortfolioOptimisers.owa_objective_scale(2.0, MaximumEntropy())
-2.0
-```
-
-# Related
-
-  - [`OWAJuMP`](@ref)
-  - [`AbstractOrderedWeightsArrayAlgorithm`](@ref)
-  - [`MaximumEntropy`](@ref)
-  - [`owa_constraint_scale`](@ref)
-  - [`owa_l_moment_crm_entropy`](@ref)
-  - [`owa_l_moment_crm_sumsq_obj`](@ref)
-"""
-function owa_objective_scale(so::Number, ::AbstractOrderedWeightsArrayAlgorithm)
-    return so
-end
-function owa_objective_scale(::Nothing, ::AbstractOrderedWeightsArrayAlgorithm)
-    return 1.0
-end
-function owa_objective_scale(::Nothing, ::MaximumEntropy)
-    return 1e-3
+function OWAJuMP(; slv::Slv_VecSlv, max_phi::Number = 0.5, sc::Number = 1.0,
+                 so::Union{Number, Function, OWAObjectiveScale} = OWAObjectiveScale(),
+                 obj::AbstractOrderedWeightsArrayAlgorithm = MaximumEntropy())::OWAJuMP
+    return OWAJuMP(slv, max_phi, sc, so, obj)
 end
 """
     ncrra_coefficients(::Type{F}, M::Integer, g::Number = 0.5) where {F}
@@ -853,7 +843,7 @@ Every row is registered under no name.
 
 Where:
 
-  - $(math_dict[:sc_scale]) [`owa_constraint_scale`](@ref) gives it from the `sc` field of `method`.
+  - $(math_dict[:sc_scale]) It is the `sc` field of `method`.
   - $(math_dict[:theta_owa])
   - $(math_dict[:phi_k_lmom])
   - $(math_dict[:phi_max_owa])
@@ -864,7 +854,7 @@ Where:
 
 # Arguments
 
-  - `method`: Programme of the coefficients. The function reads `max_phi`, `sc` and `alg`.
+  - `method`: Programme of the coefficients. The function reads `max_phi`, `sc` and `obj`.
   - `weights`: Signed L-moment weight matrix ``T \\times (K - 1)``.
 
 # Returns
@@ -886,7 +876,7 @@ function owa_model_setup(method::OWAJuMP, weights::MatNum)
     T, N = size(weights)
     model = JuMP.Model()
     max_phi = method.max_phi
-    sc = owa_constraint_scale(method.sc, method.alg)
+    sc = method.sc
     JuMP.@variable(model, theta[1:T])
     JuMP.@variable(model, phi[1:N])
     JuMP.@constraint(model, sc * phi >= 0)
@@ -998,7 +988,7 @@ end
 
 Build the L-moment programme of [`OWAJuMP`](@ref), with its objective, in a new JuMP model.
 
-[`owa_model_setup`](@ref) builds the feasible set. The method then adds the variables, the rows and the objective of `method.alg`, with [`owa_l_moment_crm_entropy`](@ref) for [`MaximumEntropy`](@ref), and with [`owa_l_moment_crm_sumsq_obj`](@ref) otherwise. It does not solve the model.
+[`owa_model_setup`](@ref) builds the feasible set. The method then adds the variables, the rows and the objective of `method.obj`, with [`owa_l_moment_crm_entropy`](@ref) for [`MaximumEntropy`](@ref), and with [`owa_l_moment_crm_sumsq_obj`](@ref) otherwise. It does not solve the model.
 
 # JuMP formulation
 
@@ -1018,7 +1008,7 @@ Every row is registered under no name. Under [`MaximumEntropy`](@ref) the method
 
 Where:
 
-  - $(math_dict[:sc_scale]) [`owa_constraint_scale`](@ref) gives it from the `sc` field of `method`.
+  - $(math_dict[:sc_scale]) It is the `sc` field of `method`.
   - $(math_dict[:theta_owa])
   - ``\\boldsymbol{d}``: Differences of adjacent OWA weights, ``d_{t} = \\theta_{t+1} - \\theta_{t}`` for ``t = 1, \\ldots, T - 1``.
   - $(math_dict[:K_q_norm])
@@ -1058,7 +1048,7 @@ end
 
 Add the entropy objective of the [`MaximumEntropy`](@ref) programme to `model`.
 
-The method dispatches on the [`EntropyFormulation`](@ref) in `method.alg.alg`. It reads the risk aversion coefficients `phi`, adds the variable and the cone rows that bound their entropy, and sets the objective. It does not solve the model.
+The method dispatches on the [`AbstractEntropyFormulation`](@ref) in `method.obj.formulation`. It reads the risk aversion coefficients `phi`, adds the variable and the cone rows that bound their entropy, and sets the objective. It does not solve the model.
 
 The two encodings state one problem. Under [`ExponentialConeEntropy`](@ref) the objective is the entropy less ``\\log s_c``, because the cones hold ``s_c \\phi_{k}`` and the coefficients sum to one. So the objective values differ when ``s_c \\neq 1``, and the maximiser does not. [`MaximumEntropy`](@ref) states why the programme needs a small ``s_o``.
 
@@ -1085,8 +1075,8 @@ Where:
 
   - $(math_dict[:phi_k_lmom])
   - $(math_dict[:theta_owa])
-  - $(math_dict[:sc_scale]) [`owa_constraint_scale`](@ref) gives it from the `sc` field of `method`.
-  - $(math_dict[:so_scale]) [`owa_objective_scale`](@ref) gives it from the `so` field of `method`.
+  - $(math_dict[:sc_scale]) It is the `sc` field of `method`.
+  - $(math_dict[:so_scale]) The `so` field of `method` gives it.
   - ``\\mathcal{K}_{\\mathrm{rel}} = \\{(u, \\boldsymbol{v}, \\boldsymbol{z}) : u \\geq \\sum_{i} z_{i} \\log(z_{i} / v_{i}),\\, \\boldsymbol{v}, \\boldsymbol{z} \\geq 0\\}``: Relative entropy cone.
   - $(math_dict[:K_exp])
   - $(math_dict[:K_lmom])
@@ -1094,7 +1084,7 @@ Where:
 
 # Arguments
 
-  - `method`: Programme of the coefficients, whose `alg` is a [`MaximumEntropy`](@ref).
+  - `method`: Programme of the coefficients, whose `obj` is a [`MaximumEntropy`](@ref).
   - `model::JuMP.Model`: Model of [`owa_l_moment_crm`](@ref), which holds the variable `phi`.
 
 # Returns
@@ -1104,7 +1094,7 @@ Where:
 # Related
 
   - [`MaximumEntropy`](@ref)
-  - [`EntropyFormulation`](@ref)
+  - [`AbstractEntropyFormulation`](@ref)
   - [`owa_model_setup`](@ref)
   - [`owa_l_moment_crm`](@ref)
   - [`owa_l_moment_crm_sumsq_obj`](@ref)
@@ -1116,8 +1106,8 @@ Where:
 function owa_l_moment_crm_entropy(method::OWAJuMP{<:Any, <:Any, <:Any, <:Any,
                                                   <:MaximumEntropy{<:RelativeEntropy}},
                                   model::JuMP.Model)
-    sc = owa_constraint_scale(method.sc, method.alg)
-    so = owa_objective_scale(method.so, method.alg)
+    sc = method.sc
+    so = resolve_value(method.so, method.obj)
     phi = model[:phi]
     N = length(phi)
     ovec = range(sc, sc; length = N)
@@ -1130,8 +1120,8 @@ end
 function owa_l_moment_crm_entropy(method::OWAJuMP{<:Any, <:Any, <:Any, <:Any,
                                                   <:MaximumEntropy{<:ExponentialConeEntropy}},
                                   model::JuMP.Model)
-    sc = owa_constraint_scale(method.sc, method.alg)
-    so = owa_objective_scale(method.so, method.alg)
+    sc = method.sc
+    so = resolve_value(method.so, method.obj)
     phi = model[:phi]
     N = length(phi)
     JuMP.@variable(model, t[1:N])
@@ -1142,12 +1132,12 @@ function owa_l_moment_crm_entropy(method::OWAJuMP{<:Any, <:Any, <:Any, <:Any,
 end
 """
     owa_l_moment_crm_sumsq_obj(method::OWAJuMP{<:Any, <:Any, <:Any, <:Any,
-                                               <:SquaredOrderedWeightsArrayAlgorithm},
+                                               <:AbstractSquaredOrderedWeightsArrayAlgorithm},
                                model::JuMP.Model)
 
-Set the objective of a [`SquaredOrderedWeightsArrayAlgorithm`](@ref) programme on `model`.
+Set the objective of an [`AbstractSquaredOrderedWeightsArrayAlgorithm`](@ref) programme on `model`.
 
-[`owa_l_moment_crm`](@ref) adds the cone row that bounds the variable `t`. This method sets the objective alone, and it dispatches on the [`SecondMomentFormulation`](@ref) that parameterises `method.alg`. It does not solve the model. The three encodings give one minimiser, so they return the same OWA weights to solver tolerance.
+[`owa_l_moment_crm`](@ref) adds the cone row that bounds the variable `t`. This method sets the objective alone, and it dispatches on the [`AbstractSecondMomentFormulation`](@ref) that parameterises `method.obj`. It does not solve the model. The three encodings give one minimiser, so they return the same OWA weights to solver tolerance.
 
 # JuMP formulation
 
@@ -1162,11 +1152,11 @@ Set the objective of a [`SquaredOrderedWeightsArrayAlgorithm`](@ref) programme o
 
 Where:
 
-  - $(math_dict[:so_scale]) [`owa_objective_scale`](@ref) gives it from the `so` field of `method`.
+  - $(math_dict[:so_scale]) The `so` field of `method` gives it.
 
 # Arguments
 
-  - `method`: Programme of the coefficients, whose `alg` is a [`MinimumSquaredDistance`](@ref) or a [`MinimumSumSquares`](@ref).
+  - `method`: Programme of the coefficients, whose `obj` is a [`MinimumSquaredDistance`](@ref) or a [`MinimumSumSquares`](@ref).
   - `model::JuMP.Model`: Model of [`owa_l_moment_crm`](@ref), which holds the variable `t` and its cone row.
 
 # Returns
@@ -1177,7 +1167,7 @@ Where:
 
   - [`MinimumSquaredDistance`](@ref)
   - [`MinimumSumSquares`](@ref)
-  - [`SquaredOrderedWeightsArrayAlgorithm`](@ref)
+  - [`AbstractSquaredOrderedWeightsArrayAlgorithm`](@ref)
   - [`owa_model_setup`](@ref)
   - [`owa_l_moment_crm`](@ref)
   - [`owa_l_moment_crm_entropy`](@ref)
@@ -1187,23 +1177,23 @@ Where:
   - $(ref_dict[:owa2])
 """
 function owa_l_moment_crm_sumsq_obj(method::OWAJuMP{<:Any, <:Any, <:Any, <:Any,
-                                                    <:SquaredOrderedWeightsArrayAlgorithm{<:UnionRSOCSOCRiskExpression}},
+                                                    <:AbstractSquaredOrderedWeightsArrayAlgorithm{<:UnionRSOCSOCRiskExpression}},
                                     model::JuMP.Model)
-    so = owa_objective_scale(method.so, method.alg)
+    so = resolve_value(method.so, method.obj)
     t = model[:t]
     JuMP.@objective(model, Min, so * t)
 end
 function owa_l_moment_crm_sumsq_obj(method::OWAJuMP{<:Any, <:Any, <:Any, <:Any,
-                                                    <:SquaredOrderedWeightsArrayAlgorithm{<:SquaredSOCRiskExpression}},
+                                                    <:AbstractSquaredOrderedWeightsArrayAlgorithm{<:SquaredSOCRiskExpression}},
                                     model::JuMP.Model)
-    so = owa_objective_scale(method.so, method.alg)
+    so = resolve_value(method.so, method.obj)
     t = model[:t]
     JuMP.@objective(model, Min, so * t^2)
 end
 function owa_l_moment_model(method::OWAJuMP{<:Any, <:Any, <:Any, <:Any,
                                             <:MinimumSquaredDistance{<:UnionSOCRiskExpression}},
                             weights::MatNum)
-    sc = owa_constraint_scale(method.sc, method.alg)
+    sc = method.sc
     model = owa_model_setup(method, weights)
     theta = model[:theta]
     JuMP.@variable(model, t)
@@ -1216,7 +1206,7 @@ end
 function owa_l_moment_model(method::OWAJuMP{<:Any, <:Any, <:Any, <:Any,
                                             <:MinimumSquaredDistance{<:RSOCRiskExpression}},
                             weights::MatNum)
-    sc = owa_constraint_scale(method.sc, method.alg)
+    sc = method.sc
     model = owa_model_setup(method, weights)
     theta = model[:theta]
     JuMP.@variable(model, t)
@@ -1229,7 +1219,7 @@ end
 function owa_l_moment_model(method::OWAJuMP{<:Any, <:Any, <:Any, <:Any,
                                             <:MinimumSumSquares{<:UnionSOCRiskExpression}},
                             weights::MatNum)
-    sc = owa_constraint_scale(method.sc, method.alg)
+    sc = method.sc
     model = owa_model_setup(method, weights)
     theta = model[:theta]
     JuMP.@variable(model, t)
@@ -1240,7 +1230,7 @@ end
 function owa_l_moment_model(method::OWAJuMP{<:Any, <:Any, <:Any, <:Any,
                                             <:MinimumSumSquares{<:RSOCRiskExpression}},
                             weights::MatNum)
-    sc = owa_constraint_scale(method.sc, method.alg)
+    sc = method.sc
     model = owa_model_setup(method, weights)
     theta = model[:theta]
     JuMP.@variable(model, t)
@@ -1821,7 +1811,7 @@ function owa_rg(T::Integer)
     return w
 end
 """
-    owa_cvarrg(T::Integer; alpha::Number = 0.05, beta::Number = alpha)
+    owa_cvar_rg(T::Integer; alpha::Number = 0.05, beta::Number = alpha)
 
 Compute the OWA weight vector of the conditional value at risk range.
 
@@ -1870,21 +1860,21 @@ Where:
 
   - $(ref_dict[:owa3]) Section 2.1.
 """
-function owa_cvarrg(T::Integer; alpha::Number = 0.05, beta::Number = alpha)
+function owa_cvar_rg(T::Integer; alpha::Number = 0.05, beta::Number = alpha)
     return owa_cvar(T, alpha) - reverse!(owa_cvar(T, beta))
 end
 """
-    owa_wcvarrg(T::Integer, alphas::VecNum, weights_a::VecNum,
+    owa_wcvar_rg(T::Integer, alphas::VecNum, weights_a::VecNum,
                 betas::VecNum = alphas,
                 weights_b::VecNum = weights_a)
 
 Compute the OWA weight vector of the range of two weighted sums of conditional values at risk.
 
-The vector is the loss-tail vector of [`owa_wcvar`](@ref) at `alphas` and `weights_a`, less the reversed vector at `betas` and `weights_b`. As in [`owa_cvarrg`](@ref), the reversal and the subtraction make the risk a sum of the two tails.
+The vector is the loss-tail vector of [`owa_wcvar`](@ref) at `alphas` and `weights_a`, less the reversed vector at `betas` and `weights_b`. As in [`owa_cvar_rg`](@ref), the reversal and the subtraction make the risk a sum of the two tails.
 
 !!! note
 
-    Under [`ApproximateOrderedWeightsArray`](@ref), an [`OrderedWeightsArray`](@ref) over this fused vector is a looser relaxation than an [`OrderedWeightsArrayRange`](@ref) with `owa_lo = T -> owa_wcvar(T, alphas, weights_a)` and `owa_hi = reverse ∘ (T -> owa_wcvar(T, betas, weights_b))`. The note of [`owa_cvarrg`](@ref) gives the measured gap of the same mechanism. Under [`ExactOrderedWeightsArray`](@ref) and [`SortingNetworkOrderedWeightsArray`](@ref), the two spellings give the same model.
+    Under [`ApproximateOrderedWeightsArray`](@ref), an [`OrderedWeightsArray`](@ref) over this fused vector is a looser relaxation than an [`OrderedWeightsArrayRange`](@ref) with `owa_lo = T -> owa_wcvar(T, alphas, weights_a)` and `owa_hi = reverse ∘ (T -> owa_wcvar(T, betas, weights_b))`. The note of [`owa_cvar_rg`](@ref) gives the measured gap of the same mechanism. Under [`ExactOrderedWeightsArray`](@ref) and [`SortingNetworkOrderedWeightsArray`](@ref), the two spellings give the same model.
 
 # Mathematical definition
 
@@ -1922,25 +1912,25 @@ Where:
 # Related
 
   - [`owa_wcvar`](@ref)
-  - [`owa_cvarrg`](@ref)
+  - [`owa_cvar_rg`](@ref)
   - [`VecNum`](@ref)
 
 # References
 
   - $(ref_dict[:owa3]) Section 2.1.
 """
-function owa_wcvarrg(T::Integer, alphas::VecNum, weights_a::VecNum, betas::VecNum = alphas,
-                     weights_b::VecNum = weights_a)
+function owa_wcvar_rg(T::Integer, alphas::VecNum, weights_a::VecNum, betas::VecNum = alphas,
+                      weights_b::VecNum = weights_a)
     w = owa_wcvar(T, alphas, weights_a) - reverse!(owa_wcvar(T, betas, weights_b))
     return w
 end
 """
-    owa_tgrg(T::Integer; alpha_i::Number = 0.0001, alpha::Number = 0.05, a_sim::Integer = 100,
+    owa_tg_rg(T::Integer; alpha_i::Number = 0.0001, alpha::Number = 0.05, a_sim::Integer = 100,
              beta_i::Number = alpha_i, beta::Number = alpha, b_sim::Integer = a_sim)
 
 Compute the OWA weight vector of the tail Gini range.
 
-The vector is the tail Gini vector of [`owa_tg`](@ref) at `alpha_i`, `alpha` and `a_sim`, less the reversed tail Gini vector at `beta_i`, `beta` and `b_sim`. As in [`owa_cvarrg`](@ref), the reversal and the subtraction make the risk a sum of the two tails. The vector sums to zero.
+The vector is the tail Gini vector of [`owa_tg`](@ref) at `alpha_i`, `alpha` and `a_sim`, less the reversed tail Gini vector at `beta_i`, `beta` and `b_sim`. As in [`owa_cvar_rg`](@ref), the reversal and the subtraction make the risk a sum of the two tails. The vector sums to zero.
 
 !!! note
 
@@ -1991,9 +1981,9 @@ Where:
 
   - $(ref_dict[:owa3]) Section 2.1.
 """
-function owa_tgrg(T::Integer; alpha_i::Number = 0.0001, alpha::Number = 0.05,
-                  a_sim::Integer = 100, beta_i::Number = alpha_i, beta::Number = alpha,
-                  b_sim::Integer = a_sim)
+function owa_tg_rg(T::Integer; alpha_i::Number = 0.0001, alpha::Number = 0.05,
+                   a_sim::Integer = 100, beta_i::Number = alpha_i, beta::Number = alpha,
+                   b_sim::Integer = a_sim)
     w = owa_tg(T; alpha_i = alpha_i, alpha = alpha, a_sim = a_sim) -
         reverse!(owa_tg(T; alpha_i = beta_i, alpha = beta, a_sim = b_sim))
 
@@ -2396,7 +2386,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Builds the OWA weight vector of the L-moment convex risk measure of the orders `2` to `k`.
 
-Called as `lm(T)`, it returns [`owa_l_moment_crm`](@ref)`(T, method; k)`, whose docstring states the measure. `method` finds the risk aversion coefficients of the L-moments.
+Called as `lm(T)`, it returns [`owa_l_moment_crm`](@ref)`(T, weighting; k)`, whose docstring states the measure. `weighting` finds the risk aversion coefficients of the L-moments.
 
 Under observation weights, an [`OrderedWeightsArray`](@ref) calls it at the count of [`owa_moment_count`](@ref) and not at the number of rows. The weights must hold `k` observations or more. `fractional_count` states the distortion at a count that is not whole, see [`AbstractFractionalCountRule`](@ref).
 
@@ -2407,7 +2397,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     LinearMoment(;
-        method::AbstractOrderedWeightsArrayEstimator = NormalisedConstantRelativeRiskAversion(),
+        weighting::AbstractOrderedWeightsArrayEstimator = NormalisedConstantRelativeRiskAversion(),
         k::Integer = 2,
         fractional_count::AbstractFractionalCountRule = NeighbourMeanCount()
     ) -> LinearMoment
@@ -2423,7 +2413,7 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> LinearMoment()
 LinearMoment
-            method ┼ NormalisedConstantRelativeRiskAversion
+         weighting ┼ NormalisedConstantRelativeRiskAversion
                    │   g ┴ Float64: 0.5
                  k ┼ Int64: 2
   fractional_count ┴ NeighbourMeanCount()
@@ -2447,7 +2437,7 @@ LinearMoment
     """
     $(field_dict[:owa_method])
     """
-    method
+    weighting
     """
     $(field_dict[:lm_k])
     """
@@ -2456,29 +2446,29 @@ LinearMoment
     $(field_dict[:fractional_count])
     """
     fractional_count
-    function LinearMoment(method::AbstractOrderedWeightsArrayEstimator, k::Integer,
+    function LinearMoment(weighting::AbstractOrderedWeightsArrayEstimator, k::Integer,
                           fractional_count::AbstractFractionalCountRule)
         @argcheck(2 <= k,
                   DomainError(k,
                               "`LinearMoment.k` is $k, and the L-moment risk measure spans the orders `2:k`, so it needs at least the second. State an integer greater than or equal to `2`."))
-        return new{typeof(method), typeof(k), typeof(fractional_count)}(method, k,
-                                                                        fractional_count)
+        return new{typeof(weighting), typeof(k), typeof(fractional_count)}(weighting, k,
+                                                                           fractional_count)
     end
 end
 function LinearMoment(;
-                      method::AbstractOrderedWeightsArrayEstimator = NormalisedConstantRelativeRiskAversion(),
+                      weighting::AbstractOrderedWeightsArrayEstimator = NormalisedConstantRelativeRiskAversion(),
                       k::Integer = 2,
                       fractional_count::AbstractFractionalCountRule = NeighbourMeanCount())
-    return LinearMoment(method, k, fractional_count)
+    return LinearMoment(weighting, k, fractional_count)
 end
 function (r::LinearMoment)(T::Integer)
-    return owa_l_moment_crm(T, r.method; k = r.k)
+    return owa_l_moment_crm(T, r.weighting; k = r.k)
 end
 
 export MaximumEntropy, ExponentialConeEntropy, RelativeEntropy, MinimumSquaredDistance,
-       MinimumSumSquares, NormalisedConstantRelativeRiskAversion, OWAJuMP, owa_gmd,
-       owa_cvar, owa_wcvar, owa_tg, owa_wr, owa_rg, owa_cvarrg, owa_wcvarrg, owa_tgrg,
-       owa_l_moment, owa_l_moment_crm, LinearMoment,
+       MinimumSumSquares, NormalisedConstantRelativeRiskAversion, OWAObjectiveScale,
+       OWAJuMP, owa_gmd, owa_cvar, owa_wcvar, owa_tg, owa_wr, owa_rg, owa_cvar_rg,
+       owa_wcvar_rg, owa_tg_rg, owa_l_moment, owa_l_moment_crm, LinearMoment,
        OrderedWeightsArrayConditionalValueatRisk, OrderedWeightsArrayTailGini,
        NeighbourMeanCount, RoundedCount, PolynomialCount
 public AbstractOrderedWeightsArrayFunction, AbstractFractionalCountRule

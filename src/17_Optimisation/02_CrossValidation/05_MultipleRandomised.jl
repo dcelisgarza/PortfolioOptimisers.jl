@@ -8,7 +8,7 @@ returns data to give the value. A subtype that rounds owns its mode, as [`PowerS
 
 # Interfaces
 
-To implement a new subset size, subtype `SubsetSizeEstimator` and make an instance callable as below.
+To implement a new subset size, subtype `AbstractSubsetSizeEstimator` and make an instance callable as below.
 
 ## Call
 
@@ -28,7 +28,7 @@ To implement a new subset size, subtype `SubsetSizeEstimator` and make an instan
 A subset size that takes half the assets, rounded up.
 
 ```jldoctest
-julia> struct HalfSubsetSize <: PortfolioOptimisers.SubsetSizeEstimator end
+julia> struct HalfSubsetSize <: PortfolioOptimisers.AbstractSubsetSizeEstimator end
 
 julia> (::HalfSubsetSize)(rd) = cld(size(rd.X, 2), 2)
 
@@ -46,7 +46,7 @@ HalfSubsetSize()
   - [`PowerSubsetSize`](@ref)
   - [`SubsetSizeEC`](@ref)
 """
-abstract type SubsetSizeEstimator <: AbstractEstimator end
+abstract type AbstractSubsetSizeEstimator <: AbstractEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -57,7 +57,7 @@ returns data to give the value.
 
 # Interfaces
 
-To implement a new number of subsets, subtype `NumberSubsetsEstimator` and make an instance callable as below.
+To implement a new number of subsets, subtype `AbstractNumberSubsetsEstimator` and make an instance callable as below.
 
 ## Call
 
@@ -77,7 +77,7 @@ To implement a new number of subsets, subtype `NumberSubsetsEstimator` and make 
 A number of subsets that grows with the number of assets.
 
 ```jldoctest
-julia> struct TenthOfAssets <: PortfolioOptimisers.NumberSubsetsEstimator end
+julia> struct TenthOfAssets <: PortfolioOptimisers.AbstractNumberSubsetsEstimator end
 
 julia> (::TenthOfAssets)(rd) = max(2, cld(size(rd.X, 2), 10))
 
@@ -94,7 +94,7 @@ TenthOfAssets()
   - [`NumberSubsetsEC`](@ref)
   - [`get_n_subsets`](@ref)
 """
-abstract type NumberSubsetsEstimator <: AbstractEstimator end
+abstract type AbstractNumberSubsetsEstimator <: AbstractEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -105,7 +105,7 @@ returns data to give the value. A subtype that rounds owns its mode.
 
 # Interfaces
 
-To implement a new window size, subtype `WindowSizeEstimator` and make an instance callable as below.
+To implement a new window size, subtype `AbstractWindowSizeEstimator` and make an instance callable as below.
 
 ## Call
 
@@ -125,7 +125,7 @@ To implement a new window size, subtype `WindowSizeEstimator` and make an instan
 A window size that takes half the observations, rounded down.
 
 ```jldoctest
-julia> struct HalfWindowSize <: PortfolioOptimisers.WindowSizeEstimator end
+julia> struct HalfWindowSize <: PortfolioOptimisers.AbstractWindowSizeEstimator end
 
 julia> (::HalfWindowSize)(rd) = max(2, fld(size(rd.X, 1), 2))
 
@@ -142,28 +142,28 @@ HalfWindowSize()
   - [`WindowSizeEC`](@ref)
   - [`get_window_size`](@ref)
 """
-abstract type WindowSizeEstimator <: AbstractEstimator end
+abstract type AbstractWindowSizeEstimator <: AbstractEstimator end
 """
     const SubsetSizeEC
 
-Union of [`SubsetSizeEstimator`](@ref) subtypes and plain functions that compute a
+Union of [`AbstractSubsetSizeEstimator`](@ref) subtypes and plain functions that compute a
 subset size from a returns dataset.
 """
-const SubsetSizeEC = Union{SubsetSizeEstimator, Function}
+const SubsetSizeEC = Union{AbstractSubsetSizeEstimator, Function}
 """
     const NumberSubsetsEC
 
-Union of [`NumberSubsetsEstimator`](@ref) subtypes and plain functions that compute the
+Union of [`AbstractNumberSubsetsEstimator`](@ref) subtypes and plain functions that compute the
 number of subsets from a returns dataset.
 """
-const NumberSubsetsEC = Union{NumberSubsetsEstimator, Function}
+const NumberSubsetsEC = Union{AbstractNumberSubsetsEstimator, Function}
 """
     const WindowSizeEC
 
-Union of [`WindowSizeEstimator`](@ref) subtypes and plain functions that compute a
+Union of [`AbstractWindowSizeEstimator`](@ref) subtypes and plain functions that compute a
 window size from a returns dataset.
 """
-const WindowSizeEC = Union{WindowSizeEstimator, Function}
+const WindowSizeEC = Union{AbstractWindowSizeEstimator, Function}
 """
     const SubsetSizeE
 
@@ -223,7 +223,7 @@ $(val_dict[:count_fraction_grid])
   - [`cross_val_predict`](@ref)
   - [`search_cross_validation`](@ref)
   - [`MultipleRandomisedResult`](@ref)
-  - [`WalkForwardEstimator`](@ref)
+  - [`AbstractWalkForwardEstimator`](@ref)
   - [`IndexWalkForward`](@ref)
   - [`DateWalkForward`](@ref)
 
@@ -231,7 +231,8 @@ $(val_dict[:count_fraction_grid])
 
   - $(ref_dict[:palomar2025]) Chapter 8.
 """
-@concrete struct MultipleRandomised <: NonOptimisationSequentialCrossValidationEstimator
+@concrete struct MultipleRandomised <:
+                 AbstractNonOptimisationSequentialCrossValidationEstimator
     """
     $(field_dict[:cv])
     """
@@ -265,14 +266,10 @@ $(val_dict[:count_fraction_grid])
                                 window_size::Option{<:WindowSizeE}, rng::Random.AbstractRNG,
                                 seed::Option{<:Integer})
         subset_size = count_or_fraction(subset_size)
-        if isa(n_subsets, Integer)
-            assert_least_count(n_subsets, 2, "n_subsets")
-        end
+        assert_least_count(n_subsets, 2, "n_subsets")
         assert_nonempty_gt0_finite_val(max_comb, :max_comb)
         window_size = count_or_fraction(window_size)
-        if isa(window_size, CountOf)
-            assert_least_count(window_size.val, 2, "window_size")
-        end
+        assert_least_count(window_size, 2, "window_size")
         return new{typeof(cv), typeof(subset_size), typeof(n_subsets), typeof(max_comb),
                    typeof(window_size), typeof(rng), typeof(seed)}(cv, subset_size,
                                                                    n_subsets, max_comb,
@@ -324,7 +321,8 @@ Keywords correspond to the struct's fields.
 
   - [`MultipleRandomised`](@ref)
 """
-@concrete struct MultipleRandomisedResult <: NonOptimisationSequentialCrossValidationResult
+@concrete struct MultipleRandomisedResult <:
+                 AbstractNonOptimisationSequentialCrossValidationResult
     """
     $(field_dict[:train_idx])
     """
@@ -533,22 +531,22 @@ function n_splits(mrr::MultipleRandomisedResult, ::Option{<:Prices_RR} = nothing
     return length(mrr.path_ids)
 end
 """
-    const MRCVR = Union{NonOptimisationSequentialCrossValidationEstimator,
-                        NonOptimisationSequentialCrossValidationResult}
+    const MRCVR = Union{AbstractNonOptimisationSequentialCrossValidationEstimator,
+                        AbstractNonOptimisationSequentialCrossValidationResult}
 
 Alias for a multiple-randomised cross-validation estimator or result.
 
-Matches either a [`NonOptimisationSequentialCrossValidationEstimator`](@ref), such as [`MultipleRandomised`](@ref), or a [`NonOptimisationSequentialCrossValidationResult`](@ref), such as [`MultipleRandomisedResult`](@ref).
+Matches either an [`AbstractNonOptimisationSequentialCrossValidationEstimator`](@ref), such as [`MultipleRandomised`](@ref), or an [`AbstractNonOptimisationSequentialCrossValidationResult`](@ref), such as [`MultipleRandomisedResult`](@ref).
 
 # Related
 
   - [`MultipleRandomised`](@ref)
   - [`MultipleRandomisedResult`](@ref)
-  - [`NonOptimisationSequentialCrossValidationEstimator`](@ref)
-  - [`NonOptimisationSequentialCrossValidationResult`](@ref)
+  - [`AbstractNonOptimisationSequentialCrossValidationEstimator`](@ref)
+  - [`AbstractNonOptimisationSequentialCrossValidationResult`](@ref)
 """
-const MRCVR = Union{NonOptimisationSequentialCrossValidationEstimator,
-                    NonOptimisationSequentialCrossValidationResult}
+const MRCVR = Union{AbstractNonOptimisationSequentialCrossValidationEstimator,
+                    AbstractNonOptimisationSequentialCrossValidationResult}
 """
     combination_by_index(idx::Integer, N::Integer, k::Integer) -> VecInt
 
@@ -672,43 +670,11 @@ function sample_unique_assets(N::Integer, k::Integer, n_subsets::Integer;
     return subsets
 end
 """
-    assert_least_count(n::Number, lo::Integer, what::Sym_Str) -> Nothing
-
-Refuse a count of a [`MultipleRandomised`](@ref) or a [`SubsetResampling`](@ref) that is smaller than its least value.
-
-The check compares `n` with `lo`, and it does not subtract, because a difference of an unsigned count wraps to a large number and passes.
-
-# Arguments
-
-  - `n`: The count, as the caller or a callable gives it.
-  - `lo`: The least value.
-  - `what`: The name of the count in the message.
-
-# Validation
-
-  - `n` is finite, and `n >= lo`. Raises a `DomainError`.
-
-# Returns
-
-  - `nothing`.
-
-# Related
-
-  - [`get_subset_size`](@ref)
-  - [`window_row_count`](@ref)
-  - [`get_n_subsets`](@ref)
-"""
-function assert_least_count(n::Number, lo::Integer, what::Sym_Str)::Nothing
-    assert_nonempty_finite_val(n, what)
-    @argcheck(n >= lo, DomainError(n, "$what must be at least $lo, got $n"))
-    return nothing
-end
-"""
     get_subset_size(subset_size, rd)
 
 Get the actual asset subset size for multiple-randomised cross-validation.
 
-Resolves the subset size from a [`CountOf`](@ref) of assets, a [`FractionOf`](@ref) of the assets, or a callable. [`fraction_count`](@ref) rounds a fraction to a count of assets, and the size is at least one asset. By default it takes the nearest count, and an exact half rounds up. A [`SubsetSizeEstimator`](@ref) or a plain function is called with `rd` alone.
+Resolves the subset size from a [`CountOf`](@ref) of assets, a [`FractionOf`](@ref) of the assets, or a callable. [`fraction_count`](@ref) rounds a fraction to a count of assets, and the size is at least one asset. By default it takes the nearest count, and an exact half rounds up. An [`AbstractSubsetSizeEstimator`](@ref) or a plain function is called with `rd` alone.
 
 # Arguments
 
@@ -745,7 +711,7 @@ end
 
 Get the actual rolling window size for multiple-randomised cross-validation.
 
-Resolves the window size from `nothing` (no windowing), a [`CountOf`](@ref) of observations, a [`FractionOf`](@ref) of the observations, or a callable. [`fraction_count`](@ref) rounds a fraction to a count of observations, and the size is at least two observations. By default it takes the nearest count, and an exact half rounds up. A [`WindowSizeEstimator`](@ref) or a plain function is called with `rd` alone.
+Resolves the window size from `nothing` (no windowing), a [`CountOf`](@ref) of observations, a [`FractionOf`](@ref) of the observations, or a callable. [`fraction_count`](@ref) rounds a fraction to a count of observations, and the size is at least two observations. By default it takes the nearest count, and an exact half rounds up. An [`AbstractWindowSizeEstimator`](@ref) or a plain function is called with `rd` alone.
 
 # Arguments
 
@@ -790,7 +756,7 @@ The method that Julia selects is the algorithm.
 
  1. [`CountOf`](@ref): the count.
  2. [`FractionOf`](@ref): the count of the rows from [`fraction_count`](@ref), and at least two. By default it is the nearest count, and an exact half rounds up.
- 3. A [`WindowSizeEstimator`](@ref) or a function: its value at `rd`.
+ 3. An [`AbstractWindowSizeEstimator`](@ref) or a function: its value at `rd`.
 
 # Arguments
 
@@ -813,7 +779,7 @@ The method that Julia selects is the algorithm.
   - [`calibrates_on_windows`](@ref)
 """
 function window_row_count(window_size::CountOf, rd::Union{Pr_RR, AbstractPricesResult})
-    assert_least_count(window_size.val, 2, "window_size")
+    assert_least_count(window_size, 2, "window_size")
     return size_in_rows(window_size.val, size(rd.X, 1))
 end
 function window_row_count(window_size::FractionOf, rd::Union{Pr_RR, AbstractPricesResult})
@@ -1019,7 +985,7 @@ end
 """
     reader_coverage_flags(rd::AbstractReturnsResult, reader) -> BitVector
     reader_coverage_flags(rd::ReturnsResult,
-                          reader::Union{OptimisationEstimator, OptimisationResult}) -> BitVector
+                          reader::Union{AbstractPortfolioOptimiser, AbstractOptimisationResult}) -> BitVector
     reader_coverage_flags(rd::ReturnsResult, readers::AbstractVector) -> BitVector
 
 Flag each asset of the returns data `rd` that `reader` can price over the rows of `rd`.
@@ -1055,7 +1021,8 @@ function reader_coverage_flags(rd::AbstractReturnsResult, ::Any)::BitVector
     return coverage_flags(rd.X, rd.pnl; dims = 1)
 end
 function reader_coverage_flags(rd::ReturnsResult,
-                               reader::Union{OptimisationEstimator, OptimisationResult})::BitVector
+                               reader::Union{AbstractPortfolioOptimiser,
+                                             AbstractOptimisationResult})::BitVector
     return optimiser_coverage_flags(rd, reader, false)
 end
 function reader_coverage_flags(rd::ReturnsResult, readers::AbstractVector)::BitVector
@@ -1066,7 +1033,7 @@ function reader_coverage_flags(rd::ReturnsResult, readers::AbstractVector)::BitV
     return flags
 end
 """
-    reader_split(cv, data, args...) -> CrossValidationResult
+    reader_split(cv, data, args...) -> AbstractCrossValidationResult
     reader_split(mrcv::MultipleRandomised, data::Prices_RR, readers::AbstractVector)
         -> MultipleRandomisedResult
     reader_split(mrcv::MultipleRandomised, data::Prices_RR, opt, lens_grid, val_grid)
@@ -1094,7 +1061,7 @@ The method that Julia selects is the algorithm.
 
 # Returns
 
-  - `cvr::CrossValidationResult`: The split.
+  - `cvr::AbstractCrossValidationResult`: The split.
 
 # Related
 
@@ -1122,8 +1089,8 @@ The path runs through [`fold_loop`](@ref), which takes each fold's asset-subset 
 
 # Arguments
 
-  - `opt::NonFiniteAllocationOptimisationEstimator`: Portfolio optimisation estimator.
-  - `rd::ReturnsResult`: FullMoment returns data.
+  - `opt::AbstractNonFiniteAllocationOptimisationEstimator`: Portfolio optimisation estimator.
+  - `rd::ReturnsResult`: FullDeviation returns data.
   - `train_idx`: Sequence of training index vectors.
   - `test_idx`: Sequence of test index vectors.
   - `cols`: Sequence of asset column indices for each fold.
@@ -1144,7 +1111,7 @@ The path runs through [`fold_loop`](@ref), which takes each fold's asset-subset 
   - [`update_time_dependent_estimator`](@ref)
 """
 function path_fit_and_predict(opt::Union{OptE_TD,
-                                         Online{<:NonFiniteAllocationOptimisationEstimator}},
+                                         Online{<:AbstractNonFiniteAllocationOptimisationEstimator}},
                               rd::ReturnsResult, train_idx, test_idx, cols;
                               ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(),
                               id = nothing, wd::Option{<:AbstractWeightDrift} = nothing,
@@ -1171,11 +1138,11 @@ function path_fit_and_predict(opt::Union{OptE_TD,
                                        id = id, opt = est)
 end
 function fit_and_predict(opt::Union{OptE_TD,
-                                    Online{<:NonFiniteAllocationOptimisationEstimator}},
+                                    Online{<:AbstractNonFiniteAllocationOptimisationEstimator}},
                          rd::ReturnsResult, cv::MRCVR,
-                         cv_res::NonOptimisationSequentialCrossValidationResult = split(cv,
-                                                                                        rd,
-                                                                                        opt);
+                         cv_res::AbstractNonOptimisationSequentialCrossValidationResult = split(cv,
+                                                                                                rd,
+                                                                                                opt);
                          ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(), kwargs...)
     (; train_idx, test_idx, asset_idx, path_ids) = cv_res
     assert_unshuffled_folds(cv, train_idx)
@@ -1243,4 +1210,5 @@ function folds_are_stepped(cv::MultipleRandomised)
     return folds_are_stepped(cv.cv)
 end
 export MultipleRandomised, MultipleRandomisedResult
-public SubsetSizeEstimator, NumberSubsetsEstimator, WindowSizeEstimator
+public AbstractSubsetSizeEstimator, AbstractNumberSubsetsEstimator,
+       AbstractWindowSizeEstimator

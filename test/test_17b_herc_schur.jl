@@ -120,7 +120,7 @@ end
     @test abs(res.w[findfirst(x -> x == "PEP", sets.dict[sets.xkey])] - 0.08) < 5e-10
 
     opt = HierarchicalOptimiser(; pe = pr, slv = slv, sets = sets, wb = eqn,
-                                wf = JuMPWeightFinaliser(; alg = ErrorWeightFinaliser(),
+                                wf = JuMPWeightFinaliser(; obj = ErrorWeightFinaliser(),
                                                          slv = slv))
     res = optimise(HierarchicalEqualRiskContribution(; opt = opt, cle = clr))
     @test isa(res.retcode, OptimisationSuccess)
@@ -131,8 +131,8 @@ end
 
     opt = HierarchicalOptimiser(; pe = pr, slv = slv, sets = sets, wb = eqn,
                                 wf = JuMPWeightFinaliser(;
-                                                         alg = ErrorWeightFinaliser(;
-                                                                                    alg = L2Norm()),
+                                                         obj = ErrorWeightFinaliser(;
+                                                                                    norm = L2Norm()),
                                                          slv = slv))
     res = optimise(HierarchicalEqualRiskContribution(; opt = opt, cle = clr))
     @test isa(res.retcode, OptimisationSuccess)
@@ -143,7 +143,7 @@ end
 
     opt = HierarchicalOptimiser(; pe = pr, slv = slv, sets = sets, wb = eqn,
                                 wf = JuMPWeightFinaliser(;
-                                                         alg = ErrorWeightFinaliser(;
+                                                         obj = ErrorWeightFinaliser(;
                                                                                     dev = AbsoluteWeightDeviation()),
                                                          slv = slv))
     res = optimise(HierarchicalEqualRiskContribution(; opt = opt, cle = clr))
@@ -155,8 +155,8 @@ end
 
     opt = HierarchicalOptimiser(; pe = pr, slv = slv, sets = sets, wb = eqn,
                                 wf = JuMPWeightFinaliser(;
-                                                         alg = ErrorWeightFinaliser(;
-                                                                                    alg = L2Norm(),
+                                                         obj = ErrorWeightFinaliser(;
+                                                                                    norm = L2Norm(),
                                                                                     dev = AbsoluteWeightDeviation()),
                                                          slv = slv))
     res = optimise(HierarchicalEqualRiskContribution(; opt = opt, cle = clr))
@@ -175,7 +175,7 @@ end
     sch = SchurComplementHierarchicalRiskParity(;
                                                 params = SchurComplementParameters(;
                                                                                    gamma = 0,
-                                                                                   alg = NonMonotonicSchurComplement()),
+                                                                                   gamma_rule = NonMonotonicSchurComplement()),
                                                 opt = opt, ser = ser)
     res = optimise(sch)
     rk = expected_risk(r, res.w, pr)
@@ -185,7 +185,7 @@ end
     sch = SchurComplementHierarchicalRiskParity(;
                                                 params = SchurComplementParameters(;
                                                                                    gamma = 1,
-                                                                                   alg = MonotonicSchurComplement()),
+                                                                                   gamma_rule = MonotonicSchurComplement()),
                                                 opt = opt, ser = ser)
     res = optimise(sch)
     rk = expected_risk(r, res.w, pr)
@@ -194,7 +194,7 @@ end
     sch = SchurComplementHierarchicalRiskParity(;
                                                 params = SchurComplementParameters(;
                                                                                    gamma = 0.675,
-                                                                                   alg = NonMonotonicSchurComplement()),
+                                                                                   gamma_rule = NonMonotonicSchurComplement()),
                                                 opt = opt, ser = ser)
     res = optimise(sch)
     rk = expected_risk(r, res.w, pr)
@@ -207,7 +207,7 @@ end
                          optimise(SchurComplementHierarchicalRiskParity(;
                                                                         params = SchurComplementParameters(;
                                                                                                            gamma = g,
-                                                                                                           alg = NonMonotonicSchurComplement()),
+                                                                                                           gamma_rule = NonMonotonicSchurComplement()),
                                                                         opt = opt,
                                                                         ser = ser)).w, pr)
            for g in gs]
@@ -219,7 +219,7 @@ end
     res = optimise(SchurComplementHierarchicalRiskParity(;
                                                          params = SchurComplementParameters(;
                                                                                             gamma = 0.2,
-                                                                                            alg = MonotonicSchurComplement()),
+                                                                                            gamma_rule = MonotonicSchurComplement()),
                                                          opt = opt, ser = ser))
     @test gs[k - 1] < res.gamma < gs[k + 1]
     @test expected_risk(r, res.w, pr) <= minimum(rks)
@@ -227,27 +227,27 @@ end
     sch = SchurComplementHierarchicalRiskParity(;
                                                 params = SchurComplementParameters(;
                                                                                    gamma = 0.05,
-                                                                                   alg = NonMonotonicSchurComplement()),
+                                                                                   gamma_rule = NonMonotonicSchurComplement()),
                                                 opt = opt, ser = ser)
     res0 = optimise(sch)
     sch = SchurComplementHierarchicalRiskParity(;
                                                 params = SchurComplementParameters(;
                                                                                    r = StandardDeviation(),
                                                                                    gamma = 0.1,
-                                                                                   alg = NonMonotonicSchurComplement()),
+                                                                                   gamma_rule = NonMonotonicSchurComplement()),
                                                 opt = opt, ser = ser)
     res1 = optimise(sch)
 
     sch = SchurComplementHierarchicalRiskParity(;
                                                 params = [SchurComplementParameters(;
                                                                                     gamma = 0.05,
-                                                                                    alg = NonMonotonicSchurComplement()),
+                                                                                    gamma_rule = NonMonotonicSchurComplement()),
                                                           SchurComplementParameters(;
                                                                                     r = StandardDeviation(;
                                                                                                           settings = RiskMeasureSettings(;
                                                                                                                                          scale = 2)),
                                                                                     gamma = 0.1,
-                                                                                    alg = NonMonotonicSchurComplement())],
+                                                                                    gamma_rule = NonMonotonicSchurComplement())],
                                                 opt = opt, ser = ser)
     res2 = optimise(sch)
 
@@ -268,8 +268,8 @@ end
     items = [collect(1:8)]
     wb = WeightBounds(; lb = zeros(8), ub = ones(8))
     function nm_weights(pr, gamma)
-        p = SchurComplementParameters(; gamma = gamma, alg = NonMonotonicSchurComplement(),
-                                      flag = false)
+        p = SchurComplementParameters(; gamma = gamma, pdm = nothing,
+                                      gamma_rule = NonMonotonicSchurComplement())
         return PortfolioOptimisers.schur_complement_weights(pr, items, wb, p)[1]
     end
     # (seed, loading scale, idiosyncratic scale, maximum gamma, turning point). The
@@ -280,9 +280,11 @@ end
                                    (2, 0.5, 0.5, 1.0, 0.9554687499999999), (2, 1.0, 0.5, 0.5, 0.3765625))
         pr = schur_fixture(seed, ls, is)
         p = SchurComplementParameters(; gamma = g,
-                                      alg = MonotonicSchurComplement(;
-                                                                     N = ceil(Int,
-                                                                              g / 0.1) + 1))
+                                      gamma_rule = MonotonicSchurComplement(;
+                                                                            N = ceil(Int,
+                                                                                     g /
+                                                                                     0.1) +
+                                                                                1))
         w, gamma, _ = @test_logs min_level = Logging.Warn PortfolioOptimisers.schur_complement_weights(pr,
                                                                                                        items,
                                                                                                        wb,
@@ -314,12 +316,13 @@ end
     # The scan needs both ends of the range.
     @test_throws DomainError MonotonicSchurComplement(; N = 1)
     @test_throws DomainError MonotonicSchurComplement(; tol = 0)
-    @test_throws DomainError MonotonicSchurComplement(; iter = 0)
+    @test_throws DomainError MonotonicSchurComplement(; max_iters = 0)
 
     # The scan finds no rise, and the variance rises just below gamma, so the turning point
     # lies between the last two values of the scan.
     pr = schur_fixture(2, 0.5, 0.5)
-    p = SchurComplementParameters(; gamma = 1.0, alg = MonotonicSchurComplement(; N = 10))
+    p = SchurComplementParameters(; gamma = 1.0,
+                                  gamma_rule = MonotonicSchurComplement(; N = 10))
     w, gamma, _ = @test_logs min_level = Logging.Warn PortfolioOptimisers.schur_complement_weights(pr,
                                                                                                    items,
                                                                                                    wb,
@@ -381,24 +384,26 @@ end
     pr = prior(EmpiricalPrior(), F * B' + E)
     items = [collect(1:9)]
     wb = WeightBounds(; lb = zeros(9), ub = ones(9))
-    p = SchurComplementParameters(; gamma = 0.5, alg = MonotonicSchurComplement(; N = 6))
+    p = SchurComplementParameters(; gamma = 0.5,
+                                  gamma_rule = MonotonicSchurComplement(; N = 6))
     w, gamma, _ = PO.schur_complement_weights(pr, items, wb, p)
     # The same point of the bisection. Measured 0.0.
     @test parity_compare([gamma], [0.262744140625]; rtol = 0.0, atol = 1e-12,
                          name = "Schur gamma nine").ok
-    pn = SchurComplementParameters(; gamma = 0.5, alg = NonMonotonicSchurComplement(),
-                                   flag = false)
+    pn = SchurComplementParameters(; gamma = 0.5, pdm = nothing,
+                                   gamma_rule = NonMonotonicSchurComplement())
     @test w == PO.schur_complement_weights(pr, items, wb, pn, gamma)[1]
     @test isnothing(PO.schur_complement_weights(pr, items, wb, pn, 0.2628)[1])
     # A range narrower than tol checks the slope at its top against the variance at zero.
-    p = SchurComplementParameters(; gamma = 5e-5, alg = MonotonicSchurComplement(; N = 2))
+    p = SchurComplementParameters(; gamma = 5e-5,
+                                  gamma_rule = MonotonicSchurComplement(; N = 2))
     w, gamma, _ = PO.schur_complement_weights(pr, items, wb, p)
     @test gamma == 5e-5
     @test w == PO.schur_complement_weights(pr, items, wb, pn, 5e-5)[1]
 end
 @testset "A later Schur split reads the repaired blocks" begin
     #=
-    With `flag = true` the recursion repairs each augmented block before it reads the risk.
+    With a `pdm` the recursion repairs each augmented block before it reads the risk.
     It wrote the block back into `sigma` BEFORE the repair, so a later split augmented the
     unrepaired block. The write-back now follows the repair. The oracle below runs the
     recursion with the write-back on either side of the repair, and the panel is one where
@@ -450,8 +455,8 @@ end
     Bp = randn(rng, 8, 2)
     Ep = randn(rng, 300, 8) * 0.3
     prs = prior(EmpiricalPrior(), Fp * Bp' + Ep)
-    ps = SchurComplementParameters(; gamma = 0.5, alg = NonMonotonicSchurComplement(),
-                                   flag = true)
+    ps = SchurComplementParameters(; gamma = 0.5,
+                                   gamma_rule = NonMonotonicSchurComplement())
     w_lib = PO.schur_complement_weights(prs, [collect(1:8)],
                                         WeightBounds(; lb = zeros(8), ub = ones(8)), ps)[1]
     w_fixed = schur_oracle(prs, 0.5, ps.pdm, true)
@@ -481,8 +486,8 @@ end
     prs = LowOrderPrior(; X = zeros(2, 6), mu = zeros(6), sigma = sigma)
     wb6 = WeightBounds(; lb = zeros(6), ub = ones(6))
     for g in (0.3, 0.6, 0.9)
-        p = SchurComplementParameters(; gamma = g, alg = NonMonotonicSchurComplement(),
-                                      flag = false)
+        p = SchurComplementParameters(; gamma = g, pdm = nothing,
+                                      gamma_rule = NonMonotonicSchurComplement())
         w, gamma, r = PO.schur_complement_weights(prs, [order], wb6, p)
         # Measured maxabs 1.1e-16 (maxrel 5.8e-16), and 0 on the monotonic search below. The
         # weights sum to one, so an absolute bound reads each one on the scale of the whole
@@ -496,7 +501,8 @@ end
     end
     # The oracle returns the weights of the last midpoint it evaluated, and this search
     # returns the weights of the value it reports. Both find the same value here.
-    p = SchurComplementParameters(; gamma = 1.0, alg = MonotonicSchurComplement(; N = 11))
+    p = SchurComplementParameters(; gamma = 1.0,
+                                  gamma_rule = MonotonicSchurComplement(; N = 11))
     w, gamma, _ = PO.schur_complement_weights(prs, [order], wb6, p)
     @test gamma == 1.0
     # Measured maxabs 0, under the bound of the weights above.
@@ -569,7 +575,7 @@ end
                                                             params = SchurComplementParameters(;
                                                                                                r = r,
                                                                                                gamma = 0,
-                                                                                               alg = NonMonotonicSchurComplement())),
+                                                                                               gamma_rule = NonMonotonicSchurComplement())),
                       rdx).w
         @test isapprox(wh, ws; atol = 1e-14) == same
     end
@@ -584,12 +590,14 @@ end
     # A vector of bundles blends the portfolios by the scale of each measure. Its result
     # holds one measure and one gamma per bundle, and expected_risk adds the scaled risks
     # at the blended weights.
-    ps = [SchurComplementParameters(; gamma = 0.2, alg = NonMonotonicSchurComplement()),
+    ps = [SchurComplementParameters(; gamma = 0.2,
+                                    gamma_rule = NonMonotonicSchurComplement()),
           SchurComplementParameters(;
                                     r = StandardDeviation(;
                                                           settings = RiskMeasureSettings(;
                                                                                          scale = 2)),
-                                    gamma = 0.1, alg = NonMonotonicSchurComplement())]
+                                    gamma = 0.1,
+                                    gamma_rule = NonMonotonicSchurComplement())]
     resv = optimise(SchurComplementHierarchicalRiskParity(; params = ps), rdx)
     res1 = optimise(SchurComplementHierarchicalRiskParity(; params = ps[1]), rdx)
     res2 = optimise(SchurComplementHierarchicalRiskParity(; params = ps[2]), rdx)
@@ -600,19 +608,19 @@ end
     @test expected_risk(resv.r, resv.w, resv.pr) ≈ v + 2 * sqrt(v)
     @test expected_risk(res1.r, res1.w, res1.pr) ≈ dot(res1.w, res1.pr.sigma, res1.w)
 
-    # flag = false abandons an allocation whose augmented block is not positive definite,
-    # and assert_schur_weights names gamma. flag = true rethrows a repair that throws. The
+    # pdm = nothing abandons an allocation whose augmented block is not positive definite,
+    # and assert_schur_weights names gamma. A pdm rethrows a repair that throws. The
     # block depends on the window as much as on gamma, so both raise the error of a window
     # that a solve falls back on (#2748). They raised an `ArgumentError`.
     prx = prior(EmpiricalPrior(), rdx)
     wbx = WeightBounds(; lb = zeros(10), ub = ones(10))
-    pnf = SchurComplementParameters(; gamma = 1, alg = NonMonotonicSchurComplement(),
-                                    flag = false)
+    pnf = SchurComplementParameters(; gamma = 1, pdm = nothing,
+                                    gamma_rule = NonMonotonicSchurComplement())
     wf, gf, _ = PO.schur_complement_weights(prx, [collect(1:10)], wbx, pnf)
     @test isnothing(wf)
     @test gf == 1
     @test_throws PO.SingularFitError PO.assert_schur_weights(wf, gf)
-    pft = SchurComplementParameters(; gamma = 1, alg = NonMonotonicSchurComplement())
+    pft = SchurComplementParameters(; gamma = 1, gamma_rule = NonMonotonicSchurComplement())
     @test_throws PO.SingularFitError PO.schur_complement_weights(prx, [collect(1:10)], wbx,
                                                                  pft)
     # A solve falls back on either. The covariance matrix is not positive semidefinite, so
@@ -623,9 +631,9 @@ end
     X6 = randn(StableRNG(3), 40, 6) ./ 100
     pr6 = LowOrderPrior(; X = X6, mu = vec(sum(X6; dims = 1)) ./ 40, sigma = S6)
     rd6 = ReturnsResult(; nx = string.(1:6), X = X6)
-    for fl in (true, false)
-        p6 = SchurComplementParameters(; r = Variance(),
-                                       alg = NonMonotonicSchurComplement(), flag = fl)
+    for pdm6 in (PositiveDefinite(), nothing)
+        p6 = SchurComplementParameters(; r = Variance(), pdm = pdm6,
+                                       gamma_rule = NonMonotonicSchurComplement())
         rs = optimise(SchurComplementHierarchicalRiskParity(; params = p6,
                                                             opt = HierarchicalOptimiser(;
                                                                                         pe = pr6),
@@ -654,10 +662,12 @@ end
 
     # port_opt_view of a bundle views the measure and keeps the other fields.
     pv = SchurComplementParameters(; r = Variance(; sigma = sigma), gamma = 0.4,
-                                   alg = NonMonotonicSchurComplement(), flag = false)
+                                   pdm = nothing,
+                                   gamma_rule = NonMonotonicSchurComplement())
     pvv = PO.port_opt_view(pv, [2, 4], zeros(3, 6))
     @test pvv.r.sigma == sigma[[2, 4], [2, 4]]
-    @test (pvv.gamma, pvv.alg, pvv.flag) == (0.4, NonMonotonicSchurComplement(), false)
+    @test (pvv.gamma, pvv.gamma_rule, pvv.pdm) ==
+          (0.4, NonMonotonicSchurComplement(), nothing)
 end
 @testset "Schur weights with halves of unequal size" begin
     #=
@@ -699,10 +709,10 @@ end
         wbu = WeightBounds(; lb = zeros(n), ub = ones(n))
         p = if g < 0
             SchurComplementParameters(; gamma = -g,
-                                      alg = MonotonicSchurComplement(; N = 11))
+                                      gamma_rule = MonotonicSchurComplement(; N = 11))
         else
-            SchurComplementParameters(; gamma = g, alg = NonMonotonicSchurComplement(),
-                                      flag = false)
+            SchurComplementParameters(; gamma = g, pdm = nothing,
+                                      gamma_rule = NonMonotonicSchurComplement())
         end
         w, gamma, _ = PO.schur_complement_weights(prs, [collect(1:n)], wbu, p)
         wref = g < 0 ? ref[2:end] : ref
@@ -830,11 +840,11 @@ end
     vs = PO.herc_intra_cluster_weights(SumScalariser(), rs, rkus, cl)
     @test isapprox(vs, (naive(rkus[1], cl) + 10 * naive(rkus[2], cl)) / 11; atol = 1e-15)
     kmax = argmax([s * sum(rku[cl]) for (s, rku) in zip((1, 10), rkus)])
-    kmin = argmin([s * sum(rku[cl]) for (s, rku) in zip((1, 10), rkus)])
+    min_k = argmin([s * sum(rku[cl]) for (s, rku) in zip((1, 10), rkus)])
     @test PO.herc_intra_cluster_weights(MaximumScalariser(), rs, rkus, cl) ≈
           naive(rkus[kmax], cl)
     @test PO.herc_intra_cluster_weights(MinimumScalariser(), rs, rkus, cl) ≈
-          naive(rkus[kmin], cl)
+          naive(rkus[min_k], cl)
     for g in (1e-3, 1.0, 1e2)
         u = log.(exp.(g * naive(rkus[1], cl)) + exp.(g * 10 * naive(rkus[2], cl))) / g
         @test isapprox(PO.herc_intra_cluster_weights(LogSumExpScalariser(; gamma = g), rs,

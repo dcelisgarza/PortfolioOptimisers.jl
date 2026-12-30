@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Assert that `val` is non-empty.
 
-A `Pair` or a `Number` input does nothing, because a scalar cannot be empty.
+A `Pair` or a `Number` input does nothing, because a scalar cannot be empty. A rule or an estimator does nothing either, because it holds no value yet.
 
 # Arguments
 
@@ -36,13 +36,13 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Method of [`assert_nonempty`](@ref) for scalar inputs, which does nothing.
+Method of [`assert_nonempty`](@ref) for scalar inputs and for rules, which does nothing.
 
-A `Pair` or a `Number` value cannot be empty.
+A `Pair` or a `Number` value cannot be empty, and an [`UnresolvedValue`](@ref) has no value to check.
 
 # Arguments
 
-  - `::Union{Pair, Number}`: The scalar value. The method does not read it.
+  - `::Union{Pair, Number, UnresolvedValue}`: The scalar value or the rule. The method does not read it.
   - `::Sym_Str = :val`: The symbolic name. The method does not read it.
 
 # Returns
@@ -53,7 +53,7 @@ A `Pair` or a `Number` value cannot be empty.
 
   - [`assert_nonempty`](@ref)
 """
-function assert_nonempty(::Union{Pair, Number}, ::Sym_Str = :val)::Nothing
+function assert_nonempty(::Union{Pair, Number, UnresolvedValue}, ::Sym_Str = :val)::Nothing
     return nothing
 end
 """
@@ -155,10 +155,14 @@ function assert_all_finite(val::ArrNum, sym::Sym_Str = :val)::Nothing
 end
 """
     assert_resource_cap(val::Integer, cap::Integer, sym::Sym_Str, knob::Sym_Str)
+    assert_resource_cap(val::CountOf, cap::Integer, sym::Sym_Str, knob::Sym_Str)
+    assert_resource_cap(::UnresolvedValue, ::Integer, ::Sym_Str, ::Sym_Str)
 
 Assert that an untrusted size `val` is not above the active cap `cap` of [`RESOURCE_LIMITS`](@ref), and raise a `DomainError` when it is.
 
 `sym` is the name of the field that the message reports, for example `:n_sim`. `knob` is the field of [`ResourceLimits`](@ref) to raise, for example `:max_n_sim`. The error tells the caller what the function refused, and how to allow it.
+
+A [`CountOf`](@ref) states the size in its `val`. An [`UnresolvedValue`](@ref) or a [`FractionOf`](@ref) states no size at construction, so the third method checks nothing. The reader checks the size that it computes.
 
 # Arguments
 
@@ -187,6 +191,9 @@ function assert_resource_cap(val::Integer, cap::Integer, sym::Sym_Str,
     @argcheck(val <= cap,
               DomainError(val,
                           "$sym = $val exceeds RESOURCE_LIMITS[].$knob = $cap. Raise it with set_resource_limits!(; $knob) — or with_resource_limits for a single scope — for genuinely large machine-authored runs."))
+    return nothing
+end
+function assert_resource_cap(::UnresolvedValue, ::Integer, ::Sym_Str, ::Sym_Str)::Nothing
     return nothing
 end
 """
@@ -334,6 +341,7 @@ The method that Julia selects on the type of `val` is the algorithm. Each method
  3. An `ArrNum` checks `all(x -> 0 < x, val)`.
  4. A `Pair` checks `0 < val[2]`.
  5. A `Number` checks `0 < val`.
+ 6. An [`UnresolvedValue`](@ref), or `nothing`, checks nothing, as with [`assert_nonempty_gt0_finite_val`](@ref).
 
 # Arguments
 
@@ -380,6 +388,9 @@ function assert_gt0(val::Pair, sym::Sym_Str = :val)::Nothing
 end
 function assert_gt0(val::Number, sym::Sym_Str = :val)::Nothing
     @argcheck(zero(val) < val, DomainError(val, "0 < $sym must hold. Got\n$sym => $val"))
+    return nothing
+end
+function assert_gt0(::Option{<:UnresolvedValue}, ::Sym_Str = :val)::Nothing
     return nothing
 end
 """
@@ -833,7 +844,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the keywords of a moment call with the observations of each matrix along the rows.
 
-A wrapper that orients the returns matrix with [`dims_oriented`](@ref) calls its inner estimator with `dims = 1`. The keywords that have the axes of the returns matrix must then turn with it. They are the two universe masks `active_mask` and `estimation_mask`, the implied volatilities `iv`, and the `mean`. The codes `groups` of the Known Groups turn too when they are a matrix.
+A wrapper that orients the returns matrix with [`dims_oriented`](@ref) calls its inner estimator with `dims = 1`. The keywords that have the axes of the returns matrix must then turn with it. They are the two universe masks `amsk` and `emsk`, the implied volatilities `iv`, and the `mean`. The codes `groups` of the Known Groups turn too when they are a matrix.
 
 The observed series `E` of a [`CrossSectionalFactorPrior`](@ref) turn too. An inner estimator gives its keywords to its expected returns estimator, and a [`PriorExpectedReturns`](@ref) gives them to its prior. Without this step the inner estimator reads the keywords with their axes swapped.
 
@@ -841,7 +852,7 @@ The observed series `E` of a [`CrossSectionalFactorPrior`](@ref) turn too. An in
 
  1. Check `dims` with [`assert_dims`](@ref).
  2. Return the keywords unchanged when `dims` is `1`.
- 3. When `dims` is `2`, take the `transpose` of each matrix among `active_mask`, `estimation_mask`, `iv`, `groups` and `E`. Write the `mean` as one row with [`dims_oriented_mean`](@ref). Every other keyword passes through unchanged.
+ 3. When `dims` is `2`, take the `transpose` of each matrix among `amsk`, `emsk`, `iv`, `groups` and `E`. Write the `mean` as one row with [`dims_oriented_mean`](@ref). Every other keyword passes through unchanged.
 
 # Arguments
 
@@ -869,7 +880,7 @@ function dims_oriented_keywords(dims::Integer; kwargs...)
         return kw
     end
     # The names are in the type of `kw`, so the compiler knows which keywords turn.
-    names = filter(in((:active_mask, :estimation_mask, :iv, :groups, :E)), keys(kw))
+    names = filter(in((:amsk, :emsk, :iv, :groups, :E)), keys(kw))
     turned = map(x -> isa(x, AbstractMatrix) ? transpose(x) : x, kw[names])
     centre = map(x -> dims_oriented_mean(dims, x), kw[filter(==(:mean), keys(kw))])
     return merge(kw, turned, centre)

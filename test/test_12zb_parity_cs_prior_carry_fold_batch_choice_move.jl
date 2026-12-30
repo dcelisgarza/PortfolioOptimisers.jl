@@ -124,7 +124,7 @@ end
                same(x.sigma, b.sigma) &&
                same(x.X, b.X) &&
                same(x.o_X, b.o_X) &&
-               same(x.fpr.X, b.fpr.X) &&
+               same(x.f_pr.X, b.f_pr.X) &&
                same(x.rr.csr.f, b.rr.csr.f) &&
                same(x.rr.vs, b.rr.vs) &&
                same(x.rr.Ms, b.rr.Ms) &&
@@ -146,7 +146,7 @@ end
     function near(x, b; tol = 1e-12)
         return all(((p, q),) -> close_to(p, q; tol = tol),
                    ((x.mu, b.mu), (x.sigma, b.sigma), (x.X, b.X), (x.o_X, b.o_X),
-                    (x.fpr.X, b.fpr.X), (x.rr.csr.f, b.rr.csr.f), (x.rr.vs, b.rr.vs),
+                    (x.f_pr.X, b.f_pr.X), (x.rr.csr.f, b.rr.csr.f), (x.rr.vs, b.rr.vs),
                     (x.rr.Ms, b.rr.Ms), (x.rr.rw, b.rr.rw))) && x.rr.idx == b.rr.idx
     end
     dropped(pr) = pr.rr.nf[po.dropped_factor_indices(pr.rr.fcb)]
@@ -180,10 +180,10 @@ end
         end
         # The two solve rules that the loop above leaves out, and a Return Forecast that fits
         # nothing, fold a move the same way.
-        for cfg in
-            ((; style..., cre = CrossSectionalLinearRegression(; alg = MinimumNormSolve())),
-             (; style..., cre = CrossSectionalLinearRegression(; alg = UncheckedSolve())),
-             (; grid_config("FcCustom", rd)..., families = ["style" => nothing]))
+        for cfg in ((; style...,
+                     cre = CrossSectionalLinearRegression(; solve = MinimumNormSolve())),
+                    (; style..., cre = CrossSectionalLinearRegression(; solve = UncheckedSolve())),
+                    (; grid_config("FcCustom", rd)..., families = ["style" => nothing]))
             pe = CrossSectionalFactorPrior(; lambda = 1, cfg...)
             sb = stream(pe)
             @test [dropped(x.pr) for x in sb] == [["style1"], ["style2"], ["style2"]]
@@ -201,8 +201,8 @@ end
         # another solve algorithm (#1625).
         pe = CrossSectionalFactorPrior(; lambda = 1, style...,
                                        cre = CrossSectionalTargetRegression(;
-                                                                            tgt = BasisBoundTarget(),
-                                                                            alg = DependentColumnDrop()))
+                                                                            target = BasisBoundTarget(),
+                                                                            solve = DependentColumnDrop()))
         sb = stream(pe)
         @test [dropped(x.pr) for x in sb] == [["style1"], ["style2"], ["style2"]]
         @test sb[2].pe.cache.csr.f isa Matrix
@@ -217,9 +217,9 @@ end
         # one row, and `1e-14` makes `GLM` throw. So a tighter `kwargs` brings each fit nearer to
         # the maximum-likelihood answer, and it does not shrink the gap.
         glm(args, kw = (;)) = CrossSectionalTargetRegression(;
-                                                             tgt = GeneralisedLinearModel(;
-                                                                                          args = args,
-                                                                                          kwargs = kw))
+                                                             target = GeneralisedLinearModel(;
+                                                                                             args = args,
+                                                                                             kwargs = kw))
         rdp = deepcopy(rd)
         rdp.X .+= 1
         loglink = po.GLM.LogLink()

@@ -37,7 +37,7 @@ Compute the point-in-time variance series of a windowed variance estimator.
 
 Row `t` is the fit of the estimator on the observations `1` to `t`. The estimator keeps the last observations of its window among them, so the window rolls with `t`, and the last row equals the batch fit. Before the window is full, row `t` keeps every observation from `1` to `t`. [`variance_series(est, w::Option{<:ObsWeights}, window::Option{<:Int_VecInt}, X::MatNum, pnl::Option{<:AssetPanel})`](@ref) states the rule.
 
-A prior calls this method in its variance slot, with the `active_mask` and `estimation_mask` keywords, and each fit cuts them to its own rows.
+A prior calls this method in its variance slot, with the `amsk` and `emsk` keywords, and each fit cuts them to its own rows.
 
 # Arguments
 

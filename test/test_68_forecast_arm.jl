@@ -21,7 +21,7 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
     rows(r, i) = po.port_opt_view(r, i, :)
     maxerr(a, b) = maximum(abs.(a .- b))
     # The price relative forecast of a statistic over a matrix of returns.
-    xhat(alg, Y) = 1 .+ vec(mean(PriceLevelExpectedReturns(; alg = alg), Y))
+    xhat(alg, Y) = 1 .+ vec(mean(PriceLevelExpectedReturns(; stat = alg), Y))
     # Levels from a matrix of relatives, the last at one.
     function levels(Y)
         P = ones(size(Y, 1) + 1, size(Y, 2))
@@ -56,7 +56,7 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         @test_throws DomainError LaggedPrice(; lag = -1)
         @test_throws DomainError WindowPeak(; window = 1)
         # `dims = 2` and the empty refusal.
-        @test size(mean(PriceLevelExpectedReturns(; alg = WindowPeak()), transpose(Y);
+        @test size(mean(PriceLevelExpectedReturns(; stat = WindowPeak()), transpose(Y);
                         dims = 2)) == (3, 1)
         @test_throws IsEmptyError mean(PriceLevelExpectedReturns(), zeros(0, 3))
     end
@@ -68,17 +68,17 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         for t in 1:T
             ema = alpha .+ (1 - alpha) .* ema ./ X[t, :]
         end
-        me = PriceLevelExpectedReturns(; alg = ExponentialMovingAverage(; alpha = alpha))
-        @test isapprox(xhat(me.alg, R), ema; atol = 1e-14)
+        me = PriceLevelExpectedReturns(; stat = ExponentialMovingAverage(; alpha = alpha))
+        @test isapprox(xhat(me.stat, R), ema; atol = 1e-14)
         # The batch over levels is the same recursion.
         P = levels(X)
         ma = P[1, :]
         for t in 2:size(P, 1)
             ma = alpha .* P[t, :] .+ (1 - alpha) .* ma
         end
-        @test isapprox(xhat(me.alg, R), ma; atol = 1e-14)
+        @test isapprox(xhat(me.stat, R), ma; atol = 1e-14)
         # After one level the forecast is one; after one row it is `α + (1 − α) / x₁`.
-        @test xhat(me.alg, R[1:1, :]) ≈ alpha .+ (1 - alpha) ./ X[1, :]
+        @test xhat(me.stat, R[1:1, :]) ≈ alpha .+ (1 - alpha) ./ X[1, :]
         # The fold, row by row, is the batch to the ulp, and the read-out reads the state.
         mf = me
         for t in 1:T
@@ -89,7 +89,7 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         @test maxerr(vec(mean(po.partial_fit!(me, R))), vec(mean(me, R))) < 1e-15
         @test po.supports_partial_fit(me) &&
               !po.supports_partial_fit(PriceLevelExpectedReturns())
-        @test po.rows_needed(me) == 1 && isnothing(po.window_rows(me.alg))
+        @test po.rows_needed(me) == 1 && isnothing(po.window_rows(me.stat))
         # No statistic reads no row, as `rows_needed` gives 0 for no row (#2111). A
         # `ForecastReversion` with no `scale` reads the rows of its forecaster alone.
         @test po.window_rows(nothing) == 0
@@ -104,9 +104,9 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
             g = theta .* X[t, :] ./ (theta .* X[t, :] .+ phi)
             phi = g .+ (1 .- g) .* phi ./ X[t, :]
         end
-        rpr = PriceLevelExpectedReturns(; alg = ReweightedPriceRelative(; theta = theta))
-        @test isapprox(xhat(rpr.alg, R), phi; atol = 1e-14)
-        @test xhat(rpr.alg, R[1:1, :]) ≈ ones(N)
+        rpr = PriceLevelExpectedReturns(; stat = ReweightedPriceRelative(; theta = theta))
+        @test isapprox(xhat(rpr.stat, R), phi; atol = 1e-14)
+        @test xhat(rpr.stat, R[1:1, :]) ≈ ones(N)
         rf = rpr
         for t in 1:T
             rf = po.partial_fit!(rf, R[t, :])
@@ -121,8 +121,8 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         @test_throws ArgumentError po.merge_states(st, c)
         # The statistic of the levels is the forecast of the relatives, and a folding statistic
         # has no window of its own.
-        @test isnothing(po.window_rows(rpr.alg))
-        @test po.price_level_statistic(rpr.alg, levels(X)) ≈ xhat(rpr.alg, R)
+        @test isnothing(po.window_rows(rpr.stat))
+        @test po.price_level_statistic(rpr.stat, levels(X)) ≈ xhat(rpr.stat, R)
         ktpa = KernelTrendPattern(; window = 3)
         @test po.price_level_statistic(ktpa, levels(X)) ≈ xhat(ktpa, R)
         @test_throws DomainError ExponentialMovingAverage(; alpha = 0)
@@ -154,14 +154,14 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         amskg[1:3, 2] .= false
         Rg[.!amskg] .= NaN
         pnlg = AssetPanel(; amsk = amskg, emsk = copy(amskg))
-        emag = PriceLevelExpectedReturns(; alg = ExponentialMovingAverage(; alpha = 0.5))
+        emag = PriceLevelExpectedReturns(; stat = ExponentialMovingAverage(; alpha = 0.5))
         # The relisted asset reads its own rows alone, and the listed one reads every row.
-        gf = po.partial_fit!(emag, Rg; active_mask = amskg)
+        gf = po.partial_fit!(emag, Rg; amsk = amskg)
         @test gf.cache.n == 6 && gf.cache.nu == [6, 3]
         @test vec(mean(gf))[2] ≈ vec(mean(emag, Rg[4:6, 2:2]))[1]
         @test vec(mean(gf))[1] ≈ vec(mean(emag, Rg[:, 1:1]))[1]
         # Below the warm-up the asset carries no forecast, so the step removes its leg.
-        cold3 = po.partial_fit!(emag, Rg[1:3, :]; active_mask = amskg[1:3, :])
+        cold3 = po.partial_fit!(emag, Rg[1:3, :]; amsk = amskg[1:3, :])
         @test cold3.cache.nu == [3, 0] && isnan(vec(mean(cold3))[2])
         @test isnan(po.forecast_where_defined(1 .+ vec(mean(cold3)))[2])
         # The Asset Panel arm of the batch verb is that fold, so the two arms agree.
@@ -170,23 +170,23 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         @test isequal(vec(mean(po.partial_fit!(emag, Rg))), vec(mean(gf)))
         # A windowed statistic takes the root of the seam instead: the Coverage Universe of
         # the window, `NaN` outside it, and no mask of its own.
-        maw = PriceLevelExpectedReturns(; alg = MovingAverage(; window = 3))
+        maw = PriceLevelExpectedReturns(; stat = MovingAverage(; window = 3))
         muw = vec(mean(maw, Rg, pnlg))
         @test isnan(muw[2]) && isfinite(muw[1])
-        @test_throws ArgumentError mean(maw, Rg; active_mask = amskg)
-        @test_throws DimensionMismatch po.partial_fit!(emag, Rg[1, :]; active_mask = [true])
-        @test_throws DimensionMismatch mean(emag, Rg; active_mask = amskg[:, 1:1])
+        @test_throws ArgumentError mean(maw, Rg; amsk = amskg)
+        @test_throws DimensionMismatch po.partial_fit!(emag, Rg[1, :]; amsk = [true])
+        @test_throws DimensionMismatch mean(emag, Rg; amsk = amskg[:, 1:1])
         # A holiday inside a listing is a flat level: the mask admits the asset, its return
         # is not there, the level did not move, and the fold warms nothing.
         hol = copy(Rg[4:6, :])
         hol[2, 1] = NaN
-        hf = po.partial_fit!(emag, hol; active_mask = trues(3, 2))
+        hf = po.partial_fit!(emag, hol; amsk = trues(3, 2))
         @test hf.cache.nu == [2, 3]
         flat = po.partial_fit!(po.partial_fit!(emag, hol[1:1, :]), zeros(1, 2))
-        @test po.partial_fit!(emag, hol[1:2, :]; active_mask = trues(2, 2)).cache.stat[1] ≈
+        @test po.partial_fit!(emag, hol[1:2, :]; amsk = trues(2, 2)).cache.stat[1] ≈
               flat.cache.stat[1]
         # A row on which no asset is active folds nothing and leaves every asset cold.
-        dead = po.partial_fit!(emag, Rg[4:4, :]; active_mask = falses(1, 2))
+        dead = po.partial_fit!(emag, Rg[4:4, :]; amsk = falses(1, 2))
         @test dead.cache.nu == [0, 0] && all(isnan, vec(mean(dead)))
         # The cold seed is the carried value that makes each recursion answer its own seed.
         x1 = 1 .+ Rg[4, :]
@@ -199,27 +199,27 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         end
         # The reweighted relative seeds at the row's own relative, so a relisting that
         # started warm would read a different number.
-        rprg = PriceLevelExpectedReturns(; alg = ReweightedPriceRelative(; theta = 0.7))
-        @test vec(mean(po.partial_fit!(rprg, Rg; active_mask = amskg)))[2] ≈
+        rprg = PriceLevelExpectedReturns(; stat = ReweightedPriceRelative(; theta = 0.7))
+        @test vec(mean(po.partial_fit!(rprg, Rg; amsk = amskg)))[2] ≈
               vec(mean(rprg, Rg[4:6, 2:2]))[1]
         # A statistic that couples the assets pools the live ones alone, so the fold over
         # the masked panel is the fold over the Coverage Universe of the row.
-        ktp = PriceLevelExpectedReturns(; alg = KernelTrendPattern(; window = 2))
-        kf = po.partial_fit!(ktp, Rg[1:3, :]; active_mask = amskg[1:3, :])
+        ktp = PriceLevelExpectedReturns(; stat = KernelTrendPattern(; window = 2))
+        kf = po.partial_fit!(ktp, Rg[1:3, :]; amsk = amskg[1:3, :])
         @test isnan(vec(mean(kf))[2]) && all(isone, kf.cache.hist[:, 2])
         @test vec(mean(kf))[1] ≈ vec(mean(ktp, Rg[1:3, 1:1]))[1]
-        kg = po.partial_fit!(ktp, Rg; active_mask = amskg)
+        kg = po.partial_fit!(ktp, Rg; amsk = amskg)
         @test all(isfinite, vec(mean(kg))) && kg.cache.nu == [6, 3]
         @test isequal(vec(mean(ktp, Rg, pnlg)), vec(mean(kg)))
         # The count pays the state's interface beside the statistic and the memory.
         @test po.port_opt_view(gf.cache, [2]).nu == [3] && copy(gf.cache).nu == gf.cache.nu
         # A row on which no asset is active resets every asset, however warm the state was:
         # the recursion runs on nothing and the cold seed is what is left.
-        warm = po.partial_fit!(emag, Rg[4:6, :]; active_mask = trues(3, 2))
+        warm = po.partial_fit!(emag, Rg[4:6, :]; amsk = trues(3, 2))
         @test all(>(0), warm.cache.nu)
-        wiped = po.partial_fit!(warm, Rg[4, :]; active_mask = falses(2))
+        wiped = po.partial_fit!(warm, Rg[4, :]; amsk = falses(2))
         @test wiped.cache.nu == [0, 0] &&
-              wiped.cache.stat == po.cold_statistic(emag.alg, ones(2))
+              wiped.cache.stat == po.cold_statistic(emag.stat, ones(2))
         @test all(isnan, vec(mean(wiped)))
         # A panel carries its masks as `observations × assets` whatever `dims` says, so the
         # mask-aware arm reads the same answer from a transposed sample.
@@ -229,18 +229,18 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
                       vec(mean(ktp, Rg, pnlg; dims = 1)))
         # A mask the caller gives takes the place of the panel's: the unmasked panel with the
         # mask as a keyword is the masked panel.
-        @test isequal(vec(mean(emag, Rg, nothing; active_mask = amskg)), vec(mean(gf)))
+        @test isequal(vec(mean(emag, Rg, nothing; amsk = amskg)), vec(mean(gf)))
         @test isequal(vec(mean(emag, Rg,
                                AssetPanel(; amsk = trues(6, 2), emsk = trues(6, 2));
-                               active_mask = amskg)), vec(mean(gf)))
+                               amsk = amskg)), vec(mean(gf)))
         @test isequal(vec(mean(maw, permutedims(Rg), pnlg; dims = 2)),
                       vec(mean(maw, Rg, pnlg; dims = 1)))
         # A composite is windowed even where it holds a folding member, so it keeps the
         # Coverage-Universe reading and holds the relisted asset the bare member re-admits.
         cmp = PriceLevelExpectedReturns(;
-                                        alg = TrendSwitch(;
-                                                          rising = ExponentialMovingAverage()))
-        @test !po.folds(cmp.alg)
+                                        stat = TrendSwitch(;
+                                                           rising = ExponentialMovingAverage()))
+        @test !po.folds(cmp.stat)
         @test isnan(vec(mean(cmp, Rg, pnlg))[2]) && isfinite(vec(mean(gf))[2])
     end
 
@@ -410,7 +410,7 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
                                  views = LinearConstraintEstimator(; val = "A == 0.002"))
         blme = PriorExpectedReturns(; pe = bl)
         @test vec(mean(blme, R)) ≈ vec(prior(bl, R).mu)
-        res = optimise(OPS(; alg = ForecastReversion(; me = blme)), rd)
+        res = optimise(OPS(; rule = ForecastReversion(; me = blme)), rd)
         @test sum(res.w) ≈ 1 && all(res.w .>= 0)
         # The adapter folds when its prior does, and `EmpiricalPrior` carries rows instead.
         @test !po.supports_partial_fit(pa)
@@ -433,7 +433,7 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         Rc[:, 2] .= 0
         rdc = ReturnsResult(; nx = nx, X = Rc, ts = ts)
         @test vec(mean(pa, Rc)) ≈ vec(mean(Rc; dims = 1))
-        resc = optimise(OPS(; alg = ForecastReversion(; me = pa)), rdc)
+        resc = optimise(OPS(; rule = ForecastReversion(; me = pa)), rdc)
         @test sum(resc.w) ≈ 1 && all(isfinite, resc.w)
         norep = PriorExpectedReturns(;
                                      pe = EmpiricalPrior(;
@@ -441,7 +441,7 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
                                                                                             mp = MatrixProcessing(;
                                                                                                                   pdm = nothing))))
         @test vec(mean(norep, Rc)) ≈ vec(mean(Rc; dims = 1))
-        res = optimise(OPS(; alg = ForecastReversion(; me = norep)), rdc)
+        res = optimise(OPS(; rule = ForecastReversion(; me = norep)), rdc)
         @test sum(res.w) ≈ 1 && all(isfinite, res.w)
         # A window bounds the rows the head holds for the adapter.
         wme = WindowedExpectedReturns(; me = pa, window = 10)
@@ -489,8 +489,8 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         # the row verbatim that the fold reads (ADR 0170).
         for me in (SimpleExpectedReturns(),
                    ExpWeightedExpectedReturns(; decay = 0.9, min_obs = 1),
-                   PriceLevelExpectedReturns(; alg = ExponentialMovingAverage()))
-            opt = OPS(; alg = ForecastReversion(; me = me))
+                   PriceLevelExpectedReturns(; stat = ExponentialMovingAverage()))
+            opt = OPS(; rule = ForecastReversion(; me = me))
             @test po.rows_needed(opt) == 1
             o = po.partial_fit!(opt, rows(rd, 1:9))
             @test o.cache.X.X.n == 1 && o.cache.X.max_history == 1
@@ -518,7 +518,7 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         for (me, need) in
             ((PriceLevelExpectedReturns(), 4), (MedianExpectedReturns(), nothing),
              (PriorExpectedReturns(), nothing))
-            opt = OPS(; alg = ForecastReversion(; me = me))
+            opt = OPS(; rule = ForecastReversion(; me = me))
             @test po.rows_needed(opt) == need
             o = po.partial_fit!(opt, rows(rd, 1:9))
             @test isnothing(o.cache.st.st)
@@ -526,7 +526,8 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         end
         # A forecaster carrying a state at the door is refused: the head starts cold.
         warm = po.partial_fit!(SimpleExpectedReturns(), R[1:3, :])
-        @test_throws ArgumentError optimise(OPS(; alg = ForecastReversion(; me = warm)), rd)
+        @test_throws ArgumentError optimise(OPS(; rule = ForecastReversion(; me = warm)),
+                                            rd)
         # `Online(me)` in the slot is refused by name, on every forecast-reading rule.
         for f in (ForecastReversion, ForecastTracking, TransactionCostOptimisation,
                   ShortTermSparsePortfolio)
@@ -534,11 +535,11 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         end
         # A Prior refit on one row is undefined, so the first step holds; a flat forecast is
         # every rule's hold.
-        one_row = optimise(OPS(; alg = ForecastReversion(; me = PriorExpectedReturns())),
+        one_row = optimise(OPS(; rule = ForecastReversion(; me = PriorExpectedReturns())),
                            rows(rd, 1:1))
         @test one_row.w ≈ fill(1 / N, N)
         @test po.flat_where_undefined([1.1, NaN, Inf]) == [1.1, 1.0, 1.0]
-        var_me = OPS(; alg = ForecastReversion(; me = VarianceExpectedReturns()))
+        var_me = OPS(; rule = ForecastReversion(; me = VarianceExpectedReturns()))
         @test optimise(var_me, rows(rd, 1:1)).w ≈ fill(1 / N, N)
         @test sum(optimise(var_me, rows(rd, 1:5)).w) ≈ 1
     end
@@ -548,10 +549,10 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         flat = ReturnsResult(; nx = nx, X = zeros(6, N))
         base = ForecastReversion(; me = SimpleExpectedReturns())
         scaled = ForecastReversion(; me = SimpleExpectedReturns(), scale = MovingAverage())
-        @test optimise(OPS(; alg = base), flat).w == optimise(OPS(; alg = scaled), flat).w
+        @test optimise(OPS(; rule = base), flat).w == optimise(OPS(; rule = scaled), flat).w
         @test po.rows_needed(scaled) == 4 && po.rows_needed(base) == 1
         # On real data the preconditioner moves the step, and the answer stays feasible.
-        ws = optimise(OPS(; alg = scaled), rd).w
+        ws = optimise(OPS(; rule = scaled), rd).w
         @test sum(ws) ≈ 1 && all(ws .>= 0)
         # One hand-written preconditioned step from the uniform start.
         w = fill(1 / N, N)
@@ -569,21 +570,21 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         end
         # The constructors fill the paper's statistic and defaults.
         ema = ExponentialMovingAverageReversion()
-        @test isa(ema.me.alg, ExponentialMovingAverage) &&
-              ema.me.alg.alpha == 0.5 &&
+        @test isa(ema.me.stat, ExponentialMovingAverage) &&
+              ema.me.stat.alpha == 0.5 &&
               ema.eps == 10
         rprt = ReweightedPriceRelativeTracking()
-        @test isa(rprt.me.alg, ReweightedPriceRelative) &&
-              rprt.me.alg.theta == 0.8 &&
+        @test isa(rprt.me.stat, ReweightedPriceRelative) &&
+              rprt.me.stat.theta == 0.8 &&
               rprt.eps == 50 &&
               rprt.scale == MovingAverage(; window = 5)
         gwr = GaussianWeightingReversion()
-        @test isa(gwr.me.alg, GaussianWeightedDoubleEstimate) && gwr.eps == 50
+        @test isa(gwr.me.stat, GaussianWeightedDoubleEstimate) && gwr.eps == 50
         load = LocalAdaptiveLearning()
-        @test isa(load.me.alg, TrendSwitch) &&
-              isa(load.me.alg.test, RegressionSlope) &&
-              isa(load.me.alg.rising, WindowPeak) &&
-              load.me.alg.flat === load.me.alg.falling &&
+        @test isa(load.me.stat, TrendSwitch) &&
+              isa(load.me.stat.test, RegressionSlope) &&
+              isa(load.me.stat.rising, WindowPeak) &&
+              load.me.stat.flat === load.me.stat.falling &&
               load.eps == 10 &&
               isnothing(po.rows_needed(load))
         @test isnothing(MovingAverageReversion().scale)
@@ -600,7 +601,7 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         dev = xh .- mean(xh)
         # The default saturates: all wealth on the asset with the largest centred forecast.
         ppt = PeakPriceTracking()
-        @test ppt.eps == 100 && ppt.me.alg.window == 5
+        @test ppt.eps == 100 && ppt.me.stat.window == 5
         _, w100 = po.online_update!(ppt, nothing, w, X[5, :], rows(rd, 1:5), set)
         @test w100 == (1:N .== argmax(dev))
         # Well below one the step has length `eps` before the projection and spreads.
@@ -614,14 +615,14 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         @test wh == w
         # The constructors of the composite papers.
         aictr = AdaptiveInputCompositeTrend()
-        @test isa(aictr.me.alg, CompositeTrend) &&
+        @test isa(aictr.me.stat, CompositeTrend) &&
               aictr.eps == 1000 &&
-              aictr.me.alg.sigma2 == 0.0025
+              aictr.me.stat.sigma2 == 0.0025
         tppt = TrendPromotePriceTracking()
-        @test isa(tppt.me.alg, TrendSwitch) &&
-              isa(tppt.me.alg.test, PairwiseSlopeSum) &&
-              isa(tppt.me.alg.rising, TruncatedExponentialMovingAverage) &&
-              tppt.me.alg.flat == LaggedPrice(; lag = 0) &&
+        @test isa(tppt.me.stat, TrendSwitch) &&
+              isa(tppt.me.stat.test, PairwiseSlopeSum) &&
+              isa(tppt.me.stat.rising, TruncatedExponentialMovingAverage) &&
+              tppt.me.stat.flat == LaggedPrice(; lag = 0) &&
               tppt.eps == 100
         @test po.rows_needed(tppt) == 4
         @test_throws DomainError ForecastTracking(; eps = 0)
@@ -635,7 +636,7 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         # TCO-1 reads the reciprocal of the last relative, and its soft threshold leaves
         # the drifted book alone when the cost is high.
         tco = TransactionCostOptimisation()
-        @test isa(tco.me.alg, LaggedPrice) && tco.me.alg.lag == 1 && tco.eta == 10
+        @test isa(tco.me.stat, LaggedPrice) && tco.me.stat.lag == 1 && tco.eta == 10
         xh = 1 ./ x
         gg = xh ./ dot(what, xh)
         v = 10 .* (gg .- mean(gg))
@@ -653,14 +654,16 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         # The sparse portfolio: the paper's defaults on the rule and on each algorithm, and a
         # feasible sparse answer from each algorithm.
         sspo = ShortTermSparsePortfolio()
-        @test isa(sspo.me.alg, WindowPeak) && sspo.alg == HuberOptimum() && sspo.zeta == 500
+        @test isa(sspo.me.stat, WindowPeak) &&
+              sspo.alg == HuberOptimum() &&
+              sspo.zeta == 500
         hub = HuberOptimum()
         @test hub.lambda == 0.5 && hub.gamma == 0.01
         adm = AlternatingDirectionMethod()
         @test adm.lambda == 0.5 &&
               adm.gamma == 0.01 &&
               adm.eta == 0.005 &&
-              adm.iters == 10_000 &&
+              adm.max_iters == 10_000 &&
               adm.tol == 1e-4
         # Below 1 / gamma assets every algorithm's scaled iterate projects to the asset with
         # the largest generalised return.
@@ -678,7 +681,7 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         @test_throws DomainError AlternatingDirectionMethod(; lambda = 0)
         @test_throws DomainError AlternatingDirectionMethod(; gamma = 0)
         @test_throws DomainError AlternatingDirectionMethod(; eta = 0)
-        @test_throws DomainError AlternatingDirectionMethod(; iters = 0)
+        @test_throws DomainError AlternatingDirectionMethod(; max_iters = 0)
         @test_throws DomainError AlternatingDirectionMethod(; tol = 0)
         @test_throws DomainError po.online_update!(ShortTermSparsePortfolio(;
                                                                             me = CustomValueExpectedReturns(;
@@ -697,7 +700,7 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
                     ShortTermSparsePortfolio(; alg = AlternatingDirectionMethod()),
                     ForecastReversion(; me = ExpWeightedExpectedReturns(; decay = 0.9, min_obs = 1)),
                     ForecastTracking(; me = SimpleExpectedReturns()))
-            opt = OPS(; alg = alg)
+            opt = OPS(; rule = alg)
             o = po.partial_fit!(opt, rows(rd, 1:10))
             o = po.partial_fit!(o, rows(rd, 11:17))
             o = po.partial_fit!(o, rows(rd, 18:18))
@@ -707,7 +710,7 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
             @test sum(a.w) ≈ 1 && all(a.w .>= -1e-12)
             @test isnothing(a.pr) && isa(a.retcode, OptimisationSuccess)
             # A bounded set is honoured in the rule's Euclidean geometry.
-            capped = OPS(; alg = alg,
+            capped = OPS(; rule = alg,
                          set = BoundedAllocationSet(;
                                                     wb = WeightBounds(; lb = 0, ub = 0.5)))
             wc = optimise(capped, rows(rd, 1:18)).w
@@ -772,7 +775,8 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         # reads raw prices, here one asset quoted a hundred times higher.
         # The `SpatialMedian` method of `price_level_statistic` finds the median.
         function spatial_median(P, iters, tol)
-            return po.price_level_statistic(SpatialMedian(; iters = iters, tol = tol), P)
+            return po.price_level_statistic(SpatialMedian(; max_iters = iters, tol = tol),
+                                            P)
         end
         tight(P) = spatial_median(P, 100_000, 1e-15)
         wins = [levels(X[s:(s + 3), :]) for s in 1:(T - 4)]
@@ -821,7 +825,7 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         @test maxerr(spatial_median(Ps, 10_000, 1e-15), tight(Ps)) < 1e-8
         # The moving-average reversion admits the two-level window and a threshold at or
         # below one, which the paper's algorithm excludes and the step is defined for.
-        @test MovingAverageReversion(; window = 2, eps = 1).me.alg.window == 2
+        @test MovingAverageReversion(; window = 2, eps = 1).me.stat.window == 2
         @test_throws DomainError MovingAverageReversion(; window = 1)
         # The local adaptive learning takes the step of the paper's eq. (12), whose step
         # length has the squared norm of the centred forecast, and not the plain norm.
@@ -838,7 +842,7 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         # The paper's iteration stops at the paper's tolerance on the budget residual, which
         # it meets at a zero crossing of the residual long before its iterate settles: its
         # answer is the projection of that early iterate, which is still tenths away from the
-        # iterate `iters` steps later. The iteration is written out here.
+        # iterate `max_iters` steps later. The iteration is written out here.
         w4 = [0.4, 0.3, 0.2, 0.1]
         xw = xhat(WindowPeak(), R[7:11, :])
         phi = -1.1 .* log.(xw) .- 1
@@ -873,9 +877,9 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
             g = sign.(b) .* max.(abs.(b) .- 0.01, 0)
             rho += 0.005 * (sum(b) - 1)
         end
-        kmin = argmin(phi)
-        b2 = (0.5 .- (phi .- phi[kmin])) ./ a
-        b2[kmin] = 1 - (sum(b2) - b2[kmin])
+        min_k = argmin(phi)
+        b2 = (0.5 .- (phi .- phi[min_k])) ./ a
+        b2[min_k] = 1 - (sum(b2) - b2[min_k])
         @test maximum(phi) - minimum(phi) <= 2 * 0.5
         @test isapprox(b, b2; atol = 1e-8)
         @test maxerr(b, g) ≈ 0.01
@@ -942,7 +946,7 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         @test sum(bh) ≈ 1 && bh[end] < -0.01 && dnu < 1e-12 && dedge < 1e-12 && nedge == 1
         # The paper's iteration reads the held allocation: one iteration from two seeds
         # differs.
-        one_step = AlternatingDirectionMethod(; iters = 1)
+        one_step = AlternatingDirectionMethod(; max_iters = 1)
         @test po.sparse_portfolio_iterate(one_step, phi, w4) !=
               po.sparse_portfolio_iterate(one_step, phi, fill(0.25, 4))
     end
@@ -1045,7 +1049,7 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         # the fixture the step moves at every row, and from the second row on one asset holds
         # more than 0.01.
         rprt = ReweightedPriceRelativeTracking()
-        @test rprt.me.alg.theta == 0.8 && rprt.eps == 50 && rprt.scale.window == 5
+        @test rprt.me.stat.theta == 0.8 && rprt.eps == 50 && rprt.scale.window == 5
         w = copy(u)
         st = po.rule_state_seed(rprt, w)
         for t in 1:T
@@ -1133,19 +1137,19 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         @test isnothing(po.rows_needed(LocalAdaptiveLearning()))
         # The defaults each docstring attributes to its paper.
         rmr = RobustMedianReversion()
-        @test rmr.eps == 5 && rmr.me.alg.window == 5
+        @test rmr.eps == 5 && rmr.me.stat.window == 5
         gwr = GaussianWeightingReversion()
-        @test gwr.me.alg.tau == 2.8 && gwr.me.alg.t == 0.005
+        @test gwr.me.stat.tau == 2.8 && gwr.me.stat.t == 0.005
         load = LocalAdaptiveLearning()
-        @test load.me.alg.test.window == 5 &&
-              load.me.alg.test.t == 0.1 &&
-              load.me.alg.flat.alpha == 0.5
+        @test load.me.stat.test.window == 5 &&
+              load.me.stat.test.t == 0.1 &&
+              load.me.stat.flat.alpha == 0.5
         aictr = AdaptiveInputCompositeTrend()
-        @test aictr.me.alg.window == 5
+        @test aictr.me.stat.window == 5
         tppt = TrendPromotePriceTracking()
-        @test tppt.me.alg.test.window == 5 && tppt.me.alg.rising.alpha == 0.5
+        @test tppt.me.stat.test.window == 5 && tppt.me.stat.rising.alpha == 0.5
         @test MovingAverageReversion().eps == 10 &&
-              MovingAverageReversion().me.alg.window == 5
+              MovingAverageReversion().me.stat.window == 5
     end
 
     @testset "Show and the search seam" begin
@@ -1159,6 +1163,6 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
                        sprint(show, MIME("text/plain"), PriorExpectedReturns()))
         # The window is addressable as the constructor's docstring says.
         alg = MovingAverageReversion()
-        @test alg.me.alg.window == 5
+        @test alg.me.stat.window == 5
     end
 end

@@ -1,5 +1,5 @@
 """
-    const NonFRCJuMPOpt = Union{MeanRisk, NearOptimalCentering, RiskBudgeting}
+    const NonFRCJuMPOpt = Union{MeanRisk, NearOptimalCentring, RiskBudgeting}
 
 Groups the JuMP optimisers that do not use factor risk contribution.
 
@@ -8,14 +8,14 @@ Groups the JuMP optimisers that do not use factor risk contribution.
 # Related
 
   - [`MeanRisk`](@ref)
-  - [`NearOptimalCentering`](@ref)
+  - [`NearOptimalCentring`](@ref)
   - [`RiskBudgeting`](@ref)
   - [`AssetWeightOwner`](@ref)
   - [`RiskConstraintOwner`](@ref)
 """
-const NonFRCJuMPOpt = Union{MeanRisk, NearOptimalCentering, RiskBudgeting}
+const NonFRCJuMPOpt = Union{MeanRisk, NearOptimalCentring, RiskBudgeting}
 """
-    const RiskConstraintOwner = Union{RiskJuMPOptimisationEstimator, ProgrammeBlockOwner}
+    const RiskConstraintOwner = Union{AbstractRiskJuMPOptimisationEstimator, ProgrammeBlockOwner}
 
 Groups the owners of the risk constraints that a builder writes. An owner is a JuMP optimiser, whose programme the constraint joins, or a [`ProgrammeBlockOwner`](@ref), whose projection the constraint joins.
 
@@ -25,17 +25,18 @@ Every `set_risk_constraints!` and `set_risk!` method takes the owner in its `opt
 
   - [`AssetWeightOwner`](@ref)
   - [`NonFRCJuMPOpt`](@ref)
-  - [`RiskJuMPOptimisationEstimator`](@ref)
+  - [`AbstractRiskJuMPOptimisationEstimator`](@ref)
   - [`AbstractProgrammeAllocationSet`](@ref)
   - [`set_risk_constraints!`](@ref)
 """
-const RiskConstraintOwner = Union{RiskJuMPOptimisationEstimator, ProgrammeBlockOwner}
+const RiskConstraintOwner = Union{AbstractRiskJuMPOptimisationEstimator,
+                                  ProgrammeBlockOwner}
 """
     const AssetWeightOwner = Union{NonFRCJuMPOpt, ProgrammeBlockOwner}
 
 Groups the Risk Constraint Owners whose decision variable is the vector of asset weights.
 
-The group holds every [`RiskConstraintOwner`](@ref) except [`FactorRiskContribution`](@ref). The decision vector of that optimiser holds the factor weights, and the off-factor weights under `flag = true`, and a basis maps it to the asset weights. The methods of [`set_risk!`](@ref) and [`set_risk_constraints!`](@ref) for a [`Variance`](@ref) dispatch on it, and they lift the asset weights. A factor risk contribution optimiser has a method of its own, which lifts its decision vector.
+The group holds every [`RiskConstraintOwner`](@ref) except [`FactorRiskContribution`](@ref). The decision vector of that optimiser holds the factor weights, and the off-factor weights when `off_factor` is not `nothing`. A basis maps it to the asset weights. The methods of [`set_risk!`](@ref) and [`set_risk_constraints!`](@ref) for a [`Variance`](@ref) dispatch on it, and they lift the asset weights. A factor risk contribution optimiser has a method of its own, which lifts its decision vector.
 
 # Related
 
@@ -45,7 +46,7 @@ The group holds every [`RiskConstraintOwner`](@ref) except [`FactorRiskContribut
 """
 const AssetWeightOwner = Union{NonFRCJuMPOpt, ProgrammeBlockOwner}
 """
-    risk_constraint_solver(opt::JuMPOptimisationEstimator)
+    risk_constraint_solver(opt::AbstractJuMPOptimisationEstimator)
 
 Returns the solver against which a risk measure builder resolves a Deferred Quantity.
 
@@ -65,7 +66,7 @@ The method for a JuMP optimiser returns the solver of the optimiser, `opt.opt.sl
   - [`set_risk_constraints!`](@ref)
   - [`resolve_deferred_quantities`](@ref)
 """
-function risk_constraint_solver(opt::JuMPOptimisationEstimator)
+function risk_constraint_solver(opt::AbstractJuMPOptimisationEstimator)
     return opt.opt.slv
 end
 """
@@ -285,8 +286,8 @@ This route calls no [`factory`](@ref), so a measure that states no solver of its
 # Arguments
 
   - $(arg_dict[:model])
-  - `r`: A [`RiskMeasure`](@ref), or `rs`, a vector of risk measures.
-  - `opt`: The owner of the constraint, a [`JuMPOptimisationEstimator`](@ref) or a programme Allocation Set. [`RiskConstraintOwner`](@ref) states the owners.
+  - `r`: An [`AbstractRiskMeasure`](@ref), or `rs`, a vector of risk measures.
+  - `opt`: The owner of the constraint, an [`AbstractJuMPOptimisationEstimator`](@ref) or a programme Allocation Set. [`RiskConstraintOwner`](@ref) states the owners.
   - $(arg_dict[:pr])
   - $(arg_dict[:pl_opt])
   - $(arg_dict[:fees_opt])
@@ -298,16 +299,16 @@ This route calls no [`factory`](@ref), so a measure that states no solver of its
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`set_risk_bounds_and_expression!`](@ref)
   - [`set_risk_frontier_owner!`](@ref)
   - [`assert_declared_calibration_resolver`](@ref)
 """
-function set_risk_constraints!(model::JuMP.Model, r::RiskMeasure,
-                               opt::Union{JuMPOptimisationEstimator, ProgrammeBlockOwner},
-                               pr::AbstractPriorResult, pl::Option{<:PlC_VecPlC},
-                               fees::Option{<:Fees}, b1::Option{<:MatNum} = nothing;
-                               kwargs...)
+function set_risk_constraints!(model::JuMP.Model, r::AbstractRiskMeasure,
+                               opt::Union{AbstractJuMPOptimisationEstimator,
+                                          ProgrammeBlockOwner}, pr::AbstractPriorResult,
+                               pl::Option{<:PlC_VecPlC}, fees::Option{<:Fees},
+                               b1::Option{<:MatNum} = nothing; kwargs...)
     # A `JuMP` model builder reads the measure's slots directly and never calls `factory`,
     # so this is where a Deferred Quantity becomes a value. It resolves the deferred state
     # alone; each builder's own prior fallback is untouched.
@@ -324,7 +325,7 @@ function set_risk_constraints!(model::JuMP.Model, r::RiskMeasure,
     #
     # `b1` is typed and named, not absorbed by an `args...` tail. The tail let a caller pass
     # a `Fees` in the slot after `fees` and lose it silently — which is exactly what
-    # unconstrained `NearOptimalCentering` did (ADR 0008, amendment 2 §4).
+    # unconstrained `NearOptimalCentring` did (ADR 0008, amendment 2 §4).
     #
     # The resolution is also where the calibration declaration and its resolver are paired.
     # `expected_risk` refuses a surviving Calibration Rule at the value-level entry point,
@@ -335,10 +336,10 @@ function set_risk_constraints!(model::JuMP.Model, r::RiskMeasure,
     return nothing
 end
 function set_risk_constraints!(model::JuMP.Model, rs::VecRM,
-                               opt::Union{JuMPOptimisationEstimator, ProgrammeBlockOwner},
-                               pr::AbstractPriorResult, pl::Option{<:PlC_VecPlC},
-                               fees::Option{<:Fees}, b1::Option{<:MatNum} = nothing;
-                               kwargs...)
+                               opt::Union{AbstractJuMPOptimisationEstimator,
+                                          ProgrammeBlockOwner}, pr::AbstractPriorResult,
+                               pl::Option{<:PlC_VecPlC}, fees::Option{<:Fees},
+                               b1::Option{<:MatNum} = nothing; kwargs...)
     for (i, r) in enumerate(rs)
         set_resolved_risk_constraints!(model, i, r, opt, pr, pl, fees, b1; kwargs...)
     end
@@ -363,7 +364,7 @@ The two methods of [`set_risk_constraints!`](@ref) both call this function, so a
 
   - $(arg_dict[:model])
   - `i::Integer`: The position of the measure in the risk measure vector.
-  - `r::RiskMeasure`: The risk measure.
+  - `r::AbstractRiskMeasure`: The risk measure.
   - `opt`: The owner of the constraint, a [`RiskConstraintOwner`](@ref).
   - $(arg_dict[:pr])
   - $(arg_dict[:pl_opt])
@@ -380,8 +381,9 @@ The two methods of [`set_risk_constraints!`](@ref) both call this function, so a
   - [`resolve_deferred_quantities`](@ref)
   - [`set_risk_frontier_owner!`](@ref)
 """
-function set_resolved_risk_constraints!(model::JuMP.Model, i::Integer, r::RiskMeasure,
-                                        opt::Union{JuMPOptimisationEstimator,
+function set_resolved_risk_constraints!(model::JuMP.Model, i::Integer,
+                                        r::AbstractRiskMeasure,
+                                        opt::Union{AbstractJuMPOptimisationEstimator,
                                                    ProgrammeBlockOwner},
                                         pr::AbstractPriorResult, pl::Option{<:PlC_VecPlC},
                                         fees::Option{<:Fees}, b1::Option{<:MatNum};
@@ -599,7 +601,7 @@ function set_tracked_risk_bound!(model::JuMP.Model, r_expr, ub::TrackedRiskBound
 end
 function set_risk_upper_bound!(::JuMP.Model, opt::FactorRiskContribution, r_expr,
                                ub::Front_NumVec, key, flag::Bool = true)
-    return throw(ArgumentError("`$(nameof(typeof(opt)))` solves its model once and does not sweep a frontier, so it cannot honour the bound `settings.ub = $ub` ($key), a frontier or a per-asset vector. Remove `ub`, or use `MeanRisk` or `NearOptimalCentering`, which sweep a frontier."))
+    return throw(ArgumentError("`$(nameof(typeof(opt)))` solves its model once and does not sweep a frontier, so it cannot honour the bound `settings.ub = $ub` ($key), a frontier or a per-asset vector. Remove `ub`, or use `MeanRisk` or `NearOptimalCentring`, which sweep a frontier."))
 end
 function set_risk_upper_bound!(::JuMP.Model, set::ProgrammeBlockOwner, r_expr,
                                ub::Front_NumVec, key, flag::Bool = true)
@@ -1032,7 +1034,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Adds the constraints of a range risk measure to `model`, as the sum of its loss tail and its gain tail.
 
-This is the build of every [`RangeRiskMeasure`](@ref) formulation that decomposes. The two tails from [`range_tails`](@ref) carry `rke = false`, so the sum alone reaches the objective. A bound of a tail bounds that tail alone. Each tail builds under its own index, which [`nested_index`](@ref) composes from the side and `i`. The keys of the two tails therefore differ, also when a range holds a range. A range that is the gain tail of a range reads the negated portfolio, so its two tails exchange their sides. The objective reads the expression of each tail, so the builder passes its settings to the tails in the keyword `term`. The bound of the range acts on the sum of the expressions of degree one that [`set_range_tail_constraints!`](@ref) gives. A formulation that fuses its tails has a method of its own, which is more specific.
+This is the build of every [`AbstractRangeRiskMeasure`](@ref) formulation that decomposes. The two tails from [`range_tails`](@ref) carry `rke = false`, so the sum alone reaches the objective. A bound of a tail bounds that tail alone. Each tail builds under its own index, which [`nested_index`](@ref) composes from the side and `i`. The keys of the two tails therefore differ, also when a range holds a range. A range that is the gain tail of a range reads the negated portfolio, so its two tails exchange their sides. The objective reads the expression of each tail, so the builder passes its settings to the tails in the keyword `term`. The bound of the range acts on the sum of the expressions of degree one that [`set_range_tail_constraints!`](@ref) gives. A formulation that fuses its tails has a method of its own, which is more specific.
 
 Two decomposed formulations do work of their own before the tails: [`OrderedWeightsArrayRange`](@ref) under [`ApproximateOrderedWeightsArray`](@ref) checks `owa_lo` and `owa_hi` under their names, and [`GenericValueatRiskRange`](@ref) of two [`DistributionValueatRisk`](@ref) tails builds the cone that the tails share. Their methods hold a copy of the steps below. Every tail of the two has degree one, so the copies build it with [`set_risk_constraints!`](@ref) and bound the sum itself. Their tails hold no uncertainty set, so the copies fit none. The tails of an [`OrderedWeightsArrayRange`](@ref) hold no bound, so its copy records no owner.
 
@@ -1075,7 +1077,7 @@ Where:
 
   - $(arg_dict[:model])
   - $(arg_dict[:ci])
-  - `r::RangeRiskMeasure`: The range risk measure, a formulation that decomposes.
+  - `r::AbstractRangeRiskMeasure`: The range risk measure, a formulation that decomposes.
   - $(arg_dict[:opt_rjumpe])
   - $(arg_dict[:pr_X])
 
@@ -1092,7 +1094,7 @@ Where:
 
 # Related
 
-  - [`RangeRiskMeasure`](@ref)
+  - [`AbstractRangeRiskMeasure`](@ref)
   - [`range_tails`](@ref)
   - [`range_risk_key`](@ref)
   - [`nested_index`](@ref)
@@ -1102,7 +1104,7 @@ Where:
   - [`ucs_risk_measure`](@ref)
   - [`set_variance_risk_bounds_and_expression!`](@ref)
 """
-function set_risk_constraints!(model::JuMP.Model, i::Any, r::RangeRiskMeasure,
+function set_risk_constraints!(model::JuMP.Model, i::Any, r::AbstractRangeRiskMeasure,
                                opt::RiskConstraintOwner, pr::AbstractPriorResult, args...;
                                loss::Bool = true, term::RiskMeasureSettings = r.settings,
                                prefix::Symbol = Symbol(""),
@@ -1143,9 +1145,9 @@ function set_risk_constraints!(model::JuMP.Model, i::Any, r::RangeRiskMeasure,
     return range_risk
 end
 """
-    set_range_tail_constraints!(model::JuMP.Model, i, tail::RiskMeasure, ::Nothing, opt, pr,
+    set_range_tail_constraints!(model::JuMP.Model, i, tail::AbstractRiskMeasure, ::Nothing, opt, pr,
                                 args...; kwargs...)
-    set_range_tail_constraints!(model::JuMP.Model, i, tail::RiskMeasure, ub::RkRtBounds, opt,
+    set_range_tail_constraints!(model::JuMP.Model, i, tail::AbstractRiskMeasure, ub::RkRtBounds, opt,
                                 pr, args...; prefix::Symbol, term::RiskMeasureSettings,
                                 kwargs...)
 
@@ -1165,7 +1167,7 @@ The row of [`set_risk_upper_bound!`](@ref) multiplies the bound by ``k``, so it 
 
   - $(arg_dict[:model])
   - $(arg_dict[:ci])
-  - `tail::RiskMeasure`: The tail of the range.
+  - `tail::AbstractRiskMeasure`: The tail of the range.
   - `ub`: The bound of the range, or `nothing`.
   - $(arg_dict[:opt_rjumpe])
   - $(arg_dict[:pr])
@@ -1182,19 +1184,19 @@ The row of [`set_risk_upper_bound!`](@ref) multiplies the bound by ``k``, so it 
 
 # Related
 
-  - [`RangeRiskMeasure`](@ref)
+  - [`AbstractRangeRiskMeasure`](@ref)
   - [`TrackedRiskBound`](@ref)
   - [`set_risk_constraints!`](@ref)
   - [`set_degree_one_tracked_risk!`](@ref)
   - [`set_risk_epigraphs!`](@ref)
 """
-function set_range_tail_constraints!(model::JuMP.Model, i::Any, tail::RiskMeasure,
+function set_range_tail_constraints!(model::JuMP.Model, i::Any, tail::AbstractRiskMeasure,
                                      ::Nothing, opt::RiskConstraintOwner,
                                      pr::AbstractPriorResult, args...; kwargs...)
     risk = set_risk_constraints!(model, i, tail, opt, pr, args...; kwargs...)
     return risk, risk
 end
-function set_range_tail_constraints!(model::JuMP.Model, i::Any, tail::RiskMeasure,
+function set_range_tail_constraints!(model::JuMP.Model, i::Any, tail::AbstractRiskMeasure,
                                      ub::RkRtBounds, opt::RiskConstraintOwner,
                                      pr::AbstractPriorResult, args...; prefix::Symbol,
                                      term::RiskMeasureSettings, kwargs...)
@@ -1220,11 +1222,11 @@ function set_range_tail_constraints!(model::JuMP.Model, i::Any, tail::RiskMeasur
     return risk, bound
 end
 """
-    range_risk_key(r::RangeRiskMeasure) -> Symbol
+    range_risk_key(r::AbstractRangeRiskMeasure) -> Symbol
 
 Returns the Model State key of the sum of the two tails of the range `r`.
 
-Every [`RangeRiskMeasure`](@ref) formulation that decomposes implements a method, beside its builder. The key follows the convention `<base>_range_risk_`, where `<base>` is the key of the point measure, so a reader of the model finds the range from the name of its base.
+Every [`AbstractRangeRiskMeasure`](@ref) formulation that decomposes implements a method, beside its builder. The key follows the convention `<base>_range_risk_`, where `<base>` is the key of the point measure, so a reader of the model finds the range from the name of its base.
 
 | Formulation                                                                       | Key                   |
 |:--------------------------------------------------------------------------------- |:--------------------- |
@@ -1241,7 +1243,7 @@ There is no fallback. A formulation that fuses its tails states its key in its o
 
 # Arguments
 
-  - `r::RangeRiskMeasure`: The range risk measure.
+  - `r::AbstractRangeRiskMeasure`: The range risk measure.
 
 # Returns
 
@@ -1249,7 +1251,7 @@ There is no fallback. A formulation that fuses its tails states its key in its o
 
 # Related
 
-  - [`RangeRiskMeasure`](@ref)
+  - [`AbstractRangeRiskMeasure`](@ref)
   - [`range_tails`](@ref)
   - [`set_risk_constraints!`](@ref)
 """
@@ -1355,7 +1357,7 @@ The gain tail reads one registered copy of the negated series for each `prefix`.
   - [`AbstractRiskSeriesAlgorithm`](@ref)
   - [`DrawdownRiskSeries`](@ref)
   - [`set_net_portfolio_returns!`](@ref)
-  - [`RangeRiskMeasure`](@ref)
+  - [`AbstractRangeRiskMeasure`](@ref)
 """
 function risk_series(model::JuMP.Model, ::NetReturnsRiskSeries, pr::AbstractPriorResult;
                      loss::Bool = true, prefix::Symbol = Symbol(""))

@@ -41,8 +41,8 @@ Keywords correspond to the struct's fields.
 
 This estimator **lifts** a prior on the factor axis onto the asset axis, and it reconstructs `X` as `F * transpose(M) .+ transpose(b)`. It builds its prior result directly, and it does not forward a prior along its own axis. A posterior field still replaces the prior field of the same name, and a structural field still forwards whole. In this member of the Black-Litterman family, the views *change* the factor block. The views apply to the factor distribution, and the asset moments are its projection.
 
-  - The factor block `fpr` is the **posterior** factor distribution, processed by `f_mp`. The estimator drops its `chol`, because the posterior covariance replaces the covariance that `chol` factorises. Its `w` and the diagnostics of that weighting forward with no change.
-  - `mu` and `sigma` are that block projected through the loadings. So the returned prior result is **internally consistent**: `mu == rr.M * fpr.mu + rr.b` holds for all values of `rf`. When the rate reaches the result, it is inside `fpr.mu`. When `rsd` is `true`, `sigma` also gets a residual block.
+  - The factor block `f_pr` is the **posterior** factor distribution, processed by `f_mp`. The estimator drops its `chol`, because the posterior covariance replaces the covariance that `chol` factorises. Its `w` and the diagnostics of that weighting forward with no change.
+  - `mu` and `sigma` are that block projected through the loadings. So the returned prior result is **internally consistent**: `mu == rr.M * f_pr.mu + rr.b` holds for all values of `rf`. When the rate reaches the result, it is inside `f_pr.mu`. When `rsd` is `true`, `sigma` also gets a residual block.
   - `w` is the `w` of the factor prior, and it is on the correct axis. This estimator wraps only a factor prior, and `posterior_X` has the same rows as `F`. No other weighting exists.
 
 [`BayesianBlackLittermanPrior`](@ref) also satisfies the identity exactly. [`BlackLittermanPrior`](@ref) and [`AugmentedBlackLittermanPrior`](@ref) do not. See their warnings.
@@ -100,51 +100,51 @@ FactorBlackLittermanPrior
           pe ┼ EmpiricalPrior
              │           ce ┼ PortfolioOptimisersCovariance
              │              │   ce ┼ Covariance
-             │              │      │    me ┼ SimpleExpectedReturns
-             │              │      │       │   w ┴ nothing
-             │              │      │    ce ┼ GeneralCovariance
-             │              │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-             │              │      │       │    w ┴ nothing
-             │              │      │   alg ┼ FullMoment()
-             │              │      │     w ┴ nothing
+             │              │      │          me ┼ SimpleExpectedReturns
+             │              │      │             │   w ┴ nothing
+             │              │      │          ce ┼ GeneralCovariance
+             │              │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+             │              │      │             │    w ┴ nothing
+             │              │      │   deviation ┼ FullDeviation()
+             │              │      │           w ┴ nothing
              │              │   mp ┼ MatrixProcessing
-             │              │      │     pdm ┼ PositiveDefinite
-             │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-             │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-             │              │      │      dn ┼ nothing
-             │              │      │      dt ┼ nothing
-             │              │      │     alg ┼ nothing
-             │              │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+             │              │      │      pdm ┼ PositiveDefinite
+             │              │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+             │              │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+             │              │      │       dn ┼ nothing
+             │              │      │       dt ┼ nothing
+             │              │      │   custom ┼ nothing
+             │              │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
              │           me ┼ SimpleExpectedReturns
              │              │   w ┴ nothing
              │      horizon ┼ nothing
              │   fill_limit ┼ nothing
              │        x_src ┴ nothing
         f_mp ┼ MatrixProcessing
-             │     pdm ┼ PositiveDefinite
-             │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-             │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-             │      dn ┼ nothing
-             │      dt ┼ nothing
-             │     alg ┼ nothing
-             │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+             │      pdm ┼ PositiveDefinite
+             │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+             │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+             │       dn ┼ nothing
+             │       dt ┼ nothing
+             │   custom ┼ nothing
+             │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
           mp ┼ MatrixProcessing
-             │     pdm ┼ PositiveDefinite
-             │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-             │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-             │      dn ┼ nothing
-             │      dt ┼ nothing
-             │     alg ┼ nothing
-             │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+             │      pdm ┼ PositiveDefinite
+             │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+             │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+             │       dn ┼ nothing
+             │       dt ┼ nothing
+             │   custom ┼ nothing
+             │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
           re ┼ StepwiseRegression
-             │       crit ┼ PValue
-             │            │   t ┴ Float64: 0.05
-             │        alg ┼ ForwardSelection()
-             │        tgt ┼ LinearModel
-             │            │   kwargs ┴ @NamedTuple{}: NamedTuple()
-             │     choice ┼ BatchChoice()
-             │   included ┼ nothing
-             │      x_src ┴ nothing
+             │        crit ┼ PValue
+             │             │   alpha ┴ Float64: 0.05
+             │   direction ┼ ForwardSelection()
+             │      target ┼ LinearModel
+             │             │   kwargs ┴ @NamedTuple{}: NamedTuple()
+             │      choice ┼ BatchChoice()
+             │    included ┼ nothing
+             │       x_src ┴ nothing
           ve ┼ SimpleVariance
              │          me ┼ SimpleExpectedReturns
              │             │   w ┴ nothing
@@ -358,7 +358,7 @@ end
     prior(pe::FactorBlackLittermanPrior, X::MatNum, F::MatNum,
           pnl::Option{<:AssetPanel} = nothing; dims::Int = 1,
           strict::Bool = false,
-          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+          amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
           nx::Option{<:VecStr} = nothing, cache_reg::Bool = false, kwargs...)
 
 Compute factor Black-Litterman prior moments for asset returns.
@@ -389,8 +389,8 @@ Where:
   - ``\\hat{\\boldsymbol{\\mu}}``: ``N \\times 1`` posterior asset mean vector, `pr.mu`.
   - ``\\hat{\\mathbf{\\Sigma}}``: ``N \\times N`` posterior asset covariance matrix, `pr.sigma`.
   - ``\\boldsymbol{\\Pi}_f``, ``\\mathbf{\\Sigma}_f``: ``K \\times 1`` and ``K \\times K`` prior factor moments, from `pe.pe` fit on `F`.
-  - ``\\hat{\\boldsymbol{\\mu}}_{f,BL}``: ``K \\times 1`` Black-Litterman posterior factor mean, `pr.fpr.mu`.
-  - ``\\hat{\\mathbf{\\Sigma}}_{f,BL}``: ``K \\times K`` Black-Litterman posterior factor covariance, `pr.fpr.sigma`.
+  - ``\\hat{\\boldsymbol{\\mu}}_{f,BL}``: ``K \\times 1`` Black-Litterman posterior factor mean, `pr.f_pr.mu`.
+  - ``\\hat{\\mathbf{\\Sigma}}_{f,BL}``: ``K \\times K`` Black-Litterman posterior factor covariance, `pr.f_pr.sigma`.
   - ``\\mathbf{M}``: ``N \\times K`` factor loadings matrix, `pr.rr.M`.
   - ``\\boldsymbol{b}``: ``N \\times 1`` regression intercept vector, `pr.rr.b`.
   - ``\\mathbf{P}``: ``K_v \\times K`` views matrix, over the **factor** axis.
@@ -399,7 +399,7 @@ Where:
   - ``\\tau``: Scaling parameter, `1/T` by default.
   - ``r_{f}``: Risk-free rate. [`apply_rf`](@ref) adds it once, to the equilibrium factor mean. So it is inside ``\\hat{\\boldsymbol{\\mu}}_{f,BL}`` when `pe.l` is set, and it is absent when `pe.l` is `nothing`.
 
-The factor moments are the Black-Litterman posterior of [`vanilla_posteriors`](@ref) over the factor axis. ``\\mathbf{P}`` has ``K`` columns, and ``\\mathbf{\\Sigma}_f`` is the covariance of the factor prior. A direct call of [`vanilla_posteriors`](@ref) on the factor prior and on the `P`, `Q` and `omega` of [`bl_preroll`](@ref) gives `pr.fpr.mu` and `pr.fpr.sigma`. The two lifted forms above give `pr.mu` and `pr.sigma` for both values of `rsd`. The returned `chol` is a factor of the returned covariance, so the residual block is in both.
+The factor moments are the Black-Litterman posterior of [`vanilla_posteriors`](@ref) over the factor axis. ``\\mathbf{P}`` has ``K`` columns, and ``\\mathbf{\\Sigma}_f`` is the covariance of the factor prior. A direct call of [`vanilla_posteriors`](@ref) on the factor prior and on the `P`, `Q` and `omega` of [`bl_preroll`](@ref) gives `pr.f_pr.mu` and `pr.f_pr.sigma`. The two lifted forms above give `pr.mu` and `pr.sigma` for both values of `rsd`. The returned `chol` is a factor of the returned covariance, so the residual block is in both.
 
 The rate reaches the result through the factors, and only on one branch. When `pe.l` is set, the equilibrium mean is a risk premium. [`apply_rf`](@ref) adds the rate to it before the update, and this gives a total factor return. The blend and the lift then carry all of that factor mean, with the rate in it. Let ``\\mathbf{G} = \\tau\\mathbf{\\Sigma}_f\\mathbf{P}^\\intercal(\\mathbf{P}\\tau\\mathbf{\\Sigma}_f\\mathbf{P}^\\intercal + \\mathbf{\\Omega})^{-1}`` be the update gain, and let ``\\mathbf{1}`` be the vector of ones. Against the same estimator at ``r_f = 0``, the result moves by:
 
@@ -415,8 +415,8 @@ The shift is linear in ``r_f``, and it depends on the views through ``\\mathbf{G
 
  1. Set each [`TimeDependent`](@ref) schedule that a fold loop did not resolve to its value outside every fold loop, with [`reset_time_dependent_fit`](@ref). Inside a fold, that function refuses such a schedule. Then orient `X` and `F` with [`dims_oriented`](@ref), to `observations × assets` and `observations × factors`.
  2. When `pe.views` resolves names, check the declared factor axis against the width of `F` with [`factor_universe`](@ref). A precomputed [`BlackLittermanViews`](@ref) resolves no name, so step 6 checks its width instead.
- 3. Reduce `X` to the assets that the fit can use, with [`coverage_reduction`](@ref) under `pnl`. The results are the mask and `Xi`. This member wraps a *factor* prior, so it has no prior result on the asset axis to give an Investable Mask. The reduction reads the gaps from the returns. When the caller gives `active_mask`, the reduction reads it in place of the active mask of `pnl`.
- 4. Fit the wrapped prior `pe.pe` on `F` alone. The result is `f_prior`. Read `prior_mu` and `prior_sigma` from it. The type bound of `pe` is a bound for asset priors, but this step gives it the factor matrix. `strict` and `cache_reg` reach it, as in [`FactorPrior`](@ref). So the prior stores the cache that a refit under new scenario weights reads from `fpr`. No other keyword reaches it, because the other keywords describe the asset axis. When `f_prior` prices no factor, see [`prices_no_asset`](@ref), return [`factor_no_asset_prior`](@ref) of `f_prior` and the oriented `X`, and skip the steps below. No view applies to such a factor prior.
+ 3. Reduce `X` to the assets that the fit can use, with [`coverage_reduction`](@ref) under `pnl`. The results are the mask and `Xi`. This member wraps a *factor* prior, so it has no prior result on the asset axis to give an Investable Mask. The reduction reads the gaps from the returns. When the caller gives `amsk`, the reduction reads it in place of the active mask of `pnl`.
+ 4. Fit the wrapped prior `pe.pe` on `F` alone. The result is `f_prior`. Read `prior_mu` and `prior_sigma` from it. The type bound of `pe` is a bound for asset priors, but this step gives it the factor matrix. `strict` and `cache_reg` reach it, as in [`FactorPrior`](@ref). So the prior stores the cache that a refit under new scenario weights reads from `f_pr`. No other keyword reaches it, because the other keywords describe the asset axis. When `f_prior` prices no factor, see [`prices_no_asset`](@ref), return [`factor_no_asset_prior`](@ref) of `f_prior` and the oriented `X`, and skip the steps below. No view applies to such a factor prior.
  5. Regress `Xi` on `F` under `pe.re` with [`factor_determined_fit`](@ref), as [`FactorPrior`](@ref) does. The results are the regression result `rr` and the reconstructed returns `posterior_X`, at the assets whose moments the factor moments determine. When the regression cannot fit the window, or when it determines no asset, return [`factor_no_asset_prior`](@ref) of `f_prior` and the oriented `X`. Otherwise cut `prior_mu`, `prior_sigma` and the loadings to the ready factors of [`ready_factor_mask`](@ref). [`bl_ready_preroll`](@ref) drops a view that reads a factor that is not ready, and the fit reports the drop once.
  6. Make the views and their uncertainty with [`bl_ready_preroll`](@ref), over `prior_sigma` and the count of the factor mean from [`moment_observation_count`](@ref). The result is `blp`. The axis is `:tfkey`, so a departed asset drops no view row. The list `fdrops` takes each row that a factor with no moment drops.
  7. Put the prior mean on the total-return scale of the views. The result is `prior_total_mu`. When `pe.l` is set, it is the equilibrium mean of [`equilibrium_mu`](@ref) plus `pe.rf` from [`apply_rf`](@ref). The equilibrium mean is a risk premium, and it reads `pe.w` sliced to the reduced axis by [`investable_weights_view`](@ref). When `pe.l` is `nothing`, it is `prior_mu`, which is on that scale already.
@@ -454,7 +454,7 @@ The shift is linear in ``r_f``, and it depends on the views through ``\\mathbf{G
 
 # Returns
 
-  - `pr::LowOrderPrior`: Result object with the reconstructed asset returns, the posterior asset mean vector, the posterior asset covariance matrix and its Cholesky factor. It carries the observation weighting of the factor prior, its diagnostics, and the regression result. Its factor block `fpr` holds the **posterior** factor moments, on the total-return scale of the update. `fpr.chol` is `nothing`. When the factor prior prices no factor, `pr` is the `NaN` estimate of [`factor_no_asset_prior`](@ref), with no factor block. It is the same estimate when the regression or the residual variances cannot fit the window.
+  - `pr::LowOrderPrior`: Result object with the reconstructed asset returns, the posterior asset mean vector, the posterior asset covariance matrix and its Cholesky factor. It carries the observation weighting of the factor prior, its diagnostics, and the regression result. Its factor block `f_pr` holds the **posterior** factor moments, on the total-return scale of the update. `f_pr.chol` is `nothing`. When the factor prior prices no factor, `pr` is the `NaN` estimate of [`factor_no_asset_prior`](@ref), with no factor block. It is the same estimate when the regression or the residual variances cannot fit the window.
 
 # Related
 
@@ -471,7 +471,7 @@ The shift is linear in ``r_f``, and it depends on the views through ``\\mathbf{G
 """
 function prior(pe::FactorBlackLittermanPrior, X::MatNum, F::MatNum,
                pnl::Option{<:AssetPanel} = nothing; dims::Int = 1, strict::Bool = false,
-               active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+               amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
                nx::Option{<:VecStr} = nothing, cache_reg::Bool = false, kwargs...)
     pe = reset_time_dependent_fit(pe)
     X, F = dims_oriented(dims, X, F)
@@ -497,10 +497,9 @@ function prior(pe::FactorBlackLittermanPrior, X::MatNum, F::MatNum,
     # Unreduced, `X`'s `NaN` column reaches the regression, where `StepwiseRegression`
     # selects *zero* factors and raises `BoundsError … at index [1:T, [0]]` — an error that
     # names neither the asset that left nor the reason it mattered.
-    imsk, Xi = coverage_reduction(X, pnl; dims = 1,
-                                  active_mask = dims_oriented(dims, active_mask))
+    imsk, Xi = coverage_reduction(X, pnl; dims = 1, amsk = dims_oriented(dims, amsk))
     # Factor prior. It stores its cache for a refit under new scenario weights, which reads
-    # it from `fpr`, as in `FactorPrior`.
+    # it from `f_pr`, as in `FactorPrior`.
     f_prior = prior(pe.pe, F; strict = strict, cache_reg = cache_reg)
     # A factor prior that prices no factor determines no asset, and no view applies to it. A
     # factor prior in its warm-up gives this case, and so does a window of one row, where the
@@ -598,8 +597,8 @@ function prior(pe::FactorBlackLittermanPrior, X::MatNum, F::MatNum,
     # the views land on the factor distribution. `chol` is dropped because `f_posterior_sigma`
     # supersedes the factor prior's covariance (see [`forward_prior`](@ref)); everything else
     # the factor prior carried — its `w` and that weighting's diagnostics — is forwarded.
-    fpr = forward_prior(f_prior; mu = f_posterior_mu, sigma = f_posterior_sigma,
-                        chol = nothing)
+    f_pr = forward_prior(f_prior; mu = f_posterior_mu, sigma = f_posterior_sigma,
+                         chol = nothing)
     announce_bl_departures(investable_universe_names(pe.sets, imsk), String[], fdrops,
                            isnothing(blp))
     # The expansion, onto the caller's own universe. Everything the lift produced is on the
@@ -631,7 +630,7 @@ function prior(pe::FactorBlackLittermanPrior, X::MatNum, F::MatNum,
     return LowOrderPrior(; X = posterior_X, o_X = scenario_window(n, X), mu = mu,
                          sigma = sigma, chol = chol, w = f_prior.w, ens = f_prior.ens,
                          eoc = f_prior.eoc, kld = f_prior.kld, ow = f_prior.ow, rr = rr,
-                         fpr = fpr)
+                         f_pr = f_pr)
 end
 function factor_residual_config(pe::FactorBlackLittermanPrior)
     return ResidualBlockConfiguration(pe.ve,

@@ -42,13 +42,13 @@ Keywords correspond to the struct's fields.
 julia> CorrelationCovariance()
 CorrelationCovariance
   ce ┼ Covariance
-     │    me ┼ SimpleExpectedReturns
-     │       │   w ┴ nothing
-     │    ce ┼ GeneralCovariance
-     │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-     │       │    w ┴ nothing
-     │   alg ┼ FullMoment()
-     │     w ┴ nothing
+     │          me ┼ SimpleExpectedReturns
+     │             │   w ┴ nothing
+     │          ce ┼ GeneralCovariance
+     │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+     │             │    w ┴ nothing
+     │   deviation ┼ FullDeviation()
+     │           w ┴ nothing
 ```
 
 # Related

@@ -41,16 +41,17 @@ frs_floor(lb) = ArithmeticReturn(; settings = JuMPReturnsSettings(; lb = lb))
     # The loadings resolve through the result.
     B = res0.L
     @test B === res0.rr.L
-    # `flag = false`: the weights lie in the column space of B, and the factor exposures are
+    # `off_factor = nothing`: the weights lie in the column space of B, and the factor exposures are
     # the decision variables, B' w = w1.
     @test isapprox(transpose(B) * res0.w, JuMP.value.(res0.model[:w1]); atol = 1e-12)
     # The minimum variance over w = B z with 1' w = 1: z ∝ (B' Σ B)⁻¹ B' 1.
     z = (transpose(B) * S * B) \ (transpose(B) * o)
     @test isapprox(res0.w, B * z / dot(o, B * z); atol = 5e-5)
-    # `flag = true`: the weights span every direction, so the minimum is the minimum-variance
+    # `FreeOffFactor()`: the weights span every direction, so the minimum is the minimum-variance
     # portfolio Σ⁻¹ 1 / (1' Σ⁻¹ 1) of MeanRisk. The objective is flat near the minimum, so
     # the weights agree to the solver tolerance and the variance to a relative 1e-6.
-    res1 = optimise(FactorRiskContribution(; opt = frs_free(), flag = true), FRS_RD)
+    res1 = optimise(FactorRiskContribution(; opt = frs_free(),
+                                           off_factor = FreeOffFactor()), FRS_RD)
     wmv = S \ o / dot(o, S \ o)
     @test isapprox(v(res1.w), v(wmv); rtol = 1e-6)
     @test isapprox(res1.w, wmv; atol = 1e-3)
@@ -93,7 +94,7 @@ end
     JuMP.set_silent(model)
     PO.set_model_scales!(model, 1, 1)
     b1, b2, _ = PO.set_factor_risk_contribution_constraints!(model, reg, FRS_RD, FRS_PR,
-                                                             true, nothing; hedge = true)
+                                                             HedgedOffFactor(), nothing)
     @test isapprox(b1, B / (transpose(B) * B); atol = 1e-12)
     @test isapprox(transpose(b2) * b2, I; atol = 1e-12)
     @test isapprox(transpose(B) * b2, zeros(2, FRS_N - 2); atol = 1e-12)
@@ -113,7 +114,8 @@ end
     reg = PO.Regression(; M = res.rr.M, L = Lz, b = res.rr.b)
     rd = ReturnsResult(; nx = FRS_RD.nx, X = FRS_RD.X, nf = ["f1", "f2", "f3"],
                        F = FRS_DATA.Fz)
-    resz = optimise(FactorRiskContribution(; opt = frs_free(), re = reg, flag = true), rd)
+    resz = optimise(FactorRiskContribution(; opt = frs_free(), re = reg,
+                                           off_factor = FreeOffFactor()), rd)
     @test isa(resz.retcode, PO.OptimisationSuccess)
     @test length(resz.model[:w2]) == FRS_N - 2
     S = FRS_PR.sigma
@@ -155,7 +157,7 @@ end
     @test isapprox(res.w, resf.w; rtol = 1e-4)
     # The two optimisers that sweep a frontier keep their sweep.
     @test length(optimise(MeanRisk(; opt = opt), FRS_RD).w) == 2
-    @test length(optimise(NearOptimalCentering(; opt = opt), FRS_RD).w) == 2
+    @test length(optimise(NearOptimalCentring(; opt = opt), FRS_RD).w) == 2
     # A one-step projection returns one allocation, so the set refuses a frontier floor.
     @test_throws ArgumentError ProgrammeAllocationSet(; slv = FRS_SLV,
                                                       ret = frs_floor(Frontier(; N = 3)))

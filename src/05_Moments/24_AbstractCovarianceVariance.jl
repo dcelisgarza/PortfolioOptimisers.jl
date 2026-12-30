@@ -255,7 +255,7 @@ Where:
   - $(arg_dict[:ce])
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `kwargs...`: More keyword arguments for the variance estimator. The method cuts `iv`, `active_mask`, `estimation_mask` and a matrix `groups` to the rows of each fit. A call with `groups` gives a `NaN` row where the fit has no Known Group to read, with no message. It passes every other keyword unchanged, so an estimator that takes another keyword with one entry for each observation must override this method.
+  - `kwargs...`: More keyword arguments for the variance estimator. The method cuts `iv`, `amsk`, `emsk` and a matrix `groups` to the rows of each fit. A call with `groups` gives a `NaN` row where the fit has no Known Group to read, with no message. It passes every other keyword unchanged, so an estimator that takes another keyword with one entry for each observation must override this method.
 
 # Validation
 
@@ -296,8 +296,8 @@ function variance_series(ce::StatsBase.CovarianceEstimator, X::MatNum; dims::Int
 end
 """
     reads_active_mask(est::Union{StatsBase.CovarianceEstimator,
-                                 AbstractExpectedReturnsEstimator, CoskewnessEstimator,
-                                 CokurtosisEstimator}) -> Bool
+                                 AbstractExpectedReturnsEstimator, AbstractCoskewnessEstimator,
+                                 AbstractCokurtosisEstimator}) -> Bool
     reads_active_mask(est::Union{SimpleExpectedReturns{<:Any, <:CoveragePolicy},
                                  Coskewness{<:Any, <:Any, <:Any, <:Any, <:CoveragePolicy},
                                  Cokurtosis{<:Any, <:Any, <:Any, <:Any, <:CoveragePolicy}}) -> Bool
@@ -325,7 +325,7 @@ Answer whether `est` is a mask-aware estimator: whether the Asset Panel method o
 
 An expected returns estimator or a co-moment estimator with a [`CoveragePolicy`](@ref) answers `true`. An [`ExpWeightedExpectedReturns`](@ref) answers `true`, and so does a [`PriceLevelExpectedReturns`](@ref) whose statistic folds. A [`PriorExpectedReturns`](@ref) gives the whole window to its prior, which reduces it where a member needs that, so it answers `true` too. The read of a folded prior asks them through [`refuses_empty_coverage`](@ref).
 
-A time-series regression estimator answers whether its method `regression(re, X, F)` takes the keyword `active_mask`. [`regression(re::AbstractTimeSeriesRegressionEstimator, rd::ReturnsResult)`](@ref) gives the active mask of the Asset Panel of `rd` only to such an estimator. The fallback answers `false`, so a regression of your own with no keyword fits a panel with a mask as before. [`StepwiseRegression`](@ref), [`DimensionReductionRegression`](@ref) and [`TargetRegression`](@ref) answer `true`. They fit each asset on the cells that [`asset_fit_rows`](@ref) gives.
+A time-series regression estimator answers whether its method `regression(re, X, F)` takes the keyword `amsk`. [`regression(re::AbstractTimeSeriesRegressionEstimator, rd::ReturnsResult)`](@ref) gives the active mask of the Asset Panel of `rd` only to such an estimator. The fallback answers `false`, so a regression of your own with no keyword fits a panel with a mask as before. [`StepwiseRegression`](@ref), [`DimensionReductionRegression`](@ref) and [`TargetRegression`](@ref) answer `true`. They fit each asset on the cells that [`asset_fit_rows`](@ref) gives.
 
 A plain estimator takes the reduce-and-expand root of [`Statistics.cov(ce::AbstractCovarianceEstimator, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)`](@ref), so it answers `false`, which is the fallback. Each mask-aware family overrides the panel method and answers `true` with a method in its own file: a [`Covariance`](@ref) or a [`SimpleVariance`](@ref) with a [`CoveragePolicy`](@ref), the exponentially weighted family and the regime-adjusted family. The other methods of the list are those of wrappers, which give the panel to their inner estimator and answer for it.
 
@@ -349,8 +349,9 @@ A plain estimator takes the reduce-and-expand root of [`Statistics.cov(ce::Abstr
   - [`asset_fit_rows`](@ref)
 """
 function reads_active_mask(::Union{StatsBase.CovarianceEstimator,
-                                   AbstractExpectedReturnsEstimator, CoskewnessEstimator,
-                                   CokurtosisEstimator})
+                                   AbstractExpectedReturnsEstimator,
+                                   AbstractCoskewnessEstimator,
+                                   AbstractCokurtosisEstimator})
     return false
 end
 function reads_active_mask(::Union{SimpleExpectedReturns{<:Any, <:CoveragePolicy},
@@ -360,10 +361,10 @@ function reads_active_mask(::Union{SimpleExpectedReturns{<:Any, <:CoveragePolicy
 end
 """
     fit_rows_message(est, X::MatNum, pnl::Option{<:AssetPanel} = nothing;
-                     active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+                     amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
         -> Option{String}
     fit_rows_message(pe::EmpiricalPrior, X::MatNum, pnl::Option{<:AssetPanel} = nothing;
-                     active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+                     amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
         -> Option{String}
 
 Return the cause when a moment estimator cannot fit the observations of a window, and `nothing` when it can.
@@ -411,19 +412,20 @@ An estimator of your own that needs a number of observations adds a method that 
   - [`SingularFitError`](@ref)
 """
 function fit_rows_message(est::Union{AbstractCovarianceEstimator,
-                                     AbstractExpectedReturnsEstimator, CoskewnessEstimator,
-                                     CokurtosisEstimator}, X::MatNum,
+                                     AbstractExpectedReturnsEstimator,
+                                     AbstractCoskewnessEstimator,
+                                     AbstractCokurtosisEstimator}, X::MatNum,
                           pnl::Option{<:AssetPanel} = nothing;
-                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
-    return fields_rows_message(est, X, pnl, active_mask)
+                          amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    return fields_rows_message(est, X, pnl, amsk)
 end
 function fit_rows_message(::Any, ::MatNum, ::Option{<:AssetPanel} = nothing;
-                          active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+                          amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
     return nothing
 end
 """
     fields_rows_message(est, X::MatNum, pnl::Option{<:AssetPanel},
-                        active_mask::Option{<:AbstractMatrix{<:Bool}},
+                        amsk::Option{<:AbstractMatrix{<:Bool}},
                         skip::Tuple{Vararg{Symbol}} = ()) -> Option{String}
 
 Return the first cause that [`fit_rows_message`](@ref) gives for a field of `est`, or `nothing`.
@@ -433,7 +435,7 @@ A tuple of the fields, unrolled at a constant count, reads each field at its own
 # Arguments
 
   - `est`: The estimator.
-  - `X`, `pnl`, `active_mask`: As in [`fit_rows_message`](@ref).
+  - `X`, `pnl`, `amsk`: As in [`fit_rows_message`](@ref).
   - `skip`: The names of the fields that the fit does not read. A fit at the `mean` keyword of its caller does not fit its `me`, so [`fixed_centre_rows_message`](@ref) skips `:me`.
 
 # Returns
@@ -446,17 +448,17 @@ A tuple of the fields, unrolled at a constant count, reads each field at its own
   - [`leaf_rows_message`](@ref)
 """
 function fields_rows_message(est, X::MatNum, pnl::Option{<:AssetPanel},
-                             active_mask::Option{<:AbstractMatrix{<:Bool}},
+                             amsk::Option{<:AbstractMatrix{<:Bool}},
                              skip::Tuple{Vararg{Symbol}} = ())
     T = typeof(est)
     fields = ntuple(i -> fieldname(T, i) in skip ? nothing : getfield(est, i),
                     Val(fieldcount(T)))
-    msgs = map(f -> fit_rows_message(f, X, pnl; active_mask = active_mask), fields)
+    msgs = map(f -> fit_rows_message(f, X, pnl; amsk = amsk), fields)
     return foldl((a, b) -> isnothing(a) ? b : a, msgs; init = nothing)
 end
 """
     leaf_rows_message(f, est, X::MatNum, pnl::Option{<:AssetPanel},
-                      active_mask::Option{<:AbstractMatrix{<:Bool}},
+                      amsk::Option{<:AbstractMatrix{<:Bool}},
                       skip::Tuple{Vararg{Symbol}} = ()) -> Option{String}
 
 Return the cause of an estimator with a limit of its own, or the first cause of its fields.
@@ -467,7 +469,7 @@ The method of [`fit_rows_message`](@ref) of such an estimator calls this functio
 
   - `f`: The function of the covered asset count `p` that gives the cause of `est`, or `nothing`.
   - `est`: The estimator.
-  - `X`, `pnl`, `active_mask`: As in [`fit_rows_message`](@ref).
+  - `X`, `pnl`, `amsk`: As in [`fit_rows_message`](@ref).
   - `skip`: The names of the fields that the fit does not read, see [`fields_rows_message`](@ref).
 
 # Returns
@@ -480,15 +482,15 @@ The method of [`fit_rows_message`](@ref) of such an estimator calls this functio
   - [`covered_asset_count`](@ref)
 """
 function leaf_rows_message(f, est, X::MatNum, pnl::Option{<:AssetPanel},
-                           active_mask::Option{<:AbstractMatrix{<:Bool}},
+                           amsk::Option{<:AbstractMatrix{<:Bool}},
                            skip::Tuple{Vararg{Symbol}} = ())
-    p = covered_asset_count(X, pnl, active_mask)
+    p = covered_asset_count(X, pnl, amsk)
     msg = iszero(p) ? nothing : f(p)
-    return isnothing(msg) ? fields_rows_message(est, X, pnl, active_mask, skip) : msg
+    return isnothing(msg) ? fields_rows_message(est, X, pnl, amsk, skip) : msg
 end
 """
     covered_asset_count(X::MatNum, pnl::Option{<:AssetPanel},
-                        active_mask::Option{<:AbstractMatrix{<:Bool}}) -> Int
+                        amsk::Option{<:AbstractMatrix{<:Bool}}) -> Int
 
 Return the number of assets in the Coverage Universe of a window, `0` when it covers none.
 
@@ -510,8 +512,8 @@ The count reads the flags of [`coverage_flags`](@ref), which refuse no window, f
   - [`leaf_rows_message`](@ref)
 """
 function covered_asset_count(X::MatNum, pnl::Option{<:AssetPanel},
-                             active_mask::Option{<:AbstractMatrix{<:Bool}})
-    return count(coverage_flags(X, coverage_mask_source(pnl, active_mask, 1)))
+                             amsk::Option{<:AbstractMatrix{<:Bool}})
+    return count(coverage_flags(X, coverage_mask_source(pnl, amsk, 1)))
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -554,7 +556,7 @@ end
                    amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
     variance_count(ve::GeneralCovariance{<:StatsBase.SimpleCovariance}, X::MatNum,
                    amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
-    variance_count(ve::Covariance{<:Any, <:Any, <:FullMoment}, X::MatNum,
+    variance_count(ve::Covariance{<:Any, <:Any, <:FullDeviation}, X::MatNum,
                    amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
     variance_count(ve::ExpWeightedCovariance, X::MatNum,
                    amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
@@ -609,9 +611,9 @@ On an unweighted sample of ``T`` observations, ``n_{i} = T``. Then ``m_{i}`` is 
  3. On [`ExpWeightedVariance`](@ref) and [`RegimeAdjustedExpWeightedVariance`](@ref), take the Kish count of the exponential weights over the finite rows of each column after its last inactive row of `amsk`, with [`variance_count(decay::Number, X::MatNum, centring::AbstractCentring, amsk::Option{<:AbstractMatrix{<:Bool}})`](@ref). The weights sum to one after the correction of the cold start, so the divisor equals the count. The count ignores the regime multiplier and the lags of a Heteroskedasticity and Autocorrelation Consistent (HAC) adjustment.
  4. On [`WindowedVariance`](@ref) and [`WindowedCovariance`](@ref), apply the window and the weights of the wrapper with [`windowed_preamble`](@ref), which cuts `amsk` to the window too. Then return the count of the inner estimator.
  5. On a [`GeneralCovariance`](@ref) over a `StatsBase.SimpleCovariance`, return the count of a [`SimpleVariance`](@ref) with the weights of the estimator and the `corrected` flag of `StatsBase.SimpleCovariance`. The diagonal of the covariance is that variance.
- 6. On a [`Covariance`](@ref) with [`FullMoment`](@ref), return the count of its inner estimator, with the weights of `ve`, from [`library_covariance_estimator`](@ref). An inner estimator with no count of its own, such as a shrinkage estimator, gives `nothing`. A [`SemiMoment`](@ref) variance is not a sum of squares of every residual, so it states no count.
+ 6. On a [`Covariance`](@ref) with [`FullDeviation`](@ref), return the count of its inner estimator, with the weights of `ve`, from [`library_covariance_estimator`](@ref). An inner estimator with no count of its own, such as a shrinkage estimator, gives `nothing`. A [`DownsideDeviation`](@ref) variance is not a sum of squares of every residual, so it states no count.
  7. On [`ExpWeightedCovariance`](@ref) and [`RegimeAdjustedExpWeightedCovariance`](@ref), take the count of step 3 at the `decay` and the `centring` of the estimator. The diagonal of the covariance weights the squares as the matching variance estimator does. The regime multiplier of the covariance can differ from the one of [`RegimeAdjustedExpWeightedVariance`](@ref), and the count ignores it, as step 3 states.
- 8. On a [`PortfolioOptimisersCovariance`](@ref) whose [`MatrixProcessing`](@ref) has an `alg` step that reads no value of the sample, as [`reads_sample_values`](@ref) states, return the count of its `ce`. `nothing` and the default [`LoGo`](@ref) are such steps. The repair, the denoising, the detoning and such a step act on the fitted matrix and drop no observation, so the variance rests on the observations that `ce` counts. An `alg` step that reads the values of the sample can give a matrix that does not rest on those observations, so the composite then states no count.
+ 8. On a [`PortfolioOptimisersCovariance`](@ref) whose [`MatrixProcessing`](@ref) has an `custom` step that reads no value of the sample, as [`reads_sample_values`](@ref) states, return the count of its `ce`. `nothing` and the default [`LoGo`](@ref) are such steps. The repair, the denoising, the detoning and such a step act on the fitted matrix and drop no observation, so the variance rests on the observations that `ce` counts. An `custom` step that reads the values of the sample can give a matrix that does not rest on those observations, so the composite then states no count.
  9. On a [`GraphicalLassoCovariance`](@ref) with an [`OffDiagonalPenalty`](@ref), return the count of its `ce`, because the penalty leaves the variances as they are. Under another penalty the variance is not that sum of squares, so step 1 gives `nothing`.
 10. On a [`ThresholdedCovariance`](@ref), return the count of its `ce`, because the threshold and the repair leave the variances as they are.
 
@@ -648,7 +650,7 @@ function variance_count(ve::StatsBase.CovarianceEstimator, X::MatNum,
 end
 # The diagonal of a full-moment `Covariance` is the variance of its inner estimator, centred on
 # the centre of `ce.me`. The count ignores the centre, as the count of `SimpleVariance` does.
-function variance_count(ce::Covariance{<:Any, <:Any, <:FullMoment}, X::MatNum,
+function variance_count(ce::Covariance{<:Any, <:Any, <:FullDeviation}, X::MatNum,
                         amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
     return variance_count(library_covariance_estimator(ce.ce, ce.w), X, amsk)
 end
@@ -689,7 +691,7 @@ Add a method that returns `false` for an estimator of your own that keeps the hi
 
 The method that Julia selects is the algorithm.
 
- 1. Any other estimator: `true`. It is the answer of [`ExpWeightedCovariance`](@ref) and [`RegimeAdjustedExpWeightedCovariance`](@ref), whose recursion restarts at an inactive row. An estimator that reads no active mask can refuse a sample with an inactive cell, or reduce an Asset Panel to its Coverage Universe. Each of its assets is then active at each row, and the two answers name the same rows. It can also ignore the keyword `active_mask`, as [`DistanceCovariance`](@ref) does, and read every row. The answer `true` then leaves out rows that it reads.
+ 1. Any other estimator: `true`. It is the answer of [`ExpWeightedCovariance`](@ref) and [`RegimeAdjustedExpWeightedCovariance`](@ref), whose recursion restarts at an inactive row. An estimator that reads no active mask can refuse a sample with an inactive cell, or reduce an Asset Panel to its Coverage Universe. Each of its assets is then active at each row, and the two answers name the same rows. It can also ignore the keyword `amsk`, as [`DistanceCovariance`](@ref) does, and read every row. The answer `true` then leaves out rows that it reads.
  2. [`Covariance`](@ref) or [`SimpleVariance`](@ref): the answer of its field `cvg`. `nothing` is an estimator that reads no active mask, as in step 1. A [`CoveragePolicy`](@ref) gives the answer of its field `alg`. It is `false` for [`DecayCoverage`](@ref) and [`ExpireCoverage`](@ref), which keep the history. It is `true` for [`ResetCoverage`](@ref) and for an algorithm of the caller.
  3. A wrapper: the answer of its inner estimator, which reads the rows.
 
@@ -718,7 +720,7 @@ function restarts_history(::Union{DecayCoverage, ExpireCoverage})
     return false
 end
 function restarts_history(cvg::CoveragePolicy)
-    return restarts_history(cvg.alg)
+    return restarts_history(cvg.delist)
 end
 function restarts_history(ce::Union{Covariance, SimpleVariance})
     return restarts_history(ce.cvg)
@@ -928,7 +930,7 @@ end
 # These estimators scale a correlation by the deviations of `ve`. So the diagonal of their matrix
 # is the variance of `ve`, and it is about the centre of `ve`.
 # `forecast_location` documents every method.
-function forecast_location(ce::Union{RankCovarianceEstimator, GerberCovariance,
+function forecast_location(ce::Union{AbstractRankCovarianceEstimator, GerberCovariance,
                                      SmythBrobyCovariance, GerberIQCovariance,
                                      LowerTailDependenceCovariance,
                                      MutualInformationCovariance}, X::MatNum; kwargs...)

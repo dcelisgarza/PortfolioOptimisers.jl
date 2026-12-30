@@ -1,5 +1,5 @@
 ```@meta
-Description = "Type roots, public API of PortfolioOptimisers.jl: AbstractPartialFitState, DynamicAbstractWeights, AbstractCentring, AbstractRegimeDebias, …"
+Description = "Type roots, public API of PortfolioOptimisers.jl: AbstractPartialFitState, AbstractDynamicWeights, AbstractCentring, AbstractRegimeDebias, …"
 ```
 
 # Type roots
@@ -8,7 +8,7 @@ Every estimator, algorithm and result iterates as a collection of one element, a
 
 ```@docs
 AbstractPartialFitState
-DynamicAbstractWeights
+AbstractDynamicWeights
 AbstractCentring
 AbstractRegimeDebias
 AbstractZeroStartDebias
@@ -19,7 +19,7 @@ AbstractHolidayPairRule
 AbstractPairVarianceRule
 AbstractLevelRecursion
 AbstractUnpricedAssetAlgorithm
-CrossValidationEstimator
+AbstractCrossValidationEstimator
 Base.iterate(obj::Union{AbstractEstimator, AbstractAlgorithm, AbstractResult}, state)
 Base.getindex(obj::Union{AbstractEstimator, AbstractAlgorithm, AbstractResult}, i::Int)
 ```

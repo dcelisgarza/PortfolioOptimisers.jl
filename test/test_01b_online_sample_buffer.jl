@@ -424,8 +424,8 @@ end
                     (; name = "Covariance", est = Covariance(),
                      readout = e -> Statistics.cov(e, po.partial_fit_cache(e)),
                      batch = (e, Z) -> Statistics.cov(e, Z), exact = true),
-                    (; name = "Covariance/SemiMoment",
-                     est = Covariance(; alg = SemiMoment()),
+                    (; name = "Covariance/DownsideDeviation",
+                     est = Covariance(; deviation = DownsideDeviation()),
                      readout = e -> Statistics.cov(e, po.partial_fit_cache(e)),
                      batch = (e, Z) -> Statistics.cov(e, Z), exact = false),
                     (; name = "Coskewness", est = Coskewness(),
@@ -482,25 +482,24 @@ end
         # a wrapped estimator takes a Coverage Policy mask rather than refusing one, and it
         # records it whether the fold is a block or one observation.
         wrapped = partial_fit!(po.update_online_estimator(Online(Covariance())), Y;
-                               active_mask = trues(size(Y)))
-        @test po.sample_buffer_kwargs(wrapped.cache).active_mask == trues(size(Y))
+                               amsk = trues(size(Y)))
+        @test po.sample_buffer_kwargs(wrapped.cache).amsk == trues(size(Y))
         one_by_one = po.update_online_estimator(Online(Covariance()))
         for t in axes(Y, 1)
-            one_by_one = partial_fit!(one_by_one, view(Y, t, :);
-                                      active_mask = trues(size(Y, 2)))
+            one_by_one = partial_fit!(one_by_one, view(Y, t, :); amsk = trues(size(Y, 2)))
         end
-        @test po.sample_buffer_kwargs(one_by_one.cache).active_mask == trues(size(Y))
+        @test po.sample_buffer_kwargs(one_by_one.cache).amsk == trues(size(Y))
         @test isnothing(wrapped.cache.M)
         # The estimation mask is carried on the same terms, and only the two regime-adjusted
         # families read it.
         regime = partial_fit!(po.update_online_estimator(Online(RegimeAdjustedExpWeightedCovariance())),
-                              Y; estimation_mask = trues(size(Y)))
-        @test po.sample_buffer_kwargs(regime.cache).estimation_mask == trues(size(Y))
+                              Y; emsk = trues(size(Y)))
+        @test po.sample_buffer_kwargs(regime.cache).emsk == trues(size(Y))
         @test isnothing(regime.cache.A)
         # The one-argument read-out is bound to every moment algorithm, so a wrapped
-        # `SemiMoment` covariance answers it and an unwrapped one that carries nothing meets
+        # `DownsideDeviation` covariance answers it and an unwrapped one that carries nothing meets
         # the named refusal rather than a `MethodError`.
-        semi = Covariance(; alg = SemiMoment())
+        semi = Covariance(; deviation = DownsideDeviation())
         @test isapprox(Statistics.cov(partial_fit!(po.update_online_estimator(Online(semi)),
                                                    Y)), Statistics.cov(semi, Y))
         @test_throws ArgumentError Statistics.cov(semi)
@@ -536,31 +535,30 @@ the same per-observation nature and the same silent failure.
     rows = (T - w + 1):T
     # The valid region of a mask, which is what a read-out sees: the backing matrix
     # carries spare capacity, and its spare rows hold no meaning.
-    amask(s) = po.sample_buffer_kwargs(s).active_mask
+    amask(s) = po.sample_buffer_kwargs(s).amsk
     families = ((; name = "SimpleExpectedReturns", est = SimpleExpectedReturns(; cvg = cvg),
                  readout = e -> Statistics.mean(e, po.partial_fit_cache(e)),
-                 batch = (e, Z, A) -> Statistics.mean(e, Z; active_mask = A)),
+                 batch = (e, Z, A) -> Statistics.mean(e, Z; amsk = A)),
                 (; name = "SimpleVariance", est = SimpleVariance(; cvg = cvg),
                  readout = e -> Statistics.var(e, po.partial_fit_cache(e)),
-                 batch = (e, Z, A) -> Statistics.var(e, Z; active_mask = A)),
+                 batch = (e, Z, A) -> Statistics.var(e, Z; amsk = A)),
                 (; name = "Covariance", est = Covariance(; cvg = cvg),
                  readout = e -> Statistics.cov(e, po.partial_fit_cache(e)),
-                 batch = (e, Z, A) -> Statistics.cov(e, Z; active_mask = A)),
-                (; name = "Covariance/SemiMoment",
-                 est = Covariance(; alg = SemiMoment(), cvg = cvg),
+                 batch = (e, Z, A) -> Statistics.cov(e, Z; amsk = A)),
+                (; name = "Covariance/DownsideDeviation",
+                 est = Covariance(; deviation = DownsideDeviation(), cvg = cvg),
                  readout = e -> Statistics.cov(e, po.partial_fit_cache(e)),
-                 batch = (e, Z, A) -> Statistics.cov(e, Z; active_mask = A)),
+                 batch = (e, Z, A) -> Statistics.cov(e, Z; amsk = A)),
                 (; name = "Coskewness", est = Coskewness(; cvg = cvg),
                  readout = e -> first(coskewness(e, po.partial_fit_cache(e))),
-                 batch = (e, Z, A) -> first(coskewness(e, Z; active_mask = A))),
+                 batch = (e, Z, A) -> first(coskewness(e, Z; amsk = A))),
                 (; name = "Cokurtosis", est = Cokurtosis(; cvg = cvg),
                  readout = e -> cokurtosis(e, po.partial_fit_cache(e)),
-                 batch = (e, Z, A) -> cokurtosis(e, Z; active_mask = A)))
+                 batch = (e, Z, A) -> cokurtosis(e, Z; amsk = A)))
     @testset "$(fam.name) wrapped under a policy equals the batch fit" for fam in families
         # A family that folds exactly and one that does not both reach the generic buffering
         # arm once wrapped, and both answer what the batch fit answers.
-        block = partial_fit!(po.update_online_estimator(Online(fam.est)), Y;
-                             active_mask = M)
+        block = partial_fit!(po.update_online_estimator(Online(fam.est)), Y; amsk = M)
         @test isequal(po.sample_buffer(block.cache), Y)
         @test amask(block.cache) == M
         @test isapprox(fam.readout(block), fam.batch(fam.est, Y, M); nans = true)
@@ -568,7 +566,7 @@ the same per-observation nature and the same silent failure.
         # answer.
         stepped = po.update_online_estimator(Online(fam.est))
         for t in axes(Y, 1)
-            stepped = partial_fit!(stepped, view(Y, t, :); active_mask = view(M, t, :))
+            stepped = partial_fit!(stepped, view(Y, t, :); amsk = view(M, t, :))
         end
         @test amask(stepped.cache) == M
         @test isapprox(fam.readout(stepped), fam.batch(fam.est, Y, M); nans = true)
@@ -576,16 +574,16 @@ the same per-observation nature and the same silent failure.
         # so the cap is the window for the mask as much as for the observations.
         capped = po.update_online_estimator(Online(fam.est; max_history = w))
         for t in axes(Y, 1)
-            capped = partial_fit!(capped, view(Y, t, :); active_mask = view(M, t, :))
+            capped = partial_fit!(capped, view(Y, t, :); amsk = view(M, t, :))
         end
         @test isequal(po.sample_buffer(capped.cache), Y[rows, :])
-        @test po.sample_buffer_kwargs(capped.cache).active_mask == M[rows, :]
+        @test po.sample_buffer_kwargs(capped.cache).amsk == M[rows, :]
         @test isapprox(fam.readout(capped), fam.batch(fam.est, Y[rows, :], M[rows, :]);
                        nans = true)
         # A block longer than the cap truncates the mask with the rows.
         one_block = partial_fit!(po.update_online_estimator(Online(fam.est;
                                                                    max_history = w)), Y;
-                                 active_mask = M)
+                                 amsk = M)
         @test isequal(po.sample_buffer(one_block.cache), Y[rows, :])
         @test isapprox(fam.readout(one_block), fam.batch(fam.est, Y[rows, :], M[rows, :]);
                        nans = true)
@@ -594,8 +592,8 @@ the same per-observation nature and the same silent failure.
         # A gapped panel with a listing and a delisting reaches the same Coverage Universe
         # through the buffer that it reaches through the estimator's own counts.
         est = Covariance(; cvg = cvg)
-        wrapped = partial_fit!(po.update_online_estimator(Online(est)), Y; active_mask = M)
-        unwrapped = partial_fit!(est, Y; active_mask = M)
+        wrapped = partial_fit!(po.update_online_estimator(Online(est)), Y; amsk = M)
+        unwrapped = partial_fit!(est, Y; amsk = M)
         refused = Statistics.cov(est, po.partial_fit_cache(wrapped))
         @test isapprox(refused, Statistics.cov(est, po.partial_fit_cache(unwrapped));
                        nans = true)
@@ -615,41 +613,36 @@ the same per-observation nature and the same silent failure.
         E = trues(T, N)
         E[1:10, 1] .= false
         est = RegimeAdjustedExpWeightedCovariance()
-        both = partial_fit!(po.update_online_estimator(Online(est)), Y; active_mask = M,
-                            estimation_mask = E)
+        both = partial_fit!(po.update_online_estimator(Online(est)), Y; amsk = M, emsk = E)
         kw = po.sample_buffer_kwargs(both.cache)
-        @test keys(kw) == (:active_mask, :estimation_mask)
-        @test kw.active_mask == M
-        @test kw.estimation_mask == E
+        @test keys(kw) == (:amsk, :emsk)
+        @test kw.amsk == M
+        @test kw.emsk == E
         @test isapprox(Statistics.cov(est, po.partial_fit_cache(both)),
-                       Statistics.cov(est, Y; active_mask = M, estimation_mask = E);
-                       nans = true)
+                       Statistics.cov(est, Y; amsk = M, emsk = E); nans = true)
         # The estimation mask alone is carried too, and it does not invent an active mask.
-        alone = partial_fit!(po.update_online_estimator(Online(est)), Y;
-                             estimation_mask = E)
-        @test keys(po.sample_buffer_kwargs(alone.cache)) == (:estimation_mask,)
+        alone = partial_fit!(po.update_online_estimator(Online(est)), Y; emsk = E)
+        @test keys(po.sample_buffer_kwargs(alone.cache)) == (:emsk,)
         @test isnothing(alone.cache.A)
     end
     @testset "The mixture is refused" begin
         # A side with no mask states the universe of the finiteness of its rows, so the fold
         # writes that universe for it, in both directions (#1882): an all-true active mask.
-        with = partial_fit!(po.update_online_estimator(Online(Covariance())), Y;
-                            active_mask = M)
+        with = partial_fit!(po.update_online_estimator(Online(Covariance())), Y; amsk = M)
         @test amask(partial_fit!(with, Y).cache) == vcat(M, trues(T, N))
         without = partial_fit!(po.update_online_estimator(Online(Covariance())), Y)
-        @test amask(partial_fit!(without, Y; active_mask = M).cache) == vcat(trues(T, N), M)
+        @test amask(partial_fit!(without, Y; amsk = M).cache) == vcat(trues(T, N), M)
         # A buffer whose activity is known for some rows and not for others answers neither
         # question, so a fold that gives one mask the buffer does not record, beside one it
         # does, is refused.
-        @test_throws ArgumentError partial_fit!(with, Y; active_mask = M,
-                                                estimation_mask = M)
+        @test_throws ArgumentError partial_fit!(with, Y; amsk = M, emsk = M)
         # A buffer holding no observations has nothing to disagree with, so it adopts.
         seed = po.update_online_estimator(Online(Covariance()))
         @test isnothing(seed.cache.A)
-        @test amask(partial_fit!(seed, Y; active_mask = M).cache) == M
+        @test amask(partial_fit!(seed, Y; amsk = M).cache) == M
         # A mask that is not of the shape of the block is refused before anything is
         # recorded.
-        @test_throws DimensionMismatch partial_fit!(seed, Y; active_mask = trues(T, N + 1))
+        @test_throws DimensionMismatch partial_fit!(seed, Y; amsk = trues(T, N + 1))
         @test_throws DimensionMismatch po.SampleBufferState(; n = 1, X = zeros(1, 2),
                                                             A = trues(1, 3))
         @test_throws DimensionMismatch po.SampleBufferState(; n = 1, X = zeros(1, 2),
@@ -658,15 +651,13 @@ the same per-observation nature and the same silent failure.
     @testset "Every channel carries the masks" begin
         # `dims = 2` orients the masks with the observations.
         by_column = partial_fit!(po.SampleBufferState(), permutedims(Y); dims = 2,
-                                 active_mask = permutedims(M))
+                                 amsk = permutedims(M))
         @test isequal(po.sample_buffer(by_column), Y)
         @test amask(by_column) == M
         # `merge_states` concatenates the masks with the rows they explain. A buffer that
         # records no mask states the universe of its finiteness (#1882).
-        a = partial_fit!(po.SampleBufferState(), view(Y, 1:10, :);
-                         active_mask = view(M, 1:10, :))
-        b = partial_fit!(po.SampleBufferState(), view(Y, 11:T, :);
-                         active_mask = view(M, 11:T, :))
+        a = partial_fit!(po.SampleBufferState(), view(Y, 1:10, :); amsk = view(M, 1:10, :))
+        b = partial_fit!(po.SampleBufferState(), view(Y, 11:T, :); amsk = view(M, 11:T, :))
         merged = po.merge_states(a, b)
         @test isequal(po.sample_buffer(merged), Y)
         @test amask(merged) == M
@@ -675,12 +666,12 @@ the same per-observation nature and the same silent failure.
               vcat(M[1:10, :], trues(T - 10, N))
         # A capped merge keeps the last rows of the mask with the last rows of the sample.
         ac = partial_fit!(po.SampleBufferState(; max_history = w), view(Y, 1:10, :);
-                          active_mask = view(M, 1:10, :))
+                          amsk = view(M, 1:10, :))
         bc = partial_fit!(po.SampleBufferState(; max_history = w), view(Y, 11:T, :);
-                          active_mask = view(M, 11:T, :))
+                          amsk = view(M, 11:T, :))
         merged_cap = po.merge_states(ac, bc)
         @test isequal(po.sample_buffer(merged_cap), Y[rows, :])
-        @test po.sample_buffer_kwargs(merged_cap).active_mask == M[rows, :]
+        @test po.sample_buffer_kwargs(merged_cap).amsk == M[rows, :]
         # `copy` shares no array with the original, the masks included.
         dup = copy(merged)
         @test amask(dup) == M
@@ -697,7 +688,7 @@ the same per-observation nature and the same silent failure.
         # of the behaviour before #999.
         plain = partial_fit!(po.SampleBufferState(), Y)
         @test isempty(po.sample_buffer_kwargs(plain))
-        @test keys(po.sample_buffer_kwargs(merged)) == (:active_mask,)
+        @test keys(po.sample_buffer_kwargs(merged)) == (:amsk,)
     end
 end
 # Issue #1467 (ADR 0193): the buffer holds the Panel Fields of a time-varying Asset Panel in a
@@ -726,11 +717,10 @@ end
     fields_of(r, c = :) = po.port_opt_view(pnl, r, c).pf
     values_of(P) = [po.panel_field_array(f) for f in P]
     function blk(state, r; P = fields_of(r))
-        return partial_fit!(state, Y[r, :]; active_mask = M[r, :],
-                            estimation_mask = Em[r, :], panel_fields = P)
+        return partial_fit!(state, Y[r, :]; amsk = M[r, :], emsk = Em[r, :],
+                            panel_fields = P)
     end
-    masked(state, r) = partial_fit!(state, Y[r, :]; active_mask = M[r, :],
-                                    estimation_mask = Em[r, :])
+    masked(state, r) = partial_fit!(state, Y[r, :]; amsk = M[r, :], emsk = Em[r, :])
 
     @testset "Append and read back" begin
         s = blk(blk(po.SampleBufferState(), 1:5), 6:T)
@@ -743,9 +733,8 @@ end
         # A buffer that records no Panel Field rebuilds no panel.
         @test isnothing(po.sample_buffer_panel(masked(po.SampleBufferState(), 1:T)))
         # An empty block leaves the buffer as it was.
-        @test partial_fit!(s, Y[1:0, :]; active_mask = M[1:0, :],
-                           estimation_mask = Em[1:0, :], panel_fields = fields_of(1:1)) ===
-              s
+        @test partial_fit!(s, Y[1:0, :]; amsk = M[1:0, :], emsk = Em[1:0, :],
+                           panel_fields = fields_of(1:1)) === s
     end
     @testset "The cap keeps the last rows of the Panel Fields" begin
         # The buffer keeps part of its rows, none of its rows, and a block longer than the cap
@@ -767,7 +756,7 @@ end
         @test_throws ArgumentError blk(with, 6:7; P = fields_of(6:7)[1:2])
         # Panel Fields belong to a time-varying panel, which carries both masks.
         @test_throws ArgumentError partial_fit!(po.SampleBufferState(), Y[1:2, :];
-                                                active_mask = M[1:2, :],
+                                                amsk = M[1:2, :],
                                                 panel_fields = fields_of(1:2))
         @test_throws DimensionMismatch blk(po.SampleBufferState(), 1:2; P = fields_of(1:3))
         @test_throws DimensionMismatch blk(po.SampleBufferState(), 1:2;
@@ -906,8 +895,8 @@ using InteractiveUtils: subtypes
         # The masks of the asset universe that a later step brings keep the timestamps.
         A = trues(2, N)
         A[2, 1] = false
-        st = blk(blk(fresh(), 1:4), 5:6; active_mask = A, estimation_mask = A)
-        @test held(st) == ts[1:6] && size(po.sample_buffer_kwargs(st).active_mask) == (6, N)
+        st = blk(blk(fresh(), 1:4), 5:6; amsk = A, emsk = A)
+        @test held(st) == ts[1:6] && size(po.sample_buffer_kwargs(st).amsk) == (6, N)
     end
     @testset "A gap of a Shared Series drops the timestamp of its row" begin
         marks = falses(5)

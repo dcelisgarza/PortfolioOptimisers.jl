@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Holds the observation count, the running mean and the co-moment accumulator of an incremental covariance fit.
 
-It is the state of [`GeneralCovariance`](@ref) and of `Covariance{<:Any, <:Any, <:FullMoment}` under [`partial_fit!`](@ref). One struct serves both, because the two estimators run the same recursion over the same three quantities. `M` is the accumulator ``\\sum_t (\\boldsymbol{r}_t - \\hat{\\boldsymbol{\\mu}}) (\\boldsymbol{r}_t - \\hat{\\boldsymbol{\\mu}})^{\\intercal}`` and not the covariance, so [`cov(ce::GeneralCovariance, state::CovarianceState)`](@ref) divides it by the count, or by the count less one when the inner `StatsBase.SimpleCovariance` is corrected.
+It is the state of [`GeneralCovariance`](@ref) and of `Covariance{<:Any, <:Any, <:FullDeviation}` under [`partial_fit!`](@ref). One struct serves both, because the two estimators run the same recursion over the same three quantities. `M` is the accumulator ``\\sum_t (\\boldsymbol{r}_t - \\hat{\\boldsymbol{\\mu}}) (\\boldsymbol{r}_t - \\hat{\\boldsymbol{\\mu}})^{\\intercal}`` and not the covariance, so [`cov(ce::GeneralCovariance, state::CovarianceState)`](@ref) divides it by the count, or by the count less one when the inner `StatsBase.SimpleCovariance` is corrected.
 
 # Fields
 
@@ -275,7 +275,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Returns the bias correction of a covariance estimator that an incremental fit can reproduce, and refuses all other estimators.
 
-A [`CovarianceState`](@ref) accumulates the full-moment sum of outer products about the running mean. `StatsBase.SimpleCovariance` divides that sum by the count, or by the count less one. All other covariance estimators read the sample in a way that the accumulator cannot reproduce, so the function refuses them and does not give a wrong result. The function goes through the wrappers, so it reads the flag through a [`GeneralCovariance`](@ref) and through a `Covariance` whose algorithm is [`FullMoment`](@ref).
+A [`CovarianceState`](@ref) accumulates the full-moment sum of outer products about the running mean. `StatsBase.SimpleCovariance` divides that sum by the count, or by the count less one. All other covariance estimators read the sample in a way that the accumulator cannot reproduce, so the function refuses them and does not give a wrong result. The function goes through the wrappers, so it reads the flag through a [`GeneralCovariance`](@ref) and through a `Covariance` whose algorithm is [`FullDeviation`](@ref).
 
 # Arguments
 
@@ -310,9 +310,9 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-The `Covariance{<:Any, <:Any, <:FullMoment}` method of [`partial_fit_corrected`](@ref) refuses the observation weights and the centring estimator of `ce` with [`assert_partial_fittable`](@ref). Then it reads the flag from `ce.ce`.
+The `Covariance{<:Any, <:Any, <:FullDeviation}` method of [`partial_fit_corrected`](@ref) refuses the observation weights and the centring estimator of `ce` with [`assert_partial_fittable`](@ref). Then it reads the flag from `ce.ce`.
 """
-function partial_fit_corrected(ce::Covariance{<:Any, <:Any, <:FullMoment})
+function partial_fit_corrected(ce::Covariance{<:Any, <:Any, <:FullDeviation})
     assert_partial_fittable(ce.me, ce.w, "Covariance")
     return partial_fit_corrected(ce.ce)
 end
@@ -452,8 +452,8 @@ This is the `Nothing` method of the coverage arm of [`partial_fit!`](@ref) for a
   - [`CovarianceState`](@ref)
 """
 function partial_fit!(state::CovarianceState, x::VecNum, ::Nothing,
-                      active_mask::Option{<:AbstractVector{<:Bool}})
-    return partial_fit!(state, inactive_as_nonfinite(x, active_mask))
+                      amsk::Option{<:AbstractVector{<:Bool}})
+    return partial_fit!(state, inactive_as_nonfinite(x, amsk))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -506,7 +506,7 @@ This is the Welford recursion for each pair. A covariance that folds one observa
   - `state`: The state to fold into. The method changes it in place.
   - `x`: One observation, with one entry for each asset.
   - `cvg`: The policy that the estimator holds.
-  - `active_mask`: The active mask of the Asset Panel at this observation, or `nothing`.
+  - `amsk`: The active mask of the Asset Panel at this observation, or `nothing`.
 
 # Validation
 
@@ -525,13 +525,12 @@ This is the Welford recursion for each pair. A covariance that folds one observa
   - [`coverage_covariance_step!`](@ref)
 """
 function partial_fit!(state::CovarianceState, x::VecNum, cvg::CoveragePolicy,
-                      active_mask::Option{<:AbstractVector{<:Bool}})
+                      amsk::Option{<:AbstractVector{<:Bool}})
     @argcheck(length(x) == length(state.mu),
               DimensionMismatch("the observation must have one entry per asset, but the state describes $(length(state.mu)) assets and `x` has $(length(x)) entries."))
-    valid, ni = coverage_valid(x, active_mask, state.cvg)
-    state = fold_inactive!(cvg.alg, state, ni)
-    return coverage_covariance_step!(state.mu, state.M, state.cvg, state, x, valid,
-                                     active_mask)
+    valid, ni = coverage_valid(x, amsk, state.cvg)
+    state = fold_inactive!(cvg.delist, state, ni)
+    return coverage_covariance_step!(state.mu, state.M, state.cvg, state, x, valid, amsk)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -554,7 +553,7 @@ The targets are the arrays of `state` in a fold in place, and other arrays in [`
   - `state`: The state before the observation, after the fold-time rule of [`fold_inactive!`](@ref).
   - `x`: One observation, with one entry for each asset.
   - `valid`: The valid assets of the observation.
-  - `active_mask`: The active mask of the Asset Panel at this observation, or `nothing`.
+  - `amsk`: The active mask of the Asset Panel at this observation, or `nothing`.
 
 # Returns
 
@@ -569,14 +568,14 @@ The targets are the arrays of `state` in a fold in place, and other arrays in [`
 function coverage_covariance_step!(mu::VecNum, M::MatNum, counts::CoverageCounts,
                                    state::CovarianceState, x::VecNum,
                                    valid::AbstractVector{<:Bool},
-                                   active_mask::Option{<:AbstractVector{<:Bool}})
+                                   amsk::Option{<:AbstractVector{<:Bool}})
     coverage_shared_step!(counts.shared, state.M, state.cvg, x, valid)
     if all(valid)
         coverage_pair_step!(mu, M, counts, state, x, eachindex(valid))
     else
         coverage_pair_step!(mu, M, counts, state, x, findall(valid))
     end
-    coverage_step!(counts, valid, active_mask)
+    coverage_step!(counts, valid, amsk)
     return CovarianceState(state.n + 1, mu, M, counts)
 end
 """
@@ -754,12 +753,12 @@ This method is the block arm of the [`partial_fit!`](@ref) interface. The Welfor
   - `ce`: The covariance estimator.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `active_mask`: The active mask of the Asset Panel, with the same size as `X`, or `nothing`.
+  - `amsk`: The active mask of the Asset Panel, with the same size as `X`, or `nothing`.
 
 # Validation
 
   - $(val_dict[:dims])
-  - If `active_mask` is not `nothing`, its size is the size of `X` after the orientation. A `DimensionMismatch` is thrown otherwise.
+  - If `amsk` is not `nothing`, its size is the size of `X` after the orientation. A `DimensionMismatch` is thrown otherwise.
 
 # Returns
 
@@ -772,8 +771,8 @@ This method is the block arm of the [`partial_fit!`](@ref) interface. The Welfor
 """
 function partial_fit!(ce::GeneralCovariance{<:Any, <:Any, <:Option{<:CovarianceState}},
                       X::MatNum; dims::Int = 1,
-                      active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
-    return fold_rows(partial_fit!, ce, X, dims, active_mask)
+                      amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    return fold_rows(partial_fit!, ce, X, dims, amsk)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -784,19 +783,19 @@ The [`GeneralCovariance`](@ref) method of [`partial_fit!`](@ref) folds one obser
 
  1. Refuse an estimator that an incremental fit cannot reproduce, with [`partial_fit_corrected`](@ref).
  2. Seed a [`CovarianceState`](@ref) of zeros over `length(x)` assets when `ce.cache` holds `nothing`, with [`covariance_state_seed`](@ref).
- 3. Fold `x` into the state. An inactive asset of `active_mask` folds as a `NaN`, as [`inactive_as_nonfinite`](@ref) states.
+ 3. Fold `x` into the state. An inactive asset of `amsk` folds as a `NaN`, as [`inactive_as_nonfinite`](@ref) states.
  4. Rebuild the estimator with the new state in `cache` through [`rebuild_struct`](@ref), and return it.
 """
 function partial_fit!(ce::GeneralCovariance{<:Any, <:Any, <:Option{<:CovarianceState}},
-                      x::VecNum; active_mask::Option{<:AbstractVector{<:Bool}} = nothing)
+                      x::VecNum; amsk::Option{<:AbstractVector{<:Bool}} = nothing)
     partial_fit_corrected(ce)
     state = covariance_state_seed(ce.cache, x)
-    return rebuild_struct(ce, (; cache = partial_fit!(state, x, nothing, active_mask)))
+    return rebuild_struct(ce, (; cache = partial_fit!(state, x, nothing, amsk)))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Folds every observation of a block into the partial-fit state of a [`Covariance`](@ref) estimator under [`FullMoment`](@ref).
+Folds every observation of a block into the partial-fit state of a [`Covariance`](@ref) estimator under [`FullDeviation`](@ref).
 
 This method is the block arm of the [`partial_fit!`](@ref) interface. The Welford update reads one observation at a time, so the method folds the block one row at a time. The result equals the result of the same rows given one at a time.
 
@@ -806,15 +805,15 @@ This method is the block arm of the [`partial_fit!`](@ref) interface. The Welfor
 
 # Arguments
 
-  - `ce`: The covariance estimator with a [`FullMoment`](@ref) moment algorithm.
+  - `ce`: The covariance estimator with a [`FullDeviation`](@ref) moment algorithm.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `active_mask`: The active mask of the Asset Panel, with the same size as `X`, or `nothing`.
+  - `amsk`: The active mask of the Asset Panel, with the same size as `X`, or `nothing`.
 
 # Validation
 
   - $(val_dict[:dims])
-  - If `active_mask` is not `nothing`, its size is the size of `X` after the orientation. A `DimensionMismatch` is thrown otherwise.
+  - If `amsk` is not `nothing`, its size is the size of `X` after the orientation. A `DimensionMismatch` is thrown otherwise.
 
 # Returns
 
@@ -825,15 +824,15 @@ This method is the block arm of the [`partial_fit!`](@ref) interface. The Welfor
   - [`Covariance`](@ref)
   - [`partial_fit!`](@ref)
 """
-function partial_fit!(ce::Covariance{<:Any, <:Any, <:FullMoment, <:Any, <:Any, <:Any,
+function partial_fit!(ce::Covariance{<:Any, <:Any, <:FullDeviation, <:Any, <:Any, <:Any,
                                      <:Option{<:CovarianceState}}, X::MatNum; dims::Int = 1,
-                      active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
-    return fold_rows(partial_fit!, ce, X, dims, active_mask)
+                      amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
+    return fold_rows(partial_fit!, ce, X, dims, amsk)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-The `Covariance{<:Any, <:Any, <:FullMoment}` method of [`partial_fit!`](@ref) folds one observation into the state of the `cache` field. On the first call, it seeds that state.
+The `Covariance{<:Any, <:Any, <:FullDeviation}` method of [`partial_fit!`](@ref) folds one observation into the state of the `cache` field. On the first call, it seeds that state.
 
 # Algorithm
 
@@ -842,29 +841,29 @@ The `Covariance{<:Any, <:Any, <:FullMoment}` method of [`partial_fit!`](@ref) fo
  3. Fold `x` into the state, with the policy `ce.cvg` and the active mask.
  4. Rebuild the estimator with the new state in `cache` through [`rebuild_struct`](@ref), and return it.
 """
-function partial_fit!(ce::Covariance{<:Any, <:Any, <:FullMoment, <:Any, <:Any, <:Any,
+function partial_fit!(ce::Covariance{<:Any, <:Any, <:FullDeviation, <:Any, <:Any, <:Any,
                                      <:Option{<:CovarianceState}}, x::VecNum;
-                      active_mask::Option{<:AbstractVector{<:Bool}} = nothing)
+                      amsk::Option{<:AbstractVector{<:Bool}} = nothing)
     partial_fit_corrected(ce)
     state = covariance_state_seed(ce.cache, x, ce.cvg)
-    return rebuild_struct(ce, (; cache = partial_fit!(state, x, ce.cvg, active_mask)))
+    return rebuild_struct(ce, (; cache = partial_fit!(state, x, ce.cvg, amsk)))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-This is the fallback [`Covariance`](@ref) method of [`partial_fit!`](@ref). It refuses all moment algorithms except [`FullMoment`](@ref), and its error states the reason.
+This is the fallback [`Covariance`](@ref) method of [`partial_fit!`](@ref). It refuses all moment algorithms except [`FullDeviation`](@ref), and its error states the reason.
 
-[`SemiMoment`](@ref) clips the de-meaned returns at zero before the covariance, and its centre is a statistic of the whole sample. A change of the centre changes all past clips, and a past observation can go into or out of the downside. An incremental fit does not read a past observation again, so it cannot clip it again. Only the batch method gives the correct result.
+[`DownsideDeviation`](@ref) clips the de-meaned returns at zero before the covariance, and its centre is a statistic of the whole sample. A change of the centre changes all past clips, and a past observation can go into or out of the downside. An incremental fit does not read a past observation again, so it cannot clip it again. Only the batch method gives the correct result.
 """
 function partial_fit!(ce::Covariance{<:Any, <:Any, <:Any, <:Any, <:Any, <:Any,
                                      <:Option{<:CovarianceState}}, ::VecNum_MatNum;
                       kwargs...)
-    return throw(ArgumentError("an incremental covariance fit folds one observation into a Welford accumulator, which reproduces the `FullMoment` sample covariance alone. `$(typeof(ce.alg))` reads the whole sample at every observation, so use the batch method."))
+    return throw(ArgumentError("an incremental covariance fit folds one observation into a Welford accumulator, which reproduces the `FullDeviation` sample covariance alone. `$(typeof(ce.deviation))` reads the whole sample at every observation, so use the batch method."))
 end
 """
-    fold_spare(ce::Union{GeneralCovariance, Covariance}, spare, x::VecNum; active_mask = nothing)
+    fold_spare(ce::Union{GeneralCovariance, Covariance}, spare, x::VecNum; amsk = nothing)
     fold_spare(ce::Union{GeneralCovariance, Covariance}, spare, X::MatNum; dims::Int = 1,
-               active_mask = nothing)
+               amsk = nothing)
 
 Folds observations into a sample covariance that holds a state, and writes the new state into the arrays of a Spare State.
 
@@ -881,27 +880,25 @@ The fold of the first observation reads the old arrays and writes the spare ones
   - [`spare_covariance_step`](@ref)
 """
 function fold_spare(ce::Union{GeneralCovariance{<:Any, <:Any, <:CovarianceState},
-                              Covariance{<:Any, <:Any, <:FullMoment, <:Any, <:Any, <:Any,
+                              Covariance{<:Any, <:Any, <:FullDeviation, <:Any, <:Any, <:Any,
                                          <:CovarianceState}}, spare, X::MatNum;
-                    dims::Int = 1, active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing)
+                    dims::Int = 1, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
     first_fold(est, x; kwargs...) = fold_spare(est, spare, x; kwargs...)
-    return fold_rows(first_fold, ce, X, dims, active_mask)
+    return fold_rows(first_fold, ce, X, dims, amsk)
 end
 function fold_spare(ce::Union{GeneralCovariance{<:Any, <:Any, <:CovarianceState},
-                              Covariance{<:Any, <:Any, <:FullMoment, <:Any, <:Any, <:Any,
+                              Covariance{<:Any, <:Any, <:FullDeviation, <:Any, <:Any, <:Any,
                                          <:CovarianceState}}, spare, x::VecNum;
-                    active_mask::Option{<:AbstractVector{<:Bool}} = nothing)
+                    amsk::Option{<:AbstractVector{<:Bool}} = nothing)
     partial_fit_corrected(ce)
     cvg = coverage_policy(ce)
     state = covariance_state_seed(ce.cache, x, cvg)
     old = spare_field(spare_as(typeof(ce), spare), :cache)
-    return rebuild_struct(ce,
-                          (;
-                           cache = spare_covariance_step(cvg, state, old, x, active_mask)))
+    return rebuild_struct(ce, (; cache = spare_covariance_step(cvg, state, old, x, amsk)))
 end
 """
-    spare_covariance_step(cvg::Nothing, state::CovarianceState, old, x::VecNum, active_mask)
-    spare_covariance_step(cvg::CoveragePolicy, state::CovarianceState, old, x::VecNum, active_mask)
+    spare_covariance_step(cvg::Nothing, state::CovarianceState, old, x::VecNum, amsk)
+    spare_covariance_step(cvg::CoveragePolicy, state::CovarianceState, old, x::VecNum, amsk)
 
 Folds one observation into a [`CovarianceState`](@ref), and writes the new state into the arrays of an earlier one.
 
@@ -921,7 +918,7 @@ The policy selects the method.
   - `state`: The state before the observation.
   - `old`: The earlier state whose arrays the fold can write over, or `nothing`.
   - `x`: One observation, with one entry for each asset.
-  - `active_mask`: The active mask of the Asset Panel at this observation, or `nothing`.
+  - `amsk`: The active mask of the Asset Panel at this observation, or `nothing`.
 
 # Validation
 
@@ -938,19 +935,19 @@ The policy selects the method.
   - [`coverage_covariance_step!`](@ref)
 """
 function spare_covariance_step(::Nothing, state::CovarianceState, old, x::VecNum,
-                               active_mask::Option{<:AbstractVector{<:Bool}})
+                               amsk::Option{<:AbstractVector{<:Bool}})
     mu = spare_array(state.mu, spare_field(old, :mu))
     M = spare_array(state.M, spare_field(old, :M))
-    return covariance_step!(mu, M, state, inactive_as_nonfinite(x, active_mask))
+    return covariance_step!(mu, M, state, inactive_as_nonfinite(x, amsk))
 end
 function spare_covariance_step(cvg::CoveragePolicy, state::CovarianceState, old, x::VecNum,
-                               active_mask::Option{<:AbstractVector{<:Bool}})
+                               amsk::Option{<:AbstractVector{<:Bool}})
     @argcheck(length(x) == length(state.mu),
               DimensionMismatch("the observation must have one entry per asset, but the state describes $(length(state.mu)) assets and `x` has $(length(x)) entries."))
     now = state.cvg
-    valid, _ = coverage_valid(x, active_mask, now)
+    valid, _ = coverage_valid(x, amsk, now)
     if !all(valid)
-        return partial_fit!(spare_state(state, old), x, cvg, active_mask)
+        return partial_fit!(spare_state(state, old), x, cvg, amsk)
     end
     spare = spare_as(typeof(now), spare_field(old, :cvg))
     counts = CoverageCounts(spare_array(now.nu, spare_field(spare, :nu)),
@@ -960,11 +957,11 @@ function spare_covariance_step(cvg::CoveragePolicy, state::CovarianceState, old,
                             spare_value(now.shared, spare_field(spare, :shared)))
     mu = spare_array(state.mu, spare_field(old, :mu))
     M = spare_array(state.M, spare_field(old, :M))
-    return coverage_covariance_step!(mu, M, counts, state, x, valid, active_mask)
+    return coverage_covariance_step!(mu, M, counts, state, x, valid, amsk)
 end
 """
     Statistics.cov(
-        ce::Union{GeneralCovariance, Covariance{<:Any, <:Any, <:FullMoment}},
+        ce::Union{GeneralCovariance, Covariance{<:Any, <:Any, <:FullDeviation}},
         state::CovarianceState;
         strict::Bool = false
     ) -> MatNum
@@ -974,7 +971,7 @@ Read the covariance matrix of an incremental fit from a [`CovarianceState`](@ref
 
 The two-argument method reads a state that the caller holds. The one-argument method reads the state in the `cache` field of `ce`. The bias correction comes from the innermost `StatsBase.SimpleCovariance`, and [`partial_fit_corrected`](@ref) reads it.
 
-The one-argument method accepts all moment algorithms, not only [`FullMoment`](@ref). An estimator wrapped in [`Online`](@ref) holds a [`SampleBufferState`](@ref) and not a [`CovarianceState`](@ref). To read that state, the method runs the batch verb over the rows of the buffer, and all algorithms accept that. The method dispatches on what `cache` holds, so a [`SemiMoment`](@ref) estimator returns a result when a wrapper gave it a buffer. When it holds no state, [`partial_fit_cache`](@ref) refuses it with an error that names the cause.
+The one-argument method accepts all moment algorithms, not only [`FullDeviation`](@ref). An estimator wrapped in [`Online`](@ref) holds a [`SampleBufferState`](@ref) and not a [`CovarianceState`](@ref). To read that state, the method runs the batch verb over the rows of the buffer, and all algorithms accept that. The method dispatches on what `cache` holds, so a [`DownsideDeviation`](@ref) estimator returns a result when a wrapper gave it a buffer. When it holds no state, [`partial_fit_cache`](@ref) refuses it with an error that names the cause.
 
 # Mathematical definition
 
@@ -1033,7 +1030,7 @@ julia> cov(ce)
   - [`cov(ce::Covariance, X::MatNum; dims::Int = 1, mean = nothing, kwargs...)`](@ref)
 """
 function Statistics.cov(ce::Union{GeneralCovariance,
-                                  Covariance{<:Any, <:Any, <:FullMoment}},
+                                  Covariance{<:Any, <:Any, <:FullDeviation}},
                         state::CovarianceState; strict::Bool = false)
     return coverage_covariance(ce, coverage_policy(ce), state; strict = strict)
 end
@@ -1079,8 +1076,8 @@ This is the `Nothing` method of [`coverage_covariance`](@ref) for a state. `cov(
   - [`CovarianceState`](@ref)
 """
 function coverage_covariance(ce::Union{GeneralCovariance,
-                                       Covariance{<:Any, <:Any, <:FullMoment}}, ::Nothing,
-                             state::CovarianceState; kwargs...)
+                                       Covariance{<:Any, <:Any, <:FullDeviation}},
+                             ::Nothing, state::CovarianceState; kwargs...)
     k = state.n - partial_fit_corrected(ce)
     return k >= one(k) ? state.M ./ k : fill(convert(eltype(state.M), NaN), size(state.M))
 end
@@ -1099,7 +1096,7 @@ A pair of two admitted assets that share too few observations has no covariance,
   - [`coverage_divide`](@ref)
   - [`coverage_pair_covariance`](@ref)
 """
-function coverage_covariance(ce::Covariance{<:Any, <:Any, <:FullMoment},
+function coverage_covariance(ce::Covariance{<:Any, <:Any, <:FullDeviation},
                              cvg::CoveragePolicy, state::CovarianceState;
                              strict::Bool = false)
     counts = state.cvg
@@ -1228,7 +1225,7 @@ function Statistics.cov(ce::Union{GeneralCovariance, Covariance}; strict::Bool =
 end
 """
     Statistics.cor(ce::Union{GeneralCovariance,
-                             Covariance{<:Any, <:Any, <:FullMoment}},
+                             Covariance{<:Any, <:Any, <:FullDeviation}},
                    state::CovarianceState)
     Statistics.cor(ce::Union{GeneralCovariance, Covariance})
 
@@ -1257,7 +1254,7 @@ This method is the correlation form of `cov(ce)` with no data. It takes the same
   - [`partial_fit!`](@ref)
 """
 function Statistics.cor(ce::Union{GeneralCovariance,
-                                  Covariance{<:Any, <:Any, <:FullMoment}},
+                                  Covariance{<:Any, <:Any, <:FullDeviation}},
                         state::CovarianceState; strict::Bool = false)
     return coverage_correlation(Statistics.cor,
                                 coverage_covariance(ce, coverage_policy(ce), state;
@@ -1272,7 +1269,7 @@ end
     welford_folds(ce::StatsBase.CovarianceEstimator) -> Bool
     welford_folds(ce::StatsBase.SimpleCovariance) -> Bool
     welford_folds(ce::GeneralCovariance) -> Bool
-    welford_folds(ce::Covariance{<:Any, <:Any, <:FullMoment}) -> Bool
+    welford_folds(ce::Covariance{<:Any, <:Any, <:FullDeviation}) -> Bool
 
 Answers whether the Welford fold of a [`CovarianceState`](@ref) reproduces a covariance estimator.
 
@@ -1283,7 +1280,7 @@ The accumulator gives the full-moment sample covariance of `StatsBase.SimpleCova
 The method that Julia selects is the algorithm.
 
  1. On `StatsBase.SimpleCovariance`, return `true`.
- 2. On a [`GeneralCovariance`](@ref), and on a [`Covariance`](@ref) whose algorithm is [`FullMoment`](@ref), return `false` when [`partial_fit_admits`](@ref) refuses its centre or weights. Otherwise return the answer of its `ce`.
+ 2. On a [`GeneralCovariance`](@ref), and on a [`Covariance`](@ref) whose algorithm is [`FullDeviation`](@ref), return `false` when [`partial_fit_admits`](@ref) refuses its centre or weights. Otherwise return the answer of its `ce`.
  3. On every other estimator, return `false`.
 
 # Arguments
@@ -1309,16 +1306,16 @@ end
 function welford_folds(ce::GeneralCovariance)
     return partial_fit_admits(nothing, ce.w) && welford_folds(ce.ce)
 end
-function welford_folds(ce::Covariance{<:Any, <:Any, <:FullMoment})
+function welford_folds(ce::Covariance{<:Any, <:Any, <:FullDeviation})
     return partial_fit_admits(ce.me, ce.w) && welford_folds(ce.ce)
 end
 # Both fold when their inner estimator is the sample covariance. `Covariance` folds under
-# `FullMoment` alone: the `SemiMoment` clip is taken against the sample mean, so a past
+# `FullDeviation` alone: the `DownsideDeviation` clip is taken against the sample mean, so a past
 # observation's membership of the clipped set flips when the mean moves, and that arm falls
 # back to the default, which buffers wherever a wrapper gave it a buffer (see
 # [`supports_partial_fit`](@ref)).
 function supports_partial_fit(ce::Union{GeneralCovariance,
-                                        Covariance{<:Any, <:Any, <:FullMoment}})
+                                        Covariance{<:Any, <:Any, <:FullDeviation}})
     return isa(ce.cache, SampleBufferState) || welford_folds(ce)
 end
 export cov, cor

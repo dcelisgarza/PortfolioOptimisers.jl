@@ -4,11 +4,11 @@
     # An estimator with no fallback holds `fb = nothing`. The driver `optimise` in
     # `01_Base_Optimisation/05_InvestableUniverse.jl` returns the first answer before it builds
     # the fallback chain, so for `fb::Nothing` the compiler folds the test of the fallback, and
-    # the driver infers the type of the hook `_optimise` alone (#2101, #2103).
+    # the driver infers the type of the hook `optimise_once` alone (#2101, #2103).
     #
     # Many optimisers once carried a shortcut method of the form
     #
-    #     optimise(o::Opt{<:Any, …, Nothing}, args…; kwargs…) = _optimise(o, args…; kwargs…)
+    #     optimise(o::Opt{<:Any, …, Nothing}, args…; kwargs…) = optimise_once(o, args…; kwargs…)
     #
     # that went around the driver. The `Nothing` was positional, so each site re-encoded
     # "`fb` is type parameter k" by hand. `02_DiscreteFiniteAllocation.jl` miscounted: its
@@ -79,7 +79,7 @@
                                "PortfolioOptimisers")
     pkg_methods = filter(of_package, collect(methods(PortfolioOptimisers.optimise)))
     driver = which(PortfolioOptimisers.optimise,
-                   Tuple{PortfolioOptimisers.OptimisationEstimator})
+                   Tuple{PortfolioOptimisers.AbstractPortfolioOptimiser})
     @test driver in pkg_methods
     shortcuts = nothing_pins(pkg_methods)
     sites = [string(basename(string(m.file)), ":", m.line, " (", T.name.name, ", pins ",
@@ -91,7 +91,7 @@
     @test fieldnames(DiscreteAllocation) ==
           (:slv, :sc, :so, :wf, :unit, :sets, :strict, :fb)
     da_type(fb) = DiscreteAllocation{Any, Float64, Float64,
-                                     PortfolioOptimisers.JuMPWeightFinaliserFormulation,
+                                     PortfolioOptimisers.AbstractJuMPWeightFinaliserFormulation,
                                      LotUnit{Int}, Nothing, Bool, fb}
     no_fb = which(PortfolioOptimisers.optimise,
                   Tuple{da_type(Nothing), FiniteAllocationInput})

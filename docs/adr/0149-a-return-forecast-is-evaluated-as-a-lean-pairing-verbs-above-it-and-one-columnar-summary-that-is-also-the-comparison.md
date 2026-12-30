@@ -588,3 +588,9 @@ spread was `0.358`. The standard error is `0.356` with the pairs, and `0.504` wi
 A horizon of one keeps every bit. `summary.ppy` of a book is the number of windows in a year, and
 `ppy` of the evaluation and of its summary keeps the observations in a year. Issue
 [#3186](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3186) made the change.
+
+## Amendment (2026-12-29): the count of quadrature nodes is a rule (#2923)
+
+The field `tol` of `QuadratureSumDraws` moves into `ToleranceNodeCount(; tol = eps)`, the default of the
+field `nodes`. It takes the least count whose bound holds at `tol`, as before. A caller states a count,
+a rule with another tolerance, or a function of the largest angle.

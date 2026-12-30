@@ -139,7 +139,7 @@ Only the `ret` field changes. [`no_bounds_returns_estimator`](@ref) clears the l
 `opt`, the weight bounds and the risk bounds included, keeps its value. A vector of terms
 loses the bound of each term.
 
-[`NearOptimalCentering`](@ref) is the caller: its anchor sub-problems must range over the
+[`NearOptimalCentring`](@ref) is the caller: its anchor sub-problems must range over the
 whole frontier, so the return bound that shapes the user's own problem is removed from them.
 
 # Arguments
@@ -179,7 +179,7 @@ Repackages a [`ResolvedJuMPOptimiser`](@ref) into a [`JuMPOptimiser`](@ref).
 
 The function maps the fields of the bundle onto the fields of the optimiser: `pr` onto `pe`, and `fees`, `ret` and `sca` onto the fields of the same name. It maps the block Result of the owner, [`owner_block`](@ref) of `cbr`, onto the block `cbe` with [`constraint_block_from_resolved`](@ref), which holds the rename table of the block (`lcsr` to `lcse`, `ctr` to `cte`, …). Every other field of `opt` keeps its value. The list of fields comes from the fields of the bundle, so the function drops no field. The Investable Mask `imsk` has no field on the optimiser, and the function leaves it out.
 
-[`near_optimal_centering_setup`](@ref) calls it to build the optimiser of its sub-problems, while it gives the same `attrs` to [`assemble_jump_model!`](@ref). So the resolution runs once, and no sub-problem resolves a slot again. An optimiser holds one block, so the blocks after the first reach a sub-problem as the keyword `blocks` of the entry, from [`constraint_block_steps`](@ref).
+[`near_optimal_centring_setup`](@ref) calls it to build the optimiser of its sub-problems, while it gives the same `attrs` to [`assemble_jump_model!`](@ref). So the resolution runs once, and no sub-problem resolves a slot again. An optimiser holds one block, so the blocks after the first reach a sub-problem as the keyword `blocks` of the entry, from [`constraint_block_steps`](@ref).
 
 # Arguments
 
@@ -205,7 +205,7 @@ function jump_optimiser_from_attributes(opt::JuMPOptimiser, attrs::ResolvedJuMPO
     # Result maps onto the block through the rename table of the block.
     #
     # There is deliberately no inverse. A head that needs the bundle back keeps the `attrs` it
-    # already holds (both `NearOptimalCentering` heads do), because a reverse hand list is the
+    # already holds (both `NearOptimalCentring` heads do), because a reverse hand list is the
     # same drop the comment above records — only pointing the other way.
     rename = (; pr = :pe, cbr = :cbe)
     # `imsk` is the one bundle field with no field on the optimiser: it is the Investable
@@ -227,7 +227,7 @@ end
 
 Gives the blocks after the first of a resolved bundle, as the keyword `blocks` of a sub-problem on the reduced universe.
 
-A sub-problem of [`NearOptimalCentering`](@ref) solves on the prior and the rows that the bundle reduced, and its optimiser comes from [`jump_optimiser_from_attributes`](@ref). An optimiser holds one block, so this function gives the other blocks to the sub-problem through the keyword of the entry. Each entry holds the set viewed at the Investable Mask, its rows on the mask, and the prior Result of its block, as [`allocation_set_block_step`](@ref) gives them. So a sub-problem reads the reduced blocks, and it fits no prior of a set again.
+A sub-problem of [`NearOptimalCentring`](@ref) solves on the prior and the rows that the bundle reduced, and its optimiser comes from [`jump_optimiser_from_attributes`](@ref). An optimiser holds one block, so this function gives the other blocks to the sub-problem through the keyword of the entry. Each entry holds the set viewed at the Investable Mask, its rows on the mask, and the prior Result of its block, as [`allocation_set_block_step`](@ref) gives them. So a sub-problem reads the reduced blocks, and it fits no prior of a set again.
 
 # Arguments
 
@@ -242,7 +242,7 @@ A sub-problem of [`NearOptimalCentering`](@ref) solves on the prior and the rows
 
   - [`jump_optimiser_from_attributes`](@ref)
   - [`resolve_jump_optimiser`](@ref)
-  - [`near_optimal_centering_setup`](@ref)
+  - [`near_optimal_centring_setup`](@ref)
 """
 function constraint_block_steps(::Tuple{}, ::ResolvedJuMPOptimiser)
     return ()
@@ -294,7 +294,7 @@ Build a fully-processed [`JuMPOptimiser`](@ref) from raw configuration and retur
 
 Calls [`resolve_jump_optimiser`](@ref) then repackages the result via
 [`jump_optimiser_from_attributes`](@ref). Used where a processed optimiser is needed for
-inner sub-problems (e.g. [`NearOptimalCentering`](@ref)) while the `attrs` bundle is
+inner sub-problems (e.g. [`NearOptimalCentring`](@ref)) while the `attrs` bundle is
 reused directly by [`assemble_jump_model!`](@ref).
 
 # Arguments
@@ -324,7 +324,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Add weight bound and budget constraints to `model` from the optimiser's own budget group.
 
-[`UnconstrainedNearOptimalCentering`](@ref) reaches [`set_weight_constraints!`](@ref) through this method, because its centring solve adds the bounds of the block and no other row of it. The solve runs no MIP step, so the method passes the convex form of the net budget, [`convex_budget`](@ref). A [`BudgetCosts`](@ref) with `xbgt = true` then keeps the floor of the invested weights. Every other JuMP head adds its bounds and its budgets in phase 1 of its block, [`set_block_constraints!`](@ref), with the net budget of the head. Both routes pass the whole budget group (`bgt`, `sbgt`, `gbgt`) as one object, so a budget field cannot reach one head and miss the others.
+[`UnconstrainedNearOptimalCentring`](@ref) reaches [`set_weight_constraints!`](@ref) through this method, because its centring solve adds the bounds of the block and no other row of it. The solve runs no MIP step, so the method passes the convex form of the net budget, [`convex_budget`](@ref). A [`BudgetCosts`](@ref) with `xbgt = true` then keeps the floor of the invested weights. Every other JuMP head adds its bounds and its budgets in phase 1 of its block, [`set_block_constraints!`](@ref), with the net budget of the head. Both routes pass the whole budget group (`bgt`, `sbgt`, `gbgt`) as one object, so a budget field cannot reach one head and miss the others.
 
 # Arguments
 
@@ -357,7 +357,7 @@ One step of [`assemble_jump_model!`](@ref), dispatched on `r`: when `r` is `noth
 
 This is the one place the fee argument is positional. Every head reaches
 [`set_risk_constraints!`](@ref) through it, so a head cannot mis-order the list and lose the
-fees: unconstrained [`NearOptimalCentering`](@ref) did exactly that while it inlined the step.
+fees: unconstrained [`NearOptimalCentring`](@ref) did exactly that while it inlined the step.
 
 # Arguments
 
@@ -401,12 +401,12 @@ end
 """
     assemble_jump_model!(
         model::JuMP.Model,
-        optimiser::JuMPOptimisationEstimator,
+        optimiser::AbstractJuMPOptimisationEstimator,
         opt::JuMPOptimiser,
         attrs::ResolvedJuMPOptimiser,
         rd::Option{<:ReturnsResult},
         r::Option{<:RM_VecRM} = nothing,
-        obj::ObjectiveFunction = MinimumRisk(),
+        obj::AbstractObjectiveFunction = MinimumRisk(),
         b1::Option{<:MatNum} = nothing;
         blocks::Tuple = ()
     ) -> Nothing
@@ -463,7 +463,7 @@ when the optimiser solves its model once.
 # Arguments
 
   - $(arg_dict[:model])
-  - `optimiser::JuMPOptimisationEstimator`: Dispatch object for risk, tracking, and custom
+  - `optimiser::AbstractJuMPOptimisationEstimator`: Dispatch object for risk, tracking, and custom
     constraint builders, and the owner that the custom objective terms of the head get.
   - `opt::JuMPOptimiser`: Supplies the tracking errors `tr`, which the head binds to its
     rows, and the scalariser `sca` of the risk step.
@@ -475,7 +475,7 @@ when the optimiser solves its model once.
   - $(arg_dict[:rd])
   - `r::Option{<:RM_VecRM} = nothing`: Risk measure(s), or `nothing` to skip risk
     constraints and scalarisation (the [`RelaxedRiskBudgeting`](@ref) path).
-  - `obj::ObjectiveFunction = MinimumRisk()`: Objective used by the return constraints, and
+  - `obj::AbstractObjectiveFunction = MinimumRisk()`: Objective used by the return constraints, and
     by the custom objective terms of every block.
   - $(arg_dict[:b1_opt])
   - `blocks`: The blocks after the block of the head, the keyword `blocks` of
@@ -498,12 +498,13 @@ when the optimiser solves its model once.
   - [`RiskBudgeting`](@ref)
   - [`RelaxedRiskBudgeting`](@ref)
   - [`FactorRiskContribution`](@ref)
-  - [`NearOptimalCentering`](@ref)
+  - [`NearOptimalCentring`](@ref)
 """
-function assemble_jump_model!(model::JuMP.Model, optimiser::JuMPOptimisationEstimator,
+function assemble_jump_model!(model::JuMP.Model,
+                              optimiser::AbstractJuMPOptimisationEstimator,
                               opt::JuMPOptimiser, attrs::ResolvedJuMPOptimiser,
                               rd::Option{<:ReturnsResult}, r::Option{<:RM_VecRM} = nothing,
-                              obj::ObjectiveFunction = MinimumRisk(),
+                              obj::AbstractObjectiveFunction = MinimumRisk(),
                               b1::Option{<:MatNum} = nothing; blocks::Tuple = ())
     (; pr, fees, ret) = attrs
     cbr = owner_block(attrs.cbr)
@@ -586,7 +587,7 @@ pipe_block_field(::JuMPOptimiser)::Symbol = :cbe
 """
     reader_frames(opt::JuMPOptimiser, path::AbstractString, refit::Bool) -> ReturnsFrames
     group_frames(opt::JuMPOptimiser) -> ReturnsFrames
-    group_frames(est::JuMPOptimisationEstimator) -> ReturnsFrames
+    group_frames(est::AbstractJuMPOptimisationEstimator) -> ReturnsFrames
 
 Walk the readers of a JuMP head, for the warning of a forgotten raw reader and the gap rule of the head.
 
@@ -615,27 +616,27 @@ end
 function group_frames(opt::JuMPOptimiser)
     return field_frames(opt, "", refits_regression(opt.pe))
 end
-function group_frames(est::JuMPOptimisationEstimator)
+function group_frames(est::AbstractJuMPOptimisationEstimator)
     return field_frames(est, "", refits_regression(est.opt.pe))
 end
 """
     bind_data_benchmark(opt::JuMPOptimiser, rd::ReturnsResult)
-    bind_data_benchmark(est::JuMPOptimisationEstimator, rd::ReturnsResult)
-    bind_data_benchmark(est::RiskJuMPOptimisationEstimator, rd::ReturnsResult)
+    bind_data_benchmark(est::AbstractJuMPOptimisationEstimator, rd::ReturnsResult)
+    bind_data_benchmark(est::AbstractRiskJuMPOptimisationEstimator, rd::ReturnsResult)
 
 Bind every [`DataBenchmarkTracking`](@ref) of a JuMP optimiser to the benchmark of the rows it fits on.
 
 Each head calls this function after [`investable_view`](@ref), so the benchmark has the rows and the investable columns of the model. Every builder, every corner solve and every risk of a frontier then reads the bound benchmark. The constructor of each holder already refused a data benchmark beside a prior that states `x_src = ExcessSource()`, see [`assert_data_benchmark_prior`](@ref).
 
   - A [`JuMPOptimiser`](@ref) binds its tracking errors `tr`.
-  - A head binds its `opt`. A head with risk measures, a [`RiskJuMPOptimisationEstimator`](@ref), also binds its `r`.
+  - A head binds its `opt`. A head with risk measures, an [`AbstractRiskJuMPOptimisationEstimator`](@ref), also binds its `r`.
 
 Each rebuilds through its keyword constructor only when a field changes, so a head with no data benchmark comes back as itself.
 
 # Algorithm
 
  1. A [`JuMPOptimiser`](@ref) binds `opt.tr` to `rd` with [`bind_data_benchmark`](@ref), giving `tr`.
- 2. A head binds its `est.opt` with step 1, giving `opt`. A [`RiskJuMPOptimisationEstimator`](@ref) also binds `est.r`, giving `r`.
+ 2. A head binds its `est.opt` with step 1, giving `opt`. An [`AbstractRiskJuMPOptimisationEstimator`](@ref) also binds `est.r`, giving `r`.
  3. Return the object itself when every bound field is the field it replaces, by `===`.
  4. Otherwise rebuild the object with the bound fields through its keyword constructor, with [`rebuild_struct`](@ref).
 
@@ -658,11 +659,11 @@ function bind_data_benchmark(opt::JuMPOptimiser, rd::ReturnsResult)
     tr = bind_data_benchmark(opt.tr, rd)
     return tr === opt.tr ? opt : rebuild_struct(opt, (; tr = tr))
 end
-function bind_data_benchmark(est::JuMPOptimisationEstimator, rd::ReturnsResult)
+function bind_data_benchmark(est::AbstractJuMPOptimisationEstimator, rd::ReturnsResult)
     opt = bind_data_benchmark(est.opt, rd)
     return opt === est.opt ? est : rebuild_struct(est, (; opt = opt))
 end
-function bind_data_benchmark(est::RiskJuMPOptimisationEstimator, rd::ReturnsResult)
+function bind_data_benchmark(est::AbstractRiskJuMPOptimisationEstimator, rd::ReturnsResult)
     opt = bind_data_benchmark(est.opt, rd)
     r = bind_data_benchmark(est.r, rd)
     return if opt === est.opt && r === est.r
@@ -675,11 +676,11 @@ function ucs_risk_measure(opt::JuMPOptimiser, rd, pr)
     tr = ucs_risk_measure(opt.tr, rd, pr)
     return tr === opt.tr ? opt : rebuild_struct(opt, (; tr = tr))
 end
-function ucs_risk_measure(est::JuMPOptimisationEstimator, rd, pr)
+function ucs_risk_measure(est::AbstractJuMPOptimisationEstimator, rd, pr)
     opt = ucs_risk_measure(est.opt, rd, pr)
     return opt === est.opt ? est : rebuild_struct(est, (; opt = opt))
 end
-function ucs_risk_measure(est::RiskJuMPOptimisationEstimator, rd, pr)
+function ucs_risk_measure(est::AbstractRiskJuMPOptimisationEstimator, rd, pr)
     opt = ucs_risk_measure(est.opt, rd, pr)
     r = ucs_risk_measure(est.r, rd, pr)
     return if opt === est.opt && r === est.r

@@ -59,7 +59,7 @@ A name in `sets.dict[sets.xkey]` resolves to its position in that list, and the 
 
 A call with no returns data, `rd = nothing`, has no columns to name, so it checks nothing. A solve on a precomputed prior is the case. The estimator method walks the tree of `est` and checks each universe that it finds. The walk follows the fields that [`asset_axis_fields`](@ref) names, because a universe in such a field names the columns of `rd`. A prior that fits a child on the factor returns names that child in [`factor_axis_fields`](@ref), and the walk checks the universes of the child against `rd.nf`. The walk stops at these values:
 
-  - A nested optimisation head, an [`OptimisationEstimator`](@ref). A meta-optimiser gives each inner head returns data of its own, and the head checks its tree against that data at its own entry.
+  - A nested optimisation head, an [`AbstractPortfolioOptimiser`](@ref). A meta-optimiser gives each inner head returns data of its own, and the head checks its tree against that data at its own entry.
   - A [`TimeDependent`](@ref) schedule. Its entries resolve at each fold, against the universe of that fold.
   - A result, or any value that is not an estimator or an algorithm. A result is data, and it holds no configuration to resolve.
 
@@ -279,7 +279,7 @@ Handle one value of a field in the walk of [`universe_axis_children!`](@ref).
 
 The method that Julia selects on the type of `x` is the algorithm.
 
- 1. An [`OptimisationEstimator`](@ref) or a [`TimeDependent`](@ref): return, for the reasons that [`assert_universe_axis_order`](@ref) states.
+ 1. An [`AbstractPortfolioOptimiser`](@ref) or a [`TimeDependent`](@ref): return, for the reasons that [`assert_universe_axis_order`](@ref) states.
  2. An estimator, an algorithm or a covariance estimator: walk it with `universe_axis_children!`, through `Base.inferencebarrier`. A [`UniverseSets`](@ref) is an estimator, and that method checks it.
  3. A vector of estimators or algorithms: visit each element.
  4. Any other value: return.
@@ -304,7 +304,8 @@ The method that Julia selects on the type of `x` is the algorithm.
   - [`assert_universe_axis_order`](@ref)
 """
 function universe_axis_visit!(::IdSet{UniverseSets},
-                              ::Union{OptimisationEstimator, TimeDependent}, ::UniverseAxes)
+                              ::Union{AbstractPortfolioOptimiser, TimeDependent},
+                              ::UniverseAxes)
     return nothing
 end
 function universe_axis_visit!(seen::IdSet{UniverseSets},

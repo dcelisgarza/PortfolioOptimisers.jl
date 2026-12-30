@@ -722,7 +722,7 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
         # An asset with no observed price in the training window gets no fill value, so it
         # takes no entry in the result and is left untouched at apply time.
         @test string.(res.nx) == ["b", "c"]
-        @test res.v == [3.0, 12.0]
+        @test res.vals == [3.0, 12.0]
 
         applied = apply_preprocessing(res, te)
         # `c` has no observed price in the test window at all, so its three missing entries
@@ -923,7 +923,7 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
     end
 
     @testset "MissingDataFilter fits its universe to a fixed point (#1758)" begin
-        @test MissingDataFilter().alg isa FixedPointFilter
+        @test MissingDataFilter().pass isa FixedPointFilter
         ts10 = collect(Date(2020, 1, 1):Day(1):Date(2020, 1, 10))
         # `c` misses 4 of 10 observations, which col_t = 0.4 admits. The row filter drops
         # the first three, where `a` and `b` miss, and over the 7 that stay `c` misses 4.
@@ -931,7 +931,7 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
              103 53 NaN; 104 54 77; 105 55 78; 106 56 79]
         pr = PricesResult(; X = TimeArray(ts10, M, [:a, :b, :c]))
         fp = MissingDataFilter(; col_t = 0.4, row_t = 1 // 3)
-        sp = MissingDataFilter(; col_t = 0.4, row_t = 1 // 3, alg = SinglePassFilter())
+        sp = MissingDataFilter(; col_t = 0.4, row_t = 1 // 3, pass = SinglePassFilter())
         rsp = fit_preprocessing(sp, pr)
         @test rsp.nx == [:a, :b, :c]
         psp = apply_preprocessing(rsp, pr)
@@ -961,7 +961,7 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
         @test rr.nx == [:a, :b, :d]
         @test TimeSeries.timestamp(apply_preprocessing(rr, prr).X) == ts10[4:10]
         rs = fit_preprocessing(MissingDataFilter(; col_t = 0.4, row_t = 1 // 3,
-                                                 alg = SinglePassFilter()), prr)
+                                                 pass = SinglePassFilter()), prr)
         @test rs.nx == [:a, :b, :c, :d]
         @test TimeSeries.timestamp(apply_preprocessing(rs, prr).X) ==
               ts10[[4, 5, 6, 8, 9, 10]]
@@ -971,7 +971,7 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
         for thr in (0.3, 0.4, 0.5, 1.0)
             @test fit_preprocessing(MissingDataFilter(; col_t = thr), pr).nx ==
                   fit_preprocessing(MissingDataFilter(; col_t = thr,
-                                                      alg = SinglePassFilter()), pr).nx
+                                                      pass = SinglePassFilter()), pr).nx
         end
 
         # The fixed point runs the row filter in the fit, so a row filter that keeps no
@@ -983,7 +983,7 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
                                                                                           row_t = 0.0),
                                                                         prz)
         rz = fit_preprocessing(MissingDataFilter(; col_t = 0.5, row_t = 0.0,
-                                                 alg = SinglePassFilter()), prz)
+                                                 pass = SinglePassFilter()), prz)
         @test rz.nx == [:a, :b]
         @test_throws PortfolioOptimisers.IsEmptyError apply_preprocessing(rz, prz)
 
@@ -1021,7 +1021,7 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
         @test !occursin("have no observation", e.msg)
 
         # A new rule plugs in through `fit_universe`.
-        @test fit_preprocessing(MissingDataFilter(; alg = KeepLastAsset()), pr).nx == [:c]
+        @test fit_preprocessing(MissingDataFilter(; pass = KeepLastAsset()), pr).nx == [:c]
     end
 
     @testset "price_jumps and PriceJumpFilter (#1990)" begin
@@ -1041,7 +1041,7 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
         @test js isa Vector{PriceJump{Symbol, Date, Date, Float64}}
         @test getproperty.(js, :asset) == [:a, :b, :b]
         @test getproperty.(js, :previous) == ts[[1, 2, 3]]
-        @test getproperty.(js, :timestamp) == ts[[3, 3, 4]]
+        @test getproperty.(js, :ts) == ts[[3, 3, 4]]
         @test getproperty.(js, :ratio) == [0.19, 10.0, 0.1]
         # A factor just below the move of `c` finds its three moves.
         @test count(j -> j.asset === :c, price_jumps(X; factor = 4.99)) == 3
@@ -1322,7 +1322,7 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
 
         @testset "CatchUpGapReturn books the move on the observation that ends the gap" begin
             base = prices_to_returns(Zg)
-            got = prices_to_returns(Zg; gap_return_alg = CatchUpGapReturn())
+            got = prices_to_returns(Zg; gap_return = CatchUpGapReturn())
             rB = view(got.X, :, 2)
             # The Held Gap shortens from k + 1 = 3 to k = 2: the two unpriced observations
             # stay non-finite and the re-pricing observation carries the whole move. The
@@ -1339,15 +1339,13 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
             @test view(got.X, :, 1) == view(base.X, :, 1)
 
             # The log branch reads the same pair of prices through the same arithmetic.
-            glog = prices_to_returns(Zg; ret_method = :log,
-                                     gap_return_alg = CatchUpGapReturn())
+            glog = prices_to_returns(Zg; ret_method = :log, gap_return = CatchUpGapReturn())
             @test glog.X[5, 2] == log1p((24.0 - 21.0) / 21.0)
             @test PortfolioOptimisers.gap_return_value(:log, 24.0, 21.0) ==
                   log1p(PortfolioOptimisers.gap_return_value(:simple, 24.0, 21.0))
 
             # Under `padding` the padded row stays untouched for every asset.
-            gpad = prices_to_returns(Zg; padding = true,
-                                     gap_return_alg = CatchUpGapReturn())
+            gpad = prices_to_returns(Zg; padding = true, gap_return = CatchUpGapReturn())
             @test all(!isfinite, view(gpad.X, 1, :))
             @test findall(!isfinite, view(gpad.X, :, 2)) == [1, 2, 4, 5, 8]
             @test gpad.X[6, 2] ≈ 24 / 21 - 1
@@ -1355,7 +1353,7 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
 
         @testset "the driver freezes what the algorithm has no licence to write" begin
             base = prices_to_returns(Zg)
-            rogue = prices_to_returns(Zg; gap_return_alg = RogueGapReturn())
+            rogue = prices_to_returns(Zg; gap_return = RogueGapReturn())
             # `RogueGapReturn` answers every cell with -99.0. Only the three writable cells
             # of B take it; everything else is exactly what the default rule computed.
             @test findall(==(-99.0), rogue.X) == CartesianIndex.([3, 4, 5], 2)
@@ -1365,24 +1363,24 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
 
         @testset "the default rule is bit-identical, and a contradicted algorithm informs" begin
             base = prices_to_returns(Zg)
-            @test isequal(prices_to_returns(Zg; gap_return_alg = nothing).X, base.X)
+            @test isequal(prices_to_returns(Zg; gap_return = nothing).X, base.X)
 
             # A gapless table admits no cell, so the writable set is provably empty. That is
             # an `@info`, not a refusal and not a warning: the returns it computed are
             # correct, they are simply the default's.
             clean = TimeArray(gts, hcat(pA, pA .+ 1), ["A", "B"])
             got = @test_logs (:info,) match_mode=:any prices_to_returns(clean;
-                                                                        gap_return_alg = CatchUpGapReturn())
+                                                                        gap_return = CatchUpGapReturn())
             @test isequal(got.X, prices_to_returns(clean).X)
         end
 
         @testset "PricesToReturns carries the algorithm" begin
-            @test isnothing(PricesToReturns().gap_return_alg)
-            ptr = PricesToReturns(; gap_return_alg = CatchUpGapReturn())
-            @test isa(ptr.gap_return_alg, CatchUpGapReturn)
+            @test isnothing(PricesToReturns().gap_return)
+            ptr = PricesToReturns(; gap_return = CatchUpGapReturn())
+            @test isa(ptr.gap_return, CatchUpGapReturn)
             pg = PricesResult(; X = Zg)
             @test isequal(apply_preprocessing(ptr, pg).X,
-                          prices_to_returns(Zg; gap_return_alg = CatchUpGapReturn()).X)
+                          prices_to_returns(Zg; gap_return = CatchUpGapReturn()).X)
             @test fit_preprocessing(ptr, pg) === ptr
         end
 
@@ -1399,7 +1397,7 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
             @test prices_to_returns(Zz; ret_method = :log).X[1:2, 1] == [-Inf, Inf]
             @test !any(PortfolioOptimisers.gap_return_writable(pz, base.X[:, 1]))
             rogue = @test_logs (:info,) match_mode=:any prices_to_returns(Zz;
-                                                                          gap_return_alg = RogueGapReturn())
+                                                                          gap_return = RogueGapReturn())
             @test isequal(rogue.X, base.X)
 
             # A zero price beside a gap. Only the two returns that read the gapped price
@@ -1408,7 +1406,7 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
             Zzg = TimeArray(zts, hcat(pzg, [1.0, 2, 3, 4]), ["A", "B"])
             rzg = prices_to_returns(Zzg).X[:, 1]
             @test findall(PortfolioOptimisers.gap_return_writable(pzg, rzg)) == [2, 3]
-            @test isequal(prices_to_returns(Zzg; gap_return_alg = RogueGapReturn()).X[:, 1],
+            @test isequal(prices_to_returns(Zzg; gap_return = RogueGapReturn()).X[:, 1],
                           [-1.0, -99.0, -99.0])
         end
 
@@ -1416,7 +1414,7 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
             p32 = Float32[100, NaN, NaN, 110, 121, 133.1]
             Z32 = TimeArray(Date(2020, 1, 1):Day(1):Date(2020, 1, 6),
                             hcat(p32, Float32[1, 2, 3, 4, 5, 6]), ["A", "B"])
-            r32 = prices_to_returns(Z32; gap_return_alg = CatchUpGapReturn())
+            r32 = prices_to_returns(Z32; gap_return = CatchUpGapReturn())
             @test eltype(r32.X) == Float32
             @test findall(!isfinite, view(r32.X, :, 1)) == [1, 2]
             @test r32.X[3, 1] ===
@@ -1426,7 +1424,7 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
 
         @testset "an algorithm that returns the wrong length is refused" begin
             @test_throws DimensionMismatch prices_to_returns(Zg;
-                                                             gap_return_alg = ShortGapReturn())
+                                                             gap_return = ShortGapReturn())
         end
     end
     @testset "prices_to_returns validation" begin
@@ -1444,8 +1442,7 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
         # the arithmetic of a return, so the estimator carries three such fields and the
         # verb takes three keywords beside the carrier it converts. The fourth field is
         # the partial-fit state ADR 0106 admits, which no keyword of the verb names.
-        @test fieldnames(PricesToReturns) ==
-              (:ret_method, :padding, :gap_return_alg, :cache)
+        @test fieldnames(PricesToReturns) == (:ret_method, :padding, :gap_return, :cache)
         tsc = collect(Date(2020, 1, 1):Day(1):Date(2020, 1, 5))
         Xc = TimeArray(tsc, [10.0 30.0; 11.0 31.0; 12.0 32.0; 13.0 33.0; 14.0 34.0],
                        [:A, :B])
@@ -1907,13 +1904,13 @@ const ORACLE_RAND_WINSORISE_W = [0.9167957292444923 -0.2346415855536521 NaN -1.8
 @testset "The five members reproduce the oracle" begin
     # The three-observation panel, read with no weights, with a mask, and with a weight and a
     # classification.
-    @test oracle_matrix(cross_sectional_transform(CrossSectionalWinsoriser(; low = 0.1,
-                                                                           high = 0.9),
+    @test oracle_matrix(cross_sectional_transform(CrossSectionalWinsoriser(; lb = 0.1,
+                                                                           ub = 0.9),
                                                   DOC_X), ORACLE_WINSORISE, "WINSORISE")
-    @test oracle_matrix(cross_sectional_transform(CrossSectionalWinsoriser(; low = 0.1,
-                                                                           high = 0.9),
-                                                  DOC_X; w = DOC_MASK_W),
-                        ORACLE_WINSORISE_W, "WINSORISE_W")
+    @test oracle_matrix(cross_sectional_transform(CrossSectionalWinsoriser(; lb = 0.1,
+                                                                           ub = 0.9), DOC_X;
+                                                  w = DOC_MASK_W), ORACLE_WINSORISE_W,
+                        "WINSORISE_W")
     @test oracle_matrix(cross_sectional_transform(CrossSectionalTanhShrinker(), DOC_X),
                         ORACLE_TANH, "TANH")
     @test oracle_matrix(cross_sectional_transform(CrossSectionalTanhShrinker(), DOC_X;
@@ -1984,7 +1981,7 @@ end
                                                     w = w),
                           naive_gaussian_rank(RAND_X, w, true))
         @test same_matrix(cross_sectional_transform(CrossSectionalGaussianRank(;
-                                                                               scale = false),
+                                                                               scaled = false),
                                                     RAND_X; w = w),
                           naive_gaussian_rank(RAND_X, w, false))
     end
@@ -2085,8 +2082,8 @@ end
     # The band edges are the type-7 sample quantiles of the estimation set. Measured: the
     # written-out quantile agrees with the clip to 8.9e-16.
     for w in (nothing, RAND_W), (lo, hi) in ((0.0, 1.0), (0.1, 0.9), (0.37, 0.61))
-        Y = cross_sectional_transform(CrossSectionalWinsoriser(; low = lo, high = hi),
-                                      RAND_X; w = w)
+        Y = cross_sectional_transform(CrossSectionalWinsoriser(; lb = lo, ub = hi), RAND_X;
+                                      w = w)
         for t in axes(RAND_X, 1)
             x, _, _, E = hand_rows(RAND_X, w, t)
             isempty(E) && continue
@@ -2109,7 +2106,7 @@ end
         for scale in (true, false)
             @test same_matrix(cross_sectional_transform(CrossSectionalGaussianRank(;
                                                                                    min_group_size = mgs,
-                                                                                   scale = scale),
+                                                                                   scaled = scale),
                                                         RAND_X; w = w, groups = RAND_G),
                               hand_grouped_gaussian(RAND_X, w, RAND_G, mgs, scale))
         end
@@ -2120,8 +2117,8 @@ end
     # A weight of zero removes an asset from every statistic. Winsorising with the mask must
     # therefore differ from winsorising without it exactly where the excluded asset would
     # have moved a percentile.
-    Y0 = cross_sectional_transform(CrossSectionalWinsoriser(; low = 0.1, high = 0.9), DOC_X)
-    Y1 = cross_sectional_transform(CrossSectionalWinsoriser(; low = 0.1, high = 0.9), DOC_X;
+    Y0 = cross_sectional_transform(CrossSectionalWinsoriser(; lb = 0.1, ub = 0.9), DOC_X)
+    Y1 = cross_sectional_transform(CrossSectionalWinsoriser(; lb = 0.1, ub = 0.9), DOC_X;
                                    w = DOC_MASK_W)
     @test Y0[2, :] != Y1[2, :]
     @test Y0[1, [1, 3, 4]] == Y1[1, [1, 3, 4]]
@@ -2224,7 +2221,7 @@ end
         end
     end
     # `scale = false` recentres and stops, so the scale is whatever the ranks give.
-    Y = cross_sectional_transform(CrossSectionalGaussianRank(; scale = false), RAND_X)
+    Y = cross_sectional_transform(CrossSectionalGaussianRank(; scaled = false), RAND_X)
     idx = [i for i in axes(RAND_X, 2) if isfinite(RAND_X[1, i])]
     @test isapprox(sum(Y[1, i] for i in idx) / length(idx), 0.0; atol = 1e-12)
     @test !isapprox(sqrt(sum(Y[1, i]^2 for i in idx) / (length(idx) - 1)), 1.0; atol = 1e-6)
@@ -2252,8 +2249,8 @@ end
                                            Float32[1.0 2.0 3.0])) === Float32
     @test eltype(cross_sectional_transform(CrossSectionalStandardiser(), [1 2 3; 4 5 6])) ===
           Float64
-    @test eltype(cross_sectional_transform(CrossSectionalWinsoriser(; low = 0.1f0,
-                                                                    high = 0.9f0),
+    @test eltype(cross_sectional_transform(CrossSectionalWinsoriser(; lb = 0.1f0,
+                                                                    ub = 0.9f0),
                                            Float32[1.0 2.0 3.0])) === Float32
     # A weight matrix widens the answer when it is wider than the data.
     @test eltype(cross_sectional_transform(CrossSectionalStandardiser(),
@@ -2262,9 +2259,9 @@ end
 end
 
 @testset "Constructors refuse what their validation states" begin
-    @test_throws DomainError CrossSectionalWinsoriser(; low = 0.9, high = 0.1)
-    @test_throws DomainError CrossSectionalWinsoriser(; low = -0.1, high = 0.9)
-    @test_throws DomainError CrossSectionalWinsoriser(; low = 0.1, high = 1.1)
+    @test_throws DomainError CrossSectionalWinsoriser(; lb = 0.9, ub = 0.1)
+    @test_throws DomainError CrossSectionalWinsoriser(; lb = -0.1, ub = 0.9)
+    @test_throws DomainError CrossSectionalWinsoriser(; lb = 0.1, ub = 1.1)
     @test_throws DomainError CrossSectionalTanhShrinker(; knee = 0.0)
     @test_throws DomainError CrossSectionalTanhShrinker(; knee = Inf)
     @test_throws DomainError CrossSectionalTanhShrinker(; atol = -1.0)
@@ -2277,10 +2274,10 @@ end
     @test_throws DomainError CrossSectionalGaussianRank(; atol = Inf)
     @test_throws DomainError CrossSectionalPercentileRank(; min_group_size = 0)
     # The keyword constructors reach the same objects the positional ones do.
-    @test CrossSectionalWinsoriser().low == 0.01
+    @test CrossSectionalWinsoriser().lb == 0.01
     @test CrossSectionalTanhShrinker().knee == 3.0
     @test CrossSectionalStandardiser().min_group_size == 8
-    @test CrossSectionalGaussianRank().scale
+    @test CrossSectionalGaussianRank().scaled
     @test CrossSectionalPercentileRank().min_group_size == 8
 end
 
@@ -2343,7 +2340,7 @@ end
     # what OneHotExposure and descriptor_field_values answer for the same cell.
     filled = asset_panel([CategoricalPanelInput(; name = "sector",
                                                 vals = ["a" "b" missing; missing "a" "a"],
-                                                alg = ForwardPanelFill(; val = "b"))];
+                                                fill = ForwardPanelFill(; val = "b"))];
                          amsk = trues(2, 3), emsk = trues(2, 3))
     @test cross_sectional_groups(filled, "sector") ==
           [1 2 PortfolioOptimisers.CS_MISSING_GROUP;
@@ -2759,7 +2756,7 @@ end
     @test res.nx == [:A, :B, :C, :D]
     # C is delisted after its last price, so the window ends outside its listing and C gets
     # no seed (#1330). It keeps its entry.
-    @test isequal(res.v, [122.0, 205.0, missing, missing])
+    @test isequal(res.vals, [122.0, 205.0, missing, missing])
     Xc = values(pgf_970_quiet_apply(res, pr).X)
     @test isequal(Xc[:, 4], X[:, 4])
     # The k = 2 interior gap takes the last priced observation, and nothing else moved.
@@ -2776,7 +2773,7 @@ end
     @test resm.fill === MedianValue()
     # A statistic has no price of D to reduce, so D gets no entry.
     @test resm.nx == [:A, :B, :C]
-    @test resm.v[1] ≈ 111.0
+    @test resm.vals[1] ≈ 111.0
     Xm = values(pgf_970_quiet_apply(resm, pr).X)
     @test Xm[4:5, 1] ≈ [111.0, 111.0]
     Rm = pgf_970_returns(Xm)
@@ -2827,10 +2824,10 @@ end
     # tail states a span of its own — the public `AbstractMatrix{Bool}` bound, which is where a
     # caller's listing calendar enters — saying the asset is listed throughout it.
     res = fit_preprocessing(PriceGapFill(), pgf_970_carrier(X[1:3, :]))
-    @test res.v[1] == 102.0
+    @test res.vals[1] == 102.0
     # The result records where the training window ended, which is what tells a replay
     # whether the seed precedes the window it is written onto.
-    @test res.te == Date(2020, 1, 3)
+    @test res.ts_last == Date(2020, 1, 3)
     tail = copy(X[4:8, :])
     # A deliberately different in-window price: were the fill reading the window rather than the
     # seed, the two gapped observations would take 120.0 and not 102.0.
@@ -2839,7 +2836,7 @@ end
     @test PortfolioOptimisers.gap_fill_span(span, tail, false) === span
     # Every observation of the tail follows the training window, so the seed applies from
     # its first row.
-    PortfolioOptimisers.gap_fill_column!(res.fill, tail, span, 1, res.v[1], 1)
+    PortfolioOptimisers.gap_fill_column!(res.fill, tail, span, 1, res.vals[1], 1)
     @test tail[1:2, 1] == [102.0, 102.0]
     @test tail[3:5, 1] == X[6:8, 1]
     # Once the window observes a price of its own, the convention tracks it: a later gap fills
@@ -2886,8 +2883,8 @@ end
     @test all(isnan, values(w.X)[1:2, 1])
     res = fit_preprocessing(PriceGapFill(), w)
     a = findfirst(==(:A), res.nx)
-    @test res.v[a] == 111.0
-    @test res.te == Date(2020, 1, 12)
+    @test res.vals[a] == 111.0
+    @test res.ts_last == Date(2020, 1, 12)
     # On the training window the two leading cells stay a Held Gap: no price precedes them.
     # Every later cell of the column is observed, and the other columns are untouched.
     Xw = values(apply_preprocessing(res, w).X)
@@ -2904,8 +2901,8 @@ end
     # A window that follows the training window is seeded exactly as ADR 0130 describes: its
     # leading in-span gap takes the last training price.
     head = fit_preprocessing(PriceGapFill(), PortfolioOptimisers.port_opt_view(pr, 1:4))
-    @test head.te == Date(2020, 1, 4)
-    @test head.v[findfirst(==(:A), head.nx)] == 103.0
+    @test head.ts_last == Date(2020, 1, 4)
+    @test head.vals[findfirst(==(:A), head.nx)] == 103.0
     Xt = values(apply_preprocessing(head, w).X)
     @test Xt[1:2, 1] == [103.0, 103.0]
     @test Xt[3:8, 1] == P[7:12, 1]
@@ -2913,8 +2910,8 @@ end
     # are not seeded, and the rows after it are. Fitted on 1:5, applied to 4:8, the gap at row
     # 5 (at the training end) stays, and the gap at row 6 (after it) takes the seed.
     mid = fit_preprocessing(PriceGapFill(), PortfolioOptimisers.port_opt_view(pr, 1:5))
-    @test mid.te == Date(2020, 1, 5)
-    @test mid.v[findfirst(==(:A), mid.nx)] == 103.0
+    @test mid.ts_last == Date(2020, 1, 5)
+    @test mid.vals[findfirst(==(:A), mid.nx)] == 103.0
     ov = PortfolioOptimisers.port_opt_view(pr, 5:8)
     Xo = values(apply_preprocessing(mid, ov).X)
     @test isnan(Xo[1, 1])
@@ -2931,7 +2928,7 @@ end
     # fitted on is the meaning of fitted state, so the leading in-span gap takes the median.
     resm = fit_preprocessing(PriceGapFill(; fill = MedianValue()), w)
     Xm = values(apply_preprocessing(resm, w).X)
-    @test Xm[1:2, 1] == fill(resm.v[findfirst(==(:A), resm.nx)], 2)
+    @test Xm[1:2, 1] == fill(resm.vals[findfirst(==(:A), resm.nx)], 2)
     # The walk itself: before `t0` a gap no observed price precedes stays a gap, from `t0` on
     # the seed is the carry, and an observed price replaces it either side of `t0`.
     col = [NaN, NaN, 130.0, NaN, NaN, NaN]
@@ -3085,11 +3082,11 @@ end
     held = fit_preprocessing(PriceGapFill(), pr)
     @test held.nx == [:a, :b, :c]
     # The window ends after the delisting of `c`, so its carried seed is retired (#1330).
-    @test isequal(held.v, [103.0, missing, missing])
-    @test held.te == Date(2020, 1, 3)
+    @test isequal(held.vals, [103.0, missing, missing])
+    @test held.ts_last == Date(2020, 1, 3)
     med = fit_preprocessing(PriceGapFill(; fill = MedianValue()), pr)
     @test med.nx == [:a, :c]
-    @test med.v == [median([100.0, 103.0]), median([5.0, 6.0])]
+    @test med.vals == [median([100.0, 103.0]), median([5.0, 6.0])]
     @test PortfolioOptimisers.gap_fill_seed(CarriedPrice(), [1.0, 2.0, 7.0], true) == 7.0
     @test PortfolioOptimisers.gap_fill_seed(MeanValue(), [1.0, 2.0, 6.0], true) == 3.0
     # An absence after the last price retires a carried seed, and does not touch a statistic.
@@ -3122,7 +3119,7 @@ end
                         span = listing_span(P32))
     for fill in (CarriedPrice(), MedianValue())
         res32 = fit_preprocessing(PriceGapFill(; fill = fill), pr32)
-        @test eltype(res32.v) == Float32
+        @test eltype(res32.vals) == Float32
         @test eltype(values(pgf_970_quiet_apply(res32, pr32).X)) == Float32
     end
     Pm = Union{Missing, Float64}[1.0 missing; missing 2.0; 3.0 4.0]
@@ -3152,23 +3149,23 @@ a later window fills as the same rows of the full clock do, and that the online 
     res = fit_preprocessing(PriceGapFill(), PortfolioOptimisers.port_opt_view(full, 1:3))
     # The asset stays in the result, but row 3 is an absence after its last price.
     @test res.nx == [:A]
-    @test isequal(res.v, [missing])
+    @test isequal(res.vals, [missing])
     later = pgf_970_quiet_apply(res, PortfolioOptimisers.port_opt_view(full, 4:6))
     @test isequal(vec(values(later.X)), [NaN, 12.0, 13.0])
     @test isequal(vec(values(pgf_970_quiet_apply(res, full).X)), vec(P))
     # The last price lies before an absence inside the training window, and the window ends
     # inside the listing again: the seed would still cross the absence.
     res4 = fit_preprocessing(PriceGapFill(), PortfolioOptimisers.port_opt_view(full, 1:4))
-    @test isequal(res4.v, [missing])
+    @test isequal(res4.vals, [missing])
     # With no absence after the last price, the seed stays.
     res2 = fit_preprocessing(PriceGapFill(), PortfolioOptimisers.port_opt_view(full, 1:2))
-    @test res2.v == [11.0]
+    @test res2.vals == [11.0]
     # A statistic carries no price, so an absence does not retire it.
     @test fit_preprocessing(PriceGapFill(; fill = MedianValue()),
-                            PortfolioOptimisers.port_opt_view(full, 1:3)).v == [10.5]
+                            PortfolioOptimisers.port_opt_view(full, 1:3)).vals == [10.5]
     # A carrier that states no span states no absence, so the seed stays.
     nospan = PricesResult(; X = TimeArray(collect(ts)[1:3], P[1:3, :], [:A]))
-    @test fit_preprocessing(PriceGapFill(), nospan).v == [11.0]
+    @test fit_preprocessing(PriceGapFill(), nospan).vals == [11.0]
     @test PortfolioOptimisers.gap_fill_open(span, 1, 2) === false
     @test PortfolioOptimisers.gap_fill_open(span, 1, 4) === true
     @test PortfolioOptimisers.gap_fill_open(nothing, 1, 2) === true
@@ -3180,7 +3177,7 @@ a later window fills as the same rows of the full clock do, and that the online 
                                                     PortfolioOptimisers.port_opt_view(full,
                                                                                       4:6))[2]
     @test isequal(vec(values(blk.X)), [NaN, 12.0, 13.0])
-    @test isequal(fit_preprocessing(est).v, [missing])
+    @test isequal(fit_preprocessing(est).vals, [missing])
     rng = StableRNG(1330)
     for trial in 1:800
         nobs, nas = rand(rng, 2:10), rand(rng, 1:3)
@@ -3207,12 +3204,12 @@ a later window fills as the same rows of the full clock do, and that the online 
         @test isequal(vcat(values(a[2].X), values(b[2].X)),
                       values(pgf_970_quiet_apply(bres, full).X))
         @test isequal(fit_preprocessing(b[1]).nx, bres.nx)
-        @test isequal(fit_preprocessing(b[1]).v, bres.v)
+        @test isequal(fit_preprocessing(b[1]).vals, bres.vals)
         h2 = PortfolioOptimisers.partial_fit!(PriceGapFill(),
                                               PortfolioOptimisers.port_opt_view(full,
                                                                                 (k + 1):nobs))
         m = PortfolioOptimisers.merge_states(a[1].cache, h2.cache)
-        @test isequal(m.v, b[1].cache.v)
+        @test isequal(m.vals, b[1].cache.vals)
         @test m.held == b[1].cache.held
     end
 end
@@ -3233,7 +3230,7 @@ the batch replay matches the online step on the two windows of the issue.
                         span = trues(4, 2))
     res = fit_preprocessing(PriceGapFill(), train)
     @test res.nx == [:A, :B]
-    @test isequal(res.v, [1.0, missing])
+    @test isequal(res.vals, [1.0, missing])
     want = [1.0 5.0; 2.0 5.0; 2.0 6.0; 3.0 7.0]
     @test values(apply_preprocessing(res, test).X) == want
     pft = PortfolioOptimisers.partial_fit_transform
@@ -3242,7 +3239,7 @@ the batch replay matches the online step on the two windows of the issue.
     # The online read-out keeps the unpriced asset as the batch fit does.
     out = fit_preprocessing(est)
     @test out.nx == res.nx
-    @test isequal(out.v, res.v)
+    @test isequal(out.vals, res.vals)
     @test values(apply_preprocessing(out, test).X) == want
     # A statistic has no price to reduce, so the asset still gets no entry.
     med = fit_preprocessing(PriceGapFill(; fill = MedianValue()), train)
@@ -3585,10 +3582,10 @@ end
     @test df.field == ["mcap", "sector", "beta"]
     @test df.kind == [:numeric, :categorical, :tensor]
     @test df.cells == [9, 9, 18]
-    @test df.missing ≈ [4 / 9, 1 / 9, 2 / 18] rtol = 1e-15
+    @test df.missing_rate ≈ [4 / 9, 1 / 9, 2 / 18] rtol = 1e-15
     @test df.active_cells == [8, 8, 16]
     # mcap: active and missing at (1, 1), (2, 3), (3, 2) and (3, 3); (1, 3) is inactive.
-    @test df.active_missing ≈ [4 / 8, 1 / 8, 2 / 16] rtol = 1e-15
+    @test df.active_missing_rate ≈ [4 / 8, 1 / 8, 2 / 16] rtol = 1e-15
     # Asset 3 is active at observations 2 and 3, and mcap is missing at both.
     @test df.assets_missing == [1, 0, 0]
     by = describe(pnl; by = "sector")
@@ -3596,7 +3593,7 @@ end
     @test by.level == ["Tech", "Energy", "Tech", "Energy"]
     # Tech: (1, 1), (2, 1), (3, 1), (3, 3); (2, 3) is not observed and (1, 3) is inactive.
     @test by.cells == [4, 3, 8, 6]
-    @test by.missing ≈ [2 / 4, 1 / 3, 2 / 8, 0 / 6] rtol = 1e-15
+    @test by.missing_rate ≈ [2 / 4, 1 / 3, 2 / 8, 0 / 6] rtol = 1e-15
     @test_throws ArgumentError describe(pnl; by = "mcap")
     @test_throws KeyError describe(pnl; by = "industry")
 end
@@ -3611,21 +3608,21 @@ end
     df = describe(pnl)
     @test df.cells == [3, 3]
     @test df.active_cells == [3, 3]
-    @test df.missing == df.active_missing
+    @test df.missing_rate == df.active_missing_rate
     @test df.assets_missing == [1, 0]
     by = describe(pnl; by = "sector")
     @test by.cells == [2, 1, 0]
     # A share over no cell is NaN.
-    @test isnan(by.missing[3])
-    @test by.missing[1:2] == [0.0, 1.0]
+    @test isnan(by.missing_rate[3])
+    @test by.missing_rate[1:2] == [0.0, 1.0]
     empty = AssetPanel(; amsk = trues(2, 2), emsk = trues(2, 2))
     @test size(describe(empty)) == (0, 7)
     # A share is a Float64 also when no row holds one. An empty comprehension over the
     # abstract Panel Fields gave a column of `Any` (#1453).
     df = describe(empty)
-    @test eltype(df.missing) == eltype(df.active_missing) == Float64
+    @test eltype(df.missing_rate) == eltype(df.active_missing_rate) == Float64
     only_by = AssetPanel(; pf = PO.AbstractPanelField[pnl.pf[2]])
-    @test eltype(describe(only_by; by = "sector").missing) == Float64
+    @test eltype(describe(only_by; by = "sector").missing_rate) == Float64
 end
 
 @testset "panel_info prints the dimensions, the masks, the fields and the levels" begin
@@ -3734,7 +3731,7 @@ end
     df = describe(pnl)
     # The oracle gives each share as a percentage; the stored file holds it over 100.
     ref = parity_load("AssetPanelSummary", "Small", "Describe")
-    r = parity_compare([df.missing df.active_missing], ref; name = "describe")
+    r = parity_compare([df.missing_rate df.active_missing_rate], ref; name = "describe")
     @test r.ok
     # The oracle's rows are level by level; ours are field by field.
     by = describe(pnl; by = "industry")
@@ -3745,7 +3742,7 @@ end
                           by.level[i] == lv[Int(row[2]) + 1], eachindex(by.field))
            for row in eachrow(ref)]
     @test by.cells[ord] == Int.(ref[:, 3])
-    r = parity_compare(by.missing[ord], ref[:, 4]; name = "describe by industry")
+    r = parity_compare(by.missing_rate[ord], ref[:, 4]; name = "describe by industry")
     @test r.ok
 end
 

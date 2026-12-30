@@ -205,9 +205,9 @@ end
     # A grid of its own on the group.
     pr3 = prior(EntropyPoolingPrior(; sets = sets, opt = ep_mopt,
                                     rlvar_views = RelativisticValueatRiskView(;
-                                                                              alg = GridTailView(;
-                                                                                                 pct = 0.8,
-                                                                                                 K = 21),
+                                                                              formulation = GridTailView(;
+                                                                                                         pct = 0.8,
+                                                                                                         K = 21),
                                                                               views = LinearConstraintEstimator(;
                                                                                                                 val = "AAPL <= $tgt"))),
                 ep_srd)
@@ -223,7 +223,7 @@ end
     for opt in (OptimEntropyPooling(), JuMPEntropyPooling(; slv = slv))
         pr = prior(EntropyPoolingPrior(; sets = sets, opt = opt,
                                        rlvar_views = RelativisticValueatRiskView(;
-                                                                                 alg = GridTailView(),
+                                                                                 formulation = GridTailView(),
                                                                                  views = v)),
                    ep_srd)
         # The grid enforces the bound at its points alone, so the answer is approximate.
@@ -283,8 +283,8 @@ end
         r = PO.ep_rlvar(x, ep_sw0, ep_a, kappa)
         alg = GridTailView()
         t, z = PO.ep_rlvar_grid(x, ep_sw0 ./ sum(ep_sw0), ep_a, kappa, op, m * r.rlvar, r.z,
-                                r.rlvar, alg.pct, alg.K; iters = alg.iters, tol = alg.tol,
-                                tilt_iters = alg.tilt_iters)
+                                r.rlvar, alg.pct, alg.K; max_iters = alg.max_iters,
+                                tol = alg.tol, max_tilt_iters = alg.max_tilt_iters)
         rows = [PO.ep_rlvar_grid_row(x, m * r.rlvar, t[k], z[k], ep_a, kappa)
                 for k in eachindex(t)]
         return t, z, [all(isfinite, c) && isfinite(b) for (c, b) in rows], last.(rows)
@@ -435,7 +435,7 @@ end
     @test !isnothing(PO.ep_rlvar_anchor(x, ep_sw0, ep_a, ep_k, tgt, r.t - (r.rlvar - tgt),
                                         r.z))
     @test isnothing(PO.ep_rlvar_anchor(x, ep_sw0, ep_a, ep_k, tgt, r.t - (r.rlvar - tgt),
-                                       r.z; iters = 1))
+                                       r.z; max_iters = 1))
     # A target above the prior asks one row to take a value outside the range of its
     # coefficients, which no probability vector attains.
     up = 1.25 * r.rlvar
@@ -509,7 +509,7 @@ end
     tgt = 0.75 * e.evar
     # It reaches the target from the prior's dual variable, and it takes more than one step.
     @test !isnothing(PO.ep_evar_anchor(x, ep_w0, ep_a, tgt, e.z))
-    @test isnothing(PO.ep_evar_anchor(x, ep_w0, ep_a, tgt, e.z; iters = 1))
+    @test isnothing(PO.ep_evar_anchor(x, ep_w0, ep_a, tgt, e.z; max_iters = 1))
     # A target far above the prior asks the row to take a value outside the range of its
     # coefficients, which no probability vector attains.
     up = 2 * e.evar
@@ -533,8 +533,8 @@ end
                            bracket = RelativisticValueatRiskViewBracket())
     @test r == PO.ep_rlvar(x, ep_w0, ep_a, ep_k;
                            bracket = RelativisticValueatRiskViewBracket(; tspan = 2,
-                                                                        log_zlo = -20,
-                                                                        log_zhi = 10))
+                                                                        log_z_lb = -20,
+                                                                        log_z_ub = 10))
     # A search stopped before it converges raises, rather than answering with the point it
     # reached.
     @test_throws ErrorException PO.ep_evar(x, ep_w0, ep_a; kwargs = (; iterations = 1))
@@ -543,28 +543,30 @@ end
     # The constructor of the bracket holds the defaults and the validation, so a span the
     # search cannot use never reaches it.
     @test RelativisticValueatRiskViewBracket().tspan == 2
-    @test RelativisticValueatRiskViewBracket().log_zlo == -20
-    @test RelativisticValueatRiskViewBracket().log_zhi == 10
+    @test RelativisticValueatRiskViewBracket().log_z_lb == -20
+    @test RelativisticValueatRiskViewBracket().log_z_ub == 10
     @test_throws DomainError RelativisticValueatRiskViewBracket(; tspan = 0)
-    @test_throws DomainError RelativisticValueatRiskViewBracket(; log_zlo = 20)
-    @test_throws DomainError RelativisticValueatRiskViewBracket(; log_zlo = 5, log_zhi = 5)
+    @test_throws DomainError RelativisticValueatRiskViewBracket(; log_z_lb = 20)
+    @test_throws DomainError RelativisticValueatRiskViewBracket(; log_z_lb = 5,
+                                                                log_z_ub = 5)
     # The EVaR carries one number rather than a struct, and the view group validates it.
-    @test_throws DomainError PO.ep_evar(x, ep_w0, ep_a; zlo_frac = 2.0)
-    @test_throws DomainError PO.ep_evar(x, ep_w0, ep_a; zlo_frac = 0.0)
+    @test_throws DomainError PO.ep_evar(x, ep_w0, ep_a; z_lb_frac = 2.0)
+    @test_throws DomainError PO.ep_evar(x, ep_w0, ep_a; z_lb_frac = 0.0)
     # A wider span answers the same value, because the default already holds the minimiser.
-    @test isapprox(PO.ep_evar(x, ep_w0, ep_a; zlo_frac = 1e-6).evar, ep_pevar, rtol = 1e-10)
+    @test isapprox(PO.ep_evar(x, ep_w0, ep_a; z_lb_frac = 1e-6).evar, ep_pevar,
+                   rtol = 1e-10)
     @test isapprox(PO.ep_rlvar(x, ep_w0, ep_a, ep_k;
                                bracket = RelativisticValueatRiskViewBracket(; tspan = 5)).rlvar,
                    r.rlvar, rtol = 1e-8)
     # The fields carry the settings, and both spans default to `nothing`.
     v = LinearConstraintEstimator(; val = "AAPL >= $(1.2 * ep_pevar)")
     ev = EntropicValueatRiskView(; views = v, args = (PO.Optim.Brent(),),
-                                 kwargs = (; abs_tol = 1e-10), zlo_frac = 1e-6)
+                                 kwargs = (; abs_tol = 1e-10), z_lb_frac = 1e-6)
     @test ev.args == (PO.Optim.Brent(),)
     @test ev.kwargs == (; abs_tol = 1e-10)
-    @test ev.zlo_frac == 1e-6
-    @test isnothing(EntropicValueatRiskView(; views = v).zlo_frac)
-    @test_throws DomainError EntropicValueatRiskView(; views = v, zlo_frac = 1.5)
+    @test ev.z_lb_frac == 1e-6
+    @test isnothing(EntropicValueatRiskView(; views = v).z_lb_frac)
+    @test_throws DomainError EntropicValueatRiskView(; views = v, z_lb_frac = 1.5)
     bkt = RelativisticValueatRiskViewBracket(; tspan = 3)
     rv = RelativisticValueatRiskView(; views = v, bracket = bkt)
     @test rv.bracket === bkt
@@ -578,14 +580,14 @@ end
     # it out.
     pr = prior(EntropyPoolingPrior(; sets = sets, opt = ep_jopt,
                                    evar_views = EntropicValueatRiskView(;
-                                                                        alg = GridTailView(),
+                                                                        formulation = GridTailView(),
                                                                         views = v)), rd)
     pr2 = prior(EntropyPoolingPrior(; sets = sets, opt = ep_jopt,
                                     evar_views = EntropicValueatRiskView(;
-                                                                         alg = GridTailView(),
+                                                                         formulation = GridTailView(),
                                                                          views = v,
                                                                          args = (PO.Optim.Brent(),),
-                                                                         zlo_frac = sqrt(eps(Float64)))),
+                                                                         z_lb_frac = sqrt(eps(Float64)))),
                 rd)
     @test isapprox(pr.w, pr2.w, rtol = 1e-10)
     # A group that moves the span answers near the same place, and not at the same place:
@@ -593,9 +595,9 @@ end
     # grid is centred on in the last digits.
     pr3 = prior(EntropyPoolingPrior(; sets = sets, opt = ep_jopt,
                                     evar_views = EntropicValueatRiskView(;
-                                                                         alg = GridTailView(),
+                                                                         formulation = GridTailView(),
                                                                          views = v,
-                                                                         zlo_frac = 1e-8)),
+                                                                         z_lb_frac = 1e-8)),
                 rd)
     @test isapprox(pr.w, pr3.w, rtol = 1e-3)
     @test !isapprox(pr.w, pr3.w, rtol = 1e-9)
@@ -606,7 +608,7 @@ end
                                                                                                kwargs = (;
                                                                                                          iterations = 1))),
                                       rd)
-    # The grid formulation's `iters` and `tol` reach the anchor. One step is not enough to
+    # The grid formulation's `max_iters` and `tol` reach the anchor. One step is not enough to
     # reach the target, so the anchor gives up and the grid falls back to the one a
     # lower-bound view builds, centred on the prior's dual variable.
     e = PO.ep_evar(x, ep_w0, ep_a)
@@ -618,7 +620,7 @@ end
         tvs[1].z
     end
     zanc = grid_of(GridTailView())
-    zone = grid_of(GridTailView(; iters = 1))
+    zone = grid_of(GridTailView(; max_iters = 1))
     @test zone == PO.ep_evar_grid(x, ep_w0, ep_a, :geq, tgt, e.z, 0.5, 11)
     @test zanc != zone
     @test isapprox(zanc[6] / e.z, 0.23115, rtol = 1e-4)
@@ -941,7 +943,7 @@ end
     lo1 = minimum(-rd.X[:, 1])
     @test lo1 + e1.z * log(inv(ep_a)) > lo1
     @test isnothing(PO.ep_evar_anchor(-rd.X[:, 1], ep_w0, ep_a, 0.98 * lo1, e1.z))
-    # The third is `iters` steps that never reach the target, which the testset above pins.
+    # The third is `max_iters` steps that never reach the target, which the testset above pins.
 
     # `get_pr_value` agrees with the closed form in this file, and reads uniform weights
     # rather than `pr.w`, which is what its `# Arguments` states.
@@ -972,7 +974,8 @@ end
     q = count(==(hi), x1) / ep_sT
     klhi = ep_a * log(ep_a / q) + (1 - ep_a) * log((1 - ep_a) / (1 - q))
     cvw(wi, j = 1) = ConditionalValueatRisk(; alpha = ep_a, w = wi)(ep_sX[:, j])
-    tv(val, alg = nothing; f = ConditionalValueatRiskView) = f(; alpha = ep_a, alg = alg,
+    tv(val, alg = nothing; f = ConditionalValueatRiskView) = f(; alpha = ep_a,
+                                                               formulation = alg,
                                                                views = LinearConstraintEstimator(;
                                                                                                  val = val))
     mk(val, alg = nothing; opt = ep_jopt) = EntropyPoolingPrior(; sets = sets, opt = opt,

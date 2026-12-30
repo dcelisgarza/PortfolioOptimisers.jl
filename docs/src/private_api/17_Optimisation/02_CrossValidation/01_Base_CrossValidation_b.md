@@ -7,7 +7,7 @@ Description = "Base Cross Validation (b), private API of PortfolioOptimisers.jl:
 ```@docs
 Fold
 fit_and_predict
-reconstruct_rd(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult, X::VecNum)
+reconstruct_rd(res::AbstractNonFiniteAllocationOptimisationResult, rd::ReturnsResult, X::VecNum)
 sort_predictions(test_idx::VecVecInt, predictions::VecPredRes)
 cv_sequential_info
 parallel_folds

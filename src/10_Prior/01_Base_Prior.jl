@@ -83,7 +83,7 @@ LowOrderPrior
       kld ┼ nothing
        ow ┼ nothing
        rr ┼ nothing
-      fpr ┼ nothing
+     f_pr ┼ nothing
     x_src ┼ nothing
   ss_gaps ┼ nothing
        pc ┴ nothing
@@ -512,7 +512,7 @@ through the loadings, and some plot them. Each consumer gives its own first sent
 in the `lead` of [`assert_prior_regression`](@ref). No consumer writes the cause again. The
 check refuses the `NaN` estimate first, with its own error. Apart from it, a prior has
 `rr === nothing` for one cause, and one remedy corrects it. Both follow from the rule that
-every wrapper estimator passes on `rr` and the factor block `fpr`.
+every wrapper estimator passes on `rr` and the factor block `f_pr`.
 
 ## Which errors carry it
 
@@ -533,7 +533,7 @@ estimator computed.
   - [`assert_prior_regression`](@ref)
   - [`constraint_space_basis`](@ref)
 """
-const prior_regression_remedy = "No regression was ever computed: wrapping estimators forward `rr` and the factor block `fpr` from the prior they wrap, so nesting order does not matter, but nothing in the chain produces loadings (e.g. `EntropyPoolingPrior(; pe = EmpiricalPrior())`). Put an estimator that produces them at the bottom, such as `FactorPrior`."
+const prior_regression_remedy = "No regression was ever computed: wrapping estimators forward `rr` and the factor block `f_pr` from the prior they wrap, so nesting order does not matter, but nothing in the chain produces loadings (e.g. `EntropyPoolingPrior(; pe = EmpiricalPrior())`). Put an estimator that produces them at the bottom, such as `FactorPrior`."
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
@@ -543,7 +543,7 @@ An estimator whose `pe` field is typed [`AbstractLowOrderPriorEstimator_Factor_A
 
 A prior has `pr.rr === nothing` for two causes. The first is the `NaN` estimate, see [`no_asset_prior`](@ref). A prior over a window that it cannot price fits no regression. The window then holds no asset to read, so the check raises the error of [`investable_mask`](@ref), and a solve falls back.
 
-The second cause is a chain in which no estimator computed a regression, as in `EntropyPoolingPrior(; pe = EmpiricalPrior())`. No estimator removes a regression, because every wrapper estimator passes on `rr` and the factor block `fpr`. The order of the estimators in the chain has no effect. A check of `rr` covers the whole factor block, because [`LowOrderPrior`](@ref) requires `rr` and `fpr` together or not at all. For this reason, a plotting function that reads `fpr.mu` or `fpr.sigma` calls this check on `rr` before it reads them.
+The second cause is a chain in which no estimator computed a regression, as in `EntropyPoolingPrior(; pe = EmpiricalPrior())`. No estimator removes a regression, because every wrapper estimator passes on `rr` and the factor block `f_pr`. The order of the estimators in the chain has no effect. A check of `rr` covers the whole factor block, because [`LowOrderPrior`](@ref) requires `rr` and `f_pr` together or not at all. For this reason, a plotting function that reads `f_pr.mu` or `f_pr.sigma` calls this check on `rr` before it reads them.
 
 The plotting functions in the factor space also read the factor block, and they get the same message. Only the first sentence is different. `lead` holds it, and [`prior_regression_remedy`](@ref) holds the rest.
 
@@ -631,7 +631,7 @@ Three fields are bound to the value of another field. To forward one of them pas
 
 A binding has no effect when the bound field is `nothing`, or when `pr` has no such field. No stale value is then present.
 
-The constructor checks the rest. `rr` and `fpr` must be given together or not at all. The constructor checks `w`, `chol`, `o_X`, `ss_gaps` and `pc` against the shape of `X` and `mu` again.
+The constructor checks the rest. `rr` and `f_pr` must be given together or not at all. The constructor checks `w`, `chol`, `o_X`, `ss_gaps` and `pc` against the shape of `X` and `mu` again.
 
 ## What does not fit
 
@@ -872,7 +872,7 @@ $(DocStringExtensions.FIELDS)
         kld::Option{<:Num_VecNum} = nothing,
         ow::Option{<:VecNum} = nothing,
         rr::Option{<:AbstractLoadingsRegressionResult} = nothing,
-        fpr::Option{<:LowOrderPrior} = nothing,
+        f_pr::Option{<:LowOrderPrior} = nothing,
         x_src::Option{<:AbstractReturnsSource} = nothing,
         ss_gaps::Option{<:AbstractVector{Bool}} = nothing,
         pc::Option{<:NamedTuple} = nothing
@@ -882,23 +882,23 @@ Keywords correspond to the struct's fields.
 
 ## The factor block
 
-A prior that a factor model fits carries two distributions. The fields of the `LowOrderPrior` hold the distribution over the assets. The field `fpr` holds the distribution over the factors, as a nested `LowOrderPrior`. A nested result, and not a set of flat fields with an `f_` prefix, gives the factor distribution every field of a `LowOrderPrior`. These are `w`, `ens`, `eoc`, `kld` and `ow` as well as `mu` and `sigma`. A field added later also applies to it with no second edit. Its `X` is the factor returns matrix, over the same observations as the asset `X`.
+A prior that a factor model fits carries two distributions. The fields of the `LowOrderPrior` hold the distribution over the assets. The field `f_pr` holds the distribution over the factors, as a nested `LowOrderPrior`. A nested result, and not a set of flat fields with an `f_` prefix, gives the factor distribution every field of a `LowOrderPrior`. These are `w`, `ens`, `eoc`, `kld` and `ow` as well as `mu` and `sigma`. A field added later also applies to it with no second edit. Its `X` is the factor returns matrix, over the same observations as the asset `X`.
 
-`fpr` and `rr` are the factor block, and the constructor requires them together or not at all. `rr` projects the block onto the assets, `mu ≈ rr.M * fpr.mu + rr.b`. A factor distribution with no loadings has no relation to this asset axis.
+`f_pr` and `rr` are the factor block, and the constructor requires them together or not at all. `rr` projects the block onto the assets, `mu ≈ rr.M * f_pr.mu + rr.b`. A factor distribution with no loadings has no relation to this asset axis.
 
-The bound of `rr` is [`AbstractLoadingsRegressionResult`](@ref). A member of that root carries the loadings matrix `M`, so the field admits a [`Regression`](@ref) and a [`CrossSectionalFactorModel`](@ref). The bound selects by the loadings, and not by the method of the fit. Every check of the constructor on the block reads `rr.M` alone, and `fpr` is on the axis that the columns of `M` name. Every consumer of the field reads `M`, or reads `L`, which returns `M` when `L` is not set.
+The bound of `rr` is [`AbstractLoadingsRegressionResult`](@ref). A member of that root carries the loadings matrix `M`, so the field admits a [`Regression`](@ref) and a [`CrossSectionalFactorModel`](@ref). The bound selects by the loadings, and not by the method of the fit. Every check of the constructor on the block reads `rr.M` alone, and `f_pr` is on the axis that the columns of `M` name. Every consumer of the field reads `M`, or reads `L`, which returns `M` when `L` is not set.
 
-The field does not tell one property of the block, so a consumer that needs it must ask. A member fitted in a re-based Factor Family answers `true` to [`has_family_rebasis`](@ref). Its `fpr.sigma` is then singular, because the raw factor axis is a linear image of the re-based axis. A projection through `M` stays correct, and [`HighOrderFactorPriorEstimator`](@ref) does such a projection. An inverse or a factorisation of `fpr.sigma` has no answer. The inverse raises no error, and returns a result whose scale looks usual. For this reason, [`BayesianBlackLittermanPrior`](@ref) refuses such a prior result.
+The field does not tell one property of the block, so a consumer that needs it must ask. A member fitted in a re-based Factor Family answers `true` to [`has_family_rebasis`](@ref). Its `f_pr.sigma` is then singular, because the raw factor axis is a linear image of the re-based axis. A projection through `M` stays correct, and [`HighOrderFactorPriorEstimator`](@ref) does such a projection. An inverse or a factorisation of `f_pr.sigma` has no answer. The inverse raises no error, and returns a result whose scale looks usual. For this reason, [`BayesianBlackLittermanPrior`](@ref) refuses such a prior result.
 
-The flat names read the nested block, so code written for the old shape still works. `pr.f_mu`, `pr.f_sigma` and `pr.f_w` return `fpr.mu`, `fpr.sigma` and `fpr.w`, or `nothing` when there is no factor block. `pr.f_ens`, `pr.f_kld` and `pr.f_ow` work in the same way. They are properties, not fields, so [`forward_prior`](@ref) and [`prior_field_values`](@ref) see only `fpr`.
+The flat names read the nested block, so code written for the old shape still works. `pr.f_mu`, `pr.f_sigma` and `pr.f_w` return `f_pr.mu`, `f_pr.sigma` and `f_pr.w`, or `nothing` when there is no factor block. `pr.f_ens`, `pr.f_kld` and `pr.f_ow` work in the same way. They are properties, not fields, so [`forward_prior`](@ref) and [`prior_field_values`](@ref) see only `f_pr`.
 
 ### Which read to use
 
-Read the factor block as `pr.fpr.mu`. The flat names with the `f_` prefix stay so that code written for the old shape still works. They also help where a read must return a value or `nothing` with no branch.
+Read the factor block as `pr.f_pr.mu`. The flat names with the `f_` prefix stay so that code written for the old shape still works. They also help where a read must return a value or `nothing` with no branch.
 
-The flat names do not cover the block, and the set does not grow. There are six flat names for fifteen fields. `fpr.X`, the factor returns matrix, has no flat name, and neither have `fpr.chol`, `fpr.eoc` and `fpr.rr`. The set has six names here, and seven on [`HighOrderPrior`](@ref). A field added to `LowOrderPrior` later is available as `pr.fpr.<name>`, and gets no flat name, so no field needs an edit in two places.
+The flat names do not cover the block, and the set does not grow. There are six flat names for fifteen fields. `f_pr.X`, the factor returns matrix, has no flat name, and neither have `f_pr.chol`, `f_pr.eoc` and `f_pr.rr`. The set has six names here, and seven on [`HighOrderPrior`](@ref). A field added to `LowOrderPrior` later is available as `pr.f_pr.<name>`, and gets no flat name, so no field needs an edit in two places.
 
-The two reads are different when there is no factor block. `pr.f_mu` returns `nothing`, but `pr.fpr.mu` raises an error, because `fpr` is `nothing`. First check the block with [`assert_prior_regression`](@ref), and then read through `fpr`. The check reads `rr` only, which is enough, because `rr` and `fpr` are present together or not at all.
+The two reads are different when there is no factor block. `pr.f_mu` returns `nothing`, but `pr.f_pr.mu` raises an error, because `f_pr` is `nothing`. First check the block with [`assert_prior_regression`](@ref), and then read through `f_pr`. The check reads `rr` only, which is enough, because `rr` and `f_pr` are present together or not at all.
 
 ## Composition: what a wrapping estimator forwards
 
@@ -942,8 +942,8 @@ A reader that holds the returns data that the prior read pairs its rows with the
   - Each entry of `eoc` that is not `nothing` is finite and positive, through [`assert_moment_counts`](@ref).
   - If `kld` is an `AbstractVector`, `!isempty(kld)`.
   - If `ow` is not `nothing`, `!isempty(ow)`.
-  - `rr` and `fpr` must be provided together or not at all.
-  - If the factor block is present, `size(rr.M, 2) == length(fpr.mu) == size(fpr.sigma, 1)`, `size(rr.M, 1) == length(mu)`, and `size(fpr.X, 1) == size(X, 1)`. The two blocks describe the same observations. The constructor of the factor block checks the inside of the block, such as its own `w` against its own `X`.
+  - `rr` and `f_pr` must be provided together or not at all.
+  - If the factor block is present, `size(rr.M, 2) == length(f_pr.mu) == size(f_pr.sigma, 1)`, `size(rr.M, 1) == length(mu)`, and `size(f_pr.X, 1) == size(X, 1)`. The two blocks describe the same observations. The constructor of the factor block checks the inside of the block, such as its own `w` against its own `X`.
   - If `o_X` is not `nothing`, `o_X !== X`, `size(o_X) == size(X)`, and `rr` is not `nothing`. `o_X !== X` tests identity, not equality. So `o_X = copy(X)` passes, and `o_X = X` raises an error. The two calls look the same, but only the first holds a matrix that a later change to `X` does not change. The check refuses a prior result whose original is the same object as its `X`. It does not refuse a matrix with equal values.
   - If `chol` is not `nothing`, `!isempty(chol)` and `length(mu) == size(chol, 2)`.
   - The rules of [`assert_shared_series_gaps`](@ref) on `ss_gaps`.
@@ -957,7 +957,7 @@ A reader that holds the returns data that the prior read pairs its rows with the
   - `rr` recurses through [`port_opt_view`](@ref) with `i`, which cuts the loadings on their asset axis.
   - `X`, `o_X`, `mu`, `sigma` and `chol` are cut to `i` on the asset axis. `o_X` takes the same cut as `X`, so the original returns of a subproblem are the returns of the caller for the assets of that subproblem.
   - `w`, `ens`, `eoc`, `kld` and `ow` pass through unchanged. They are on the observation axis, and `i` indexes assets.
-  - `fpr` passes through unchanged, because it is a distribution over factors and not over assets. The view thus keeps `rr` and `fpr` together, as the rule of the factor block requires.
+  - `f_pr` passes through unchanged, because it is a distribution over factors and not over assets. The view thus keeps `rr` and `f_pr` together, as the rule of the factor block requires.
   - `ss_gaps` passes through unchanged. It is on the observation axis.
   - `pc` is dropped. Its rows hold every asset, and a fit of the subset of assets has no cache of its own.
 
@@ -978,7 +978,7 @@ LowOrderPrior
       kld ┼ nothing
        ow ┼ nothing
        rr ┼ nothing
-      fpr ┼ nothing
+     f_pr ┼ nothing
     x_src ┼ nothing
   ss_gaps ┼ nothing
        pc ┴ nothing
@@ -1040,9 +1040,9 @@ LowOrderPrior
     """
     rr
     """
-    $(field_dict[:fpr])
+    $(field_dict[:f_pr])
     """
-    fpr
+    f_pr
     """
     $(field_dict[:x_src_pr])
     """
@@ -1061,7 +1061,7 @@ LowOrderPrior
                            eoc::Tuple{Option{<:Real}, Option{<:Real}},
                            kld::Option{<:Num_VecNum}, ow::Option{<:VecNum},
                            rr::Option{<:AbstractLoadingsRegressionResult},
-                           fpr::Option{<:LowOrderPrior},
+                           f_pr::Option{<:LowOrderPrior},
                            x_src::Option{<:AbstractReturnsSource},
                            ss_gaps::Option{<:AbstractVector{Bool}},
                            pc::Option{<:NamedTuple})
@@ -1083,18 +1083,18 @@ LowOrderPrior
             @argcheck(!isempty(kld), IsEmptyError("kld cannot be empty"))
         end
         @argcheck(isnothing(ow) || !isempty(ow), IsEmptyError("ow cannot be empty"))
-        # `rr` and `fpr` are the factor block. The block is validated as a whole here and
+        # `rr` and `f_pr` are the factor block. The block is validated as a whole here and
         # only against this asset axis: everything internal to it — its own `mu`/`sigma`
         # shapes, and its own `w` against its own `X` — is its own constructor's job.
-        @argcheck(isnothing(rr) == isnothing(fpr),
-                  ArgumentError("rr and fpr are the factor block and must be provided together or not at all, isnothing(rr) = $(isnothing(rr)), isnothing(fpr) = $(isnothing(fpr))"))
+        @argcheck(isnothing(rr) == isnothing(f_pr),
+                  ArgumentError("rr and f_pr are the factor block and must be provided together or not at all, isnothing(rr) = $(isnothing(rr)), isnothing(f_pr) = $(isnothing(f_pr))"))
         if !isnothing(rr)
-            @argcheck(size(rr.M, 2) == length(fpr.mu) == size(fpr.sigma, 1),
-                      DimensionMismatch("size(rr.M, 2) = $(size(rr.M, 2)), length(fpr.mu) = $(length(fpr.mu)), and size(fpr.sigma, 1) = $(size(fpr.sigma, 1)) must all match"))
+            @argcheck(size(rr.M, 2) == length(f_pr.mu) == size(f_pr.sigma, 1),
+                      DimensionMismatch("size(rr.M, 2) = $(size(rr.M, 2)), length(f_pr.mu) = $(length(f_pr.mu)), and size(f_pr.sigma, 1) = $(size(f_pr.sigma, 1)) must all match"))
             @argcheck(size(rr.M, 1) == length(mu),
                       DimensionMismatch("size(rr.M, 1) = $(size(rr.M, 1)) must match length(mu) = $(length(mu))"))
-            @argcheck(size(fpr.X, 1) == size(X, 1),
-                      DimensionMismatch("size(fpr.X, 1) ($(size(fpr.X, 1))) must match size(X, 1) ($(size(X, 1))): the asset and factor blocks describe the same observations"))
+            @argcheck(size(f_pr.X, 1) == size(X, 1),
+                      DimensionMismatch("size(f_pr.X, 1) ($(size(f_pr.X, 1))) must match size(X, 1) ($(size(X, 1))): the asset and factor blocks describe the same observations"))
         end
         # `o_X` records that `X` is not the matrix the caller handed in. Three checks, all
         # O(1): no matrix is ever compared by value.
@@ -1128,9 +1128,9 @@ LowOrderPrior
         # `(nothing, nothing)` saves no byte: the field is a pointer, because its declared type
         # is not concrete, and `(nothing, nothing)` is a singleton (#2763).
         TE = promote_type(eltype(mu), eltype(sigma))
-        ps = (X, o_X, mu, sigma, chol, w, ens, kld, ow, rr, fpr, x_src, pc)
+        ps = (X, o_X, mu, sigma, chol, w, ens, kld, ow, rr, f_pr, x_src, pc)
         return new{TE, map(typeof, ps)...}(X, o_X, mu, sigma, chol, w, ens, eoc, kld, ow,
-                                           rr, fpr, x_src, ss_gaps, pc)
+                                           rr, f_pr, x_src, ss_gaps, pc)
     end
 end
 """
@@ -1143,7 +1143,7 @@ The pooled weights of the cache weigh the scenarios of the result, so the weight
 
 # Arguments
 
-  - `pc`: The cache of the pool, `(; X, w, pe2)` with the cache of `pe2` in `pe2`, or `nothing`.
+  - `pc`: The cache of the pool, `(; X, w, pe)` with the cache of `pe` in `pe`, or `nothing`.
   - `T`: The number of scenarios of the result.
 
 # Validation
@@ -1176,11 +1176,11 @@ function LowOrderPrior(; X::MatNum, o_X::Option{<:MatNum} = nothing, mu::VecNum,
                        eoc::Tuple{Option{<:Real}, Option{<:Real}} = (nothing, nothing),
                        kld::Option{<:Num_VecNum} = nothing, ow::Option{<:VecNum} = nothing,
                        rr::Option{<:AbstractLoadingsRegressionResult} = nothing,
-                       fpr::Option{<:LowOrderPrior} = nothing,
+                       f_pr::Option{<:LowOrderPrior} = nothing,
                        x_src::Option{<:AbstractReturnsSource} = nothing,
                        ss_gaps::Option{<:AbstractVector{Bool}} = nothing,
                        pc::Option{<:NamedTuple} = nothing)::LowOrderPrior
-    return LowOrderPrior(X, o_X, mu, sigma, chol, w, ens, eoc, kld, ow, rr, fpr, x_src,
+    return LowOrderPrior(X, o_X, mu, sigma, chol, w, ens, eoc, kld, ow, rr, f_pr, x_src,
                          ss_gaps, pc)
 end
 """
@@ -1263,7 +1263,7 @@ function moment_count_entry(T_e::Real, T::Integer)
 end
 # The flat `f_`-prefixed names are virtual reads of the nested factor block, so code written
 # against the pre-nesting shape is unaffected, and `f_ens`/`f_kld`/`f_ow` come for free.
-# `compute` with a lambda rather than `alias(f_mu, fpr.mu)`: a dotted locator guards each
+# `compute` with a lambda rather than `alias(f_mu, f_pr.mu)`: a dotted locator guards each
 # intermediate and throws a [`PropertyPathError`](@ref) when a node is `nothing`, where these
 # must return `nothing` — that is what the old flat fields did when there was no factor block.
 #
@@ -1275,12 +1275,12 @@ end
 # rebuilds through the keyword constructor with every field named, so a stated matrix would
 # be carried past a change to `X` and would then name the wrong one. A `nothing` is inert.
 @forward_properties LowOrderPrior begin
-    compute(f_mu, obj -> isnothing(obj.fpr) ? nothing : obj.fpr.mu)
-    compute(f_sigma, obj -> isnothing(obj.fpr) ? nothing : obj.fpr.sigma)
-    compute(f_w, obj -> isnothing(obj.fpr) ? nothing : obj.fpr.w)
-    compute(f_ens, obj -> isnothing(obj.fpr) ? nothing : obj.fpr.ens)
-    compute(f_kld, obj -> isnothing(obj.fpr) ? nothing : obj.fpr.kld)
-    compute(f_ow, obj -> isnothing(obj.fpr) ? nothing : obj.fpr.ow)
+    compute(f_mu, obj -> isnothing(obj.f_pr) ? nothing : obj.f_pr.mu)
+    compute(f_sigma, obj -> isnothing(obj.f_pr) ? nothing : obj.f_pr.sigma)
+    compute(f_w, obj -> isnothing(obj.f_pr) ? nothing : obj.f_pr.w)
+    compute(f_ens, obj -> isnothing(obj.f_pr) ? nothing : obj.f_pr.ens)
+    compute(f_kld, obj -> isnothing(obj.f_pr) ? nothing : obj.f_pr.kld)
+    compute(f_ow, obj -> isnothing(obj.f_pr) ? nothing : obj.f_pr.ow)
     compute(original_X, obj -> isnothing(obj.o_X) ? obj.X : obj.o_X)
 end
 """
@@ -1290,13 +1290,13 @@ Return a view of a [`LowOrderPrior`](@ref) restricted to assets at index `i`.
 
 The view keeps every observation (`Colon`), because a fold cuts the observations before the prior fits.
 
-The view forwards the factor block with no cut, because `i` indexes assets and `fpr` is a distribution over factors. Only `rr` is cut, on its asset axis.
+The view forwards the factor block with no cut, because `i` indexes assets and `f_pr` is a distribution over factors. Only `rr` is cut, on its asset axis.
 
 # Algorithm
 
  1. Cut the Cholesky factor to `i` on its column axis. Call it `chol`. A prior result that holds none keeps `nothing`.
  2. Cut the original returns matrix to `i` on its asset axis. Call it `o_X`. A prior result that holds none keeps `nothing`. `o_X` takes the same cut as `X` in the next step, because the two have the same observations and the same assets.
- 3. Rebuild the prior result through its keyword constructor. Cut `X` and `mu` to `i`, and `sigma` to `i` on both axes. Take `chol` and `o_X` from the two steps above. Recurse `rr` through [`port_opt_view`](@ref) with `i`. Forward `w`, `ens`, `eoc`, `kld`, `ow`, `fpr`, `x_src` and `ss_gaps` unchanged, and drop `pc`. Every `@argcheck` of the constructor thus runs on the view.
+ 3. Rebuild the prior result through its keyword constructor. Cut `X` and `mu` to `i`, and `sigma` to `i` on both axes. Take `chol` and `o_X` from the two steps above. Recurse `rr` through [`port_opt_view`](@ref) with `i`. Forward `w`, `ens`, `eoc`, `kld`, `ow`, `f_pr`, `x_src` and `ss_gaps` unchanged, and drop `pc`. Every `@argcheck` of the constructor thus runs on the view.
 
 # Arguments
 
@@ -1321,7 +1321,7 @@ function port_opt_view(pr::LowOrderPrior, i, args...)::LowOrderPrior
     return LowOrderPrior(; X = view(pr.X, :, i), o_X = o_X, mu = view(pr.mu, i),
                          sigma = view(pr.sigma, i, i), chol = chol, w = pr.w, ens = pr.ens,
                          eoc = pr.eoc, kld = pr.kld, ow = pr.ow,
-                         rr = port_opt_view(pr.rr, i), fpr = pr.fpr, x_src = pr.x_src,
+                         rr = port_opt_view(pr.rr, i), f_pr = pr.f_pr, x_src = pr.x_src,
                          ss_gaps = pr.ss_gaps)
 end
 """
@@ -1681,7 +1681,7 @@ $(DocStringExtensions.FIELDS)
         V::Option{<:MatNum} = nothing,
         skmp::Option{<:AbstractMatrixProcessingEstimator} = nothing,
         eoc::Tuple{Option{<:Real}, Option{<:Real}} = (nothing, nothing),
-        fpr::Option{<:HighOrderPrior} = nothing
+        f_pr::Option{<:HighOrderPrior} = nothing
     ) -> HighOrderPrior
 
 Keywords correspond to the struct's fields.
@@ -1692,17 +1692,17 @@ The field `eoc` holds the effective number of observations of the coskewness and
 
 ## The factor block
 
-A high order prior that a factor model fits carries factor co-moments as well as asset co-moments. The field `fpr` holds them as a nested `HighOrderPrior`, and not as the flat fields `f_kt`, `f_sk` and `f_V`. The factor block thus has every field of a `HighOrderPrior`. These are `D2`, `L2`, `S2` and `skmp` as well as `kt`, `sk` and `V`. A field added later also applies to it with no second edit. The flat names still read the nested block. `pr.f_kt`, `pr.f_sk` and `pr.f_V` return `fpr.kt`, `fpr.sk` and `fpr.V`, or `nothing` when there is no factor block. `pr.f_D2`, `pr.f_L2`, `pr.f_S2` and `pr.f_skmp` work in the same way.
+A high order prior that a factor model fits carries factor co-moments as well as asset co-moments. The field `f_pr` holds them as a nested `HighOrderPrior`, and not as the flat fields `f_kt`, `f_sk` and `f_V`. The factor block thus has every field of a `HighOrderPrior`. These are `D2`, `L2`, `S2` and `skmp` as well as `kt`, `sk` and `V`. A field added later also applies to it with no second edit. The flat names still read the nested block. `pr.f_kt`, `pr.f_sk` and `pr.f_V` return `f_pr.kt`, `f_pr.sk` and `f_pr.V`, or `nothing` when there is no factor block. `pr.f_D2`, `pr.f_L2`, `pr.f_S2` and `pr.f_skmp` work in the same way.
 
-`fpr.pr` is the factor block at the low order, the [`LowOrderPrior`](@ref) over the factors. `pr.pr.fpr`, the factor block of the low order result, is the same distribution. The constructor requires that the two are the same object, see the validation below.
+`f_pr.pr` is the factor block at the low order, the [`LowOrderPrior`](@ref) over the factors. `pr.pr.f_pr`, the factor block of the low order result, is the same distribution. The constructor requires that the two are the same object, see the validation below.
 
-`fpr` is a field of the `HighOrderPrior`, so a read of `fpr` finds the field before the `forward(pr)` block. It names the high order factor block. Before the nested block existed, it named the low order factor block. Reads through it give the same values. The nested `HighOrderPrior` forwards to its own `pr`, which the constructor requires to be `pr.fpr`. So `hop.fpr.mu` is the factor mean in both cases, and `hop.fpr` is the factor prior at this order.
+`f_pr` is a field of the `HighOrderPrior`, so a read of `f_pr` finds the field before the `forward(pr)` block. It names the high order factor block. Before the nested block existed, it named the low order factor block. Reads through it give the same values. The nested `HighOrderPrior` forwards to its own `pr`, which the constructor requires to be `pr.f_pr`. So `hop.f_pr.mu` is the factor mean in both cases, and `hop.f_pr` is the factor prior at this order.
 
 ### Which read to use
 
-Read the factor block as `pr.fpr.kt`, for the reasons that [`LowOrderPrior`](@ref) gives. The seven flat names here are `f_kt`, `f_sk`, `f_V`, `f_D2`, `f_L2`, `f_S2` and `f_skmp`, and the set does not grow. A field added to `HighOrderPrior` later is available as `pr.fpr.<name>`, and gets no flat name.
+Read the factor block as `pr.f_pr.kt`, for the reasons that [`LowOrderPrior`](@ref) gives. The seven flat names here are `f_kt`, `f_sk`, `f_V`, `f_D2`, `f_L2`, `f_S2` and `f_skmp`, and the set does not grow. A field added to `HighOrderPrior` later is available as `pr.f_pr.<name>`, and gets no flat name.
 
-The two reads are different when there is no factor block. `pr.f_kt` returns `nothing`, and `pr.fpr.kt` raises an error. Check the block first, and then read through `fpr`.
+The two reads are different when there is no factor block. `pr.f_kt` returns `nothing`, and `pr.f_pr.kt` raises an error. Check the block first, and then read through `f_pr`.
 
 ## Validation
 
@@ -1711,7 +1711,7 @@ Let `N = length(pr.mu)`.
   - If one of `kt`, `L2` or `S2` is given, all three must be given and not empty, with `size(kt) == (N^2, N^2)` and `size(L2) == size(S2) == (div(N * (N + 1), 2), N^2)`.
   - If `sk` or `V` is given, both must be given and not empty, with `size(sk) == (N, N^2)` and `size(V) == (N, N)`.
   - If the three matrices of the first rule and `sk` are given, `D2` must be given and not empty, with `size(D2) == size(transpose(L2))`. `D2` has no other rule. It is the one moment field that the constructor admits alone, and a `HighOrderPrior` that holds only `D2` is valid.
-  - If `fpr` is given, `pr.fpr` must be given, and `fpr.pr === pr.fpr`. The factor co-moments are computed against the factor block of the low order result, not against a copy of it. The opposite rule does not apply. A low order factor block with no factor co-moments is usual, so `fpr === nothing` always passes. The constructor of the factor block checks the inside of the block, such as its own shapes against its own `N`.
+  - If `f_pr` is given, `pr.f_pr` must be given, and `f_pr.pr === pr.f_pr`. The factor co-moments are computed against the factor block of the low order result, not against a copy of it. The opposite rule does not apply. A low order factor block with no factor co-moments is usual, so `f_pr === nothing` always passes. The constructor of the factor block checks the inside of the block, such as its own shapes against its own `N`.
 
 ## View parameters
 
@@ -1725,7 +1725,7 @@ Let `N = length(pr.mu)`.
   - `D2`, `L2` and `S2` are built again for the number of assets of the subproblem, and are not cut. They depend only on that number, and hold no data of a specific asset.
   - `skmp` passes through unchanged. It is the matrix processing estimator that the new computation of `V` reads.
   - `eoc` passes through unchanged. It is on the observation axis, and `i` indexes assets.
-  - `fpr` passes through unchanged, because it holds co-moments over factors and not over assets. The view forwards the same object, so `fpr.pr === pr.fpr` stays true. The low order view forwards its own factor block in the same way.
+  - `f_pr` passes through unchanged, because it holds co-moments over factors and not over assets. The view forwards the same object, so `f_pr.pr === pr.f_pr` stays true. The low order view forwards its own factor block in the same way.
 
 # Examples
 
@@ -1750,7 +1750,7 @@ HighOrderPrior
        │       kld ┼ nothing
        │        ow ┼ nothing
        │        rr ┼ nothing
-       │       fpr ┼ nothing
+       │      f_pr ┼ nothing
        │     x_src ┼ nothing
        │   ss_gaps ┼ nothing
        │        pc ┴ nothing
@@ -1762,7 +1762,7 @@ HighOrderPrior
      V ┼ 2×2 Matrix{Float64}
   skmp ┼ nothing
    eoc ┼ NTuple{4, Nothing}: (nothing, nothing, nothing, nothing)
-   fpr ┴ nothing
+  f_pr ┴ nothing
 ```
 
 # Related
@@ -1813,15 +1813,15 @@ HighOrderPrior
     """
     eoc::Tuple{Union{Nothing, TE}, Union{Nothing, TE}}
     """
-    $(field_dict[:fpr])
+    $(field_dict[:f_pr])
     """
-    fpr
+    f_pr
     function HighOrderPrior(pr::AbstractPriorResult, kt::Option{<:MatNum},
                             D2::Option{<:MatNum}, L2::Option{<:MatNum},
                             S2::Option{<:MatNum}, sk::Option{<:MatNum}, V::Option{<:MatNum},
                             skmp::Option{<:AbstractMatrixProcessingEstimator},
                             eoc::Tuple{Option{<:Real}, Option{<:Real}},
-                            fpr::Option{<:HighOrderPrior})
+                            f_pr::Option{<:HighOrderPrior})
         N = length(pr.mu)
         sk_flag = isa(sk, MatNum)
         kt_flag = isa(kt, MatNum)
@@ -1869,24 +1869,24 @@ HighOrderPrior
                       DimensionMismatch("size(sk) = $(size(sk)) must be ($N, $(N^2))"))
         end
         # The factor low-order prior is reachable two ways once the factor co-moments nest:
-        # `hop.fpr.pr` and `hop.pr.fpr`. They are the same distribution, so they must be the
-        # same object — otherwise `hop.fpr.mu` and `hop.f_mu` could disagree, and nothing
+        # `hop.f_pr.pr` and `hop.pr.f_pr`. They are the same distribution, so they must be the
+        # same object — otherwise `hop.f_pr.mu` and `hop.f_mu` could disagree, and nothing
         # downstream would say which is the prior the co-moments were computed against.
         # Everything internal to the block is validated by its own constructor, against its
-        # own `N = length(fpr.pr.mu)`, which is why no factor shape is restated here.
-        if !isnothing(fpr)
-            inner = pr.fpr
+        # own `N = length(f_pr.pr.mu)`, which is why no factor shape is restated here.
+        if !isnothing(f_pr)
+            inner = pr.f_pr
             @argcheck(!isnothing(inner),
-                      IsNothingError("factor co-moments (`fpr`) describe the same factors as the low order prior's own factor block, but the wrapped prior has none: `pr.fpr === nothing`. A `HighOrderPrior` only carries factor co-moments over a prior that already carries a factor distribution — fit it through a factor-based estimator such as `FactorPrior`."))
-            @argcheck(fpr.pr === inner,
-                      ConflictingArgumentError("the factor low order prior is reachable two ways, as `fpr.pr` and as `pr.fpr`, and they must be the same object, but they differ. `fpr.pr` is the distribution the factor co-moments were computed against, so a mismatch would make `hop.fpr.mu` and `hop.f_mu` disagree with no way to tell which is right. Build the nested block from the wrapped prior's own factor block: `HighOrderPrior(; pr = pr.fpr, kt = ...)`."))
+                      IsNothingError("factor co-moments (`f_pr`) describe the same factors as the low order prior's own factor block, but the wrapped prior has none: `pr.f_pr === nothing`. A `HighOrderPrior` only carries factor co-moments over a prior that already carries a factor distribution — fit it through a factor-based estimator such as `FactorPrior`."))
+            @argcheck(f_pr.pr === inner,
+                      ConflictingArgumentError("the factor low order prior is reachable two ways, as `f_pr.pr` and as `pr.f_pr`, and they must be the same object, but they differ. `f_pr.pr` is the distribution the factor co-moments were computed against, so a mismatch would make `hop.f_pr.mu` and `hop.f_mu` disagree with no way to tell which is right. Build the nested block from the wrapped prior's own factor block: `HighOrderPrior(; pr = pr.f_pr, kt = ...)`."))
         end
         assert_moment_counts(eoc)
         # `new` converts each count to the element type of the moments of `pr`, so the type
         # of the result does not depend on which count is `nothing`, as in `LowOrderPrior`.
         TE = promote_type(eltype(pr.mu), eltype(pr.sigma))
-        ps = (pr, kt, D2, L2, S2, sk, V, skmp, fpr)
-        return new{TE, map(typeof, ps)...}(pr, kt, D2, L2, S2, sk, V, skmp, eoc, fpr)
+        ps = (pr, kt, D2, L2, S2, sk, V, skmp, f_pr)
+        return new{TE, map(typeof, ps)...}(pr, kt, D2, L2, S2, sk, V, skmp, eoc, f_pr)
     end
 end
 function HighOrderPrior(; pr::AbstractPriorResult, kt::Option{<:MatNum} = nothing,
@@ -1895,15 +1895,15 @@ function HighOrderPrior(; pr::AbstractPriorResult, kt::Option{<:MatNum} = nothin
                         V::Option{<:MatNum} = nothing,
                         skmp::Option{<:AbstractMatrixProcessingEstimator} = nothing,
                         eoc::Tuple{Option{<:Real}, Option{<:Real}} = (nothing, nothing),
-                        fpr::Option{<:HighOrderPrior} = nothing)::HighOrderPrior
-    return HighOrderPrior(pr, kt, D2, L2, S2, sk, V, skmp, eoc, fpr)
+                        f_pr::Option{<:HighOrderPrior} = nothing)::HighOrderPrior
+    return HighOrderPrior(pr, kt, D2, L2, S2, sk, V, skmp, eoc, f_pr)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return a view of a [`HighOrderPrior`](@ref) restricted to the assets at index `i`, with every moment matrix cut to match.
 
-The view forwards the factor block with no cut, as on [`LowOrderPrior`](@ref), because `i` indexes assets and `fpr` holds co-moments over factors. The view forwards the same object, so `fpr.pr === pr.fpr` stays true. The low order view forwards its own factor block in the same way.
+The view forwards the factor block with no cut, as on [`LowOrderPrior`](@ref), because `i` indexes assets and `f_pr` holds co-moments over factors. The view forwards the same object, so `f_pr.pr === pr.f_pr` stays true. The low order view forwards its own factor block in the same way.
 
 # Algorithm
 
@@ -1911,7 +1911,7 @@ The view forwards the factor block with no cut, as on [`LowOrderPrior`](@ref), b
  2. Cut the coskewness matrix to `i` on its asset axis and to `idx` on its pair axis, with [`nothing_scalar_array_view_odd_order`](@ref). Call it `sk`. A prior result that holds none keeps `nothing`.
  3. Compute `V` again from the `sk` of step 2 and the cut returns matrix, with [`negative_spectral_coskewness`](@ref), the `skmp` of `pr` and the count of the coskewness from [`moment_observation_count`](@ref). `V` is a spectral quantity of the coskewness matrix, so the step builds it again and does not cut it. When step 2 gave `nothing`, `V` is `nothing`.
  4. Build `D2`, `L2` and `S2` again for the number of assets of the subproblem with [`dup_elim_sum_view`](@ref), and do not cut them. When `pr` holds `D2`, take all three. When it holds `S2` and no `D2`, take `L2` and `S2`, and keep `D2` as `nothing`. When it holds neither, take none.
- 5. Rebuild the prior result through its keyword constructor. Recurse `pr` through [`port_opt_view`](@ref) with `i`, index `kt` by `idx`, take the values of steps 2 to 4, and forward `skmp`, the field `eoc` and `fpr` unchanged. Every `@argcheck` of the constructor thus runs on the view.
+ 5. Rebuild the prior result through its keyword constructor. Recurse `pr` through [`port_opt_view`](@ref) with `i`, index `kt` by `idx`, take the values of steps 2 to 4, and forward `skmp`, the field `eoc` and `f_pr` unchanged. Every `@argcheck` of the constructor thus runs on the view.
 
 # Arguments
 
@@ -1955,7 +1955,7 @@ function port_opt_view(pr::HighOrderPrior, i, args...)
     return HighOrderPrior(; pr = port_opt_view(pr.pr, i),
                           kt = nothing_scalar_array_view(kt, idx), D2 = D2, L2 = L2,
                           S2 = S2, sk = sk, V = V, skmp = skmp, eoc = getfield(pr, :eoc),
-                          fpr = pr.fpr)
+                          f_pr = pr.f_pr)
 end
 # The flat `f_`-prefixed names are virtual reads of the nested factor block, mirroring
 # [`LowOrderPrior`](@ref): code written against the pre-nesting shape is unaffected, and
@@ -1965,10 +1965,10 @@ end
 # block. They are declared before `forward(pr)` only for reading order: the embedded
 # `LowOrderPrior` has no `f_kt`/`f_sk`/`f_V` of its own to shadow.
 #
-# `fpr` is a field of the `HighOrderPrior` itself, so it resolves before `forward(pr)` and
+# `f_pr` is a field of the `HighOrderPrior` itself, so it resolves before `forward(pr)` and
 # names the *high* order factor block rather than the low order one. Reads through it are
 # unaffected by the shift: the nested `HighOrderPrior` forwards to its own `pr`, which the
-# constructor pins to `pr.fpr`, so `hop.fpr.mu` is the factor mean either way.
+# constructor pins to `pr.f_pr`, so `hop.f_pr.mu` is the factor mean either way.
 #
 # ForwardSelection of the remaining unknown property names to the embedded `pr` prior gives
 # transparent access to the low-order moment fields (see [`@forward_properties`](@ref)).
@@ -1979,13 +1979,13 @@ end
 # `getfield`, so it keeps the pair.
 @forward_properties HighOrderPrior begin
     swap(eoc, obj -> (obj.pr.eoc..., getfield(obj, :eoc)...))
-    compute(f_kt, obj -> isnothing(obj.fpr) ? nothing : obj.fpr.kt)
-    compute(f_sk, obj -> isnothing(obj.fpr) ? nothing : obj.fpr.sk)
-    compute(f_V, obj -> isnothing(obj.fpr) ? nothing : obj.fpr.V)
-    compute(f_D2, obj -> isnothing(obj.fpr) ? nothing : obj.fpr.D2)
-    compute(f_L2, obj -> isnothing(obj.fpr) ? nothing : obj.fpr.L2)
-    compute(f_S2, obj -> isnothing(obj.fpr) ? nothing : obj.fpr.S2)
-    compute(f_skmp, obj -> isnothing(obj.fpr) ? nothing : obj.fpr.skmp)
+    compute(f_kt, obj -> isnothing(obj.f_pr) ? nothing : obj.f_pr.kt)
+    compute(f_sk, obj -> isnothing(obj.f_pr) ? nothing : obj.f_pr.sk)
+    compute(f_V, obj -> isnothing(obj.f_pr) ? nothing : obj.f_pr.V)
+    compute(f_D2, obj -> isnothing(obj.f_pr) ? nothing : obj.f_pr.D2)
+    compute(f_L2, obj -> isnothing(obj.f_pr) ? nothing : obj.f_pr.L2)
+    compute(f_S2, obj -> isnothing(obj.f_pr) ? nothing : obj.f_pr.S2)
+    compute(f_skmp, obj -> isnothing(obj.f_pr) ? nothing : obj.f_pr.skmp)
     forward(pr)
 end
 """
@@ -2050,7 +2050,7 @@ This file defines the function after both prior result types, because it names t
 # Algorithm
 
  1. Concatenate the field names of [`LowOrderPrior`](@ref) and of [`HighOrderPrior`](@ref) into one vector of `Symbol`.
- 2. Remove the duplicates in place, and return the vector. `fpr` is a field of both types, so the concatenation has a duplicate.
+ 2. Remove the duplicates in place, and return the vector. `f_pr` is a field of both types, so the concatenation has a duplicate.
 
 # Returns
 

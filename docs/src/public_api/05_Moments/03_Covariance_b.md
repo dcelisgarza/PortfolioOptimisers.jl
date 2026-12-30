@@ -6,17 +6,17 @@ Description = "Covariance (b), public API of PortfolioOptimisers.jl: partial_fit
 
 ## Incremental fit
 
-Like the sample mean, the sample covariance with `FullMoment` updates with each new block of observations. `GeneralCovariance` and `Covariance` use the same state, `CovarianceState`, and update it in the same way. [`partial_fit!`](@ref) stores the state in the `cache` field of the estimator it returns, and `cov(ce)` computes the estimate from that state, with no data.
+Like the sample mean, the sample covariance with `FullDeviation` updates with each new block of observations. `GeneralCovariance` and `Covariance` use the same state, `CovarianceState`, and update it in the same way. [`partial_fit!`](@ref) stores the state in the `cache` field of the estimator it returns, and `cov(ce)` computes the estimate from that state, with no data.
 
 ```@docs
 partial_fit!(state::CovarianceState, x::VecNum)
 partial_fit!(ce::GeneralCovariance, X::MatNum; dims::Int = 1)
-partial_fit!(ce::Covariance{<:Any, <:Any, <:FullMoment}, X::MatNum; dims::Int = 1)
+partial_fit!(ce::Covariance{<:Any, <:Any, <:FullDeviation}, X::MatNum; dims::Int = 1)
 partial_fit!(ce::GeneralCovariance, x::VecNum)
-partial_fit!(ce::Covariance{<:Any, <:Any, <:FullMoment}, x::VecNum)
+partial_fit!(ce::Covariance{<:Any, <:Any, <:FullDeviation}, x::VecNum)
 partial_fit!(ce::Covariance, ::VecNum_MatNum; kwargs...)
-cov(ce::Union{GeneralCovariance, Covariance{<:Any, <:Any, <:FullMoment}}, state::CovarianceState)
-cor(ce::Union{GeneralCovariance, Covariance{<:Any, <:Any, <:FullMoment}}, state::CovarianceState)
+cov(ce::Union{GeneralCovariance, Covariance{<:Any, <:Any, <:FullDeviation}}, state::CovarianceState)
+cor(ce::Union{GeneralCovariance, Covariance{<:Any, <:Any, <:FullDeviation}}, state::CovarianceState)
 port_opt_view(x::CovarianceState, i, args...)
 merge_states(a::CovarianceState, b::CovarianceState)
 ```
@@ -27,6 +27,6 @@ With a [`CoveragePolicy`](@ref) in its `cvg` field, the estimator fits each pair
 
 ```@docs
 partial_fit!(state::CovarianceState, x::VecNum, ::Nothing, ::Option{<:AbstractVector{<:Bool}})
-partial_fit!(state::CovarianceState, x::VecNum, cvg::CoveragePolicy, active_mask::Option{<:AbstractVector{<:Bool}})
+partial_fit!(state::CovarianceState, x::VecNum, cvg::CoveragePolicy, amsk::Option{<:AbstractVector{<:Bool}})
 fold_inactive!(::ResetCoverage, state::CovarianceState, ni::AbstractVector{<:Bool})
 ```

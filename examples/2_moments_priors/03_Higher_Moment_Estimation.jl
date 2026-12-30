@@ -73,20 +73,20 @@ hopes = ["Vanilla" => HighOrderPriorEstimator(),
                                               ske = Coskewness(;
                                                                mp = MatrixProcessing(;
                                                                                      dn = Denoise(;
-                                                                                                  alg = FixedDenoise()))),
+                                                                                                  noise = FixedDenoise()))),
                                               kte = Cokurtosis(;
                                                                mp = MatrixProcessing(;
                                                                                      dn = Denoise(;
-                                                                                                  alg = FixedDenoise())))),
+                                                                                                  noise = FixedDenoise())))),
          "LoGo" => HighOrderPriorEstimator(;
                                            ske = Coskewness(;
                                                             mp = MatrixProcessing(;
                                                                                   dn = Denoise(),
-                                                                                  alg = LoGo())),
+                                                                                  custom = LoGo())),
                                            kte = Cokurtosis(;
                                                             mp = MatrixProcessing(;
                                                                                   dn = Denoise(),
-                                                                                  alg = LoGo())))]
+                                                                                  custom = LoGo())))]
 
 prs = [k => prior(pe, rd) for (k, pe) in hopes]
 

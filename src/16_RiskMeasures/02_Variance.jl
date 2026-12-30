@@ -7,17 +7,17 @@ A second-moment risk measure gives the encoding a deviation vector and a correct
 
 The encoding sets the risk expression alone. Every consumer also adds a second-order cone variable that bounds the square root of the second moment. The bound in `settings.ub` and the [`MaximumRatio`](@ref) objective act on that variable, because each needs an expression of degree one in the weights. The cone encodings bound the sum of squares from above, so they are tight when the objective minimises the risk or when a bound holds it.
 
-All concrete types implementing a second-moment `JuMP` encoding should subtype `SecondMomentFormulation`.
+All concrete types implementing a second-moment `JuMP` encoding should subtype `AbstractSecondMomentFormulation`.
 
 # Related
 
-  - [`VarianceFormulation`](@ref)
+  - [`AbstractVarianceFormulation`](@ref)
   - [`QuadraticRiskExpression`](@ref)
   - [`SquaredSOCRiskExpression`](@ref)
   - [`RSOCRiskExpression`](@ref)
   - [`SOCRiskExpression`](@ref)
 """
-abstract type SecondMomentFormulation <: AbstractAlgorithm end
+abstract type AbstractSecondMomentFormulation <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -27,12 +27,12 @@ Abstract supertype for the second-moment encodings that state the risk as an exp
 
 # Related
 
-  - [`SecondMomentFormulation`](@ref)
+  - [`AbstractSecondMomentFormulation`](@ref)
   - [`QuadraticRiskExpression`](@ref)
   - [`SquaredSOCRiskExpression`](@ref)
   - [`Variance`](@ref)
 """
-abstract type VarianceFormulation <: SecondMomentFormulation end
+abstract type AbstractVarianceFormulation <: AbstractSecondMomentFormulation end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -59,14 +59,14 @@ Where:
 
 # Related
 
-  - [`SecondMomentFormulation`](@ref)
-  - [`VarianceFormulation`](@ref)
+  - [`AbstractSecondMomentFormulation`](@ref)
+  - [`AbstractVarianceFormulation`](@ref)
   - [`SquaredSOCRiskExpression`](@ref)
   - [`RSOCRiskExpression`](@ref)
   - [`SOCRiskExpression`](@ref)
   - [`Variance`](@ref)
 """
-struct QuadraticRiskExpression <: VarianceFormulation end
+struct QuadraticRiskExpression <: AbstractVarianceFormulation end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -93,14 +93,14 @@ Where:
 
 # Related
 
-  - [`SecondMomentFormulation`](@ref)
-  - [`VarianceFormulation`](@ref)
+  - [`AbstractSecondMomentFormulation`](@ref)
+  - [`AbstractVarianceFormulation`](@ref)
   - [`QuadraticRiskExpression`](@ref)
   - [`RSOCRiskExpression`](@ref)
   - [`SOCRiskExpression`](@ref)
   - [`Variance`](@ref)
 """
-struct SquaredSOCRiskExpression <: VarianceFormulation end
+struct SquaredSOCRiskExpression <: AbstractVarianceFormulation end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -127,13 +127,13 @@ Where:
 
 # Related
 
-  - [`SecondMomentFormulation`](@ref)
-  - [`VarianceFormulation`](@ref)
+  - [`AbstractSecondMomentFormulation`](@ref)
+  - [`AbstractVarianceFormulation`](@ref)
   - [`QuadraticRiskExpression`](@ref)
   - [`SquaredSOCRiskExpression`](@ref)
   - [`SOCRiskExpression`](@ref)
 """
-struct RSOCRiskExpression <: SecondMomentFormulation end
+struct RSOCRiskExpression <: AbstractSecondMomentFormulation end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -160,13 +160,13 @@ Where:
 
 # Related
 
-  - [`SecondMomentFormulation`](@ref)
-  - [`VarianceFormulation`](@ref)
+  - [`AbstractSecondMomentFormulation`](@ref)
+  - [`AbstractVarianceFormulation`](@ref)
   - [`QuadraticRiskExpression`](@ref)
   - [`SquaredSOCRiskExpression`](@ref)
   - [`RSOCRiskExpression`](@ref)
 """
-struct SOCRiskExpression <: SecondMomentFormulation end
+struct SOCRiskExpression <: AbstractSecondMomentFormulation end
 """
     const NSkeQuadFormulations = Union{QuadraticRiskExpression, SquaredSOCRiskExpression}
 
@@ -201,22 +201,22 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype for the ratio that [`MaximumRatio`](@ref) maximises over a variance that the model states on a lifted weight matrix.
 
-The type names the power of the risk in the denominator of the ratio, as [`SquareRootBound`](@ref) and [`LinearBound`](@ref) name the power of a bound. The variances that it acts on are the semidefinite [`Variance`](@ref) and the box, the ellipsoid and the norm ball of [`UncertaintySetVariance`](@ref). Their objective term reads the corner of the bordered matrix of a lift, and the corner sets the degree of the term in the homogenised weights and ``k``, so it sets the ratio. The field `ratio_alg` acts only on a term of the objective under [`MaximumRatio`](@ref). A bound, every other objective, and a formulation that lifts nothing ignore it.
+The type names the power of the risk in the denominator of the ratio, as [`SquareRootBound`](@ref) and [`LinearBound`](@ref) name the power of a bound. The variances that it acts on are the semidefinite [`Variance`](@ref) and the box, the ellipsoid and the norm ball of [`UncertaintySetVariance`](@ref). Their objective term reads the corner of the bordered matrix of a lift, and the corner sets the degree of the term in the homogenised weights and ``k``, so it sets the ratio. The field `ratio_formulation` acts only on a term of the objective under [`MaximumRatio`](@ref). A bound, every other objective, and a formulation that lifts nothing ignore it.
 
-All concrete types that select the ratio of a lifted variance should subtype `RatioFormulation`.
+All concrete types that select the ratio of a lifted variance should subtype `AbstractRatioFormulation`.
 
 # Interfaces
 
-In order to implement a new concrete type that works seamlessly with the library, subtype `RatioFormulation` and implement the following method. The root has no method, so a member without one fails with a `MethodError` when the model asks it for the flag.
+In order to implement a new concrete type that works seamlessly with the library, subtype `AbstractRatioFormulation` and implement the following method. The root has no method, so a member without one fails with a `MethodError` when the model asks it for the flag.
 
 ## `sdp_objective_lift_flag`
 
-  - [`sdp_objective_lift_flag(model::JuMP.Model, ratio_alg::RatioFormulation, settings::RiskMeasureSettings)`](@ref): Returns `true` when the objective term of the variance reads the lift with a constant corner, which gives the ratio of [`SquareRootRatio`](@ref), and `false` when it reads the lift with the corner ``k``, which gives the ratio of [`LinearRatio`](@ref).
+  - [`sdp_objective_lift_flag(model::JuMP.Model, ratio_formulation::AbstractRatioFormulation, settings::RiskMeasureSettings)`](@ref): Returns `true` when the objective term of the variance reads the lift with a constant corner, which gives the ratio of [`SquareRootRatio`](@ref), and `false` when it reads the lift with the corner ``k``, which gives the ratio of [`LinearRatio`](@ref).
 
 ### Arguments
 
   - `model`: The JuMP model of the optimisation.
-  - `ratio_alg`: The concrete subtype instance.
+  - `ratio_formulation`: The concrete subtype instance.
   - `settings`: The settings of the measure.
 
 ### Returns
@@ -229,7 +229,7 @@ In order to implement a new concrete type that works seamlessly with the library
   - [`LinearRatio`](@ref)
   - [`set_sdp_objective_lift!`](@ref)
 """
-abstract type RatioFormulation <: AbstractAlgorithm end
+abstract type AbstractRatioFormulation <: AbstractAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -259,12 +259,12 @@ Where:
 
 # Related
 
-  - [`RatioFormulation`](@ref)
+  - [`AbstractRatioFormulation`](@ref)
   - [`LinearRatio`](@ref)
   - [`set_sdp_objective_lift!`](@ref)
   - [`MaximumRatio`](@ref)
 """
-struct SquareRootRatio <: RatioFormulation end
+struct SquareRootRatio <: AbstractRatioFormulation end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -291,12 +291,12 @@ Where:
 
 # Related
 
-  - [`RatioFormulation`](@ref)
+  - [`AbstractRatioFormulation`](@ref)
   - [`SquareRootRatio`](@ref)
   - [`set_sdp_constraints!`](@ref)
   - [`MaximumRatio`](@ref)
 """
-struct LinearRatio <: RatioFormulation end
+struct LinearRatio <: AbstractRatioFormulation end
 """
     assert_lift_corner(corner::Option{<:Number})
 
@@ -331,9 +331,9 @@ $(DocStringExtensions.TYPEDEF)
 
 Measures the portfolio variance, the quadratic form of the weights in a covariance matrix.
 
-`alg` selects the risk expression that the model builds, and each [`VarianceFormulation`](@ref) reports the variance itself. [`QuadraticRiskExpression`](@ref) states the quadratic form ``\\boldsymbol{w}^\\intercal \\mathbf{\\Sigma} \\boldsymbol{w}``, and [`SquaredSOCRiskExpression`](@ref) states ``\\sigma^{2}``, the square of a second-order cone variable with ``\\sigma \\geq \\lVert \\mathbf{G} \\boldsymbol{w} \\rVert_{2}`` and ``\\mathbf{G}^\\intercal \\mathbf{G} = \\mathbf{\\Sigma}``. The model adds ``\\sigma`` under both encodings, because the bound in `settings.ub` and the [`MaximumRatio`](@ref) objective need an expression of degree one in the weights. The bound acts on ``\\sigma`` at the square root of `settings.ub`, so a caller states it in the units of a variance. [`set_risk_constraints!`](@ref) states the model.
+`formulation` selects the risk expression that the model builds, and each [`AbstractVarianceFormulation`](@ref) reports the variance itself. [`QuadraticRiskExpression`](@ref) states the quadratic form ``\\boldsymbol{w}^\\intercal \\mathbf{\\Sigma} \\boldsymbol{w}``, and [`SquaredSOCRiskExpression`](@ref) states ``\\sigma^{2}``, the square of a second-order cone variable with ``\\sigma \\geq \\lVert \\mathbf{G} \\boldsymbol{w} \\rVert_{2}`` and ``\\mathbf{G}^\\intercal \\mathbf{G} = \\mathbf{\\Sigma}``. The model adds ``\\sigma`` under both encodings, because the bound in `settings.ub` and the [`MaximumRatio`](@ref) objective need an expression of degree one in the weights. The bound acts on ``\\sigma`` at the square root of `settings.ub`, so a caller states it in the units of a variance. [`set_risk_constraints!`](@ref) states the model.
 
-When `rc` holds rows, the model uses the semidefinite formulation of [sdprp](@cite) whatever `alg` says. A [`SemiDefinitePhylogeny`](@ref) in the constraints also moves the variance to this formulation. The formulation lifts the weights into a symmetric matrix ``\\mathbf{W}``, and the variance becomes the trace ``\\mathrm{Tr}(\\mathbf{\\Sigma} \\mathbf{W})``. Under [`MaximumRatio`](@ref) the corner of the lift sets the degree of the term, and so the ratio. `ratio_alg` selects it. [`SquareRootRatio`](@ref), the default, gives the Sharpe ratio, as the second-order cone does, and [`LinearRatio`](@ref) gives the excess return per unit of variance. Formulation 10 of [sdprp](@cite) is the second, although that work names it the maximisation of the Sharpe ratio. The first, with its constant corner, is the library's own. `corner` sets the constant corner of the first. The `# Mathematical definition` of [`MaximumRatio`](@ref) states the rule, and [`rc_variance_constraints!`](@ref) states the rows.
+When `rc` holds rows, the model uses the semidefinite formulation of [sdprp](@cite) whatever `formulation` says. A [`SemiDefinitePhylogeny`](@ref) in the constraints also moves the variance to this formulation. The formulation lifts the weights into a symmetric matrix ``\\mathbf{W}``, and the variance becomes the trace ``\\mathrm{Tr}(\\mathbf{\\Sigma} \\mathbf{W})``. Under [`MaximumRatio`](@ref) the corner of the lift sets the degree of the term, and so the ratio. `ratio_formulation` selects it. [`SquareRootRatio`](@ref), the default, gives the Sharpe ratio, as the second-order cone does, and [`LinearRatio`](@ref) gives the excess return per unit of variance. Formulation 10 of [sdprp](@cite) is the second, although that work names it the maximisation of the Sharpe ratio. The first, with its constant corner, is the library's own. `corner` sets the constant corner of the first. The `# Mathematical definition` of [`MaximumRatio`](@ref) states the rule, and [`rc_variance_constraints!`](@ref) states the rows.
 
 !!! warning
 
@@ -372,9 +372,9 @@ $(DocStringExtensions.FIELDS)
         sigma::Option{<:SigmaSlot} = nothing,
         chol::Option{<:MatNum} = nothing,
         rc::Option{<:LcE_Lc} = nothing,
-        alg::VarianceFormulation = SquaredSOCRiskExpression(),
+        formulation::AbstractVarianceFormulation = SquaredSOCRiskExpression(),
         mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot(),
-        ratio_alg::RatioFormulation = SquareRootRatio(),
+        ratio_formulation::AbstractRatioFormulation = SquareRootRatio(),
         corner::Option{<:Number} = nothing,
     ) -> Variance
 
@@ -399,7 +399,7 @@ Keywords correspond to the struct's fields.
   - The method slices a stated `sigma` to the selected assets on both axes. A **Deferred Quantity** passes through unsliced, and then resolves on the subset.
   - The method slices `chol` on its columns alone. Its rows index the factorisation, which the asset selection does not address.
   - The method refuses an `rc` that is a [`LinearConstraint`](@ref). A group constraint cannot be restricted to a part of its own group, and the restriction would break factor risk contribution.
-  - `settings`, `rc`, `alg`, `mtx_sqrt`, `ratio_alg` and `corner` pass through unchanged.
+  - `settings`, `rc`, `formulation`, `mtx_sqrt`, `ratio_formulation` and `corner` pass through unchanged.
 
 # Functor
 
@@ -421,17 +421,17 @@ julia> r = Variance(;
                              -0.06400 3.28564 1.84588;
                              0.84818 1.84588 2.16317])
 Variance
-   settings ┼ RiskMeasureSettings
-            │   scale ┼ Float64: 1.0
-            │      ub ┼ nothing
-            │     rke ┴ Bool: true
-      sigma ┼ 3×3 Matrix{Float64}
-       chol ┼ nothing
-         rc ┼ nothing
-        alg ┼ SquaredSOCRiskExpression()
-   mtx_sqrt ┼ EigenFallbackSquareRoot()
-  ratio_alg ┼ SquareRootRatio()
-     corner ┴ nothing
+           settings ┼ RiskMeasureSettings
+                    │   scale ┼ Float64: 1.0
+                    │      ub ┼ nothing
+                    │     rke ┴ Bool: true
+              sigma ┼ 3×3 Matrix{Float64}
+               chol ┼ nothing
+                 rc ┼ nothing
+        formulation ┼ SquaredSOCRiskExpression()
+           mtx_sqrt ┼ EigenFallbackSquareRoot()
+  ratio_formulation ┼ SquareRootRatio()
+             corner ┴ nothing
 
 julia> r(w)
 1.3421705804186579
@@ -439,11 +439,11 @@ julia> r(w)
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`StandardDeviation`](@ref)
   - [`UncertaintySetVariance`](@ref)
-  - [`VarianceFormulation`](@ref)
+  - [`AbstractVarianceFormulation`](@ref)
   - [`QuadraticRiskExpression`](@ref)
   - [`SquaredSOCRiskExpression`](@ref)
   - [`SOCRiskExpression`](@ref)
@@ -463,7 +463,7 @@ julia> r(w)
   - $(ref_dict[:markowitz1952]) Page 81.
   - $(ref_dict[:sdprp]) Section 2.3, Formulations 9 and 10.
 """
-@propagatable @concrete struct Variance <: RiskMeasure
+@propagatable @concrete struct Variance <: AbstractRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -483,24 +483,25 @@ julia> r(w)
     """
     $(field_dict[:alg])
     """
-    alg
+    formulation
     """
     Square-root algorithm of the covariance matrix that the cone of the variance reads when no `chol` is at hand, or `nothing` for the plain Cholesky factor, which raises a [`SingularFitError`](@ref) on a matrix that is not positive definite. The default takes the square root of the eigendecomposition of a singular positive semidefinite matrix, such as a rank-one estimate. [`matrix_square_root`](@ref) states each algorithm.
     """
     mtx_sqrt
     """
-    $(field_dict[:ratio_alg])
+    $(field_dict[:ratio_formulation])
     """
-    ratio_alg
+    ratio_formulation
     """
     $(field_dict[:corner_sdp])
     """
     corner
     function Variance(settings::RiskMeasureSettings, sigma::Option{<:SigmaSlot},
                       chol::Option{<:MatNum}, rc::Option{<:LcE_Lc},
-                      alg::VarianceFormulation,
+                      formulation::AbstractVarianceFormulation,
                       mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm},
-                      ratio_alg::RatioFormulation, corner::Option{<:Number})::Variance
+                      ratio_formulation::AbstractRatioFormulation,
+                      corner::Option{<:Number})::Variance
         assert_covariance_estimator(sigma, :sigma)
         if isa(sigma, MatNum)
             @argcheck(!isempty(sigma), IsEmptyError("sigma cannot be empty"))
@@ -511,21 +512,21 @@ julia> r(w)
         end
         assert_derived_slot_has_source(chol, sigma, :chol, :sigma)
         assert_lift_corner(corner)
-        return new{typeof(settings), typeof(sigma), typeof(chol), typeof(rc), typeof(alg),
-                   typeof(mtx_sqrt), typeof(ratio_alg), typeof(corner)}(settings, sigma,
-                                                                        chol, rc, alg,
-                                                                        mtx_sqrt, ratio_alg,
-                                                                        corner)
+        return new{typeof(settings), typeof(sigma), typeof(chol), typeof(rc),
+                   typeof(formulation), typeof(mtx_sqrt), typeof(ratio_formulation),
+                   typeof(corner)}(settings, sigma, chol, rc, formulation, mtx_sqrt,
+                                   ratio_formulation, corner)
     end
 end
 function Variance(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                   sigma::Option{<:SigmaSlot} = nothing, chol::Option{<:MatNum} = nothing,
                   rc::Option{<:LcE_Lc} = nothing,
-                  alg::VarianceFormulation = SquaredSOCRiskExpression(),
+                  formulation::AbstractVarianceFormulation = SquaredSOCRiskExpression(),
                   mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot(),
-                  ratio_alg::RatioFormulation = SquareRootRatio(),
+                  ratio_formulation::AbstractRatioFormulation = SquareRootRatio(),
                   corner::Option{<:Number} = nothing)::Variance
-    return Variance(settings, sigma, chol, rc, alg, mtx_sqrt, ratio_alg, corner)
+    return Variance(settings, sigma, chol, rc, formulation, mtx_sqrt, ratio_formulation,
+                    corner)
 end
 """
     checked_quadratic_form(w::VecNum, A::MatNum) -> Number
@@ -606,7 +607,7 @@ The method selects `sigma` and `chol` as one pair, not field by field. A stated 
 
  1. Resolve a **Deferred Quantity** in `sigma` with [`resolve_deferred_quantities`](@ref), giving `r`.
  2. Select the pair `sigma`, `chol` with [`sigma_chol_selector`](@ref). A measure that states neither takes `pr.sigma` and `pr.chol`, and every other measure keeps its own pair.
- 3. Rebuild `r` with the pair, with [`rebuild_struct`](@ref). The `settings`, `rc`, `alg`, `mtx_sqrt`, `ratio_alg` and `corner` of `r` do not change.
+ 3. Rebuild `r` with the pair, with [`rebuild_struct`](@ref). The `settings`, `rc`, `formulation`, `mtx_sqrt`, `ratio_formulation` and `corner` of `r` do not change.
 
 # Related
 
@@ -715,7 +716,7 @@ julia> r(w)
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`Variance`](@ref)
   - [`UncertaintySetVariance`](@ref)
@@ -727,7 +728,7 @@ julia> r(w)
 
   - $(ref_dict[:markowitz1952]) Pages 80 and 81.
 """
-@propagatable @concrete struct StandardDeviation <: RiskMeasure
+@propagatable @concrete struct StandardDeviation <: AbstractRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -829,7 +830,7 @@ Measures the worst-case portfolio variance over an uncertainty set of covariance
 
 `ucs` holds the set, as a fitted [`AbstractUncertaintySetResult`](@ref) or as an estimator that the optimisation fits from its returns data or its prior. Each measure holds its own set, so one model can hold more than one worst-case variance. The model states the worst case of the box, the ellipsoid and the norm ball as a dual problem over the lifted weight matrix ``\\mathbf{W}``, and the worst case of the compact set as a second-order cone problem in the weights. [`set_ucs_variance_risk!`](@ref) states the rows and the relaxation. A bound in `settings.ub` is in the units of a variance.
 
-Under [`MaximumRatio`](@ref) the corner of the lift sets the degree of the worst case of the box, the ellipsoid and the norm ball, and so the ratio. `ratio_alg` selects it. [`SquareRootRatio`](@ref), the default, gives the excess return per unit of the worst-case standard deviation, as the compact set does, and [`LinearRatio`](@ref) gives the excess return per unit of the worst-case variance. `corner` sets the constant corner of the first. The `# Mathematical definition` of [`MaximumRatio`](@ref) states the rule.
+Under [`MaximumRatio`](@ref) the corner of the lift sets the degree of the worst case of the box, the ellipsoid and the norm ball, and so the ratio. `ratio_formulation` selects it. [`SquareRootRatio`](@ref), the default, gives the excess return per unit of the worst-case standard deviation, as the compact set does, and [`LinearRatio`](@ref) gives the excess return per unit of the worst-case variance. `corner` sets the constant corner of the first. The `# Mathematical definition` of [`MaximumRatio`](@ref) states the rule.
 
 # Mathematical definition
 
@@ -872,7 +873,7 @@ $(DocStringExtensions.FIELDS)
         ucs::Option{<:UcSE_UcS} = NormalUncertaintySet(),
         sigma::Option{<:SigmaSlot} = nothing,
         mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot(),
-        ratio_alg::RatioFormulation = SquareRootRatio(),
+        ratio_formulation::AbstractRatioFormulation = SquareRootRatio(),
         corner::Option{<:Number} = nothing,
     ) -> UncertaintySetVariance
 
@@ -894,7 +895,7 @@ Keywords correspond to the struct's fields.
 
   - `ucs` recurses through [`port_opt_view`](@ref) with the asset index alone. A set on the covariance axis maps the index to the entries of the vectorised matrix before it slices.
   - The method slices a stated `sigma` to the selected assets on both axes. A **Deferred Quantity** passes through unsliced, and then resolves on the subset.
-  - `settings`, `mtx_sqrt`, `ratio_alg` and `corner` pass through unchanged.
+  - `settings`, `mtx_sqrt`, `ratio_formulation` and `corner` pass through unchanged.
 
 # Functor
 
@@ -919,49 +920,49 @@ julia> r = UncertaintySetVariance(;
                                            -0.06400 3.28564 1.84588;
                                            0.84818 1.84588 2.16317])
 UncertaintySetVariance
-   settings ┼ RiskMeasureSettings
-            │   scale ┼ Float64: 1.0
-            │      ub ┼ nothing
-            │     rke ┴ Bool: true
-        ucs ┼ NormalUncertaintySet
-            │       pe ┼ EmpiricalPrior
-            │          │           ce ┼ PortfolioOptimisersCovariance
-            │          │              │   ce ┼ Covariance
-            │          │              │      │    me ┼ SimpleExpectedReturns
-            │          │              │      │       │   w ┴ nothing
-            │          │              │      │    ce ┼ GeneralCovariance
-            │          │              │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-            │          │              │      │       │    w ┴ nothing
-            │          │              │      │   alg ┼ FullMoment()
-            │          │              │      │     w ┴ nothing
-            │          │              │   mp ┼ MatrixProcessing
-            │          │              │      │     pdm ┼ PositiveDefinite
-            │          │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-            │          │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-            │          │              │      │      dn ┼ nothing
-            │          │              │      │      dt ┼ nothing
-            │          │              │      │     alg ┼ nothing
-            │          │              │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
-            │          │           me ┼ SimpleExpectedReturns
-            │          │              │   w ┴ nothing
-            │          │      horizon ┼ nothing
-            │          │   fill_limit ┼ nothing
-            │          │        x_src ┴ nothing
-            │      alg ┼ BoxUncertaintySetAlgorithm()
-            │    n_sim ┼ Int64: 3000
-            │        q ┼ Float64: 0.05
-            │      rng ┼ Random.TaskLocalRNG: Random.TaskLocalRNG()
-            │     seed ┼ nothing
-            │      ens ┼ nothing
-            │      pdm ┼ PositiveDefinite
-            │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-            │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
-            │       dc ┼ DiagonalOfShape()
-            │   kwargs ┴ @NamedTuple{}: NamedTuple()
-      sigma ┼ 3×3 Matrix{Float64}
-   mtx_sqrt ┼ EigenFallbackSquareRoot()
-  ratio_alg ┼ SquareRootRatio()
-     corner ┴ nothing
+           settings ┼ RiskMeasureSettings
+                    │   scale ┼ Float64: 1.0
+                    │      ub ┼ nothing
+                    │     rke ┴ Bool: true
+                ucs ┼ NormalUncertaintySet
+                    │         pe ┼ EmpiricalPrior
+                    │            │           ce ┼ PortfolioOptimisersCovariance
+                    │            │              │   ce ┼ Covariance
+                    │            │              │      │          me ┼ SimpleExpectedReturns
+                    │            │              │      │             │   w ┴ nothing
+                    │            │              │      │          ce ┼ GeneralCovariance
+                    │            │              │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+                    │            │              │      │             │    w ┴ nothing
+                    │            │              │      │   deviation ┼ FullDeviation()
+                    │            │              │      │           w ┴ nothing
+                    │            │              │   mp ┼ MatrixProcessing
+                    │            │              │      │      pdm ┼ PositiveDefinite
+                    │            │              │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+                    │            │              │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+                    │            │              │      │       dn ┼ nothing
+                    │            │              │      │       dt ┼ nothing
+                    │            │              │      │   custom ┼ nothing
+                    │            │              │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
+                    │            │           me ┼ SimpleExpectedReturns
+                    │            │              │   w ┴ nothing
+                    │            │      horizon ┼ nothing
+                    │            │   fill_limit ┼ nothing
+                    │            │        x_src ┴ nothing
+                    │      shape ┼ BoxUncertaintySetAlgorithm()
+                    │      n_sim ┼ Int64: 3000
+                    │      alpha ┼ Float64: 0.05
+                    │        rng ┼ Random.TaskLocalRNG: Random.TaskLocalRNG()
+                    │       seed ┼ nothing
+                    │        ens ┼ nothing
+                    │        pdm ┼ PositiveDefinite
+                    │            │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+                    │            │   kwargs ┴ @NamedTuple{}: NamedTuple()
+                    │         dc ┼ DiagonalOfShape()
+                    │   q_kwargs ┴ @NamedTuple{}: NamedTuple()
+              sigma ┼ 3×3 Matrix{Float64}
+           mtx_sqrt ┼ EigenFallbackSquareRoot()
+  ratio_formulation ┼ SquareRootRatio()
+             corner ┴ nothing
 
 julia> r(w)
 1.3421705804186579
@@ -985,7 +986,7 @@ julia> r(w)
   - $(ref_dict[:tutuncu2004]) Section 3.1, Proposition 3.
   - $(ref_dict[:fengpalomar2016]) Section 6.1.3, Equations 6.8 to 6.15.
 """
-@concrete struct UncertaintySetVariance <: RiskMeasure
+@concrete struct UncertaintySetVariance <: AbstractRiskMeasure
     """
     $(field_dict[:settings_rm])
     """
@@ -1003,9 +1004,9 @@ julia> r(w)
     """
     mtx_sqrt
     """
-    $(field_dict[:ratio_alg]) The compact set lifts nothing.
+    $(field_dict[:ratio_formulation]) The compact set lifts nothing.
     """
-    ratio_alg
+    ratio_formulation
     """
     $(field_dict[:corner_sdp])
     """
@@ -1013,7 +1014,8 @@ julia> r(w)
     function UncertaintySetVariance(settings::RiskMeasureSettings, ucs::Option{<:UcSE_UcS},
                                     sigma::Option{<:SigmaSlot},
                                     mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm},
-                                    ratio_alg::RatioFormulation, corner::Option{<:Number})
+                                    ratio_formulation::AbstractRatioFormulation,
+                                    corner::Option{<:Number})
         assert_covariance_estimator(sigma, :sigma)
         if isa(sigma, MatNum)
             @argcheck(!isempty(sigma), IsEmptyError("sigma cannot be empty"))
@@ -1021,17 +1023,18 @@ julia> r(w)
         end
         assert_lift_corner(corner)
         return new{typeof(settings), typeof(ucs), typeof(sigma), typeof(mtx_sqrt),
-                   typeof(ratio_alg), typeof(corner)}(settings, ucs, sigma, mtx_sqrt,
-                                                      ratio_alg, corner)
+                   typeof(ratio_formulation), typeof(corner)}(settings, ucs, sigma,
+                                                              mtx_sqrt, ratio_formulation,
+                                                              corner)
     end
 end
 function UncertaintySetVariance(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                                 ucs::Option{<:UcSE_UcS} = NormalUncertaintySet(),
                                 sigma::Option{<:SigmaSlot} = nothing,
                                 mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot(),
-                                ratio_alg::RatioFormulation = SquareRootRatio(),
+                                ratio_formulation::AbstractRatioFormulation = SquareRootRatio(),
                                 corner::Option{<:Number} = nothing)
-    return UncertaintySetVariance(settings, ucs, sigma, mtx_sqrt, ratio_alg, corner)
+    return UncertaintySetVariance(settings, ucs, sigma, mtx_sqrt, ratio_formulation, corner)
 end
 """
     obs_weights_view(r::UncertaintySetVariance, i) -> UncertaintySetVariance
@@ -1118,7 +1121,7 @@ Where:
   - ``R_{\\mathrm{box}}``, ``R_{\\mathrm{ell}}``, ``R_{\\mathrm{nb}}``, ``R_{\\mathrm{cpt}}``: Value for a [`BoxUncertaintySet`](@ref), an [`EllipsoidalUncertaintySet`](@ref), a covariance [`NormBallUncertaintySet`](@ref) and a [`CompactCovarianceUncertaintySet`](@ref).
   - ``\\mathbf{\\Sigma}_l``, ``\\mathbf{\\Sigma}_u``: Lower and upper bounds of the box, `lb` and `ub`.
   - ``(\\cdot)_{+}``: Positive part, entry by entry.
-  - ``\\hat{\\mathbf{\\Sigma}}``: Centre of the set, the `val` of the set when it states one and `sigma` otherwise.
+  - ``\\hat{\\mathbf{\\Sigma}}``: Centre of the set, the `centre` of the set when it states one and `sigma` otherwise.
   - ``k_{e}``, ``\\mathbf{G}_{\\Omega}``: Radius of the ellipsoid, `k`, and the factor of its matrix ``\\mathbf{\\Omega}``, `sigma`, so ``\\mathbf{G}_{\\Omega}^\\intercal \\mathbf{G}_{\\Omega} = \\mathbf{\\Omega}``. [`ellipsoid_chol`](@ref) gives it: the `chol` of the set, which [`factory`](@ref) fills under `mtx_sqrt`, or else the transpose of the square root that [`matrix_square_root`](@ref) takes under `mtx_sqrt`. The value and the cone of the model read the same factor.
   - ``\\kappa_{b}``, ``\\mathbf{L}``, ``p^{*}``: Radius of the norm ball, its map, and the dual order of its norm. A map with no column adds nothing.
   - ``\\mathbf{C}``, ``\\mathbf{Q}``, ``\\mathbf{R}``, ``\\boldsymbol{z}``: Diagonal metric of the compact set, its basis, the factor of the rows a view dropped from the basis, and the free coefficients of the basis. A fitted set has no row in ``\\mathbf{R}``. A basis with no column leaves ``\\lVert \\mathbf{C} \\boldsymbol{w} \\rVert_{2}^{2}``.
@@ -1130,7 +1133,7 @@ The least-squares problem of the compact line projects onto the span of ``\\math
 # Arguments
 
   - `ucs`: Fitted uncertainty set.
-  - `sigma::MatNum`: Fallback centre of the set. The `val` of the set wins over it, and the box reads neither.
+  - `sigma::MatNum`: Fallback centre of the set. The `centre` of the set wins over it, and the box reads neither.
   - `w::VecNum`: Asset weights.
   - `mtx_sqrt`: Square-root algorithm of the matrix of an ellipsoid with no factor, or `nothing` for the plain Cholesky factor. An ellipsoid that states its factor, and the other sets, ignore it.
 
@@ -1160,7 +1163,7 @@ end
 function ucs_variance(ucs::EllipsoidalUncertaintySet, sigma::MatNum, w::VecNum,
                       mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot())
     # The set names its own centre; `sigma` is the fallback (ADR 0050).
-    sigma = something(ucs.val, sigma)
+    sigma = something(ucs.centre, sigma)
     # The cone of the model reads the same factor, so the value refuses the matrices that
     # the model refuses. A set that the measure resolved holds the factor, so a caller that
     # evaluates many portfolios takes the `N^2` by `N^2` root one time.
@@ -1171,7 +1174,7 @@ end
 function ucs_variance(ucs::CompactCovarianceUncertaintySet, sigma::MatNum, w::VecNum,
                       ::Any = nothing)
     # The set names its own centre; `sigma` is the fallback (ADR 0050).
-    sigma = something(ucs.val, sigma)
+    sigma = something(ucs.centre, sigma)
     # The rows a view dropped enter as `R` against a zero target, so the stacked residual
     # is the one the model's `x_cucs` states.
     Cw = vcat(ucs.C .* w, zeros(eltype(ucs.R), size(ucs.R, 1)))
@@ -1186,7 +1189,7 @@ function ucs_variance(ucs::NormBallUncertaintySet{<:Any, <:Any, <:Any,
                       sigma::MatNum, w::VecNum, ::Any = nothing)
     W = w * transpose(w)
     # The set names its own centre; `sigma` is the fallback (ADR 0050).
-    sigma = something(ucs.val, sigma)
+    sigma = something(ucs.centre, sigma)
     # `norm` of an empty vector is zero under every order, so a map with no column pays
     # nothing without a branch.
     penalty = LinearAlgebra.norm(transpose(ucs.L) * vec(W), dual_norm_order(ucs.p))
@@ -1208,7 +1211,7 @@ An estimator of a set stays an estimator, and the functor of the new measure the
  1. Resolve a **Deferred Quantity** in `sigma` with [`resolve_deferred_quantities`](@ref), giving `r`.
  2. Select the set with [`ucs_selector`](@ref), giving `r.ucs` when it is not `nothing` and `ucs` otherwise. Fill the factor of an ellipsoid with no factor under `r.mtx_sqrt`, with [`resolve_ellipsoid_chol`](@ref), so the value and the model read one root. An ellipsoid with no square root under `r.mtx_sqrt` raises a [`SingularFitError`](@ref) here.
  3. Select the matrix with [`nothing_scalar_array_selector`](@ref), giving `r.sigma` when it is not `nothing` and `pr.sigma` otherwise.
- 4. Rebuild `r` with the set and the matrix, with [`rebuild_struct`](@ref). The `settings`, `mtx_sqrt`, `ratio_alg` and `corner` of `r` do not change.
+ 4. Rebuild `r` with the set and the matrix, with [`rebuild_struct`](@ref). The `settings`, `mtx_sqrt`, `ratio_formulation` and `corner` of `r` do not change.
 
 # Arguments
 
@@ -1319,19 +1322,19 @@ end
     ucs_risk_measure(r::Union{RiskTrackingError, RiskTrackingRiskMeasure}, rd, pr)
     ucs_risk_measure(rs::AbstractVector, rd, pr)
     ucs_risk_measure(opt::JuMPOptimiser, rd, pr)
-    ucs_risk_measure(est::JuMPOptimisationEstimator, rd, pr)
-    ucs_risk_measure(est::RiskJuMPOptimisationEstimator, rd, pr)
+    ucs_risk_measure(est::AbstractJuMPOptimisationEstimator, rd, pr)
+    ucs_risk_measure(est::AbstractRiskJuMPOptimisationEstimator, rd, pr)
 
 Fit the uncertainty set of each [`UncertaintySetVariance`](@ref) in the first argument on the returns data `rd` and the prior result `pr`, so that each set becomes an [`AbstractUncertaintySetResult`](@ref).
 
-Every `JuMP` head calls it once, after [`bind_data_benchmark`](@ref), on the reduced prior and the reduced returns data that the builder of the model reads. So the rows of the model, the levels of a risk [`Frontier`](@ref), the benchmark risk of [`DependentVariableTracking`](@ref), the anchors of [`NearOptimalCentering`](@ref) with its sub-problems, and the risk measures of the Result read one fitted set. The functor of a measure with a fitted set gives [`ucs_variance`](@ref), so each of these values is the worst case that the model bounds. [`set_allocation_risk_return_bounds!`](@ref) and [`allocation_set_tracking`](@ref) call it for the ceilings and the tracking errors of a [`ProgrammeAllocationSet`](@ref), on the prior and the rows of the block of the set. [`factory`](@ref) of the measure calls it when the caller passes the returns data in the place of a set, as [`resolve_ucs_measure`](@ref) does for a hierarchical optimiser and a [`RiskLoss`](@ref). It is the risk twin of [`ucs_returns_estimator`](@ref).
+Every `JuMP` head calls it once, after [`bind_data_benchmark`](@ref), on the reduced prior and the reduced returns data that the builder of the model reads. So the rows of the model, the levels of a risk [`Frontier`](@ref), the benchmark risk of [`DependentVariableTracking`](@ref), the anchors of [`NearOptimalCentring`](@ref) with its sub-problems, and the risk measures of the Result read one fitted set. The functor of a measure with a fitted set gives [`ucs_variance`](@ref), so each of these values is the worst case that the model bounds. [`set_allocation_risk_return_bounds!`](@ref) and [`allocation_set_tracking`](@ref) call it for the ceilings and the tracking errors of a [`ProgrammeAllocationSet`](@ref), on the prior and the rows of the block of the set. [`factory`](@ref) of the measure calls it when the caller passes the returns data in the place of a set, as [`resolve_ucs_measure`](@ref) does for a hierarchical optimiser and a [`RiskLoss`](@ref). It is the risk twin of [`ucs_returns_estimator`](@ref).
 
 [`sigma_ucs`](@ref) of three arguments gives the estimator the argument that it reads. An estimator with a `pe` reads the returns of `rd` under the source that its own `pe` states. So a set whose prior states `x_src = ExcessSource()` fits on `X - B`, whatever the source of the prior of the optimiser is. An estimator that reads a prior result, one for which [`reads_prior_result`](@ref) is `true`, reads `pr`.
 
   - A measure of another type, a set that is already fitted and `nothing` return unchanged. So does each ceiling of an Allocation Set that fits no prior ([`set_reads_prior`](@ref)), whose `rd` and `pr` are `nothing`. The one exception is a fitted [`EllipsoidalUncertaintySet`](@ref) with no factor. It takes its factor under the `mtx_sqrt` of the measure with [`resolve_ellipsoid_chol`](@ref), so the rows of the model and every value read one root, which the optimisation takes one time.
   - A [`RiskTrackingError`](@ref) and a [`RiskTrackingRiskMeasure`](@ref) fit the measure `r` that they track.
   - A vector fits each of its elements.
-  - A [`JuMPOptimiser`](@ref) fits its tracking errors `tr`. A head fits its `opt`, and a [`RiskJuMPOptimisationEstimator`](@ref) also fits its `r`.
+  - A [`JuMPOptimiser`](@ref) fits its tracking errors `tr`. A head fits its `opt`, and an [`AbstractRiskJuMPOptimisationEstimator`](@ref) also fits its `r`.
 
 A container rebuilds through its keyword constructor only when a part of it changes, so a container with no estimator of a set comes back as itself.
 
@@ -1493,4 +1496,4 @@ risk_input_kind(::UncertaintySetVariance) = WeightsInput()
 export SOCRiskExpression, QuadraticRiskExpression, SquaredSOCRiskExpression,
        RSOCRiskExpression, SquareRootRatio, LinearRatio, Variance, StandardDeviation,
        UncertaintySetVariance
-public RatioFormulation
+public AbstractRatioFormulation

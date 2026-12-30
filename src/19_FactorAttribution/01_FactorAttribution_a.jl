@@ -406,7 +406,7 @@ Return the factor return series a realised factor attribution multiplies by the 
 
 It is one of the five reads that [`factor_attribution`](@ref) takes off a loadings result. The series is on the raw factor axis, which is the axis the loadings name, so a family re-basis does not move it.
 
-The read takes the prior result `pr` beside the block, as [`attribution_idiosyncratic_returns`](@ref) does and for the same reason. A [`CrossSectionalFactorModel`](@ref) fits the factor returns itself, and reads them off its own fit when no family is constrained, with its observed factor returns after them through [`cross_sectional_factor_returns`](@ref). A constrained Factor Family makes the fit solve in a reduced basis, one column short per constrained family, so a re-based block reads its own `fr` instead, which holds the same coefficients already expanded onto the raw axis over every row of the fit. It does not read `pr.fpr.X`, because a Scenario Cap keeps the last rows of that field alone, and the other reads of the block cover every row. A [`Regression`](@ref) regresses on factors the caller supplied, so the series is `pr.fpr.X`, the scenarios of the nested factor-axis prior. That field needs no refusal of its own, because [`LowOrderPrior`](@ref) admits `rr` and `fpr` only together, so a prior result that answers a loadings result answers a factor-axis prior beside it.
+The read takes the prior result `pr` beside the block, as [`attribution_idiosyncratic_returns`](@ref) does and for the same reason. A [`CrossSectionalFactorModel`](@ref) fits the factor returns itself, and reads them off its own fit when no family is constrained, with its observed factor returns after them through [`cross_sectional_factor_returns`](@ref). A constrained Factor Family makes the fit solve in a reduced basis, one column short per constrained family, so a re-based block reads its own `fr` instead, which holds the same coefficients already expanded onto the raw axis over every row of the fit. It does not read `pr.f_pr.X`, because a Scenario Cap keeps the last rows of that field alone, and the other reads of the block cover every row. A [`Regression`](@ref) regresses on factors the caller supplied, so the series is `pr.f_pr.X`, the scenarios of the nested factor-axis prior. That field needs no refusal of its own, because [`LowOrderPrior`](@ref) admits `rr` and `f_pr` only together, so a prior result that answers a loadings result answers a factor-axis prior beside it.
 
 # Arguments
 
@@ -477,7 +477,7 @@ function attribution_observed_count(rr::CrossSectionalFactorModel)::Int
     return isnothing(rr.fx) ? 0 : size(rr.fx, 2)
 end
 function attribution_factor_returns(::Regression, pr::AbstractPriorResult)
-    return pr.fpr.X
+    return pr.f_pr.X
 end
 """
     attribution_exposures(rr::AbstractLoadingsRegressionResult)
@@ -552,13 +552,13 @@ A [`Regression`](@ref) fits the returns of an observation on the factor returns 
   - [`factor_attribution`](@ref)
   - [`CrossSectionalFactorModel`](@ref)
   - [`Regression`](@ref)
-  - [`cs_regression_lag`](@ref)
+  - [`cross_sectional_regression_lag`](@ref)
 """
 function attribution_lag(rr::AbstractLoadingsRegressionResult)
     return throw(ArgumentError("`attribution_lag` is not defined for `$(nameof(typeof(rr)))`. A realised factor attribution aligns the exposures against the returns by the lag of the block it decomposes, and every member of `AbstractLoadingsRegressionResult` that a caller attributes must add a method beside its own definition."))
 end
 function attribution_lag(rr::CrossSectionalFactorModel)
-    return cs_regression_lag(rr.lag)
+    return cross_sectional_regression_lag(rr.lag)
 end
 function attribution_lag(::Regression)
     return 0
@@ -996,7 +996,7 @@ end
 
 Return the factor model block and the factor distribution a factor attribution decomposes.
 
-A prior result carries the loadings in `rr` and the factor distribution in `fpr`, and its constructor keeps the two together, so one check establishes the whole block. Every wrapping prior forwards both unchanged while it replaces `mu` and `sigma`, which is why the totals come from the prior result and the gaps land in the unattributed remainder.
+A prior result carries the loadings in `rr` and the factor distribution in `f_pr`, and its constructor keeps the two together, so one check establishes the whole block. Every wrapping prior forwards both unchanged while it replaces `mu` and `sigma`, which is why the totals come from the prior result and the gaps land in the unattributed remainder.
 
 # Arguments
 
@@ -1008,10 +1008,10 @@ A prior result carries the loadings in `rr` and the factor distribution in `fpr`
 
 # Returns
 
-The tuple `(rr, fpr)`:
+The tuple `(rr, f_pr)`:
 
   - `rr::AbstractLoadingsRegressionResult`: The factor model block.
-  - `fpr::LowOrderPrior`: The factor distribution.
+  - `f_pr::LowOrderPrior`: The factor distribution.
 
 # Related
 
@@ -1021,7 +1021,7 @@ The tuple `(rr, fpr)`:
 """
 function attribution_prior_block(pr::AbstractPriorResult)
     assert_prior_regression(pr)
-    return pr.rr, pr.fpr
+    return pr.rr, pr.f_pr
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1273,7 +1273,7 @@ end
                        unknown::AbstractUnknownEntryRule = EntrywiseUnknown(),
                        nx::Option{<:Union{VecStr, VecInt}} = nothing)
         -> FactorAttributionResult
-    factor_attribution(res::OptimisationResult, pr::Option{<:Pr_RR} = nothing;
+    factor_attribution(res::AbstractOptimisationResult, pr::Option{<:Pr_RR} = nothing;
                        kwargs...) -> FactorAttributionResult
     factor_attribution(w::VecNum, pr::AbstractPriorResult, X::MatNum,
                        fees::Option{<:Fees} = nothing; assets::Bool = false,
@@ -1285,7 +1285,7 @@ end
         -> FactorAttributionResult
     factor_attribution(w::VecNum, pr::AbstractPriorResult, rd::ReturnsResult,
                        fees::Option{<:Fees} = nothing; kwargs...) -> FactorAttributionResult
-    factor_attribution(res::OptimisationResult, pr::Option{<:Pr_RR}, rd::ReturnsResult;
+    factor_attribution(res::AbstractOptimisationResult, pr::Option{<:Pr_RR}, rd::ReturnsResult;
                        kwargs...) -> FactorAttributionResult
     factor_attribution(W::VecNum_MatNum, pr::AbstractPriorResult, ret::VecNum;
                        kwargs...) -> FactorAttributionResult
@@ -1322,11 +1322,11 @@ Decompose a portfolio's volatility and mean return over the factors of a factor 
 
 The verb reads the weights and the factor model block, and returns one [`FactorAttributionResult`](@ref). The predicted methods take no return series and decompose the moments the optimiser saw. The realised methods take one, and decompose the history the portfolio actually produced. Each realised method has a rolling twin that takes a positional `window` and returns one Result per window.
 
-**The bare arrays are the bottom level, and a prior method unpacks the prior result into them.** A caller who holds a factor model as arrays, a vendor risk model for example, attributes with no fitted object. `factor_attribution(w, pr)` is the bare-array method on `pr.rr.M`, `pr.fpr.sigma`, the idiosyncratic covariance of the block, `pr.fpr.mu`, `pr.rr.b`, `pr.sigma`, `pr.mu` and the family labels of the block, so the two methods answer the same numbers. Without `sigma` and `mu` the model is the total, and the unattributed remainder is an exact zero. The realised bare-array method reads the histories on one observation axis, untrimmed, and aligns them itself: the returns of observation `t` pair with the exposures of observation `t - lag`. `lag` defaults to one for an exposure history. A static matrix has no time index, so it describes every observation, and a lag changes nothing for it unless `trim = true` cuts the first `lag` observations, for a common sample with a run on an exposure history. A prior method reads each of these arrays off the block.
+**The bare arrays are the bottom level, and a prior method unpacks the prior result into them.** A caller who holds a factor model as arrays, a vendor risk model for example, attributes with no fitted object. `factor_attribution(w, pr)` is the bare-array method on `pr.rr.M`, `pr.f_pr.sigma`, the idiosyncratic covariance of the block, `pr.f_pr.mu`, `pr.rr.b`, `pr.sigma`, `pr.mu` and the family labels of the block, so the two methods answer the same numbers. Without `sigma` and `mu` the model is the total, and the unattributed remainder is an exact zero. The realised bare-array method reads the histories on one observation axis, untrimmed, and aligns them itself: the returns of observation `t` pair with the exposures of observation `t - lag`. `lag` defaults to one for an exposure history. A static matrix has no time index, so it describes every observation, and a lag changes nothing for it unless `trim = true` cuts the first `lag` observations, for a common sample with a run on an exposure history. A prior method reads each of these arrays off the block.
 
 **A cross-validation is matched to the block row by row.** The series of a walk-forward covers the test rows of its folds, and the prior result usually covers the whole sample, so the two do not end on the same row. Each fold records its rows, the positions `idx` of a [`PredictionResult`](@ref) and the timestamps of its `rd.ts`. A [`CrossSectionalFactorModel`](@ref) records the rows its fit covers, and a [`Regression`](@ref) records the observations of the prior result that [`FactorPrior`](@ref) fitted. A [`Pipeline`](@ref) fold records its positions only when every fitted step keeps the observations, see [`keeps_observations`](@ref). The method matches the two by timestamp when both carry timestamps, and by position otherwise. The positions agree only when the prior read the returns data that the cross-validation split. The method aligns the exposures of the whole block before it cuts the block to the matched rows, so the first test row keeps the exposures of the row before it. The test rows before the first row the block decomposes, or after its last row, are left out. A block that records no rows, or a series that carries no key it shares, is lined up at the tail as a single series is. A [`CombinatorialCrossValidation`](@ref) or a [`MultipleRandomised`](@ref) produces a population of paths, and the method over a [`PopulationPredictionResult`](@ref) attributes each path in this way. A path of [`MultipleRandomised`](@ref) holds a subset of the assets, so it is attributed against a prior fitted on the same subset.
 
-**The predicted totals of a prior method come from the prior result, not from the model.** `pr.mu` and `pr.sigma` are what the optimiser saw and what [`expected_return`](@ref) and [`expected_risk`](@ref) report, so they are the totals. A wrapping prior replaces them while it forwards the block unchanged, so the model no longer reproduces them, and the two gaps `dot(w, pr.mu - M * fpr.mu - b)` and `dot(w, (pr.sigma - M * F * M' - D) * w) / sigma_P` land in the unattributed remainder. The remainder is therefore present on the predicted side too, and it is at rounding level on a plain fit.
+**The predicted totals of a prior method come from the prior result, not from the model.** `pr.mu` and `pr.sigma` are what the optimiser saw and what [`expected_return`](@ref) and [`expected_risk`](@ref) report, so they are the totals. A wrapping prior replaces them while it forwards the block unchanged, so the model no longer reproduces them, and the two gaps `dot(w, pr.mu - M * f_pr.mu - b)` and `dot(w, (pr.sigma - M * F * M' - D) * w) / sigma_P` land in the unattributed remainder. The remainder is therefore present on the predicted side too, and it is at rounding level on a plain fit.
 
 **Every source of unexplained return lands in the remainder, and no guard reports it.** On the realised side the identity per observation is `portfolio return = systematic + idiosyncratic + unattributed`, and the remainder holds the per-observation intercept share `b_t * sum(w)`, the fees, the cash, the weight drift inside a period and the exposure lag. A large `pct_var` on the remainder means the model does not explain the portfolio, and the reader draws that conclusion.
 
@@ -1503,14 +1503,14 @@ function factor_attribution(w::VecNum, B::MatNum, F::MatNum, d::VecNum_MatNum;
 end
 function factor_attribution(w::VecNum, pr::AbstractPriorResult;
                             kwargs...)::FactorAttributionResult
-    rr, fpr = attribution_prior_block(pr)
-    return factor_attribution(w, rr.M, fpr.sigma, attribution_idiosyncratic_covariance(rr);
-                              mu_f = fpr.mu, b = rr.b, sigma = pr.sigma, mu = pr.mu,
+    rr, f_pr = attribution_prior_block(pr)
+    return factor_attribution(w, rr.M, f_pr.sigma, attribution_idiosyncratic_covariance(rr);
+                              mu_f = f_pr.mu, b = rr.b, sigma = pr.sigma, mu = pr.mu,
                               fam = attribution_families(rr),
                               lev = attribution_marked_assets(attribution_leverage_marks(rr)),
                               kwargs...)
 end
-function factor_attribution(res::OptimisationResult, pr::Option{<:Pr_RR} = nothing;
+function factor_attribution(res::AbstractOptimisationResult, pr::Option{<:Pr_RR} = nothing;
                             nx::Option{<:Union{VecStr, VecInt}} = nothing,
                             kwargs...)::FactorAttributionResult
     # The view moves each asset, so the names of a message take the same view.

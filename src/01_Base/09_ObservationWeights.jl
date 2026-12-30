@@ -1,16 +1,16 @@
 """
-    const ObsWeights = Union{DynamicAbstractWeights, StatsBase.AbstractWeights}
+    const ObsWeights = Union{AbstractDynamicWeights, StatsBase.AbstractWeights}
 
 Union type for the observation weights that an estimator accepts.
 
-It holds a subtype of [`DynamicAbstractWeights`](@ref), which computes the weights from the data when the estimator fits. It also holds a `StatsBase.AbstractWeights`, which holds weights that the caller computed before.
+It holds a subtype of [`AbstractDynamicWeights`](@ref), which computes the weights from the data when the estimator fits. It also holds a `StatsBase.AbstractWeights`, which holds weights that the caller computed before.
 
 # Related
 
-  - [`DynamicAbstractWeights`](@ref)
+  - [`AbstractDynamicWeights`](@ref)
   - [`get_observation_weights`](@ref)
 """
-const ObsWeights = Union{DynamicAbstractWeights, StatsBase.AbstractWeights}
+const ObsWeights = Union{AbstractDynamicWeights, StatsBase.AbstractWeights}
 """
     const ScenarioProbabilities = Union{StatsBase.AnalyticWeights,
                                         StatsBase.ProbabilityWeights}
@@ -92,9 +92,9 @@ end
 
 Get the observation weights for a statistical estimate.
 
-The function returns `nothing` only when `w === nothing`, and `nothing` means that the caller asked for no weights. Each `isnothing` branch after it reads `nothing` in that way, and computes an unweighted result. `nothing` never means that the weights are not available. A [`DynamicAbstractWeights`](@ref) with no method for the shape of the input throws [`ObservationWeightsError`](@ref), and does not resolve to `nothing`. A `nothing` there gives an unweighted answer that looks correct, with no message.
+The function returns `nothing` only when `w === nothing`, and `nothing` means that the caller asked for no weights. Each `isnothing` branch after it reads `nothing` in that way, and computes an unweighted result. `nothing` never means that the weights are not available. An [`AbstractDynamicWeights`](@ref) with no method for the shape of the input throws [`ObservationWeightsError`](@ref), and does not resolve to `nothing`. A `nothing` there gives an unweighted answer that looks correct, with no message.
 
-A call site thus needs no strictness check of its own. The library resolves a `DynamicAbstractWeights` before dispatch, and [`average_drawdown`](@ref) shows the pattern. The estimator after it thus sees only a concrete weight vector, or a `nothing` that the caller asked for.
+A call site thus needs no strictness check of its own. The library resolves an `AbstractDynamicWeights` before dispatch, and [`average_drawdown`](@ref) shows the pattern. The estimator after it thus sees only a concrete weight vector, or a `nothing` that the caller asked for.
 
 # The returned vector is borrowed
 
@@ -110,8 +110,8 @@ The method that Julia selects on the type of `w` is the algorithm. Three methods
 
  1. `w === nothing` selects the method that returns `nothing`, which is the request for an unweighted result.
  2. A `StatsBase.AbstractWeights`, which is a `VecNum`, selects the method that returns the stored object itself. It allocates nothing, so the returned vector is borrowed.
- 3. A [`DynamicAbstractWeights`](@ref) for which the caller wrote no method selects the fallback, which raises. The fallback builds `shape` from the first positional argument. When that argument is an array, `shape` names its number of dimensions and its size, and in the other case it is "the given input". The fallback then raises [`ObservationWeightsError`](@ref) with `shape` and the two method signatures to write.
- 4. A [`DynamicAbstractWeights`](@ref) for which the caller wrote a method selects that method, because it is more specific than the fallback of step 3.
+ 3. An [`AbstractDynamicWeights`](@ref) for which the caller wrote no method selects the fallback, which raises. The fallback builds `shape` from the first positional argument. When that argument is an array, `shape` names its number of dimensions and its size, and in the other case it is "the given input". The fallback then raises [`ObservationWeightsError`](@ref) with `shape` and the two method signatures to write.
+ 4. An [`AbstractDynamicWeights`](@ref) for which the caller wrote a method selects that method, because it is more specific than the fallback of step 3.
 
 # Arguments
 
@@ -121,7 +121,7 @@ The method that Julia selects on the type of `w` is the algorithm. Three methods
 
 # Validation
 
-  - `w` is `nothing`, a `StatsBase.AbstractWeights`, or a [`DynamicAbstractWeights`](@ref) that has a method for the shape of the given input. A [`DynamicAbstractWeights`](@ref) with no such method raises [`ObservationWeightsError`](@ref), which names the two signatures to write. It never resolves to `nothing`, because a `nothing` gives an unweighted answer that looks correct, with no message.
+  - `w` is `nothing`, a `StatsBase.AbstractWeights`, or an [`AbstractDynamicWeights`](@ref) that has a method for the shape of the given input. An [`AbstractDynamicWeights`](@ref) with no such method raises [`ObservationWeightsError`](@ref), which names the two signatures to write. It never resolves to `nothing`, because a `nothing` gives an unweighted answer that looks correct, with no message.
 
 # Returns
 
@@ -130,13 +130,13 @@ The method that Julia selects on the type of `w` is the algorithm. Three methods
 # Related
 
   - [`ObsWeights`](@ref)
-  - [`DynamicAbstractWeights`](@ref)
+  - [`AbstractDynamicWeights`](@ref)
   - [`ObservationWeightsError`](@ref)
 """
 function get_observation_weights(::Nothing, args...; kwargs...)
     return nothing
 end
-function get_observation_weights(w::DynamicAbstractWeights, args...; kwargs...)
+function get_observation_weights(w::AbstractDynamicWeights, args...; kwargs...)
     name = nameof(typeof(w))
     X = isempty(args) ? nothing : first(args)
     shape = if isa(X, AbstractArray)
@@ -144,7 +144,7 @@ function get_observation_weights(w::DynamicAbstractWeights, args...; kwargs...)
     else
         "the given input"
     end
-    return throw(ObservationWeightsError("$name is a DynamicAbstractWeights with no `get_observation_weights` method for $shape. Implement `get_observation_weights(w::$name, X::VecNum; kwargs...)` and/or `get_observation_weights(w::$name, X::MatNum; dims::Int = 1, kwargs...)`, or pass a `StatsBase.AbstractWeights` instead (or `nothing` to compute unweighted). See the `DynamicAbstractWeights` docstring for a worked example."))
+    return throw(ObservationWeightsError("$name is an AbstractDynamicWeights with no `get_observation_weights` method for $shape. Implement `get_observation_weights(w::$name, X::VecNum; kwargs...)` and/or `get_observation_weights(w::$name, X::MatNum; dims::Int = 1, kwargs...)`, or pass a `StatsBase.AbstractWeights` instead (or `nothing` to compute unweighted). See the `AbstractDynamicWeights` docstring for a worked example."))
 end
 function get_observation_weights(w::VecNum, args...; kwargs...)
     return w
@@ -695,7 +695,7 @@ When `obs` is `true` at every observation, the function returns `X` itself, and 
   - $(arg_dict[:oow])
   - `obs`: `true` at each observation that the fit reads, and `false` at each observation that it drops. With no `obs`, the observations whose entries are all finite.
   - `dims`: The dimension of a matrix `X` that holds the observations.
-  - `kwargs...`: More keyword arguments for [`get_observation_weights`](@ref), where a [`DynamicAbstractWeights`](@ref) can read them.
+  - `kwargs...`: More keyword arguments for [`get_observation_weights`](@ref), where an [`AbstractDynamicWeights`](@ref) can read them.
 
 # Validation
 
@@ -789,9 +789,9 @@ end
 """
     observed_weights(w::Nothing, obs::AbstractVector{Bool},
                      X_obs::Option{<:VecNum_MatNum} = nothing; kwargs...) -> Nothing
-    observed_weights(w::DynamicAbstractWeights, obs::AbstractVector{Bool},
-                     X_obs::Nothing = nothing) -> DynamicAbstractWeights
-    observed_weights(w::DynamicAbstractWeights, obs::AbstractVector{Bool},
+    observed_weights(w::AbstractDynamicWeights, obs::AbstractVector{Bool},
+                     X_obs::Nothing = nothing) -> AbstractDynamicWeights
+    observed_weights(w::AbstractDynamicWeights, obs::AbstractVector{Bool},
                      X_obs::VecNum_MatNum; kwargs...) -> VecNum
     observed_weights(w::VecNum, obs::AbstractVector{Bool},
                      X_obs::Option{<:VecNum_MatNum} = nothing; kwargs...) -> VecNum
@@ -803,7 +803,7 @@ The rule is one for every type of weights. An observation that the fit drops tak
   - **Every type drops the observation.** A `StatsBase.FrequencyWeights` counts the copies of one observation, so the drop removes every copy.
   - **The weights keep their type.** The function indexes `w` with `obs`, and `StatsBase` returns weights of the type of `w`. `StatsBase.varcorrection` then gives the bias correction of that type on the observed sample: ``\\sum_t w_t - 1`` for frequency weights, ``\\sum_t w_t - \\sum_t w_t^2 / \\sum_t w_t`` for analytic weights, and ``\\left(\\sum_t w_t\\right) (n_{+} - 1) / n_{+}`` for probability weights, where ``n_{+}`` counts the observed weights that are not zero. A `view` of `w` is a `SubArray`, which loses the type, so the function never takes one.
   - **The weights are not scaled.** The analytic, probability and plain corrections do not change when the weights scale, and every weighted kernel divides by ``\\sum_t w_t``. A frequency weight is a count, so a scale makes it wrong.
-  - **A [`DynamicAbstractWeights`](@ref) resolves on the observed sample.** It is a rule that computes the weights from the sample, so it reads the sample that the fit reads. A decay then ages each observation by the observations that the fit reads, as [`ExpWeightedCovariance`](@ref) ages each asset on the clock of its own valid observations.
+  - **A [`AbstractDynamicWeights`](@ref) resolves on the observed sample.** It is a rule that computes the weights from the sample, so it reads the sample that the fit reads. A decay then ages each observation by the observations that the fit reads, as [`ExpWeightedCovariance`](@ref) ages each asset on the clock of its own valid observations.
 
 A sample with no observation of positive weight left has no value. The consumer answers `NaN`, and documents it. [`has_positive_weight`](@ref) answers the test.
 
@@ -812,8 +812,8 @@ A sample with no observation of positive weight left has no value. The consumer 
 The method that Julia selects on the type of `w` is the algorithm.
 
  1. `nothing`: return `nothing`. The fit stays unweighted.
- 2. A [`DynamicAbstractWeights`](@ref) with an `X_obs`: resolve it on `X_obs` with [`get_observation_weights`](@ref), and pass `kwargs...` to it.
- 3. A [`DynamicAbstractWeights`](@ref) with no `X_obs`: return `w`. It resolves later on the sample that the fit reads, which is the observed sample.
+ 2. An [`AbstractDynamicWeights`](@ref) with an `X_obs`: resolve it on `X_obs` with [`get_observation_weights`](@ref), and pass `kwargs...` to it.
+ 3. An [`AbstractDynamicWeights`](@ref) with no `X_obs`: return `w`. It resolves later on the sample that the fit reads, which is the observed sample.
  4. A weight vector: check that it has one entry for each entry of `obs`. Return `w` itself when `obs` keeps every observation, and the weights of the same type at the kept observations otherwise, through [`nothing_scalar_array_getindex`](@ref). That function also keeps the type of weights that store a range. The method ignores `X_obs`.
 
 The form with no `X_obs` is the rule for weights that an estimator holds in a field, before it reads a sample. [`shared_series_estimator`](@ref) calls it on each weights field of an estimator tree, through [`obs_weights_index`](@ref), when a Shared Series gap drops observations from the returns data.
@@ -831,7 +831,7 @@ The form with no `X_obs` is the rule for weights that an estimator holds in a fi
 
 # Returns
 
-  - `w_obs::Option{<:ObsWeights}`: The weights of the observed sample, of the type of `w`, or `nothing`. A [`DynamicAbstractWeights`](@ref) with no `X_obs` returns itself.
+  - `w_obs::Option{<:ObsWeights}`: The weights of the observed sample, of the type of `w`, or `nothing`. An [`AbstractDynamicWeights`](@ref) with no `X_obs` returns itself.
 
 # Examples
 
@@ -848,7 +848,7 @@ julia> PortfolioOptimisers.observed_weights(aweights(1.0:4.0), [true, false, tru
   - [`observed_sample`](@ref)
   - [`has_positive_weight`](@ref)
   - [`get_observation_weights`](@ref)
-  - [`DynamicAbstractWeights`](@ref)
+  - [`AbstractDynamicWeights`](@ref)
   - [`obs_weights_index`](@ref)
   - [`shared_series_estimator`](@ref)
 """
@@ -856,11 +856,11 @@ function observed_weights(::Nothing, ::AbstractVector{Bool},
                           ::Option{<:VecNum_MatNum} = nothing; kwargs...)
     return nothing
 end
-function observed_weights(w::DynamicAbstractWeights, ::AbstractVector{Bool},
+function observed_weights(w::AbstractDynamicWeights, ::AbstractVector{Bool},
                           ::Nothing = nothing)
     return w
 end
-function observed_weights(w::DynamicAbstractWeights, ::AbstractVector{Bool},
+function observed_weights(w::AbstractDynamicWeights, ::AbstractVector{Bool},
                           X_obs::VecNum_MatNum; kwargs...)
     return get_observation_weights(w, X_obs; kwargs...)
 end
@@ -919,7 +919,7 @@ end
 
 Return the observation weights that a fit over the sample `X` reads, or `nothing`.
 
-A weighted fit, and a weighted risk measure, divide by the sum of their observation weights. Weights with no entry above zero have no such sum, so the fit has no value. A view can cut a fixed weight vector to such a window, and a [`DynamicAbstractWeights`](@ref) can resolve to such weights. The weights are thus a value of the window, as the centre of [`robust_centre`](@ref) is, and the function raises a [`SingularFitError`](@ref). A prior catches it and gives the `NaN` estimate, and a solve over that prior falls back. A risk measure reads the rule through [`checked_observation_weights`](@ref), and a solve catches its error too, see [`covered_solve`](@ref).
+A weighted fit, and a weighted risk measure, divide by the sum of their observation weights. Weights with no entry above zero have no such sum, so the fit has no value. A view can cut a fixed weight vector to such a window, and an [`AbstractDynamicWeights`](@ref) can resolve to such weights. The weights are thus a value of the window, as the centre of [`robust_centre`](@ref) is, and the function raises a [`SingularFitError`](@ref). A prior catches it and gives the `NaN` estimate, and a solve over that prior falls back. A risk measure reads the rule through [`checked_observation_weights`](@ref), and a solve catches its error too, see [`covered_solve`](@ref).
 
 # Arguments
 
@@ -962,7 +962,7 @@ The text of the [`SingularFitError`](@ref) of observation weights with no entry 
   - [`fit_observation_weights`](@ref)
   - [`has_positive_weight`](@ref)
 """
-const NO_POSITIVE_WEIGHT_MESSAGE = "the observation weights have no entry above zero over the window, so no observation carries weight, and the fit or the risk measure that reads them has no value. A view that cuts fixed weights to the window gives such weights, and so does a `DynamicAbstractWeights` that resolves to zeros on it. Give weights with an entry above zero in each window."
+const NO_POSITIVE_WEIGHT_MESSAGE = "the observation weights have no entry above zero over the window, so no observation carries weight, and the fit or the risk measure that reads them has no value. A view that cuts fixed weights to the window gives such weights, and so does an `AbstractDynamicWeights` that resolves to zeros on it. Give weights with an entry above zero in each window."
 """
     constant_row(x::Union{AbstractVector, Tuple}, w::Nothing = nothing) -> Option{Int}
     constant_row(x::AbstractVector, w::AbstractVector) -> Option{Int}

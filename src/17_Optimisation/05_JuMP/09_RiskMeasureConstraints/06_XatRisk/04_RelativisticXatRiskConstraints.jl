@@ -93,14 +93,14 @@ The RLVaR and the RLDaR are one programme over two series. [`risk_series`](@ref)
 
 # Algorithm
 
- 1. Read `wi`, the observation weights of `r`, else those of `pr`. Check them against `pr.X`.
+ 1. Read `w_ini`, the observation weights of `r`, else those of `pr`. Check them against `pr.X`.
  2. At `alpha = 0`, the logarithm of the programme has no value. Write the largest loss with [`set_worst_loss_constraints!`](@ref), and return it. At `alpha = 1`, the programme reaches the mean loss only as `z` goes to infinity. Write the mean loss with [`set_mean_loss_constraints!`](@ref), and return it.
  3. Read `sc`, the constraint scale.
  4. Compute `opk`, `omk`, `ik`, `ik2`, `iopk` and `iomk`, the constants of the cones, from `kappa`.
- 5. Find `rows`, the indices of the observations of positive weight, and `N`, their number. Without `wi`, `rows` holds every observation.
+ 5. Find `rows`, the indices of the observations of positive weight, and `N`, their number. Without `w_ini`, `rows` holds every observation.
  6. Create `t`, `z`, `omega`, `psi`, `theta` and `epsilon`, and register each under its key.
  7. Compute `n`, the number of observations ``T`` of the programme, with [`replicated_observation_count`](@ref), and `lnk`, the Kaniadakis logarithm of ``1/(\\alpha T)``, with [`kappa_log`](@ref).
- 8. Build `risk`, and register it under `keys.risk`. When `wi` is stated, divide its entries in `rows` by the sum of `wi` first, giving `wp`.
+ 8. Build `risk`, and register it under `keys.risk`. When `w_ini` is stated, divide its entries in `rows` by the sum of `w_ini` first, giving `wp`.
  9. Register the three rows below under their keys, over the entries of `series` in `rows`.
 10. Bound `risk` and add it to `risk_vec` with [`set_risk_bounds_and_expression!`](@ref), from `r.settings`.
 11. Return `risk`.
@@ -153,7 +153,7 @@ $(val_dict[:relax])
 
   - $(arg_dict[:model])
   - $(arg_dict[:ci])
-  - `r::RiskMeasure`: The relativistic risk measure, read for `alpha`, `kappa`, `w` and
+  - `r::AbstractRiskMeasure`: The relativistic risk measure, read for `alpha`, `kappa`, `w` and
     `settings`.
   - $(arg_dict[:opt_rjumpe])
   - $(arg_dict[:pr_X])
@@ -187,7 +187,8 @@ $(val_dict[:relax])
 
   - $(ref_dict[:rlvar]) Section 4.1, Equation 15, and Section 4.4, Equation 25.
 """
-function set_relativistic_risk_constraints!(model::JuMP.Model, i::Any, r::RiskMeasure,
+function set_relativistic_risk_constraints!(model::JuMP.Model, i::Any,
+                                            r::AbstractRiskMeasure,
                                             opt::RiskConstraintOwner,
                                             pr::AbstractPriorResult, series, T::Int,
                                             keys::NamedTuple; prefix::Symbol = Symbol(""))

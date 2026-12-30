@@ -215,7 +215,7 @@ The method then joins the Coverage Universe of the observations to the record `c
   - `x`: One observation, with one entry per asset.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
-  - `kwargs...`: Additional keyword arguments, such as `active_mask` and `gaps`, forwarded to the fold of the buffer and to [`fold_coverage`](@ref).
+  - `kwargs...`: Additional keyword arguments, such as `amsk` and `gaps`, forwarded to the fold of the buffer and to [`fold_coverage`](@ref).
 
 # Validation
 
@@ -645,12 +645,12 @@ function needs_factor_returns(pe::EntropyPoolingPrior)
     return needs_factor_returns(pe.pe)
 end
 function needs_factor_returns(pe::OpinionPoolingPrior)
-    # The factor matrix is handed to `pe.pe1`, to every pooled `pe.pes` and to `pe.pe2`, and
+    # The factor matrix is handed to `pe.data_pe`, to every pooled `pe.pes` and to `pe.pe`, and
     # never read here, so the members answer together: `true` when any requires it, `false`
     # when none reads it, and `nothing` otherwise (see [`needs_factor_returns`](@ref)).
-    answers = (needs_factor_returns(pe.pe2), (needs_factor_returns(p) for p in pe.pes)...)
-    if !isnothing(pe.pe1)
-        answers = (answers..., needs_factor_returns(pe.pe1))
+    answers = (needs_factor_returns(pe.pe), (needs_factor_returns(p) for p in pe.pes)...)
+    if !isnothing(pe.data_pe)
+        answers = (answers..., needs_factor_returns(pe.data_pe))
     end
     return combine_factor_answers(answers)
 end
@@ -813,7 +813,7 @@ function reads_panel_fields(pe::AugmentedBlackLittermanPrior)
     return reads_panel_fields(pe.a_pe)
 end
 function reads_panel_fields(pe::OpinionPoolingPrior)
-    return any(reads_panel_fields, (pe.pe1, pe.pe2, pe.pes...))
+    return any(reads_panel_fields, (pe.data_pe, pe.pe, pe.pes...))
 end
 """
     reads_exogenous_series(est, rd::Option{<:ReturnsResult} = nothing) -> false
@@ -929,7 +929,7 @@ function reads_exogenous_series(pe::AugmentedBlackLittermanPrior,
 end
 function reads_exogenous_series(pe::OpinionPoolingPrior,
                                 rd::Option{<:ReturnsResult} = nothing)
-    return any(p -> reads_exogenous_series(p, rd), (pe.pe1, pe.pe2, pe.pes...))
+    return any(p -> reads_exogenous_series(p, rd), (pe.data_pe, pe.pe, pe.pes...))
 end
 """
     reads_timestamps(est) -> Bool
@@ -1023,8 +1023,8 @@ function reads_timestamps(pe::AugmentedBlackLittermanPrior)::Bool
 end
 function reads_timestamps(pe::OpinionPoolingPrior)::Bool
     # Each batch fit asks, so the answer builds no tuple of the priors.
-    return reads_timestamps(pe.pe1) ||
-           reads_timestamps(pe.pe2) ||
+    return reads_timestamps(pe.data_pe) ||
+           reads_timestamps(pe.pe) ||
            any(reads_timestamps, pe.pes)
 end
 """
@@ -1155,8 +1155,8 @@ A prior that reads Panel Fields, the Exogenous Series or the timestamps refuses 
   - `X`: Observations to fold. A matrix holds one observation per row when `dims == 1`, and one per column when `dims == 2`. A vector is one observation across the assets, and `dims` then has no effect.
   - `F`: The factor observations, in the orientation of `X`, or `nothing`.
   - $(arg_dict[:dims])
-  - `active_mask`: The active mask of the block, of the shape of `X`, or with one entry per asset when `X` is one observation, or `nothing`.
-  - `estimation_mask`: The estimation mask, on the same terms as `active_mask`.
+  - `amsk`: The active mask of the block, of the shape of `X`, or with one entry per asset when `X` is one observation, or `nothing`.
+  - `emsk`: The estimation mask, on the same terms as `amsk`.
 
 # Validation
 
@@ -1179,17 +1179,15 @@ A prior that reads Panel Fields, the Exogenous Series or the timestamps refuses 
   - [`partial_fit!`](@ref)
 """
 function partial_fit!(pe::AbstractPriorEstimator, X::VecNum_MatNum,
-                      F::Option{<:VecNum_MatNum} = nothing; dims::Int = 1,
-                      active_mask = nothing, estimation_mask = nothing)
+                      F::Option{<:VecNum_MatNum} = nothing; dims::Int = 1, amsk = nothing,
+                      emsk = nothing)
     assert_matrix_step(pe)
     F = fold_factor_argument(needs_factor_returns(pe), pe, F)
     state = assert_sample_buffer(pe)
     state = if isa(X, MatNum)
-        partial_fit!(state, X, F; dims = dims, active_mask = active_mask,
-                     estimation_mask = estimation_mask)
+        partial_fit!(state, X, F; dims = dims, amsk = amsk, emsk = emsk)
     else
-        partial_fit!(state, X, F; active_mask = active_mask,
-                     estimation_mask = estimation_mask)
+        partial_fit!(state, X, F; amsk = amsk, emsk = emsk)
     end
     return pin_buffer_choice(rebuild_struct(pe, (; cache = state)))
 end
@@ -1198,7 +1196,7 @@ end
 
 Folds the observations of a [`ReturnsResult`](@ref) into a prior. This is the fold of every prior.
 
-It mirrors `prior(pe, rd)`. It reads the returns, the factor returns and both masks of `rd`, and the Panel Fields of `rd.pnl` when the tree of the prior reads them. The online step of an optimiser folds its prior through this method. The matrix form, `partial_fit!(pe, X, F; active_mask, estimation_mask)`, stays for a prior that reads no Panel Field.
+It mirrors `prior(pe, rd)`. It reads the returns, the factor returns and both masks of `rd`, and the Panel Fields of `rd.pnl` when the tree of the prior reads them. The online step of an optimiser folds its prior through this method. The matrix form, `partial_fit!(pe, X, F; amsk, emsk)`, stays for a prior that reads no Panel Field.
 
 The type of the prior selects the route, and each route states what it can honour. This method is the refit route, which every prior that carries a [`SampleBufferState`](@ref) takes. The buffer records what the batch fit reads, so the route honours all of it:
 
@@ -1382,7 +1380,7 @@ The refit honours everything that the batch fit reads from the panel, because it
 The method that Julia selects is the algorithm.
 
  1. `pnl` is `nothing` or static: return an empty `NamedTuple`.
- 2. `pnl` is time-varying: take `active_mask = pnl.amsk` and `estimation_mask = pnl.emsk`. Add `panel_fields = pnl.pf` when [`step_panel_fields`](@ref) answers `true`.
+ 2. `pnl` is time-varying: take `amsk = pnl.amsk` and `emsk = pnl.emsk`. Add `panel_fields = pnl.pf` when [`step_panel_fields`](@ref) answers `true`.
 
 # Arguments
 
@@ -1410,7 +1408,7 @@ function refit_step_kwargs(::AbstractPriorEstimator, ::AssetPanel{<:Any, Nothing
     return (;)
 end
 function refit_step_kwargs(pe::AbstractPriorEstimator, pnl::AssetPanel)
-    kw = (; active_mask = pnl.amsk, estimation_mask = pnl.emsk)
+    kw = (; amsk = pnl.amsk, emsk = pnl.emsk)
     if step_panel_fields(pe, pnl, "the refit of `$(nameof(typeof(pe)))`")
         return (; kw..., panel_fields = pnl.pf)
     end
@@ -1595,7 +1593,7 @@ The horizon decides what the members fold. With no horizon, they fold the observ
 
 A matrix of observations can carry the marks `gaps` of its Shared Series gaps, see [`shared_series_gaps`](@ref). A batch fit drops a marked observation, so the two members fold the unmarked observations alone, and the carry state keeps every observation with its mark, because the Fold Context of an optimiser holds one row for each observation. The call with no data reads the unmarked rows, see [`shared_series_buffer`](@ref).
 
-A member that does not fold, such as a `SemiMoment` covariance or a composite whose `mp.alg` reads the sample, stays as it is under [`fold_member`](@ref), and `prior(pe)` with no data refits it over the carried rows. So a caller writes the estimator that they would write in batch, and no member keeps a second copy of the sample.
+A member that does not fold, such as a `DownsideDeviation` covariance or a composite whose `mp.custom` reads the sample, stays as it is under [`fold_member`](@ref), and `prior(pe)` with no data refits it over the carried rows. So a caller writes the estimator that they would write in batch, and no member keeps a second copy of the sample.
 
 The fold takes a factor observation and drops it, because `prior(EmpiricalPrior(), X, F)` declares `F` and never reads it. The fold has the arity of the batch verb, so an outer estimator that passes `F` down its tree meets no `MethodError` here. [`needs_factor_returns`](@ref) answers `false` for this estimator, so no estimator above it keeps a factor row for it.
 
@@ -1616,7 +1614,7 @@ The fold takes a factor observation and drops it, because `prior(EmpiricalPrior(
   - `iv`: The implied volatilities of the observations, oriented as `X` is, or `nothing`. The carry state records them.
   - `ivpa`: The implied volatility risk premium adjustment, or `nothing`. The carry state pins it.
   - $(arg_dict[:pf_active_mask])
-  - `estimation_mask`: The estimation mask of the block, of the shape of `X`, or `nothing`. The fold of a covariance that reads it takes it. The carry state records it when [`records_estimation_mask`](@ref) answers `true`.
+  - `emsk`: The estimation mask of the block, of the shape of `X`, or `nothing`. The fold of a covariance that reads it takes it. The carry state records it when [`records_estimation_mask`](@ref) answers `true`.
   - `gaps`: Under a matrix `X`, one mark for each observation, `true` at an observation with a Shared Series gap, or `nothing`. The carry state records them.
   - `kwargs...`: Additional keyword arguments, forwarded to the two members and to the carry state.
 
@@ -1669,15 +1667,14 @@ function partial_fit!(pe::EmpiricalPrior{<:Any, <:Any, <:Any, <:Any, <:Any,
                       ::Option{<:VecNum_MatNum} = nothing; dims::Int = 1,
                       iv::Option{<:MatNum} = nothing, ivpa::Option{<:Num_VecNum} = nothing,
                       gaps::Option{<:AbstractVector{Bool}} = nothing,
-                      active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
-                      estimation_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
-                      kwargs...)
+                      amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                      emsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
     assert_matrix_step(pe)
-    X, iv, amsk, emsk = dims_oriented(dims, X, iv, active_mask, estimation_mask)
+    X, iv, amsk, emsk = dims_oriented(dims, X, iv, amsk, emsk)
     kwargs = dims_oriented_keywords(dims; kwargs...)
     # A member can take no mask, so the step gives the masks that it has.
-    active = isnothing(amsk) ? (;) : (; active_mask = amsk)
-    estimation = isnothing(emsk) ? (;) : (; estimation_mask = emsk)
+    active = isnothing(amsk) ? (;) : (; amsk = amsk)
+    estimation = isnothing(emsk) ? (;) : (; emsk = emsk)
     return fold_carry_block(pe, X, nothing, gaps, (; iv = iv, ivpa = ivpa, estimation...);
                             active..., kwargs...)
 end
@@ -1709,8 +1706,8 @@ The matrix form of [`partial_fit!`](@ref) and the step over a [`ReturnsResult`](
   - `X`: The arithmetic returns of the block, `observations × assets`.
   - `rd`: The returns data of the block, which a prior in `pe.me` folds under [`FoldOnStep`](@ref), or `nothing` for the matrix form.
   - `gaps`: One mark for each observation, `true` at an observation with a Shared Series gap, or `nothing`.
-  - `rows`: The parts of the step that a plain member does not fold, such as `iv`, `ivpa`, `estimation_mask`, `panel_fields`, `E` and `ts`. See the block method of [`partial_fit!`](@ref) for a [`SampleBufferState`](@ref).
-  - `kwargs...`: Additional keyword arguments, such as `active_mask`, forwarded to the two members and to the carry state.
+  - `rows`: The parts of the step that a plain member does not fold, such as `iv`, `ivpa`, `emsk`, `panel_fields`, `E` and `ts`. See the block method of [`partial_fit!`](@ref) for a [`SampleBufferState`](@ref).
+  - `kwargs...`: Additional keyword arguments, such as `amsk`, forwarded to the two members and to the carry state.
 
 # Validation
 
@@ -1812,7 +1809,7 @@ The carry of an [`EmpiricalPrior`](@ref) and the co-moment members of a [`HighOr
 The method that Julia selects is the algorithm.
 
  1. `pnl` is `nothing` or static: return an empty `NamedTuple`.
- 2. `pnl` is time-varying: return `(; active_mask = pnl.amsk)`.
+ 2. `pnl` is time-varying: return `(; amsk = pnl.amsk)`.
 
 # Arguments
 
@@ -1834,7 +1831,7 @@ function step_active_kwargs(::AssetPanel{<:Any, Nothing, Nothing})
     return (;)
 end
 function step_active_kwargs(pnl::AssetPanel)
-    return (; active_mask = pnl.amsk)
+    return (; amsk = pnl.amsk)
 end
 
 public reads_timestamps, fold_prior_step

@@ -48,7 +48,7 @@ fulllasso(ce) = GraphicalLassoCovariance(; ce = ce, penalty = FullMatrixPenalty(
 thresholded(ce) = ThresholdedCovariance(; ce = ce, t = 0.1)
 function blocks(ce)
     return BlockDiagonalCovariance(; ce = ce, links = CorrelationLinks(; t = 0.25),
-                                   weak = nothing)
+                                   min_group_cor = nothing)
 end
 
 const EW = ExpWeightedCovariance(; min_obs = 5)
@@ -81,7 +81,7 @@ end
 struct PendingMean <: PO.AbstractExpectedReturnsEstimator end
 PO.pending_choice(::PendingMean) = true
 # Weights that resolve on the window, and refuse the centre of a fit.
-struct RampNoMean <: PO.DynamicAbstractWeights end
+struct RampNoMean <: PO.AbstractDynamicWeights end
 function PO.get_observation_weights(::RampNoMean, X::AbstractMatrix; dims::Int = 1,
                                     kwargs...)
     @assert !haskey(kwargs, :mean)
@@ -92,8 +92,8 @@ end
 # a regime-adjusted estimator, which is one number for all assets, so it leaves the correlation.
 struct EstimatedRowsCor <: PO.AbstractCovarianceEstimator end
 function Statistics.cor(::EstimatedRowsCor, X::PO.MatNum; dims::Int = 1,
-                        estimation_mask = trues(size(X)), kwargs...)
-    return cor(X .* estimation_mask; dims = dims)
+                        emsk = trues(size(X)), kwargs...)
+    return cor(X .* emsk; dims = dims)
 end
 
 # Each entry is a wrapper, `true` when it cuts the sample to the window, and the inner
@@ -137,7 +137,7 @@ const WRAPPERS = ((processed, false, ALL), (correlation, false, ALL),
             # A gap-aware wrapper takes the gap with no panel, also inside a composite that
             # refuses the gap for a plain inner estimator.
             for Z in (X_OUT, X_IN)
-                @test all(isfinite, diag(cov(processed(ce), Z; active_mask = trues(T, N))))
+                @test all(isfinite, diag(cov(processed(ce), Z; amsk = trues(T, N))))
             end
         else
             @test_throws IsNonFiniteError cov(processed(ce), X_IN)
@@ -168,15 +168,14 @@ end
         for inner in filter(!=(PLAIN), inners)
             ce = wrap(inner)
             kws = if inner === REGIME
-                (; active_mask = AMSK, estimation_mask = EMSK)
+                (; amsk = AMSK, emsk = EMSK)
             else
-                (; active_mask = AMSK)
+                (; amsk = AMSK)
             end
             @test same(turn(verb(ce, turned(X); dims = 2, map(turned, kws)...)),
                        verb(ce, X; kws...))
-            @test same(turn(verb(ce, turned(X_OUT), PNL; dims = 2,
-                                 active_mask = turned(AMSK))),
-                       verb(ce, X_OUT, PNL; active_mask = AMSK))
+            @test same(turn(verb(ce, turned(X_OUT), PNL; dims = 2, amsk = turned(AMSK))),
+                       verb(ce, X_OUT, PNL; amsk = AMSK))
         end
         ce = wrap(PLAIN)
         @test same(turn(verb(ce, turned(X); dims = 2, mean = turned(m))),
@@ -185,7 +184,7 @@ end
                    verb(ce, X, PNL; mean = m))
     end
     # The implied volatilities, and the `mean` that `ImpliedVolatility` gives to its estimator.
-    iv = ImpliedVolatility(; ppy = 252, alg = ImpliedVolatilityPremium())
+    iv = ImpliedVolatility(; ppy = 252, predictor = ImpliedVolatilityPremium())
     for wrap in (identity, processed, correlation, geodesic, windowed, lasso, fulllasso),
         verb in (cov, cor)
 
@@ -209,10 +208,10 @@ end
              me = SimpleExpectedReturns(; cvg = CoveragePolicy()))
     for ce in (GerberCovariance(; slots...), SmythBrobyCovariance(; slots...),
                GerberIQCovariance(; slots...))
-        @test !same(cov(ce, X; active_mask = AMSK), cov(ce, X))
+        @test !same(cov(ce, X; amsk = AMSK), cov(ce, X))
         for verb in (cov, cor)
-            @test same(verb(ce, turned(X); dims = 2, active_mask = turned(AMSK)),
-                       verb(ce, X; active_mask = AMSK))
+            @test same(verb(ce, turned(X); dims = 2, amsk = turned(AMSK)),
+                       verb(ce, X; amsk = AMSK))
         end
     end
     for est in (Coskewness(), Cokurtosis())
@@ -226,17 +225,16 @@ end
     end
     # The count of a shrunk mean reads the keywords that turned.
     for alg in (JamesStein(), BayesStein(), BodnarOkhrinParolya())
-        est = ShrunkExpectedReturns(; me = CountingMean(), ce = PLAIN, alg = alg)
+        est = ShrunkExpectedReturns(; me = CountingMean(), ce = PLAIN, shr = alg)
         @test same(mean(est, turned(X); dims = 2, iv = turned(IV)),
                    turned(mean(est, X; iv = IV)))
     end
     # The helper turns the four keywords that have the axes of the sample.
-    kw = (; active_mask = AMSK, estimation_mask = EMSK, iv = IV, mean = m, ivpa = 1.1,
-          strict = true)
+    kw = (; amsk = AMSK, emsk = EMSK, iv = IV, mean = m, ivpa = 1.1, strict = true)
     @test PO.dims_oriented_keywords(1; kw...) === kw
     kt = PO.dims_oriented_keywords(2; kw...)
     @test keys(kt) == keys(kw)
-    @test kt.active_mask == turned(AMSK) && kt.estimation_mask == turned(EMSK)
+    @test kt.amsk == turned(AMSK) && kt.emsk == turned(EMSK)
     @test kt.iv == turned(IV) && kt.mean == m
     # The centre of the assets is one row, in each form that the caller can state it.
     @test all(PO.dims_oriented_mean(2, x) == m for x in (m, turned(m), vec(m)))
@@ -287,12 +285,13 @@ end
     for ce in (WEIGHTED, processed(WEIGHTED), geodesic(WEIGHTED), correlation(WEIGHTED))
         @test same(PO.forecast_location(ce, X_IN), c)
         @test same(PO.forecast_location(ce, X_IN, PNL), c)
-        @test same(PO.forecast_location(ce, X_IN; active_mask = AMSK), cz)
+        @test same(PO.forecast_location(ce, X_IN; amsk = AMSK), cz)
         @test same(PO.forecast_location(ce, X_IN, PNL_GAPS), cz)
-        @test same(PO.forecast_location(ce, turned(X_IN); dims = 2,
-                                        active_mask = turned(AMSK)), cz)
+        @test same(PO.forecast_location(ce, turned(X_IN); dims = 2, amsk = turned(AMSK)),
+                   cz)
     end
-    iv = ImpliedVolatility(; ce = WEIGHTED, ppy = 252, alg = ImpliedVolatilityPremium())
+    iv = ImpliedVolatility(; ce = WEIGHTED, ppy = 252,
+                           predictor = ImpliedVolatilityPremium())
     @test same(PO.forecast_location(iv, X; iv = IV, ivpa = 1.1), weighted_means(X, WTS))
     rows = (T - W + 1):T
     for ce in (windowed(WEIGHTED), WindowedCovariance(; ce = POLICY, w = WTS, window = W))
@@ -316,7 +315,7 @@ end
     @test same(PO.forecast_location(ce, X; mean = m), vec(m))
     @test same(PO.forecast_location(ce, X, PNL; mean = m), vec(m))
     # The estimators that wrap the correlation of an inner one, or an estimator of the library.
-    iv = ImpliedVolatility(; ce = PRE, ppy = 252, alg = ImpliedVolatilityPremium())
+    iv = ImpliedVolatility(; ce = PRE, ppy = 252, predictor = ImpliedVolatilityPremium())
     @test iszero(PO.forecast_location(iv, X; iv = IV, ivpa = 1.1))
     @test iszero(PO.forecast_location(iv, X, PNL; iv = IV, ivpa = 1.1))
     @test iszero(PO.forecast_location(GeneralCovariance(; ce = PRE), X))
@@ -365,15 +364,14 @@ end
         @test same(cov(ce, Z, pnl), cov(inner, Z, pnl))
         # The panel states the masks that a mask-aware estimator takes by keyword.
         if inner in AWARE
-            kw = inner === REGIME ? (; estimation_mask = pnl.emsk) : (;)
-            @test same(cov(inner, Z, pnl), cov(inner, Z; active_mask = pnl.amsk, kw...))
+            kw = inner === REGIME ? (; emsk = pnl.emsk) : (;)
+            @test same(cov(inner, Z, pnl), cov(inner, Z; amsk = pnl.amsk, kw...))
         end
     end
     # A regime window reads the estimation mask of its rows.
     rows = (T - W + 1):T
     @test same(vec(var(windowed(REGIME), X, PNL_GAPS)),
-               diag(cov(REGIME, X[rows, :]; active_mask = AMSK[rows, :],
-                        estimation_mask = EMSK[rows, :])))
+               diag(cov(REGIME, X[rows, :]; amsk = AMSK[rows, :], emsk = EMSK[rows, :])))
 end
 
 @testset "An estimator whose `cov` takes the matrix alone is a valid inner estimator" begin
@@ -449,12 +447,12 @@ end
     full = trues(T, N)
     part = copy(full)
     part[25:30, 4] .= false
-    policies = [CoveragePolicy(; alg = alg)
+    policies = [CoveragePolicy(; delist = alg)
                 for alg in (DecayCoverage(), ResetCoverage(), ExpireCoverage(; after = 3))]
     covs = (EW, PRE, REGIME,
             RegimeAdjustedExpWeightedCovariance(; min_obs = 5, hac_lags = 2),
             (Covariance(; cvg = cvg) for cvg in policies)...,
-            Covariance(; alg = SemiMoment(), cvg = CoveragePolicy()), WEIGHTED)
+            Covariance(; deviation = DownsideDeviation(), cvg = CoveragePolicy()), WEIGHTED)
     vars = (ExpWeightedVariance(; min_obs = 5),
             RegimeAdjustedExpWeightedVariance(; min_obs = 5),
             (SimpleVariance(; cvg = cvg) for cvg in policies)...)
@@ -464,33 +462,32 @@ end
         est in ests, verb in verbs, Z in (X, X_OUT, X_IN)
 
         ref = verb(est, Z)
-        @test isequal(verb(est, Z; active_mask = full), ref)
+        @test isequal(verb(est, Z; amsk = full), ref)
         @test isequal(verb(est, Z, PNL), ref)
-        @test isequal(verb(est, turned(Z); dims = 2, active_mask = turned(full)),
+        @test isequal(verb(est, turned(Z); dims = 2, amsk = turned(full)),
                       verb(est, turned(Z); dims = 2))
         # The size of the mask is still checked.
-        @test_throws DimensionMismatch verb(est, Z; active_mask = trues(T, N + 1))
+        @test_throws DimensionMismatch verb(est, Z; amsk = trues(T, N + 1))
         # A mask that excludes a cell is still read.
-        @test !isequal(verb(est, Z; active_mask = part), ref)
+        @test !isequal(verb(est, Z; amsk = part), ref)
     end
     # The estimation mask alone. Only the regime-adjusted estimators read it.
     for (verb, est) in ((cov, covs[3]), (cov, covs[4]), (var, vars[2])),
         Z in (X, X_OUT, X_IN)
 
-        @test isequal(verb(est, Z; estimation_mask = full), verb(est, Z))
-        @test_throws DimensionMismatch verb(est, Z; estimation_mask = trues(T, N + 1))
+        @test isequal(verb(est, Z; emsk = full), verb(est, Z))
+        @test_throws DimensionMismatch verb(est, Z; emsk = trues(T, N + 1))
     end
     # An online step from a state in which an asset is inactive.
     for est in (EW, REGIME, covs[4], POLICY, first(vars), first(means))
-        a = partial_fit!(partial_fit(est, X[1:30, :]; active_mask = part[1:30, :]),
-                         X[31:T, :])
-        b = partial_fit!(partial_fit(est, X[1:30, :]; active_mask = part[1:30, :]),
-                         X[31:T, :]; active_mask = full[31:T, :])
+        a = partial_fit!(partial_fit(est, X[1:30, :]; amsk = part[1:30, :]), X[31:T, :])
+        b = partial_fit!(partial_fit(est, X[1:30, :]; amsk = part[1:30, :]), X[31:T, :];
+                         amsk = full[31:T, :])
         verb = est === first(means) ? mean : est === first(vars) ? var : cov
         @test isequal(verb(a), verb(b))
         if est in (REGIME, covs[4])
-            c = partial_fit!(partial_fit(est, X[1:30, :]; active_mask = part[1:30, :]),
-                             X[31:T, :]; estimation_mask = full[31:T, :])
+            c = partial_fit!(partial_fit(est, X[1:30, :]; amsk = part[1:30, :]), X[31:T, :];
+                             emsk = full[31:T, :])
             @test isequal(cov(a), cov(c))
         end
     end
@@ -506,7 +503,7 @@ end
         @test isnothing(PO.coverage_floor(wrap(PLAIN)))
         # Each wrapper that keeps a history restarts it as its inner estimator does.
         for alg in (DecayCoverage(), ResetCoverage())
-            inner = Covariance(; cvg = CoveragePolicy(; alg = alg))
+            inner = Covariance(; cvg = CoveragePolicy(; delist = alg))
             @test PO.restarts_history(wrap(inner)) == PO.restarts_history(inner)
         end
         # A refit of a block estimator resolves the window of the inner estimator one time, and
@@ -557,7 +554,7 @@ end
 end
 
 const PREMIUM = ImpliedVolatilityPremium()
-implied(ce) = ImpliedVolatility(; ce = ce, ppy = 252, alg = PREMIUM)
+implied(ce) = ImpliedVolatility(; ce = ce, ppy = 252, predictor = PREMIUM)
 # The assets that a plain estimator covers when asset 3 has a gap.
 const KEEP = [1, 2, 4]
 
@@ -583,12 +580,12 @@ const KEEP = [1, 2, 4]
     # An estimator that reads no surface keeps the asset, with the surface in the call.
     @test isequal(PO.variance_series(PLAIN, X_IN, PNL; iv = IVG),
                   PO.variance_series(PLAIN, X_IN, PNL))
-    # The keyword `active_mask` takes the place of the mask of the panel, as in one fit.
+    # The keyword `amsk` takes the place of the mask of the panel, as in one fit.
     for ce in (PLAIN, POLICY), pnl in (nothing, PNL)
-        vs = PO.variance_series(ce, X_IN, pnl; active_mask = AMSK)
+        vs = PO.variance_series(ce, X_IN, pnl; amsk = AMSK)
         @test isequal(vs, PO.variance_series(ce, X_IN, PNL_GAPS))
-        @test same(vs[T, :], vec(var(ce, X_IN, pnl; active_mask = AMSK)))
-        @test isequal(vs, PO.variance_series(ce, X_IN, pnl; active_mask = nothing)) == false
+        @test same(vs[T, :], vec(var(ce, X_IN, pnl; amsk = AMSK)))
+        @test isequal(vs, PO.variance_series(ce, X_IN, pnl; amsk = nothing)) == false
     end
     # A fixed centre holds one value for each asset, and has no row to cut.
     m = mean(X; dims = 1) .+ 0.001
@@ -617,21 +614,21 @@ end
         for ce in (PLAIN, POLICY, processed(EW), processed(PLAIN), windowed(EW)),
             pnl in (nothing, PNL)
 
-            @test_throws DimensionMismatch PO.variance_series(ce, X, pnl; active_mask = A)
+            @test_throws DimensionMismatch PO.variance_series(ce, X, pnl; amsk = A)
         end
-        @test_throws DimensionMismatch PO.variance_series(processed(EW), X; active_mask = A)
+        @test_throws DimensionMismatch PO.variance_series(processed(EW), X; amsk = A)
         # One windowed fit cuts its keywords in the same way.
         @test_throws "the keyword `iv`" cov(windowed(implied(PLAIN)), X; kw(iv)...)
-        @test_throws "the keyword `active_mask`" cov(windowed(EW), X; active_mask = A)
-        @test_throws "the keyword `active_mask`" cov(windowed(EW), turned(X); dims = 2,
-                                                     active_mask = turned(A))
+        @test_throws "the keyword `amsk`" cov(windowed(EW), X; amsk = A)
+        @test_throws "the keyword `amsk`" cov(windowed(EW), turned(X); dims = 2,
+                                              amsk = turned(A))
         seeded = WindowedCovariance(; ce = EW, window = W, rule = SeedWindow())
-        @test_throws "the keyword `active_mask`" PO.partial_fit!(seeded, X; active_mask = A)
+        @test_throws "the keyword `amsk`" PO.partial_fit!(seeded, X; amsk = A)
     end
     # A window that keeps each row pairs no rows, so the fit answers as its inner estimator.
     A = longer(AMSK)
     whole = WindowedCovariance(; ce = PLAIN, window = nothing)
-    @test isequal(cov(whole, X, PNL; active_mask = A), cov(PLAIN, X, PNL; active_mask = A))
+    @test isequal(cov(whole, X, PNL; amsk = A), cov(PLAIN, X, PNL; amsk = A))
     @test isequal(cov(whole, X, full_panel(T + 10)), cov(PLAIN, X, full_panel(T + 10)))
     # A window cuts the rows of the panel by position too.
     for t in (T - 10, T + 10)
@@ -654,14 +651,14 @@ end
         for ce in (windowed(EW), windowed(PLAIN), WindowedVariance(; window = W),
                    WindowedVariance(; ve = ExpWeightedVariance(; min_obs = 5), window = W),
                    processed(windowed(EW)))
-            @test_throws msg PO.variance_series(ce, X, pnl; active_mask = AMSK)
+            @test_throws msg PO.variance_series(ce, X, pnl; amsk = AMSK)
             @test_throws msg PO.variance_series(ce, turned(X), pnl; dims = 2,
-                                                active_mask = turned(AMSK))
+                                                amsk = turned(AMSK))
         end
         for ce in (windowed(EW), windowed(PLAIN), WindowedVariance(; window = W))
             @test_throws msg PO.variance_series(ce, X, pnl)
         end
-        @test_throws msg PO.variance_series(geodesic(REGIME), X, pnl; active_mask = AMSK)
+        @test_throws msg PO.variance_series(geodesic(REGIME), X, pnl; amsk = AMSK)
         # The functions that cut the panel beside the fit.
         me = WindowedExpectedReturns(; me = ExpWeightedExpectedReturns(), window = W)
         @test_throws msg PO.mean_with_count(me, X, pnl)
@@ -688,8 +685,7 @@ end
                                                               pe = EmpiricalPrior(;
                                                                                   max_scenarios = 40)))
     for cut in (longer, shorter)
-        for (k, v) in
-            (:active_mask => cut(AMSK), :iv => cut(IV), :groups => cut(ones(Int, T, N)))
+        for (k, v) in (:amsk => cut(AMSK), :iv => cut(IV), :groups => cut(ones(Int, T, N)))
             @test_throws "the keyword `$k`" prior(capped, X; k => v)
         end
         pnl = AssetPanel(; amsk = cut(AMSK), emsk = cut(AMSK))
@@ -697,12 +693,12 @@ end
     end
     # A vector of codes and a scalar have no rows, and a keyword of the right size passes.
     @test isnothing(PO.assert_keyword_rows(X, 1; groups = [1, 1, 2, 3], iv = IV, ivpa = 1.1,
-                                           active_mask = nothing))
+                                           amsk = nothing))
     @test_throws "the keyword `groups`" PO.assert_keyword_rows(X, 1;
                                                                groups = ones(Int, 70, N))
     # The series that folds reads a mask of the caller in the place of the one of the panel.
     for ce in (processed(EW), processed(REGIME))
-        kws = (; active_mask = AMSK, estimation_mask = EMSK)
+        kws = (; amsk = AMSK, emsk = EMSK)
         vs = PO.variance_series(ce, X_IN, PNL_GAPS)
         @test isequal(PO.variance_series(ce, X_IN, PNL; kws...), vs)
         @test isequal(PO.variance_series(ce, turned(X_IN), PNL; dims = 2,
@@ -737,10 +733,9 @@ end
     @test same(kt[idx, idx], cokurtosis(Cokurtosis(), X[:, KEEP]; mean = m[:, KEEP]))
     # A mask-aware estimator inside a reduced fit reads the estimation mask of its assets.
     for ce in (implied(REGIME), implied(EstimatedRowsCor()))
-        C = cor(ce, X_IN, PNL; estimation_mask = EMSK, kw...)
+        C = cor(ce, X_IN, PNL; emsk = EMSK, kw...)
         @test all(isfinite, C[KEEP, KEEP])
-        @test same(C[KEEP, KEEP],
-                   cor(ce, X[:, KEEP]; estimation_mask = EMSK[:, KEEP], kc...))
+        @test same(C[KEEP, KEEP], cor(ce, X[:, KEEP]; emsk = EMSK[:, KEEP], kc...))
         # The mask moves the correlation of the second estimator, so its comparison sees a
         # cut to other columns. It moves no correlation of the first one.
         @test same(C, cor(ce, X_IN, PNL; kw...)) == (ce.ce === REGIME)
@@ -789,8 +784,8 @@ end
         (TylerCovariance(; me = me), TylerCovariance(; ve = REGIME), SCovariance(; me = me),
          MMCovariance(; s = SCovariance(; me = me)),
          MinimumCovarianceDeterminant(; me = me))
-        C = cov(ce, X; active_mask = AMSK)
-        @test same(cov(ce, turned(X); dims = 2, active_mask = turned(AMSK)), C)
+        C = cov(ce, X; amsk = AMSK)
+        @test same(cov(ce, turned(X); dims = 2, amsk = turned(AMSK)), C)
         # The estimator reads the mask, so the comparison above is not vacuous.
         @test !same(cov(ce, X), C)
     end
@@ -803,13 +798,13 @@ end
     masked = EmpiricalPrior(; me = me, ce = EW)
     fp = FactorPrior(; pe = EmpiricalPrior())
     kw_iv = (; iv = IV, ivpa = 1.1)
-    kw_am = (; active_mask = AMSK)
+    kw_am = (; amsk = AMSK)
     kt(kw) = map(x -> isa(x, AbstractMatrix) ? turned(x) : x, kw)
     bl(pe) = BlackLittermanPrior(; pe = pe, sets = sets, views = a_views)
     abl = AugmentedBlackLittermanPrior(; a_pe = ivp, f_pe = EmpiricalPrior(), sets = sets,
                                        a_views = a_views, f_views = f_views)
     bbl = BayesianBlackLittermanPrior(; pe = fp, sets = sets, views = f_views)
-    masks = (; active_mask = AMSK, estimation_mask = EMSK)
+    masks = (; amsk = AMSK, emsk = EMSK)
     regime = EmpiricalPrior(; me = me, ce = REGIME)
     @test !same(prior(regime, X; masks...).sigma, prior(regime, X; kw_am...).sigma)
     for (pe, kw) in ((masked, kw_am), (ivp, kw_iv), (regime, masks), (bl(regime), masks),
@@ -817,7 +812,7 @@ end
                      (HighOrderPriorEstimator(; pe = ivp), kw_iv), (bl(ivp), kw_iv), (abl, kw_iv),
                      (bbl, kw_am), (MeucciEntropyPoolingPrior(; pe = ivp), kw_iv),
                      (EntropyPoolingPrior(; pe = ivp), kw_iv),
-                     (OpinionPoolingPrior(; pes = [EntropyPoolingPrior(; pe = ivp)], pe2 = ivp), kw_iv),
+                     (OpinionPoolingPrior(; pes = [EntropyPoolingPrior(; pe = ivp)], pe = ivp), kw_iv),
                      (HighOrderFactorPriorEstimator(; pe = fp), kw_am))
         a = prior(pe, X, F; kw...)
         b = prior(pe, turned(X), turned(F); dims = 2, kt(kw)...)
@@ -837,18 +832,16 @@ end
     square = EmpiricalPrior(; me = me,
                             ce = RegimeAdjustedExpWeightedCovariance(; min_obs = 5,
                                                                      regime_min_obs = 1,
-                                                                     regime_lohi_mult = nothing))
-    for (pe, kw, k) in
-        ((EmpiricalPrior(; me = me, ce = EW), (; active_mask = As), :active_mask),
-         (square, (; active_mask = As, estimation_mask = Es), :estimation_mask),
-         (EmpiricalPrior(; me = me, ce = EW, horizon = 5), (; active_mask = As),
-          :active_mask),
-         (EmpiricalPrior(; ce = implied(PLAIN)), (; iv = IVs, ivpa = 1.1), :iv))
+                                                                     regime_mult_bounds = nothing))
+    for (pe, kw, k) in ((EmpiricalPrior(; me = me, ce = EW), (; amsk = As), :amsk),
+                        (square, (; amsk = As, emsk = Es), :emsk),
+                        (EmpiricalPrior(; me = me, ce = EW, horizon = 5), (; amsk = As), :amsk),
+                        (EmpiricalPrior(; ce = implied(PLAIN)), (; iv = IVs, ivpa = 1.1), :iv))
         a = prior(pe, Xs; kw...)
         b = prior(pe, turned(Xs); dims = 2, kt(kw)...)
         @test same(b.mu, a.mu) && same(b.sigma, a.sigma)
         # The number that a keyword with the axes swapped gives.
-        swapped = k === :estimation_mask ? turned(kw[k]) .& As : turned(kw[k])
+        swapped = k === :emsk ? turned(kw[k]) .& As : turned(kw[k])
         c = prior(pe, Xs; merge(kw, NamedTuple{(k,)}((swapped,)))...)
         @test !same(c.sigma, a.sigma)
     end
@@ -858,8 +851,8 @@ end
     kte, ske = Cokurtosis(; cvg = CoveragePolicy()), Coskewness(; cvg = CoveragePolicy())
     h = prior(HighOrderFactorPriorEstimator(; pe = fp, kte = kte, ske = ske), X, Fn;
               kw_am...)
-    @test same(h.fpr.kt, cokurtosis(kte, Fn)) && same(h.fpr.sk, coskewness(ske, Fn)[1])
-    @test !same(h.fpr.kt, cokurtosis(kte, Fn; kw_am...))
+    @test same(h.f_pr.kt, cokurtosis(kte, Fn)) && same(h.f_pr.sk, coskewness(ske, Fn)[1])
+    @test !same(h.f_pr.kt, cokurtosis(kte, Fn; kw_am...))
     @test any(isfinite, h.kt) && any(isfinite, h.sk)
     # Asset 4 is active at each scenario, so its co-moments are finite. A mask of the caller
     # takes the cut of the scenarios, as the one of the panel does.
@@ -875,8 +868,8 @@ end
     end
     # The fold of a prior turns its mask too.
     pe = EmpiricalPrior(; me = me, ce = EW)
-    a = prior(partial_fit!(pe, X; active_mask = AMSK))
-    b = prior(partial_fit!(pe, turned(X); dims = 2, active_mask = turned(AMSK)))
+    a = prior(partial_fit!(pe, X; amsk = AMSK))
+    b = prior(partial_fit!(pe, turned(X); dims = 2, amsk = turned(AMSK)))
     @test same(b.mu, a.mu) && same(b.sigma, a.sigma)
     # The observed series of a cross-sectional prior turn in a prior that wraps it.
     @test PO.dims_oriented_keywords(2; E = F) == (; E = turned(F))

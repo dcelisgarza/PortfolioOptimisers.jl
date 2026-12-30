@@ -37,7 +37,7 @@ WeightMassScorer
 
 ```@docs
 PanelFieldScorer
-PortfolioOptimisers.bigger_is_better(::PortfolioOptimisers.VectorToScalarMeasure)
+PortfolioOptimisers.bigger_is_better(::PortfolioOptimisers.AbstractVectorToScalarMeasure)
 ```
 
 ## Functions

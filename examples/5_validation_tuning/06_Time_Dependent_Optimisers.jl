@@ -158,7 +158,7 @@ catch err
     err
 end
 #=
-A callable can also be a struct that subtypes [`TimeDependentOptimiserCallable`](@ref). Its type
+A callable can also be a struct that subtypes [`AbstractTimeDependentOptimiserCallable`](@ref). Its type
 states that it returns an optimiser. A struct with a call method is not a function, and
 `TimeDependent` takes it only through that subtype. You can inspect its parameters as fields. A
 [`Pipeline`](@ref) takes it as a step without a `PipelineStep` wrapper, as section 8 explains.
@@ -166,9 +166,9 @@ A [`needs_previous_weights`](@ref) method on its type can declare that it uses t
 
 We write the same rule as a type.
 =#
-struct RegimeSwitch{T <: PortfolioOptimisers.OptimisationEstimator,
-                    U <: PortfolioOptimisers.OptimisationEstimator} <:
-       PortfolioOptimisers.TimeDependentOptimiserCallable
+struct RegimeSwitch{T <: PortfolioOptimisers.AbstractPortfolioOptimiser,
+                    U <: PortfolioOptimisers.AbstractPortfolioOptimiser} <:
+       PortfolioOptimisers.AbstractTimeDependentOptimiserCallable
     calm::T
     turbulent::U
 end
@@ -182,7 +182,7 @@ all(isapprox(a.res.w, b.res.w) for (a, b) in zip(pred_struct.pred, pred_regime.p
 We compare the out-of-sample risk of the three backtests, measured by the second moment of their
 returns. The regime switch falls between the two static strategies.
 =#
-rk = LowOrderMoment(; alg = SecondMoment())
+rk = LowOrderMoment(; moment = SecondMoment())
 pretty_table(DataFrame(:strategy => ["defensive", "aggressive", "regime switch"],
                        :oos_risk =>
                            [expected_risk(rk, pred_def), expected_risk(rk, pred_agg),
@@ -198,7 +198,7 @@ plot_composition(pred_regime)
 #=
 ## 5. A schedule that mixes estimators and results
 
-An entry can also be a precomputed [`OptimisationResult`](@ref). A fold with a result entry only
+An entry can also be a precomputed [`AbstractOptimisationResult`](@ref). A fold with a result entry only
 predicts. It applies the stored weights to its test window and does not optimise again. With this
 you can put a period you solved elsewhere, such as a frozen model or an allocation a committee
 approved, into a backtest that optimises on its other folds.
@@ -309,7 +309,7 @@ has no cap. The schedule runs it on inner folds 1 and 3 and in the `default`. It
 optimiser, which combines the clusters.
 =#
 minvar = MeanRisk(; obj = MinimumRisk(), opt = JuMPOptimiser(; slv = slv))
-inner_cv = KFold(; n = 3)
+inner_cv = KFold(; n_folds = 3)
 nco = NestedClustered(;
                       opti = TimeDependent([minvar, aggressive, minvar], :nearest;
                                            default = minvar), opto = minvar, cv = inner_cv)
@@ -355,8 +355,8 @@ A schedule on the whole of `Stacking.opti`, or in any other optimiser field, wor
 
 ## 8. A schedule as the optimisation step of a pipeline
 
-A pipeline switches strategy in the same way. A vector of optimisers or results, and a
-[`TimeDependentOptimiserCallable`](@ref) struct, state in their type that they return an optimiser.
+A pipeline switches strategy in the same way. A vector of optimisers or results, and an
+[`AbstractTimeDependentOptimiserCallable`](@ref) struct, state in their type that they return an optimiser.
 A [`Pipeline`](@ref) takes either as its optimisation step without a `PipelineStep` wrapper. The
 type of a function does not say that it returns an optimiser, so a function callable goes in through
 `PipelineStep(; est = td, writes = :opt)`.
@@ -417,14 +417,14 @@ DataFrame(:split => 1:n_c,
 `seed`, a second call to `split` gives the same folds in the same order on every path.
 
 A callable has no entry to look up. You know what it returned on a fold only if you run it again, or
-if it records its own choice. You write that record yourself, and a
-[`TimeDependentOptimiserCallable`](@ref) struct is a good place for it. Give the struct a field to
+if it records its own choice. You write that record yourself, and an
+[`AbstractTimeDependentOptimiserCallable`](@ref) struct is a good place for it. Give the struct a field to
 write to, and it logs the regime when it picks it. Fold `i` writes entry `i` of the vector, so the log
 stays correct when the fold loop runs the folds in parallel.
 =#
-struct RegimeSwitchLogged{T <: PortfolioOptimisers.OptimisationEstimator,
-                          U <: PortfolioOptimisers.OptimisationEstimator} <:
-       PortfolioOptimisers.TimeDependentOptimiserCallable
+struct RegimeSwitchLogged{T <: PortfolioOptimisers.AbstractPortfolioOptimiser,
+                          U <: PortfolioOptimisers.AbstractPortfolioOptimiser} <:
+       PortfolioOptimisers.AbstractTimeDependentOptimiserCallable
     calm::T
     turbulent::U
     log::Vector{Symbol}
@@ -458,8 +458,8 @@ The `ran` column shows that every `:turbulent` fold ran the defensive strategy.
 
 In every position, entry `i` is the optimiser of fold `i`, or a precomputed result. A fold
 with a result entry only predicts. A scheme that draws subsets of the assets rejects a result entry.
-A callable computes the fold's optimiser from its [`TimeDependentContext`](@ref). A
-[`TimeDependentOptimiserCallable`](@ref) struct states in its type that it returns an optimiser.
+A callable computes the fold's optimiser from its [`TimeDependentContext`](@ref). An
+[`AbstractTimeDependentOptimiserCallable`](@ref) struct states in its type that it returns an optimiser.
 The schedules inside an entry take the same fold's values, but the constructor rejects a schedule
 inside a schedule. A solve with no folds runs a value you stated, a `default` or the static default
 of a field, or it throws an error.

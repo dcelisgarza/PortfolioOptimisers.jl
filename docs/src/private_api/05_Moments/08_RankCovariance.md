@@ -1,11 +1,11 @@
 ```@meta
-Description = "Rank covariance, private API of PortfolioOptimisers.jl: RankCovarianceEstimator, show_fields, kendall_tau, untied_pair_weight, tie_run_end, …"
+Description = "Rank covariance, private API of PortfolioOptimisers.jl: AbstractRankCovarianceEstimator, show_fields, kendall_tau, untied_pair_weight, tie_run_end, …"
 ```
 
 # Rank covariance: private API
 
 ```@docs
-RankCovarianceEstimator
+AbstractRankCovarianceEstimator
 PortfolioOptimisers.show_fields(::Union{KendallCovariance, SpearmanCovariance})
 kendall_tau
 untied_pair_weight

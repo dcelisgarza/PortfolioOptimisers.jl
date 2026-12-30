@@ -37,12 +37,12 @@ Eight groups:
     ts = Date(2020, 1, 1) .+ Day.(0:(T - 1))
     rd = ReturnsResult(; nx = nx, X = R, ts = ts)
     rows(r, i) = po.port_opt_view(r, i, :)
-    eg() = OPS(; alg = ExponentiatedGradient())
+    eg() = OPS(; rule = ExponentiatedGradient())
 
     @testset "1. Every scheme reaches the head" begin
         # The batch schemes refit each fold by the Causal Pass over the fold's training
         # window, so every scheme the library enumerates reaches the head unchanged.
-        for cv in (KFold(; n = 3), IndexWalkForward(20, 5),
+        for cv in (KFold(; n_folds = 3), IndexWalkForward(20, 5),
                    IndexWalkForward(20, 5; expand_train = true), DateWalkForward(Week(2), 1),
                    HindsightSplit())
             @test isa(cross_val_predict(eg(), rd, cv), MultiPeriodPredictionResult)
@@ -88,11 +88,11 @@ Eight groups:
 
     @testset "3. Both searches tune the head" begin
         cv = OnlineIndexWalkForward(20, 5)
-        r = MeanReturn(; flag = true)
+        r = MeanReturn(; log_returns = true)
         # A rule's own knob, addressed by path through the head.
-        gs = GridSearchCrossValidation(["alg.eta" => [0.05, 0.2]]; cv = cv, r = r)
+        gs = GridSearchCrossValidation(["rule.eta" => [0.05, 0.2]]; cv = cv, r = r)
         res = search_cross_validation(eg(), gs, rd)
-        @test res.opt.alg.eta in (0.05, 0.2)
+        @test res.opt.rule.eta in (0.05, 0.2)
         @test size(res.test_scores, 2) == 2
         # The allocation set is problem definition, and is tuned the same way.
         sets = [BoundedAllocationSet(),
@@ -101,25 +101,25 @@ Eight groups:
         rset = search_cross_validation(eg(), gset, rd)
         @test isa(rset.opt.set, BoundedAllocationSet)
         # The rule itself is one field, so a search chooses between two rules.
-        galg = GridSearchCrossValidation(["alg" => [ExponentiatedGradient(), NewtonStep()]];
+        galg = GridSearchCrossValidation(["rule" => [ExponentiatedGradient(), NewtonStep()]];
                                          cv = cv, r = r)
         ralg = search_cross_validation(eg(), galg, rd)
-        @test isa(ralg.opt.alg, Union{<:MirrorDescent, <:NewtonStep})
+        @test isa(ralg.opt.rule, Union{<:MirrorDescent, <:NewtonStep})
         # The randomised search samples the same grid.
-        rs = RandomisedSearchCrossValidation(["alg.eta" => [0.05, 0.1, 0.2]]; cv = cv,
+        rs = RandomisedSearchCrossValidation(["rule.eta" => [0.05, 0.1, 0.2]]; cv = cv,
                                              r = r, n_iter = 2, seed = 1)
         rres = search_cross_validation(eg(), rs, rd)
         @test size(rres.test_scores, 2) == 2
         # A search scores over a batch scheme and over a randomised asset path too.
         @test isa(search_cross_validation(eg(),
-                                          GridSearchCrossValidation(["alg.eta" =>
+                                          GridSearchCrossValidation(["rule.eta" =>
                                                                          [0.05, 0.2]];
                                                                     cv = IndexWalkForward(20,
                                                                                           5),
                                                                     r = r), rd),
                   SearchCrossValidationResult)
         @test isa(search_cross_validation(eg(),
-                                          GridSearchCrossValidation(["alg.eta" =>
+                                          GridSearchCrossValidation(["rule.eta" =>
                                                                          [0.05, 0.2]];
                                                                     cv = MultipleRandomised(OnlineIndexWalkForward(20,
                                                                                                                    5);
@@ -136,24 +136,24 @@ Eight groups:
 
     @testset "4. A per-fold schedule reaches the problem definition alone" begin
         cv = OnlineIndexWalkForward(20, 5)
-        K = length(cross_val_predict(OPS(; alg = BuyAndHold()), rd, cv).pred)
+        K = length(cross_val_predict(OPS(; rule = BuyAndHold()), rd, cv).pred)
         fees = Fees(; l = 0.01)
         # `fees` and `fb` are problem definition: neither carries the recursion, so a
         # schedule on either resolves per fold and composes with the threaded state.
         for f in (TimeDependent(; val = fill(fees, K), default = nothing),
                   TimeDependent(; val = ctx -> fees, default = nothing))
-            @test isa(cross_val_predict(OPS(; alg = BuyAndHold(), fees = f), rd, cv),
+            @test isa(cross_val_predict(OPS(; rule = BuyAndHold(), fees = f), rd, cv),
                       MultiPeriodPredictionResult)
         end
-        @test isa(cross_val_predict(OPS(; alg = BuyAndHold(),
+        @test isa(cross_val_predict(OPS(; rule = BuyAndHold(),
                                         fb = TimeDependent(; val = fill(EqualWeighted(), K),
                                                            default = nothing)), rd, cv),
                   MultiPeriodPredictionResult)
         # A scheduled fee is charged: the scheduled run loses to the free one every fold.
-        pf = cross_val_predict(OPS(; alg = BuyAndHold(),
+        pf = cross_val_predict(OPS(; rule = BuyAndHold(),
                                    fees = TimeDependent(; val = fill(fees, K),
                                                         default = nothing)), rd, cv)
-        p0 = cross_val_predict(OPS(; alg = BuyAndHold()), rd, cv)
+        p0 = cross_val_predict(OPS(; rule = BuyAndHold()), rd, cv)
         @test all(<(0), pf.mrd.X .- p0.mrd.X)
         # The Allocation Set is problem definition too, and the *step* of the recursion reads
         # it: every row's raw step is projected onto it. So a schedule there is a Step
@@ -162,29 +162,29 @@ Eight groups:
         sets = [BoundedAllocationSet(; wb = WeightBounds(; lb = 0.0, ub = u)) for u in ubs]
         caps = TimeDependent(sets; default = BoundedAllocationSet())
         w0 = [0.7, 0.1, 0.1, 0.1]
-        capped = cross_val_predict(OPS(; alg = BuyAndHold(), set = caps, w0 = w0), rd, cv)
+        capped = cross_val_predict(OPS(; rule = BuyAndHold(), set = caps, w0 = w0), rd, cv)
         @test isa(capped, MultiPeriodPredictionResult)
         # Fold `i`'s allocation honours entry `i`'s cap, and the cap tightens fold by fold.
         @test all(i -> maximum(capped.pred[i].res.w) <= ubs[i] + 1e-8, 1:K)
         # The cap is read by the step and not by the read-out alone: the same run at the
         # loosest entry alone leaves every fold above the tight folds' caps, so a run that
         # folded its rows under entry 1 could not answer what this one answers.
-        loose = cross_val_predict(OPS(; alg = BuyAndHold(), set = first(sets), w0 = w0), rd,
-                                  cv)
+        loose = cross_val_predict(OPS(; rule = BuyAndHold(), set = first(sets), w0 = w0),
+                                  rd, cv)
         @test all(i -> maximum(loose.pred[i].res.w) > ubs[i] + 1e-8, 4:K)
         # A callable entry is resolved the same way.
         cb = TimeDependent(; val = ctx -> sets[ctx.i], default = BoundedAllocationSet())
-        cbres = cross_val_predict(OPS(; alg = BuyAndHold(), set = cb, w0 = w0), rd, cv)
+        cbres = cross_val_predict(OPS(; rule = BuyAndHold(), set = cb, w0 = w0), rd, cv)
         @test isapprox(cbres.pred[end].res.w, capped.pred[end].res.w; atol = 1e-12)
         # The rows cap is the need of the set that steps. Outside every fold that is the
         # `default`.
-        @test iszero(po.rows_needed(OPS(; alg = BuyAndHold(), set = cb)))
+        @test iszero(po.rows_needed(OPS(; rule = BuyAndHold(), set = cb)))
         # Outside a fold loop the schedule is inert: the fold-less solve runs the
         # schedule's own `default`, which is the simplex, so no cap binds.
-        @test maximum(optimise(OPS(; alg = BuyAndHold(), set = caps, w0 = w0), rd).w) >
+        @test maximum(optimise(OPS(; rule = BuyAndHold(), set = caps, w0 = w0), rd).w) >
               ubs[end]
         # The batch arm gives the same allocation at each fold.
-        bcap = cross_val_predict(OPS(; alg = BuyAndHold(), set = caps, w0 = w0), rd,
+        bcap = cross_val_predict(OPS(; rule = BuyAndHold(), set = caps, w0 = w0), rd,
                                  IndexWalkForward(20, 5; expand_train = true))
         @test length(bcap.pred) == K
         for i in 1:K, run in (capped, cbres)
@@ -194,18 +194,18 @@ Eight groups:
         # unresolved, so the resumed folds resolve from the schedule and not from the entry
         # the last run stopped in. The schedule is the callable one, because a vector states
         # one entry per fold and the short run enumerates fewer folds than the full one.
-        short = cross_val_predict(OPS(; alg = BuyAndHold(), set = cb, w0 = w0),
+        short = cross_val_predict(OPS(; rule = BuyAndHold(), set = cb, w0 = w0),
                                   rows(rd, 1:45), cv)
         @test isa(short.opt.est.set, TimeDependent)
         @test isapprox(cross_val_predict(Resume(short), rd, cv).pred[end].res.w,
                        cbres.pred[end].res.w; atol = 1e-12)
         # A vector schedule states one entry per fold, and the loop counts them.
-        @test_throws DimensionMismatch cross_val_predict(OPS(; alg = BuyAndHold(),
+        @test_throws DimensionMismatch cross_val_predict(OPS(; rule = BuyAndHold(),
                                                              set = TimeDependent(sets[1:2];
                                                                                  default = BoundedAllocationSet())),
                                                          rd, cv)
         # Each entry is held to the set refusals, at construction, one entry at a time.
-        @test_throws DomainError OPS(; alg = ExponentiatedGradient(),
+        @test_throws DomainError OPS(; rule = ExponentiatedGradient(),
                                      set = TimeDependent([BoundedAllocationSet(),
                                                           BoundedAllocationSet(;
                                                                                wb = WeightBounds(;
@@ -217,20 +217,20 @@ Eight groups:
         # field's value every fold, and the state is threaded through both (ADR 0155,
         # ADR 0162).
         @test_throws TypeError OPS(;
-                                   alg = TimeDependent(;
-                                                       val = [ExponentiatedGradient(),
-                                                              NewtonStep()],
-                                                       default = ExponentiatedGradient()))
-        @test_throws TypeError OPS(; alg = ExponentiatedGradient(),
+                                   rule = TimeDependent(;
+                                                        val = [ExponentiatedGradient(),
+                                                               NewtonStep()],
+                                                        default = ExponentiatedGradient()))
+        @test_throws TypeError OPS(; rule = ExponentiatedGradient(),
                                    w0 = TimeDependent(;
                                                       val = [fill(inv(N), N),
                                                              fill(inv(N), N)],
                                                       default = fill(inv(N), N)))
         # A schedule of whole heads at the root runs under an Online Scheme. A head that the
         # schedule swaps in folds the training window of its fold, as the batch arm does.
-        sched = TimeDependent(; val = [OPS(; alg = BuyAndHold()) for _ in 1:K],
-                              default = OPS(; alg = BuyAndHold()))
-        swap = TimeDependent([isodd(i) ? OPS(; alg = BuyAndHold()) : eg() for i in 1:K])
+        sched = TimeDependent(; val = [OPS(; rule = BuyAndHold()) for _ in 1:K],
+                              default = OPS(; rule = BuyAndHold()))
+        swap = TimeDependent([isodd(i) ? OPS(; rule = BuyAndHold()) : eg() for i in 1:K])
         for s in (sched, swap)
             o = cross_val_predict(s, rd, cv)
             b = cross_val_predict(s, rd, IndexWalkForward(20, 5; expand_train = true))
@@ -246,17 +246,17 @@ Eight groups:
         # rate per row inside the recursion, which is where a rate that decays with the
         # horizon belongs, and it needs no fold at all.
         cv = OnlineIndexWalkForward(20, 5)
-        sched = OPS(; alg = ExponentiatedGradient(; eta = InverseSquareRootRate()))
-        fixed = OPS(; alg = ExponentiatedGradient(; eta = 0.05))
+        sched = OPS(; rule = ExponentiatedGradient(; eta = InverseSquareRootRate()))
+        fixed = OPS(; rule = ExponentiatedGradient(; eta = 0.05))
         @test isa(cross_val_predict(sched, rd, cv), MultiPeriodPredictionResult)
         # The two paths differ, so the schedule is read rather than ignored.
         @test optimise(sched, rd).w != optimise(fixed, rd).w
         # A fold-less solve reads it too: the rate is the rule's, not the loop's.
         @test isapprox(sum(optimise(sched, rd).w), 1; atol = 1e-12)
         # A search tunes the schedule's own knob by path.
-        gs = GridSearchCrossValidation(["alg.eta.c" => [0.5, 1.0]]; cv = cv,
-                                       r = MeanReturn(; flag = true))
-        @test search_cross_validation(sched, gs, rd).opt.alg.eta.c in (0.5, 1.0)
+        gs = GridSearchCrossValidation(["rule.eta.c" => [0.5, 1.0]]; cv = cv,
+                                       r = MeanReturn(; log_returns = true))
+        @test search_cross_validation(sched, gs, rd).opt.rule.eta.c in (0.5, 1.0)
     end
 
     @testset "6. The downstream readers consume a stepped run" begin
@@ -269,7 +269,7 @@ Eight groups:
         @test isapprox(pr2.pred[end].res.w, one.pred[end].res.w; atol = 1e-12)
         # The summary and the regret verb both read a stepped run's predictions.
         @test isa(performance_summary(one), PerformanceSummaryResult)
-        bah = cross_val_predict(OPS(; alg = BuyAndHold()), rd, cv)
+        bah = cross_val_predict(OPS(; rule = BuyAndHold()), rd, cv)
         reg = log_wealth_regret(one, bah)
         @test isa(reg, LogWealthRegretResult)
         @test length(reg.difference) == length(one.mrd.X)
@@ -281,11 +281,11 @@ Eight groups:
         # read and every `train_score = true` search raised a `MethodError`. The search now
         # hands the fold its own training window, which is the same data every other head
         # keeps on `res.pr`.
-        r = MeanReturn(; flag = true)
-        for cv in (IndexWalkForward(20, 5), KFold(; n = 3),
+        r = MeanReturn(; log_returns = true)
+        for cv in (IndexWalkForward(20, 5), KFold(; n_folds = 3),
                    IndexWalkForward(20, 5; expand_train = true), OnlineIndexWalkForward(20, 5))
             res = search_cross_validation(eg(),
-                                          GridSearchCrossValidation(["alg.eta" =>
+                                          GridSearchCrossValidation(["rule.eta" =>
                                                                          [0.05, 0.2]];
                                                                     cv = cv, r = r,
                                                                     train_score = true), rd)
@@ -297,7 +297,7 @@ Eight groups:
         # A randomised asset path draws a subset per fold, so the window is taken at the
         # fold's own columns as well as its own rows.
         mr = search_cross_validation(eg(),
-                                     GridSearchCrossValidation(["alg.eta" => [0.05, 0.2]];
+                                     GridSearchCrossValidation(["rule.eta" => [0.05, 0.2]];
                                                                cv = MultipleRandomised(IndexWalkForward(20,
                                                                                                         5);
                                                                                        subset_size = 3,
@@ -310,7 +310,7 @@ Eight groups:
         # The combinatorial arm keeps one matrix per recombined path, and its folds are
         # read off the columns of a matrix-shaped `path_ids`.
         cb = search_cross_validation(eg(),
-                                     GridSearchCrossValidation(["alg.eta" => [0.05, 0.2]];
+                                     GridSearchCrossValidation(["rule.eta" => [0.05, 0.2]];
                                                                cv = CombinatorialCrossValidation(;
                                                                                                  n_folds = 5,
                                                                                                  n_test_folds = 2),
@@ -321,7 +321,7 @@ Eight groups:
 
         # The randomised search forwards to the grid search, so it scores in sample too.
         rs = search_cross_validation(eg(),
-                                     RandomisedSearchCrossValidation(["alg.eta" =>
+                                     RandomisedSearchCrossValidation(["rule.eta" =>
                                                                           [0.05, 0.1, 0.2]];
                                                                      cv = IndexWalkForward(20,
                                                                                            5),
@@ -337,7 +337,7 @@ Eight groups:
         sp = split(cv, rd)
         pd = cross_val_predict(eg(), rd, cv)
         one = search_cross_validation(eg(),
-                                      GridSearchCrossValidation(["alg.eta" => [0.05]];
+                                      GridSearchCrossValidation(["rule.eta" => [0.05]];
                                                                 cv = cv, r = r,
                                                                 train_score = true), rd)
         @test one.train_scores[1, 1] ==
@@ -401,12 +401,12 @@ Eight groups:
         # columns. The allocation is a path, the projection couples the columns, and the
         # wealth factor reads every one of them. Two rules show the gap at two sizes.
         function view_gap(alg, idx)
-            h = OPS(; alg = alg)
+            h = OPS(; rule = alg)
             for t in 1:size(rd.X, 1)
                 h = partial_fit!(h, rows(rd, t:t))
             end
             wv = optimise(po.port_opt_view(h, idx, rd.X)).w
-            wcol = optimise(OPS(; alg = alg), po.port_opt_view(rd, :, idx)).w
+            wcol = optimise(OPS(; rule = alg), po.port_opt_view(rd, :, idx)).w
             return maximum(abs, wv - wcol)
         end
         @test view_gap(AntiCorrelation(), [2, 4]) > 0.4
@@ -439,7 +439,7 @@ Eight groups:
         caps = BoundedAllocationSet(;
                                     wb = WeightBounds(; lb = 0.0,
                                                       ub = [1.0, 1.0, 0.4, 0.4]))
-        mk(fb) = OPS(; alg = BuyAndHold(), set = caps, w0 = [0.5, 0.5, 0.0, 0.0], fb = fb)
+        mk(fb) = OPS(; rule = BuyAndHold(), set = caps, w0 = [0.5, 0.5, 0.0, 0.0], fb = fb)
         cv = OnlineIndexWalkForward(20, 5)
         o = cross_val_predict(mk(EqualWeighted()), rdg, cv)
         b = cross_val_predict(mk(EqualWeighted()), rdg,

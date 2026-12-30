@@ -50,7 +50,12 @@ what keeps the JuMP families cheap.
     batch_cv = IndexWalkForward(w, t; purged_size = p, expand_train = true)
     online_cv = OnlineIndexWalkForward(w, t; purged_size = p)
     rows(d, i) = po.port_opt_view(d, i, :)
-    weight_tol(pipe) = isa(pipe.steps[end], po.JuMPOptimisationEstimator) ? 1e-5 : 1e-10
+    weight_tol(pipe) =
+        if isa(pipe.steps[end], po.AbstractJuMPOptimisationEstimator)
+            1e-5
+        else
+            1e-10
+        end
     same_carrier(a, b) = isequal(a.nx, b.nx) &&
                          isequal(a.ts, b.ts) &&
                          isequal(Matrix(a.X), Matrix(b.X)) &&
@@ -87,7 +92,7 @@ what keeps the JuMP families cheap.
             @test isequal(Matrix(o.ctx.returns.X), Matrix(b.ctx.returns.X))
             for (ro, rb) in zip(o.results, b.results)
                 if isa(rb, PriceGapFillResult)
-                    @test ro.nx == rb.nx && ro.v == rb.v && ro.fill == rb.fill
+                    @test ro.nx == rb.nx && ro.vals == rb.vals && ro.fill == rb.fill
                 elseif isa(rb, Union{<:MissingDataFilterResult, <:AssetSelectorResult})
                     @test ro.nx == rb.nx
                 elseif isa(rb, PricesToReturns)
@@ -128,10 +133,9 @@ what keeps the JuMP families cheap.
             end
             return est, reduce(po.vcat_observations, parts)
         end
-        for ptr in
-            (PricesToReturns(), PricesToReturns(; gap_return_alg = CatchUpGapReturn()),
-             PricesToReturns(; padding = true, gap_return_alg = CatchUpGapReturn()),
-             PricesToReturns(; ret_method = :log, gap_return_alg = CatchUpGapReturn()))
+        for ptr in (PricesToReturns(), PricesToReturns(; gap_return = CatchUpGapReturn()),
+                    PricesToReturns(; padding = true, gap_return = CatchUpGapReturn()),
+                    PricesToReturns(; ret_method = :log, gap_return = CatchUpGapReturn()))
             est, online = online_rows(ptr, pr, uneven)
             @test same_carrier(online, apply_preprocessing(ptr, pr))
             @test isequal(fit_preprocessing(est), ptr)
@@ -146,8 +150,8 @@ what keeps the JuMP families cheap.
         @test isequal(values(online.X), values(apply_preprocessing(bres, pr).X))
         @test fit_preprocessing(est).nx == bres.nx
         # A delisted asset has a `missing` seed on both sides (#1330).
-        @test isequal(fit_preprocessing(est).v, bres.v)
-        @test fit_preprocessing(est).te == bres.te == ts[end]
+        @test isequal(fit_preprocessing(est).vals, bres.vals)
+        @test fit_preprocessing(est).ts_last == bres.ts_last == ts[end]
         # Issue #1068: the online form takes the batch rule. A first block that opens inside
         # an asset's suspension has no price before its leading gap, so the gap is not filled
         # from a price later in the block; a block that follows one is filled from the carried
@@ -159,7 +163,7 @@ what keeps the JuMP families cheap.
         @test isnan(values(online_l.X)[1, 1])
         @test isequal(values(online_l.X),
                       values(apply_preprocessing(bres_l, rows(pr, 70:100)).X))
-        @test fit_preprocessing(est_l).te == bres_l.te == ts[100]
+        @test fit_preprocessing(est_l).ts_last == bres_l.ts_last == ts[100]
         est_s, online_s = online_rows(PriceGapFill(), pr, [69:69, 70:75, 76:94])
         @test values(online_s.X)[2, 1] == P[69, 1]
         @test isequal(values(online_s.X),
@@ -180,21 +184,21 @@ what keeps the JuMP families cheap.
                   fit_preprocessing(MissingDataFilter(; col_t = col_t), pr).nx
         end
         # A state merges by block: two halves fold to the whole.
-        a = po.partial_fit!(PricesToReturns(; gap_return_alg = CatchUpGapReturn()),
+        a = po.partial_fit!(PricesToReturns(; gap_return = CatchUpGapReturn()),
                             rows(pr, 1:70))
-        b = po.partial_fit!(PricesToReturns(; gap_return_alg = CatchUpGapReturn()),
+        b = po.partial_fit!(PricesToReturns(; gap_return = CatchUpGapReturn()),
                             rows(pr, 71:160))
         m = po.merge_states(a.cache, b.cache)
         @test isequal(m.anchor, po.partial_fit!(a, rows(pr, 71:160)).cache.anchor)
         gm = po.merge_states(po.partial_fit!(PriceGapFill(), rows(pr, 1:70)).cache,
                              po.partial_fit!(PriceGapFill(), rows(pr, 71:160)).cache)
-        @test isequal(gm.v, po.partial_fit!(PriceGapFill(), pr).cache.v)
-        @test gm.te == ts[end]
+        @test isequal(gm.vals, po.partial_fit!(PriceGapFill(), pr).cache.vals)
+        @test gm.ts_last == ts[end]
         # A copy of a state aliases nothing.
         gs = po.partial_fit!(PriceGapFill(), pr).cache
         gc = copy(gs)
-        @test isequal(gc.v, gs.v) && gc.held == gs.held && gc.te == gs.te
-        @test gc.v !== gs.v && gc.held !== gs.held && gc.nx !== gs.nx
+        @test isequal(gc.vals, gs.vals) && gc.held == gs.held && gc.ts_last == gs.ts_last
+        @test gc.vals !== gs.vals && gc.held !== gs.held && gc.nx !== gs.nx
         # The gap counts of a filter add over blocks, and the copy aliases nothing.
         fa = po.partial_fit!(MissingDataFilter(), rows(pr, 1:70)).cache
         fb = po.partial_fit!(MissingDataFilter(), rows(pr, 71:160)).cache
@@ -282,8 +286,7 @@ what keeps the JuMP families cheap.
               po.supports_partial_fit(MissingDataFilter()) &&
               po.supports_partial_fit(PricesToReturns())
         struct SpreadGapReturn <: po.AbstractGapReturnAlgorithm end
-        @test !po.supports_partial_fit(PricesToReturns(;
-                                                       gap_return_alg = SpreadGapReturn()))
+        @test !po.supports_partial_fit(PricesToReturns(; gap_return = SpreadGapReturn()))
         @test_throws ArgumentError po.partial_fit!(PriceGapFill(; fill = MeanValue()),
                                                    rows(pr, 1:10))
         @test_throws ArgumentError po.partial_fit!(MissingDataFilter(; row_t = 0.5),
@@ -307,7 +310,7 @@ what keeps the JuMP families cheap.
         uneven = [1:39, 40:41, 42:76, 77:77, 78:160]
         for B in (B1, BN)
             prfb = price_ingestion(PriceIngestion(), TimeArray(ts, P, nx); F = F, B = B)
-            ptr = PricesToReturns(; gap_return_alg = CatchUpGapReturn())
+            ptr = PricesToReturns(; gap_return = CatchUpGapReturn())
             est = ptr
             parts = []
             for b in uneven
@@ -966,7 +969,7 @@ what keeps the JuMP families cheap.
         @test isnothing(po.assert_panel_masks((0, 2), po.AllTrueMask(0, 2),
                                               po.AllTrueMask(0, 2)))
         for ptr in (PricesToReturns(; padding = true),
-                    PricesToReturns(; padding = true, gap_return_alg = CatchUpGapReturn()))
+                    PricesToReturns(; padding = true, gap_return = CatchUpGapReturn()))
             e1, o1 = po.partial_fit_transform(ptr, rows(pr, 1:1))
             e2, o2 = po.partial_fit_transform(e1, rows(pr, 2:160))
             @test same_carrier(po.vcat_observations(o1, o2), apply_preprocessing(ptr, pr))
@@ -987,7 +990,7 @@ what keeps the JuMP families cheap.
             end
             return out
         end
-        nptr = PricesToReturns(; gap_return_alg = NextPriceGapReturn())
+        nptr = PricesToReturns(; gap_return = NextPriceGapReturn())
         @test Matrix(apply_preprocessing(nptr, pr).X)[96, 4] == 0
         msg = message(() -> po.partial_fit!(nptr, rows(pr, 1:97)))
         @test occursin("NextPriceGapReturn", msg) && occursin("no online form", msg)

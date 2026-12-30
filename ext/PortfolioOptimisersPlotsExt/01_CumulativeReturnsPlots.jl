@@ -49,7 +49,7 @@ function PortfolioOptimisers.plot_portfolio_cumulative_returns(w::VecNum_VecVecN
                                                                  compound = compound,
                                                                  kwargs...)
 end
-function PortfolioOptimisers.plot_portfolio_cumulative_returns(res::OptimisationResult,
+function PortfolioOptimisers.plot_portfolio_cumulative_returns(res::AbstractOptimisationResult,
                                                                pr::Pr_RR;
                                                                fees::Option{<:Fees} = nothing,
                                                                compound::Bool = false,
@@ -62,7 +62,7 @@ function PortfolioOptimisers.plot_portfolio_cumulative_returns(res::Optimisation
                                                                                         nothing),
                                                                  kwargs...)
 end
-function PortfolioOptimisers.plot_portfolio_cumulative_returns(res::OptimisationResult;
+function PortfolioOptimisers.plot_portfolio_cumulative_returns(res::AbstractOptimisationResult;
                                                                fees::Option{<:Fees} = nothing,
                                                                compound::Bool = false,
                                                                kwargs...)
@@ -159,7 +159,7 @@ function PortfolioOptimisers.plot_asset_cumulative_returns(w::VecNum, pr::Pr_RR,
                                                              nx = nx, compound = compound,
                                                              N = N, kwargs...)
 end
-function PortfolioOptimisers.plot_asset_cumulative_returns(res::OptimisationResult,
+function PortfolioOptimisers.plot_asset_cumulative_returns(res::AbstractOptimisationResult,
                                                            pr::Pr_RR;
                                                            fees::Option{<:Fees} = nothing,
                                                            compound::Bool = false,
@@ -178,7 +178,7 @@ function PortfolioOptimisers.plot_asset_cumulative_returns(res::OptimisationResu
                                                              compound = compound, N = N,
                                                              kwargs...)
 end
-function PortfolioOptimisers.plot_asset_cumulative_returns(res::OptimisationResult;
+function PortfolioOptimisers.plot_asset_cumulative_returns(res::AbstractOptimisationResult;
                                                            fees::Option{<:Fees} = nothing,
                                                            compound::Bool = false,
                                                            N::Option{<:Number} = nothing,
@@ -268,8 +268,9 @@ function PortfolioOptimisers.plot_benchmark(w::ArrNum, rd::ReturnsResult,
     return PortfolioOptimisers.plot_benchmark(ret, rd.B; ts = ts, nb = nb,
                                               compound = compound, kwargs...)
 end
-function PortfolioOptimisers.plot_benchmark(res::OptimisationResult, rd::ReturnsResult;
-                                            compound::Bool = false, kwargs...)
+function PortfolioOptimisers.plot_benchmark(res::AbstractOptimisationResult,
+                                            rd::ReturnsResult; compound::Bool = false,
+                                            kwargs...)
     _, w, rd, fees = result_investable_view(res, rd)
     return PortfolioOptimisers.plot_benchmark(w, rd, fees; compound = compound, kwargs...)
 end

@@ -13,7 +13,7 @@ The rule treats the pairs as follows:
   - Under [`JointRows`](@ref), a block with a joint fit has no unfitted pair. A block with too few joint observations, or with a joint fit that is not finite, has none. Each pair is then judged on the observations that it shares itself. A pair that the covariance estimator measured there keeps its entry, and the mean of these entries goes to the other pairs.
   - In the field `inferred` of a [`StatedCorrelation`](@ref), the rule acts for the inferred pairs, and the pairs of a Known Group take the stated number.
 
-The number makes no link, because the blocks form before the rule runs. The check of `weak` in [`BlockDiagonalCovariance`](@ref) reads the fitted pairs alone, and not the mean. In a block with no mean, it reads the numbers of the rule in `unfitted` too, and no stated number. The repair of the block runs after the rule.
+The number makes no link, because the blocks form before the rule runs. The check of `min_group_cor` in [`BlockDiagonalCovariance`](@ref) reads the fitted pairs alone, and not the mean. In a block with no mean, it reads the numbers of the rule in `unfitted` too, and no stated number. The repair of the block runs after the rule.
 
 # Fields
 
@@ -22,7 +22,7 @@ $(DocStringExtensions.TYPEDFIELDS)
 # Constructors
 
     BlockAverageCorrelation(;
-        measure::Union{VectorToScalarMeasure, Function} = MeanValue(),
+        measure::Union{AbstractVectorToScalarMeasure, Function} = MeanValue(),
         unfitted::AbstractUnfittedPairRule = KeepInnerEntry()
     ) -> BlockAverageCorrelation
 
@@ -53,14 +53,15 @@ BlockAverageCorrelation
 """
 @concrete struct BlockAverageCorrelation <: AbstractUnfittedPairRule
     """
-    Reduction of the correlations of the fitted pairs of a block to one number, a [`VectorToScalarMeasure`](@ref) or a function. Its value must lie in the closed interval from minus one to one. Fixed weights of a measure hold one weight for each pair of a block, in the order that [`CommonCorrelation`](@ref) states.
+    Reduction of the correlations of the fitted pairs of a block to one number, an [`AbstractVectorToScalarMeasure`](@ref) or a function. Its value must lie in the closed interval from minus one to one. Fixed weights of a measure hold one weight for each pair of a block, in the order that [`CommonCorrelation`](@ref) states.
     """
     measure
     """
     Rule of each unfitted pair of a block with no mean, an [`AbstractUnfittedPairRule`](@ref).
     """
     unfitted
-    function BlockAverageCorrelation(measure::Union{VectorToScalarMeasure, Function},
+    function BlockAverageCorrelation(measure::Union{AbstractVectorToScalarMeasure,
+                                                    Function},
                                      unfitted::AbstractUnfittedPairRule)
         @argcheck(!isa(unfitted, BkA_StcBkA),
                   ArgumentError("the rule in `unfitted` of a `BlockAverageCorrelation` acts for a block with no fitted pair, which has no average. Give it `KeepInnerEntry()`, or a `StatedCorrelation` with no `BlockAverageCorrelation` inside."))
@@ -68,7 +69,7 @@ BlockAverageCorrelation
     end
 end
 function BlockAverageCorrelation(;
-                                 measure::Union{VectorToScalarMeasure, Function} = MeanValue(),
+                                 measure::Union{AbstractVectorToScalarMeasure, Function} = MeanValue(),
                                  unfitted::AbstractUnfittedPairRule = KeepInnerEntry())::BlockAverageCorrelation
     return BlockAverageCorrelation(measure, unfitted)
 end
@@ -96,8 +97,8 @@ function unfitted_correlation(::StatedCorrelation{<:Any, <:BlockAverageCorrelati
     return oftype(r, NaN)
 end
 """
-    block_reduction(rule::BlockAverageCorrelation) -> Union{VectorToScalarMeasure, Function}
-    block_reduction(rule::StatedCorrelation) -> Union{VectorToScalarMeasure, Function}
+    block_reduction(rule::BlockAverageCorrelation) -> Union{AbstractVectorToScalarMeasure, Function}
+    block_reduction(rule::StatedCorrelation) -> Union{AbstractVectorToScalarMeasure, Function}
 
 Return the reduction of the fitted pairs that a rule for an unfitted pair reads.
 
@@ -107,7 +108,7 @@ Return the reduction of the fitted pairs that a rule for an unfitted pair reads.
 
 # Returns
 
-  - `measure::Union{VectorToScalarMeasure, Function}`: The field `measure` of the [`BlockAverageCorrelation`](@ref).
+  - `measure::Union{AbstractVectorToScalarMeasure, Function}`: The field `measure` of the [`BlockAverageCorrelation`](@ref).
 
 # Related
 

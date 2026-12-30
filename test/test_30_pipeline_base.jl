@@ -561,9 +561,9 @@ end
         for thr in (0.0, 1 / 5, 2 / 5, 1.0)
             res = PortfolioOptimisers.fit_preprocessing(MissingDataFilter(; col_t = 1.0,
                                                                           row_t = thr), pr)
-            fpr = PortfolioOptimisers.apply_preprocessing(res, pr)
-            rows = Vector{Int}(indexin(TimeSeries.timestamp(fpr.X), ts))
-            @test fpr.span == view(pr.span, rows, 1:length(res.nx))
+            f_pr = PortfolioOptimisers.apply_preprocessing(res, pr)
+            rows = Vector{Int}(indexin(TimeSeries.timestamp(f_pr.X), ts))
+            @test f_pr.span == view(pr.span, rows, 1:length(res.nx))
         end
 
         # And that is what keeps a delisting readable. At `row_t = 1/5` the window opens
@@ -620,7 +620,7 @@ end
         res = PortfolioOptimisers.fit_preprocessing(pgf, pr)
         @test res.nx == [:A1, :A2, :A3, :A4]
         train_med = median([x for x in vals[:, 1] if !isnan(x)])
-        @test res.v[1] == train_med
+        @test res.vals[1] == train_med
 
         pv = PortfolioOptimisers.apply_preprocessing(res, pr)
         @test values(pv.X)[2, 1] == train_med
@@ -643,7 +643,7 @@ end
         res_mean = PortfolioOptimisers.fit_preprocessing(PriceGapFill(; fill = MeanValue()),
                                                          pr)
         train_mean = mean([x for x in vals[:, 1] if !isnan(x)])
-        @test res_mean.v[1] ≈ train_mean
+        @test res_mean.vals[1] ≈ train_mean
 
         # assets with no observed values get no fill value and pass through
         vals_empty = copy(values(X))
@@ -724,12 +724,12 @@ tell which prior the step saw.
 struct Ticket776PipelinePriorUCS <: PortfolioOptimisers.AbstractPriorUncertaintySetEstimator end
 function PortfolioOptimisers.mu_ucs(::Ticket776PipelinePriorUCS,
                                     pr::PortfolioOptimisers.AbstractPriorResult; kwargs...)
-    return BoxUncertaintySet(; lb = pr.mu .- 1, ub = pr.mu .+ 1, val = pr.mu)
+    return BoxUncertaintySet(; lb = pr.mu .- 1, ub = pr.mu .+ 1, centre = pr.mu)
 end
 function PortfolioOptimisers.sigma_ucs(::Ticket776PipelinePriorUCS,
                                        pr::PortfolioOptimisers.AbstractPriorResult;
                                        kwargs...)
-    return BoxUncertaintySet(; lb = pr.sigma .- 1, ub = pr.sigma .+ 1, val = pr.sigma)
+    return BoxUncertaintySet(; lb = pr.sigma .- 1, ub = pr.sigma .+ 1, centre = pr.sigma)
 end
 function PortfolioOptimisers.ucs(ue::Ticket776PipelinePriorUCS,
                                  pr::PortfolioOptimisers.AbstractPriorResult; kwargs...)
@@ -1192,8 +1192,8 @@ end
                 res776, ctx2 = run_ucs(ue776, target, ctx776)
                 # The set was fitted from the pipeline's own prior.
                 ref = target == :mu ? pr776.mu : pr776.sigma
-                @test res776.val == ref
-                @test getproperty(ctx2.uncertainty, half).val == ref
+                @test res776.centre == ref
+                @test getproperty(ctx2.uncertainty, half).centre == ref
                 # A narrowed step leaves the other half alone.
                 other = target == :mu ? :sigma : :mu
                 @test isnothing(getproperty(ctx2.uncertainty, other))
@@ -1201,14 +1201,14 @@ end
             # `:both` derives both halves from one read.
             pair776, ctx_both = run_ucs(ue776, :both, ctx776)
             @test pair776 isa PortfolioOptimisers.PipelineUncertaintySets
-            @test pair776.mu.val == pr776.mu
-            @test pair776.sigma.val == pr776.sigma
+            @test pair776.mu.centre == pr776.mu
+            @test pair776.sigma.centre == pr776.sigma
             @test ctx_both.uncertainty === pair776
             # The two narrowed steps compose into the same pair.
             _, ctx_mu = run_ucs(ue776, :mu, ctx776)
             _, ctx_two = run_ucs(ue776, :sigma, ctx_mu)
-            @test ctx_two.uncertainty.mu.val == pair776.mu.val
-            @test ctx_two.uncertainty.sigma.val == pair776.sigma.val
+            @test ctx_two.uncertainty.mu.centre == pair776.mu.centre
+            @test ctx_two.uncertainty.sigma.centre == pair776.sigma.centre
             # The `:prior` slot is required, and the returns alone do not satisfy it.
             ctx_no_prior = PortfolioOptimisers.PipelineContext(; returns = rd)
             for target in (:mu, :sigma, :both)
@@ -1217,15 +1217,15 @@ end
             end
             # The returns are not read at all, so a context that carries the prior alone runs.
             ctx_prior_only = PortfolioOptimisers.PipelineContext(; prior = pr776)
-            @test run_ucs(ue776, :mu, ctx_prior_only)[1].val == pr776.mu
+            @test run_ucs(ue776, :mu, ctx_prior_only)[1].centre == pr776.mu
             # The target check is the returns-data method's, unchanged.
             @test_throws ArgumentError run_ucs(ue776, :lt, ctx776)
             # A prior step ahead of it fills the slot, so the whole pipeline runs.
             ps776 = PipelineStep(; est = ue776, reads = (:prior,), writes = :uncertainty,
                                  target = :both)
             res_pipe = fit(Pipeline(; steps = (EmpiricalPrior(), ps776)), rd)
-            @test res_pipe.ctx.uncertainty.mu.val == res_pipe.ctx.prior.mu
-            @test res_pipe.ctx.uncertainty.sigma.val == res_pipe.ctx.prior.sigma
+            @test res_pipe.ctx.uncertainty.mu.centre == res_pipe.ctx.prior.mu
+            @test res_pipe.ctx.uncertainty.sigma.centre == res_pipe.ctx.prior.sigma
 
             # Issue #1015, ADR 0138. A returns-data estimator with `pe = nothing` reads the
             # prior slot on the same terms, decided by `reads_prior_result` rather than by
@@ -1233,18 +1233,18 @@ end
             ue1015 = DeltaUncertaintySet(; pe = nothing)
             @test PortfolioOptimisers.reads_prior_result(ue1015)
             res1015, ctx1015 = run_ucs(ue1015, :mu, ctx776)
-            @test res1015.val === pr776.mu
-            @test ctx1015.uncertainty.mu.val === pr776.mu
-            @test run_ucs(ue1015, :mu, ctx_prior_only)[1].val == pr776.mu
+            @test res1015.centre === pr776.mu
+            @test ctx1015.uncertainty.mu.centre === pr776.mu
+            @test run_ucs(ue1015, :mu, ctx_prior_only)[1].centre == pr776.mu
             @test_throws PortfolioOptimisers.IsNothingError run_ucs(ue1015, :both,
                                                                     ctx_no_prior)
             # The same set with its own prior still reads the returns slot.
-            @test run_ucs(DeltaUncertaintySet(), :mu, ctx_no_prior)[1].val == pr776.mu
+            @test run_ucs(DeltaUncertaintySet(), :mu, ctx_no_prior)[1].centre == pr776.mu
             ps1015 = PipelineStep(; est = ue1015, reads = (:prior,), writes = :uncertainty,
                                   target = :both)
             res_pipe = fit(Pipeline(; steps = (EmpiricalPrior(), ps1015)), rd)
-            @test res_pipe.ctx.uncertainty.mu.val === res_pipe.ctx.prior.mu
-            @test res_pipe.ctx.uncertainty.sigma.val === res_pipe.ctx.prior.sigma
+            @test res_pipe.ctx.uncertainty.mu.centre === res_pipe.ctx.prior.mu
+            @test res_pipe.ctx.uncertainty.sigma.centre === res_pipe.ctx.prior.sigma
         end
 
         # unroutable targets fail loudly
@@ -1518,7 +1518,8 @@ end
 
     @testset "rule construction validation" begin
         @test_throws PO.IsNothingError ThresholdRule()
-        @test_throws DomainError ThresholdRule(; lo = 1.0, hi = 0.0)
+        @test_throws DomainError ThresholdRule(; lb = 1.0, ub = 0.0)
+        @test ThresholdRule(; lb = 1.0, ub = 1.0) isa ThresholdRule
 
         @test_throws PO.IsNothingError RankRule()
         @test_throws DomainError RankRule(; best = -1)
@@ -1562,13 +1563,13 @@ end
                                    false)) == [1, 2, 3, 4]
 
         # thresholds are literal: they ignore bigger_is_better
-        @test findall(PO.rule_keep(ThresholdRule(; lo = 1.5, hi = 4.5), s, false)) ==
+        @test findall(PO.rule_keep(ThresholdRule(; lb = 1.5, ub = 4.5), s, false)) ==
               [2, 3, 4]
-        @test PO.rule_keep(ThresholdRule(; lo = 1.5), s, false) ==
-              PO.rule_keep(ThresholdRule(; lo = 1.5), s, true)
+        @test PO.rule_keep(ThresholdRule(; lb = 1.5), s, false) ==
+              PO.rule_keep(ThresholdRule(; lb = 1.5), s, true)
 
-        # bounds are exclusive
-        @test findall(PO.rule_keep(ThresholdRule(; lo = 1.0), s, false)) == [2, 3, 4, 5]
+        # the bounds are inclusive
+        @test findall(PO.rule_keep(ThresholdRule(; lb = 1.0), s, false)) == 1:5
     end
 
     @testset "tie policy: excluded, never split" begin
@@ -1594,11 +1595,11 @@ end
     @testset "ScoreSelector" begin
         # Variance is a WeightsInput measure: it cannot score one asset's return series
         @test_throws ArgumentError ScoreSelector(; score = Variance(),
-                                                 rule = ThresholdRule(; lo = 0.0))
+                                                 rule = ThresholdRule(; lb = 0.0))
         @test_throws ArgumentError ScoreSelector(; score = StandardDeviation(),
-                                                 rule = ThresholdRule(; lo = 0.0))
+                                                 rule = ThresholdRule(; lb = 0.0))
         err = try
-            ScoreSelector(; score = Variance(), rule = ThresholdRule(; lo = 0.0))
+            ScoreSelector(; score = Variance(), rule = ThresholdRule(; lb = 0.0))
         catch e
             e
         end
@@ -1628,7 +1629,7 @@ end
         @test ZeroVarianceFilter() isa ScoreSelector
         @test fit_preprocessing(ZeroVarianceFilter(), RDZ).nx == ["A", "C"]
 
-        # the bound is exclusive, so tol = 0 still drops an exactly-constant asset
+        # the filter is strict, so tol = 0 still drops an exactly-constant asset
         @test fit_preprocessing(ZeroVarianceFilter(; tol = 0.0), RDZ).nx == ["A", "C", "D"]
         # a constant whose rounded mean misses it is exactly constant too (#2968)
         for (c, n) in ((0.1, 3), (0.03, 40), (0.01, 60))
@@ -1638,9 +1639,29 @@ end
             @test fit_preprocessing(ZeroVarianceFilter(; tol = 0), rd).nx == ["varies"]
             w = AnalyticWeights(collect(1.0:n))
             weighted = ScoreSelector(; score = SCM(; w = w),
-                                     rule = ThresholdRule(; lo = 0.0))
+                                     rule = ThresholdRule(; lb = nextfloat(0.0)))
             @test fit_preprocessing(weighted, rd).nx == ["varies"]
         end
+        # A bound of zero keeps the constant asset, because the rule includes its bound.
+        at_zero = ScoreSelector(; score = SCM(), rule = ThresholdRule(; lb = 0.0))
+        @test fit_preprocessing(at_zero, RDZ).nx == ["A", "B", "C", "D"]
+        # The filter drops a score that is equal to the tolerance, and keeps the next one.
+        for tol in (0.25, 1 // 4, big"0.25")
+            @test PO.rule_keep(ZeroVarianceFilter(; tol = tol).rule,
+                               [prevfloat(0.25), 0.25, nextfloat(0.25)], false) ==
+                  [false, false, true]
+        end
+        @test PO.rule_keep(ZeroVarianceFilter(; tol = 0.25f0).rule,
+                           [prevfloat(0.25f0), 0.25f0, nextfloat(0.25f0)], false) ==
+              [false, false, true]
+        # An integer and a rational are exact, and the float of `1 // 3` is below it, while the
+        # float of `1 // 10` is above it.
+        lb(tol) = ZeroVarianceFilter(; tol = tol).rule.lb
+        @test lb(2) === nextfloat(2.0) && lb(0) === nextfloat(0.0)
+        @test lb(1 // 3) === nextfloat(1 / 3) && lb(1 // 10) === 0.1
+        @test lb(0.25f0) === nextfloat(0.25f0) && lb(big"0.25") == nextfloat(big"0.25")
+        @test all(tol -> prevfloat(lb(tol)) <= tol < lb(tol),
+                  (0, 2, 1 // 3, 1 // 4, 1 // 10, 1e-12, 1.0f-6, big"1e-30"))
         @test_throws DomainError ZeroVarianceFilter(; tol = -1.0)
     end
 
@@ -1715,12 +1736,17 @@ end
     @testset "rule boundaries" begin
         s = [1.0, 2.0, 3.0, 4.0, 5.0]
 
-        # ThresholdRule compares strictly, so a score exactly on a bound is DROPPED
-        @test findall(PO.rule_keep(ThresholdRule(; lo = 2.0), s, false)) == [3, 4, 5]
-        @test findall(PO.rule_keep(ThresholdRule(; hi = 4.0), s, false)) == [1, 2, 3]
+        # ThresholdRule includes its bounds, so a score exactly on a bound is KEPT
+        @test findall(PO.rule_keep(ThresholdRule(; lb = 2.0), s, false)) == [2, 3, 4, 5]
+        @test findall(PO.rule_keep(ThresholdRule(; ub = 4.0), s, false)) == [1, 2, 3, 4]
+        # and the next float on the inner side of each bound drops it
+        @test findall(PO.rule_keep(ThresholdRule(; lb = nextfloat(2.0),
+                                                 ub = prevfloat(4.0)), s, false)) == [3]
+        # two equal bounds keep the assets at that score
+        @test findall(PO.rule_keep(ThresholdRule(; lb = 3.0, ub = 3.0), s, false)) == [3]
 
         # an omitted bound disables that side alone
-        @test findall(PO.rule_keep(ThresholdRule(; hi = 3.0), s, false)) == [1, 2]
+        @test findall(PO.rule_keep(ThresholdRule(; ub = 3.0), s, false)) == [1, 2, 3]
 
         # A fraction rounds an exact half UP: 0.05 of ten assets is one, not none
         s10 = collect(1.0:10.0)
@@ -1797,16 +1823,16 @@ end
                                    false)) == [1, 3, 4]
 
         # ThresholdRule drops a NaN and an infinite score, also on the side with no bound.
-        @test findall(PO.rule_keep(ThresholdRule(; hi = 1.0), [0.3, NaN, -Inf, Inf, 0.4],
+        @test findall(PO.rule_keep(ThresholdRule(; ub = 1.0), [0.3, NaN, -Inf, Inf, 0.4],
                                    false)) == [1, 5]
-        @test findall(PO.rule_keep(ThresholdRule(; lo = 0.0), [0.3, NaN, -Inf, Inf, 0.4],
+        @test findall(PO.rule_keep(ThresholdRule(; lb = 0.0), [0.3, NaN, -Inf, Inf, 0.4],
                                    false)) == [1, 5]
 
         # With no finite score, every rule keeps no asset, so fit_preprocessing throws.
         @test !any(PO.rule_keep(RankRule(; best = 2), [NaN, NaN], false))
         @test !any(PO.rule_keep(RankRule(; best = 1, action = :drop), [NaN, NaN], false))
         @test !any(PO.rule_keep(RankRule(; best = FractionOf(0.5)), [NaN, NaN], false))
-        @test !any(PO.rule_keep(ThresholdRule(; lo = 0.0), [NaN, NaN], false))
+        @test !any(PO.rule_keep(ThresholdRule(; lb = 0.0), [NaN, NaN], false))
     end
 
     @testset "selection rule validators" begin
@@ -1872,7 +1898,7 @@ end
                               catch e
                                   e
                               end))
-        @test occursin("HighOrderMoment(; alg = FourthMoment())",
+        @test occursin("HighOrderMoment(; moment = FourthMoment())",
                        sprint(showerror, try
                                   PO.assert_scoreable(Kurtosis())
                               catch e
@@ -1942,7 +1968,7 @@ end
 
         for sel in (ScoreSelector(; score = SCM(), rule = RankRule(; best = 1)),
                     CompleteAssetSelector(),
-                    RedundancySelector(; alg = PairwiseCorrelation(; t = 0.9)))
+                    RedundancySelector(; rule = PairwiseCorrelation(; t = 0.9)))
             keep = fit_preprocessing(sel, rdgap).nx
             @test keep == fit_preprocessing(sel, rdlive).nx
             @test isempty(intersect(keep, ["C", "D", "E"]))
@@ -2082,26 +2108,26 @@ struct UnimplementedRedundancy <: PortfolioOptimisers.AbstractRedundancyAlgorith
         @test_throws DomainError CorrelationComponents(; t = -1.5)
 
         # ClusterGroups has no fallback survivor rule, so it needs a score
-        @test_throws POx.IsNothingError RedundancySelector(; alg = ClusterGroups())
-        @test RedundancySelector(; alg = ClusterGroups(), score = SCM()) isa
+        @test_throws POx.IsNothingError RedundancySelector(; rule = ClusterGroups())
+        @test RedundancySelector(; rule = ClusterGroups(), score = SCM()) isa
               RedundancySelector
 
         # the correlation algorithms do have one
-        @test RedundancySelector(; alg = PairwiseCorrelation()) isa RedundancySelector
-        @test RedundancySelector(; alg = CorrelationComponents()) isa RedundancySelector
+        @test RedundancySelector(; rule = PairwiseCorrelation()) isa RedundancySelector
+        @test RedundancySelector(; rule = CorrelationComponents()) isa RedundancySelector
 
         # an unscoreable measure is rejected exactly as it is for ScoreSelector
-        @test_throws ArgumentError RedundancySelector(; alg = PairwiseCorrelation(),
+        @test_throws ArgumentError RedundancySelector(; rule = PairwiseCorrelation(),
                                                       score = Variance())
 
         # the default is greedy pairwise pruning
-        @test RedundancySelector().alg isa PairwiseCorrelation
+        @test RedundancySelector().rule isa PairwiseCorrelation
         @test isnothing(RedundancySelector().score)
     end
 
     @testset "score orients the survivor" begin
         # lower variance is better, so A survives the A/B pair
-        sel = RedundancySelector(; alg = PairwiseCorrelation(; t = 0.99), score = SCM())
+        sel = RedundancySelector(; rule = PairwiseCorrelation(; t = 0.99), score = SCM())
         @test fit_preprocessing(sel, rd_pair).nx == ["A", "C"]
 
         # MeanReturn is maximised, so the higher-mean asset of the pair survives
@@ -2110,7 +2136,7 @@ struct UnimplementedRedundancy <: PortfolioOptimisers.AbstractRedundancyAlgorith
                                 -0.010 -0.020 0.07
                                 0.005 0.010 -0.02
                                 0.002 0.004 0.09])
-        selm = RedundancySelector(; alg = PairwiseCorrelation(; t = 0.99),
+        selm = RedundancySelector(; rule = PairwiseCorrelation(; t = 0.99),
                                   score = MeanReturn())
         kept = fit_preprocessing(selm, rd).nx
         @test "C" in kept
@@ -2171,10 +2197,10 @@ struct UnimplementedRedundancy <: PortfolioOptimisers.AbstractRedundancyAlgorith
                                 -0.10 -0.10 0.07
                                 0.05 0.05 -0.02
                                 0.02 0.02 0.09])
-        @test fit_preprocessing(RedundancySelector(; alg = PairwiseCorrelation(; t = 0.99),
+        @test fit_preprocessing(RedundancySelector(; rule = PairwiseCorrelation(; t = 0.99),
                                                    score = SCM()), rd).nx == ["C"]
         @test fit_preprocessing(RedundancySelector(;
-                                                   alg = CorrelationComponents(; t = 0.99),
+                                                   rule = CorrelationComponents(; t = 0.99),
                                                    score = SCM()), rd).nx == ["C"]
     end
 
@@ -2207,7 +2233,7 @@ struct UnimplementedRedundancy <: PortfolioOptimisers.AbstractRedundancyAlgorith
         X = hcat(f1 .+ 0.01 .* randn(rng, 150, 3), f2 .+ 0.01 .* randn(rng, 150, 3))
         rd = ReturnsResult(; nx = string.('A':'F'), X = X)
 
-        sel = RedundancySelector(; alg = ClusterGroups(), score = SCM())
+        sel = RedundancySelector(; rule = ClusterGroups(), score = SCM())
         kept = fit_preprocessing(sel, rd).nx
         @test length(kept) <= 6
         @test !isempty(kept)
@@ -2224,7 +2250,7 @@ struct UnimplementedRedundancy <: PortfolioOptimisers.AbstractRedundancyAlgorith
 
         # ClusterGroups needs a score, and the message says so
         err = try
-            RedundancySelector(; alg = ClusterGroups())
+            RedundancySelector(; rule = ClusterGroups())
         catch e
             e
         end
@@ -2295,9 +2321,10 @@ struct UnimplementedRedundancy <: PortfolioOptimisers.AbstractRedundancyAlgorith
         @test sort(only(comps)) == [1, 2, 3]
 
         # so the components algorithm keeps one asset, and greedy pruning keeps more
-        cc = POx.select_assets(RedundancySelector(; alg = CorrelationComponents(; t = 0.7)),
+        cc = POx.select_assets(RedundancySelector(;
+                                                  rule = CorrelationComponents(; t = 0.7)),
                                rd)
-        pw = POx.select_assets(RedundancySelector(; alg = PairwiseCorrelation(; t = 0.7)),
+        pw = POx.select_assets(RedundancySelector(; rule = PairwiseCorrelation(; t = 0.7)),
                                rd)
         @test count(cc) == 1
         @test count(pw) == 2
@@ -2318,7 +2345,7 @@ struct UnimplementedRedundancy <: PortfolioOptimisers.AbstractRedundancyAlgorith
         rd = ReturnsResult(; nx = ["A", "B", "C"], X = X)
 
         rho = cor(X)
-        summ = [POx.vec_to_real_measure(MeanValue(), x) for x in eachcol(rho)]
+        summ = [POx.vector_to_scalar_measure(MeanValue(), x) for x in eachcol(rho)]
         scm = POx.asset_scores(SCM(), X)
         # A and B are one component, and the two rules disagree inside it
         @test sort(sort.(POx.correlation_components(rho, 0.9))) == [[1, 2], [3]]
@@ -2327,17 +2354,18 @@ struct UnimplementedRedundancy <: PortfolioOptimisers.AbstractRedundancyAlgorith
 
         # with no score the least redundant member survives
         @test findall(POx.select_assets(RedundancySelector(;
-                                                           alg = CorrelationComponents(;
-                                                                                       t = 0.9)),
+                                                           rule = CorrelationComponents(;
+                                                                                        t = 0.9)),
                                         rd)) == [2, 3]
         # supplying a score overrides that choice
         @test findall(POx.select_assets(RedundancySelector(;
-                                                           alg = CorrelationComponents(;
-                                                                                       t = 0.9),
+                                                           rule = CorrelationComponents(;
+                                                                                        t = 0.9),
                                                            score = SCM()), rd)) == [1, 3]
 
         # the same nothing-score path through greedy pruning
-        keep = POx.select_assets(RedundancySelector(; alg = PairwiseCorrelation(; t = 0.9)),
+        keep = POx.select_assets(RedundancySelector(;
+                                                    rule = PairwiseCorrelation(; t = 0.9)),
                                  rd)
         @test count(keep) == 2
         @test 3 in findall(keep)
@@ -2346,14 +2374,14 @@ struct UnimplementedRedundancy <: PortfolioOptimisers.AbstractRedundancyAlgorith
         Xneg = hcat(f, -f .+ 0.01 .* randn(rng, 400), h)
         rdneg = ReturnsResult(; nx = ["A", "B", "C"], X = Xneg)
         @test count(POx.select_assets(RedundancySelector(;
-                                                         alg = CorrelationComponents(;
-                                                                                     t = 0.9,
-                                                                                     absolute = true)),
+                                                         rule = CorrelationComponents(;
+                                                                                      t = 0.9,
+                                                                                      absolute = true)),
                                       rdneg)) == 2
         @test count(POx.select_assets(RedundancySelector(;
-                                                         alg = CorrelationComponents(;
-                                                                                     t = 0.9,
-                                                                                     absolute = false)),
+                                                         rule = CorrelationComponents(;
+                                                                                      t = 0.9,
+                                                                                      absolute = false)),
                                       rdneg)) == 3
     end
 
@@ -2372,15 +2400,15 @@ struct UnimplementedRedundancy <: PortfolioOptimisers.AbstractRedundancyAlgorith
 
         # a bigger-is-better measure must keep the HIGH-scoring asset of the pair
         @test findall(POx.select_assets(RedundancySelector(;
-                                                           alg = PairwiseCorrelation(;
-                                                                                     t = 0.95),
+                                                           rule = PairwiseCorrelation(;
+                                                                                      t = 0.95),
                                                            score = MeanReturn()), rd)) ==
               [2, 3]
         # and a lower-is-better one keeps the low-scoring asset
         @test POx.asset_scores(SCM(), X)[1] < POx.asset_scores(SCM(), X)[2]
         @test findall(POx.select_assets(RedundancySelector(;
-                                                           alg = PairwiseCorrelation(;
-                                                                                     t = 0.95),
+                                                           rule = PairwiseCorrelation(;
+                                                                                      t = 0.95),
                                                            score = SCM()), rd)) == [1, 3]
     end
 
@@ -2426,9 +2454,9 @@ struct UnimplementedRedundancy <: PortfolioOptimisers.AbstractRedundancyAlgorith
         @test all(isnan, [mean(c) for c in eachcol(cor(Covariance(), Xc))])
         @test POx.find_uncorrelated_indices(Xc; ce = Covariance(), t = 0.9) == 1:4
         @test fit_preprocessing(RedundancySelector(;
-                                                   alg = PairwiseCorrelation(;
-                                                                             ce = Covariance(),
-                                                                             t = 0.9)),
+                                                   rule = PairwiseCorrelation(;
+                                                                              ce = Covariance(),
+                                                                              t = 0.9)),
                                 rdc).nx == ["A", "B", "C", "D"]
         # Through the selectors, with a reward score: B is the better finite asset of the
         # pair under both algorithms.
@@ -2465,8 +2493,8 @@ struct UnimplementedRedundancy <: PortfolioOptimisers.AbstractRedundancyAlgorith
                                                 measure = m) == [k, 3, 4]
             for alg in (PairwiseCorrelation, CorrelationComponents)
                 sel = fit_preprocessing(RedundancySelector(;
-                                                           alg = alg(; ce = Covariance(),
-                                                                     t = 0.9, measure = m)),
+                                                           rule = alg(; ce = Covariance(),
+                                                                      t = 0.9, measure = m)),
                                         rd)
                 @test sel.nx == rd.nx[[k, 3, 4]]
             end
@@ -2482,8 +2510,8 @@ struct UnimplementedRedundancy <: PortfolioOptimisers.AbstractRedundancyAlgorith
                      end)
         for alg in (PairwiseCorrelation, CorrelationComponents)
             sel3 = fit_preprocessing(RedundancySelector(;
-                                                        alg = alg(; ce = Covariance(),
-                                                                  t = 0.9)), rd3)
+                                                        rule = alg(; ce = Covariance(),
+                                                                   t = 0.9)), rd3)
             @test sel3.nx == rd3.nx[[k3, 3]]
         end
     end
@@ -2499,7 +2527,8 @@ struct UnimplementedRedundancy <: PortfolioOptimisers.AbstractRedundancyAlgorith
         rd = ReturnsResult(; nx = string.('A':'E'), X = X)
 
         pipe = Pipeline(;
-                        steps = (RedundancySelector(; alg = PairwiseCorrelation(; t = 0.95),
+                        steps = (RedundancySelector(;
+                                                    rule = PairwiseCorrelation(; t = 0.95),
                                                     score = SCM()), EmpiricalPrior(),
                                  EqualWeighted()))
         res = fit(pipe, rd)
@@ -2856,9 +2885,9 @@ end
         gscv = GridSearchCrossValidation(Dict("returns" =>
                                                   [PricesToReturns(; ret_method = :simple),
                                                    PricesToReturns(; ret_method = :log)]);
-                                         cv = KFold(; n = 2), r = Variance())
+                                         cv = KFold(; n_folds = 2), r = Variance())
         @test_throws ArgumentError search_cross_validation(pipe, gscv, pr)
-        @test_throws ArgumentError cross_val_predict(pipe, pr, KFold(; n = 2))
+        @test_throws ArgumentError cross_val_predict(pipe, pr, KFold(; n_folds = 2))
     end
 end
 
@@ -2878,7 +2907,7 @@ end
                     "HierarchicalOptimiser" => HierarchicalOptimiser(),
                     "MeanRisk" => MeanRisk(; opt = jo()),
                     "RiskBudgeting" => RiskBudgeting(; opt = jo()),
-                    "NearOptimalCentering" => NearOptimalCentering(; opt = jo()),
+                    "NearOptimalCentring" => NearOptimalCentring(; opt = jo()),
                     "FactorRiskContribution" => FactorRiskContribution(; opt = jo()),
                     "RelaxedRiskBudgeting" => RelaxedRiskBudgeting(; opt = jo()),
                     "HierarchicalRiskParity" => HierarchicalRiskParity(),
@@ -2914,7 +2943,7 @@ end
                         "HierarchicalOptimiser" => [:pe, :wb],
                         "MeanRisk" => [jump; :mu_ucs; :sigma_ucs],
                         "RiskBudgeting" => [jump; :rkb; :mu_ucs; :sigma_ucs],
-                        "NearOptimalCentering" => [jump; :mu_ucs; :sigma_ucs],
+                        "NearOptimalCentring" => [jump; :mu_ucs; :sigma_ucs],
                         "FactorRiskContribution" => [jump; :mu_ucs; :sigma_ucs],
                         # No `r` field, so no covariance uncertainty set.
                         "RelaxedRiskBudgeting" => [jump; :rkb; :mu_ucs],
@@ -3154,7 +3183,7 @@ end
                               ineq = PartialLinearConstraint(; A = [1.0 0.0 0.0],
                                                              B = [0.5]))
         thr = Threshold(0.05)
-        ple = SemiDefinitePhylogeny(; A = [0 1 0; 1 0 0; 0 0 0], p = 0.05)
+        ple = SemiDefinitePhylogeny(; A = [0 1 0; 1 0 0; 0 0 0], pen = 0.05)
         mtx = [1 0 0; 0 1 1]
         packed = (:lcse => (; lcse = [lc, lc]), :ple => (; ple = [ple, ple]),
                   :slt => (; slt = [thr, thr], smtx = [mtx, mtx]),
@@ -3282,7 +3311,7 @@ end
         families = [S
                     for S in concrete_subtypes(PO.AbstractConstraintEstimator)
                     if parentmodule(S) === PO &&
-                           !(S <: PO.JuMPConstraintEstimator) &&
+                           !(S <: PO.AbstractJuMPConstraintEstimator) &&
                            S !== LotUnitEstimator]
         @test which(PO.pipe_constraint_targets, Tuple{LotUnitEstimator}) ===
               which(PO.pipe_constraint_targets, Tuple{PO.AbstractConstraintEstimator})
@@ -3815,7 +3844,7 @@ end
         @test nets(res)[2] != nets(fixed)[2]
     end
     @testset "constraint steps and slots" begin
-        step = PipelineStep(; est = AssetSetsMatrixEstimator(; val = "nx"),
+        step = PipelineStep(; est = AssetSetsMatrixEstimator(; group = "nx"),
                             writes = :constraints, target = :smtx)
         con = fit(Pipeline(; steps = (step,)), rd).ctx.constraints
         @test con.target == :smtx

@@ -225,8 +225,8 @@ end
             @test rv == VSH.realised_vol(VectorVariance(ve), tall, ws)
         end
         for ve in (ew, ra, VectorVariance(ew))
-            alg = ImpliedVolatilityRegression(; ve = ve, ws = 10)
-            C = cov(ImpliedVolatility(; alg = alg, ppy = 252), tall; iv = iv)
+            alg = ImpliedVolatilityRegression(; ve = ve, window = 10)
+            C = cov(ImpliedVolatility(; predictor = alg, ppy = 252), tall; iv = iv)
             sd = VSH.predict_realised_vols(alg, iv ./ sqrt(252), tall, nothing)
             @test all(isfinite, C)
             @test isapprox(sqrt.(diag(C)), sd; rtol = 1e-8)

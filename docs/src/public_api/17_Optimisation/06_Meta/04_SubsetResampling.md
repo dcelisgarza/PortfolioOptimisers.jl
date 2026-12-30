@@ -1,5 +1,5 @@
 ```@meta
-Description = "Subset resampling, public API of PortfolioOptimisers.jl: SubsetResamplingResult, PowerSubsetSize, SubsetResampling, factory, port_opt_view, _optimise, …"
+Description = "Subset resampling, public API of PortfolioOptimisers.jl: SubsetResamplingResult, PowerSubsetSize, SubsetResampling, factory, port_opt_view, optimise_once, …"
 ```
 
 # Subset resampling
@@ -11,7 +11,7 @@ SubsetResampling
 factory(sr::SubsetResamplingResult, fb::Option{<:OptE_Opt_FbChain})
 factory(sr::SubsetResampling, w::AbstractVector)
 port_opt_view(sr::SubsetResampling, i, X::MatNum, args...)
-_optimise(sr::SubsetResampling, rd::Option{<:ReturnsResult})
+optimise_once(sr::SubsetResampling, rd::Option{<:ReturnsResult})
 needs_previous_weights(opt::SubsetResampling)
 ```
 

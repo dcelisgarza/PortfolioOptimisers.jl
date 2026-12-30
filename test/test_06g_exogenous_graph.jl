@@ -582,7 +582,7 @@ end
     rd = ReturnsResult(; nx = ["A", "B", "C"], X = X, ng = ["supply"], G = [s])
     plain = ReturnsResult(; nx = ["A", "B", "C"], X = X)
     @test optimise(InverseVolatility(), rd).w == optimise(InverseVolatility(), plain).w
-    pred = cross_val_predict(InverseVolatility(), rd, KFold(; n = 3))
-    ref = cross_val_predict(InverseVolatility(), plain, KFold(; n = 3))
+    pred = cross_val_predict(InverseVolatility(), rd, KFold(; n_folds = 3))
+    ref = cross_val_predict(InverseVolatility(), plain, KFold(; n_folds = 3))
     @test all(k -> pred.pred[k].res.w == ref.pred[k].res.w, eachindex(ref.pred))
 end

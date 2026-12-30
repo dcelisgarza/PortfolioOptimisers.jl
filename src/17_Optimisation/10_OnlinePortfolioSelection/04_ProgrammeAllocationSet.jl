@@ -19,7 +19,7 @@ The block resolves in the two stages of a JuMP head. Once per fold, [`resolve_al
 
   - A [`CountOf`](@ref) or a [`FractionOf`](@ref) in `card` or `scard`, against the assets of the step. It reads no row and no prior.
 
-The settings `sbgt`, `gbgt`, `xbgt`, `ss`, `ccnt` and `cobj` need no resolution. Each kind goes to the builder that [`JuMPOptimiser`](@ref) gives it to. The fields of the set read the prior and the rows of its block Result at every step:
+The settings `sbgt`, `gbgt`, `xbgt`, `big_m`, `ccnt` and `cobj` need no resolution. Each kind goes to the builder that [`JuMPOptimiser`](@ref) gives it to. The fields of the set read the prior and the rows of its block Result at every step:
 
   - `r`, the risk ceilings. Each measure goes through its own JuMP builder, with the set as the [`RiskConstraintOwner`](@ref) and `settings.ub` as the ceiling. [`factory`](@ref) first materialises the measure against the prior, so a moment that the measure carries is the moment its row uses. A [`Variance`](@ref) or [`StandardDeviation`](@ref) that holds its matrix reads no rows and no prior. It goes through the same builder with no prior, so the source of the matrix does not change the formulation ([`set_allocation_risk_ceiling!`](@ref)).
   - `ret`, a floor on the prior's expected return of the allocation.
@@ -83,7 +83,7 @@ $(DocStringExtensions.FIELDS)
         slots...,
     ) -> ProgrammeAllocationSet
 
-Keywords correspond to the struct's fields and to the slots of [`ConstraintBlock`](@ref). `slv` has no default, because every projection onto the set is a programme. `slots...` takes each keyword of the block with its type and its default: `wb`, `sbgt`, `gbgt`, `lt`, `st`, `lcse`, `cte`, `gcarde`, `sgcarde`, `smtx`, `sgmtx`, `slt`, `sst`, `sglt`, `sgst`, `conc`, `tn`, `sets`, `tr`, `ple`, `ccnt`, `cobj`, `ss`, `card`, `scard`, `l2c`, `lpc`, `linfc`, `l1`, `l2`, `lp`, `linf` and `xbgt`. The constructor builds the block in `cbe` from these flat keywords, as the keyword constructor of [`JuMPOptimiser`](@ref) does. When the caller gives `cbe`, a flat keyword replaces that slot of the given block, and a slot that the caller does not name keeps its value, see [`constraint_block`](@ref). A name that is neither a field nor a slot raises a `MethodError`.
+Keywords correspond to the struct's fields and to the slots of [`ConstraintBlock`](@ref). `slv` has no default, because every projection onto the set is a programme. `slots...` takes each keyword of the block with its type and its default: `wb`, `sbgt`, `gbgt`, `lt`, `st`, `lcse`, `cte`, `gcarde`, `sgcarde`, `smtx`, `sgmtx`, `slt`, `sst`, `sglt`, `sgst`, `conc`, `tn`, `sets`, `tr`, `ple`, `ccnt`, `cobj`, `big_m`, `card`, `scard`, `l2c`, `lpc`, `linfc`, `l1`, `l2`, `lp`, `linf` and `xbgt`. The constructor builds the block in `cbe` from these flat keywords, as the keyword constructor of [`JuMPOptimiser`](@ref) does. When the caller gives `cbe`, a flat keyword replaces that slot of the given block, and a slot that the caller does not name keeps its value, see [`constraint_block`](@ref). A name that is neither a field nor a slot raises a `MethodError`.
 
 `lcse`, `sgcarde`, `smtx`, `sgmtx`, `slt`, `sst`, `sglt`, `sgst`, `conc`, `tn`, `ple` and `scard` take a vector that mixes the members of their element type. The keyword constructor of the block narrows it through [`narrow_mixed_vector`](@ref).
 
@@ -128,21 +128,21 @@ ProgrammeAllocationSet
       pe ┼ EmpiricalPrior
          │           ce ┼ PortfolioOptimisersCovariance
          │              │   ce ┼ Covariance
-         │              │      │    me ┼ SimpleExpectedReturns
-         │              │      │       │   w ┴ nothing
-         │              │      │    ce ┼ GeneralCovariance
-         │              │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-         │              │      │       │    w ┴ nothing
-         │              │      │   alg ┼ FullMoment()
-         │              │      │     w ┴ nothing
+         │              │      │          me ┼ SimpleExpectedReturns
+         │              │      │             │   w ┴ nothing
+         │              │      │          ce ┼ GeneralCovariance
+         │              │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+         │              │      │             │    w ┴ nothing
+         │              │      │   deviation ┼ FullDeviation()
+         │              │      │           w ┴ nothing
          │              │   mp ┼ MatrixProcessing
-         │              │      │     pdm ┼ PositiveDefinite
-         │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-         │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-         │              │      │      dn ┼ nothing
-         │              │      │      dt ┼ nothing
-         │              │      │     alg ┼ nothing
-         │              │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+         │              │      │      pdm ┼ PositiveDefinite
+         │              │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+         │              │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+         │              │      │       dn ┼ nothing
+         │              │      │       dt ┼ nothing
+         │              │      │   custom ┼ nothing
+         │              │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
          │           me ┼ SimpleExpectedReturns
          │              │   w ┴ nothing
          │      horizon ┼ nothing
@@ -182,7 +182,8 @@ ProgrammeAllocationSet
          │       ple ┼ nothing
          │      ccnt ┼ nothing
          │      cobj ┼ nothing
-         │        ss ┼ nothing
+         │     big_m ┼ BoundBigM
+         │           │   fac ┴ Int64: 1000
          │      card ┼ nothing
          │     scard ┼ nothing
          │       l2c ┼ nothing
@@ -228,7 +229,7 @@ ProgrammeAllocationSet
     """
     cbe
     """
-    The risk ceilings, a [`RiskMeasure`](@ref) or a vector of them, each with `settings.ub` the ceiling, or `nothing`.
+    The risk ceilings, an [`AbstractRiskMeasure`](@ref) or a vector of them, each with `settings.ub` the ceiling, or `nothing`.
     """
     r
     """
@@ -294,7 +295,7 @@ end
 # it, so `set.wb` keeps its meaning (ADR 0237). `r` and `ret` are fields of the set.
 @forward_properties ProgrammeAllocationSet begin
     forward(cbe, wb, sbgt, gbgt, lt, st, lcse, cte, gcarde, sgcarde, smtx, sgmtx, slt, sst,
-            sglt, sgst, conc, tn, sets, tr, ple, ccnt, cobj, ss, card, scard, l2c, lpc,
+            sglt, sgst, conc, tn, sets, tr, ple, ccnt, cobj, big_m, card, scard, l2c, lpc,
             linfc, l1, l2, lp, linf, xbgt; settable)
 end
 function port_opt_view(set::ProgrammeAllocationSet, i, args...)
@@ -383,7 +384,7 @@ end
 
 Tells whether a constraint slot holds an estimator that resolves its names over `sets`.
 
-The owner of such a slot must carry `sets`. The estimators are every [`AbstractWeightBoundsEstimator`](@ref), [`LinearConstraintEstimator`](@ref), [`ExposureConstraintEstimator`](@ref), [`ThresholdEstimator`](@ref), [`AssetSetsMatrixEstimator`](@ref) and [`TurnoverEstimator`](@ref). A [`ScoreWeightBounds`](@ref) is the exception: it is keyed by name only when its `val` or its static bounds name assets. A [`ConcentrationLimitEstimator`](@ref) is keyed by name only when its `set` is, and a [`PositionConstraintEstimator`](@ref) only when its `lce` is.
+The owner of such a slot must carry `sets`. The estimators are every [`AbstractWeightBoundsEstimator`](@ref), [`LinearConstraintEstimator`](@ref), [`ExposureConstraintEstimator`](@ref), [`ThresholdEstimator`](@ref), [`AssetSetsMatrixEstimator`](@ref) and [`TurnoverEstimator`](@ref). A [`ScoreWeightBounds`](@ref) is the exception: it is keyed by name only when its `val` or its static bounds name assets. A [`ConcentrationLimitEstimator`](@ref) is keyed by name only when its `smtx` is, and a [`PositionConstraintEstimator`](@ref) only when its `lce` is.
 
 A [`ThresholdWeightFinaliser`](@ref) is keyed by name when its `lt` or its `st` is. A vector is keyed by name when one of its entries is, a [`ConstraintBlock`](@ref) when one of its slots is, and a [`JuMPWeightFinaliser`](@ref) when its block is. The tracking slot `tr` of a block is keyed by name when a [`RiskTrackingError`](@ref) tracks a [`Variance`](@ref) whose risk contribution rows `rc` are.
 
@@ -405,7 +406,7 @@ function name_keyed(::Union{AbstractWeightBoundsEstimator, LinearConstraintEstim
     return true
 end
 function name_keyed(cl::ConcentrationLimitEstimator)
-    return name_keyed(cl.set)
+    return name_keyed(cl.smtx)
 end
 function name_keyed(pce::PositionConstraintEstimator)
     return name_keyed(pce.lce)
@@ -1241,7 +1242,7 @@ An asset with a negative upper bound has no weight in the domain. Its lower boun
 
 # Algorithm
 
- 1. `proj` is any other geometry or a [`JuMPWeightFinaliserFormulation`](@ref): return `wb` itself.
+ 1. `proj` is any other geometry or an [`AbstractJuMPWeightFinaliserFormulation`](@ref): return `wb` itself.
  2. Return `wb` itself when no entry of `wb.lb` is `-Inf`. When `wb.lb` is `nothing`, return `wb` itself unless an entry of `wb.ub` is negative.
  3. Otherwise return new bounds with the lower bounds ``l'_{i}``.
  4. For the block of a [`ProgrammeAllocationSet`](@ref), return the block with these bounds in its slot `wb`. When the bounds do not change, return `cbr` itself. A bounded set has no block, and `nothing` comes back.

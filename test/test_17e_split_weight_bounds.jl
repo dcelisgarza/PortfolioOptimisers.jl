@@ -26,7 +26,8 @@
         return w
     end
     ser = FixedSeriationResult(; order = collect(1:N))
-    params = SchurComplementParameters(; gamma = 0.0, alg = NonMonotonicSchurComplement())
+    params = SchurComplementParameters(; gamma = 0.0,
+                                       gamma_rule = NonMonotonicSchurComplement())
     # The vector holds `Any`, so each solve is a dynamic call. The compiler then does not infer
     # `optimise` over types that it knows in part, which takes minutes in a fresh process.
     function heads(::Type{T}, v, lb, ub) where {T}

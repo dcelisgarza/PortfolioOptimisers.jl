@@ -73,7 +73,7 @@ $(DocStringExtensions.FIELDS)
         opt::NonCVaREP = OptimEntropyPooling(),
         diagnose::Option{<:Slv_VecSlv} = nothing,
         w::Option{<:ScenarioProbabilities} = nothing,
-        alg::AbstractEntropyPoolingAlgorithm = H1_EntropyPooling(),
+        stages::AbstractEntropyPoolingAlgorithm = H1_EntropyPooling(),
         cache::Option{<:AbstractPartialFitState} = nothing,
         x_src::Option{<:AbstractReturnsSource} = nothing
     ) -> MeucciEntropyPoolingPrior
@@ -87,7 +87,7 @@ Keywords correspond to the struct's fields.
   - If `var_views` is a vector, it must not be empty.
   - If `diagnose` is a vector, it must not be empty.
   - If `w` is not `nothing`, it must not be empty. At solve time, its length must equal the number of observations of the wrapped result.
-  - [`assert_scenario_refit`](@ref) checks that the refit under the posterior weights can state the model of `pe`. It refuses an [`OpinionPoolingPrior`](@ref) whose `pe1` is inside a factor prior or a Black-Litterman prior of `pe`.
+  - [`assert_scenario_refit`](@ref) checks that the refit under the posterior weights can state the model of `pe`. It refuses an [`OpinionPoolingPrior`](@ref) whose `data_pe` is inside a factor prior or a Black-Litterman prior of `pe`.
   - `x_src` must be `nothing`, `DataSource()` or `ExcessSource()`. [`assert_returns_source`](@ref) checks it.
   - The `x_src` of `pe` must be `nothing`, because this prior selects the returns that it reads. [`assert_inner_reader`](@ref) checks it.
 
@@ -127,21 +127,21 @@ MeucciEntropyPoolingPrior
            pe ┼ EmpiricalPrior
               │           ce ┼ PortfolioOptimisersCovariance
               │              │   ce ┼ Covariance
-              │              │      │    me ┼ SimpleExpectedReturns
-              │              │      │       │   w ┴ nothing
-              │              │      │    ce ┼ GeneralCovariance
-              │              │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-              │              │      │       │    w ┴ nothing
-              │              │      │   alg ┼ FullMoment()
-              │              │      │     w ┴ nothing
+              │              │      │          me ┼ SimpleExpectedReturns
+              │              │      │             │   w ┴ nothing
+              │              │      │          ce ┼ GeneralCovariance
+              │              │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+              │              │      │             │    w ┴ nothing
+              │              │      │   deviation ┼ FullDeviation()
+              │              │      │           w ┴ nothing
               │              │   mp ┼ MatrixProcessing
-              │              │      │     pdm ┼ PositiveDefinite
-              │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-              │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-              │              │      │      dn ┼ nothing
-              │              │      │      dt ┼ nothing
-              │              │      │     alg ┼ nothing
-              │              │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+              │              │      │      pdm ┼ PositiveDefinite
+              │              │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+              │              │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+              │              │      │       dn ┼ nothing
+              │              │      │       dt ┼ nothing
+              │              │      │   custom ┼ nothing
+              │              │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
               │           me ┼ SimpleExpectedReturns
               │              │   w ┴ nothing
               │      horizon ┼ nothing
@@ -169,15 +169,15 @@ MeucciEntropyPoolingPrior
        ds_opt ┼ nothing
        dm_opt ┼ nothing
           opt ┼ OptimEntropyPooling
-              │     args ┼ Tuple{}: ()
-              │   kwargs ┼ @NamedTuple{}: NamedTuple()
-              │      sc1 ┼ Int64: 1
-              │      sc2 ┼ Float64: 1000.0
-              │      alg ┼ ExpEntropyPooling()
-              │      err ┴ nothing
+              │        args ┼ Tuple{}: ()
+              │      kwargs ┼ @NamedTuple{}: NamedTuple()
+              │          so ┼ Int64: 1
+              │   slack_pen ┼ Float64: 1000.0
+              │         alg ┼ ExpEntropyPooling()
+              │        norm ┴ nothing
      diagnose ┼ nothing
             w ┼ nothing
-          alg ┼ H1_EntropyPooling()
+       stages ┼ H1_EntropyPooling()
         x_src ┴ nothing
 ```
 
@@ -275,7 +275,7 @@ This prior has no exact incremental recursion, and it takes the online step by a
     """
     $(field_dict[:epalg])
     """
-    alg
+    stages
     """
     $(field_dict[:pfcache])
     """
@@ -298,7 +298,7 @@ This prior has no exact incremental recursion, and it takes the online step by a
                                        dm_opt::Option{<:OptimEntropyPooling},
                                        opt::NonCVaREP, diagnose::Option{<:Slv_VecSlv},
                                        w::Option{<:ScenarioProbabilities},
-                                       alg::AbstractEntropyPoolingAlgorithm,
+                                       stages::AbstractEntropyPoolingAlgorithm,
                                        cache::Option{<:AbstractPartialFitState},
                                        x_src::Option{<:AbstractReturnsSource})
         assert_returns_source(x_src, DATA_RETURNS_SOURCES, :MeucciEntropyPoolingPrior)
@@ -332,16 +332,16 @@ This prior has no exact incremental recursion, and it takes the online step by a
                                            (; pe, mu_views, var_views, cvar_views,
                                             sigma_views, sk_views, kt_views, cov_views,
                                             rho_views, sets, ds_opt, dm_opt, opt, diagnose,
-                                            w, alg, cache, x_src),
+                                            w, stages, cache, x_src),
                                            time_dependent_field_defaults(MeucciEntropyPoolingPrior))
         return new{typeof(pe), typeof(mu_views), typeof(var_views), typeof(cvar_views),
                    typeof(sigma_views), typeof(sk_views), typeof(kt_views),
                    typeof(cov_views), typeof(rho_views), typeof(sets), typeof(ds_opt),
-                   typeof(dm_opt), typeof(opt), typeof(diagnose), typeof(w), typeof(alg),
+                   typeof(dm_opt), typeof(opt), typeof(diagnose), typeof(w), typeof(stages),
                    typeof(cache), typeof(x_src)}(pe, mu_views, var_views, cvar_views,
                                                  sigma_views, sk_views, kt_views, cov_views,
                                                  rho_views, sets, ds_opt, dm_opt, opt,
-                                                 diagnose, w, alg, cache, x_src)
+                                                 diagnose, w, stages, cache, x_src)
     end
 end
 function MeucciEntropyPoolingPrior(;
@@ -360,12 +360,12 @@ function MeucciEntropyPoolingPrior(;
                                    opt::NonCVaREP = OptimEntropyPooling(),
                                    diagnose::Option{<:Slv_VecSlv} = nothing,
                                    w::Option{<:ScenarioProbabilities} = nothing,
-                                   alg::AbstractEntropyPoolingAlgorithm = H1_EntropyPooling(),
+                                   stages::AbstractEntropyPoolingAlgorithm = H1_EntropyPooling(),
                                    cache::Option{<:AbstractPartialFitState} = nothing,
                                    x_src::Option{<:AbstractReturnsSource} = nothing)::MeucciEntropyPoolingPrior
     return MeucciEntropyPoolingPrior(pe, mu_views, var_views, cvar_views, sigma_views,
                                      sk_views, kt_views, cov_views, rho_views, sets, ds_opt,
-                                     dm_opt, opt, diagnose, w, alg, cache, x_src)
+                                     dm_opt, opt, diagnose, w, stages, cache, x_src)
 end
 function time_dependent_field_defaults(::Type{<:MeucciEntropyPoolingPrior})::NamedTuple
     return (; sets = NoDefault())
@@ -383,7 +383,7 @@ The state in `cache` changes at each step of an incremental fit, and it is not p
 
 # Returns
 
-  - `fields::Tuple`: The field names to render, which is `(:pe, :mu_views, :var_views, :cvar_views, :sigma_views, :sk_views, :kt_views, :cov_views, :rho_views, :sets, :ds_opt, :dm_opt, :opt, :diagnose, :w, :alg, :x_src)`.
+  - `fields::Tuple`: The field names to render, which is `(:pe, :mu_views, :var_views, :cvar_views, :sigma_views, :sk_views, :kt_views, :cov_views, :rho_views, :sets, :ds_opt, :dm_opt, :opt, :diagnose, :w, :stages, :x_src)`.
 
 # Related
 
@@ -393,7 +393,7 @@ The state in `cache` changes at each step of an incremental fit, and it is not p
 """
 function show_fields(::MeucciEntropyPoolingPrior)
     return (:pe, :mu_views, :var_views, :cvar_views, :sigma_views, :sk_views, :kt_views,
-            :cov_views, :rho_views, :sets, :ds_opt, :dm_opt, :opt, :diagnose, :w, :alg,
+            :cov_views, :rho_views, :sets, :ds_opt, :dm_opt, :opt, :diagnose, :w, :stages,
             :x_src)
 end
 # Expose `:me` and `:ce` from the embedded prior estimator `pe` for transparent access
@@ -589,7 +589,7 @@ Where:
 # Algorithm
 
  1. Loop over the view groups of `cvar_views`. One view group iterates as a collection of one element, so one loop reads both forms.
- 2. For each view group, check that its `alg` is `nothing`, and read its significance level into `alpha`. Skip a group at `alpha = 1`, whose rows [`ep_mean_loss_views!`](@ref) writes. Parse the equations of any other group, and accept only `==`.
+ 2. For each view group, check that its `formulation` is `nothing`, and read its significance level into `alpha`. Skip a group at `alpha = 1`, whose rows [`ep_mean_loss_views!`](@ref) writes. Parse the equations of any other group, and accept only `==`.
  3. Replace every group name by the assets of the group. Replace every `prior(...)` reference by the prior conditional value at risk at `alpha` under `w`, through [`replace_prior_views`](@ref).
  4. Turn the parsed views into the equality block `lcs`. Under `strict = false`, every row of the group can drop, and `lcs` is then `nothing`. The group then states no view, and the loop goes to the next group.
  5. Check that each row of `lcs` names one asset, and that each target is not negative.
@@ -612,7 +612,7 @@ Where:
 
 # Validation
 
-  - No view group declares a view formulation. A group whose `alg` is not `nothing` raises an `ArgumentError`, because this route writes no constraint formulation. The rules below hold for the groups at a level below one.
+  - No view group declares a view formulation. A group whose `formulation` is not `nothing` raises an `ArgumentError`, because this route writes no constraint formulation. The rules below hold for the groups at a level below one.
   - Every view names one asset. A view over more than one asset raises an `ArgumentError`.
   - Every target is not negative. A negative target raises a `DomainError`.
   - Every target is at most the worst realisation of its asset over the scenarios at a positive weight of `w`. The CVaR equals that loss when the posterior puts at least the level of the view on the scenarios of that loss, and a posterior that is positive on every scenario does this. A larger target raises a `DomainError`. The message names every view that is too large, and the largest target that its asset accepts. [`ep_assert_reachable_view`](@ref) raises the same error type for one view, so one `catch` reads both.
@@ -650,8 +650,8 @@ function ep_cvar_views_setup(cvar_views::CVV_VecCVV, pr::AbstractPriorResult,
     B = Vector{eltype(X0)}(undef, 0)
     alphas = Vector{eltype(X0)}(undef, 0)
     for cvar_view in cvar_views
-        @argcheck(isnothing(cvar_view.alg),
-                  ArgumentError("The recursive CVaR route of `MeucciEntropyPoolingPrior` writes no constraint formulation, so a view group carrying `alg` has nothing to apply it to. Leave `alg` as `nothing`, or use `EntropyPoolingPrior`."))
+        @argcheck(isnothing(cvar_view.formulation),
+                  ArgumentError("The recursive CVaR route of `MeucciEntropyPoolingPrior` writes no constraint formulation, so a view group carrying `stages` has nothing to apply it to. Leave `stages` as `nothing`, or use `EntropyPoolingPrior`."))
         alpha = cvar_view.alpha
         # A group at level one is a set of linear rows, which `ep_mean_loss_views!` writes.
         if isone(alpha)
@@ -884,7 +884,7 @@ function ep_cvar_views_solve!(cvv::ConditionalValueatRiskViewSearch, epc::Abstra
         err = if N == 1
             sum(wi[.!iszero.(pos_part)]) - alphas[1]
         else
-            norm_error(d_opt.err,
+            norm_error(d_opt.norm,
                        [ConditionalValueatRisk(; alpha = alphas[i], w = wi)(view(X, :, i)) -
                         B[i] for i in 1:N], N)
         end
@@ -976,14 +976,14 @@ end
 
 Compute the entropy pooling prior moments of the asset returns.
 
-`prior` orients the data along `dims` and calls [`ep_prior`](@ref), which dispatches on the entropy pooling algorithm `pe.alg`. [`H0_EntropyPooling`](@ref) applies every view in one optimisation. [`StagedEP`](@ref), the union of [`H1_EntropyPooling`](@ref) and [`H2_EntropyPooling`](@ref), applies the views in stages, from the lower moments to the higher moments.
+`prior` orients the data along `dims` and calls [`ep_prior`](@ref), which dispatches on the entropy pooling algorithm `pe.stages`. [`H0_EntropyPooling`](@ref) applies every view in one optimisation. [`StagedEP`](@ref), the union of [`H1_EntropyPooling`](@ref) and [`H2_EntropyPooling`](@ref), applies the views in stages, from the lower moments to the higher moments.
 
 # Algorithm
 
  1. Set each [`TimeDependent`](@ref) schedule that a fold loop did not resolve to its value outside every fold loop, with [`reset_time_dependent_fit`](@ref). Inside a fold, that function refuses such a schedule. Then orient `X` and `F` to observations by assets with [`dims_oriented`](@ref), so every step below reads one observation in each row. Orient the keywords with [`dims_oriented_keywords`](@ref).
  2. When `pe.sets` is set, check that the length of its asset universe is equal to the number of columns of `X`, with [`assert_ep_views_axis`](@ref).
  3. When `pe.w` has no entry above zero, see [`has_positive_weight`](@ref), no scenario carries a prior probability, so the fit has no value. Return the `NaN` estimate with [`warned_no_asset_prior`](@ref), which names the cause, as a weighted moment fit does, see [`fit_observation_weights`](@ref). A solve over the result falls back.
- 4. Dispatch on `pe.alg` through [`ep_prior`](@ref), and return the [`LowOrderPrior`](@ref) that it makes.
+ 4. Dispatch on `pe.stages` through [`ep_prior`](@ref), and return the [`LowOrderPrior`](@ref) that it makes.
 
 # Arguments
 
@@ -1024,7 +1024,7 @@ function prior(pe::MeucciEntropyPoolingPrior, X::MatNum, F::Option{<:MatNum} = n
         return warned_no_asset_prior("MeucciEntropyPoolingPrior",
                                      NO_POSITIVE_WEIGHT_MESSAGE, @log_id(), X)
     end
-    return ep_prior(pe.alg, pe, X, F, pnl; strict = strict, kwargs...)
+    return ep_prior(pe.stages, pe, X, F, pnl; strict = strict, kwargs...)
 end
 """
     ep_prior(alg::StagedEP, pe::MeucciEntropyPoolingPrior, X::MatNum,
@@ -1077,11 +1077,11 @@ The posterior moments are the sample statistics under the weights ``\\boldsymbol
  8. Steps 6 and 7 solve from `w0` under [`H1_EntropyPooling`](@ref), and from the `w1` of the stage before under [`H2_EntropyPooling`](@ref).
  9. Report the departed assets and the views that they removed, with [`announce_ep_departures`](@ref).
 10. Calculate the effective number of scenarios `ens`, the exponential of the entropy of `w1`. Calculate `kld`, the Kullback-Leibler divergence of `w1` from `w0`.
-11. Return a [`LowOrderPrior`](@ref) that holds the moments of the last refit, `w1`, `ens` and `kld`. The factor block `fpr` comes from that refit with no change.
+11. Return a [`LowOrderPrior`](@ref) that holds the moments of the last refit, `w1`, `ens` and `kld`. The factor block `f_pr` comes from that refit with no change.
 
 # Arguments
 
-  - `alg`: Staged entropy pooling algorithm, which [`prior`](@ref) reads from `pe.alg`.
+  - `alg`: Staged entropy pooling algorithm, which [`prior`](@ref) reads from `pe.stages`.
   - `pe`: Entropy pooling prior estimator.
   - `X`: Asset returns matrix, with one observation in each row, as [`prior`](@ref) orients it.
   - `F`: Optional factor returns matrix, with one observation in each row, as [`prior`](@ref) orients it.
@@ -1233,11 +1233,11 @@ function ep_prior(alg::StagedEP, pe::MeucciEntropyPoolingPrior, X::MatNum,
     # duplicate of `w` at five of six producers in the first place.
     # The refit reads `w1` through its estimators, so its `eoc` is the count of the moments
     # under `w1`.
-    (; X, o_X, mu, sigma, chol, eoc, rr, fpr, ss_gaps) = pr
+    (; X, o_X, mu, sigma, chol, eoc, rr, f_pr, ss_gaps) = pr
     ens = exp(StatsBase.entropy(w1))
     kld = StatsBase.kldivergence(w1, w0)
     return LowOrderPrior(; X = X, o_X = o_X, mu = mu, sigma = sigma, chol = chol, w = w1,
-                         ens = ens, eoc = eoc, kld = kld, rr = rr, fpr = fpr,
+                         ens = ens, eoc = eoc, kld = kld, rr = rr, f_pr = f_pr,
                          ss_gaps = ss_gaps, pc = opinion_pooling_cache(pr))
 end
 """
@@ -1284,11 +1284,11 @@ The posterior moments are the sample statistics under the weights ``\\boldsymbol
  8. Report the departed assets and the views that they removed, with [`announce_ep_departures`](@ref).
  9. When `epc` holds a row or `cvv` holds a search, solve the whole set one time through [`ep_cvar_views_solve!`](@ref) into `w1`, and refit `pr` under `w1`. Under `strict = false`, every row of every family can drop, and the view set then states no view. Then `w1` is `w0`, `kld` is zero, and no refit runs.
 10. Calculate the effective number of scenarios `ens`, the exponential of the entropy of `w1`. Calculate `kld`, the Kullback-Leibler divergence of `w1` from `w0`.
-11. Return a [`LowOrderPrior`](@ref) that holds the moments of the refit, `w1`, `ens` and `kld`. The factor block `fpr` comes from that refit with no change.
+11. Return a [`LowOrderPrior`](@ref) that holds the moments of the refit, `w1`, `ens` and `kld`. The factor block `f_pr` comes from that refit with no change.
 
 # Arguments
 
-  - `alg`: Single-shot entropy pooling algorithm, which [`prior`](@ref) reads from `pe.alg`.
+  - `alg`: Single-shot entropy pooling algorithm, which [`prior`](@ref) reads from `pe.stages`.
   - `pe`: Entropy pooling prior estimator.
   - `X`: Asset returns matrix, with one observation in each row, as [`prior`](@ref) orients it.
   - `F`: Optional factor returns matrix, with one observation in each row, as [`prior`](@ref) orients it.
@@ -1398,11 +1398,11 @@ function ep_prior(alg::H0_EntropyPooling, pe::MeucciEntropyPoolingPrior, X::MatN
     # duplicate of `w` at five of six producers in the first place.
     # The refit reads `w1` through its estimators, so its `eoc` is the count of the moments
     # under `w1`.
-    (; X, o_X, mu, sigma, chol, eoc, rr, fpr, ss_gaps) = pr
+    (; X, o_X, mu, sigma, chol, eoc, rr, f_pr, ss_gaps) = pr
     ens = exp(StatsBase.entropy(w1))
     kld = StatsBase.kldivergence(w1, w0)
     return LowOrderPrior(; X = X, o_X = o_X, mu = mu, sigma = sigma, chol = chol, w = w1,
-                         ens = ens, eoc = eoc, kld = kld, rr = rr, fpr = fpr,
+                         ens = ens, eoc = eoc, kld = kld, rr = rr, f_pr = f_pr,
                          ss_gaps = ss_gaps, pc = opinion_pooling_cache(pr))
 end
 

@@ -170,104 +170,105 @@
     end
     @testset "Expected risk" begin
         r1 = factory(NegativeSkewness(), pr)
-        r2 = factory(NegativeSkewness(; alg = SquaredSOCRiskExpression()), pr)
-        r3 = factory(NegativeSkewness(; alg = QuadraticRiskExpression()), pr)
+        r2 = factory(NegativeSkewness(; formulation = SquaredSOCRiskExpression()), pr)
+        r3 = factory(NegativeSkewness(; formulation = QuadraticRiskExpression()), pr)
         @test isapprox(expected_risk(r1, w, rd.X), sqrt(expected_risk(r2, w, rd.X)))
         @test isapprox(expected_risk(r3, w, rd.X), expected_risk(r2, w, rd.X))
         # The values of the returns that the functor of `Kurtosis` gave before #1846 are on
         # the moment measures, and the functor of `Kurtosis` reads its matrix.
-        kt4 = HighOrderMoment(; alg = FourthMoment())
+        kt4 = HighOrderMoment(; moment = FourthMoment())
         @test isapprox(expected_risk(LowOrderMoment(;
-                                                    alg = EvenMoment(; alg = SemiMoment())),
+                                                    moment = EvenMoment(;
+                                                                        deviation = DownsideDeviation())),
                                      w, rd.X), 0.0002291596657404573)
         @test isapprox(expected_risk(kt4, w, rd.X),
-                       expected_risk(HighOrderMoment(; mu = pr.mu, alg = FourthMoment()), w,
-                                     rd.X))
+                       expected_risk(HighOrderMoment(; mu = pr.mu, moment = FourthMoment()),
+                                     w, rd.X))
         @test isapprox(expected_risk(HighOrderMoment(; mu = LinearAlgebra.dot(w, pr.mu),
-                                                     alg = FourthMoment()), w, rd.X),
+                                                     moment = FourthMoment()), w, rd.X),
                        expected_risk(kt4, w, rd.X))
-        @test isapprox(expected_risk(HighOrderMoment(; w = wt, alg = FourthMoment()), w,
+        @test isapprox(expected_risk(HighOrderMoment(; w = wt, moment = FourthMoment()), w,
                                      rd.X), expected_risk(kt4, w, rd.X))
         @test isapprox(expected_risk(factory(Kurtosis(), pr), w, rd.X)^2,
                        expected_risk(kt4, w, rd.X))
         @test isapprox(expected_risk(LowOrderMoment(;
-                                                    alg = SecondMoment(;
-                                                                       alg1 = SemiMoment(),
-                                                                       alg2 = SOCRiskExpression())),
+                                                    moment = SecondMoment(;
+                                                                          deviation = DownsideDeviation(),
+                                                                          formulation = SOCRiskExpression())),
                                      w, rd.X), 0.009123864007588172)
         @test isapprox(expected_risk(LowOrderMoment(; mu = LinearAlgebra.dot(w, pr.mu),
-                                                    alg = SecondMoment(;
-                                                                       alg1 = SemiMoment(),
-                                                                       alg2 = SOCRiskExpression())),
+                                                    moment = SecondMoment(;
+                                                                          deviation = DownsideDeviation(),
+                                                                          formulation = SOCRiskExpression())),
                                      w, rd.X),
                        sqrt(expected_risk(LowOrderMoment(;
-                                                         alg = SecondMoment(;
-                                                                            alg1 = SemiMoment(),
-                                                                            alg2 = QuadraticRiskExpression())),
+                                                         moment = SecondMoment(;
+                                                                               deviation = DownsideDeviation(),
+                                                                               formulation = QuadraticRiskExpression())),
                                           w, rd.X)))
         @test isapprox(expected_risk(LowOrderMoment(;
-                                                    alg = SecondMoment(;
-                                                                       alg2 = SOCRiskExpression())),
+                                                    moment = SecondMoment(;
+                                                                          formulation = SOCRiskExpression())),
                                      w, rd.X), 0.012828296955991162)
         @test isapprox(expected_risk(LowOrderMoment(; mu = LinearAlgebra.dot(w, pr.mu),
-                                                    alg = SecondMoment(;
-                                                                       alg2 = SOCRiskExpression())),
+                                                    moment = SecondMoment(;
+                                                                          formulation = SOCRiskExpression())),
                                      w, rd.X),
                        sqrt(expected_risk(LowOrderMoment(;
-                                                         alg = SecondMoment(;
-                                                                            alg2 = QuadraticRiskExpression())),
+                                                         moment = SecondMoment(;
+                                                                               formulation = QuadraticRiskExpression())),
                                           w, rd.X)))
-        @test isapprox(expected_risk(LowOrderMoment(; alg = MeanAbsoluteDeviation()), w,
+        @test isapprox(expected_risk(LowOrderMoment(; moment = MeanAbsoluteDeviation()), w,
                                      rd.X), 0.009807328313217291)
-        @test isapprox(expected_risk(LowOrderMoment(; alg = MeanAbsoluteDeviation()), w,
+        @test isapprox(expected_risk(LowOrderMoment(; moment = MeanAbsoluteDeviation()), w,
                                      rd.X),
                        expected_risk(LowOrderMoment(; w = wt,
-                                                    alg = MeanAbsoluteDeviation()), w,
+                                                    moment = MeanAbsoluteDeviation()), w,
                                      rd.X))
         @test isapprox(expected_risk(HighOrderMoment(;
-                                                     alg = FourthMoment(;
-                                                                        alg = SemiMoment())),
+                                                     moment = FourthMoment(;
+                                                                           deviation = DownsideDeviation())),
                                      w, rd.X), 5.251415240227812e-8)
         @test isapprox(expected_risk(HighOrderMoment(; mu = LinearAlgebra.dot(w, pr.mu),
-                                                     alg = FourthMoment(;
-                                                                        alg = SemiMoment())),
+                                                     moment = FourthMoment(;
+                                                                           deviation = DownsideDeviation())),
                                      w, rd.X),
                        expected_risk(HighOrderMoment(;
-                                                     alg = FourthMoment(;
-                                                                        alg = SemiMoment())),
+                                                     moment = FourthMoment(;
+                                                                           deviation = DownsideDeviation())),
                                      w, rd.X))
 
-        @test isapprox(expected_risk(HighOrderMoment(; alg = FourthMoment()), w, rd.X),
+        @test isapprox(expected_risk(HighOrderMoment(; moment = FourthMoment()), w, rd.X),
                        9.793810102468416e-8)
         @test isapprox(expected_risk(HighOrderMoment(; mu = LinearAlgebra.dot(w, pr.mu),
-                                                     alg = FourthMoment()), w, rd.X),
-                       expected_risk(HighOrderMoment(; alg = FourthMoment()), w, rd.X))
+                                                     moment = FourthMoment()), w, rd.X),
+                       expected_risk(HighOrderMoment(; moment = FourthMoment()), w, rd.X))
         sv = SimpleVariance(; me = nothing)
-        @test isapprox(expected_risk(HighOrderMoment(; alg = ThirdLowerMoment(), ve = sv),
-                                     w, rd.X), 2.4944191180382487)
+        @test isapprox(expected_risk(HighOrderMoment(; moment = ThirdLowerMoment(),
+                                                     ve = sv), w, rd.X), 2.4944191180382487)
         @test isapprox(expected_risk(HighOrderMoment(; mu = LinearAlgebra.dot(w, pr.mu),
-                                                     alg = ThirdLowerMoment(), ve = sv), w,
-                                     rd.X),
-                       expected_risk(HighOrderMoment(; alg = ThirdLowerMoment(), ve = sv),
-                                     w, rd.X))
+                                                     moment = ThirdLowerMoment(), ve = sv),
+                                     w, rd.X),
+                       expected_risk(HighOrderMoment(; moment = ThirdLowerMoment(),
+                                                     ve = sv), w, rd.X))
         @test isapprox(expected_risk(HighOrderMoment(;
-                                                     alg = FourthMoment(;
-                                                                        alg = SemiMoment()),
+                                                     moment = FourthMoment(;
+                                                                           deviation = DownsideDeviation()),
                                                      ve = sv), w, rd.X), 7.5781142136319515)
         @test isapprox(expected_risk(HighOrderMoment(; mu = LinearAlgebra.dot(w, pr.mu),
-                                                     alg = FourthMoment(;
-                                                                        alg = SemiMoment()),
+                                                     moment = FourthMoment(;
+                                                                           deviation = DownsideDeviation()),
                                                      ve = sv), w, rd.X),
                        expected_risk(HighOrderMoment(;
-                                                     alg = FourthMoment(;
-                                                                        alg = SemiMoment()),
+                                                     moment = FourthMoment(;
+                                                                           deviation = DownsideDeviation()),
                                                      ve = sv), w, rd.X))
-        @test isapprox(expected_risk(HighOrderMoment(; alg = FourthMoment(), ve = sv), w,
+        @test isapprox(expected_risk(HighOrderMoment(; moment = FourthMoment(), ve = sv), w,
                                      rd.X), 3.616393337050389)
         @test isapprox(expected_risk(HighOrderMoment(; mu = LinearAlgebra.dot(w, pr.mu),
-                                                     alg = FourthMoment(), ve = sv), w,
+                                                     moment = FourthMoment(), ve = sv), w,
                                      rd.X),
-                       expected_risk(HighOrderMoment(; alg = FourthMoment(), ve = sv), w,
+                       expected_risk(HighOrderMoment(; moment = FourthMoment(), ve = sv), w,
                                      rd.X))
         @test isapprox(expected_risk(AverageDrawdown(), w, rd.X), 0.048143525862128035)
         @test isapprox(expected_risk(AverageDrawdown(), w, rd.X),
@@ -286,11 +287,10 @@
                        0.011730101952145106)
         @test isapprox(expected_risk(MedianAbsoluteDeviation(; w = wt), w, rd.X),
                        0.011730101952145106)
-        @test isapprox(expected_risk(MedianAbsoluteDeviation(; mu = MeanCentering()), w,
+        @test isapprox(expected_risk(MedianAbsoluteDeviation(; mu = MeanCentring()), w,
                                      rd.X), 0.011649020215754542)
-        @test isapprox(expected_risk(MedianAbsoluteDeviation(; mu = MeanCentering(),
-                                                             w = wt), w, rd.X),
-                       0.011649020215754542)
+        @test isapprox(expected_risk(MedianAbsoluteDeviation(; mu = MeanCentring(), w = wt),
+                                     w, rd.X), 0.011649020215754542)
         @test isapprox(expected_risk(MedianAbsoluteDeviation(; mu = zeros(size(pr.X, 2)),
                                                              w = wt), w, rd.X),
                        0.011807455957080073)
@@ -301,18 +301,18 @@
         @test factory(ExpectedReturn()) === ExpectedReturn()
         ucs = DeltaUncertaintySet(;)
         r = factory(ExpectedReturn(), pr)
-        @test r.rt.mu === pr.mu
+        @test r.ret.mu === pr.mu
         r = factory(ExpectedReturn(), ucs)
-        @test r.rt.ucs === ucs
+        @test r.ret.ucs === ucs
         r = factory(ExpectedReturn(), pr, ucs)
-        @test r.rt.mu === pr.mu
-        @test r.rt.ucs === ucs
+        @test r.ret.mu === pr.mu
+        @test r.ret.ucs === ucs
 
         r = factory(ExpectedReturn(), ucs, pr)
-        @test r.rt.mu === pr.mu
-        @test r.rt.ucs === ucs
+        @test r.ret.mu === pr.mu
+        @test r.ret.ucs === ucs
 
-        @test isapprox(expected_risk(factory(ExpectedReturn(; rt = LogarithmicReturn()),
+        @test isapprox(expected_risk(factory(ExpectedReturn(; ret = LogarithmicReturn()),
                                              pr), w, pr), 6.522750683623699e-5)
 
         mu_views = LinearConstraintEstimator(; val = "AAPL == 0.002")
@@ -325,16 +325,16 @@
         rf = 4.2 / 252 / 100
         Xret = rd.X * w
 
-        r = factory(MeanReturn(; flag = true), pr2)
+        r = factory(MeanReturn(; log_returns = true), pr2)
         @test r.w === pr2.w
-        @test r.flag == true
+        @test r.log_returns == true
         @test expected_risk(r, w, rd.X) == mean(log1p.(Xret), pr2.w)
 
-        r = factory(MeanReturnRiskRatio(; rt = MeanReturn(; flag = true),
-                                        rk = EntropicValueatRisk(), rf = rf), pr2, slv)
-        @test r.rt.w === pr2.w
-        @test r.rt.flag == true
-        @test r.rk.w === pr2.w
+        r = factory(MeanReturnRiskRatio(; ret = MeanReturn(; log_returns = true),
+                                        r = EntropicValueatRisk(), rf = rf), pr2, slv)
+        @test r.ret.w === pr2.w
+        @test r.ret.log_returns == true
+        @test r.r.w === pr2.w
         @test r.rf == rf
         @test expected_risk(r, w, rd.X) ==
               (mean(log1p.(Xret), pr2.w) - rf) /
@@ -342,13 +342,13 @@
 
         r = factory(MeanReturn(), pr)
         @test r.w === pr.w
-        @test r.flag == false
+        @test r.log_returns == false
         @test expected_risk(r, w, rd.X) == mean(Xret)
 
-        r = factory(MeanReturnRiskRatio(; rf = rf, rk = RelativisticValueatRisk()), pr, slv)
-        @test r.rt.w === pr.w
-        @test r.rt.flag == false
-        @test r.rk.w === pr.w
+        r = factory(MeanReturnRiskRatio(; rf = rf, r = RelativisticValueatRisk()), pr, slv)
+        @test r.ret.w === pr.w
+        @test r.ret.log_returns == false
+        @test r.r.w === pr.w
         @test r.rf == rf
         @test expected_risk(r, w, rd.X) ==
               (mean(Xret) - rf) / expected_risk(RelativisticValueatRisk(), w, rd.X)
@@ -405,13 +405,14 @@
         # as many observations as assets, the functor used to return a wrong value with no
         # error.
         gd = GenericValueatRiskRange(;
-                                     loss = ValueatRisk(; alg = DistributionValueatRisk()),
+                                     loss = ValueatRisk(;
+                                                        formulation = DistributionValueatRisk()),
                                      gain = ConditionalValueatRisk())
         @test_throws ArgumentError gd(x)
         @test_throws ArgumentError gd(x[1:length(w)])
         # #1821: each tail reads its own input. A `DistributionValueatRisk` tail reads `w`
         # for the loss and `-w` for the gain, and a returns tail reads `x` and `-x`.
-        vdist = ValueatRisk(; alg = DistributionValueatRisk())
+        vdist = ValueatRisk(; formulation = DistributionValueatRisk())
         gdd = GenericValueatRiskRange(; loss = vdist, gain = vdist)
         @test PortfolioOptimisers.risk_input_kind(gdd) ===
               PortfolioOptimisers.WeightsReturnsFeesInput()
@@ -424,8 +425,9 @@
         @test !PortfolioOptimisers.supports_precomputed_returns(gd)
         @test PortfolioOptimisers.supports_precomputed_returns(g)
         @test isapprox(expected_risk(gdd, w, pr),
-                       expected_risk(ValueatRiskRange(; alg = DistributionValueatRisk()), w,
-                                     pr))
+                       expected_risk(ValueatRiskRange(;
+                                                      formulation = DistributionValueatRisk()),
+                                     w, pr))
         # As many observations as assets: the value is the same as with every observation,
         # because a `DistributionValueatRisk` tail reads only the moments of the prior.
         N = length(w)
@@ -446,7 +448,7 @@
         # symmetric about zero. `test_09n` checks a `Normal` with a nonzero mean (#1822).
         gg = factory(GenericValueatRiskRange(; loss = ConditionalValueatRisk(),
                                              gain = vdist), pr)
-        z = PortfolioOptimisers.compute_value_at_risk_z(vdist.alg.dist, vdist.alpha)
+        z = PortfolioOptimisers.compute_value_at_risk_z(vdist.formulation.dist, vdist.alpha)
         @test isapprox(gg(w, pr.X),
                        ConditionalValueatRisk()(pr.X * w) +
                        dot(pr.mu, w) +
@@ -543,31 +545,33 @@
         # where the error is one constant factor and never moves an argmin.
         x = rd.X * w
         ow = StatsBase.pweights(range(0.5, 1.5; length = length(x)))
-        for p in (2, 3), malg in (FullMoment(), SemiMoment())
-            unweighted = LowOrderMoment(; mu = 0, alg = EvenMoment(; p = p, alg = malg))
+        for p in (2, 3), malg in (FullDeviation(), DownsideDeviation())
+            unweighted = LowOrderMoment(; mu = 0,
+                                        moment = EvenMoment(; p = p, deviation = malg))
             uniform = LowOrderMoment(; mu = 0, w = wt,
-                                     alg = EvenMoment(; p = p, alg = malg))
+                                     moment = EvenMoment(; p = p, deviation = malg))
             weighted = LowOrderMoment(; mu = 0, w = ow,
-                                      alg = EvenMoment(; p = p, alg = malg))
+                                      moment = EvenMoment(; p = p, deviation = malg))
 
             # Uniform observation weights must reproduce the unweighted value.
             @test isapprox(uniform(x), unweighted(x))
 
             # And a general weight vector must match the value the model attains. `ddof`
             # defaults to 0, so the effective sample size is `sum(ow)`.
-            d = malg === FullMoment() ? x : min.(x, zero(eltype(x)))
+            d = malg === FullDeviation() ? x : min.(x, zero(eltype(x)))
             @test isapprox(weighted(x), (sum(ow .* d .^ (2p)) / sum(ow))^inv(p))
         end
     end
     @testset "The distribution Value-at-Risk agrees between the model and the functor (#351)" begin
-        # `ValueatRisk`'s functor computed the empirical order statistic whatever `alg`
+        # `ValueatRisk`'s functor computed the empirical order statistic whatever `formulation`
         # held, while the `JuMP` model under `DistributionValueatRisk` builds the
-        # parametric quantile. `alg` selects the estimand, so on a 200 x 6 normal sample
+        # parametric quantile. `formulation` selects the estimand, so on a 200 x 6 normal sample
         # the model reported 0.0059528 against the functor's 0.0063843, a gap of 7 %.
         # The functor now reads the same two moments the model reads, and a `MinimumRisk`
         # solve puts the two within 2e-9 of each other.
-        r = factory(ValueatRisk(; alpha = 0.05, alg = DistributionValueatRisk()), pr)
-        z = PortfolioOptimisers.compute_value_at_risk_z(r.alg.dist, r.alpha)
+        r = factory(ValueatRisk(; alpha = 0.05, formulation = DistributionValueatRisk()),
+                    pr)
+        z = PortfolioOptimisers.compute_value_at_risk_z(r.formulation.dist, r.alpha)
         sd = sqrt(dot(w, pr.sigma, w))
         @test isapprox(expected_risk(r, w, pr), -dot(pr.mu, w) + z * sd)
 
@@ -582,8 +586,8 @@
 
         # The range's two legs share one mean term, which cancels in their difference.
         rr = factory(ValueatRiskRange(; alpha = 0.05, beta = 0.05,
-                                      alg = DistributionValueatRisk()), pr)
-        z_h = PortfolioOptimisers.compute_value_at_risk_cz(rr.alg.dist, rr.beta)
+                                      formulation = DistributionValueatRisk()), pr)
+        z_h = PortfolioOptimisers.compute_value_at_risk_cz(rr.formulation.dist, rr.beta)
         @test isapprox(expected_risk(rr, w, pr), (z - z_h) * sd)
     end
     @testset "MaximisationRiskMeasureSettings validates its lower bound (#402)" begin
@@ -815,25 +819,25 @@ using InteractiveUtils: InteractiveUtils
 const PO = PortfolioOptimisers
 
 # Snapshot of the OLD routing-union membership (pre-trait); the differential baseline.
-# `ValueatRisk` and `ValueatRiskRange` split by formulation: `alg` selects the estimand, so
+# `ValueatRisk` and `ValueatRiskRange` split by formulation: `formulation` selects the estimand, so
 # the MIP branch scores a net return series and the parametric branch reads the prior's
 # moments against the weights. Both branches are named, each in its own list. They are named
-# by a CONCRETE type: `typeintersect` on two `alg`-bounded `UnionAll`s is a type with an
+# by a CONCRETE type: `typeintersect` on two `formulation`-bounded `UnionAll`s is a type with an
 # uninhabited parameter rather than `Union{}`, so inference over a bound would report both
 # kinds for either branch.
-const _VAR_MIP = typeof(ValueatRisk(; alg = MIPValueatRisk()))
-const _VAR_RANGE_MIP = typeof(ValueatRiskRange(; alg = MIPValueatRisk()))
-const _VAR_DIST = typeof(ValueatRisk(; alg = DistributionValueatRisk()))
-const _VAR_RANGE_DIST = typeof(ValueatRiskRange(; alg = DistributionValueatRisk()))
+const _VAR_MIP = typeof(ValueatRisk(; formulation = MIPValueatRisk()))
+const _VAR_RANGE_MIP = typeof(ValueatRiskRange(; formulation = MIPValueatRisk()))
+const _VAR_DIST = typeof(ValueatRisk(; formulation = DistributionValueatRisk()))
+const _VAR_RANGE_DIST = typeof(ValueatRiskRange(; formulation = DistributionValueatRisk()))
 # `GenericValueatRiskRange` takes its kind from its tails (#1821). Two returns tails read the
 # net returns. A `DistributionValueatRisk` tail on either side reads the weights.
 const _GEN_RANGE_RET = typeof(GenericValueatRiskRange())
 const _GEN_RANGE_DIST_LOSS = typeof(GenericValueatRiskRange(;
                                                             loss = ValueatRisk(;
-                                                                               alg = DistributionValueatRisk())))
+                                                                               formulation = DistributionValueatRisk())))
 const _GEN_RANGE_DIST_GAIN = typeof(GenericValueatRiskRange(;
                                                             gain = ValueatRisk(;
-                                                                               alg = DistributionValueatRisk())))
+                                                                               formulation = DistributionValueatRisk())))
 
 const _OLD_NETRETURNS = Any[WorstRealisation, _VAR_MIP, _VAR_RANGE_MIP,
                             ConditionalValueatRisk, EntropicValueatRisk,
@@ -922,8 +926,9 @@ end
         # (#2781). `Union{}` has no members, so an undeclared type still fails.
         ks = declared_kinds(T)
         if isempty(ks) ||
-           !all(k -> k !== Union{} && all(u -> isconcretetype(u) && u <: PO.RiskInputKind,
-                                          Base.uniontypes(k)), ks)
+           !all(k -> k !== Union{} &&
+                     all(u -> isconcretetype(u) && u <: PO.AbstractRiskInputKind,
+                         Base.uniontypes(k)), ks)
             push!(unclassified, T => ks)
         end
     end
@@ -947,10 +952,10 @@ const _x_series = [sinpi(2i / 64) * 0.1 + cospi(i / 32) * 0.03 for i in 1:64]
                    WorstRealisation(), Range(), MeanReturn(), LowOrderMoment(),
                    HighOrderMoment(), MedianAbsoluteDeviation(), ThirdCentralMoment(),
                    ThirdCentralMoment(; ve = SimpleVariance()), LowOrderMoment(; mu = 0.01),
-                   MedianAbsoluteDeviation(; mu = PO.MeanCentering()),
-                   RiskRatio(; r1 = ConditionalValueatRisk(), r2 = MaximumDrawdown()),
-                   MeanReturnRiskRatio(; rk = ConditionalValueatRisk()),
-                   TrackingRiskMeasure(; tr = ReturnsTracking(; w = _x_series .* 0.5))]
+                   MedianAbsoluteDeviation(; mu = PO.MeanCentring()),
+                   RiskRatio(; num = ConditionalValueatRisk(), den = MaximumDrawdown()),
+                   MeanReturnRiskRatio(; r = ConditionalValueatRisk()),
+                   TrackingRiskMeasure(; tr = ReturnsTracking(; B = _x_series .* 0.5))]
     for r in eligible
         @test PO.supports_precomputed_returns(r)
         v = g(r, _x_series)
@@ -960,7 +965,7 @@ const _x_series = [sinpi(2i / 64) * 0.1 + cospi(i / 32) * 0.03 for i in 1:64]
     # A `ReturnsTracking` measure is dispatched on the *second* type parameter, because
     # `settings` is the first. The declarations and the single-vector functor must bind on a
     # concrete instance, not only on the `UnionAll` the completeness test below inspects.
-    let r = TrackingRiskMeasure(; tr = ReturnsTracking(; w = _x_series .* 0.5))
+    let r = TrackingRiskMeasure(; tr = ReturnsTracking(; B = _x_series .* 0.5))
         @test g(r, _x_series) ≈ r([1], reshape(_x_series, :, 1))
         @test g(r, _x_series) > 0
     end
@@ -1038,7 +1043,7 @@ end
         @test_throws ArgumentError g(r, _x_series)
         # The preselection seam is where the internal error used to reach the user.
         @test_throws ArgumentError ScoreSelector(; score = r,
-                                                 rule = ThresholdRule(; lo = 0.0))
+                                                 rule = ThresholdRule(; lb = 0.0))
     end
 end
 
@@ -1139,17 +1144,18 @@ const _path_w = [0.6, 0.4]
           expected_risk(rns, U, _path_X, fees)
 
     # The three ratio composites decompose onto the path as they do onto a vector.
-    rr = RiskRatio(; r1 = ConditionalValueatRisk(), r2 = MaximumDrawdown())
+    rr = RiskRatio(; num = ConditionalValueatRisk(), den = MaximumDrawdown())
     @test expected_risk(rr, U, _path_X, fees) ==
-          expected_risk(rr.r1, U, _path_X, fees) / expected_risk(rr.r2, U, _path_X, fees)
-    nrr = NonOptimisationRiskRatio(; r1 = ConditionalValueatRisk(), r2 = MaximumDrawdown())
+          expected_risk(rr.num, U, _path_X, fees) / expected_risk(rr.den, U, _path_X, fees)
+    nrr = NonOptimisationRiskRatio(; num = ConditionalValueatRisk(),
+                                   den = MaximumDrawdown())
     @test expected_risk(nrr, U, _path_X, fees) ==
-          expected_risk(nrr.r1, U, _path_X, fees; sca = nrr.sca1) /
-          expected_risk(nrr.r2, U, _path_X, fees; sca = nrr.sca2)
-    mrr = MeanReturnRiskRatio(; rk = ConditionalValueatRisk())
+          expected_risk(nrr.num, U, _path_X, fees; sca = nrr.num_sca) /
+          expected_risk(nrr.den, U, _path_X, fees; sca = nrr.den_sca)
+    mrr = MeanReturnRiskRatio(; r = ConditionalValueatRisk())
     @test expected_risk(mrr, U, _path_X, fees) ==
-          (expected_risk(mrr.rt, U, _path_X, fees) - mrr.rf) /
-          expected_risk(mrr.rk, U, _path_X, fees; sca = mrr.sca)
+          (expected_risk(mrr.ret, U, _path_X, fees) - mrr.rf) /
+          expected_risk(mrr.r, U, _path_X, fees; sca = mrr.sca)
 
     # `WeightsReturnsFeesInput` refuses a path by name. Its kernel reads `w` as one
     # cross-section, and a path gives one number per observation, which is a different
@@ -1196,7 +1202,7 @@ end
     Ub[41:80, :] .= NaN
     rd = ReturnsResult(; nx = ["A", "B"], X = X)
     for r in (ConditionalValueatRisk(), ValueatRisk(), MeanReturn(), MaximumDrawdown(),
-              RiskRatio(; r1 = ConditionalValueatRisk(), r2 = MaximumDrawdown()))
+              RiskRatio(; num = ConditionalValueatRisk(), den = MaximumDrawdown()))
         @test isfinite(expected_risk(r, U, X))
         @test isnan(expected_risk(r, Ub, X))
         @test isnan(expected_risk(r, Ub, rd))
@@ -1367,8 +1373,10 @@ end
             end
             cXa = PO.absolute_cumulative_returns(X; dims = 1)
             cXr = PO.relative_cumulative_returns(X; dims = 1)
-            @test drawdowns(cXa; cX = true) ≈ PO.absolute_drawdown_arr(cXa; cX = true)
-            @test drawdowns(cXr, true; cX = true) ≈ PO.relative_drawdown_arr(cXr; cX = true)
+            @test drawdowns(cXa; cumulative = true) ≈
+                  PO.absolute_drawdown_arr(cXa; cumulative = true)
+            @test drawdowns(cXr, true; cumulative = true) ≈
+                  PO.relative_drawdown_arr(cXr; cumulative = true)
         end
 
         # column by column, the array builder is the vector builder
@@ -1381,7 +1389,7 @@ end
 end
 
 # The drawdown half of `src/14_NetReturnsDrawdowns.jl`, swept under issue #547. The
-# running-peak convention, the `cX` short circuit and the `dims` axis are checked with
+# running-peak convention, the `cumulative` short circuit and the `dims` axis are checked with
 # numbers rather than read off the source.
 @testset "The drawdown conventions" begin
     using Test, PortfolioOptimisers
@@ -1404,14 +1412,15 @@ end
         @test maximum(abs, drawdowns(small) - drawdowns(small, true)) < 1e-12
     end
 
-    @testset "cX = true skips the cumulation" begin
+    @testset "cumulative = true skips the cumulation" begin
         x = [0.01, -0.02, 0.03, -0.015]
-        @test drawdowns(PO.absolute_cumulative_returns(x); cX = true) == drawdowns(x)
-        @test drawdowns(PO.relative_cumulative_returns(x), true; cX = true) ==
+        @test drawdowns(PO.absolute_cumulative_returns(x); cumulative = true) ==
+              drawdowns(x)
+        @test drawdowns(PO.relative_cumulative_returns(x), true; cumulative = true) ==
               drawdowns(x, true)
 
-        # feeding the raw series with `cX = true` is a different answer, so the flag is read
-        @test drawdowns(x; cX = true) != drawdowns(x)
+        # feeding the raw series with `cumulative = true` is a different answer, so the flag is read
+        @test drawdowns(x; cumulative = true) != drawdowns(x)
     end
 
     @testset "dims = 2 transposes the answer of dims = 1" begin
@@ -1443,7 +1452,7 @@ end
 #=
 Unit tests for the `scalarise` reduction combinator and its slot-wise helpers.
 These are the shared reducers behind `hrp_scalarised_risk`,
-`herc_intra_cluster_weights`, `herc_cluster_risk` and `near_optimal_centering_risks`; testing them
+`herc_intra_cluster_weights`, `herc_cluster_risk` and `near_optimal_centring_risks`; testing them
 directly means the four reduction rules (sum, max, min, log-sum-exp) are checked
 without needing an optimiser, prior, or solver.
 =#
@@ -1475,7 +1484,7 @@ end
                     log(sum(exp.(gamma * [2.0, 1.0]))) / gamma])
 end
 @testset "scalarise tuples with mixed slots" begin
-    # The NearOptimalCentering frontier shape: (scalar, vector, scalar).
+    # The NearOptimalCentring frontier shape: (scalar, vector, scalar).
     xs = [1.0, 2.0]
     f = x -> (x, [x, 3.0 - x], -x)
     s = PO.scalarise(f, SumScalariser(), xs)
@@ -1530,7 +1539,7 @@ using Clarabel, JuMP, Statistics
 
 # Observation weights that resolve against the returns matrix. It lives at top level because
 # `@testset` expands to a function body, which cannot hold a `struct`.
-struct TrackedDecayWeights <: PortfolioOptimisers.DynamicAbstractWeights end
+struct TrackedDecayWeights <: PortfolioOptimisers.AbstractDynamicWeights end
 function PortfolioOptimisers.get_observation_weights(::TrackedDecayWeights,
                                                      X::PortfolioOptimisers.MatNum;
                                                      dims::Int = 1, kwargs...)
@@ -1556,8 +1565,8 @@ end
                            (SquaredL2Norm(), norm(d, 2)^2 / (T - 1)), (L1Norm(), norm(d, 1) / T),
                            (LpNorm(), norm(d, 3) / cbrt(T - 1)),
                            (LpNorm(; p = 4), norm(d, 4) / (T - 1)^(1 / 4)), (LInfNorm(), norm(d, Inf)))
-            rr = TrackingRiskMeasure(; tr = ReturnsTracking(; w = X * wb), alg = alg)
-            rw = TrackingRiskMeasure(; tr = WeightsTracking(; w = wb), alg = alg)
+            rr = TrackingRiskMeasure(; tr = ReturnsTracking(; B = X * wb), norm = alg)
+            rw = TrackingRiskMeasure(; tr = WeightsTracking(; w = wb), norm = alg)
             @test isapprox(rr(w, X), val; rtol = 1e-12)
             @test isapprox(rw(w, X), val; rtol = 1e-12)
             @test isapprox(expected_risk(rw, w, X), val; rtol = 1e-12)
@@ -1567,9 +1576,9 @@ end
         end
         # With d = 0 the L2 and L1 forms are Cajas's Equations 9.16 and 9.17.
         rt = WeightsTracking(; w = wb)
-        @test isapprox(TrackingRiskMeasure(; tr = rt, alg = L2Norm(; ddof = 0))(w, X),
+        @test isapprox(TrackingRiskMeasure(; tr = rt, norm = L2Norm(; ddof = 0))(w, X),
                        norm(X * wb - X * w, 2) / sqrt(T); rtol = 1e-12)
-        @test isapprox(TrackingRiskMeasure(; tr = rt, alg = L1Norm())(w, X),
+        @test isapprox(TrackingRiskMeasure(; tr = rt, norm = L1Norm())(w, X),
                        sum(abs, X * wb - X * w) / T; rtol = 1e-12)
     end
 
@@ -1588,7 +1597,7 @@ end
         cvar = ConditionalValueatRisk()
         ri = RiskTrackingRiskMeasure(; tr = WeightsTracking(; w = wb), r = sd)
         rd = RiskTrackingRiskMeasure(; tr = WeightsTracking(; w = wb), r = cvar,
-                                     alg = DependentVariableTracking())
+                                     tracking = DependentVariableTracking())
         # The independent standard deviation is Cajas's Equation 9.18.
         @test isapprox(ri(w, X), sqrt(dot(w - wb, pr.sigma, w - wb)); rtol = 1e-12)
         @test isapprox(expected_risk(ri, w, X), ri(w, X); rtol = 1e-14)
@@ -1622,7 +1631,7 @@ end
         @test rs(w, X, fees) == rs(w, X)
         # The dependent functor charges each weight vector its own fee, as the model does.
         rd = RiskTrackingRiskMeasure(; tr = WeightsTracking(; w = wb), r = cvar,
-                                     alg = DependentVariableTracking())
+                                     tracking = DependentVariableTracking())
         @test isapprox(rd(w, X, fees),
                        abs(expected_risk(cvar, w, X, fees) -
                            expected_risk(cvar, wb, X, fees)); rtol = 1e-12)
@@ -1637,7 +1646,7 @@ end
                                                                                          tr = WeightsTracking(;
                                                                                                               w = b),
                                                                                          r = ri,
-                                                                                         alg = alg)
+                                                                                         tracking = alg)
         # A moment measure takes its target from the weight difference, net of the fee of the
         # portfolio, as the model does (#1320).
         lom = factory(LowOrderMoment(), pr)
@@ -1655,9 +1664,9 @@ end
         # estimator it holds, and agrees with the same measure built with the resolved
         # weights (#1319).
         sv = SimpleVariance(; me = nothing)
-        for f in (ow -> LowOrderMoment(; w = ow, mu = pr.mu, alg = SecondMoment()),
+        for f in (ow -> LowOrderMoment(; w = ow, mu = pr.mu, moment = SecondMoment()),
                   ow -> HighOrderMoment(; w = ow, mu = pr.mu, ve = sv),
-                  ow -> HighOrderMoment(; w = ow, mu = pr.mu, alg = FourthMoment()),
+                  ow -> HighOrderMoment(; w = ow, mu = pr.mu, moment = FourthMoment()),
                   ow -> ThirdCentralMoment(; w = ow, mu = pr.mu, ve = SimpleVariance()))
             @test isapprox(track(f(TrackedDecayWeights()))(w, X, fees),
                            track(f(ow))(w, X, fees); rtol = 1e-12)
@@ -1675,22 +1684,22 @@ end
                        abs(cvar(x) - cvar(X * wb2 .- 0.002 * sum(wb2))); rtol = 1e-12)
         # A ratio divides the two results, and a composite of the weights reads no fee.
         cvar10 = ConditionalValueatRisk(; alpha = 0.1)
-        @test isapprox(track(RiskRatio(; r1 = cvar, r2 = cvar10))(w, X, fees),
+        @test isapprox(track(RiskRatio(; num = cvar, den = cvar10))(w, X, fees),
                        cvar(x) / cvar10(x); rtol = 1e-12)
         # Every other ratio decomposes the same way, and a vector side scalarises its scaled
         # measures. The three raised the `ArgumentError` of `risk_input_kind` (#1918).
         rf = 1e-4
-        @test isapprox(track(MeanReturnRiskRatio(; rk = cvar, rf = rf))(w, X, fees),
+        @test isapprox(track(MeanReturnRiskRatio(; r = cvar, rf = rf))(w, X, fees),
                        (mean(x) - rf) / cvar(x); rtol = 1e-12)
         mdd = MaximumDrawdown(; settings = RiskMeasureSettings(; scale = 2.0))
-        @test isapprox(track(MeanReturnRiskRatio(; rk = [cvar, mdd],
+        @test isapprox(track(MeanReturnRiskRatio(; r = [cvar, mdd],
                                                  sca = MaximumScalariser()))(w, X, fees),
                        mean(x) / max(cvar(x), 2 * mdd(x)); rtol = 1e-12)
-        @test isapprox(track(NonOptimisationRiskRatio(; r1 = [MeanReturn(), cvar10],
-                                                      sca1 = MaximumScalariser(),
-                                                      r2 = [cvar, mdd]))(w, X, fees),
+        @test isapprox(track(NonOptimisationRiskRatio(; num = [MeanReturn(), cvar10],
+                                                      num_sca = MaximumScalariser(),
+                                                      den = [cvar, mdd]))(w, X, fees),
                        max(mean(x), cvar10(x)) / (cvar(x) + 2 * mdd(x)); rtol = 1e-12)
-        errr = factory(ExpectedReturnRiskRatio(; rk = cvar, rf = rf), pr)
+        errr = factory(ExpectedReturnRiskRatio(; r = cvar, rf = rf), pr)
         @test isapprox(track(errr)(w, X, fees),
                        (dot(wd, pr.mu) - 0.002 * sum(w) - rf) / cvar(x); rtol = 1e-12)
         vsk = factory(VarianceSkewKurtosis(), prior(HighOrderPriorEstimator(), X))
@@ -1728,7 +1737,8 @@ end
         # benchmark by far more than `err` (#1317).
         err = 1e-5
         sol = optimise(head(RiskTrackingError(; tr = WeightsTracking(; w = wb), r = cvar,
-                                              err = err, alg = DependentVariableTracking())))
+                                              err = err,
+                                              tracking = DependentVariableTracking())))
         @test isa(sol.retcode, OptimisationSuccess)
         rw = expected_risk(cvar, sol.w, X)
         @test rw - rb <= err
@@ -1738,7 +1748,7 @@ end
         for ri in (cvar, factory(StandardDeviation(), pr), factory(LowOrderMoment(), pr))
             rbi = expected_risk(ri, wb, X)
             r = RiskTrackingRiskMeasure(; tr = WeightsTracking(; w = wb), r = ri,
-                                        alg = DependentVariableTracking())
+                                        tracking = DependentVariableTracking())
             sol = optimise(MeanRisk(; r = r, obj = MinimumRisk(),
                                     opt = JuMPOptimiser(; pe = pr, slv = slv)))
             @test isa(sol.retcode, OptimisationSuccess)
@@ -1765,7 +1775,7 @@ end
         @test !rt.r.settings.rke
         # The dependent mode takes a measure whose model is a quadratic expression (#2283).
         @test_logs RiskTrackingRiskMeasure(; tr = WeightsTracking(; w = wb),
-                                           alg = DependentVariableTracking())
+                                           tracking = DependentVariableTracking())
         @test_logs RiskTrackingRiskMeasure(; tr = WeightsTracking(; w = wb))
     end
 
@@ -1773,19 +1783,19 @@ end
         i = [1, 3]
         sd = factory(StandardDeviation(), pr)
         rte = RiskTrackingError(; tr = WeightsTracking(; w = wb), r = sd, err = 0.01,
-                                alg = DependentVariableTracking())
+                                tracking = DependentVariableTracking())
         v = PortfolioOptimisers.port_opt_view(rte, i, X)
         @test v.tr.w == wb[i]
         @test v.r.sigma == pr.sigma[i, i]
         @test v.err == rte.err
-        @test v.alg === rte.alg
+        @test v.tracking === rte.tracking
         rt = RiskTrackingRiskMeasure(; settings = RiskMeasureSettings(; scale = 2.0),
                                      tr = WeightsTracking(; w = wb), r = sd)
         v = PortfolioOptimisers.port_opt_view(rt, i, X)
         @test v.tr.w == wb[i]
         @test v.r.sigma == pr.sigma[i, i]
         @test v.settings === rt.settings
-        @test v.alg === rt.alg
+        @test v.tracking === rt.tracking
         tm = TrackingRiskMeasure(; tr = WeightsTracking(; w = wb))
         @test PortfolioOptimisers.port_opt_view(tm, i).tr.w == wb[i]
     end
@@ -1827,7 +1837,7 @@ end
         @test_throws ArgumentError tm(w, X)
         # A vector benchmark is the series, so it equals a returns series of the same rows.
         bound = po.bind_data_benchmark(tm, rdv)
-        @test bound(w, X) == TrackingRiskMeasure(; tr = ReturnsTracking(; w = bv))(w, X)
+        @test bound(w, X) == TrackingRiskMeasure(; tr = ReturnsTracking(; B = bv))(w, X)
         @test expected_risk(tm, w, rdv) == bound(w, X)
         @test bound(X * w) == bound(w, X)
         @test po.supports_precomputed_returns(bound)
@@ -1858,19 +1868,19 @@ end
         f = factory(rte, pr, slv, nothing, w1)
         @test f.tr.w == w1
         @test f.r.sigma == pr.sigma
-        @test f.err == rte.err && f.alg === rte.alg
+        @test f.err == rte.err && f.tracking === rte.tracking
         f = factory(rte, pr, slv, nothing)
         @test f.tr === rte.tr
         @test f.r.sigma == pr.sigma
         @test factory(rte, w1).tr.w == w1
         @test factory(RiskTrackingError(; tr = fixed, err = 0.01), w1).tr === fixed
         # TrackingRiskMeasure.
-        tm = TrackingRiskMeasure(; tr = moving, alg = L1Norm())
+        tm = TrackingRiskMeasure(; tr = moving, norm = L1Norm())
         @test factory(tm, w1).tr.w == w1
-        @test factory(tm, w1).alg === tm.alg
+        @test factory(tm, w1).norm === tm.norm
         @test factory(tm, pr, slv, nothing, w1).tr.w == w1
         @test factory(TrackingRiskMeasure(; tr = fixed), w1).tr === fixed
-        ret = ReturnsTracking(; w = X * wb)
+        ret = ReturnsTracking(; B = X * wb)
         @test factory(TrackingRiskMeasure(; tr = ret), w1).tr === ret
         # RiskTrackingRiskMeasure.
         rt = RiskTrackingRiskMeasure(; tr = moving, r = StandardDeviation())
@@ -1890,7 +1900,7 @@ end
         @test !PortfolioOptimisers.needs_previous_weights(TrackingRiskMeasure(; tr = fixed))
         @test !PortfolioOptimisers.needs_previous_weights(TrackingRiskMeasure(;
                                                                               tr = ReturnsTracking(;
-                                                                                                   w = X *
+                                                                                                   B = X *
                                                                                                        wb)))
         for Tracker in (RiskTrackingError, RiskTrackingRiskMeasure)
             @test PortfolioOptimisers.needs_previous_weights(Tracker(; tr = moving))
@@ -2273,8 +2283,8 @@ end
             @test_throws DomainError T(; p = 1.0)
             @test_throws DomainError T(; p = 0.5)
         end
-        @test_throws DomainError PowerNormValueatRiskRange(; pa = 1.0)
-        @test_throws DomainError PowerNormValueatRiskRange(; pb = 1.0)
+        @test_throws DomainError PowerNormValueatRiskRange(; p_a = 1.0)
+        @test_throws DomainError PowerNormValueatRiskRange(; p_b = 1.0)
         # As p falls to one, the measure falls to the Conditional Value-at-Risk.
         cv = ConditionalValueatRisk(; alpha = 0.2)(x)
         vs = [prm(x, 0.2, p) for p in (3.0, 2.0, 1.5, 1.1, 1.01, 1.001)]
@@ -2304,7 +2314,7 @@ end
     end
 
     @testset "The range and the drawdown measures read their series" begin
-        r = PowerNormValueatRiskRange(; alpha = 0.2, pa = 2.0, beta = 0.5, pb = 3.0)
+        r = PowerNormValueatRiskRange(; alpha = 0.2, p_a = 2.0, beta = 0.5, p_b = 3.0)
         @test isapprox(r(x), pn_reference(x, 0.2, 2.0) + pn_reference(-x, 0.5, 3.0);
                        rtol = 2e-5)
         y = x[1:200]
@@ -2653,7 +2663,7 @@ function dr_form_optimum(form, X, A, alpha, l, radius, wi; wlb = 0.0,
     @variable(m, lb)
     @variable(m, tau)
     rm = DistributionallyRobustConditionalValueatRisk(; alpha = alpha, l = l, r = radius,
-                                                      alg = alg)
+                                                      formulation = alg)
     keys = (; gu = :gu_, gv = :gv_, gd = :gd_, cgd = :cgd_, e = :e_, cgu_lb = :cgu_lb_,
             cgu_ub = :cgu_ub_, cgv_lb = :cgv_lb_, cgv_ub = :cgv_ub_, ce = :ce_, pa = :pa_,
             ps = :ps_)
@@ -2961,11 +2971,11 @@ end
 
     @testset "The two formulations of the exceedance rows have one optimum (#2799)" begin
         has(sol, k) = haskey(sol.model, k)
-        @test DistributionallyRobustConditionalValueatRisk().alg ===
+        @test DistributionallyRobustConditionalValueatRisk().formulation ===
               InlineDifferenceRobustTail()
-        @test DistributionallyRobustConditionalDrawdownatRisk().alg ===
+        @test DistributionallyRobustConditionalDrawdownatRisk().formulation ===
               InlineDifferenceRobustTail()
-        @test DistributionallyRobustConditionalValueatRiskRange().alg ===
+        @test DistributionallyRobustConditionalValueatRiskRange().formulation ===
               InlineDifferenceRobustTail()
         p = pweights(collect(range(0.2, 1.0; length = size(X, 1))))
         long = JuMPOptimiser(; pe = pr, slv = slv)
@@ -2978,7 +2988,8 @@ end
             sols = map((InlineDifferenceRobustTail(), AuxiliaryDifferenceRobustTail())) do alg
                 return optimise(MeanRisk(;
                                          r = R(; alpha = 0.05, l = 1.0, r = 1e-3, w = wi,
-                                               alg = alg), obj = MinimumRisk(), opt = opt))
+                                               formulation = alg), obj = MinimumRisk(),
+                                         opt = opt))
             end
             si, sd = sols
             @test isapprox(JuMP.value(si.model[:risk]), JuMP.value(sd.model[:risk]);
@@ -2998,7 +3009,7 @@ end
         end
         # Both tails of a range read the formulation of the range.
         rg(alg) = DistributionallyRobustConditionalValueatRiskRange(; beta = 0.1, l_b = 2.0,
-                                                                    alg = alg)
+                                                                    formulation = alg)
         si = min_risk(rg(InlineDifferenceRobustTail()))
         sd = min_risk(rg(AuxiliaryDifferenceRobustTail()))
         @test isapprox(JuMP.value(si.model[:risk]), JuMP.value(sd.model[:risk]);
@@ -3014,7 +3025,7 @@ end
         Xn[5, 2] = -1.5
         sol = optimise(MeanRisk(;
                                 r = DistributionallyRobustConditionalValueatRisk(;
-                                                                                 alg = AuxiliaryDifferenceRobustTail()),
+                                                                                 formulation = AuxiliaryDifferenceRobustTail()),
                                 obj = MinimumRisk(),
                                 opt = JuMPOptimiser(; pe = prior(EmpiricalPrior(), Xn),
                                                     slv = slv)))
@@ -3073,26 +3084,26 @@ using Clarabel, JuMP, Statistics
         # A target stated on the net series takes no fee.
         @test iszero(mtf(nothing, per))
         @test iszero(mtf(0.001, per))
-        @test iszero(mtf(MeanCentering(), per))
+        @test iszero(mtf(MeanCentring(), per))
     end
 
     @testset "the prior mean agrees with the mean of the net series" begin
         # `mu` is the sample mean, so the net mean of the prior is the mean of the net series,
         # on either clock of the one-off terms.
         for fees in (nothing, per, fixed, amort)
-            for r in (LowOrderMoment(), LowOrderMoment(; alg = MeanAbsoluteDeviation()),
-                      LowOrderMoment(; alg = SecondMoment()),
-                      LowOrderMoment(; alg = SecondMoment(; alg1 = SemiMoment())),
-                      HighOrderMoment(; alg = ThirdLowerMoment()),
-                      HighOrderMoment(; alg = FourthMoment()), ThirdCentralMoment())
+            for r in (LowOrderMoment(), LowOrderMoment(; moment = MeanAbsoluteDeviation()),
+                      LowOrderMoment(; moment = SecondMoment()),
+                      LowOrderMoment(; moment = SecondMoment(; deviation = DownsideDeviation())),
+                      HighOrderMoment(; moment = ThirdLowerMoment()),
+                      HighOrderMoment(; moment = FourthMoment()), ThirdCentralMoment())
                 @test isapprox(factory(r, pr)(w, X, fees), r(w, X, fees); rtol = 1e-10)
             end
             @test isapprox(MedianAbsoluteDeviation(; mu = mu)(w, X, fees),
-                           MedianAbsoluteDeviation(; mu = MeanCentering())(w, X, fees);
+                           MedianAbsoluteDeviation(; mu = MeanCentring())(w, X, fees);
                            rtol = 1e-10)
         end
         # A per period fee cancels from every deviation of a per-asset target.
-        r = factory(LowOrderMoment(; alg = MeanAbsoluteDeviation()), pr)
+        r = factory(LowOrderMoment(; moment = MeanAbsoluteDeviation()), pr)
         @test isapprox(r(w, X, per), r(w, X); rtol = 1e-12)
         # A scalar target is a threshold on the net series, so the fee moves the value.
         x = X * w .- 0.002
@@ -3104,10 +3115,10 @@ using Clarabel, JuMP, Statistics
         tn = Turnover(; w = fill(0.25, N), val = 0.001)
         for fees in (per, Fees(; l = 0.002, tn = tn))
             for (r, p) in ((LowOrderMoment(), pr),
-                           (LowOrderMoment(; alg = MeanAbsoluteDeviation()), pr),
-                           (LowOrderMoment(; alg = SecondMoment()), pr),
-                           (LowOrderMoment(; alg = SecondMoment(; alg1 = SemiMoment())), pr),
-                           (LowOrderMoment(; alg = MeanAbsoluteDeviation(), mu = mu), pr),
+                           (LowOrderMoment(; moment = MeanAbsoluteDeviation()), pr),
+                           (LowOrderMoment(; moment = SecondMoment()), pr),
+                           (LowOrderMoment(; moment = SecondMoment(; deviation = DownsideDeviation())),
+                            pr), (LowOrderMoment(; moment = MeanAbsoluteDeviation(), mu = mu), pr),
                            (LowOrderMoment(; mu = VectorScalar(mu, 0.0)), pr),
                            (LowOrderMoment(; mu = 0.0), pr), (Kurtosis(), prh))
                 sol = optimise(MeanRisk(; r = r, obj = MinimumRisk(),
@@ -3180,7 +3191,7 @@ end
                 (value(res.model[:risk]), expected_risk(factory(r, pr), res.w, X), res.w)
             end
         for alg in (QuadraticRiskExpression(), SquaredSOCRiskExpression())
-            m, v, wo = model_and_value(Variance(; alg = alg))
+            m, v, wo = model_and_value(Variance(; formulation = alg))
             @test isapprox(m, v; rtol = 1e-6)
             @test v ≈ dot(wo, pr.sigma * wo)
         end
@@ -3193,7 +3204,9 @@ end
         for alg in
             (QuadraticRiskExpression(), SquaredSOCRiskExpression(), RSOCRiskExpression(),
              SOCRiskExpression())
-            m, v, _ = model_and_value(LowOrderMoment(; alg = SecondMoment(; alg2 = alg)))
+            m, v, _ = model_and_value(LowOrderMoment(;
+                                                     moment = SecondMoment(;
+                                                                           formulation = alg)))
             @test isapprox(m, v; rtol = 1e-6)
             vals[typeof(alg)] = v
         end
@@ -3257,7 +3270,8 @@ end
         @test PO.ucs_variance(ell, S, w) > ell_primal(true)
         # The set names its own centre, and `sigma` is the fallback.
         ellc = EllipsoidalUncertaintySet(; sigma = Om, k = 0.05,
-                                         class = SigmaUncertaintySetClass(), val = 2 .* S)
+                                         class = SigmaUncertaintySetClass(),
+                                         centre = 2 .* S)
         @test PO.ucs_variance(ellc, S, w) ≈ PO.ucs_variance(ell, 2 .* S, w)
         # Norm ball of orders 2, Inf and 1: the radius times the dual norm of the exposure.
         Lb = randn(rng, N^2, 3) .* 1e-3
@@ -3334,7 +3348,7 @@ end
         usv = UncertaintySetVariance(; ucs = box, sigma = S,
                                      settings = RiskMeasureSettings(; ub = 1.0,
                                                                     scale = 2.0))
-        # Each copy keeps the set, and the method of every `RiskMeasure` makes it.
+        # Each copy keeps the set, and the method of every `AbstractRiskMeasure` makes it.
         a = PO.no_bounds_risk_measure(usv)
         @test a isa UncertaintySetVariance && a.ucs === box && a.sigma === S
         @test isnothing(a.settings.ub) && a.settings.scale == 2 && a.settings.rke
@@ -3445,12 +3459,12 @@ end
         un = DeltaUncertaintySet(; pe = EmpiricalPrior())
         usv = UncertaintySetVariance(; ucs = un)
         art = ArithmeticReturn(; ucs = un)
-        @test PO.reader_frames(ExpectedReturn(; rt = art), "r", false).raw ==
-              ["r.rt.ucs.pe"]
-        @test PO.reader_frames(ExpectedReturnRiskRatio(; rt = art, rk = usv), "r", false).raw ==
-              ["r.rt.ucs.pe", "r.rk.ucs.pe"]
-        @test PO.reader_frames(MeanReturnRiskRatio(; rk = usv), "r", false).raw ==
-              ["r.rk.ucs.pe"]
+        @test PO.reader_frames(ExpectedReturn(; ret = art), "r", false).raw ==
+              ["r.ret.ucs.pe"]
+        @test PO.reader_frames(ExpectedReturnRiskRatio(; ret = art, r = usv), "r", false).raw ==
+              ["r.ret.ucs.pe", "r.r.ucs.pe"]
+        @test PO.reader_frames(MeanReturnRiskRatio(; r = usv), "r", false).raw ==
+              ["r.r.ucs.pe"]
         @test noframes(PO.reader_frames(ExpectedReturn(), "r", false))
         # The `pe` of a moment measure fits on the returns of the Prior Result that the
         # measure receives, so it states no source of its own. `Skewness` and `Kurtosis`
@@ -3477,22 +3491,22 @@ end
 # observations with positive weight. The models are checked against the functors.
 using Clarabel, JuMP
 
-# A `DynamicAbstractWeights` that resolves to one weight too many, and one that resolves to a
+# An `AbstractDynamicWeights` that resolves to one weight too many, and one that resolves to a
 # negative weight. Neither has values when the constructor runs, so evaluation must catch them.
-struct LongObsWeights09p <: PortfolioOptimisers.DynamicAbstractWeights end
+struct LongObsWeights09p <: PortfolioOptimisers.AbstractDynamicWeights end
 function PortfolioOptimisers.get_observation_weights(::LongObsWeights09p,
                                                      X::PortfolioOptimisers.VecNum_MatNum;
                                                      kwargs...)
     return pweights(ones(size(X, 1) + 1))
 end
-struct NegativeObsWeights09p <: PortfolioOptimisers.DynamicAbstractWeights end
+struct NegativeObsWeights09p <: PortfolioOptimisers.AbstractDynamicWeights end
 function PortfolioOptimisers.get_observation_weights(::NegativeObsWeights09p,
                                                      X::PortfolioOptimisers.VecNum_MatNum;
                                                      kwargs...)
     return pweights([-1.0; ones(size(X, 1) - 1)])
 end
-# A `DynamicAbstractWeights` that resolves to zeros on every window (#2708).
-struct ZeroObsWeights09p <: PortfolioOptimisers.DynamicAbstractWeights end
+# An `AbstractDynamicWeights` that resolves to zeros on every window (#2708).
+struct ZeroObsWeights09p <: PortfolioOptimisers.AbstractDynamicWeights end
 function PortfolioOptimisers.get_observation_weights(::ZeroObsWeights09p,
                                                      X::PortfolioOptimisers.VecNum_MatNum;
                                                      kwargs...)
@@ -3822,7 +3836,7 @@ end
         @test owa_cvar(10, 1) == fill(-0.1, 10)
         @test owa_cvar(10, 1.0) ==
               OrderedWeightsArrayConditionalValueatRisk(; alpha = 1.0)(10)
-        @test owa_cvarrg(10; alpha = 1, beta = 1) == zeros(10)
+        @test owa_cvar_rg(10; alpha = 1, beta = 1) == zeros(10)
         @test owa_wcvar(10, [0.5, 1.0], [0.5, 0.5]) ≈
               0.5 * owa_cvar(10, 0.5) + 0.5 * owa_cvar(10, 1.0)
         w = owa_tg(10; alpha = 1)

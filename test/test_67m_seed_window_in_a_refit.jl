@@ -44,19 +44,19 @@ forecaster that folds keeps it, which `test_42e_blend_online.jl` measures agains
         end
         # The variance estimator of the implied volatilities is a field of an algorithm.
         iv(w) = ImpliedVolatility(; ppy = 252,
-                                  alg = ImpliedVolatilityRegression(; ve = ve_of(w)))
+                                  predictor = ImpliedVolatilityRegression(; ve = ve_of(w)))
         @test refused(w -> ForecastTracking(;
                                             me = PriorExpectedReturns(;
                                                                       pe = EmpiricalPrior(;
                                                                                           ce = iv(w)))),
-                      "me.pe.ce.alg.ve.rule")
+                      "me.pe.ce.predictor.ve.rule")
         # The rolling window gives the numbers that the seed window gave.
         X = 0.01 .* randn(StableRNG(3_164), 40, 3)
         @test PO.mean(again(seed), X) == PO.mean(again(roll), X)
         # The regression target of this statistic reads the assets of one row, and no window
         # over the rows, so the rule takes it as a forecaster and as a scale.
-        trend = KernelTrendPattern(; tgt = ElasticNet(; ve = ve_of(seed)))
-        me = PriceLevelExpectedReturns(; alg = trend)
+        trend = KernelTrendPattern(; target = ElasticNet(; ve = ve_of(seed)))
+        me = PriceLevelExpectedReturns(; stat = trend)
         @test ForecastReversion(; me = me, scale = trend).scale === trend
     end
 
@@ -67,17 +67,17 @@ forecaster that folds keeps it, which `test_42e_blend_online.jl` measures agains
                                                     ForecastTracking(; me = again(w))]),
                       "me.pe.me.rule")
         @test refused(w -> FollowTheLeadingHistory(;
-                                                   alg = MirrorDescent(;
-                                                                       obj = RiskLoss(;
-                                                                                      pe = prior_of(w)))),
+                                                   rule = MirrorDescent(;
+                                                                        obj = RiskLoss(;
+                                                                                       pe = prior_of(w)))),
                       "pe.me.rule")
     end
 
     @testset "The Risk Loss" begin
         @test refused(w -> RiskLoss(; pe = prior_of(w)), "pe.me.rule")
-        moment(w) = LowOrderMoment(; alg = SecondMoment(; ve = ve_of(w)))
-        @test refused(w -> RiskLoss(; r = moment(w)), "r.alg.ve.rule")
-        @test refused(w -> RiskLoss(; r = [Variance(), moment(w)]), "r[2].alg.ve.rule")
+        moment(w) = LowOrderMoment(; moment = SecondMoment(; ve = ve_of(w)))
+        @test refused(w -> RiskLoss(; r = moment(w)), "r.moment.ve.rule")
+        @test refused(w -> RiskLoss(; r = [Variance(), moment(w)]), "r[2].moment.ve.rule")
         ucs(w) = UncertaintySetVariance(; ucs = NormalUncertaintySet(; pe = prior_of(w)))
         @test refused(w -> RiskLoss(; r = ucs(w)), "r.ucs.pe.me.rule")
         # The window of a Descriptor or of `cre` belongs to one observation. The walk enters each
@@ -85,14 +85,15 @@ forecaster that folds keeps it, which `test_42e_blend_online.jl` measures agains
         cap = CompositeExposure(; descriptors = [LogMarketCap()], family = "style")
         vol(w) = CompositeExposure(; family = "style",
                                    descriptors = [ExpWeightedVolatility(; ce = ve_of(w))])
-        cre(w) = CrossSectionalTargetRegression(; alg = UncheckedSolve(),
-                                                tgt = ElasticNet(; ve = ve_of(w)))
-        csfp(factor; kw...) = CrossSectionalFactorPrior(; minra = 5,
+        cre(w) = CrossSectionalTargetRegression(; solve = UncheckedSolve(),
+                                                target = ElasticNet(; ve = ve_of(w)))
+        csfp(factor; kw...) = CrossSectionalFactorPrior(; min_assets = 5,
                                                         factors = ["style" => factor],
                                                         kw...)
         @test refused(w -> RiskLoss(; pe = csfp(vol(w))),
                       "pe.factors[1].descriptors[1].ce.rule")
-        @test refused(w -> RiskLoss(; pe = csfp(cap; cre = cre(w))), "pe.cre.tgt.ve.rule")
+        @test refused(w -> RiskLoss(; pe = csfp(cap; cre = cre(w))),
+                      "pe.cre.target.ve.rule")
         # A step builds the loss again, so a tree with no seed window costs nothing.
         for slots in ((; r = Variance(), pe = EmpiricalPrior()),
                       (; pe = EmpiricalPrior(), cbe = PO.ConstraintBlock(), r = nothing, ret = nothing))
@@ -108,8 +109,8 @@ forecaster that folds keeps it, which `test_42e_blend_online.jl` measures agains
         ub = RiskMeasureSettings(; ub = 0.1)
         @test refused(w -> set(;
                                r = LowOrderMoment(; settings = ub,
-                                                  alg = SecondMoment(; ve = ve_of(w)))),
-                      "r.alg.ve.rule")
+                                                  moment = SecondMoment(; ve = ve_of(w)))),
+                      "r.moment.ve.rule")
         ucs(w) = NormalUncertaintySet(; pe = prior_of(w))
         @test refused(w -> set(; ret = ArithmeticReturn(; ucs = ucs(w))),
                       "ret.ucs.pe.me.rule")
@@ -126,8 +127,8 @@ forecaster that folds keeps it, which `test_42e_blend_online.jl` measures agains
         @test refused(w -> ftl(prior_of(w)), "opt.opt.pe.me.rule")
         @test refused(w -> ftl(EmpiricalPrior(); fb = leader(prior_of(w))),
                       "opt.fb.opt.pe.me.rule")
-        # The clusterer reads the entries of the windows of one step, and no row of the head.
-        sel = ClusterMatch(; clusterer = ClustersEstimator(; ce = ce_of(seed)))
+        # The cle reads the entries of the windows of one step, and no row of the head.
+        sel = ClusterMatch(; cle = ClustersEstimator(; ce = ce_of(seed)))
         @test FollowTheLeader(; sel = sel).sel === sel
     end
 
@@ -144,7 +145,7 @@ forecaster that folds keeps it, which `test_42e_blend_online.jl` measures agains
                       "pe.val.me.rule")
         # A function has no value before its fold, so the fold refuses it.
         head = PO.OnlinePortfolioSelection(;
-                                           alg = ftl(TimeDependent(ctx -> prior_of(seed))))
+                                           rule = ftl(TimeDependent(ctx -> prior_of(seed))))
         rd = ReturnsResult(; nx = ["A", "B", "C"], X = 0.01 .* randn(StableRNG(2), 40, 3),
                            ts = Date(2020, 1, 1) .+ Day.(0:39))
         for cv in

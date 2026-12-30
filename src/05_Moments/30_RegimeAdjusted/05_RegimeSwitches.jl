@@ -354,13 +354,13 @@ On a case of iid Normal returns at 8 assets, an equicorrelation of 0.9, a half-l
 
 # Constructors
 
-    RefuseIndefiniteWarmUp() -> RefuseIndefiniteWarmUp
+    RefuseIndefiniteWarmup() -> RefuseIndefiniteWarmup
 
 # Examples
 
 ```jldoctest
 julia> PortfolioTarget().indefinite
-RefuseIndefiniteWarmUp()
+RefuseIndefiniteWarmup()
 ```
 
 # Related
@@ -370,13 +370,13 @@ RefuseIndefiniteWarmUp()
   - [`ScoreIndefiniteBlock`](@ref)
   - [`indefinite_block`](@ref)
 """
-struct RefuseIndefiniteWarmUp <: AbstractIndefiniteBlockRule end
+struct RefuseIndefiniteWarmup <: AbstractIndefiniteBlockRule end
 """
 $(DocStringExtensions.TYPEDEF)
 
 Clips the eigenvalues of the correlation of a covariance block at zero, keeps the variances, and scores the direction on the clipped block, at every count.
 
-The clip is the one that [`regime_adjusted_covariance`](@ref) applies to the report, [`restore_psd!`](@ref). A block that has a Cholesky factor is kept as it is, so the rule costs one Cholesky factor per row, and one eigendecomposition only where the block is not positive definite. It moves the statistic of a panel with a holiday or a late listing in the steady state too, where the block need not be positive semidefinite. On the case of iid Normal returns of [`RefuseIndefiniteWarmUp`](@ref), the largest regime state was 9.7, against 9.3 where the block was scored as it is.
+The clip is the one that [`regime_adjusted_covariance`](@ref) applies to the report, [`restore_psd!`](@ref). A block that has a Cholesky factor is kept as it is, so the rule costs one Cholesky factor per row, and one eigendecomposition only where the block is not positive definite. It moves the statistic of a panel with a holiday or a late listing in the steady state too, where the block need not be positive semidefinite. On the case of iid Normal returns of [`RefuseIndefiniteWarmup`](@ref), the largest regime state was 9.7, against 9.3 where the block was scored as it is.
 
 # Constructors
 
@@ -392,7 +392,7 @@ ClipIndefiniteBlock()
 # Related
 
   - [`AbstractIndefiniteBlockRule`](@ref)
-  - [`RefuseIndefiniteWarmUp`](@ref)
+  - [`RefuseIndefiniteWarmup`](@ref)
   - [`ScoreIndefiniteBlock`](@ref)
   - [`indefinite_block`](@ref)
 """
@@ -402,7 +402,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Scores a covariance block as it is, positive definite or not.
 
-A direction whose variance is at or below `min_val` is still refused, as [`regime_statistic`](@ref) states. A direction with a small positive variance on an indefinite block scores a large statistic, which the clip `regime_lohi_mult` of the estimator bounds where it is set.
+A direction whose variance is at or below `min_val` is still refused, as [`regime_statistic`](@ref) states. A direction with a small positive variance on an indefinite block scores a large statistic, which the clip `regime_mult_bounds` of the estimator bounds where it is set.
 
 # Constructors
 
@@ -418,13 +418,13 @@ ScoreIndefiniteBlock()
 # Related
 
   - [`AbstractIndefiniteBlockRule`](@ref)
-  - [`RefuseIndefiniteWarmUp`](@ref)
+  - [`RefuseIndefiniteWarmup`](@ref)
   - [`ClipIndefiniteBlock`](@ref)
   - [`indefinite_block`](@ref)
 """
 struct ScoreIndefiniteBlock <: AbstractIndefiniteBlockRule end
 """
-    indefinite_block(::RefuseIndefiniteWarmUp, C::MatNum, young::Bool)
+    indefinite_block(::RefuseIndefiniteWarmup, C::MatNum, young::Bool)
     indefinite_block(::ClipIndefiniteBlock, C::MatNum, young::Bool)
     indefinite_block(::ScoreIndefiniteBlock, C::MatNum, young::Bool)
 
@@ -437,14 +437,14 @@ The covariance block that the portfolio regime statistic reads.
 
 # Returns
 
-  - `block::Option{<:MatNum}`: `nothing` under [`RefuseIndefiniteWarmUp`](@ref) where the block is young and has an eigenvalue below ``-n \\epsilon`` times the largest in size, and `C` else. A singular block, such as a block of fewer observations than assets, is kept: each direction reads a true variance on it. A copy of `C` with the clip of [`restore_psd!`](@ref) under [`ClipIndefiniteBlock`](@ref). `C` under [`ScoreIndefiniteBlock`](@ref).
+  - `block::Option{<:MatNum}`: `nothing` under [`RefuseIndefiniteWarmup`](@ref) where the block is young and has an eigenvalue below ``-n \\epsilon`` times the largest in size, and `C` else. A singular block, such as a block of fewer observations than assets, is kept: each direction reads a true variance on it. A copy of `C` with the clip of [`restore_psd!`](@ref) under [`ClipIndefiniteBlock`](@ref). `C` under [`ScoreIndefiniteBlock`](@ref).
 
 # Related
 
   - [`AbstractIndefiniteBlockRule`](@ref)
   - [`PortfolioTarget`](@ref)
 """
-function indefinite_block(::RefuseIndefiniteWarmUp, C::MatNum, young::Bool)
+function indefinite_block(::RefuseIndefiniteWarmup, C::MatNum, young::Bool)
     if !young || LinearAlgebra.issuccess(LinearAlgebra.cholesky(LinearAlgebra.Symmetric(C);
                                                                 check = false))
         return C
@@ -461,7 +461,7 @@ function indefinite_block(::ScoreIndefiniteBlock, C::MatNum, ::Bool)
     return C
 end
 export ExactDebias, LawDebias, OwnVolatility, VolatilityBeforeUpdate,
-       BiasCorrectedVolatility, RefuseIndefiniteWarmUp, ClipIndefiniteBlock,
+       BiasCorrectedVolatility, RefuseIndefiniteWarmup, ClipIndefiniteBlock,
        ScoreIndefiniteBlock
 public debiases, reads_dependence, hac_standardised_row, correlation_variance,
        indefinite_block

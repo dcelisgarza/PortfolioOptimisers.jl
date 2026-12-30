@@ -953,7 +953,7 @@ function failed_window_weights(pr::AbstractPricesResult)
     return failed_hold_weights(TimeSeries.values(pr.X))
 end
 """
-    empty_window_answer(opt, w::VecNum) -> OptimisationResult
+    empty_window_answer(opt, w::VecNum) -> AbstractOptimisationResult
 
 Return the answer of the optimiser of a pipeline whose window kept no row.
 
@@ -975,7 +975,7 @@ A failure is a [`NaiveOptimisationResult`](@ref) with an [`OptimisationFailure`]
 
 # Returns
 
-  - `res::OptimisationResult`: The answer.
+  - `res::AbstractOptimisationResult`: The answer.
 
 # Related
 
@@ -983,20 +983,22 @@ A failure is a [`NaiveOptimisationResult`](@ref) with an [`OptimisationFailure`]
   - [`walk_fallbacks`](@ref)
   - [`optimise`](@ref)
 """
-function empty_window_answer(::Any, w::VecNum)::OptimisationResult
+function empty_window_answer(::Any, w::VecNum)::AbstractOptimisationResult
     return NaiveOptimisationResult(; pr = nothing, wb = nothing,
                                    retcode = OptimisationFailure(;
                                                                  res = "the ObservationWindow step keeps no row of the data, so the optimiser has no observation to fit."),
                                    w = w, fb = nothing)
 end
-function empty_window_answer(res::OptimisationResult, ::VecNum)::OptimisationResult
+function empty_window_answer(res::AbstractOptimisationResult,
+                             ::VecNum)::AbstractOptimisationResult
     return res
 end
-function empty_window_answer(p::Pipeline, w::VecNum)::OptimisationResult
+function empty_window_answer(p::Pipeline, w::VecNum)::AbstractOptimisationResult
     return empty_window_answer(step_estimator(p.steps[end]), w)
 end
-function empty_window_answer(opt::OptimisationEstimator, w::VecNum)::OptimisationResult
-    return walk_fallbacks(x -> if isa(x, OptimisationResult)
+function empty_window_answer(opt::AbstractPortfolioOptimiser,
+                             w::VecNum)::AbstractOptimisationResult
+    return walk_fallbacks(x -> if isa(x, AbstractOptimisationResult)
                               x
                           else
                               empty_window_answer(nothing, w)

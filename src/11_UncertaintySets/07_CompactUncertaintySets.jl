@@ -45,7 +45,7 @@ $(DocStringExtensions.FIELDS)
         C::VecNum,
         Q::MatNum,
         R::MatNum = zeros(eltype(Q), 0, size(Q, 2)),
-        val::Option{<:MatNum} = nothing
+        centre::Option{<:MatNum} = nothing
     ) -> CompactCovarianceUncertaintySet
 
 Keywords correspond to the struct's fields.
@@ -58,7 +58,7 @@ Keywords correspond to the struct's fields.
   - `all(isfinite, Q)`.
   - `size(Q, 1) == length(C)`.
   - `all(isfinite, R)` and `size(R, 2) == size(Q, 2)`.
-  - If `val` is provided: `size(val, 1) == size(val, 2) == length(C)`.
+  - If `centre` is provided: `size(centre, 1) == size(centre, 2) == length(C)`.
 
 # Examples
 
@@ -66,11 +66,11 @@ Keywords correspond to the struct's fields.
 julia> CompactCovarianceUncertaintySet(; kappa = 2.0, C = [1.0, 1.0],
                                        Q = reshape([1.0, 0.0], 2, 1))
 CompactCovarianceUncertaintySet
-  kappa ┼ Float64: 2.0
-      C ┼ Vector{Float64}: [1.0, 1.0]
-      Q ┼ 2×1 Matrix{Float64}
-      R ┼ 0×1 Matrix{Float64}
-    val ┴ nothing
+   kappa ┼ Float64: 2.0
+       C ┼ Vector{Float64}: [1.0, 1.0]
+       Q ┼ 2×1 Matrix{Float64}
+       R ┼ 0×1 Matrix{Float64}
+  centre ┴ nothing
 ```
 
 # Related
@@ -104,13 +104,11 @@ CompactCovarianceUncertaintySet
     """
     $(field_dict[:val_ucs])
     """
-    val
+    centre
     function CompactCovarianceUncertaintySet(kappa::Number, C::VecNum, Q::MatNum, R::MatNum,
-                                             val::Option{<:MatNum})
-        @argcheck(!isa(kappa, Bool),
-                  ArgumentError("kappa is a radius, so it must be a number and not a Bool. Got\nkappa => $kappa."))
-        @argcheck(isfinite(kappa) && kappa >= zero(kappa),
-                  DomainError(kappa, "kappa must be finite and >= 0"))
+                                             centre::Option{<:MatNum})
+        assert_radius_not_bool(kappa, :kappa)
+        assert_nonempty_nonneg_finite_val(kappa, :kappa)
         @argcheck(!isempty(C), IsEmptyError("C cannot be empty"))
         @argcheck(all(isfinite, C), IsNonFiniteError("all entries of C must be finite"))
         @argcheck(all(x -> x >= zero(x), C),
@@ -121,19 +119,20 @@ CompactCovarianceUncertaintySet
         @argcheck(all(isfinite, R), IsNonFiniteError("all entries of R must be finite"))
         @argcheck(size(R, 2) == size(Q, 2),
                   DimensionMismatch("R ($(size(R, 2)) columns) must match Q ($(size(Q, 2)))"))
-        if isa(val, MatNum)
-            assert_matrix_issquare(val, :val)
-            @argcheck(size(val, 1) == length(C),
-                      DimensionMismatch("val ($(size(val, 1))) must match C ($(length(C)))"))
+        if isa(centre, MatNum)
+            assert_matrix_issquare(centre, :centre)
+            @argcheck(size(centre, 1) == length(C),
+                      DimensionMismatch("centre ($(size(centre, 1))) must match C ($(length(C)))"))
         end
-        return new{typeof(kappa), typeof(C), typeof(Q), typeof(R), typeof(val)}(kappa, C, Q,
-                                                                                R, val)
+        return new{typeof(kappa), typeof(C), typeof(Q), typeof(R), typeof(centre)}(kappa, C,
+                                                                                   Q, R,
+                                                                                   centre)
     end
 end
 function CompactCovarianceUncertaintySet(; kappa::Number, C::VecNum, Q::MatNum,
                                          R::MatNum = zeros(eltype(Q), 0, size(Q, 2)),
-                                         val::Option{<:MatNum} = nothing)::CompactCovarianceUncertaintySet
-    return CompactCovarianceUncertaintySet(kappa, C, Q, R, val)
+                                         centre::Option{<:MatNum} = nothing)::CompactCovarianceUncertaintySet
+    return CompactCovarianceUncertaintySet(kappa, C, Q, R, centre)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -153,7 +152,7 @@ The radius passes through unchanged. The projection of a set keeps its radius, s
  1. Mark the rows of the basis that `i` drops and that are not zero. A zero row adds nothing to the Gram matrix. The rows outside an Investable Mask are zero, so the view at the mask of a set that [`expand_investable_ucs`](@ref) wrote recovers the fitted set exactly.
  2. Stack the marked rows of `risk_ucs.Q` on `risk_ucs.R`, the factor of the rows that an earlier view dropped. When no row is marked, keep `risk_ucs.R` as `R`. Otherwise take the triangular factor of the `LinearAlgebra.qr` of the stack as `R`. The Gram matrix of `R` is the Gram matrix of the stack, so a view of a view stays exact.
  3. Take `view(risk_ucs.C, i)` and `view(risk_ucs.Q, i, :)`, the diagonal of the metric square root and the rows of the basis at the selected assets.
- 4. Take `nothing_scalar_array_view(risk_ucs.val, i)`, the nominal covariance restricted to the same assets on both axes. A `nothing` passes through unchanged.
+ 4. Take `nothing_scalar_array_view(risk_ucs.centre, i)`, the nominal covariance restricted to the same assets on both axes. A `nothing` passes through unchanged.
  5. Build a [`CompactCovarianceUncertaintySet`](@ref) from the four, with `kappa` unchanged.
 
 # Arguments
@@ -188,7 +187,8 @@ function port_opt_view(risk_ucs::CompactCovarianceUncertaintySet, i,
     return CompactCovarianceUncertaintySet(; kappa = risk_ucs.kappa,
                                            C = view(risk_ucs.C, i), Q = view(Q, i, :),
                                            R = R,
-                                           val = nothing_scalar_array_view(risk_ucs.val, i))
+                                           centre = nothing_scalar_array_view(risk_ucs.centre,
+                                                                              i))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -201,7 +201,7 @@ The expansion is the inverse of [`port_opt_view`](@ref). The view leaves a zero 
 
  1. Allocate a zero frame of `length(imsk)` rows and `size(set.Q, 2)` columns. Write `set.Q` at the rows that the mask keeps. This frame is `Q`.
  2. Allocate a zero vector of `length(imsk)` entries. Write `set.C` at the same rows. This vector is `C`.
- 3. Build a [`CompactCovarianceUncertaintySet`](@ref) from the two, with `kappa` and `R` unchanged and `pr.sigma` as `val`. A zero row adds nothing to the Gram matrix of the basis, so `R` stays the factor of the rows that a view dropped.
+ 3. Build a [`CompactCovarianceUncertaintySet`](@ref) from the two, with `kappa` and `R` unchanged and `pr.sigma` as `centre`. A zero row adds nothing to the Gram matrix of the basis, so `R` stays the factor of the rows that a view dropped.
 
 # Arguments
 
@@ -227,7 +227,7 @@ function expand_investable_ucs(set::CompactCovarianceUncertaintySet, imsk::BitVe
     C = zeros(eltype(set.C), N)
     C[imsk] = set.C
     return CompactCovarianceUncertaintySet(; kappa = set.kappa, C = C, Q = Q, R = set.R,
-                                           val = pr.sigma)
+                                           centre = pr.sigma)
 end
 """
     mu_ucs(uc::CompactCovarianceUncertaintySet, args...; kwargs...)

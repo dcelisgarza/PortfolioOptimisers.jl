@@ -20,7 +20,7 @@ Asset-space MIP constraints: indicators gate the portfolio weights `w` directly.
 
 The space carries two Model State namespaces. The rows of one call, such as the gates of its bounds, its thresholds and its cardinality, take `prefix`. The big-M constant that they read takes it too ([`mip_ss_space`](@ref)). The bits of the weights take `owner`, the namespace that owns the weights under `prefix` ([`weights_prefix`](@ref)), because one bit for each asset is a fact of the weights and not of one call. [`mip_bit_space`](@ref) gives the space of the bits. With the empty `prefix` of a head, both are empty, and the model keys are the bare names (`:ib`, `:i_mip`, `:w_mip_lt`, ...).
 
-A [`CustomJuMPConstraint`](@ref) that gates a row with a binary passes `AssetMIPSpace(prefix)` to [`declare_mip_gate!`](@ref), with a `prefix` of its own, such as `:pick_`, so that the keys of its binaries and gates do not collide with the keys of the library.
+An [`AbstractCustomJuMPConstraint`](@ref) that gates a row with a binary passes `AssetMIPSpace(prefix)` to [`declare_mip_gate!`](@ref), with a `prefix` of its own, such as `:pick_`, so that the keys of its binaries and gates do not collide with the keys of the library.
 
 # Constructors
 
@@ -421,8 +421,8 @@ function serves_mip_kind(::LongShortIndicators, ::Type{<:AbstractMIPIndicators})
     return true
 end
 """
-    mip_indicators!(model::JuMP.Model, sp::AbstractMIPSpace, kind::Type{<:AbstractMIPIndicators}, wb::WeightBounds, wx::VecNum, ss::Option{<:Num_BoundBigM})
-    mip_indicators!(model::JuMP.Model, sp::AssetMIPSpace, kind::Type{<:AbstractMIPIndicators}, wb::WeightBounds, wx::VecNum, ss::Option{<:Num_BoundBigM})
+    mip_indicators!(model::JuMP.Model, sp::AbstractMIPSpace, kind::Type{<:AbstractMIPIndicators}, wb::WeightBounds, wx::VecNum, ss::Num_BoundBigM)
+    mip_indicators!(model::JuMP.Model, sp::AssetMIPSpace, kind::Type{<:AbstractMIPIndicators}, wb::WeightBounds, wx::VecNum, ss::Num_BoundBigM)
 
 Return the indicator bundle that a MIP builder of the kind `kind` gates on, and declare it when the model has none to give.
 
@@ -446,12 +446,12 @@ The method for [`AssetMIPSpace`](@ref):
 """
 function mip_indicators!(model::JuMP.Model, sp::AbstractMIPSpace,
                          kind::Type{<:AbstractMIPIndicators}, wb::WeightBounds, wx::VecNum,
-                         ss::Option{<:Num_BoundBigM})
+                         ss::Num_BoundBigM)
     return declare_mip_indicators!(model, sp, kind, wb, wx, ss)
 end
 function mip_indicators!(model::JuMP.Model, sp::AssetMIPSpace,
                          kind::Type{<:AbstractMIPIndicators}, wb::WeightBounds, wx::VecNum,
-                         ss::Option{<:Num_BoundBigM})
+                         ss::Num_BoundBigM)
     ind = mip_indicators(model, sp.owner)
     if !isnothing(ind) && serves_mip_kind(ind, kind)
         return ind
@@ -680,7 +680,7 @@ end
 
 Return the weights, the bounds and the gates of the gate row of one side of the bounds, in the space of `sp`.
 
-The gate row ties a binary variable to its weight through a finite bound. An infinite entry has no finite big-M, so its row would hold an `Inf` coefficient, and with no row the binary binds nothing: a cardinality, a threshold or a fixed fee on it then constrains nothing. So an infinite entry needs another row that binds its binary. The rows that pin the long and short parts of the weights do that, with the big-M `ss` ([`pin_decomposition!`](@ref)). A long-short or a sign bundle binds both sides this way. A held bundle binds the side that the bounds of each entry open, because the gate of the pin on that side is the held bit ([`set_exact_budget_constraints!`](@ref)), and the bounds keep the other side at zero.
+The gate row ties a binary variable to its weight through a finite bound. An infinite entry has no finite big-M, so its row would hold an `Inf` coefficient, and with no row the binary binds nothing: a cardinality, a threshold or a fixed fee on it then constrains nothing. So an infinite entry needs another row that binds its binary. The rows that pin the long and short parts of the weights do that, with the big-M `big_m` ([`pin_decomposition!`](@ref)). A long-short or a sign bundle binds both sides this way. A held bundle binds the side that the bounds of each entry open, because the gate of the pin on that side is the held bit ([`set_exact_budget_constraints!`](@ref)), and the bounds keep the other side at zero.
 
 In a sub-group space, the index of an entry in the message of the error is the index of a group.
 
@@ -814,13 +814,13 @@ function gate_bound_scale(sp::AbstractMIPSpace, b::VecNum)
     return ifelse.(isfinite.(b), abs.(b), zero(eltype(b)))
 end
 """
-    declare_mip_gate!(model::JuMP.Model, sp::AbstractMIPSpace, bin::Symbol, gate::Symbol, N::Integer, wb::WeightBounds, ss::Option{<:Num_BoundBigM}, s::Num_VecNum) -> Tuple
+    declare_mip_gate!(model::JuMP.Model, sp::AbstractMIPSpace, bin::Symbol, gate::Symbol, N::Integer, wb::WeightBounds, ss::Num_BoundBigM, s::Num_VecNum) -> Tuple
 
 Declare `N` binaries and the gate of each one, and return both.
 
 The gate is the product of the binary and the budget scale ``k``. When ``k`` is a number, it is 1, so the gate is the binary itself, and the function adds no gate variable and no row. When ``k`` is a variable, the product is a continuous variable, and big-M rows link it to the binary. Every builder that gates a row with a binary calls this function, so the link has one form in the library. The rows that the caller writes on the gate give the binary its meaning.
 
-A [`CustomJuMPConstraint`](@ref) that gates a row with a binary calls it too, with an [`AssetMIPSpace`](@ref) of a prefix of its own, so that its keys do not collide with the keys of the library. Its big-M constant takes that prefix too, so its `ss` is its own ([`mip_ss_space`](@ref)). It writes its rows on the gate `g`, such as ``y_i \\leq u_i g_i``, and counts with the binaries `z`.
+An [`AbstractCustomJuMPConstraint`](@ref) that gates a row with a binary calls it too, with an [`AssetMIPSpace`](@ref) of a prefix of its own, so that its keys do not collide with the keys of the library. Its big-M constant takes that prefix too, so its `ss` is its own ([`mip_ss_space`](@ref)). It writes its rows on the gate `g`, such as ``y_i \\leq u_i g_i``, and counts with the binaries `z`.
 
 It passes the largest coefficient of its rows on the gate as `s`, here ``u_i``. That coefficient scales the check of a Gate Leak ([`gate_leak`](@ref)). A row that counts the binaries gates no term, so it adds nothing to `s`. A row on `b * get_k(model)` is bilinear, and a row on `M * b` alone does not hold when ``k`` is a variable. With `ss` not a number, `nothing` or a [`BoundBigM`](@ref), the big-M constant reads the default ceiling of ``k``, as the gates of the library do.
 
@@ -875,8 +875,8 @@ Where:
   - [`set_mip_ss_expr!`](@ref)
 """
 function declare_mip_gate!(model::JuMP.Model, sp::AbstractMIPSpace, bin::Symbol,
-                           gate::Symbol, N::Integer, wb::WeightBounds,
-                           ss::Option{<:Num_BoundBigM}, s::Num_VecNum)::Tuple
+                           gate::Symbol, N::Integer, wb::WeightBounds, ss::Num_BoundBigM,
+                           s::Num_VecNum)::Tuple
     k = get_k(model)
     # `mip_key` composes the whole key, so the interface registers it under the empty prefix.
     pfx = Symbol("")
@@ -933,7 +933,7 @@ business of their own emitters, which take the returned bundle.
 """
 function declare_mip_indicators!(model::JuMP.Model, sp::AbstractMIPSpace,
                                  ::Type{HeldIndicators}, wb::WeightBounds, wx::VecNum,
-                                 ss::Option{<:Num_BoundBigM})
+                                 ss::Num_BoundBigM)
     # The rows on the gate come later, and each one raises its scale.
     ib, g = declare_mip_gate!(model, sp, :ib, :ibf, length(wx), wb, ss, 0)
     i_mip = model[mip_key(sp, :i_mip)] = JuMP.@expression(model, g)
@@ -971,7 +971,7 @@ Emits no feature constraints; see the [`HeldIndicators`](@ref) method.
 """
 function declare_mip_indicators!(model::JuMP.Model, sp::AbstractMIPSpace,
                                  ::Type{LongShortIndicators}, wb::WeightBounds, wx::VecNum,
-                                 ss::Option{<:Num_BoundBigM})
+                                 ss::Num_BoundBigM)
     sc = get_constraint_scale(model)
     # The threshold rows read the big-M expression under every budget, and the gates only under
     # a free one.
@@ -1015,7 +1015,7 @@ The sign bits join the check of a Gate Leak, [`register_mip_gate!`](@ref), each 
 """
 function declare_mip_indicators!(model::JuMP.Model, sp::AbstractMIPSpace,
                                  ::Type{SignIndicators}, wb::WeightBounds, wx::VecNum,
-                                 ss::Option{<:Num_BoundBigM})
+                                 ss::Num_BoundBigM)
     big_m_rows!(Returns(nothing), model, sp, ss, wb)
     N = length(wx)
     xb = model[mip_key(sp, :xbgt_ib)] = JuMP.@variable(model, [1:N], binary = true)
@@ -1097,10 +1097,9 @@ Where:
 function short_mip_threshold_constraints(model::JuMP.Model, sp::AbstractMIPSpace,
                                          wb::WeightBounds, lt::Option{<:Threshold},
                                          st::Option{<:Threshold}, ffl::Option{<:Num_VecNum},
-                                         ffs::Option{<:Num_VecNum},
-                                         ss::Option{<:Num_BoundBigM}, lt_flag::Bool,
-                                         st_flag::Bool, ffl_flag::Bool, ffs_flag::Bool,
-                                         xbgt_flag::Bool = false)
+                                         ffs::Option{<:Num_VecNum}, ss::Num_BoundBigM,
+                                         lt_flag::Bool, st_flag::Bool, ffl_flag::Bool,
+                                         ffs_flag::Bool, xbgt_flag::Bool = false)
     wx = mip_wx!(model, sp)
     ind = mip_indicators!(model, sp, LongShortIndicators, wb, wx, ss)
     mip_wb(model, sp, wb, wx, ind, xbgt_flag)
@@ -1191,8 +1190,8 @@ Where:
 function mip_constraints(model::JuMP.Model, sp::AbstractMIPSpace, wb::WeightBounds,
                          lt::Option{<:Threshold}, st::Option{<:Threshold},
                          ffl::Option{<:Num_VecNum}, ffs::Option{<:Num_VecNum},
-                         ss::Option{<:Num_BoundBigM}, lt_flag::Bool, st_flag::Bool,
-                         ffl_flag::Bool, ffs_flag::Bool, xbgt_flag::Bool)
+                         ss::Num_BoundBigM, lt_flag::Bool, st_flag::Bool, ffl_flag::Bool,
+                         ffs_flag::Bool, xbgt_flag::Bool)
     wx = mip_wx!(model, sp)
     lng, sht = mip_sides(sp, wb)
     # The bundle of the weights can be a long-short one that an earlier call declared. The
@@ -1238,7 +1237,7 @@ It declares the sign bit and hands it to [`set_exact_budget_constraints!`](@ref)
   - [`JuMPOptimiser`](@ref)
 """
 function sign_mip_constraints(model::JuMP.Model, sp::AbstractMIPSpace, wb::WeightBounds,
-                              ss::Option{<:Num_BoundBigM})
+                              ss::Num_BoundBigM)
     wx = mip_wx!(model, sp)
     ind = mip_indicators!(model, sp, SignIndicators, wb, wx, ss)
     big_m_rows!(model, sp, ss, wb) do ssx
@@ -1628,7 +1627,7 @@ branch — differing from the asset space only through `sp`.
 """
 function run_mip_builder!(model::JuMP.Model, sp::AbstractMIPSpace, wb::WeightBounds,
                           lt::Option{<:Threshold}, st::Option{<:Threshold},
-                          ss::Option{<:Num_BoundBigM}, lt_flag::Bool, st_flag::Bool;
+                          ss::Num_BoundBigM, lt_flag::Bool, st_flag::Bool;
                           ffl::Option{<:Num_VecNum} = nothing,
                           ffs::Option{<:Num_VecNum} = nothing, ffl_flag::Bool = false,
                           ffs_flag::Bool = false, xbgt_flag::Bool = false,
@@ -1707,8 +1706,8 @@ The bits belong to the weights, as `lw`, `sw` and the lifted matrix `W` do. A ca
 function set_mip_constraints!(model::JuMP.Model, wb::WeightBounds, card::Option{<:Integer},
                               gcard::Option{<:LinearConstraint}, pl::Option{<:PlC_VecPlC},
                               lt::Option{<:Threshold}, st::Option{<:Threshold},
-                              fees::Option{<:Fees}, ss::Option{<:Num_BoundBigM},
-                              xbgt::Bool = false; prefix::Symbol = Symbol(""))
+                              fees::Option{<:Fees}, ss::Num_BoundBigM, xbgt::Bool = false;
+                              prefix::Symbol = Symbol(""))
     card_flag = !isnothing(card)
     gcard_flag = !isnothing(gcard)
     iplg_flag = isa(pl, IntegerPhylogeny) ||

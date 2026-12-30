@@ -74,22 +74,22 @@ ces = ["Vanilla" => PortfolioOptimisersCovariance(),
        "FixedDenoise" => PortfolioOptimisersCovariance(;
                                                        mp = MatrixProcessing(;
                                                                              dn = Denoise(;
-                                                                                          alg = FixedDenoise()))),
+                                                                                          noise = FixedDenoise()))),
        "ShrunkDenoise" => PortfolioOptimisersCovariance(;
                                                         mp = MatrixProcessing(;
                                                                               dn = Denoise(;
-                                                                                           alg = ShrunkDenoise(;
-                                                                                                               alpha = 0.5)))),
+                                                                                           noise = ShrunkDenoise(;
+                                                                                                                 alpha = 0.5)))),
        "SpectralDenoise" => PortfolioOptimisersCovariance(;
                                                           mp = MatrixProcessing(;
                                                                                 dn = Denoise(;
-                                                                                             alg = SpectralDenoise()))),
+                                                                                             noise = SpectralDenoise()))),
        "LoGo(MaxDist)" =>
-           PortfolioOptimisersCovariance(; mp = MatrixProcessing(; alg = LoGo())),
+           PortfolioOptimisersCovariance(; mp = MatrixProcessing(; custom = LoGo())),
        "LoGo(ExpDist)" => PortfolioOptimisersCovariance(;
                                                         mp = MatrixProcessing(;
-                                                                              alg = LoGo(;
-                                                                                         sim = ExponentialSimilarity())))]
+                                                                              custom = LoGo(;
+                                                                                            sim = ExponentialSimilarity())))]
 
 prs = [k => prior(EmpiricalPrior(; ce = ce), rd) for (k, ce) in ces]
 

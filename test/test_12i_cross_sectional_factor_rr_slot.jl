@@ -8,13 +8,13 @@ both, and `==` rather than `isapprox` is the assertion. A consumer that reached 
 loadings into a field only `Regression` has would raise here instead.
 
 TWO CARRIERS, BECAUSE THE FACTOR AXIS DIFFERS. A model fitted in a re-based Factor Family
-carries `L` and `fcb`, and issue #649 put `fpr` on the RAW factor axis, which the re-basis
-makes a linear image of a smaller one. Its `fpr.sigma` is singular by construction. The
+carries `L` and `fcb`, and issue #649 put `f_pr` on the RAW factor axis, which the re-basis
+makes a linear image of a smaller one. Its `f_pr.sigma` is singular by construction. The
 fixture builds that case honestly — `L` is `M` reduced through `fcb`, and the raw factor returns
 are the reduced ones expanded through it — so the singularity is the fixture's arithmetic rather than a
 written number. The flat carrier re-bases nothing and its factor covariance is full rank.
 
-WHAT REFUSES AND WHAT DOES NOT. `BayesianBlackLittermanPrior` inverts `fpr.sigma`, so it
+WHAT REFUSES AND WHAT DOES NOT. `BayesianBlackLittermanPrior` inverts `f_pr.sigma`, so it
 refuses a re-based model. `HighOrderFactorPriorEstimator` only projects through `rr.M`, so it
 accepts one. Both are probed, because ADR 0046 asks the estimator's docstring to state which
 it is, and a test is what keeps the two statements together.
@@ -96,11 +96,11 @@ end
         f_mu = vec(sum(Fr; dims = 1)) / T
         Fc = Fr .- transpose(f_mu)
         f_sigma = transpose(Fc) * Fc / (T - 1)
-        fpr = LowOrderPrior(; X = Fr, mu = f_mu, sigma = f_sigma)
+        f_pr = LowOrderPrior(; X = Fr, mu = f_mu, sigma = f_sigma)
         X = Fr * transpose(M) .+ transpose(b)
         mu = M * f_mu + b
         sigma = M * f_sigma * transpose(M) + LinearAlgebra.diagm(esigma)
-        return LowOrderPrior(; X = X, mu = mu, sigma = sigma, rr = rr, fpr = fpr)
+        return LowOrderPrior(; X = X, mu = mu, sigma = sigma, rr = rr, f_pr = f_pr)
     end
 
     csr = CrossSectionalRegression(; f = Fred, eps = zeros(T, 4), n = fill(4, T),
@@ -128,27 +128,27 @@ end
         # The positional constructor takes it too, not only the keyword one.
         @test isa(LowOrderPrior(pr_csfm_reb.X, nothing, pr_csfm_reb.mu, pr_csfm_reb.sigma,
                                 nothing, nothing, nothing, (nothing, nothing), nothing,
-                                nothing, csfm_reb, pr_csfm_reb.fpr, nothing, nothing,
+                                nothing, csfm_reb, pr_csfm_reb.f_pr, nothing, nothing,
                                 nothing), LowOrderPrior)
     end
 
     @testset "The block invariants still read rr.M" begin
         # Both invariants of the block fire for the new member exactly as they do for a
-        # `Regression`: the factor axis of `M` against `fpr`, and its asset axis against `mu`.
+        # `Regression`: the factor axis of `M` against `f_pr`, and its asset axis against `mu`.
         wide = CrossSectionalFactorModel(; M = hcat(M, M[:, 1]), b = b)
         @test_throws DimensionMismatch LowOrderPrior(; X = pr_csfm_reb.X,
                                                      mu = pr_csfm_reb.mu,
                                                      sigma = pr_csfm_reb.sigma, rr = wide,
-                                                     fpr = pr_csfm_reb.fpr)
+                                                     f_pr = pr_csfm_reb.f_pr)
         short = CrossSectionalFactorModel(; M = M[1:3, :], b = b[1:3])
         @test_throws DimensionMismatch LowOrderPrior(; X = pr_csfm_reb.X,
                                                      mu = pr_csfm_reb.mu,
                                                      sigma = pr_csfm_reb.sigma, rr = short,
-                                                     fpr = pr_csfm_reb.fpr)
-        # `fpr` still travels with `rr`, whichever member sits in the slot.
+                                                     f_pr = pr_csfm_reb.f_pr)
+        # `f_pr` still travels with `rr`, whichever member sits in the slot.
         @test_throws ArgumentError LowOrderPrior(; X = pr_csfm_reb.X, mu = pr_csfm_reb.mu,
                                                  sigma = pr_csfm_reb.sigma, rr = csfm_reb,
-                                                 fpr = nothing)
+                                                 f_pr = nothing)
     end
 
     @testset "has_family_rebasis states the re-basis and nothing else" begin
@@ -164,8 +164,8 @@ end
         @test PO.has_family_rebasis(csfm_reb)
         # The fixture's own arithmetic: a re-basis makes the raw factor covariance singular,
         # and the flat one keeps it invertible.
-        @test LinearAlgebra.rank(pr_csfm_reb.fpr.sigma) == 2
-        @test LinearAlgebra.rank(pr_csfm_flat.fpr.sigma) == 3
+        @test LinearAlgebra.rank(pr_csfm_reb.f_pr.sigma) == 2
+        @test LinearAlgebra.rank(pr_csfm_flat.f_pr.sigma) == 3
     end
 
     @testset "port_opt_view recurses into the model" begin
@@ -182,8 +182,8 @@ end
         @test v_csfm.rr.csr.eps == csr.eps[:, i]
         @test v_csfm.rr.fcb === fcb
         @test v_csfm.rr.lag === 1
-        # `fpr` is a distribution over factors, so an asset index leaves it alone.
-        @test v_csfm.fpr === pr_csfm_reb.fpr
+        # `f_pr` is a distribution over factors, so an asset index leaves it alone.
+        @test v_csfm.f_pr === pr_csfm_reb.f_pr
         # A viewed model that re-bases still says so, and a viewed flat one still does not.
         @test PO.has_family_rebasis(v_csfm.rr)
         @test isnothing(getfield(PO.port_opt_view(pr_csfm_flat, i).rr, :L))
@@ -218,11 +218,13 @@ end
         #    `17_Optimisation/05_JuMP/05_FactorRiskContribution.jl`.
         b1_c, _, rr_c = PO.set_factor_risk_contribution_constraints!(PO.JuMP.Model(),
                                                                      StepwiseRegression(),
-                                                                     rd, pr_csfm_reb, true,
+                                                                     rd, pr_csfm_reb,
+                                                                     FreeOffFactor(),
                                                                      nothing)
         b1_r, _, rr_r = PO.set_factor_risk_contribution_constraints!(PO.JuMP.Model(),
                                                                      StepwiseRegression(),
-                                                                     rd, pr_reg_reb, true,
+                                                                     rd, pr_reg_reb,
+                                                                     FreeOffFactor(),
                                                                      nothing)
         @test b1_c == b1_r
         @test rr_c === csfm_reb
@@ -230,7 +232,7 @@ end
 
         # 4. The expressions `set_relaxed_risk_budgeting_constraints!` forms from that `rr`,
         #    at `17_Optimisation/05_JuMP/08_RelaxedRiskBudgeting.jl`: the factor covariance
-        #    under `flag = false`, and the factor marginal risks under `flag = true`. They are
+        #    under `off_factor = nothing`, and the factor marginal risks under a rule. They are
         #    built here on the `rr` step 3 returned, so they are the same reads on the same
         #    object.
         @test Matrix(LinearAlgebra.Symmetric(rr_c.L \ pr_csfm_reb.sigma * b1_c)) ==
@@ -394,7 +396,7 @@ end
         p_ref = prior(ok_ref, X, F_ok)
         @test p.mu == p_ref.mu
         @test p.sigma == p_ref.sigma
-        @test p.fpr.sigma == p_ref.fpr.sigma
+        @test p.f_pr.sigma == p_ref.f_pr.sigma
 
         # The re-based carrier is refused, and the message names the estimator and the way
         # out rather than surfacing a singular solve from the master equations.
@@ -420,14 +422,14 @@ end
         # in the answer says it is meaningless. A rank test would need a tolerance this
         # matrix passes, which is why the refusal reads what the result states instead.
         @test !PO.has_family_rebasis(reg_reb)
-        @test maximum(abs, pr_reg_reb.fpr.sigma) < 1e-2
-        @test maximum(abs, pr_reg_reb.fpr.sigma \ LinearAlgebra.I) > 1e6
+        @test maximum(abs, pr_reg_reb.f_pr.sigma) < 1e-2
+        @test maximum(abs, pr_reg_reb.f_pr.sigma \ LinearAlgebra.I) > 1e6
         legacy = BayesianBlackLittermanPrior(; pe = FixedPrior(() -> pr_reg_reb),
                                              views = views)
         p_legacy = prior(legacy, X, F_deg)
         @test isa(p_legacy, LowOrderPrior)
         @test all(isfinite, p_legacy.mu)
-        @test maximum(abs, p_legacy.fpr.sigma) < 1e-2
+        @test maximum(abs, p_legacy.f_pr.sigma) < 1e-2
     end
 end
 
@@ -790,7 +792,7 @@ end
 
 # The split of every row of the forecast history, against the exposures and the weights of the row.
 function cscr_history(rr)
-    H = rr.rf.hist
+    H = rr.forecast.hist
     Tb, N = size(H)
     K = size(rr.csr.f, 2)
     G = fill(NaN, K, Tb)
@@ -884,11 +886,11 @@ end
     @test !isa(ForecastCalibrationSlope(), PO.Num_SpanShrinkCal)
     @test isa(ForecastCalibrationSlope(), PO.Num_OrthFcScaleCal)
     @test isa(PrecisionBlend().err, CurrentForecastError)
-    @test isa(SteinShrinkage().alg, BayesStein)
-    @test isa(ForecastCalibrationSlope().wu, ThresholdWarmUp)
-    @test ThresholdWarmUp().min_obs == 252
+    @test isa(SteinShrinkage().shr, BayesStein)
+    @test isa(ForecastCalibrationSlope().warmup, ThresholdWarmup)
+    @test ThresholdWarmup().min_obs == 252
     @test isone(ForecastCalibrationSlope().target)
-    @test_throws DomainError ThresholdWarmUp(; min_obs = 0)
+    @test_throws DomainError ThresholdWarmup(; min_obs = 0)
     @test_throws DomainError ForecastCalibrationSlope(; target = -1)
     @test_throws DomainError ForecastCalibrationSlope(; target = Inf)
 
@@ -921,34 +923,34 @@ end
 
 @testset "Cross-sectional calibration rules: the warm-up forms" begin
     PO = PortfolioOptimisers
-    th = ThresholdWarmUp(; min_obs = 5)
+    th = ThresholdWarmup(; min_obs = 5)
     # Below the count the rule takes the target, at or above it the clipped slope.
-    @test PO.forecast_scale_warm_up(th, 2.0, 0.1, 4, 1) == 1
-    @test PO.forecast_scale_warm_up(th, 2.0, 0.1, 5, 1) == 2.0
-    @test PO.forecast_scale_warm_up(th, -0.5, 0.1, 5, 1) == 0.0
-    @test PO.forecast_scale_warm_up(th, NaN, 0.1, 50, 1) == 1
+    @test PO.forecast_scale_warmup(th, 2.0, 0.1, 4, 1) == 1
+    @test PO.forecast_scale_warmup(th, 2.0, 0.1, 5, 1) == 2.0
+    @test PO.forecast_scale_warmup(th, -0.5, 0.1, 5, 1) == 0.0
+    @test PO.forecast_scale_warmup(th, NaN, 0.1, 50, 1) == 1
     # Each arm of a warm-up form has one type, so the default target `1` gives no `Int`.
-    for wu in (th, PlugInWarmUp(), PositivePartWarmUp()), n in (1, 5)
-        @test @inferred(PO.forecast_scale_warm_up(wu, NaN, 0.1, n, 1)) === 1.0
-        @test @inferred(PO.forecast_scale_warm_up(wu, NaN32, 0.1f0, n, 1)) === 1.0f0
+    for wu in (th, PlugInWarmup(), PositivePartWarmup()), n in (1, 5)
+        @test @inferred(PO.forecast_scale_warmup(wu, NaN, 0.1, n, 1)) === 1.0
+        @test @inferred(PO.forecast_scale_warmup(wu, NaN32, 0.1f0, n, 1)) === 1.0f0
     end
-    for (wu, form) in ((PlugInWarmUp(), :plugin), (PositivePartWarmUp(), :pospart)),
+    for (wu, form) in ((PlugInWarmup(), :plugin), (PositivePartWarmup(), :pospart)),
         (c, se) in ((2.0, 1.0), (3.0, 1.0), (0.4, 0.3), (-0.5, 0.2), (1.2, 0.5))
 
-        @test PO.forecast_scale_warm_up(wu, c, se, 1, 1.0) ≈
+        @test PO.forecast_scale_warmup(wu, c, se, 1, 1.0) ≈
               cscr_shrink(max(c, 0.0), se, form, 1.0) rtol = 1e-15
     end
     # The two shrinkage forms take the target where the slope or its error is not finite, and
     # where the clipped slope is the target.
-    for wu in (PlugInWarmUp(), PositivePartWarmUp())
-        @test PO.forecast_scale_warm_up(wu, NaN, 1.0, 1, 1) == 1
-        @test PO.forecast_scale_warm_up(wu, 2.0, Inf, 1, 1) == 1
-        @test PO.forecast_scale_warm_up(wu, 1.0, 0.5, 1, 1) == 1
+    for wu in (PlugInWarmup(), PositivePartWarmup())
+        @test PO.forecast_scale_warmup(wu, NaN, 1.0, 1, 1) == 1
+        @test PO.forecast_scale_warmup(wu, 2.0, Inf, 1, 1) == 1
+        @test PO.forecast_scale_warmup(wu, 1.0, 0.5, 1, 1) == 1
     end
     # Plug-in keeps part of every slope, and positive part drops a slope within one error.
-    @test PO.forecast_scale_warm_up(PlugInWarmUp(), 2.0, 1.0, 1, 1.0) == 1.5
-    @test PO.forecast_scale_warm_up(PositivePartWarmUp(), 1.5, 1.0, 1, 1.0) == 1.0
-    @test PO.forecast_scale_warm_up(PositivePartWarmUp(), 3.0, 1.0, 1, 1.0) == 2.5
+    @test PO.forecast_scale_warmup(PlugInWarmup(), 2.0, 1.0, 1, 1.0) == 1.5
+    @test PO.forecast_scale_warmup(PositivePartWarmup(), 1.5, 1.0, 1, 1.0) == 1.0
+    @test PO.forecast_scale_warmup(PositivePartWarmup(), 3.0, 1.0, 1, 1.0) == 2.5
     # The HC0 error of the slope through the origin.
     a = [1.0, 2.0, 3.0]
     b = [1.0, 3.0, 2.0]
@@ -975,10 +977,9 @@ end
     gT = G[:, Tb]
     # The split of the last row is the split the prior blends.
     @test maximum(abs,
-                  gT -
-                  PO.cross_sectional_alpha_split(CrossSectionalLinearRegression(), rr.rf.mu,
-                                                 rr.L, rr.rw[end, :]).g) < 1e-15
-    lib = PO.cross_sectional_split_history((; hist = rr.rf.hist, csfm = rr,
+                  gT - PO.cross_sectional_alpha_split(CrossSectionalLinearRegression(),
+                                             rr.forecast.mu, rr.L, rr.rw[end, :]).g) < 1e-15
+    lib = PO.cross_sectional_split_history((; hist = rr.forecast.hist, csfm = rr,
                                             cre = CrossSectionalLinearRegression()))
     @test isapprox(lib.g, G; rtol = 1e-12)
     @test isapprox(lib.ap, AP; rtol = 1e-12)
@@ -990,7 +991,7 @@ end
     @test isapprox(fit(PrecisionBlend(; err = ForecastHistoryError()), 1).rr.lambda,
                    h.pb_raw; rtol = 1e-12)
     @test isapprox(fit(SteinShrinkage(), 1).rr.lambda, h.bayes_stein; rtol = 1e-12)
-    @test isapprox(fit(SteinShrinkage(; alg = JamesStein()), 1).rr.lambda, h.james_stein;
+    @test isapprox(fit(SteinShrinkage(; shr = JamesStein()), 1).rr.lambda, h.james_stein;
                    rtol = 1e-12)
     # The blend reads the resolved number: a fit that states it gives the same mean.
     pb = fit(PrecisionBlend(), 1)
@@ -999,17 +1000,18 @@ end
 
     hc = cscr_c(AP, rr.csr.eps, rr.rw)
     @test hc.n == Tb - 1
-    @test isapprox(fit(1, ForecastCalibrationSlope(; wu = ThresholdWarmUp(; min_obs = 10))).rr.c,
+    @test isapprox(fit(1,
+                       ForecastCalibrationSlope(; warmup = ThresholdWarmup(; min_obs = 10))).rr.c,
                    hc.chp; rtol = 1e-12)
-    @test isapprox(fit(1, ForecastCalibrationSlope(; wu = PlugInWarmUp())).rr.c, hc.plugin;
-                   rtol = 1e-12)
-    @test isapprox(fit(1, ForecastCalibrationSlope(; wu = PositivePartWarmUp())).rr.c,
+    @test isapprox(fit(1, ForecastCalibrationSlope(; warmup = PlugInWarmup())).rr.c,
+                   hc.plugin; rtol = 1e-12)
+    @test isapprox(fit(1, ForecastCalibrationSlope(; warmup = PositivePartWarmup())).rr.c,
                    hc.pospart; rtol = 1e-12)
     # The warm-up of the default: 119 rows are below one year of daily rows, so `c` is one.
     @test Tb - 1 < 252
     @test fit(1, ForecastCalibrationSlope()).rr.c == 1
     @test fit(1, ForecastCalibrationSlope(; target = 0.5)).rr.c == 0.5
-    pc = fit(1, ForecastCalibrationSlope(; wu = ThresholdWarmUp(; min_obs = 10)))
+    pc = fit(1, ForecastCalibrationSlope(; warmup = ThresholdWarmup(; min_obs = 10)))
     # The block records the resolved scale, and `b` is that scale times the orthogonal part.
     @test isequal(pc.rr.b, pc.rr.c * rr.b)
 end
@@ -1027,8 +1029,8 @@ end
     K = rank(S)
     @test K == size(F, 2) - 1
     mu = vec(mean(F; dims = 1))
-    g = PO.cross_sectional_alpha_split(CrossSectionalLinearRegression(), rr.rf.mu, rr.L,
-                                       rr.rw[end, :]).g
+    g = PO.cross_sectional_alpha_split(CrossSectionalLinearRegression(), rr.forecast.mu,
+                                       rr.L, rr.rw[end, :]).g
     d = mu - g
     B = dot(d, pinv(S), d)
     T = size(F, 1)
@@ -1051,9 +1053,9 @@ end
     # of the default factor prior.
     q1 = prior(CrossSectionalFactorPrior(; factors = factors, lambda = 1), rd)
     Ke = size(q1.rr.csr.f, 2)
-    m = q1.fpr.mu[1:Ke]
-    Sd = q1.fpr.sigma[1:Ke, 1:Ke]
-    Td = PO.effective_sample_size(q1.fpr, q1.fpr.w)
+    m = q1.f_pr.mu[1:Ke]
+    Sd = q1.f_pr.sigma[1:Ke, 1:Ke]
+    Td = PO.effective_sample_size(q1.f_pr, q1.f_pr.w)
     Bd = dot(m, pinv(Sd), m)
     q0 = prior(CrossSectionalFactorPrior(; factors = factors), rd)
     @test isapprox(q0.rr.lambda, max(0, 1 - rank(Sd) / (Td * Bd)); rtol = 1e-10)
@@ -1064,7 +1066,7 @@ end
     Kd = rank(Sd)
     qb = prior(CrossSectionalFactorPrior(; factors = factors,
                                          lambda = SteinShrinkage(;
-                                                                 alg = BodnarOkhrinParolya())),
+                                                                 shr = BodnarOkhrinParolya())),
                rd)
     @test isapprox(qb.rr.lambda, clamp(1 - Kd / ((Td - Kd) * Bd), 0, 1); rtol = 1e-10)
     @test qb.mu ==
@@ -1072,7 +1074,7 @@ end
     # The Bodnar-Okhrin-Parolya weight needs an effective sample size above the rank of the
     # factor covariance. Below it, the prior gives the `NaN` estimate with the cause, and a
     # solve falls back, as over a short window (#2604). A direct call keeps its raise.
-    bop = SteinShrinkage(; alg = BodnarOkhrinParolya())
+    bop = SteinShrinkage(; shr = BodnarOkhrinParolya())
     pw = @test_logs((:warn,
                      r"CrossSectionalFactorPrior prices no asset of the window, and returns the `NaN` estimate: the Bodnar-Okhrin-Parolya weight contains .*got T = 1\.0\d*, K = \d+\. Give more observations or flatter observation weights"),
                     match_mode = :any,
@@ -1108,8 +1110,9 @@ end
                                          pe = EmpiricalPrior(), rfe = rfe, lambda = 1), rd)
     rr = p1.rr
     @test !isnothing(rr.fcb)
-    cs = (; hist = rr.rf.hist, csfm = rr, cre = CrossSectionalLinearRegression(),
-          g = PO.cross_sectional_alpha_split(CrossSectionalLinearRegression(), rr.rf.mu,
+    cs = (; hist = rr.forecast.hist, csfm = rr, cre = CrossSectionalLinearRegression(),
+          g = PO.cross_sectional_alpha_split(CrossSectionalLinearRegression(),
+                                             rr.forecast.mu,
                                              view(rr.L, :, 1:size(rr.csr.f, 2)),
                                              rr.rw[end, :]).g, ap = nothing)
     # The history splits each row on the reduced axis, so its last row is the latest split.
@@ -1117,8 +1120,8 @@ end
     @test sh isa PO.ForecastSplitHistory
     @test size(sh.g, 1) == size(rr.csr.f, 2)
     @test isapprox(sh.g[:, end], cs.g; rtol = 1e-12)
-    @test isapprox(sh.ap[end, :], rr.rf.mu - view(rr.L, :, 1:size(rr.csr.f, 2)) * cs.g;
-                   rtol = 1e-12)
+    @test isapprox(sh.ap[end, :],
+                   rr.forecast.mu - view(rr.L, :, 1:size(rr.csr.f, 2)) * cs.g; rtol = 1e-12)
     ph = prior(CrossSectionalFactorPrior(; factors = factors, families = fams,
                                          pe = EmpiricalPrior(), rfe = rfe,
                                          lambda = PrecisionBlend(;
@@ -1127,7 +1130,7 @@ end
     @test 0 <= ph.rr.lambda <= 1
 
     # A history with no row before the latest gives the reading of the latest row alone.
-    H = copy(rr.rf.hist)
+    H = copy(rr.forecast.hist)
     H[1:(end - 1), :] .= NaN
     cs1 = merge(cs, (; hist = H))
     @test PO.spanned_forecast_sample(ForecastHistoryError(), cs1) ==
@@ -1153,7 +1156,7 @@ end
     rdz = ReturnsResult(; nx = rd.nx, X = zeros(size(rd.X)), ts = rd.ts, pnl = rd.pnl)
     pz = prior(CrossSectionalFactorPrior(; factors = factors, pe = EmpiricalPrior(),
                                          rfe = rfe,
-                                         lambda = SteinShrinkage(; alg = JamesStein())),
+                                         lambda = SteinShrinkage(; shr = JamesStein())),
                rdz)
     @test pz.rr.lambda == 1
     # At rank zero every spanned part is zero in the metric of the factor covariance, so
@@ -1164,7 +1167,7 @@ end
                      prior(CrossSectionalFactorPrior(; factors = factors,
                                                      pe = EmpiricalPrior(), rfe = rfe,
                                                      lambda = SteinShrinkage(;
-                                                                             alg = BodnarOkhrinParolya())),
+                                                                             shr = BodnarOkhrinParolya())),
                            rdz))
     @test PO.prices_no_asset(pzb)
     # Bodnar-Okhrin-Parolya needs more observations than the rank.
@@ -1309,12 +1312,12 @@ end
         W = E.vectors ./ transpose(sqrt.(E.values))
         for alg in (BayesStein(), JamesStein())
             lam = PO.stein_spanned_shrinkage(alg, mu, g, W, E.values, T)
-            libmu = vec(mean(ShrunkExpectedReturns(; alg = alg), X))
+            libmu = vec(mean(ShrunkExpectedReturns(; shr = alg), X))
             @test isapprox(lam * mu + (1 - lam) * g, libmu; rtol = 1e-12)
         end
         # The Bodnar-Okhrin-Parolya estimate is `alpha mu + beta g`, and the rule returns the
         # clipped `alpha`.
-        libmu = vec(mean(ShrunkExpectedReturns(; alg = BodnarOkhrinParolya()), X))
+        libmu = vec(mean(ShrunkExpectedReturns(; shr = BodnarOkhrinParolya()), X))
         ab = hcat(mu, g) \ libmu
         lam = PO.stein_spanned_shrinkage(BodnarOkhrinParolya(), mu, g, W, E.values, T)
         @test isapprox(lam, clamp(ab[1], 0, 1); rtol = 1e-10, atol = 1e-14)

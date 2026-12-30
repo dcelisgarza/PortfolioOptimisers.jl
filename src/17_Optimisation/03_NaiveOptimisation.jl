@@ -7,7 +7,7 @@ Each subtype gives its weights by a closed form, a random draw, a fixed-point it
 
 # Related
 
-  - [`NonFiniteAllocationOptimisationEstimator`](@ref)
+  - [`AbstractNonFiniteAllocationOptimisationEstimator`](@ref)
   - [`NaiveOptimisationResult`](@ref)
   - [`InverseVolatility`](@ref)
   - [`EqualWeighted`](@ref)
@@ -15,7 +15,8 @@ Each subtype gives its weights by a closed form, a random draw, a fixed-point it
   - [`BestConstantRebalancedPortfolio`](@ref)
   - [`PreviousWeights`](@ref)
 """
-abstract type NaiveOptimisationEstimator <: NonFiniteAllocationOptimisationEstimator end
+abstract type AbstractNaiveOptimisationEstimator <:
+              AbstractNonFiniteAllocationOptimisationEstimator end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
@@ -26,9 +27,9 @@ The answer is `true` when one of three parts needs them. The first is a [`TimeDe
 # Related
 
   - [`needs_previous_weights`](@ref)
-  - [`NaiveOptimisationEstimator`](@ref)
+  - [`AbstractNaiveOptimisationEstimator`](@ref)
 """
-function needs_previous_weights(opt::NaiveOptimisationEstimator)
+function needs_previous_weights(opt::AbstractNaiveOptimisationEstimator)
     return any(f -> needs_previous_weights(getfield(opt, f)), time_dependent_fields(opt)) ||
            needs_previous_weights(opt.fees) ||
            needs_previous_weights(opt.wf) ||
@@ -44,9 +45,9 @@ The default method checks nothing and returns `nothing`.
 # Related
 
   - [`assert_internal_optimiser`](@ref)
-  - [`NaiveOptimisationEstimator`](@ref)
+  - [`AbstractNaiveOptimisationEstimator`](@ref)
 """
-function assert_internal_optimiser(::NaiveOptimisationEstimator)::Nothing
+function assert_internal_optimiser(::AbstractNaiveOptimisationEstimator)::Nothing
     return nothing
 end
 """
@@ -59,9 +60,9 @@ The default method checks nothing and returns `nothing`. [`InverseVolatility`](@
 # Related
 
   - [`assert_external_optimiser`](@ref)
-  - [`NaiveOptimisationEstimator`](@ref)
+  - [`AbstractNaiveOptimisationEstimator`](@ref)
 """
-function assert_external_optimiser(::NaiveOptimisationEstimator)::Nothing
+function assert_external_optimiser(::AbstractNaiveOptimisationEstimator)::Nothing
     return nothing
 end
 """
@@ -71,17 +72,17 @@ Return `true` when a field of the naive optimiser holds a [`TimeDependent`](@ref
 
 # Related
 
-  - [`NaiveOptimisationEstimator`](@ref)
+  - [`AbstractNaiveOptimisationEstimator`](@ref)
   - [`TimeDependent`](@ref)
   - [`is_time_dependent`](@ref)
 """
-function is_time_dependent(opt::NaiveOptimisationEstimator)
+function is_time_dependent(opt::AbstractNaiveOptimisationEstimator)
     return (!isempty(time_dependent_fields(opt)) ||
             is_time_dependent(opt.wf) ||
             is_time_dependent(opt.fb))
 end
-function assert_time_dependent_fold_count(opt::NaiveOptimisationEstimator, n::Integer,
-                                          all_binds::Bool = true)::Nothing
+function assert_time_dependent_fold_count(opt::AbstractNaiveOptimisationEstimator,
+                                          n::Integer, all_binds::Bool = true)::Nothing
     assert_time_dependent_fields_fold_count(opt, n, all_binds)
     assert_finaliser_fold_count(opt.wf, n, all_binds)
     assert_time_dependent_fold_count(opt.fb, n, all_binds)
@@ -102,11 +103,11 @@ The answer is a static optimiser, built through the keyword constructor, so the 
 
 # Related
 
-  - [`NaiveOptimisationEstimator`](@ref)
+  - [`AbstractNaiveOptimisationEstimator`](@ref)
   - [`TimeDependent`](@ref)
   - [`TimeDependentContext`](@ref)
 """
-function update_time_dependent_estimator(opt::NaiveOptimisationEstimator,
+function update_time_dependent_estimator(opt::AbstractNaiveOptimisationEstimator,
                                          ctx::TimeDependentContext, all_binds::Bool = true)
     if !is_time_dependent(opt)
         return opt
@@ -116,7 +117,7 @@ function update_time_dependent_estimator(opt::NaiveOptimisationEstimator,
                           (; wf = update_time_dependent_estimator(opt.wf, ctx, all_binds),
                            fb = update_time_dependent_estimator(opt.fb, ctx, all_binds)))
 end
-function time_dependent_field_defaults(::NaiveOptimisationEstimator)::NamedTuple
+function time_dependent_field_defaults(::AbstractNaiveOptimisationEstimator)::NamedTuple
     return naive_optimiser_td_defaults()
 end
 """
@@ -128,12 +129,50 @@ The constructors pass these defaults to [`assert_time_dependent_substitution`](@
 
 # Related
 
-  - [`NaiveOptimisationEstimator`](@ref)
+  - [`AbstractNaiveOptimisationEstimator`](@ref)
   - [`time_dependent_field_defaults`](@ref)
   - [`assert_time_dependent_substitution`](@ref)
 """
 function naive_optimiser_td_defaults()::NamedTuple
     return (; wb = WeightBounds(), wf = IterativeWeightFinaliser())
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Refuse a naive optimiser that names assets or groups and states no sets that resolve the names.
+
+# Arguments
+
+  - `sets`: The universe sets of the head, or `nothing`.
+  - `wb`: The weight bounds of the head.
+  - `wf`: The weight finaliser of the head.
+  - `fees`: The fees of the head.
+
+# Validation
+
+  - When `wb`, or a slot of `wf`, is keyed by name, `!isnothing(sets)`. An [`IsNothingError`](@ref) is thrown.
+  - When `fees` is a [`FeesEstimator`](@ref), `!isnothing(sets)`. An [`IsNothingError`](@ref) is thrown.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`AbstractNaiveOptimisationEstimator`](@ref)
+  - [`name_keyed`](@ref)
+  - [`assert_prior_free_finaliser`](@ref)
+"""
+function assert_name_keyed_sets(sets, wb, wf, fees)::Nothing
+    if name_keyed(wb) || name_keyed(wf)
+        @argcheck(!isnothing(sets),
+                  IsNothingError("sets cannot be nothing when wb, or a slot of wf, is keyed by name"))
+    end
+    if isa(fees, FeesEstimator)
+        @argcheck(!isnothing(sets),
+                  IsNothingError("sets cannot be nothing when fees is a FeesEstimator"))
+    end
+    return nothing
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -150,11 +189,11 @@ A fold-less `optimise` calls it first, so the fit runs with each schedule at its
 
 # Related
 
-  - [`NaiveOptimisationEstimator`](@ref)
+  - [`AbstractNaiveOptimisationEstimator`](@ref)
   - [`update_time_dependent_estimator`](@ref)
   - [`naive_optimiser_td_defaults`](@ref)
 """
-function reset_time_dependent_estimator(opt::NaiveOptimisationEstimator)
+function reset_time_dependent_estimator(opt::AbstractNaiveOptimisationEstimator)
     if !is_time_dependent(opt)
         return opt
     end
@@ -166,7 +205,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Holds the weights, the bounds, the fee and the return code of a naive optimiser's fit.
 
-Every subtype of [`NaiveOptimisationEstimator`](@ref) gives this result. `pr` is the prior result that [`InverseVolatility`](@ref) fits, or the returns data that a prior-free head reads.
+Every subtype of [`AbstractNaiveOptimisationEstimator`](@ref) gives this result. `pr` is the prior result that [`InverseVolatility`](@ref) fits, or the returns data that a prior-free head reads.
 
 # Fields
 
@@ -177,12 +216,12 @@ $(DocStringExtensions.FIELDS)
     NaiveOptimisationResult(;
         pr::Option{<:Pr_RR},
         wb::Option{<:WeightBounds}, fees::Option{<:Fees} = nothing,
-        retcode::OptimisationReturnCode, w::Option{<:VecNum},
+        retcode::AbstractOptimisationReturnCode, w::Option{<:VecNum},
         wl::Option{<:WeightLevels} = nothing, imsk::Option{<:BitVector} = nothing,
         fb::Option{<:OptE_Opt_FbChain}
     ) -> NaiveOptimisationResult
 
-Keywords correspond to the struct's fields. The keyword constructor expands `w` from the assets of `imsk` onto the full asset universe with [`expand_investable_weights`](@ref), and every [`_optimise`](@ref) of the family builds its result through it. The positional constructor never expands. `fees` is the fee of the head, on the universe that it solved on. A walk-forward fold charges it through [`extract_fees`](@ref), as it charges the fee of a hierarchical head. It is `nothing` for a head that carries no fee.
+Keywords correspond to the struct's fields. The keyword constructor expands `w` from the assets of `imsk` onto the full asset universe with [`expand_investable_weights`](@ref), and every [`optimise_once`](@ref) of the family builds its result through it. The positional constructor never expands. `fees` is the fee of the head, on the universe that it solved on. A walk-forward fold charges it through [`extract_fees`](@ref), as it charges the fee of a hierarchical head. It is `nothing` for a head that carries no fee.
 
 # Examples
 
@@ -203,13 +242,13 @@ NaiveOptimisationResult
 
 # Related
 
-  - [`NonFiniteAllocationOptimisationResult`](@ref)
+  - [`AbstractNonFiniteAllocationOptimisationResult`](@ref)
   - [`InverseVolatility`](@ref)
   - [`EqualWeighted`](@ref)
   - [`RandomWeighted`](@ref)
   - [`expand_investable_weights`](@ref)
 """
-@concrete struct NaiveOptimisationResult <: NonJuMPOptimisationResult
+@concrete struct NaiveOptimisationResult <: AbstractNonJuMPOptimisationResult
     """
     $(field_dict[:pr])
     """
@@ -243,7 +282,8 @@ NaiveOptimisationResult
     """
     fb
     function NaiveOptimisationResult(pr::Option{<:Pr_RR}, wb::Option{<:WeightBounds},
-                                     fees::Option{<:Fees}, retcode::OptimisationReturnCode,
+                                     fees::Option{<:Fees},
+                                     retcode::AbstractOptimisationReturnCode,
                                      w::Option{<:VecNum}, wl::Option{<:WeightLevels},
                                      imsk::Option{<:BitVector},
                                      fb::Option{<:OptE_Opt_FbChain})
@@ -253,8 +293,8 @@ NaiveOptimisationResult
 end
 function NaiveOptimisationResult(; pr::Option{<:Pr_RR}, wb::Option{<:WeightBounds},
                                  fees::Option{<:Fees} = nothing,
-                                 retcode::OptimisationReturnCode, w::Option{<:VecNum},
-                                 wl::Option{<:WeightLevels} = nothing,
+                                 retcode::AbstractOptimisationReturnCode,
+                                 w::Option{<:VecNum}, wl::Option{<:WeightLevels} = nothing,
                                  imsk::Option{<:BitVector} = nothing,
                                  fb::Option{<:OptE_Opt_FbChain})::NaiveOptimisationResult
     return NaiveOptimisationResult(pr, wb, fees, retcode,
@@ -304,7 +344,7 @@ $(DocStringExtensions.FIELDS)
         wb::TD_Option{<:WbE_Wb} = WeightBounds(),
         fees::TD_Option{<:FeesE_Fees} = nothing,
         sets::TD_Option{<:UniverseSets} = nothing,
-        wf::TD{<:WeightFinaliser} = IterativeWeightFinaliser(),
+        wf::TD{<:AbstractWeightFinaliser} = IterativeWeightFinaliser(),
         fb::TDO_Option{<:OptE_Opt} = nothing,
         sq::Bool = false,
         strict::Bool = false,
@@ -359,21 +399,21 @@ InverseVolatility
       pe ┼ EmpiricalPrior
          │           ce ┼ PortfolioOptimisersCovariance
          │              │   ce ┼ Covariance
-         │              │      │    me ┼ SimpleExpectedReturns
-         │              │      │       │   w ┴ nothing
-         │              │      │    ce ┼ GeneralCovariance
-         │              │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-         │              │      │       │    w ┴ nothing
-         │              │      │   alg ┼ FullMoment()
-         │              │      │     w ┴ nothing
+         │              │      │          me ┼ SimpleExpectedReturns
+         │              │      │             │   w ┴ nothing
+         │              │      │          ce ┼ GeneralCovariance
+         │              │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+         │              │      │             │    w ┴ nothing
+         │              │      │   deviation ┼ FullDeviation()
+         │              │      │           w ┴ nothing
          │              │   mp ┼ MatrixProcessing
-         │              │      │     pdm ┼ PositiveDefinite
-         │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-         │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-         │              │      │      dn ┼ nothing
-         │              │      │      dt ┼ nothing
-         │              │      │     alg ┼ nothing
-         │              │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+         │              │      │      pdm ┼ PositiveDefinite
+         │              │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+         │              │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+         │              │      │       dn ┼ nothing
+         │              │      │       dt ┼ nothing
+         │              │      │   custom ┼ nothing
+         │              │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
          │           me ┼ SimpleExpectedReturns
          │              │   w ┴ nothing
          │      horizon ┼ nothing
@@ -385,7 +425,7 @@ InverseVolatility
     fees ┼ nothing
     sets ┼ nothing
       wf ┼ IterativeWeightFinaliser
-         │   iter ┴ Int64: 100
+         │   max_iters ┴ Int64: 100
       fb ┼ nothing
       sq ┼ Bool: false
   strict ┴ Bool: false
@@ -395,7 +435,7 @@ InverseVolatility
 
   - [`optimise`](@ref)
   - [`NaiveOptimisationResult`](@ref)
-  - [`NaiveOptimisationEstimator`](@ref)
+  - [`AbstractNaiveOptimisationEstimator`](@ref)
   - [`EqualWeighted`](@ref)
   - [`RandomWeighted`](@ref)
   - [`factory`](@ref)
@@ -408,7 +448,7 @@ InverseVolatility
   - $(ref_dict[:maillard2008]) Section 3.2, Equation 3.
   - $(ref_dict[:lopezdeprado2016]) Online supplementary materials, Appendix A.2.
 """
-@propagatable @concrete struct InverseVolatility <: NaiveOptimisationEstimator
+@propagatable @concrete struct InverseVolatility <: AbstractNaiveOptimisationEstimator
     """
     $(field_dict[:pe])
     """
@@ -447,18 +487,12 @@ InverseVolatility
     @fprop @vprop cache
     function InverseVolatility(pe::Onl{<:TD{<:PrE_Pr}}, wb::TD_Option{<:WbE_Wb},
                                fees::TD_Option{<:FeesE_Fees},
-                               sets::TD_Option{<:UniverseSets}, wf::TD{<:WeightFinaliser},
+                               sets::TD_Option{<:UniverseSets},
+                               wf::TD{<:AbstractWeightFinaliser},
                                fb::TDO_Option{<:OptE_Opt}, sq::Bool, strict::Bool,
                                cache::Option{<:ReturnsBufferState})
         assert_no_nearest_bind_optimiser_schedule(fb, :fb, :InverseVolatility)
-        if name_keyed(wb) || name_keyed(wf)
-            @argcheck(!isnothing(sets),
-                      IsNothingError("sets cannot be nothing when wb, or a slot of wf, is keyed by name"))
-        end
-        if isa(fees, FeesEstimator)
-            @argcheck(!isnothing(sets),
-                      IsNothingError("sets cannot be nothing when fees is a FeesEstimator"))
-        end
+        assert_name_keyed_sets(sets, wb, wf, fees)
         assert_data_benchmark_prior(wf, pe, :wf, :InverseVolatility)
         assert_time_dependent_substitution(InverseVolatility,
                                            (; pe, wb, fees, sets, wf, fb, sq, strict),
@@ -476,7 +510,7 @@ function InverseVolatility(; pe::Onl{<:TD{<:PrE_Pr}} = EmpiricalPrior(),
                            wb::TD_Option{<:WbE_Wb} = WeightBounds(),
                            fees::TD_Option{<:FeesE_Fees} = nothing,
                            sets::TD_Option{<:UniverseSets} = nothing,
-                           wf::TD{<:WeightFinaliser} = IterativeWeightFinaliser(),
+                           wf::TD{<:AbstractWeightFinaliser} = IterativeWeightFinaliser(),
                            fb::TDO_Option{<:OptE_Opt} = nothing, sq::Bool = false,
                            strict::Bool = false,
                            cache::Option{<:ReturnsBufferState} = nothing)::InverseVolatility
@@ -560,10 +594,10 @@ Run the inverse volatility portfolio optimisation.
   - [`InverseVolatility`](@ref)
   - [`investable_reduction`](@ref)
   - [`optimise`](@ref)
-  - [`_optimise`](@ref)
+  - [`optimise_once`](@ref)
 """
-function _optimise(iv::InverseVolatility, rd::Option{<:ReturnsResult} = nothing;
-                   rmsk::Option{BitVector} = nothing, kwargs...)
+function optimise_once(iv::InverseVolatility, rd::Option{<:ReturnsResult} = nothing;
+                       rmsk::Option{BitVector} = nothing, kwargs...)
     iv = reset_time_dependent_estimator(iv)
     pr = prior(iv.pe, rd)
     # A weight, a bound and a fee take the element type of the returns.
@@ -587,9 +621,9 @@ function _optimise(iv::InverseVolatility, rd::Option{<:ReturnsResult} = nothing;
     _, pr, iv, rd = investable_reduction(pr, iv, rd, imsk)
     rwf = distance_reader_call(fit_finaliser_readers, wf, pr, rd, iv.strict)
     if rwf isa DistanceReaderRefusalError
-        return _optimise(rebuild_struct(iv0, (; pe = pr0)), rd0;
-                         rmsk = distance_reader_refusal_mask(rwf, imsk, rd0, iv0.strict),
-                         kwargs...)
+        return optimise_once(rebuild_struct(iv0, (; pe = pr0)), rd0;
+                             rmsk = distance_reader_refusal_mask(rwf, imsk, rd0,
+                                                                 iv0.strict), kwargs...)
     end
     X = pr.X
     rk = iv.sq ? LinearAlgebra.diag(pr.sigma) : sqrt.(LinearAlgebra.diag(pr.sigma))
@@ -636,7 +670,7 @@ $(DocStringExtensions.FIELDS)
         wb::TD_Option{<:WbE_Wb} = WeightBounds(),
         fees::TD_Option{<:FeesE_Fees} = nothing,
         sets::TD_Option{<:UniverseSets} = nothing,
-        wf::TD{<:WeightFinaliser} = IterativeWeightFinaliser(),
+        wf::TD{<:AbstractWeightFinaliser} = IterativeWeightFinaliser(),
         fb::TDO_Option{<:OptE_Opt} = nothing,
         strict::Bool = false,
         cache::Option{<:ReturnsBufferState} = nothing
@@ -681,7 +715,7 @@ EqualWeighted
     fees ┼ nothing
     sets ┼ nothing
       wf ┼ IterativeWeightFinaliser
-         │   iter ┴ Int64: 100
+         │   max_iters ┴ Int64: 100
       fb ┼ nothing
   strict ┴ Bool: false
 ```
@@ -690,13 +724,13 @@ EqualWeighted
 
   - [`optimise`](@ref)
   - [`NaiveOptimisationResult`](@ref)
-  - [`NaiveOptimisationEstimator`](@ref)
+  - [`AbstractNaiveOptimisationEstimator`](@ref)
   - [`InverseVolatility`](@ref)
   - [`RandomWeighted`](@ref)
   - [`factory`](@ref)
   - [`port_opt_view`](@ref)
 """
-@propagatable @concrete struct EqualWeighted <: NaiveOptimisationEstimator
+@propagatable @concrete struct EqualWeighted <: AbstractNaiveOptimisationEstimator
     """
     $(field_dict[:wb])
     """
@@ -726,18 +760,11 @@ EqualWeighted
     """
     @fprop @vprop cache
     function EqualWeighted(wb::TD_Option{<:WbE_Wb}, fees::TD_Option{<:FeesE_Fees},
-                           sets::TD_Option{<:UniverseSets}, wf::TD{<:WeightFinaliser},
-                           fb::TDO_Option{<:OptE_Opt}, strict::Bool,
-                           cache::Option{<:ReturnsBufferState})
+                           sets::TD_Option{<:UniverseSets},
+                           wf::TD{<:AbstractWeightFinaliser}, fb::TDO_Option{<:OptE_Opt},
+                           strict::Bool, cache::Option{<:ReturnsBufferState})
         assert_no_nearest_bind_optimiser_schedule(fb, :fb, :EqualWeighted)
-        if name_keyed(wb) || name_keyed(wf)
-            @argcheck(!isnothing(sets),
-                      IsNothingError("sets cannot be nothing when wb, or a slot of wf, is keyed by name"))
-        end
-        if isa(fees, FeesEstimator)
-            @argcheck(!isnothing(sets),
-                      IsNothingError("sets cannot be nothing when fees is a FeesEstimator"))
-        end
+        assert_name_keyed_sets(sets, wb, wf, fees)
         assert_prior_free_finaliser(wf, :EqualWeighted)
         assert_time_dependent_substitution(EqualWeighted,
                                            (; wb, fees, sets, wf, fb, strict),
@@ -751,7 +778,7 @@ end
 function EqualWeighted(; wb::TD_Option{<:WbE_Wb} = WeightBounds(),
                        fees::TD_Option{<:FeesE_Fees} = nothing,
                        sets::TD_Option{<:UniverseSets} = nothing,
-                       wf::TD{<:WeightFinaliser} = IterativeWeightFinaliser(),
+                       wf::TD{<:AbstractWeightFinaliser} = IterativeWeightFinaliser(),
                        fb::TDO_Option{<:OptE_Opt} = nothing, strict::Bool = false,
                        cache::Option{<:ReturnsBufferState} = nothing)::EqualWeighted
     return EqualWeighted(wb, fees, sets, wf, fb, strict, cache)
@@ -793,9 +820,9 @@ Run the equal-weighted portfolio optimisation.
   - [`EqualWeighted`](@ref)
   - [`coverage_finaliser_reduction`](@ref)
   - [`optimise`](@ref)
-  - [`_optimise`](@ref)
+  - [`optimise_once`](@ref)
 """
-function _optimise(ew::EqualWeighted, rd::ReturnsResult; kwargs...)
+function optimise_once(ew::EqualWeighted, rd::ReturnsResult; kwargs...)
     @argcheck(!isnothing(rd.X), IsNothingError("rd.X cannot be nothing"))
     ew = reset_time_dependent_estimator(ew)
     # The fee is resolved on the caller's own universe before the reduction below narrows
@@ -859,7 +886,7 @@ $(DocStringExtensions.FIELDS)
         wb::TD_Option{<:WbE_Wb} = nothing,
         fees::TD_Option{<:FeesE_Fees} = nothing,
         sets::TD_Option{<:UniverseSets} = nothing,
-        wf::TD{<:WeightFinaliser} = IterativeWeightFinaliser(),
+        wf::TD{<:AbstractWeightFinaliser} = IterativeWeightFinaliser(),
         fb::TDO_Option{<:OptE_Opt} = nothing,
         strict::Bool = false,
         cache::Option{<:ReturnsBufferState} = nothing
@@ -907,7 +934,7 @@ RandomWeighted
     fees ┼ nothing
     sets ┼ nothing
       wf ┼ IterativeWeightFinaliser
-         │   iter ┴ Int64: 100
+         │   max_iters ┴ Int64: 100
       fb ┼ nothing
   strict ┴ Bool: false
 ```
@@ -916,13 +943,13 @@ RandomWeighted
 
   - [`optimise`](@ref)
   - [`NaiveOptimisationResult`](@ref)
-  - [`NaiveOptimisationEstimator`](@ref)
+  - [`AbstractNaiveOptimisationEstimator`](@ref)
   - [`InverseVolatility`](@ref)
   - [`EqualWeighted`](@ref)
   - [`factory`](@ref)
   - [`port_opt_view`](@ref)
 """
-@propagatable @concrete struct RandomWeighted <: NaiveOptimisationEstimator
+@propagatable @concrete struct RandomWeighted <: AbstractNaiveOptimisationEstimator
     """
     $(field_dict[:alpha_dirichlet])
     """
@@ -966,18 +993,11 @@ RandomWeighted
     function RandomWeighted(alpha::Num_VecNum, rng::Random.AbstractRNG,
                             seed::Option{<:Integer}, wb::TD_Option{<:WbE_Wb},
                             fees::TD_Option{<:FeesE_Fees}, sets::TD_Option{<:UniverseSets},
-                            wf::TD{<:WeightFinaliser}, fb::TDO_Option{<:OptE_Opt},
+                            wf::TD{<:AbstractWeightFinaliser}, fb::TDO_Option{<:OptE_Opt},
                             strict::Bool, cache::Option{<:ReturnsBufferState})
         assert_no_nearest_bind_optimiser_schedule(fb, :fb, :RandomWeighted)
         assert_nonempty_gt0_finite_val(alpha, :alpha)
-        if name_keyed(wb) || name_keyed(wf)
-            @argcheck(!isnothing(sets),
-                      IsNothingError("sets cannot be nothing when wb, or a slot of wf, is keyed by name"))
-        end
-        if isa(fees, FeesEstimator)
-            @argcheck(!isnothing(sets),
-                      IsNothingError("sets cannot be nothing when fees is a FeesEstimator"))
-        end
+        assert_name_keyed_sets(sets, wb, wf, fees)
         assert_prior_free_finaliser(wf, :RandomWeighted)
         assert_time_dependent_substitution(RandomWeighted,
                                            (; alpha, rng, seed, wb, fees, sets, wf, fb,
@@ -1003,7 +1023,7 @@ function RandomWeighted(; alpha::Num_VecNum = 1,
                         wb::TD_Option{<:WbE_Wb} = nothing,
                         fees::TD_Option{<:FeesE_Fees} = nothing,
                         sets::TD_Option{<:UniverseSets} = nothing,
-                        wf::TD{<:WeightFinaliser} = IterativeWeightFinaliser(),
+                        wf::TD{<:AbstractWeightFinaliser} = IterativeWeightFinaliser(),
                         fb::TDO_Option{<:OptE_Opt} = nothing, strict::Bool = false,
                         cache::Option{<:ReturnsBufferState} = nothing)::RandomWeighted
     return RandomWeighted(alpha, rng, seed, wb, fees, sets, wf, fb, strict, cache)
@@ -1051,9 +1071,9 @@ Run the random-weighted portfolio optimisation.
   - [`RandomWeighted`](@ref)
   - [`coverage_finaliser_reduction`](@ref)
   - [`optimise`](@ref)
-  - [`_optimise`](@ref)
+  - [`optimise_once`](@ref)
 """
-function _optimise(rw::RandomWeighted, rd::ReturnsResult; kwargs...)
+function optimise_once(rw::RandomWeighted, rd::ReturnsResult; kwargs...)
     @argcheck(!isnothing(rd.X), IsNothingError("rd.X cannot be nothing"))
     rw = reset_time_dependent_estimator(rw)
     Nf = size(rd.X, 2)
@@ -1099,7 +1119,7 @@ The fixed point knows no bound other than the simplex. The weight finaliser `wf`
 
 The head fits no prior. It reduces to the Coverage Universe of its window. An asset is kept when its return is finite and the active mask of the [`AssetPanel`](@ref) is `true` at every row. Every other asset holds a zero, and the result carries the Coverage Universe as `imsk`.
 
-The iteration stops when the certificate of the last line below is at most `tol * max(1, |log wealth|)`, or after `iters` steps. So `converged = true` means that the log wealth is within that tolerance of the optimum. The certificate bounds the log wealth, not the weights. The weight of an asset that the optimum does not hold falls by the factor ``g_i(\\boldsymbol{b}^{\\star})`` at each step. When that multiplier is near one, the default budget can stop first with `converged = false`. The `retcode.res` of the result holds `converged`, `iterations` and the certificate `gap`.
+The iteration stops when the certificate of the last line below is at most `tol * max(1, |log wealth|)`, or after `max_iters` steps. So `converged = true` means that the log wealth is within that tolerance of the optimum. The certificate bounds the log wealth, not the weights. The weight of an asset that the optimum does not hold falls by the factor ``g_i(\\boldsymbol{b}^{\\star})`` at each step. When that multiplier is near one, the default budget can stop first with `converged = false`. The `retcode.res` of the result holds `converged`, `iterations` and the certificate `gap`.
 
 # Mathematical definition
 
@@ -1136,22 +1156,22 @@ $(DocStringExtensions.FIELDS)
         wb::TD_Option{<:WbE_Wb} = WeightBounds(),
         fees::TD_Option{<:FeesE_Fees} = nothing,
         sets::TD_Option{<:UniverseSets} = nothing,
-        wf::TD{<:WeightFinaliser} = IterativeWeightFinaliser(),
+        wf::TD{<:AbstractWeightFinaliser} = IterativeWeightFinaliser(),
         fb::TDO_Option{<:OptE_Opt} = nothing,
-        iters::Integer = 20_000,
+        max_iters::Integer = 20_000,
         tol::Number = 1e-12,
         strict::Bool = false,
         cache::Option{<:ReturnsBufferState} = nothing
     ) -> BestConstantRebalancedPortfolio
 
-Keywords correspond to the struct's fields. A field typed [`TD`](@ref), [`TD_Option`](@ref) or [`TDO_Option`](@ref) can hold a [`TimeDependent`](@ref) per-fold schedule in place of a static value. The weight bounds, the fees, the asset sets, the weight finaliser and the fallback define the problem, so a cross-validation fold loop resolves them for each fold. A fold-less `optimise` sets each of them to its static default. `iters`, `tol` and `strict` control the run and stay static. The result carries `fees`, and a walk-forward fold charges it. A turnover fee reads the previous weights that the loop writes through [`factory`](@ref).
+Keywords correspond to the struct's fields. A field typed [`TD`](@ref), [`TD_Option`](@ref) or [`TDO_Option`](@ref) can hold a [`TimeDependent`](@ref) per-fold schedule in place of a static value. The weight bounds, the fees, the asset sets, the weight finaliser and the fallback define the problem, so a cross-validation fold loop resolves them for each fold. A fold-less `optimise` sets each of them to its static default. `max_iters`, `tol` and `strict` control the run and stay static. The result carries `fees`, and a walk-forward fold charges it. A turnover fee reads the previous weights that the loop writes through [`factory`](@ref).
 
 ## Validation
 
   - If `wb` or `wf` is keyed by name ([`name_keyed`](@ref)): `!isnothing(sets)`. A [`ScoreWeightBounds`](@ref) with a number or a vector of numbers in `val` names no asset and needs no sets.
   - If `fees` is a [`FeesEstimator`](@ref): `!isnothing(sets)`.
   - `fb` schedules: `bind !== :nearest`.
-  - `iters > 0`.
+  - `max_iters > 0`.
   - `tol > 0`.
 
 ## Propagated parameters
@@ -1179,24 +1199,24 @@ Keywords correspond to the struct's fields. A field typed [`TD`](@ref), [`TD_Opt
 ```jldoctest
 julia> BestConstantRebalancedPortfolio()
 BestConstantRebalancedPortfolio
-      wb ┼ WeightBounds
-         │   lb ┼ Float64: 0.0
-         │   ub ┴ Float64: 1.0
-    fees ┼ nothing
-    sets ┼ nothing
-      wf ┼ IterativeWeightFinaliser
-         │   iter ┴ Int64: 100
-      fb ┼ nothing
-   iters ┼ Int64: 20000
-     tol ┼ Float64: 1.0e-12
-  strict ┴ Bool: false
+         wb ┼ WeightBounds
+            │   lb ┼ Float64: 0.0
+            │   ub ┴ Float64: 1.0
+       fees ┼ nothing
+       sets ┼ nothing
+         wf ┼ IterativeWeightFinaliser
+            │   max_iters ┴ Int64: 100
+         fb ┼ nothing
+  max_iters ┼ Int64: 20000
+        tol ┼ Float64: 1.0e-12
+     strict ┴ Bool: false
 ```
 
 # Related
 
   - [`optimise`](@ref)
   - [`NaiveOptimisationResult`](@ref)
-  - [`NaiveOptimisationEstimator`](@ref)
+  - [`AbstractNaiveOptimisationEstimator`](@ref)
   - [`log_wealth_regret`](@ref)
   - [`cover_fixed_point`](@ref)
   - [`MeanRisk`](@ref): Reaches the same portfolio with a solver under [`LogarithmicReturn`](@ref) and [`MaximumReturn`](@ref), and takes bounds.
@@ -1209,7 +1229,8 @@ BestConstantRebalancedPortfolio
 
   - $(ref_dict[:cover1984]) Equation 1.3, Theorems 1 and 4, Equations 3.1 and 3.2.
 """
-@propagatable @concrete struct BestConstantRebalancedPortfolio <: NaiveOptimisationEstimator
+@propagatable @concrete struct BestConstantRebalancedPortfolio <:
+                               AbstractNaiveOptimisationEstimator
     """
     $(field_dict[:wb])
     """
@@ -1233,7 +1254,7 @@ BestConstantRebalancedPortfolio
     """
     Maximum number of fixed-point iterations.
     """
-    iters
+    max_iters
     """
     Convergence tolerance on the certificate of the shortfall in log wealth from the optimum, relative to the log wealth.
     """
@@ -1249,30 +1270,26 @@ BestConstantRebalancedPortfolio
     function BestConstantRebalancedPortfolio(wb::TD_Option{<:WbE_Wb},
                                              fees::TD_Option{<:FeesE_Fees},
                                              sets::TD_Option{<:UniverseSets},
-                                             wf::TD{<:WeightFinaliser},
-                                             fb::TDO_Option{<:OptE_Opt}, iters::Integer,
+                                             wf::TD{<:AbstractWeightFinaliser},
+                                             fb::TDO_Option{<:OptE_Opt}, max_iters::Integer,
                                              tol::Number, strict::Bool,
                                              cache::Option{<:ReturnsBufferState})
         assert_no_nearest_bind_optimiser_schedule(fb, :fb, :BestConstantRebalancedPortfolio)
-        if name_keyed(wb) || name_keyed(wf)
-            @argcheck(!isnothing(sets),
-                      IsNothingError("sets cannot be nothing when wb, or a slot of wf, is keyed by name"))
-        end
-        if isa(fees, FeesEstimator)
-            @argcheck(!isnothing(sets),
-                      IsNothingError("sets cannot be nothing when fees is a FeesEstimator"))
-        end
-        @argcheck(iters > 0, DomainError(iters, "`iters` must be positive"))
+        assert_name_keyed_sets(sets, wb, wf, fees)
+        @argcheck(max_iters > 0, DomainError(max_iters, "`max_iters` must be positive"))
         @argcheck(tol > zero(tol), DomainError(tol, "`tol` must be positive"))
         assert_prior_free_finaliser(wf, :BestConstantRebalancedPortfolio)
         assert_time_dependent_substitution(BestConstantRebalancedPortfolio,
-                                           (; wb, fees, sets, wf, fb, iters, tol, strict),
-                                           naive_optimiser_td_defaults())
+                                           (; wb, fees, sets, wf, fb, max_iters, tol,
+                                            strict), naive_optimiser_td_defaults())
         est = new{typeof(wb), typeof(fees), typeof(sets), typeof(wf), typeof(fb),
-                  typeof(iters), typeof(tol), typeof(strict), typeof(cache)}(wb, fees, sets,
-                                                                             wf, fb, iters,
-                                                                             tol, strict,
-                                                                             cache)
+                  typeof(max_iters), typeof(tol), typeof(strict), typeof(cache)}(wb, fees,
+                                                                                 sets, wf,
+                                                                                 fb,
+                                                                                 max_iters,
+                                                                                 tol,
+                                                                                 strict,
+                                                                                 cache)
         warn_raw_readers(est)
         return est
     end
@@ -1280,12 +1297,12 @@ end
 function BestConstantRebalancedPortfolio(; wb::TD_Option{<:WbE_Wb} = WeightBounds(),
                                          fees::TD_Option{<:FeesE_Fees} = nothing,
                                          sets::TD_Option{<:UniverseSets} = nothing,
-                                         wf::TD{<:WeightFinaliser} = IterativeWeightFinaliser(),
+                                         wf::TD{<:AbstractWeightFinaliser} = IterativeWeightFinaliser(),
                                          fb::TDO_Option{<:OptE_Opt} = nothing,
-                                         iters::Integer = 20_000, tol::Number = 1e-12,
+                                         max_iters::Integer = 20_000, tol::Number = 1e-12,
                                          strict::Bool = false,
                                          cache::Option{<:ReturnsBufferState} = nothing)::BestConstantRebalancedPortfolio
-    return BestConstantRebalancedPortfolio(wb, fees, sets, wf, fb, iters, tol, strict,
+    return BestConstantRebalancedPortfolio(wb, fees, sets, wf, fb, max_iters, tol, strict,
                                            cache)
 end
 function non_investable_universe(bcrp::BestConstantRebalancedPortfolio,
@@ -1414,7 +1431,7 @@ $(DocStringExtensions.FIELDS)
     iterations
 end
 """
-    cover_fixed_point(X::MatNum, iters::Integer, tol::Number) -> CoverFixedPointFit
+    cover_fixed_point(X::MatNum, max_iters::Integer, tol::Number) -> CoverFixedPointFit
 
 Run Cover's fixed-point iteration for the best constant rebalanced portfolio over a matrix of price relatives.
 
@@ -1425,13 +1442,13 @@ It is the kernel of [`BestConstantRebalancedPortfolio`](@ref), on a bare matrix,
  1. Start from the uniform portfolio `w`, ``1/N`` for every asset, so that every asset can take weight.
  2. Compute the gross returns `p = X * w`, the log wealth `lw`, the multipliers `g` as `X' * inv.(p) / T`, and the certificate `gap`, ``T \\log \\max_i g_i`` clamped at zero.
  3. Stop, with `converged = true`, when `gap` is at most `tol * max(1, abs(lw))`.
- 4. Stop, with `converged = false`, after `iters` steps.
+ 4. Stop, with `converged = false`, after `max_iters` steps.
  5. Otherwise multiply `w` by `g` entry by entry, divide it by its sum to remove the round-off, add one to `iterations`, and go back to step 2.
 
 # Arguments
 
   - `X`: Price relatives, `observations × assets`, every entry positive.
-  - `iters`: Maximum number of iterations.
+  - `max_iters`: Maximum number of iterations.
   - `tol`: Relative tolerance on the certificate of the shortfall in log wealth.
 
 # Returns
@@ -1442,7 +1459,7 @@ It is the kernel of [`BestConstantRebalancedPortfolio`](@ref), on a bare matrix,
 
   - [`BestConstantRebalancedPortfolio`](@ref)
 """
-function cover_fixed_point(X::MatNum, iters::Integer, tol::Number)
+function cover_fixed_point(X::MatNum, max_iters::Integer, tol::Number)
     T, N = size(X)
     w = fill(one(eltype(X)) / N, N)
     # The certificate is read at `w`, the weights the kernel returns, before each step, so the
@@ -1459,7 +1476,7 @@ function cover_fixed_point(X::MatNum, iters::Integer, tol::Number)
     gap = max(zero(lw), T * log(maximum(g)))
     converged = gap <= tol * max(one(lw), abs(lw))
     iterations = 0
-    while !converged && iterations < iters
+    while !converged && iterations < max_iters
         # The multiplicative step, renormalised onto the simplex, then the certificate at the
         # new weights.
         w = w .* g
@@ -1478,7 +1495,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Run the best constant rebalanced portfolio optimisation.
 
-[`optimise`](@ref) calls this method. The return code is the one of the weight finaliser. A successful return code holds the `converged` flag, the iteration count and the certificate `gap` of the fixed point in its `res`, so the caller reads a run that stopped at `iters` off the result, and the method throws nothing for it.
+[`optimise`](@ref) calls this method. The return code is the one of the weight finaliser. A successful return code holds the `converged` flag, the iteration count and the certificate `gap` of the fixed point in its `res`, so the caller reads a run that stopped at `max_iters` off the result, and the method throws nothing for it.
 
 # Algorithm
 
@@ -1488,7 +1505,7 @@ Run the best constant rebalanced portfolio optimisation.
  4. Reduce `bcrp` and `rd` to the Coverage Universe with [`coverage_finaliser_reduction`](@ref), giving the mask `cmsk`. It also fits the readers of `bcrp.wf` there, giving `wf`. An asset that a distance reader of `wf` refuses leaves the mask, before the fixed point runs. A window in which no asset is covered throws an `IsEmptyError`, which [`optimise`](@ref) turns into an [`OptimisationFailure`](@ref).
  5. View `fees` on `cmsk`.
  6. Form the price relatives `X`, one plus `rd.X`.
- 7. Run [`cover_fixed_point`](@ref) on `X` with `bcrp.iters` and `bcrp.tol`, giving `fp`.
+ 7. Run [`cover_fixed_point`](@ref) on `X` with `bcrp.max_iters` and `bcrp.tol`, giving `fp`.
  8. Resolve the weight bounds `wb` over the kept assets.
  9. Impose `wb` on `fp.w` with `wf`, giving `retcode` and `w`.
 10. When `retcode` is an [`OptimisationSuccess`](@ref), replace it with one whose `res` holds `fp.converged`, `fp.iterations` and `fp.gap`.
@@ -1512,9 +1529,9 @@ A Hindsight Comparator is fit on the rows that it is scored on. So `predict(opti
   - [`cover_fixed_point`](@ref)
   - [`coverage_finaliser_reduction`](@ref)
   - [`optimise`](@ref)
-  - [`_optimise`](@ref)
+  - [`optimise_once`](@ref)
 """
-function _optimise(bcrp::BestConstantRebalancedPortfolio, rd::ReturnsResult; kwargs...)
+function optimise_once(bcrp::BestConstantRebalancedPortfolio, rd::ReturnsResult; kwargs...)
     @argcheck(!isnothing(rd.X), IsNothingError("rd.X cannot be nothing"))
     bcrp = reset_time_dependent_estimator(bcrp)
     # The fee is resolved on the caller's own universe before the reduction below narrows
@@ -1529,7 +1546,7 @@ function _optimise(bcrp::BestConstantRebalancedPortfolio, rd::ReturnsResult; kwa
     fees = investable_fees_view(fees, cmsk, Nf)
     X = one(eltype(rd.X)) .+ rd.X
     N = size(X, 2)
-    fp = cover_fixed_point(X, bcrp.iters, bcrp.tol)
+    fp = cover_fixed_point(X, bcrp.max_iters, bcrp.tol)
     wb = weight_bounds_constraints(bcrp.wb, bcrp.sets; rd = rd, N = N, strict = bcrp.strict,
                                    datatype = Tf)
     retcode, w = finalise_weight_bounds(wf, wb, fp.w, nothing, rd, bcrp.sets, fees,
@@ -1602,12 +1619,12 @@ PreviousWeights
   - [`optimise`](@ref)
   - [`factory(pw::PreviousWeights, w::VecNum)`](@ref)
   - [`NaiveOptimisationResult`](@ref)
-  - [`NaiveOptimisationEstimator`](@ref)
+  - [`AbstractNaiveOptimisationEstimator`](@ref)
   - [`needs_previous_weights`](@ref)
   - [`TurnoverEstimator`](@ref): Receives the previous weights through the same [`factory`](@ref) pass.
   - [`fold_loop`](@ref): Threads the previous fold's weights into `w`.
 """
-@propagatable @concrete struct PreviousWeights <: NaiveOptimisationEstimator
+@propagatable @concrete struct PreviousWeights <: AbstractNaiveOptimisationEstimator
     """
     Weights to hold, or `nothing` before the fold loop threads any.
     """
@@ -1716,9 +1733,10 @@ A head whose `w` is `nothing` gives an [`OptimisationFailure`](@ref) that names 
 
   - [`PreviousWeights`](@ref)
   - [`optimise`](@ref)
-  - [`_optimise`](@ref)
+  - [`optimise_once`](@ref)
 """
-function _optimise(pw::PreviousWeights, rd::Option{<:ReturnsResult} = nothing; kwargs...)
+function optimise_once(pw::PreviousWeights, rd::Option{<:ReturnsResult} = nothing;
+                       kwargs...)
     pw = reset_time_dependent_estimator(pw)
     (retcode, w) = if isnothing(pw.w)
         (OptimisationFailure(;

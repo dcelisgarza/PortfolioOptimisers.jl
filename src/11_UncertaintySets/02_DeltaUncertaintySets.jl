@@ -34,21 +34,21 @@ DeltaUncertaintySet
       pe ┼ EmpiricalPrior
          │           ce ┼ PortfolioOptimisersCovariance
          │              │   ce ┼ Covariance
-         │              │      │    me ┼ SimpleExpectedReturns
-         │              │      │       │   w ┴ nothing
-         │              │      │    ce ┼ GeneralCovariance
-         │              │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-         │              │      │       │    w ┴ nothing
-         │              │      │   alg ┼ FullMoment()
-         │              │      │     w ┴ nothing
+         │              │      │          me ┼ SimpleExpectedReturns
+         │              │      │             │   w ┴ nothing
+         │              │      │          ce ┼ GeneralCovariance
+         │              │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+         │              │      │             │    w ┴ nothing
+         │              │      │   deviation ┼ FullDeviation()
+         │              │      │           w ┴ nothing
          │              │   mp ┼ MatrixProcessing
-         │              │      │     pdm ┼ PositiveDefinite
-         │              │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-         │              │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-         │              │      │      dn ┼ nothing
-         │              │      │      dt ┼ nothing
-         │              │      │     alg ┼ nothing
-         │              │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
+         │              │      │      pdm ┼ PositiveDefinite
+         │              │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+         │              │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+         │              │      │       dn ┼ nothing
+         │              │      │       dt ┼ nothing
+         │              │      │   custom ┼ nothing
+         │              │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
          │           me ┼ SimpleExpectedReturns
          │              │   w ┴ nothing
          │      horizon ┼ nothing
@@ -100,7 +100,7 @@ end
 
 Builds the delta box of the mean axis, which writes a width in the upper bound and zero in the lower bound.
 
-Neither bound is a bound on the mean. [`BoxUncertaintySet`](@ref) states the rule. On this axis, [`set_ucs_return_constraints!`](@ref) reads only the half-width ``(\\boldsymbol{u} - \\boldsymbol{\\ell}) / 2`` of the pair, and it centres that width on `val`. This lets a builder put the full width in ``\\boldsymbol{u}``, and this builder does that. The model sees the set ``\\hat{\\boldsymbol{\\mu}} \\pm \\delta_{\\mu} \\lvert \\hat{\\boldsymbol{\\mu}} \\rvert``, with the ``\\delta_{\\mu}`` of Equation 11.15.
+Neither bound is a bound on the mean. [`BoxUncertaintySet`](@ref) states the rule. On this axis, [`set_ucs_return_constraints!`](@ref) reads only the half-width ``(\\boldsymbol{u} - \\boldsymbol{\\ell}) / 2`` of the pair, and it centres that width on `centre`. This lets a builder put the full width in ``\\boldsymbol{u}``, and this builder does that. The model sees the set ``\\hat{\\boldsymbol{\\mu}} \\pm \\delta_{\\mu} \\lvert \\hat{\\boldsymbol{\\mu}} \\rvert``, with the ``\\delta_{\\mu}`` of Equation 11.15.
 
 The zero lower bound does not state that the mean is non-negative. `abs` sets the width, and it never moves the centre. For ``\\hat{\\mu}_i = -0.6`` and ``\\delta_{\\mu} = 0.1``, the builder writes ``\\ell_i = 0`` and ``u_i = 0.12``. The model then sees ``[-0.66,\\, -0.54]``, whose centre is the negative value. The builder of the covariance axis, [`sigma_delta_box_set`](@ref), is on the other side of the same rule.
 
@@ -124,7 +124,7 @@ Where:
 
  1. Build `lb`, a range of `length(pr.mu)` zeros of the element type of `pr.mu`. It is a range and not a vector, because every entry holds the same value.
  2. Build `ub` from `dmu` and the element-wise absolute value of `pr.mu`. It holds twice the half-width that the model sees, so the half-width is ``\\delta_{\\mu} \\lvert \\hat{\\boldsymbol{\\mu}} \\rvert``.
- 3. Build a [`BoxUncertaintySet`](@ref) from `lb`, `ub` and `val = pr.mu`. `val` is the centre of the width.
+ 3. Build a [`BoxUncertaintySet`](@ref) from `lb`, `ub` and `centre = pr.mu`. `centre` is the centre of the width.
 
 # Arguments
 
@@ -133,7 +133,7 @@ Where:
 
 # Returns
 
-  - `mu_ucs::BoxUncertaintySet`: Box of the mean axis. Its `lb` is a range of zeros, its `ub` holds twice the half-width, and its `val` is `pr.mu`.
+  - `mu_ucs::BoxUncertaintySet`: Box of the mean axis. Its `lb` is a range of zeros, its `ub` holds twice the half-width, and its `centre` is `pr.mu`.
 
 # Related
 
@@ -150,14 +150,14 @@ function mu_delta_box_set(pr, dmu::Number)
     return BoxUncertaintySet(;
                              lb = range(zero(eltype(pr.mu)), zero(eltype(pr.mu));
                                         length = length(pr.mu)), ub = dmu * abs.(pr.mu) * 2,
-                             val = pr.mu)
+                             centre = pr.mu)
 end
 """
     sigma_delta_box_set(pr, dsigma::Number) -> BoxUncertaintySet
 
 Builds the delta box of the covariance axis, which writes absolute bounds. Both bounds bind in the model.
 
-The builder is on the other side of the rule that [`BoxUncertaintySet`](@ref) states. On this axis, [`set_ucs_variance_risk!`](@ref) reads ``\\operatorname{tr}(\\mathbf{A}_{u} \\mathbf{\\Sigma}_{u}) - \\operatorname{tr}(\\mathbf{A}_{l} \\mathbf{\\Sigma}_{l})`` under ``\\mathbf{A}_{u},\\, \\mathbf{A}_{l} \\geq 0`` and ``\\mathbf{A}_{u} - \\mathbf{A}_{l} = \\mathbf{W}``. Each bound enters the expression alone, and the consumer does not halve one bound against the other. This route has no centre, so it never reads `val`. The builder of the mean axis is [`mu_delta_box_set`](@ref).
+The builder is on the other side of the rule that [`BoxUncertaintySet`](@ref) states. On this axis, [`set_ucs_variance_risk!`](@ref) reads ``\\operatorname{tr}(\\mathbf{A}_{u} \\mathbf{\\Sigma}_{u}) - \\operatorname{tr}(\\mathbf{A}_{l} \\mathbf{\\Sigma}_{l})`` under ``\\mathbf{A}_{u},\\, \\mathbf{A}_{l} \\geq 0`` and ``\\mathbf{A}_{u} - \\mathbf{A}_{l} = \\mathbf{W}``. Each bound enters the expression alone, and the consumer does not halve one bound against the other. This route has no centre, so it never reads `centre`. The builder of the mean axis is [`mu_delta_box_set`](@ref).
 
 The map is element-wise, and it does not scale the matrix. A positive entry of ``\\hat{\\mathbf{\\Sigma}}`` becomes ``1 - \\delta_{\\sigma}`` times its value in ``\\mathbf{\\Sigma}_{l}``. A negative entry becomes ``1 + \\delta_{\\sigma}`` times its value. So the order ``\\mathbf{\\Sigma}_{l} \\leq \\hat{\\mathbf{\\Sigma}} \\leq \\mathbf{\\Sigma}_{u}`` holds entry by entry at every ``\\delta_{\\sigma}``, for negative and positive entries. For example, ``-0.2`` with ``\\delta_{\\sigma} = 0.2`` gives ``-0.24`` and ``-0.16``.
 
@@ -186,7 +186,7 @@ Where:
  1. Build `d_sigma`, the element-wise half-width, from `dsigma` and the element-wise absolute value of `pr.sigma`. It is non-negative at every entry, and this puts the two bounds in order.
  2. Subtract `d_sigma` from `pr.sigma` to get the lower bound. The lower bound is symmetric, because both operands are symmetric.
  3. Add `d_sigma` to `pr.sigma` to get the upper bound.
- 4. Build a [`BoxUncertaintySet`](@ref) from the two bounds and `val = pr.sigma`, the covariance at the centre of the bounds. The mean route reads `val`, but the covariance route does not. On this axis, the field holds the centre for a reader of the result.
+ 4. Build a [`BoxUncertaintySet`](@ref) from the two bounds and `centre = pr.sigma`, the covariance at the centre of the bounds. The mean route reads `centre`, but the covariance route does not. On this axis, the field holds the centre for a reader of the result.
 
 # Arguments
 
@@ -195,7 +195,7 @@ Where:
 
 # Returns
 
-  - `sigma_ucs::BoxUncertaintySet`: Box of the covariance axis. Its `lb` and `ub` are absolute bounds, and its `val` is `pr.sigma`.
+  - `sigma_ucs::BoxUncertaintySet`: Box of the covariance axis. Its `lb` and `ub` are absolute bounds, and its `centre` is `pr.sigma`.
 
 # Related
 
@@ -211,7 +211,7 @@ Where:
 function sigma_delta_box_set(pr, dsigma::Number)
     d_sigma = dsigma * abs.(pr.sigma)
     return BoxUncertaintySet(; lb = pr.sigma - d_sigma, ub = pr.sigma + d_sigma,
-                             val = pr.sigma)
+                             centre = pr.sigma)
 end
 # A DeltaUncertaintySet with no prior of its own reads the prior result it is handed
 # (see [`reads_prior_result`](@ref)).

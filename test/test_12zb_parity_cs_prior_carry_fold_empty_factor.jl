@@ -124,7 +124,7 @@ end
                same(x.sigma, b.sigma) &&
                same(x.X, b.X) &&
                same(x.o_X, b.o_X) &&
-               same(x.fpr.X, b.fpr.X) &&
+               same(x.f_pr.X, b.f_pr.X) &&
                same(x.rr.csr.f, b.rr.csr.f) &&
                same(x.rr.vs, b.rr.vs) &&
                same(x.rr.Ms, b.rr.Ms) &&
@@ -146,7 +146,7 @@ end
     function near(x, b; tol = 1e-12)
         return all(((p, q),) -> close_to(p, q; tol = tol),
                    ((x.mu, b.mu), (x.sigma, b.sigma), (x.X, b.X), (x.o_X, b.o_X),
-                    (x.fpr.X, b.fpr.X), (x.rr.csr.f, b.rr.csr.f), (x.rr.vs, b.rr.vs),
+                    (x.f_pr.X, b.f_pr.X), (x.rr.csr.f, b.rr.csr.f), (x.rr.vs, b.rr.vs),
                     (x.rr.Ms, b.rr.Ms), (x.rr.rw, b.rr.rw))) && x.rr.idx == b.rr.idx
     end
     dropped(pr) = pr.rr.nf[po.dropped_factor_indices(pr.rr.fcb)]
@@ -168,11 +168,11 @@ end
         po.panel_field(rdz.pnl, "style1").vals[1:120, :] .= 0.0
         for unseen in (ZeroUnseenMember(), SolvedUnseenMember()),
             cre in (CrossSectionalLinearRegression(),
-                    CrossSectionalLinearRegression(; alg = MinimumNormSolve()),
-                    CrossSectionalLinearRegression(; alg = DependentColumnDrop()),
+                    CrossSectionalLinearRegression(; solve = MinimumNormSolve()),
+                    CrossSectionalLinearRegression(; solve = DependentColumnDrop()),
                     CrossSectionalTargetRegression(),
-                    CrossSectionalTargetRegression(; alg = DependentColumnDrop()),
-                    CrossSectionalTargetRegression(; tgt = GeneralisedLinearModel()))
+                    CrossSectionalTargetRegression(; solve = DependentColumnDrop()),
+                    CrossSectionalTargetRegression(; target = GeneralisedLinearModel()))
 
             pe = CrossSectionalFactorPrior(; lambda = 1, grid_config("Base", rdz)...,
                                            unseen = unseen, cre = cre)
@@ -184,7 +184,7 @@ end
             n = size(s1.csr.f, 1)
             @test same(s2.csr.eps[1:n, :], s1.csr.eps) && same(s2.W[1:n, :], s1.W)
             @test all(iszero, s2.csr.f[1:n, 2])
-            fit = cre.alg isa DependentColumnDrop ? agrees : near
+            fit = cre.solve isa DependentColumnDrop ? agrees : near
             @test all(k -> fit(sz[k].pr, batch(pe, k, rdz)), 1:3)
         end
         # `RankDeficiencyRefusal()` refuses a design with a zero column, and `UncheckedSolve()`
@@ -195,11 +195,11 @@ end
                                                    grid_config("Base", rdz)...,
                                                    unseen = ZeroUnseenMember(),
                                                    cre = CrossSectionalLinearRegression(;
-                                                                                        alg = alg))
+                                                                                        solve = alg))
         @test !po.cross_sectional_alive_folds(CrossSectionalLinearRegression(;
-                                                                             alg = UncheckedSolve()))
+                                                                             solve = UncheckedSolve()))
         @test !po.cross_sectional_alive_folds(CrossSectionalLinearRegression(;
-                                                                             alg = RankDeficiencyRefusal()))
+                                                                             solve = RankDeficiencyRefusal()))
         pe = unchecked(UncheckedSolve())
         sz = stream(pe, rdz)
         @test sz[2].pe.cache.csr.f isa Matrix
@@ -212,7 +212,7 @@ end
         @test po.cross_sectional_alive_folds(CrossSectionalLinearRegression())
         @test po.cross_sectional_alive_folds(CrossSectionalTargetRegression())
         @test !po.cross_sectional_alive_folds(CrossSectionalTargetRegression(;
-                                                                             alg = UncheckedSolve()))
+                                                                             solve = UncheckedSolve()))
         # The only asset of Utilities joins it at data row 200, so that level comes alive at
         # the step of row 201, which the exposures of row 200 explain, under the industry
         # family of a batch choice. The asset delists after row 225, where Utilities becomes an
@@ -253,9 +253,9 @@ end
              (SolvedUnseenMember(), CrossSectionalTargetRegression(),
               (; factors = [dlf; rev])))
             pe = CrossSectionalFactorPrior(; factors = dlf,
-                                           families = ["industry" => nothing], minra = 5,
-                                           pe = GRID_PE, ve = GRID_VE, unseen = unseen,
-                                           cre = cre, kw...)
+                                           families = ["industry" => nothing],
+                                           min_assets = 5, pe = GRID_PE, ve = GRID_VE,
+                                           unseen = unseen, cre = cre, kw...)
             xs = stream(pe, dl, de)
             @test [count(x.pe.cache.lv) for x in xs] == [4, 4, 5, 5, 5]
             @test all(x -> x.pe.cache.csr.f isa SubArray, xs[2:end])
@@ -268,9 +268,9 @@ end
             cre in (CrossSectionalLinearRegression(), CrossSectionalTargetRegression())
 
             pe = CrossSectionalFactorPrior(; factors = dlf,
-                                           families = ["industry" => nothing], minra = 5,
-                                           pe = GRID_PE, ve = GRID_VE, unseen = unseen,
-                                           cre = cre)
+                                           families = ["industry" => nothing],
+                                           min_assets = 5, pe = GRID_PE, ve = GRID_VE,
+                                           unseen = unseen, cre = cre)
             xs = stream(pe, dm, dem)
             @test [count(x.pe.cache.lv) for x in xs] == [4, 5, 5, 5]
             @test [only(dropped(x.pr)) for x in xs] ==

@@ -11,7 +11,7 @@ ValueatRisk
 ValueatRiskRange
 DrawdownatRisk
 RelativeDrawdownatRisk
-port_opt_view(r::ValueatRiskFormulation, ::Any, args...)
+port_opt_view(r::AbstractValueatRiskFormulation, ::Any, args...)
 port_opt_view(alg::DistributionValueatRisk, i, args...)
 factory(alg::DistributionValueatRisk, pr::AbstractPriorResult, args...; kwargs...)
 ```

@@ -254,7 +254,7 @@ $(DocStringExtensions.FIELDS)
         hurdles::AbstractVector{<:Real} = 1.5:0.1:5.0,
         n_perturb::Integer = 100,
         n_sim::Integer = 1_000,
-        bootstrap::ARCHBootstrapSet = StationaryBootstrap(),
+        bootstrap::AbstractARCHBootstrapSet = StationaryBootstrap(),
         block_size::Integer = 1,
         constant::AbstractConstantSeriesRule = PriceRatioRoundOff(),
         rng::Random.AbstractRNG = Random.default_rng(),
@@ -284,7 +284,7 @@ FractionOf
   - [`multiple_testing_hurdle`](@ref)
   - [`DoubleBootstrapResult`](@ref)
   - [`AbstractHurdleTarget`](@ref)
-  - [`ARCHBootstrapSet`](@ref)
+  - [`AbstractARCHBootstrapSet`](@ref)
   - [`deflated_sharpe_ratio`](@ref): The test of the best trial of a search alone.
   - [`resolve_rng`](@ref)
   - [`AbstractConstantSeriesRule`](@ref)
@@ -336,7 +336,7 @@ FractionOf
     seed
     function DoubleBootstrap(p0::Real_CountFraction, target::AbstractHurdleTarget,
                              hurdles::AbstractVector{<:Real}, n_perturb::Integer,
-                             n_sim::Integer, bootstrap::ARCHBootstrapSet,
+                             n_sim::Integer, bootstrap::AbstractARCHBootstrapSet,
                              block_size::Integer, constant::AbstractConstantSeriesRule,
                              rng::Random.AbstractRNG, seed::Option{<:Integer})
         # A `CountOf` and a `FractionOf` refuse a part with no member, and a belief that no
@@ -365,7 +365,7 @@ function DoubleBootstrap(; p0::Real_CountFraction,
                          target::AbstractHurdleTarget = TypeOneRateTarget(),
                          hurdles::AbstractVector{<:Real} = 1.5:0.1:5.0,
                          n_perturb::Integer = 100, n_sim::Integer = 1_000,
-                         bootstrap::ARCHBootstrapSet = StationaryBootstrap(),
+                         bootstrap::AbstractARCHBootstrapSet = StationaryBootstrap(),
                          block_size::Integer = 1,
                          constant::AbstractConstantSeriesRule = PriceRatioRoundOff(),
                          rng::Random.AbstractRNG = Random.default_rng(),

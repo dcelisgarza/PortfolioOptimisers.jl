@@ -115,7 +115,7 @@ robust estimator of the residual correlations in its `ce`, inside a
 
   - `ufmask`: a factor return that no asset supports on a date is a gap to the factor prior under
     [`MaskedUnfittedReturn`](@ref), the default.
-  - `mincore`: a robust `ce` reads only the assets with enough observations, a [`CountOf`](@ref) of
+  - `min_core`: a robust `ce` reads only the assets with enough observations, a [`CountOf`](@ref) of
     rows or a [`FractionOf`](@ref) of them.
   - `scomp`: the correlations of the other assets. [`DiagonalCompletion`](@ref), the default, sets
     them to zero, and [`PairwiseCompletion`](@ref) fits each pair on the rows that it shares.
@@ -151,7 +151,7 @@ robust fit.
 | `shr` of [`TylerCovariance`](@ref) or [`MinimumCovarianceDeterminant`](@ref) | The window has no more observations than assets. |
 
 `fit(ce, rd.X)` gives a [`RobustCovarianceResult`](@ref), which holds the squared distance `d2`,
-the weight `w` and the flag `outlier` of each row. We fit a robust prior and count the rows that
+the weight `w` and the flag `outliers` of each row. We fit a robust prior and count the rows that
 the MCD flags.
 =#
 
@@ -159,7 +159,8 @@ robust = prior(EmpiricalPrior(; ce = MinimumCovarianceDeterminant(),
                               me = RobustExpectedReturns()), rd)
 mcd = fit(MinimumCovarianceDeterminant(), rd.X)
 
-pretty_table(DataFrame("Rows" => size(rd.X, 1), "Flagged by the MCD" => count(mcd.outlier));
+pretty_table(DataFrame("Rows" => size(rd.X, 1),
+                       "Flagged by the MCD" => count(mcd.outliers));
              title = "Outlier flags of the one year sample")
 
 @assert robust.sigma ≈ mcd.sigma

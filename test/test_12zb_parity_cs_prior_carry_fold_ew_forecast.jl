@@ -133,7 +133,7 @@ end
                same(x.sigma, b.sigma) &&
                same(x.X, b.X) &&
                same(x.o_X, b.o_X) &&
-               same(x.fpr.X, b.fpr.X) &&
+               same(x.f_pr.X, b.f_pr.X) &&
                same(x.rr.csr.f, b.rr.csr.f) &&
                same(x.rr.vs, b.rr.vs) &&
                same(x.rr.Ms, b.rr.Ms) &&
@@ -155,7 +155,7 @@ end
     function near(x, b; tol = 1e-12)
         return all(((p, q),) -> close_to(p, q; tol = tol),
                    ((x.mu, b.mu), (x.sigma, b.sigma), (x.X, b.X), (x.o_X, b.o_X),
-                    (x.fpr.X, b.fpr.X), (x.rr.csr.f, b.rr.csr.f), (x.rr.vs, b.rr.vs),
+                    (x.f_pr.X, b.f_pr.X), (x.rr.csr.f, b.rr.csr.f), (x.rr.vs, b.rr.vs),
                     (x.rr.Ms, b.rr.Ms), (x.rr.rw, b.rr.rw))) && x.rr.idx == b.rr.idx
     end
     dropped(pr) = pr.rr.nf[po.dropped_factor_indices(pr.rr.fcb)]
@@ -180,7 +180,7 @@ end
         ew(nm, unit; kw...) = ExpWeightedReturnForecast(; scores = scores(nm),
                                                         half_life = 10, scale = 0.5,
                                                         unit = unit, kw...)
-        fk = (; lambda = 0.4, c = 0.6, minra = 5, pe = GRID_PE, ve = GRID_VE)
+        fk = (; lambda = 0.4, c = 0.6, min_assets = 5, pe = GRID_PE, ve = GRID_VE)
         e = (0, 90, 91, 92, 93, 170, 250)
         # The first fit holds two rows, so the first steps carry fewer rows than the gap of
         # four. Passthrough scores and a short variance warm-up let the recursion advance in
@@ -243,7 +243,7 @@ end
                 if k > 1
                     @test isa(st.csr.f, SubArray) == !isa(pe.ve, WindowedVariance)
                 end
-                rf, rb = x.pr.rr.rf, b.rr.rf
+                rf, rb = x.pr.rr.forecast, b.rr.forecast
                 @test size(st.win.X, 1) <= 6
                 @test size(st.fh) == size(st.vs) == size(rb.hist)
                 @test relerr(x.pr.mu, b.mu) < 1e-13 &&
@@ -291,7 +291,7 @@ end
         e = (0, 60, 79, 80, 81, 82, T)
         ewv = ExpWeightedVariance(; decay = 2.0^(-1 / 20), min_obs = 2)
         function estimator(wa, leverage, ve = ewv)
-            return CrossSectionalFactorPrior(; minra = 5, pe = GRID_PE,
+            return CrossSectionalFactorPrior(; min_assets = 5, pe = GRID_PE,
                                              cre = CrossSectionalLinearRegression(;
                                                                                   leverage = leverage),
                                              wa = wa, ve = ve,
@@ -414,12 +414,13 @@ end
             ((UnmaskedLeverageOne(), fills[1]), (MaskedLeverageOne(), fills[1]),
              (UnmaskedLeverageOne(), fills[2]))
 
-            pe = CrossSectionalFactorPrior(; lambda = 0.4, c = 0.6, minra = 5, pe = GRID_PE,
+            pe = CrossSectionalFactorPrior(; lambda = 0.4, c = 0.6, min_assets = 5,
+                                           pe = GRID_PE,
                                            wa = BlendedInverseVarianceWeights(;
                                                                               lambda = 1.0,
                                                                               inverse_variance_fill = fill),
-                                           ve = ve, variance_l1mask = rule, rfe = rfe,
-                                           families = ["industry" => nothing],
+                                           ve = ve, variance_leverage_one_mask = rule,
+                                           rfe = rfe, families = ["industry" => nothing],
                                            factors = ["market" => ConstantExposure(),
                                                       "industry" => OneHotExposure(;
                                                                                    field = "industry",
@@ -429,9 +430,11 @@ end
                 b = batch(pe, k, lp, e)
                 @test near(x.pr, b; tol = 1e-11)
                 @test close_to(x.pr.rr.vs, b.rr.vs) && close_to(x.pr.rr.rw, b.rr.rw)
-                @test x.pr.rr.variance_l1mask === b.rr.variance_l1mask === rule
+                @test x.pr.rr.variance_leverage_one_mask ===
+                      b.rr.variance_leverage_one_mask ===
+                      rule
                 @test isequal(isnan.(x.pr.rr.edof), isnan.(b.rr.edof))
-                @test close_to(x.pr.rr.rf.hist, b.rr.rf.hist; tol = 1e-11)
+                @test close_to(x.pr.rr.forecast.hist, b.rr.forecast.hist; tol = 1e-11)
             end
             rr = prior(pe, lp).rr
             @test all(rr.csr.h1[1:70, 1]) && !any(rr.csr.h1[71:end, 1])
@@ -479,7 +482,7 @@ end
         ewf(horizon) = ExpWeightedReturnForecast(; scores = scores, half_life = 10,
                                                  horizon = horizon, lag = 1)
         function estimator(wa; cvg = CoveragePolicy(), rfe = ewf(1))
-            return CrossSectionalFactorPrior(; lambda = 0.4, c = 0.6, minra = 5,
+            return CrossSectionalFactorPrior(; lambda = 0.4, c = 0.6, min_assets = 5,
                                              pe = GRID_PE, wa = wa,
                                              ve = SimpleVariance(; cvg = cvg),
                                              families = ["industry" => nothing],
@@ -525,7 +528,8 @@ end
                         @test findall(po.leverage_one_assets(rr)) == [1]
                         @test po.orthogonality_weights(metric, rr) ==
                               inv.(po.idiosyncratic_variances(rr))
-                        @test isnan(po.cs_diagnostic_weights(metric, rr)[89, 1])
+                        @test isnan(po.cross_sectional_diagnostic_weights(metric, rr)[89,
+                                                                                      1])
                         @test isnan(po.idio_diagnostic_data(rr)[2][89, 1])
                     elseif e[k + 1] > 90
                         # Asset 3 has the exposure of the level too, so asset 1 is not alone,
@@ -563,7 +567,7 @@ end
         # calibration reads no variance, so it takes the sample of row 78 too.
         lvle = copy(lvl)
         lvle[1:76, 3] .= "A"
-        held = CoveragePolicy(; alg = ExpireCoverage(; after = 2))
+        held = CoveragePolicy(; delist = ExpireCoverage(; after = 2))
         tgf = TargetReturnForecast(; scores = scores, half_life = 10.0, horizon = 1,
                                    lag = 1, calibrate = false)
         # The part of the fit that each result keeps: the history of the forecast, or the
@@ -581,7 +585,7 @@ end
                 b = batch(pa, k, lp, e)
                 @test near(x.pr, b; tol = 1e-11)
                 @test relerr(x.pr.mu, b.mu) < 1e-11
-                @test close_to(kept(x.pr.rr.rf), kept(b.rr.rf); tol = 1e-11)
+                @test close_to(kept(x.pr.rr.forecast), kept(b.rr.forecast); tol = 1e-11)
                 if e[k + 1] >= 80
                     rr = b.rr
                     @test rr.csr.h1[76:79, 1] == [false, true, true, false]
@@ -618,7 +622,8 @@ end
                                                                 vals = randn(rng, T, n)),
                                               CategoricalPanelInput(; name = "industry",
                                                                     vals = lvl)]))
-        pe = CrossSectionalFactorPrior(; lambda = 0.4, c = 0.6, minra = 5, pe = GRID_PE,
+        pe = CrossSectionalFactorPrior(; lambda = 0.4, c = 0.6, min_assets = 5,
+                                       pe = GRID_PE,
                                        ve = ExpWeightedVariance(; decay = 2.0^(-1 / 20),
                                                                 min_obs = 2),
                                        families = ["industry" => nothing],
@@ -641,7 +646,7 @@ end
         @test isfinite(b.csr.eps[tg, 2])
         for (k, x) in enumerate(stream(pe, lp, e))
             b = batch(pe, k, lp, e)
-            rf, rb = x.pr.rr.rf, b.rr.rf
+            rf, rb = x.pr.rr.forecast, b.rr.forecast
             @test rf.n == rb.n
             @test relerr(rf.A, rb.A) < 1e-13 && relerr(rf.c, rb.c) < 1e-13
             @test isequal(isnan.(rf.hist), isnan.(rb.hist)) &&

@@ -78,7 +78,7 @@ function oracle_estimator(; kwargs...)
     return RegimeAdjustedExpWeightedCovariance(; decay = 0.9, min_obs = 3,
                                                regime_decay = exp2(-2 / inv(log2(inv(0.9)))),
                                                regime_min_obs = 2,
-                                               regime_lohi_mult = (0.7, 1.6),
+                                               regime_mult_bounds = (0.7, 1.6),
                                                centring = PreCentred(), min_val = 1e-12,
                                                debias = nothing, kwargs...)
 end
@@ -134,7 +134,7 @@ correlation of the block (ADR 0190).
     # 0.0013 (RMS), 1.0042 ± 0.0051 (first moment) and 1.013 ± 0.019 (log, too noisy to pin).
     U = cholesky(Symmetric(S)).U
     R = randn(rng, 12000, na) * U .* 0.01
-    base = (; decay = lambda, min_obs = 5, regime_lohi_mult = nothing,
+    base = (; decay = lambda, min_obs = 5, regime_mult_bounds = nothing,
             regime_decay = 2.0^(-1 / 500), regime_min_obs = 1, centring = PreCentred())
     function covariance_multiplier(method; extra...)
         on = RegimeAdjustedExpWeightedCovariance(; base..., extra...,
@@ -174,7 +174,8 @@ law, on the estimated spectrum shrunk until its dispersion is unbiased (ADR 0190
         @test isapprox(PO.regime_law_factor(FM, spike), 2n / (pi * chi_root(n)^2);
                        rtol = 1e-12)
         @test isapprox(PO.regime_law_factor(LG, ones(n)), 1; rtol = 1e-12)
-        @test isapprox(PO.regime_law_factor(PO.LogRegimeAdjusted(; x = 1.3, y = 0.7),
+        @test isapprox(PO.regime_law_factor(PO.LogRegimeAdjusted(; gamma_shape = 1.3,
+                                                                 gamma_scale = 0.7),
                                             ones(n)), 1; rtol = 1e-12)
         @test isapprox(PO.regime_law_factor(LG, spike),
                        exp(log(n) + SF.digamma(0.5) - SF.digamma(n / 2)); rtol = 1e-12)
@@ -279,7 +280,7 @@ every term carries the same noise (ADR 0190).
                    rtol = 1e-12)
     n = 6
     Es = eigen(Symmetric(fill(b, n, n)))
-    for method in (FM, LG, PO.LogRegimeAdjusted(; x = 1.3, y = 0.7))
+    for method in (FM, LG, PO.LogRegimeAdjusted(; gamma_shape = 1.3, gamma_scale = 0.7))
         @test abs(PO.regime_law_correction(method, max.(Es.values, 0), Es.vectors,
                                            fill(v, n, n))) < 1e-14
     end
@@ -294,7 +295,7 @@ every term carries the same noise (ADR 0190).
     Rb = sb .* R .* transpose(sb)
     Cm = sv .* R .^ 2 .* transpose(sv)
     E = eigen(Symmetric(Rb))
-    for method in (FM, LG, PO.LogRegimeAdjusted(; x = 1.3, y = 0.7))
+    for method in (FM, LG, PO.LogRegimeAdjusted(; gamma_shape = 1.3, gamma_scale = 0.7))
         a, nu = PO.regime_law_shape(method)
         x = PO.regime_law_grid(Float64)
         lin, quad = 0.0, 0.0
@@ -306,7 +307,7 @@ every term carries the same noise (ADR 0190).
             wl, wq = if method isa PO.FirstMomentRegimeAdjusted
                 (sqrt(tau / pi), 2tau * sqrt(tau / pi))
             else
-                (2method.x * tau, tau^2)
+                (2method.gamma_shape * tau, tau^2)
             end
             lin += wl * L * dot(diag(Cm), diag(M))
             quad += wq *
@@ -326,7 +327,7 @@ every term carries the same noise (ADR 0190).
     A = randn(rng, na, na)
     U = cholesky(Symmetric(A * transpose(A) / na + Diagonal(rand(rng, na)))).U
     Rt = randn(rng, nr, na) * U .* 0.01
-    base = (; decay = 2.0^(-1 / 10), min_obs = 5, regime_lohi_mult = nothing,
+    base = (; decay = 2.0^(-1 / 10), min_obs = 5, regime_mult_bounds = nothing,
             regime_decay = 2.0^(-1 / 500), regime_min_obs = 1, centring = PreCentred(),
             regime_target = PO.DiagonalTarget())
     function multiplier(method; extra...)
@@ -376,7 +377,7 @@ with lags as without them, because the statistic reads the state with no lags (A
     @test isapprox(v, diag(cov(sep, R)); rtol = 1e-12)
 
     # On iid Normal returns the squared multiplier is one when the statistic is correct.
-    base = (; decay = lam, min_obs = 5, regime_lohi_mult = nothing, hac_lags = 2,
+    base = (; decay = lam, min_obs = 5, regime_mult_bounds = nothing, hac_lags = 2,
             regime_decay = 2.0^(-1 / 500), regime_min_obs = 1, centring = PreCentred())
     RMS = PO.RootMeanSquaredAdjusted()
     on = vec(var(RegimeAdjustedExpWeightedVariance(; base..., regime_method = RMS), R))
@@ -442,18 +443,19 @@ end
     # diagonal fit refused its matrix, and the output grid of the Mahalanobis factor read a
     # stencil far past its lattice, so the Mahalanobis fit was all NaN.
     # The parameters of each method are Float32 too, so every operation runs in Float32.
-    FM = PO.FirstMomentRegimeAdjusted(; x = sqrt(2 / Float32(pi)))
-    LG = PO.LogRegimeAdjusted(; x = 0.5f0, y = 2.0f0)
+    FM = PO.FirstMomentRegimeAdjusted(; kappa = sqrt(2 / Float32(pi)))
+    LG = PO.LogRegimeAdjusted(; gamma_shape = 0.5f0, gamma_scale = 2.0f0)
 
     # Two assets and a small shape: the quadratic weight of the log method times L grows as
     # τ^{2 - x n}, past floatmax(Float32) at the top of the grid, and d d' underflows there.
     # Measured: the three corrections are within 3e-6 of Float64.
-    for (method, mu, V, Cm) in ((PO.LogRegimeAdjusted(; x = 0.25f0, y = 2.0f0), [0.6, 1.4],
-                                 Matrix(qr(randn(StableRNG(1823), 2, 2)).Q), [0.07 0.01; 0.01 0.03]),
-                                (FM, [0.2, 0.9, 2.9], Matrix(qr(randn(StableRNG(1823), 3, 3)).Q),
-                                 fill(0.05, 3, 3) + 0.02I),
-                                (LG, [0.2, 0.9, 2.9], Matrix(qr(randn(StableRNG(1823), 3, 3)).Q),
-                                 fill(0.05, 3, 3) + 0.02I))
+    for (method, mu, V, Cm) in
+        ((PO.LogRegimeAdjusted(; gamma_shape = 0.25f0, gamma_scale = 2.0f0), [0.6, 1.4],
+          Matrix(qr(randn(StableRNG(1823), 2, 2)).Q), [0.07 0.01; 0.01 0.03]),
+         (FM, [0.2, 0.9, 2.9], Matrix(qr(randn(StableRNG(1823), 3, 3)).Q),
+          fill(0.05, 3, 3) + 0.02I),
+         (LG, [0.2, 0.9, 2.9], Matrix(qr(randn(StableRNG(1823), 3, 3)).Q),
+          fill(0.05, 3, 3) + 0.02I))
         r32 = PO.regime_law_correction(method, Float32.(mu), Float32.(V), Float32.(Cm))
         @test isfinite(r32) &&
               isapprox(r32, PO.regime_law_correction(method, mu, V, Cm); rtol = 1e-4)
@@ -468,7 +470,7 @@ end
         ce = RegimeAdjustedExpWeightedCovariance(; regime_target = target,
                                                  regime_method = method, debias = debias,
                                                  decay = F(0.9), min_val = F(1e-12),
-                                                 regime_lohi_mult = (F(0.7), F(1.6)),
+                                                 regime_mult_bounds = (F(0.7), F(1.6)),
                                                  min_obs = 6)
         return cov(ce, F.(X))
     end
@@ -494,12 +496,12 @@ end
                                                                                    recursion = GaussianLevelRecursion()),
                                                  regime_method = method, decay = F(0.9),
                                                  min_val = F(1e-12),
-                                                 regime_lohi_mult = (F(0.7), F(1.6)),
+                                                 regime_mult_bounds = (F(0.7), F(1.6)),
                                                  min_obs = 6)
         return cov(ce, F.(X))
     end
-    for method in (PO.FirstMomentRegimeAdjusted(; x = sqrt(2 / Float32(pi))),
-                   PO.LogRegimeAdjusted(; x = 0.5f0, y = 2.0f0))
+    for method in (PO.FirstMomentRegimeAdjusted(; kappa = sqrt(2 / Float32(pi))),
+                   PO.LogRegimeAdjusted(; gamma_shape = 0.5f0, gamma_scale = 2.0f0))
         S32 = fit(Float32, method)
         @test eltype(S32) == Float32
         @test all(isapprox.(S32, fit(Float64, method); rtol = 1e-4))
@@ -513,10 +515,10 @@ end
     # bits has an epsilon of 2.5e-29, below e^-61 = 3.2e-27. Measured: each factor is within
     # 1.6e-14 of the Float64 factor.
     setprecision(BigFloat, 96) do
-        for (mb, m64) in ((PO.FirstMomentRegimeAdjusted(; x = sqrt(2 / big(pi))),
-                           PO.FirstMomentRegimeAdjusted(; x = sqrt(2 / pi))),
-                          (PO.LogRegimeAdjusted(; x = big(0.5), y = big(2.0)),
-                           PO.LogRegimeAdjusted(; x = 0.5, y = 2.0)))
+        for (mb, m64) in ((PO.FirstMomentRegimeAdjusted(; kappa = sqrt(2 / big(pi))),
+                           PO.FirstMomentRegimeAdjusted(; kappa = sqrt(2 / pi))),
+                          (PO.LogRegimeAdjusted(; gamma_shape = big(0.5), gamma_scale = big(2.0)),
+                           PO.LogRegimeAdjusted(; gamma_shape = 0.5, gamma_scale = 2.0)))
             fb = PO.mahalanobis_level_bias(mb, big(0.9), [20], 4, EstimatedCentring())
             @test eltype(fb) == BigFloat
             @test all(isfinite, fb)

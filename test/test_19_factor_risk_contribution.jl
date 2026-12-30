@@ -92,9 +92,9 @@
     end
 
     res = optimise(FactorRiskContribution(; r = [ConditionalValueatRisk(), Variance()],
-                                          wi = range(; start = inv(size(rd.F, 2)),
-                                                     stop = inv(size(rd.F, 2)),
-                                                     length = size(rd.F, 2)),
+                                          w_ini = range(; start = inv(size(rd.F, 2)),
+                                                        stop = inv(size(rd.F, 2)),
+                                                        length = size(rd.F, 2)),
                                           opt = JuMPOptimiser(; pe = pr,
                                                               slv = Solver(;
                                                                            solver = Clarabel.Optimizer,
@@ -215,7 +215,7 @@ end
                  check_sol = (; allow_local = true, allow_almost = true))
     opt = JuMPOptimiser(; pe = prior(EmpiricalPrior(), rd), slv = slv)
     A = [0 1 0; 1 0 0; 0 0 0]
-    function build(r, obj; p = 0.05, ple = SemiDefinitePhylogeny(; A = A, p = p))
+    function build(r, obj; p = 0.05, ple = SemiDefinitePhylogeny(; A = A, pen = p))
         res = optimise(FactorRiskContribution(; r = r, obj = obj, opt = opt, frc_ple = ple),
                        rd)
         @test isa(res.retcode, OptimisationSuccess)
@@ -265,7 +265,7 @@ end
                                                            [IntegerPhylogeny(; A = A,
                                                                              B = 1),
                                                             SemiDefinitePhylogeny(; A = A,
-                                                                                  p = 0.05)])
+                                                                                  pen = 0.05)])
     @test !haskey(m, :frc_sdp_plg_1) && haskey(m, :frc_sdp_plg_2)
     @test haskey(m, :frc_sdp_plg_p_2)
     # The asset phylogeny skips the same way.
@@ -276,7 +276,7 @@ end
     PortfolioOptimisers.set_sdp_phylogeny_constraints!(m,
                                                        [IntegerPhylogeny(; A = A, B = 1),
                                                         SemiDefinitePhylogeny(; A = A,
-                                                                              p = 0.05)])
+                                                                              pen = 0.05)])
     @test !haskey(m, :sdp_plg_1) && haskey(m, :sdp_plg_2) && haskey(m, :sdp_plg_p_2)
 
     # Under `MaximumRatio` a variance states its objective term on a lift of the objective.
@@ -293,7 +293,7 @@ end
     # those of the head with no phylogeny.
     ratio_w(ple) = optimise(FactorRiskContribution(; r = Variance(), obj = MaximumRatio(),
                                                    opt = opt, frc_ple = ple), rd).w
-    @test isapprox(ratio_w(SemiDefinitePhylogeny(; A = zeros(Int, 3, 3), p = 0.05)),
+    @test isapprox(ratio_w(SemiDefinitePhylogeny(; A = zeros(Int, 3, 3), pen = 0.05)),
                    ratio_w(nothing); atol = 1e-6)
 
     # An estimator resolves on the factor returns, and a keyword that the head does not read
@@ -315,7 +315,7 @@ end
                                 opt = JuMPOptimiser(; pe = prior(EmpiricalPrior(), rd),
                                                     slv = slv,
                                                     ple = SemiDefinitePhylogeny(; A = Aa,
-                                                                                p = p))),
+                                                                                pen = p))),
                        rd)
         return res.w
     end
@@ -333,7 +333,7 @@ end
     slv = Solver(; name = :placeholder, solver = nothing)
     Aa = zeros(Int, 6, 6)
     Aa[1, 2] = Aa[2, 1] = 1
-    sdp = SemiDefinitePhylogeny(; A = Aa, p = 0.05)
+    sdp = SemiDefinitePhylogeny(; A = Aa, pen = 0.05)
     ipl = IntegerPhylogeny(; A = Aa, B = 1)
     frc(ple) = FactorRiskContribution(; opt = JuMPOptimiser(; slv = slv, ple = ple))
     msg = "the `opt.ple` of `FactorRiskContribution` cannot hold a semidefinite phylogeny"
@@ -426,7 +426,7 @@ end
     # beside the factor ones. Assets 4 and 5 are both held without the asset rows.
     Aa = zeros(Int, N, N)
     Aa[4, 5] = Aa[5, 4] = 1
-    frc = [SemiDefinitePhylogeny(; A = A, p = 0.05), IntegerPhylogeny(; A = A, B = 1)]
+    frc = [SemiDefinitePhylogeny(; A = A, pen = 0.05), IntegerPhylogeny(; A = A, B = 1)]
     w = solve(MinimumRisk(), mip; frc = frc).w
     @test min(abs(w[4]), abs(w[5])) > 1e-3
     res = solve(MinimumRisk(), mip; frc = frc, ple = IntegerPhylogeny(; A = Aa, B = 1))
@@ -441,7 +441,7 @@ end
                                          frc = IntegerPhylogeny(; A = Aa, B = 1))
     # With the off-factor block, the factor weights are still the loadings' image of the
     # asset weights, so the bounds of the gate still hold.
-    res = optimise(FactorRiskContribution(; flag = true,
+    res = optimise(FactorRiskContribution(; off_factor = FreeOffFactor(),
                                           opt = JuMPOptimiser(; pe = pr, slv = mip),
                                           frc_ple = IntegerPhylogeny(; A = A, B = 1)), rd)
     @test isa(res.retcode, OptimisationSuccess)
@@ -464,7 +464,7 @@ end
     # A phylogeny with no integer entry adds no bits.
     m = JuMP.Model()
     PortfolioOptimisers.set_frc_iplg_constraints!(m, SemiDefinitePhylogeny(; A = A),
-                                                  nothing, Bt, nothing)
+                                                  nothing, Bt, BoundBigM())
     @test !haskey(m, :frc_ib)
 end
 @testset "A risk bound and a return floor bind under FactorRiskContribution (#2406)" begin
@@ -482,24 +482,24 @@ end
     wb = WeightBounds(; lb = -1.0, ub = 1.0)
     opt = JuMPOptimiser(; pe = pr, slv = slv, wb = wb)
     ret = ArithmeticReturn()
-    frc(r, obj, opt, flag) = FactorRiskContribution(; r = r, obj = obj, opt = opt,
-                                                    flag = flag)
+    frc(r, obj, opt, off_factor) = FactorRiskContribution(; r = r, obj = obj, opt = opt,
+                                                          off_factor = off_factor)
     ub_keys(m) = filter(k -> endswith(string(k), "_ub"),
                         collect(keys(JuMP.object_dictionary(m))))
-    # With `flag = true` the basis of the decision vector is square and invertible, so the
+    # With `FreeOffFactor()` the basis of the decision vector is square and invertible, so the
     # bounded problem is the bounded problem of `MeanRisk`.
     r = Variance()
     mkr(ub) = Variance(; settings = RiskMeasureSettings(; ub = ub))
-    for flag in (false, true)
-        rmax = optimise(frc(r, MaximumReturn(), opt, flag), rd)
-        rmin = optimise(frc(r, MinimumRisk(), opt, flag), rd)
+    for off_factor in (nothing, FreeOffFactor())
+        rmax = optimise(frc(r, MaximumReturn(), opt, off_factor), rd)
+        rmin = optimise(frc(r, MinimumRisk(), opt, off_factor), rd)
         risk_max = expected_risk(r, rmax.w, pr)
         risk_min = expected_risk(r, rmin.w, pr)
         @test risk_min < risk_max
         # A number bound between the two corners binds, and the model writes its row.
         ub = (risk_min + risk_max) / 2
         res = @test_logs min_level = Logging.Warn optimise(frc(mkr(ub), MaximumReturn(),
-                                                               opt, flag), rd)
+                                                               opt, off_factor), rd)
         @test isa(res.retcode, OptimisationSuccess)
         @test isapprox(expected_risk(r, res.w, pr), ub; rtol = 1e-4)
         @test !isempty(setdiff(ub_keys(res.model), ub_keys(rmax.model)))
@@ -509,10 +509,10 @@ end
                              ret = ArithmeticReturn(;
                                                     settings = JuMPReturnsSettings(;
                                                                                    lb = lb)))
-        resl = optimise(frc(r, MinimumRisk(), optl, flag), rd)
+        resl = optimise(frc(r, MinimumRisk(), optl, off_factor), rd)
         @test isa(resl.retcode, OptimisationSuccess)
         @test isapprox(expected_return(ret, resl.w, pr), lb; rtol = 1e-4)
-        if flag
+        if !isnothing(off_factor)
             mr = optimise(MeanRisk(; r = mkr(ub), obj = MaximumReturn(), opt = opt), rd)
             @test isapprox(res.w, mr.w; atol = 1e-5)
             mrl = optimise(MeanRisk(; r = r, obj = MinimumRisk(), opt = optl), rd)
@@ -520,10 +520,10 @@ end
         end
     end
     # A bound below the least risk that the constraints reach makes the model infeasible.
-    rmin = optimise(frc(Variance(), MinimumRisk(), opt, false), rd)
+    rmin = optimise(frc(Variance(), MinimumRisk(), opt, nothing), rd)
     ub = expected_risk(Variance(), rmin.w, pr) / 2
     res = optimise(frc(Variance(; settings = RiskMeasureSettings(; ub = ub)), MinimumRisk(),
-                       opt, false), rd)
+                       opt, nothing), rd)
     @test isa(res.retcode, OptimisationFailure)
     # A bounded measure whose bound needs a cone of its own: the row of the bound reads the
     # cone. The panel is short, because the measure lifts a matrix of size `T × T`.
@@ -533,11 +533,11 @@ end
     prs = prior(EmpiricalPrior(), rds)
     opts = JuMPOptimiser(; pe = prs, slv = slv, wb = wb)
     rb = BrownianDistanceVariance()
-    rbmax = optimise(frc(rb, MaximumReturn(), opts, true), rds)
-    rbmin = optimise(frc(rb, MinimumRisk(), opts, true), rds)
+    rbmax = optimise(frc(rb, MaximumReturn(), opts, FreeOffFactor()), rds)
+    rbmin = optimise(frc(rb, MinimumRisk(), opts, FreeOffFactor()), rds)
     ub = (expected_risk(rb, rbmax.w, prs) + expected_risk(rb, rbmin.w, prs)) / 2
     rbb = BrownianDistanceVariance(; settings = RiskMeasureSettings(; ub = ub))
-    res = optimise(frc(rbb, MaximumReturn(), opts, true), rds)
+    res = optimise(frc(rbb, MaximumReturn(), opts, FreeOffFactor()), rds)
     @test isa(res.retcode, OptimisationSuccess)
     @test isapprox(expected_risk(rb, res.w, prs), ub; rtol = 1e-4)
     @test setdiff(ub_keys(res.model), ub_keys(rbmax.model)) == [:bdvariance_risk_1_ub]
@@ -549,12 +549,12 @@ end
                                                      settings = RiskMeasureSettings(;
                                                                                     ub = Frontier(;
                                                                                                   N = 3))),
-                                            MaximumReturn(), opt, false), rd)
+                                            MaximumReturn(), opt, nothing), rd)
     @test_throws ArgumentError optimise(frc(Variance(), MinimumRisk(),
                                             JuMPOptimiser(; pe = pr, slv = slv, wb = wb,
                                                           ret = ArithmeticReturn(;
                                                                                  settings = JuMPReturnsSettings(;
                                                                                                                 lb = Frontier(;
                                                                                                                               N = 3)))),
-                                            false), rd)
+                                            nothing), rd)
 end

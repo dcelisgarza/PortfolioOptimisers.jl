@@ -879,7 +879,7 @@ end
     # The estimator narrows its Coverage Universe to the columns whose implied
     # volatilities are complete: `C` takes the `NaN` row and column an absent return takes,
     # and the surviving block is the fit on `A` and `B` alone.
-    ce = ImpliedVolatility(; ppy = 252, alg = ImpliedVolatilityPremium())
+    ce = ImpliedVolatility(; ppy = 252, predictor = ImpliedVolatilityPremium())
     for f in (cov, cor)
         m = f(ce, rdg.X, rdg.pnl; iv = rdg.iv, ivpa = rdg.ivpa)
         @test all(isnan, view(m, 3, :))
@@ -1167,7 +1167,7 @@ using Dates, Statistics
             (PricesResult(; X = Xp, E = E), price_ingestion(PriceIngestion(), Xp; E = Eg)),
             alg in (nothing, CatchUpGapReturn()), m in (:simple, :log)
 
-            ptr = PricesToReturns(; ret_method = m, gap_return_alg = alg)
+            ptr = PricesToReturns(; ret_method = m, gap_return = alg)
             s1, r1 = PO.partial_fit_transform(ptr, PO.port_opt_view(pr, 1:4))
             s2, r2 = PO.partial_fit_transform(s1, PO.port_opt_view(pr, 5:10))
             @test isequal(vcat(r1.E, r2.E), prices_to_returns(ptr, pr).E)
@@ -1353,21 +1353,20 @@ end
     # fold and in a merge, in both orders.
     g = outs[2]
     m = outs[1]
-    kw = (; active_mask = Matrix(m.pnl.amsk), estimation_mask = Matrix(m.pnl.emsk))
-    emsk = vcat(trues(size(g.X)), kw.estimation_mask)
+    kw = (; amsk = Matrix(m.pnl.amsk), emsk = Matrix(m.pnl.emsk))
+    emsk = vcat(trues(size(g.X)), kw.emsk)
     s = partial_fit!(partial_fit!(PO59.SampleBufferState(), g.X), m.X; kw...)
-    @test PO59.sample_buffer_kwargs(s).estimation_mask == emsk
-    @test PO59.sample_buffer_kwargs(s).active_mask == vcat(trues(size(g.X)), kw.active_mask)
+    @test PO59.sample_buffer_kwargs(s).emsk == emsk
+    @test PO59.sample_buffer_kwargs(s).amsk == vcat(trues(size(g.X)), kw.amsk)
     s = partial_fit!(partial_fit!(PO59.SampleBufferState(), m.X; kw...), g.X)
-    @test PO59.sample_buffer_kwargs(s).estimation_mask ==
-          vcat(kw.estimation_mask, trues(size(g.X)))
+    @test PO59.sample_buffer_kwargs(s).emsk == vcat(kw.emsk, trues(size(g.X)))
     sg = partial_fit!(PO59.SampleBufferState(), g.X)
     sm = partial_fit!(PO59.SampleBufferState(), m.X; kw...)
-    @test PO59.sample_buffer_kwargs(PO59.merge_states(sg, sm)).estimation_mask == emsk
-    @test PO59.sample_buffer_kwargs(PO59.merge_states(sm, sg)).estimation_mask ==
-          vcat(kw.estimation_mask, trues(size(g.X)))
+    @test PO59.sample_buffer_kwargs(PO59.merge_states(sg, sm)).emsk == emsk
+    @test PO59.sample_buffer_kwargs(PO59.merge_states(sm, sg)).emsk ==
+          vcat(kw.emsk, trues(size(g.X)))
     # A side that states one mask and not the other is still refused.
-    @test_throws ArgumentError partial_fit!(sm, g.X; active_mask = trues(size(g.X)))
+    @test_throws ArgumentError partial_fit!(sm, g.X; amsk = trues(size(g.X)))
 
     # An online pipeline over the gapped table, whose test blocks mix panel presence, gives
     # the weights of the expanding batch walk-forward.

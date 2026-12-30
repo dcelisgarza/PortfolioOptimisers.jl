@@ -80,7 +80,7 @@ The diagonal is ``f(0)``, the largest entry of ``\\mathbf{Z}``, because a decay 
 
 A `Z` graded over hop counts and a `Z` graded over path lengths are both valid inputs to every consumer, but their values do not compare. The budgets have different units, the supports differ, and under [`LinearDecay`](@ref) the scales differ too. On real data the two separations order the pairs almost alike, and [`PathLength`](@ref) states the measurement. That agreement does not make the numbers of one run comparable with the numbers of another.
 
-Under the default `dmax = nothing` of [`PathLength`](@ref), the budget is the observed diameter of the graph. Under [`LinearDecay`](@ref) the diagonal ``d_{\\mathrm{max}} + 1`` then depends on the data, and a diameter that changes between cross-validation folds shifts every entry of `Z`. A fixed `dmax` keeps the scale fixed across folds. A decay with `f(0) = 1` does not have this problem.
+Under the default `max_d = nothing` of [`PathLength`](@ref), the budget is the observed diameter of the graph. Under [`LinearDecay`](@ref) the diagonal ``d_{\\mathrm{max}} + 1`` then depends on the data, and a diameter that changes between cross-validation folds shifts every entry of `Z`. A fixed `max_d` keeps the scale fixed across folds. A decay with `f(0) = 1` does not have this problem.
 
 # Unreachable pairs
 
@@ -145,7 +145,7 @@ This is the kernel of [`PhylogenyPanel`](@ref). Every method returns a matrix of
 
 `pl` is an estimator, a [`NetworkEstimator`](@ref), an [`ExogenousNetwork`](@ref) or a [`ClustersEstimator`](@ref). It is never a precomputed [`PhylogenyResult`](@ref) or [`Clusters`](@ref), because an Estimator does not hold a Result. So each call builds the structure from `X`, and the structure follows a cross-validation fold or the subproblem of a meta-optimiser.
 
-A graph has separations, and `alg` decays them. A partition has none, because two assets are in one cluster or they are not. So every algorithm gives the same co-membership matrix of a partition, and `alg` has no effect there. `FeatureDistance` treats its collapse `alg` the same way on a static feature matrix. `sep` is a field of a network estimator alone, so no other field loses its effect on a partition.
+A graph has separations, and `proximity` decays them. A partition has none, because two assets are in one cluster or they are not. So every algorithm gives the same co-membership matrix of a partition, and `proximity` has no effect there. `FeatureDistance` treats its collapse `proximity` the same way on a static feature matrix. `sep` is a field of a network estimator alone, so no other field loses its effect on a partition.
 
 # Mathematical definition
 
@@ -209,7 +209,7 @@ Over a partition source, under any algorithm:
   - [`phylogeny_matrix`](@ref)
 """
 function phylogeny_features end
-# `alg` is inert here: a partition is flat, so there is no separation structure to decay. See
+# `proximity` is inert here: a partition is flat, so there is no separation structure to decay. See
 # the docstring's caveat -- the resulting distance carries the partition and nothing more.
 function phylogeny_features(::AbstractPhylogenyFeatureAlgorithm,
                             pl::AbstractClustersEstimator, X::MatNum; kwargs...)::Matrix
@@ -225,17 +225,17 @@ This is the loop of the [`Proximity`](@ref) method of [`phylogeny_features`](@re
 
 # Algorithm
 
- 1. Probe the decay over `0:dmax` through [`assert_separation_decay`](@ref), before the pair loop.
+ 1. Probe the decay over `0:max_d` through [`assert_separation_decay`](@ref), before the pair loop.
  2. Allocate `Z`, of the element type `et` and the size of `d`, filled with zeros.
  3. For each pair, read its separation `duv`, and ask [`is_related`](@ref) whether it is inside the budget, giving `rel`. This test also rejects the sentinel of an unreachable pair, so it guards the next step.
- 4. Where `rel` holds, write `separation_decay(dk, duv, dmax)` into `Z[u, v]`, which is the form that [`Proximity`](@ref) states. Where it does not hold, keep the zero of step 2.
+ 4. Where `rel` holds, write `separation_decay(dk, duv, max_d)` into `Z[u, v]`, which is the form that [`Proximity`](@ref) states. Where it does not hold, keep the zero of step 2.
 
 # Arguments
 
   - `alg`: Proximity algorithm that holds the decay.
   - `sep`: Separation algorithm that measured `d`, forwarded to [`is_related`](@ref).
   - `d`: Separation matrix from [`separation_matrix`](@ref).
-  - `dmax`: Separation budget from [`separation_budget`](@ref).
+  - `max_d`: Separation budget from [`separation_budget`](@ref).
   - `et`: Element type of the result. [`phylogeny_features`](@ref) passes `eltype(X)`, so that [`ChordDistance`](@ref) and [`AngularDistance`](@ref) keep their BLAS `gemm` path.
 
 # Returns
@@ -251,14 +251,14 @@ This is the loop of the [`Proximity`](@ref) method of [`phylogeny_features`](@re
   - [`assert_separation_decay`](@ref)
 """
 function _proximity_features(alg::Proximity, sep::AbstractSeparationAlgorithm, d::MatNum,
-                             dmax::Number, et::Type)::Matrix
+                             max_d::Number, et::Type)::Matrix
     dk = alg.decay
-    # Under `HopCount` a separation only ever takes values in `0:dmax` here, so probing that
-    # range is exhaustive rather than a spot check -- `dmax + 1` evaluations before an
+    # Under `HopCount` a separation only ever takes values in `0:max_d` here, so probing that
+    # range is exhaustive rather than a spot check -- `max_d + 1` evaluations before an
     # `assets^2` loop. Under a non-integral budget the same range is a unit-spaced sample,
-    # which is all `assert_separation_decay` needs: its endpoint evaluation at `dmax` closes
+    # which is all `assert_separation_decay` needs: its endpoint evaluation at `max_d` closes
     # non-negativity over the continuum, and monotonicity stays sampled by design.
-    assert_separation_decay(dk, 0:dmax, dmax)
+    assert_separation_decay(dk, 0:max_d, max_d)
     Z = zeros(et, size(d))
     for v in axes(d, 2), u in axes(d, 1)
         duv = @inbounds d[u, v]
@@ -266,8 +266,8 @@ function _proximity_features(alg::Proximity, sep::AbstractSeparationAlgorithm, d
         # reports a sentinel for an unreachable pair, and both are unrelated. The branch stays
         # a short-circuiting `?:` because it also guards the decay call: `ifelse` would
         # evaluate it, and `ReciprocalDecay` overflows `1 + d` at `typemax`.
-        rel = is_related(sep, duv, dmax)
-        @inbounds Z[u, v] = rel ? et(separation_decay(dk, duv, dmax)) : zero(et)
+        rel = is_related(sep, duv, max_d)
+        @inbounds Z[u, v] = rel ? et(separation_decay(dk, duv, max_d)) : zero(et)
     end
     return Z
 end
@@ -427,7 +427,7 @@ Read the factor names that label the loadings axis of a [`RegressionPanel`](@ref
 The function reads a name wherever one exists for the axis that `pr.rr.L` spans. Otherwise [`panel_axis_labels`](@ref) labels the axis by position.
 
   - A time-series [`Regression`](@ref) holds no factor names, so the names are the `nf` of the returns data. The function reads them only when the loadings axis is the factor axis of the returns data. That is a `Regression` whose `L` is unset, so that its loadings are the raw `M`, with one column for each factor of the returns data. A reduced or re-based `L` has an axis of its own, and no data names it.
-  - A [`CrossSectionalFactorModel`](@ref) names its own factors. The prior derives the raw axis from its Exposure Estimators and stores it as `nf` on the block. When the block holds a family re-basis, [`cs_diagnostic_factor_names`](@ref) maps that list onto the reduced axis, which is the axis that `L` spans. So the names come from the block, and the function does not read the returns data.
+  - A [`CrossSectionalFactorModel`](@ref) names its own factors. The prior derives the raw axis from its Exposure Estimators and stores it as `nf` on the block. When the block holds a family re-basis, [`cross_sectional_diagnostic_factor_names`](@ref) maps that list onto the reduced axis, which is the axis that `L` spans. So the names come from the block, and the function does not read the returns data.
 
 # Algorithm
 
@@ -448,7 +448,7 @@ The method that Julia selects is the algorithm. The `Nothing` type parameter of 
   - [`panel_axis_labels`](@ref)
   - [`Regression`](@ref)
   - [`CrossSectionalFactorModel`](@ref)
-  - [`cs_diagnostic_factor_names`](@ref)
+  - [`cross_sectional_diagnostic_factor_names`](@ref)
   - [`ReturnsResult`](@ref)
 """
 function regression_factor_names(::Regression{<:Any, Nothing, <:Any, <:Any},
@@ -456,7 +456,7 @@ function regression_factor_names(::Regression{<:Any, Nothing, <:Any, <:Any},
     return rd.nf
 end
 function regression_factor_names(rr::CrossSectionalFactorModel, ::Any)
-    return cs_diagnostic_factor_names(rr.fcb, rr.nf)
+    return cross_sectional_diagnostic_factor_names(rr.fcb, rr.nf)
 end
 function regression_factor_names(::Any, ::Any)
     return nothing
@@ -497,7 +497,7 @@ Keywords correspond to the struct's fields.
 # Validation
 
   - The call supplies a prior result. Raises an [`IsNothingError`](@ref) that names the call site.
-  - The wrapped prior holds a regression, see [`assert_prior_regression`](@ref). The order of nesting has no effect, because every wrapping estimator forwards `rr` and the factor block `fpr`. A prior that computes no regression, such as [`EmpiricalPrior`](@ref), raises the error. The `NaN` estimate raises a [`NoInvestableAssetError`](@ref).
+  - The wrapped prior holds a regression, see [`assert_prior_regression`](@ref). The order of nesting has no effect, because every wrapping estimator forwards `rr` and the factor block `f_pr`. A prior that computes no regression, such as [`EmpiricalPrior`](@ref), raises the error. The `NaN` estimate raises a [`NoInvestableAssetError`](@ref).
 
 # Examples
 
@@ -552,7 +552,7 @@ $(DocStringExtensions.FIELDS)
 
     PhylogenyPanel(;
         pl::NwE_ClE = NetworkEstimator(),
-        alg::AbstractPhylogenyFeatureAlgorithm = Proximity(),
+        proximity::AbstractPhylogenyFeatureAlgorithm = Proximity(),
         name::Option{<:AbstractString} = nothing
     ) -> PhylogenyPanel
 
@@ -611,38 +611,38 @@ It reads no prior result, so it is the one producer that runs where no prior exi
 ```jldoctest
 julia> PhylogenyPanel()
 PhylogenyPanel
-    pl ┼ NetworkEstimator
-       │      ce ┼ PortfolioOptimisersCovariance
-       │         │   ce ┼ Covariance
-       │         │      │    me ┼ SimpleExpectedReturns
-       │         │      │       │   w ┴ nothing
-       │         │      │    ce ┼ GeneralCovariance
-       │         │      │       │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-       │         │      │       │    w ┴ nothing
-       │         │      │   alg ┼ FullMoment()
-       │         │      │     w ┴ nothing
-       │         │   mp ┼ MatrixProcessing
-       │         │      │     pdm ┼ PositiveDefinite
-       │         │      │         │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-       │         │      │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-       │         │      │      dn ┼ nothing
-       │         │      │      dt ┼ nothing
-       │         │      │     alg ┼ nothing
-       │         │      │   order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :alg)
-       │      de ┼ Distance
-       │         │   power ┼ nothing
-       │         │     alg ┴ CanonicalDistance()
-       │     alg ┼ KruskalTree
-       │         │     args ┼ Tuple{}: ()
-       │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
-       │     sep ┼ HopCount
-       │         │          n ┼ CountOf
-       │         │            │   val ┴ Int64: 1
-       │         │   rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
-       │   x_src ┴ nothing
-   alg ┼ Proximity
-       │   decay ┴ LinearDecay()
-  name ┴ nothing
+         pl ┼ NetworkEstimator
+            │      ce ┼ PortfolioOptimisersCovariance
+            │         │   ce ┼ Covariance
+            │         │      │          me ┼ SimpleExpectedReturns
+            │         │      │             │   w ┴ nothing
+            │         │      │          ce ┼ GeneralCovariance
+            │         │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+            │         │      │             │    w ┴ nothing
+            │         │      │   deviation ┼ FullDeviation()
+            │         │      │           w ┴ nothing
+            │         │   mp ┼ MatrixProcessing
+            │         │      │      pdm ┼ PositiveDefinite
+            │         │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+            │         │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+            │         │      │       dn ┼ nothing
+            │         │      │       dt ┼ nothing
+            │         │      │   custom ┼ nothing
+            │         │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
+            │      de ┼ Distance
+            │         │       power ┼ nothing
+            │         │   transform ┴ CanonicalDistance()
+            │   graph ┼ KruskalTree
+            │         │     args ┼ Tuple{}: ()
+            │         │   kwargs ┴ @NamedTuple{}: NamedTuple()
+            │     sep ┼ HopCount
+            │         │          n ┼ CountOf
+            │         │            │   val ┴ Int64: 1
+            │         │   rounding ┴ RoundingMode{:NearestTiesUp}: RoundingMode{:NearestTiesUp}()
+            │   x_src ┴ nothing
+  proximity ┼ Proximity
+            │   decay ┴ LinearDecay()
+       name ┴ nothing
 ```
 
 # Related
@@ -663,22 +663,22 @@ PhylogenyPanel
     """
     $(field_dict[:plfalg])
     """
-    alg
+    proximity
     """
     $(field_dict[:pfname])
     """
     name
-    function PhylogenyPanel(pl::NwE_ClE, alg::AbstractPhylogenyFeatureAlgorithm,
+    function PhylogenyPanel(pl::NwE_ClE, proximity::AbstractPhylogenyFeatureAlgorithm,
                             name::Option{<:AbstractString})
         assert_inner_reader(pl, :pl, :PhylogenyPanel)
         assert_panel_field_name(name)
-        return new{typeof(pl), typeof(alg), typeof(name)}(pl, alg, name)
+        return new{typeof(pl), typeof(proximity), typeof(name)}(pl, proximity, name)
     end
 end
 function PhylogenyPanel(; pl::NwE_ClE = NetworkEstimator(),
-                        alg::AbstractPhylogenyFeatureAlgorithm = Proximity(),
+                        proximity::AbstractPhylogenyFeatureAlgorithm = Proximity(),
                         name::Option{<:AbstractString} = nothing)::PhylogenyPanel
-    return PhylogenyPanel(pl, alg, name)
+    return PhylogenyPanel(pl, proximity, name)
 end
 """
     asset_panel(ape::RegressionPanel, pr, rd, X) -> AssetPanel
@@ -833,7 +833,7 @@ function expand_investable_loadings(L::MatNum, imsk::BitVector)
     return vals, omsk
 end
 function asset_panel(ape::PhylogenyPanel, pr, rd, X::MatNum)
-    Zp = phylogeny_features(ape.alg, ape.pl, X; pr = pr, rd = rd)
+    Zp = phylogeny_features(ape.proximity, ape.pl, X; pr = pr, rd = rd)
     return AssetPanel(;
                       pf = [TensorPanelField(;
                                              name = resolve_panel_field_name(ape.name,

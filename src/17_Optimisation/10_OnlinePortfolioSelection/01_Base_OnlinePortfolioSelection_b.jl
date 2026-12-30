@@ -189,7 +189,7 @@ These fields are the rule tree that a schedule can reach. A schedule stands only
                 if typeintersect(fieldtype(T, f),
                                  Union{AbstractOnlinePortfolioSelectionAlgorithm,
                                        AbstractVector{<:AbstractOnlinePortfolioSelectionAlgorithm},
-                                       OptimisationEstimator}) !== Union{})
+                                       AbstractPortfolioOptimiser}) !== Union{})
     return :($fns)
 end
 """
@@ -757,7 +757,7 @@ julia> PortfolioOptimisers.learning_rate(HalvingRate(0.4), 3, nothing)
 
 julia> rd = ReturnsResult(; nx = ["A", "B", "C"], X = [0.1 -0.1 0.0; 0.0 0.2 -0.05]);
 
-julia> round.(optimise(OnlinePortfolioSelection(; alg = MirrorDescent(; eta = HalvingRate(0.4))),
+julia> round.(optimise(OnlinePortfolioSelection(; rule = MirrorDescent(; eta = HalvingRate(0.4))),
                        rd).w; digits = 4)
 3-element Vector{Float64}:
  0.3436
@@ -932,7 +932,7 @@ The check enters each field, as the one of [`Online`](@ref) does. It also refuse
 Three parts of a head take a seed window with no check:
 
   - The regression target of a [`KernelTrendPattern`](@ref) reads the assets of one row. The window belongs to that row.
-  - The clusterer of a [`ClusterMatch`](@ref) reads the entries of the windows of one step. The window belongs to that step.
+  - The cle of a [`ClusterMatch`](@ref) reads the entries of the windows of one step. The window belongs to that step.
   - The fallback of the head is fitted for a fold and not at each step. The first online step of a prior in it makes its own check.
 
 # Algorithm

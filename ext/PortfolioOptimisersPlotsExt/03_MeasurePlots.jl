@@ -5,8 +5,8 @@ function PortfolioOptimisers.plot_measures(w::VecNum_VecVecNum, pr::Pr_RR,
                                            y::PortfolioOptimisers.BaseRM_VecBaseRM = ExpectedReturn(),
                                            z::Option{<:PortfolioOptimisers.BaseRM_VecBaseRM} = nothing,
                                            c::PortfolioOptimisers.BaseRM_VecBaseRM = ExpectedReturnRiskRatio(;
-                                                                                                             rk = x,
-                                                                                                             rt = ArithmeticReturn(),
+                                                                                                             r = x,
+                                                                                                             ret = ArithmeticReturn(),
                                                                                                              rf = 0),
                                            slv::Option{<:Slv_VecSlv} = nothing,
                                            factory::Bool = true, strict::Bool = false,
@@ -33,14 +33,14 @@ function PortfolioOptimisers.plot_measures(w::VecNum_VecVecNum, pr::Pr_RR,
                 kwargs...)
     end
 end
-function PortfolioOptimisers.plot_measures(res_vec::AbstractVector{<:OptimisationResult},
+function PortfolioOptimisers.plot_measures(res_vec::AbstractVector{<:AbstractOptimisationResult},
                                            pr::Option{<:Pr_RR} = nothing;
                                            x::PortfolioOptimisers.BaseRM_VecBaseRM = Variance(),
                                            y::PortfolioOptimisers.BaseRM_VecBaseRM = ExpectedReturn(),
                                            z::Option{<:PortfolioOptimisers.BaseRM_VecBaseRM} = nothing,
                                            c::PortfolioOptimisers.BaseRM_VecBaseRM = ExpectedReturnRiskRatio(;
-                                                                                                             rk = x,
-                                                                                                             rt = ArithmeticReturn(),
+                                                                                                             r = x,
+                                                                                                             ret = ArithmeticReturn(),
                                                                                                              rf = 0),
                                            slv::Option{<:Slv_VecSlv} = nothing,
                                            fees::Option{<:Fees} = nothing,
@@ -92,8 +92,8 @@ function PortfolioOptimisers.plot_measures(ppred::PortfolioOptimisers.AbstractPr
                                            y::PortfolioOptimisers.BaseRM_VecBaseRM = MeanReturn(),
                                            z::Option{<:PortfolioOptimisers.BaseRM_VecBaseRM} = nothing,
                                            c::PortfolioOptimisers.BaseRM_VecBaseRM = MeanReturnRiskRatio(;
-                                                                                                         rk = x,
-                                                                                                         rt = MeanReturn(),
+                                                                                                         r = x,
+                                                                                                         ret = MeanReturn(),
                                                                                                          rf = 0),
                                            slv::Option{<:Slv_VecSlv} = nothing,
                                            factory::Bool = true, plt = nothing, kwargs...)
@@ -134,47 +134,47 @@ end
 function PortfolioOptimisers.plot_rolling_measure(r::PortfolioOptimisers.BaseRM_VecBaseRM,
                                                   w::VecNum, rd::ReturnsResult,
                                                   fees::Option{<:Fees} = nothing;
-                                                  rolling::Integer = 0,
-                                                  strict::Bool = false, kwargs...)
+                                                  window::Integer = 0, strict::Bool = false,
+                                                  kwargs...)
     ts = isnothing(rd.ts) ? (1:size(rd.X, 1)) : rd.ts
     ret = calc_net_returns(w, filter_held_gaps(w, rd.X, strict; nx = rd.nx), fees)
-    return PortfolioOptimisers.plot_rolling_measure(r, ret; ts = ts, rolling = rolling,
+    return PortfolioOptimisers.plot_rolling_measure(r, ret; ts = ts, window = window,
                                                     kwargs...)
 end
 function PortfolioOptimisers.plot_rolling_measure(r::PortfolioOptimisers.BaseRM_VecBaseRM,
-                                                  res::OptimisationResult,
-                                                  rd::ReturnsResult; rolling::Integer = 0,
+                                                  res::AbstractOptimisationResult,
+                                                  rd::ReturnsResult; window::Integer = 0,
                                                   kwargs...)
     _, w, rd, fees = result_investable_view(res, rd)
-    return PortfolioOptimisers.plot_rolling_measure(r, w, rd, fees; rolling = rolling,
+    return PortfolioOptimisers.plot_rolling_measure(r, w, rd, fees; window = window,
                                                     kwargs...)
 end
 function PortfolioOptimisers.plot_rolling_measure(r::PortfolioOptimisers.BaseRM_VecBaseRM,
                                                   pred::PredictionResult;
-                                                  rolling::Integer = 0, kwargs...)
+                                                  window::Integer = 0, kwargs...)
     rd = pred.rd
     ret = isa(rd.X, VecVecNum) ? first(rd.X) : rd.X
     ts = isnothing(rd.ts) ? (1:length(ret)) : rd.ts
-    return PortfolioOptimisers.plot_rolling_measure(r, ret; ts = ts, rolling = rolling,
+    return PortfolioOptimisers.plot_rolling_measure(r, ret; ts = ts, window = window,
                                                     kwargs...)
 end
 function PortfolioOptimisers.plot_rolling_measure(r::PortfolioOptimisers.BaseRM_VecBaseRM,
                                                   pred::MultiPeriodPredictionResult;
-                                                  rolling::Integer = 0, kwargs...)
+                                                  window::Integer = 0, kwargs...)
     mrd = pred.mrd
     ret = isa(mrd.X, VecVecNum) ? first(mrd.X) : mrd.X
     ts = isnothing(mrd.ts) ? (1:length(ret)) : mrd.ts
-    return PortfolioOptimisers.plot_rolling_measure(r, ret; ts = ts, rolling = rolling,
+    return PortfolioOptimisers.plot_rolling_measure(r, ret; ts = ts, window = window,
                                                     kwargs...)
 end
 function PortfolioOptimisers.plot_rolling_measure(r::PortfolioOptimisers.BaseRM_VecBaseRM,
                                                   ppred::PopulationPredictionResult;
-                                                  rolling::Integer = 0, kwargs...)
+                                                  window::Integer = 0, kwargs...)
     avg_ret = population_mean_returns(ppred)
     member = first(ppred.pred)
     first_mrd = isa(member, PredictionResult) ? member.rd : member.mrd
     ts = isnothing(first_mrd.ts) ? (1:length(avg_ret)) : first_mrd.ts
-    return PortfolioOptimisers.plot_rolling_measure(r, avg_ret; ts = ts, rolling = rolling,
+    return PortfolioOptimisers.plot_rolling_measure(r, avg_ret; ts = ts, window = window,
                                                     kwargs...)
 end
 ## ────────────────────────────────────────────────────────────────────────────
@@ -188,7 +188,7 @@ function performance_summary_figures(ps::PerformanceSummaryResult)
     conf = round((1 - ps.alpha) * 100; digits = 1)
     # The literal promotes the figures, as the plot does, and takes their element type (#1979).
     vals = [ps.ann_return * 100, ps.ann_volatility * 100, ps.sharpe, ps.sortino, ps.calmar,
-            ps.max_drawdown * 100, ps.cvar * 100, ps.excess_ret * 100,
+            ps.max_drawdown * 100, ps.cvar * 100, ps.excess_return * 100,
             ps.tracking_error * 100, ps.information_ratio, ps.turnover * 100,
             values(ps.risk)...]
     labels = ["Ann. Return %", "Ann. Vol %", "Sharpe", "Sortino", "Calmar", "Max DD %",
@@ -248,7 +248,7 @@ end
 const PERFORMANCE_SUMMARY_KEYWORDS = (:ppy, :alpha, :compound, :rf, :measures, :benchmark,
                                       :constant, :names, :strict)
 function PortfolioOptimisers.plot_performance_summary(x::Union{AbstractArray,
-                                                               OptimisationResult,
+                                                               AbstractOptimisationResult,
                                                                PortfolioOptimisers.AbstractPredictionResult},
                                                       args...; kwargs...)
     skw = (; (p for p in pairs(kwargs) if first(p) in PERFORMANCE_SUMMARY_KEYWORDS)...)
@@ -264,30 +264,30 @@ function PortfolioOptimisers.plot_rolling_measure(r::PortfolioOptimisers.BaseRM_
                                                   w::VecNum, X::MatNum,
                                                   fees::Option{<:Fees} = nothing;
                                                   ts::AbstractVector = 1:size(X, 1),
-                                                  rolling::Integer = 0,
-                                                  strict::Bool = false, kwargs...)
+                                                  window::Integer = 0, strict::Bool = false,
+                                                  kwargs...)
     ret = calc_net_returns(w, filter_held_gaps(w, X, strict), fees)
-    return PortfolioOptimisers.plot_rolling_measure(r, ret; ts = ts, rolling = rolling,
+    return PortfolioOptimisers.plot_rolling_measure(r, ret; ts = ts, window = window,
                                                     kwargs...)
 end
 function PortfolioOptimisers.plot_rolling_measure(r::PortfolioOptimisers.BaseRM_VecBaseRM,
                                                   ret::VecNum; ts::AbstractVector,
-                                                  rolling::Integer = 0,
-                                                  sca::Option{<:Scalariser} = nothing,
+                                                  window::Integer = 0,
+                                                  sca::Option{<:AbstractScalariser} = nothing,
                                                   kwargs...)
-    if !(rolling >= 0)
-        throw(DomainError(rolling, "rolling must be >= 0"))
+    if !(window >= 0)
+        throw(DomainError(window, "window must be >= 0"))
     end
     T = length(ret)
-    window = rolling == 0 ? ceil(Int, sqrt(T)) : rolling
+    width = window == 0 ? ceil(Int, sqrt(T)) : window
     # Off the functor, and through the library's own verb rather than a second copy of the
     # rolling loop. `rolling_window_measure` scores each window with
     # `expected_risk_from_returns`, which serves a measure and a vector alike and on a single
-    # supported measure returns `r(x)`, so the number is unchanged. It also refuses a `rolling`
-    # longer than the sample, which this method's own `rolling >= 0` check never caught.
-    rolling_vals = PortfolioOptimisers.rolling_window_measure(r, ret, window; sca = sca)
-    ts_rolling = ts[window:end]
+    # supported measure returns `r(x)`, so the number is unchanged. It also refuses a `window`
+    # longer than the sample, which this method's own `window >= 0` check never caught.
+    rolling_vals = PortfolioOptimisers.rolling_window_measure(r, ret, width; sca = sca)
+    ts_rolling = ts[width:end]
     rname = measure_label(r)
-    return plot(ts_rolling, rolling_vals; title = "Rolling $rname (window=$window)",
+    return plot(ts_rolling, rolling_vals; title = "Rolling $rname (window=$width)",
                 ylabel = rname, xlabel = "Date", legend = false, linewidth = 2, kwargs...)
 end

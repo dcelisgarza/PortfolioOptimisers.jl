@@ -80,8 +80,8 @@ frontier = optimise(MeanRisk(; obj = MinimumRisk(),
                                                                                                        lb = Frontier(;
                                                                                                                      N = 15))))))
 
-plot_efficient_frontier(frontier.w, pr; y = ExpectedReturn(; rt = frontier.ret),
-                        c = ExpectedReturnRiskRatio(; rt = frontier.ret, rk = Variance(),
+plot_efficient_frontier(frontier.w, pr; y = ExpectedReturn(; ret = frontier.ret),
+                        c = ExpectedReturnRiskRatio(; ret = frontier.ret, r = Variance(),
                                                     rf = rf))
 
 #=

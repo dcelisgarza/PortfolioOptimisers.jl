@@ -56,7 +56,7 @@ function fa_prior(; n_assets::Integer = 20, n_observations::Integer = 60,
                   n_industries::Integer = 3, seed::Integer = 782_001, kwargs...)
     rd = synthetic_asset_panel(; n_assets = n_assets, n_observations = n_observations,
                                n_industries = n_industries, rng = StableRNG(seed)).rd
-    pe = CrossSectionalFactorPrior(; lambda = 1, factors = fa_factors(), minra = 5,
+    pe = CrossSectionalFactorPrior(; lambda = 1, factors = fa_factors(), min_assets = 5,
                                    kwargs...)
     return prior(pe, rd), rd
 end
@@ -220,8 +220,8 @@ end
     end
     @testset "The exposure is the loadings against the weights" begin
         @test fa.fbd.exposure ≈ transpose(PO.attribution_finite(pr.rr.M)) * w
-        @test fa.fbd.mu ≈ pr.fpr.mu
-        @test fa.fbd.mu_contrib ≈ fa.fbd.exposure .* pr.fpr.mu
+        @test fa.fbd.mu ≈ pr.f_pr.mu
+        @test fa.fbd.mu_contrib ≈ fa.fbd.exposure .* pr.f_pr.mu
     end
     @testset "The asset axis is filled only when it is asked for" begin
         bare = factor_attribution(w, pr)
@@ -268,7 +268,7 @@ end
     pr, rd = fa_prior()
     w = fa_weights(pr)
     plain = factor_attribution(w, pr)
-    # A wrapping prior replaces `mu` and `sigma` and forwards `rr` and `fpr` unchanged (ADR 0046),
+    # A wrapping prior replaces `mu` and `sigma` and forwards `rr` and `f_pr` unchanged (ADR 0046),
     # so the model no longer reproduces the anchors and the two gaps are measurable. The tilt is
     # built here rather than fitted, for a reason of this fixture rather than of the composition:
     # issue #840 gave the Asset Panel its seat in the returns-matrix method, so a wrapping prior
@@ -278,7 +278,7 @@ end
     # moments. The carrier this testset builds is exactly what such a composition produces, and it
     # is what the anchoring rule is stated over.
     tilt = LowOrderPrior(; X = pr.X, mu = pr.mu .+ 0.002, sigma = 1.3 * pr.sigma,
-                         rr = pr.rr, fpr = pr.fpr)
+                         rr = pr.rr, f_pr = pr.f_pr)
     fa = factor_attribution(w, tilt)
     M = PO.attribution_finite(tilt.rr.M)
     D = PO.attribution_idiosyncratic_matrix(PO.attribution_finite(tilt.rr.esigma))
@@ -288,9 +288,9 @@ end
     sigma_p = sqrt(dot(w, sigma, w))
     @test fa.total.mu_contrib ≈ dot(w, mu)
     @test fa.total.vol_contrib ≈ sigma_p
-    @test fa.unattr.mu_contrib ≈ dot(w, mu .- M * tilt.fpr.mu .- bp)
+    @test fa.unattr.mu_contrib ≈ dot(w, mu .- M * tilt.f_pr.mu .- bp)
     @test fa.unattr.vol_contrib ≈
-          dot(w, (sigma .- M * tilt.fpr.sigma * transpose(M) .- D) * w) / sigma_p
+          dot(w, (sigma .- M * tilt.f_pr.sigma * transpose(M) .- D) * w) / sigma_p
     # The plain fit reproduces its own anchors, so its gap is at rounding level and the tilt's is
     # not: the remainder is what tells the two apart.
     @test abs(plain.unattr.pct_var) < 1e-9
@@ -508,10 +508,10 @@ end
                                    bw = rw, nf = ["market", "usd"],
                                    fam = ["market", "currency"], lag = 0, fx = f[:, 2:2])
     X = Float32[0.011 0.003 0.02; 0.004 0.012 0.009]
-    fpr = LowOrderPrior(; X = f, mu = vec(mean(f; dims = 1)), sigma = cov(f))
-    p32 = LowOrderPrior(; X = X, mu = rr.M * fpr.mu .+ rr.b,
-                        sigma = rr.M * fpr.sigma * transpose(rr.M) + Diagonal(rr.esigma),
-                        rr = rr, fpr = fpr)
+    f_pr = LowOrderPrior(; X = f, mu = vec(mean(f; dims = 1)), sigma = cov(f))
+    p32 = LowOrderPrior(; X = X, mu = rr.M * f_pr.mu .+ rr.b,
+                        sigma = rr.M * f_pr.sigma * transpose(rr.M) + Diagonal(rr.esigma),
+                        rr = rr, f_pr = f_pr)
     f32 = factor_attribution(Float32[0.5, 0.3, 0.2], p32, X; se = true, assets = true)
     # The volatilities scale by the square root of `ppy`, which is taken in the type of the
     # data, so the default integer `ppy` does not widen them.
@@ -742,10 +742,10 @@ end
     X = [0.011 0.003 0.02; 0.004 0.012 0.009]
     fmu = vec(mean(f; dims = 1))
     fsig = cov(f)
-    fpr = LowOrderPrior(; X = f, mu = fmu, sigma = fsig)
+    f_pr = LowOrderPrior(; X = f, mu = fmu, sigma = fsig)
     mu = rr.M * fmu .+ rr.b
     sigma = rr.M * fsig * transpose(rr.M) + Diagonal(rr.esigma)
-    pr = LowOrderPrior(; X = X, mu = mu, sigma = sigma, rr = rr, fpr = fpr)
+    pr = LowOrderPrior(; X = X, mu = mu, sigma = sigma, rr = rr, f_pr = f_pr)
     w = [0.5, 0.3, 0.2]
     fa = factor_attribution(w, pr, X; se = true)
     # The sandwich of each observation, written out: `G^-1 B' W Omega W B G^-1`.
@@ -787,7 +787,7 @@ end
                                         nf = ["market", "usd"],
                                         fam = ["market", "currency"], lag = 0,
                                         fx = csr.f[:, 2:2])
-        prc = LowOrderPrior(; X = X, mu = mu, sigma = sigma, rr = cur, fpr = fpr)
+        prc = LowOrderPrior(; X = X, mu = mu, sigma = sigma, rr = cur, f_pr = f_pr)
         fc = factor_attribution(w, prc, X; se = true)
         @test isnan(fc.fbd.mu_se[2])
         @test isfinite(fc.fbd.mu_se[1])
@@ -805,7 +805,7 @@ end
                                         esigma = rr.esigma, rw = rw, bw = rw,
                                         nf = ["market", "style"], fam = ["market", "style"],
                                         lag = 0)
-        prn = LowOrderPrior(; X = X, mu = mu, sigma = sigma, rr = rrn, fpr = fpr)
+        prn = LowOrderPrior(; X = X, mu = mu, sigma = sigma, rr = rrn, f_pr = f_pr)
         fe = factor_attribution(w, prn, X; se = true)
         @test isnan(fe.sys.mu_se)
         @test all(isnan, fe.fbd.mu_se)
@@ -850,11 +850,11 @@ end
                                    esigma = [1.2e-4, 1.8e-4, 1.6e-4])
     fmu = vec(mean(f; dims = 1))
     fsig = cov(f)
-    fpr = LowOrderPrior(; X = f, mu = fmu, sigma = fsig)
+    f_pr = LowOrderPrior(; X = f, mu = fmu, sigma = fsig)
     mu = M * fmu .+ rr.b
     sigma = M * fsig * transpose(M) + Diagonal(rr.esigma)
     X = f * transpose(M) .+ eps
-    pr = LowOrderPrior(; X = X, mu = mu, sigma = sigma, rr = rr, fpr = fpr)
+    pr = LowOrderPrior(; X = X, mu = mu, sigma = sigma, rr = rr, f_pr = f_pr)
     w = [0.5, 0.3, 0.2]
     @test PO.attribution_exposures(rr) === M
     @test iszero(PO.attribution_lag(rr))
@@ -879,7 +879,7 @@ end
         @test PO.attribution_idiosyncratic_covariance(rr) === rr.esigma
         @test PO.attribution_exposures(rr) === rr.M
         @test iszero(PO.attribution_lag(rr))
-        @test PO.attribution_factor_returns(rr, pr) === pr.fpr.X
+        @test PO.attribution_factor_returns(rr, pr) === pr.f_pr.X
         # `pr.X` is the reconstruction `F * M' .+ b'`, so the difference against the returns the
         # carrier was fitted on is the residual series the lift measured its variances from.
         eps = PO.attribution_idiosyncratic_returns(rr, pr)
@@ -919,7 +919,7 @@ end
         pr, _ = fa_ts_prior()
         w = fa_ts_weights(pr)
         fa = factor_attribution(w, pr)
-        M, F = pr.rr.M, pr.fpr.sigma
+        M, F = pr.rr.M, pr.f_pr.sigma
         D = Diagonal(pr.rr.esigma)
         K = size(M, 2)
         sigma_p = sqrt(dot(w, pr.sigma, w))
@@ -1002,7 +1002,7 @@ end
         pr, rd = fa_ts_prior()
         w = fa_ts_weights(pr)
         stub = LowOrderPrior(; X = pr.X, mu = pr.mu, sigma = pr.sigma, rr = pr.rr,
-                             fpr = pr.fpr)
+                             f_pr = pr.f_pr)
         @test isnothing(stub.o_X)
         # `original_X` falls back to `X` on such a carrier, so the residual series would be zero
         # at every observation rather than missing, which is why the read refuses instead.
@@ -1161,7 +1161,7 @@ end
     opt = EqualWeighted()
     mr = MultipleRandomised(IndexWalkForward(15, 10); n_subsets = 2, subset_size = 8,
                             window_size = 50, seed = 1)
-    cvs = (KFold(; n = 3), IndexWalkForward(20, 10), HindsightSplit())
+    cvs = (KFold(; n_folds = 3), IndexWalkForward(20, 10), HindsightSplit())
     @testset "A single path, $(nameof(typeof(cv))), timestamps $(!isnothing(data.ts))" for cv in
                                                                                            cvs,
                                                                                            data in
@@ -1190,7 +1190,7 @@ end
                                                                                                              (rd,
                                                                                                               rdn)
         pop = cross_val_predict(opt, data, mr)
-        pe = CrossSectionalFactorPrior(; lambda = 1, factors = fa_factors(), minra = 5)
+        pe = CrossSectionalFactorPrior(; lambda = 1, factors = fa_factors(), min_assets = 5)
         for p in pop.pred
             c = [findfirst(==(n), data.nx) for n in p.pred[1].rd.nx]
             prs = prior(pe, PO.port_opt_view(data, :, c))
@@ -1425,7 +1425,7 @@ end
     @testset "A block with no history cannot answer a realised attribution" begin
         bare = CrossSectionalFactorModel(; M = pr.rr.M, b = pr.rr.b)
         stub = LowOrderPrior(; X = pr.X, mu = pr.mu, sigma = pr.sigma, rr = bare,
-                             fpr = pr.fpr)
+                             f_pr = pr.f_pr)
         @test_throws PO.IsNothingError factor_attribution(w, stub, rd.X)
     end
     @testset "A history shorter than the block is refused by name" begin
@@ -1435,7 +1435,7 @@ end
                                           Ms = pr.rr.Ms, esigma = pr.rr.esigma,
                                           lag = size(pr.rr.csr.f, 1))
         stub = LowOrderPrior(; X = pr.X, mu = pr.mu, sigma = pr.sigma, rr = short,
-                             fpr = pr.fpr)
+                             f_pr = pr.f_pr)
         @test_throws DimensionMismatch factor_attribution(w, stub, rd.X)
     end
     @testset "`se = true` needs the two histories the sandwich reads" begin
@@ -1443,7 +1443,7 @@ end
                                           Ms = pr.rr.Ms, esigma = pr.rr.esigma,
                                           fam = pr.rr.fam, lag = pr.rr.lag)
         stub = LowOrderPrior(; X = pr.X, mu = pr.mu, sigma = pr.sigma, rr = no_rw,
-                             fpr = pr.fpr)
+                             f_pr = pr.f_pr)
         @test isa(factor_attribution(w, stub, rd.X), FactorAttributionResult)
         @test_throws PO.IsNothingError factor_attribution(w, stub, rd.X; se = true)
     end
@@ -1466,7 +1466,7 @@ end
         # The block carries the raw-axis history itself. With no Scenario Cap to trim the
         # nested factor prior, that prior holds the same rows (#1422).
         @test f === rr.fr
-        @test f == pr.fpr.X
+        @test f == pr.f_pr.X
         # A re-based block that carries no raw-axis history has nothing to multiply the
         # exposures by, so the read refuses it.
         nofr = CrossSectionalFactorModel(;
@@ -1527,16 +1527,16 @@ function fa_hand_prior(; T::Type = Float64, F = [0.04 0.006; 0.006 0.09])
     muf = T[0.01, 0.02]
     D = T[0.01, 0.02, 0.015]
     rng = StableRNG(838)
-    fpr = LowOrderPrior(; X = randn(rng, T, 10, 2), mu = muf, sigma = F)
+    f_pr = LowOrderPrior(; X = randn(rng, T, 10, 2), mu = muf, sigma = F)
     rr = PortfolioOptimisers.Regression(; M = B, b = b, esigma = D)
     return LowOrderPrior(; X = randn(rng, T, 10, 3), mu = B * muf + b,
-                         sigma = B * F * transpose(B) + Diagonal(D), rr = rr, fpr = fpr)
+                         sigma = B * F * transpose(B) + Diagonal(D), rr = rr, f_pr = f_pr)
 end
 
 @testset "The predicted side reproduces its closed forms" begin
     PO = PortfolioOptimisers
     pr = fa_hand_prior()
-    B, b, F, muf, D = pr.rr.M, pr.rr.b, pr.fpr.sigma, pr.fpr.mu, Diagonal(pr.rr.esigma)
+    B, b, F, muf, D = pr.rr.M, pr.rr.b, pr.f_pr.sigma, pr.f_pr.mu, Diagonal(pr.rr.esigma)
     w = [0.5, 0.3, 0.2]
     p = 12
     fa = factor_attribution(w, pr; assets = true, ppy = p)
@@ -1643,7 +1643,7 @@ end
     # fit on the kept columns. Without the mask the pseudo-inverse splits the error of the
     # pair in two halves.
     r = cross_sectional_regression(CrossSectionalLinearRegression(;
-                                                                  alg = DependentColumnDrop(),
+                                                                  solve = DependentColumnDrop(),
                                                                   ex = seq), Z, X, W)
     @test all(r.dc[:, 3]) && !any(r.dc[:, 1:2])
     se(args...; kw...) = factor_attribution(w, args..., ret; lag = 0, rw = W, vs = vs,

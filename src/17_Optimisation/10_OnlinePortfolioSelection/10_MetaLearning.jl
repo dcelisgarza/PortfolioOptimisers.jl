@@ -163,7 +163,7 @@ So ``\\boldsymbol{p}_t`` takes the switching step over ``\\boldsymbol{x}_t``, an
 ```jldoctest
 julia> sp = SwitchingPortfolio(; N = 3);
 
-julia> length(sp.experts), sp.alg.gamma
+julia> length(sp.experts), sp.weighting.gamma
 (3, 0.3333333333333333)
 ```
 
@@ -184,15 +184,15 @@ function SwitchingPortfolio(; N::Integer, gamma::Real = 1 / 3,
     @argcheck(N >= 1, DomainError(N, "N must be at least 1"))
     experts = [ConstantRebalancedPortfolio(; w = [k == i ? 1 : 0 for i in 1:N],
                                            proj = proj) for k in 1:N]
-    return ExpertMixture(; experts = experts, alg = SwitchingWeighting(; gamma = gamma),
-                         eset = eset)
+    return ExpertMixture(; experts = experts,
+                         weighting = SwitchingWeighting(; gamma = gamma), eset = eset)
 end
 """
-    rate_grid_experts(eta_min::Real, K::Integer, obj::AbstractOnlineObjective)
+    rate_grid_experts(min_eta::Real, K::Integer, obj::AbstractOnlineObjective)
 
 Builds the `K` [`GradientProjection`](@ref) experts of [`Ader`](@ref) and [`Sword`](@ref) on a geometric grid of rates, each on the objective `obj`.
 
-Every rate takes the numeric type of `eta_min`.
+Every rate takes the numeric type of `min_eta`.
 
 # Mathematical definition
 
@@ -212,13 +212,13 @@ The largest rate is ``2^{K - 1}`` times the smallest.
 
 # Arguments
 
-  - `eta_min`: The smallest rate of the grid.
+  - `min_eta`: The smallest rate of the grid.
   - `K`: The number of experts.
   - `obj`: The objective that every expert steps on.
 
 # Validation
 
-  - `eta_min > 0`, `K >= 1`. A `DomainError` is thrown otherwise.
+  - `min_eta > 0`, `K >= 1`. A `DomainError` is thrown otherwise.
 
 # Returns
 
@@ -230,14 +230,14 @@ The largest rate is ``2^{K - 1}`` times the smallest.
   - [`Sword`](@ref)
   - [`GradientProjection`](@ref)
 """
-function rate_grid_experts(eta_min::Real, K::Integer, obj::AbstractOnlineObjective)
-    @argcheck(eta_min > zero(eta_min), DomainError(eta_min, "eta_min must be positive"))
+function rate_grid_experts(min_eta::Real, K::Integer, obj::AbstractOnlineObjective)
+    @argcheck(min_eta > zero(min_eta), DomainError(min_eta, "min_eta must be positive"))
     @argcheck(K >= 1, DomainError(K, "K must be at least 1"))
-    two = 2 * one(eta_min)
-    return [GradientProjection(; eta = eta_min * two^(i - 1), obj = obj) for i in 1:K]
+    two = 2 * one(min_eta)
+    return [GradientProjection(; eta = min_eta * two^(i - 1), obj = obj) for i in 1:K]
 end
 """
-    Ader(; eta_min::Real, K::Integer, eps::Real, obj::AbstractOnlineObjective = LogWealth(), eset::Option{<:BoundedAllocationSet} = nothing, proj::EuclideanProjection = EuclideanProjection())
+    Ader(; min_eta::Real, K::Integer, eps::Real, obj::AbstractOnlineObjective = LogWealth(), eset::Option{<:BoundedAllocationSet} = nothing, proj::EuclideanProjection = EuclideanProjection())
 
 Builds the improved Ader, an [`ExpertMixture`](@ref) of `K` [`GradientProjection`](@ref) experts on a geometric grid of rates.
 
@@ -307,7 +307,7 @@ Under these values the dynamic regret against every comparator sequence is ``O(\
 
 # Arguments
 
-  - `eta_min`: The smallest rate of the grid.
+  - `min_eta`: The smallest rate of the grid.
   - `K`: The number of experts.
   - `eps`: The weighting's rate, ``\\alpha`` in [zhang2018ader](@cite).
   - `obj`: The objective every expert steps on.
@@ -316,12 +316,12 @@ Under these values the dynamic regret against every comparator sequence is ``O(\
 
 # Validation
 
-  - `eta_min > 0`, `K >= 1`, `eps > 0`. A `DomainError` is thrown otherwise.
+  - `min_eta > 0`, `K >= 1`, `eps > 0`. A `DomainError` is thrown otherwise.
 
 # Examples
 
 ```jldoctest
-julia> mix = Ader(; eta_min = 0.05, K = 3, eps = 0.1);
+julia> mix = Ader(; min_eta = 0.05, K = 3, eps = 0.1);
 
 julia> [e.eta for e in mix.experts], mix.p0
 ([0.05, 0.1, 0.2], [0.6666666666666666, 0.2222222222222222, 0.1111111111111111])
@@ -339,18 +339,19 @@ julia> [e.eta for e in mix.experts], mix.p0
 
   - $(ref_dict[:zhang2018ader]) Section 3.3, Equations 9 and 10, and Section 3.4, Equation 12, Algorithms 3 and 4 and Theorem 4.
 """
-function Ader(; eta_min::Real, K::Integer, eps::Real,
+function Ader(; min_eta::Real, K::Integer, eps::Real,
               obj::AbstractOnlineObjective = LogWealth(),
               eset::Option{<:BoundedAllocationSet} = nothing,
               proj::EuclideanProjection = EuclideanProjection())::ExpertMixture
-    experts = rate_grid_experts(eta_min, K, obj)
+    experts = rate_grid_experts(min_eta, K, obj)
     p0 = [inv(i * (i + 1)) for i in 1:K]
     p0 ./= sum(p0)
-    return ExpertMixture(; experts = experts, alg = ExponentiatedGradient(; eta = eps),
-                         eset = eset, proj = proj, grad = BlendPoint(), p0 = p0)
+    return ExpertMixture(; experts = experts,
+                         weighting = ExponentiatedGradient(; eta = eps), eset = eset,
+                         proj = proj, grad = BlendPoint(), p0 = p0)
 end
 """
-    Sword(; eta_min::Real, K::Integer, eps::Real, obj::AbstractOnlineObjective = LogWealth(), eset::Option{<:BoundedAllocationSet} = nothing, proj::EuclideanProjection = EuclideanProjection())
+    Sword(; min_eta::Real, K::Integer, eps::Real, obj::AbstractOnlineObjective = LogWealth(), eset::Option{<:BoundedAllocationSet} = nothing, proj::EuclideanProjection = EuclideanProjection())
 
 Builds the small-loss Sword, an [`ExpertMixture`](@ref) of `K` [`GradientProjection`](@ref) experts on a geometric grid of rates, from the uniform start.
 
@@ -423,7 +424,7 @@ Under these values the dynamic regret against every comparator sequence is ``O(\
 
 # Arguments
 
-  - `eta_min`: The smallest rate of the grid.
+  - `min_eta`: The smallest rate of the grid.
   - `K`: The number of experts.
   - `eps`: The weighting's rate, ``\\varepsilon`` in [zhao2020sword](@cite).
   - `obj`: The objective every expert steps on.
@@ -432,12 +433,12 @@ Under these values the dynamic regret against every comparator sequence is ``O(\
 
 # Validation
 
-  - `eta_min > 0`, `K >= 1`, `eps > 0`. A `DomainError` is thrown otherwise.
+  - `min_eta > 0`, `K >= 1`, `eps > 0`. A `DomainError` is thrown otherwise.
 
 # Examples
 
 ```jldoctest
-julia> mix = Sword(; eta_min = 0.05, K = 3, eps = 0.1);
+julia> mix = Sword(; min_eta = 0.05, K = 3, eps = 0.1);
 
 julia> [e.eta for e in mix.experts], mix.p0
 ([0.05, 0.1, 0.2], nothing)
@@ -455,12 +456,13 @@ julia> [e.eta for e in mix.experts], mix.p0
 
   - $(ref_dict[:zhao2020sword]) Section 2.3, Equations 12, 13 and 15, and Theorem 5.
 """
-function Sword(; eta_min::Real, K::Integer, eps::Real,
+function Sword(; min_eta::Real, K::Integer, eps::Real,
                obj::AbstractOnlineObjective = LogWealth(),
                eset::Option{<:BoundedAllocationSet} = nothing,
                proj::EuclideanProjection = EuclideanProjection())::ExpertMixture
-    experts = rate_grid_experts(eta_min, K, obj)
-    return ExpertMixture(; experts = experts, alg = ExponentiatedGradient(; eta = eps),
-                         eset = eset, proj = proj, grad = BlendPoint())
+    experts = rate_grid_experts(min_eta, K, obj)
+    return ExpertMixture(; experts = experts,
+                         weighting = ExponentiatedGradient(; eta = eps), eset = eset,
+                         proj = proj, grad = BlendPoint())
 end
 export SwitchingWeighting, SwitchingPortfolio, Ader, Sword

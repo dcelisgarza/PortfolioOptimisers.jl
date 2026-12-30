@@ -317,10 +317,11 @@ end
     v = LinearConstraintEstimator(; val = "AAPL >= $(ep_prlvar * 1.05)")
     @test RelativisticValueatRiskView(; views = v).alpha == 0.05
     @test RelativisticValueatRiskView(; views = v).kappa == 0.3
-    @test RelativisticValueatRiskView(; views = v).alg === nothing
+    @test RelativisticValueatRiskView(; views = v).formulation === nothing
     @test RelativisticValueatRiskView(; views = v, alpha = 0.01, kappa = 0.7).kappa == 0.7
     @test RelativisticValueatRiskView(; views = v,
-                                      alg = GridTailView(; pct = 0.8, K = 21)).alg.K == 21
+                                      formulation = GridTailView(; pct = 0.8, K = 21)).formulation.K ==
+          21
     @test_throws DomainError RelativisticValueatRiskView(; views = v, alpha = 1.5)
     @test_throws DomainError RelativisticValueatRiskView(; views = v, kappa = 0.0)
     @test_throws DomainError RelativisticValueatRiskView(; views = v, kappa = 1.0)
@@ -331,7 +332,7 @@ end
     @test_throws DomainError GridTailView(; M = 0.5)
     @test GridTailView().M == 1
     @test_throws PortfolioOptimisers.IsEmptyError RelativisticValueatRiskView(; views = v,
-                                                                              alg = ConicRelativisticValueatRiskView[])
+                                                                              formulation = ConicRelativisticValueatRiskView[])
     @test_throws UndefKeywordError RelativisticValueatRiskView(; alpha = 0.05)
     @test_throws PortfolioOptimisers.IsEmptyError EntropyPoolingPrior(; sets = sets,
                                                                       opt = ep_jopt,
@@ -351,20 +352,20 @@ end
     # The conic formulation bounds the RLVaR from below only.
     @test_throws ArgumentError prior(EntropyPoolingPrior(; sets = sets, opt = ep_jopt,
                                                          rlvar_views = RelativisticValueatRiskView(;
-                                                                                                   alg = ConicRelativisticValueatRiskView(),
+                                                                                                   formulation = ConicRelativisticValueatRiskView(),
                                                                                                    views = LinearConstraintEstimator(;
                                                                                                                                      val = "AAPL <= $(ep_prlvar * 0.9)"))),
                                      rd)
     @test_throws ArgumentError prior(EntropyPoolingPrior(; sets = sets, opt = ep_jopt,
                                                          rlvar_views = RelativisticValueatRiskView(;
-                                                                                                   alg = ConicRelativisticValueatRiskView(),
+                                                                                                   formulation = ConicRelativisticValueatRiskView(),
                                                                                                    views = LinearConstraintEstimator(;
                                                                                                                                      val = "AAPL == $(ep_prlvar * 0.9)"))),
                                      rd)
     # A relative RLVaR view takes the sequential formulation, which the conic one refuses.
     @test_throws ArgumentError prior(EntropyPoolingPrior(; sets = sets, opt = ep_jopt,
                                                          rlvar_views = RelativisticValueatRiskView(;
-                                                                                                   alg = ConicRelativisticValueatRiskView(),
+                                                                                                   formulation = ConicRelativisticValueatRiskView(),
                                                                                                    views = LinearConstraintEstimator(;
                                                                                                                                      val = "AAPL - XOM >= 0.01"))),
                                      rd)
@@ -515,12 +516,12 @@ end
     @test isapprox(ep_evar_of(1, pr.w) + ep_evar_of(2, pr.w), 1.05 * pAe, rtol = 5e-3)
     pr2 = prior(EntropyPoolingPrior(; sets = ep_gsets, opt = ep_jopt,
                                     evar_views = EntropicValueatRiskView(;
-                                                                         alg = ConicEntropicValueatRiskView(),
+                                                                         formulation = ConicEntropicValueatRiskView(),
                                                                          views = gv)), rd)
     @test isapprox(pr2.w, pr.w, rtol = 1e-6, atol = 1e-8)
     @test_throws ArgumentError prior(EntropyPoolingPrior(; sets = ep_gsets, opt = ep_jopt,
                                                          evar_views = EntropicValueatRiskView(;
-                                                                                              alg = GridTailView(),
+                                                                                              formulation = GridTailView(),
                                                                                               views = gv)),
                                      rd)
     # The same holds for the linear CVaR formulation, and a common negative sign is
@@ -529,7 +530,7 @@ end
     cv = LinearConstraintEstimator(; val = "gA >= $(1.1 * pAc)")
     prc = prior(EntropyPoolingPrior(; sets = ep_gsets, opt = ep_jopt,
                                     cvar_views = ConditionalValueatRiskView(;
-                                                                            alg = LinearConditionalValueatRiskView(),
+                                                                            formulation = LinearConditionalValueatRiskView(),
                                                                             views = cv)),
                 rd)
     # The solver stops at its own tolerance, and one host answers a relative 1.6e-6 away.
@@ -550,11 +551,11 @@ end
          (:rlvar_views, ConicRelativisticValueatRiskView(), "SequentialTailView"),
          (:rlvar_views, GridTailView(), "SequentialTailView"))
         group = if key == :cvar_views
-            ConditionalValueatRiskView(; alg = alg, views = rv)
+            ConditionalValueatRiskView(; formulation = alg, views = rv)
         elseif key == :evar_views
-            EntropicValueatRiskView(; alg = alg, views = rv)
+            EntropicValueatRiskView(; formulation = alg, views = rv)
         else
-            RelativisticValueatRiskView(; alg = alg, views = rv)
+            RelativisticValueatRiskView(; formulation = alg, views = rv)
         end
         err = try
             prior(EntropyPoolingPrior(; sets = sets, opt = ep_jopt, key => group), rd)
@@ -607,7 +608,7 @@ end
 end
 
 @testset "EVaR view groups carry their own level and grid" begin
-    # `alg` on the group is where the grid of dual variables and the big-M live, so one
+    # `formulation` on the group is where the grid of dual variables and the big-M live, so one
     # group can take a different grid from the rest.
     e1 = ep_evar_at(1, ep_w0, 0.01)
     e10 = ep_evar_at(20, ep_w0, 0.10)
@@ -616,42 +617,44 @@ end
                                                                          views = LinearConstraintEstimator(;
                                                                                                            val = "AAPL >= $(e1 * 1.2)")),
                                                  EntropicValueatRiskView(; alpha = 0.10,
-                                                                         alg = GridTailView(;
-                                                                                            pct = 0.8,
-                                                                                            K = 21),
+                                                                         formulation = GridTailView(;
+                                                                                                    pct = 0.8,
+                                                                                                    K = 21),
                                                                          views = LinearConstraintEstimator(;
                                                                                                            val = "XOM >= $(e10 * 1.15)"))]),
                rd)
     # The first group takes the exact conic formulation.
     @test isapprox(ep_evar_at(1, pr.w, 0.01), e1 * 1.2, rtol = 1e-4)
-    # The second takes the grid its own `alg` names, which holds at the grid points and may
+    # The second takes the grid its own `formulation` names, which holds at the grid points and may
     # fall a little short between them.
     @test isapprox(ep_evar_at(20, pr.w, 0.10), e10 * 1.15, rtol = 1e-3)
 end
 
 @testset "tail view group constructors" begin
     v = LinearConstraintEstimator(; val = "AAPL >= 0.07")
-    # `alpha` defaults to 0.05; `alg` defaults to `nothing`, which lets each view take the
+    # `alpha` defaults to 0.05; `formulation` defaults to `nothing`, which lets each view take the
     # cheapest formulation that expresses it exactly.
     @test ConditionalValueatRiskView(; views = v).alpha == 0.05
-    @test ConditionalValueatRiskView(; views = v).alg === nothing
+    @test ConditionalValueatRiskView(; views = v).formulation === nothing
     @test EntropicValueatRiskView(; views = v).alpha == 0.05
-    @test EntropicValueatRiskView(; views = v).alg === nothing
+    @test EntropicValueatRiskView(; views = v).formulation === nothing
     @test ValueatRiskView(; views = v).alpha == 0.05
     @test ConditionalValueatRiskView(; views = v, alpha = 0.01).alpha == 0.01
     @test ConditionalValueatRiskView(; views = v,
-                                     alg = IntegerConditionalValueatRiskView(; sbar = 40)).alg.sbar ===
+                                     formulation = IntegerConditionalValueatRiskView(;
+                                                                                     sbar = 40)).formulation.sbar ===
           CountOf(40)
-    @test EntropicValueatRiskView(; views = v, alg = GridTailView(; pct = 0.8, K = 21)).alg.K ==
+    @test EntropicValueatRiskView(; views = v,
+                                  formulation = GridTailView(; pct = 0.8, K = 21)).formulation.K ==
           21
 
     @test_throws DomainError ConditionalValueatRiskView(; views = v, alpha = 1.5)
     @test_throws DomainError ConditionalValueatRiskView(; views = v, alpha = 0.0)
     @test_throws DomainError EntropicValueatRiskView(; views = v, alpha = nextfloat(1.0))
     @test_throws PortfolioOptimisers.IsEmptyError ConditionalValueatRiskView(; views = v,
-                                                                             alg = LinearConditionalValueatRiskView[])
+                                                                             formulation = LinearConditionalValueatRiskView[])
     @test_throws PortfolioOptimisers.IsEmptyError EntropicValueatRiskView(; views = v,
-                                                                          alg = ConicEntropicValueatRiskView[])
+                                                                          formulation = ConicEntropicValueatRiskView[])
     # A group with no views has nothing to state.
     @test_throws UndefKeywordError ConditionalValueatRiskView(; alpha = 0.05)
     @test_throws UndefKeywordError EntropicValueatRiskView(; alpha = 0.05)
@@ -683,7 +686,7 @@ end
     for opt in (OptimEntropyPooling(), ep_jopt)
         pr = prior(EntropyPoolingPrior(; sets = sets, opt = opt,
                                        evar_views = EntropicValueatRiskView(;
-                                                                            alg = GridTailView(),
+                                                                            formulation = GridTailView(),
                                                                             views = v)), rd)
         # The grid enforces the bound at its points alone, so the answer is approximate.
         @test isapprox(ep_evar_of(1, pr.w), tgt, rtol = 5e-3)
@@ -692,15 +695,15 @@ end
     # A denser grid closes the gap.
     coarse = prior(EntropyPoolingPrior(; sets = sets, opt = ep_jopt,
                                        evar_views = EntropicValueatRiskView(;
-                                                                            alg = GridTailView(;
-                                                                                               pct = 0.9,
-                                                                                               K = 3),
+                                                                            formulation = GridTailView(;
+                                                                                                       pct = 0.9,
+                                                                                                       K = 3),
                                                                             views = v)), rd)
     fine = prior(EntropyPoolingPrior(; sets = sets, opt = ep_jopt,
                                      evar_views = EntropicValueatRiskView(;
-                                                                          alg = GridTailView(;
-                                                                                             pct = 0.9,
-                                                                                             K = 41),
+                                                                          formulation = GridTailView(;
+                                                                                                     pct = 0.9,
+                                                                                                     K = 41),
                                                                           views = v)), rd)
     @test abs(ep_evar_of(1, fine.w) - tgt) <= abs(ep_evar_of(1, coarse.w) - tgt)
 end
@@ -716,7 +719,7 @@ end
                                                                                                        val = "AAPL >= $tgt")))
     for alg in (H0_EntropyPooling(), H1_EntropyPooling(), H2_EntropyPooling())
         pr = prior(EntropyPoolingPrior(; pe.pe, pe.sets, pe.opt, pe.mu_views, pe.cvar_views,
-                                       pe.sigma_views, alg = alg), rd)
+                                       pe.sigma_views, stages = alg), rd)
         # The tail view is accumulated into the constraint set, so it still holds after
         # the variance stage re-solves.
         @test ep_cvar(1, pr.w) >= tgt - 1e-6
@@ -778,11 +781,11 @@ end
     end
 
     # A vector of formulations is spread one per view.
-    @test length(PO.ep_view_formulations(nothing, 3, :alg)) == 3
-    @test PO.ep_view_formulations([LinearConditionalValueatRiskView()], 1, :alg) ==
+    @test length(PO.ep_view_formulations(nothing, 3, :formulation)) == 3
+    @test PO.ep_view_formulations([LinearConditionalValueatRiskView()], 1, :formulation) ==
           [LinearConditionalValueatRiskView()]
     @test_throws DimensionMismatch PO.ep_view_formulations([LinearConditionalValueatRiskView()],
-                                                           2, :alg)
+                                                           2, :formulation)
 
     # A CVaR view always needs auxiliary variables, so it is refused at construction
     # against the dual formulation.
@@ -793,33 +796,33 @@ end
     # An upper bound is outside the linear formulation.
     @test_throws ArgumentError prior(EntropyPoolingPrior(; sets = sets, opt = ep_jopt,
                                                          cvar_views = ConditionalValueatRiskView(;
-                                                                                                 alg = LinearConditionalValueatRiskView(),
+                                                                                                 formulation = LinearConditionalValueatRiskView(),
                                                                                                  views = LinearConstraintEstimator(;
                                                                                                                                    val = "AAPL <= $(ep_pcvar * 0.9)"))),
                                      rd)
     # So is an equality below the prior value.
     @test_throws ArgumentError prior(EntropyPoolingPrior(; sets = sets, opt = ep_jopt,
                                                          cvar_views = ConditionalValueatRiskView(;
-                                                                                                 alg = LinearConditionalValueatRiskView(),
+                                                                                                 formulation = LinearConditionalValueatRiskView(),
                                                                                                  views = LinearConstraintEstimator(;
                                                                                                                                    val = "AAPL == $(ep_pcvar * 0.9)"))),
                                      rd)
     @test_throws ArgumentError prior(EntropyPoolingPrior(; sets = sets, opt = ep_jopt,
                                                          evar_views = EntropicValueatRiskView(;
-                                                                                              alg = ConicEntropicValueatRiskView(),
+                                                                                              formulation = ConicEntropicValueatRiskView(),
                                                                                               views = LinearConstraintEstimator(;
                                                                                                                                 val = "AAPL <= $(ep_pevar * 0.9)"))),
                                      rd)
     # A relative EVaR view takes the sequential formulation, which the conic one refuses.
     @test_throws ArgumentError prior(EntropyPoolingPrior(; sets = sets, opt = ep_jopt,
                                                          evar_views = EntropicValueatRiskView(;
-                                                                                              alg = ConicEntropicValueatRiskView(),
+                                                                                              formulation = ConicEntropicValueatRiskView(),
                                                                                               views = LinearConstraintEstimator(;
                                                                                                                                 val = "AAPL - XOM >= 0.01"))),
                                      rd)
     @test_throws ArgumentError prior(EntropyPoolingPrior(; sets = sets, opt = ep_jopt,
                                                          cvar_views = ConditionalValueatRiskView(;
-                                                                                                 alg = LinearConditionalValueatRiskView(),
+                                                                                                 formulation = LinearConditionalValueatRiskView(),
                                                                                                  views = LinearConstraintEstimator(;
                                                                                                                                    val = "AAPL - XOM >= 0.01"))),
                                      rd)
@@ -857,26 +860,26 @@ end
     # builds, so it takes a resource cap of its own (ADR 0041). The parity check alone
     # admitted a grid of ten million binaries from one view.
     @test_throws DomainError GridTailView(; K = 10_000_001)
-    @test GridTailView().iters == 50
+    @test GridTailView().max_iters == 50
     @test GridTailView().tol == 1e-10
-    @test GridTailView().tilt_iters == 200
-    @test_throws DomainError GridTailView(; iters = 0)
+    @test GridTailView().max_tilt_iters == 200
+    @test_throws DomainError GridTailView(; max_iters = 0)
     @test_throws DomainError GridTailView(; tol = -1)
-    @test_throws DomainError GridTailView(; tilt_iters = 0)
+    @test_throws DomainError GridTailView(; max_tilt_iters = 0)
     # The grid has no conditional value-at-risk form, so the CVaR view group refuses it
     # through the bound of its field. Issue #1872.
     @test_throws TypeError ConditionalValueatRiskView(;
                                                       views = LinearConstraintEstimator(;
                                                                                         val = "A <= 0.1"),
-                                                      alg = GridTailView())
+                                                      formulation = GridTailView())
     # The tilt of one row bisects to the resolution of the floating-point type, which for
     # `Float64` it reaches near step 64, so the cap binds only below that.
     let c = exp.(range(0, 1; length = 8)), w = fill(inv(8), 8)
         b = (minimum(c) + maximum(c)) / 2
-        @test PO.ep_row_tilt(w, c, b) ≈ PO.ep_row_tilt(w, c, b; iters = 200)
-        @test PO.ep_row_tilt(w, c, b) ≈ PO.ep_row_tilt(w, c, b; iters = 64)
-        @test !(PO.ep_row_tilt(w, c, b) ≈ PO.ep_row_tilt(w, c, b; iters = 4))
-        @test_throws DomainError PO.ep_row_tilt(w, c, b; iters = 0)
+        @test PO.ep_row_tilt(w, c, b) ≈ PO.ep_row_tilt(w, c, b; max_iters = 200)
+        @test PO.ep_row_tilt(w, c, b) ≈ PO.ep_row_tilt(w, c, b; max_iters = 64)
+        @test !(PO.ep_row_tilt(w, c, b) ≈ PO.ep_row_tilt(w, c, b; max_iters = 4))
+        @test_throws DomainError PO.ep_row_tilt(w, c, b; max_iters = 0)
     end
     # `ep_sbar` resolves a count, a fraction and the rule of thumb.
     # `ord` is ascending, as the paper writes it, so the rule of thumb counts positions
@@ -970,12 +973,12 @@ end
     v = LinearConstraintEstimator(; val = "AAPL >= $tgt")
     pl = prior(EntropyPoolingPrior(; sets = sets, opt = JuMPEntropyPooling(; slv = slv),
                                    cvar_views = ConditionalValueatRiskView(;
-                                                                           alg = LinearConditionalValueatRiskView(),
+                                                                           formulation = LinearConditionalValueatRiskView(),
                                                                            views = v)),
                ep_srd)
     pi_ = prior(EntropyPoolingPrior(; sets = sets, opt = ep_mopt,
                                     cvar_views = ConditionalValueatRiskView(;
-                                                                            alg = IntegerConditionalValueatRiskView(),
+                                                                            formulation = IntegerConditionalValueatRiskView(),
                                                                             views = v)),
                 ep_srd)
     @test isapprox(ep_scvar(1, pl.w), tgt, rtol = 1.0e-4)
@@ -1002,8 +1005,8 @@ end
     # An explicit `sbar` is honoured.
     pr = prior(EntropyPoolingPrior(; sets = sets, opt = ep_mopt,
                                    cvar_views = ConditionalValueatRiskView(;
-                                                                           alg = IntegerConditionalValueatRiskView(;
-                                                                                                                   sbar = 40),
+                                                                           formulation = IntegerConditionalValueatRiskView(;
+                                                                                                                           sbar = 40),
                                                                            views = LinearConstraintEstimator(;
                                                                                                              val = "AAPL <= $tgt"))),
                ep_srd)
@@ -1029,7 +1032,7 @@ end
     fit = (alg, opt, eqn) -> prior(EntropyPoolingPrior(; sets = csets, opt = opt,
                                                        cvar_views = ConditionalValueatRiskView(;
                                                                                                alpha = ep_a,
-                                                                                               alg = alg,
+                                                                                               formulation = alg,
                                                                                                views = LinearConstraintEstimator(;
                                                                                                                                  val = eqn))),
                                    crd)

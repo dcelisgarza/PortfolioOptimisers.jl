@@ -239,7 +239,7 @@ end
             vf = Float64.(v)
             Xc = X .- vf' * X / sum(vf)
             for alg in (Gerber0(), Gerber1(), Gerber2())
-                ce = PO.factory(GerberCovariance(; alg = alg, pdm = nothing), w)
+                ce = PO.factory(GerberCovariance(; stat = alg, pdm = nothing), w)
                 th = ce.t * std(PO.factory(GerberCovariance(), kind(vf)).ve, X; dims = 1)
                 g = cor(ce, X)
                 @test g[1, 4] < 0
@@ -254,10 +254,10 @@ end
             # reads their scale, so weights of another scale can move a threshold.
             wf = kind(Float64.(v))
             for ce in (DistanceCovariance(), SpearmanCovariance(), GerberCovariance(),
-                       GerberCovariance(; alg = Gerber0()), GerberCovariance(; alg = Gerber2()),
+                       GerberCovariance(; stat = Gerber0()), GerberCovariance(; stat = Gerber2()),
                        GerberIQCovariance(), SmythBrobyCovariance(),
-                       SmythBrobyCovariance(; alg = SmythBrobyGerber1()),
-                       SmythBrobyCovariance(; alg = SmythBrobyCount1()),
+                       SmythBrobyCovariance(; stat = SmythBrobyGerber1()),
+                       SmythBrobyCovariance(; stat = SmythBrobyCount1()),
                        LowerTailDependenceCovariance(; alpha = 0.2))
                 @test cor(PO.factory(ce, w), X) ≈ cor(PO.factory(ce, wf), X)
             end
@@ -391,16 +391,19 @@ end
     @testset "a `BigFloat` decay gives the default counts" begin
         d, db = 0.9, big"0.9"
         for E in (ExpWeightedExpectedReturns, ExpWeightedVariance, ExpWeightedCovariance)
-            @test E(; decay = db).min_obs === E(; decay = d).min_obs === 7
-            @test E(; decay = db, rounding = RoundDown).min_obs === 6
+            e, eb = E(; decay = d), E(; decay = db)
+            @test eb.min_obs(eb.decay) === e.min_obs(e.decay) === 7
+            dn = HalfLifeWarmup(; rounding = RoundDown)
+            @test E(; decay = db, min_obs = dn).min_obs(db) === 6
         end
         for E in (RegimeAdjustedExpWeightedVariance, RegimeAdjustedExpWeightedCovariance)
             e, eb = E(; decay = d), E(; decay = db)
-            @test eb.min_obs === e.min_obs === 7
-            @test eb.regime_min_obs === e.regime_min_obs === 3
+            @test eb.min_obs(eb.decay) === e.min_obs(e.decay) === 7
+            @test eb.regime_min_obs(eb.decay) === e.regime_min_obs(e.decay) === 3
         end
         # The slower of the two decays sets the warm-up.
-        @test RegimeAdjustedExpWeightedCovariance(; decay = d, cor_decay = big"0.95").min_obs ===
+        @test PO.warmup_count(RegimeAdjustedExpWeightedCovariance(; decay = d,
+                                                                  cor_decay = big"0.95")) ===
               14
     end
 

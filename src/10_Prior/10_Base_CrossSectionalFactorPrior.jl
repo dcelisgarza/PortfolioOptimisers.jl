@@ -668,7 +668,7 @@ Where:
 
 # Related
 
-  - [`cs_weights_initial`](@ref)
+  - [`cross_sectional_weights_initial`](@ref)
   - [`cross_sectional_design_mask`](@ref)
   - [`CrossSectionalFactorPrior`](@ref)
 """
@@ -696,12 +696,12 @@ A cross-sectional fit of `K` factors needs more assets than factors, and a fit w
 # Arguments
 
   - `msk`: The eligibility mask, `observations × assets`.
-  - `minra`: The smallest eligible asset count an observation may carry.
+  - `min_assets`: The smallest eligible asset count an observation may carry.
   - `cb`: The observed factors of the fitted observations, from [`cross_sectional_observed_block`](@ref), or `nothing`. An observed return that is `NaN` makes the net return of every asset that holds the factor `NaN`, so the message names the observed factors that have no return at the observation it names, with [`cross_sectional_observed_gap`](@ref).
 
 # Validation
 
-  - Every observation carries at least `minra` eligible assets. Raises an `ArgumentError`.
+  - Every observation carries at least `min_assets` eligible assets. Raises an `ArgumentError`.
 
 # Returns
 
@@ -712,12 +712,12 @@ A cross-sectional fit of `K` factors needs more assets than factors, and a fit w
   - [`cross_sectional_eligible`](@ref)
   - [`CrossSectionalFactorPrior`](@ref)
 """
-function assert_cross_sectional_coverage(msk::AbstractMatrix{Bool}, minra::Integer,
+function assert_cross_sectional_coverage(msk::AbstractMatrix{Bool}, min_assets::Integer,
                                          cb::Option{<:ObservedBlock} = nothing)::Nothing
     n = vec(sum(msk; dims = 2))
-    bad = findall(x -> x < minra, n)
+    bad = findall(x -> x < min_assets, n)
     @argcheck(isempty(bad),
-              ArgumentError("$(length(bad)) observation(s) carry fewer than minra = $minra eligible assets, the fewest being $(minimum(view(n, bad))) at observation $(bad[argmin(view(n, bad))]). Widen the coverage of the Descriptors, lower the min_coverage of the Factor Exposures, or lower minra.$(cross_sectional_observed_gap(cb, bad[argmin(view(n, bad))]))"))
+              ArgumentError("$(length(bad)) observation(s) carry fewer than min_assets = $min_assets eligible assets, the fewest being $(minimum(view(n, bad))) at observation $(bad[argmin(view(n, bad))]). Widen the coverage of the Descriptors, lower the min_coverage of the Factor Exposures, or lower min_assets.$(cross_sectional_observed_gap(cb, bad[argmin(view(n, bad))]))"))
     return nothing
 end
 """
@@ -938,7 +938,7 @@ Fit each pair that has an asset outside the core of a robust idiosyncratic scatt
 
 For each such pair, the rule fits the covariance estimator of the prior on the two columns. It reads the rows at which both assets are finite, with no fill. The correlation of that fit is the correlation of the pair. A late listing then correlates with the assets that it trades beside. The core block keeps the joint fit.
 
-A pair with fewer shared rows than `minobs` asks for keeps no correlation, as under [`DiagonalCompletion`](@ref). A [`FractionOf`](@ref) in `minobs` is a part of the rows that the joint fit of the core keeps, and rounds up by default with [`cross_sectional_least_count`](@ref).
+A pair with fewer shared rows than `min_obs` asks for keeps no correlation, as under [`DiagonalCompletion`](@ref). A [`FractionOf`](@ref) in `min_obs` is a part of the rows that the joint fit of the core keeps, and rounds up by default with [`cross_sectional_least_count`](@ref).
 
 A pair whose fit refuses its rows or warns keeps no correlation too. A fixed point that does not converge warns. One warning names each such pair. The matrix that mixes the pairwise fits with the joint fit need not be positive definite. A [`ThresholdedCovariance`](@ref) in the `ce` of the prior repairs it, and the repair moves the core block only when it acts. `ThresholdedCovariance(; ce)` keeps every correlation.
 
@@ -948,18 +948,18 @@ $(DocStringExtensions.TYPEDFIELDS)
 
 # Constructors
 
-    PairwiseCompletion(; minobs::Real_CountFraction = CountOf(30))
+    PairwiseCompletion(; min_obs::Real_CountFraction = CountOf(30))
 
-A plain number in `minobs` passes [`count_or_fraction`](@ref), and the field then holds a [`CountOf`](@ref) or a [`FractionOf`](@ref).
+A plain number in `min_obs` passes [`count_or_fraction`](@ref), and the field then holds a [`CountOf`](@ref) or a [`FractionOf`](@ref).
 
 ## Validation
 
-  - The constructors of [`CountOf`](@ref) and [`FractionOf`](@ref) check `minobs`.
+  - The constructors of [`CountOf`](@ref) and [`FractionOf`](@ref) check `min_obs`.
 
 # Examples
 
 ```jldoctest
-julia> PairwiseCompletion(; minobs = 0.25).minobs
+julia> PairwiseCompletion(; min_obs = 0.25).min_obs
 FractionOf
   val ┴ Float64: 0.25
 ```
@@ -976,14 +976,14 @@ FractionOf
     """
     The fewest rows at which both assets of a pair are finite for the pair to take a fit. It is a [`CountOf`](@ref) of rows or a [`FractionOf`](@ref) of the rows that the joint fit keeps. The default is `CountOf(30)`.
     """
-    minobs
-    function PairwiseCompletion(minobs::Real_CountFraction)
-        minobs = count_or_fraction(minobs)
-        return new{typeof(minobs)}(minobs)
+    min_obs
+    function PairwiseCompletion(min_obs::Real_CountFraction)
+        min_obs = count_or_fraction(min_obs)
+        return new{typeof(min_obs)}(min_obs)
     end
 end
-function PairwiseCompletion(; minobs::Real_CountFraction = CountOf(30))
-    return PairwiseCompletion(minobs)
+function PairwiseCompletion(; min_obs::Real_CountFraction = CountOf(30))
+    return PairwiseCompletion(min_obs)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1434,7 +1434,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return whether a Cross-Sectional Factor Prior reads the market capitalisation.
 
-The benchmark power, which the prior carries, and the regression power, which the weight policy carries, each raise a weight from the market capitalisation. When both are zero, every eligible asset takes the same weight, and the prior reads no Panel Field for the capitalisation. Every member of the weight family carries `p`, which [`cs_weights_initial`](@ref) also reads.
+The benchmark power, which the prior carries, and the regression power, which the weight policy carries, each raise a weight from the market capitalisation. When both are zero, every eligible asset takes the same weight, and the prior reads no Panel Field for the capitalisation. Every member of the weight family carries `p`, which [`cross_sectional_weights_initial`](@ref) also reads.
 
 # Arguments
 
@@ -1448,7 +1448,7 @@ The benchmark power, which the prior carries, and the regression power, which th
 # Related
 
   - [`cross_sectional_cap_weights`](@ref)
-  - [`cs_weights_initial`](@ref)
+  - [`cross_sectional_weights_initial`](@ref)
   - [`CrossSectionalFactorPrior`](@ref)
 """
 function cross_sectional_needs_market_cap(bp::Real,

@@ -78,7 +78,7 @@ function oracle_estimator(; kwargs...)
     return RegimeAdjustedExpWeightedCovariance(; decay = 0.9, min_obs = 3,
                                                regime_decay = exp2(-2 / inv(log2(inv(0.9)))),
                                                regime_min_obs = 2,
-                                               regime_lohi_mult = (0.7, 1.6),
+                                               regime_mult_bounds = (0.7, 1.6),
                                                centring = PreCentred(), min_val = 1e-12,
                                                debias = nothing, kwargs...)
 end
@@ -245,13 +245,12 @@ end
         ce(lags; m = regime_method) = RegimeAdjustedExpWeightedVariance(; kw...,
                                                                         regime_method = m,
                                                                         hac_lags = lags)
-        a, b = (partial_fit!(ce(L), X; active_mask = A).cache for L in (nothing, 3))
+        a, b = (partial_fit!(ce(L), X; amsk = A).cache for L in (nothing, 3))
         @test a.regime_state === b.regime_state && a.n_regime_obs == b.n_regime_obs > 0
         @test isequal(a.variance, b.variance)
         m2 = clamp(PO.regime_multiplier(regime_method, a.regime_state), 0.7, 1.6)^2
-        off = var(ce(3; m = nothing), X; active_mask = A)
-        @test isapprox(var(ce(3), X; active_mask = A)[:], m2 .* off[:]; rtol = 1e-13,
-                       nans = true)
+        off = var(ce(3; m = nothing), X; amsk = A)
+        @test isapprox(var(ce(3), X; amsk = A)[:], m2 .* off[:]; rtol = 1e-13, nans = true)
     end
     # Each target, each method and both paths, and then the other volatility rule, the other
     # centrings and the raw statistic one at a time, because each combination compiles.
@@ -263,7 +262,7 @@ end
              (; debias = nothing), (; holiday = ScaleHolidayPairs())]
     for case in Iterators.flatten((cases, extra))
         cc(lags) = RegimeAdjustedExpWeightedCovariance(; kw..., case..., hac_lags = lags)
-        a, b = (partial_fit!(cc(L), X; active_mask = A).cache for L in (nothing, 3))
+        a, b = (partial_fit!(cc(L), X; amsk = A).cache for L in (nothing, 3))
         @test a.regime_state === b.regime_state
         @test a.n_regime_obs == b.n_regime_obs > 0
         @test isequal(a.covariance, b.covariance)
@@ -276,7 +275,7 @@ end
     # multiplier took the ratio out again.
     N, L = 6, 5
     kw = (; decay = 2.0^(-1 / 40), centring = PreCentred(), debias = nothing,
-          regime_method = PO.RootMeanSquaredAdjusted(), regime_lohi_mult = nothing,
+          regime_method = PO.RootMeanSquaredAdjusted(), regime_mult_bounds = nothing,
           regime_decay = 2.0^(-1 / 40))
     for phi in (0.3, -0.3)
         X = ar_panel(StableRNG(1), 4000, N, phi)
@@ -311,11 +310,10 @@ end
         ce = RegimeAdjustedExpWeightedCovariance(; decay = 0.9, cor_decay, min_obs = 3,
                                                  regime_min_obs = 2, hac_lags = 3, centring,
                                                  holiday, hac_vol)
-        batch = cov(ce, X; active_mask = A)
+        batch = cov(ce, X; amsk = A)
         # One row at a time, and in three blocks.
-        rows = foldl((e, t) -> partial_fit!(e, X[t, :]; active_mask = A[t, :]), 1:T;
-                     init = ce)
-        blocks = foldl((e, r) -> partial_fit!(e, X[r, :]; active_mask = A[r, :]),
+        rows = foldl((e, t) -> partial_fit!(e, X[t, :]; amsk = A[t, :]), 1:T; init = ce)
+        blocks = foldl((e, r) -> partial_fit!(e, X[r, :]; amsk = A[r, :]),
                        (1:20, 21:41, 42:T); init = ce)
         @test isequal(cov(rows), batch) && isequal(cov(blocks), batch)
         # The delisted asset is gone from the report and from the state.
@@ -334,7 +332,7 @@ end
         off = cov(RegimeAdjustedExpWeightedCovariance(; decay = 0.9, cor_decay, min_obs = 3,
                                                       hac_lags = 3, centring, holiday,
                                                       hac_vol, regime_method = nothing), X;
-                  active_mask = A)
+                  amsk = A)
         @test isapprox(off[3, 3], alone[1, 1]; rtol = 1e-12)
     end
     # With a holiday rule of `nothing`, a pair ages on its common observations, and each lagged
@@ -420,7 +418,7 @@ end
 @testset "the HAC state keeps the number type of the data" begin
     X = Float32.(0.01 .* randn(StableRNG(5), 60, 3))
     kw = (; decay = 0.9f0, hac_lags = 2, min_val = 1.0f-12,
-          regime_lohi_mult = (0.7f0, 1.6f0), min_obs = 5)
+          regime_mult_bounds = (0.7f0, 1.6f0), min_obs = 5)
     for extra in ((;), (; cor_decay = 0.95f0),
                   (; cor_decay = 0.95f0, hac_vol = VolatilityBeforeUpdate()))
         ce = RegimeAdjustedExpWeightedCovariance(; kw..., extra...)

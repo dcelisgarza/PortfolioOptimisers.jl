@@ -1,24 +1,24 @@
 ```@meta
-Description = "Base Cross Validation (a), private API of PortfolioOptimisers.jl: CrossValidationResult, CVER, OptimisationCrossValidationEstimator, …"
+Description = "Base Cross Validation (a), private API of PortfolioOptimisers.jl: AbstractCrossValidationResult, CVER, AbstractOptimisationCrossValidationEstimator, …"
 ```
 
 # Base Cross Validation (a): private API
 
 ```@docs
-CrossValidationResult
+AbstractCrossValidationResult
 CVER
-OptimisationCrossValidationEstimator
-SequentialCrossValidationEstimator
-NonSequentialCrossValidationEstimator
-OptimisationCrossValidationResult
-SequentialCrossValidationResult
-NonSequentialCrossValidationResult
+AbstractOptimisationCrossValidationEstimator
+AbstractSequentialCrossValidationEstimator
+AbstractNonSequentialCrossValidationEstimator
+AbstractOptimisationCrossValidationResult
+AbstractSequentialCrossValidationResult
+AbstractNonSequentialCrossValidationResult
 NonSeqCVER
 SeqCVER
-NonOptimisationCrossValidationEstimator
-NonOptimisationSequentialCrossValidationEstimator
-NonOptimisationCrossValidationResult
-NonOptimisationSequentialCrossValidationResult
+AbstractNonOptimisationCrossValidationEstimator
+AbstractNonOptimisationSequentialCrossValidationEstimator
+AbstractNonOptimisationCrossValidationResult
+AbstractNonOptimisationSequentialCrossValidationResult
 AbstractPredictionResult
 VecPredRes
 PredRes_MultiPredRes
@@ -41,4 +41,5 @@ cv_nobs
 size_in_rows
 cv_live_assets
 cv_timestamps
+PrevWeightsSource_DriftRule
 ```

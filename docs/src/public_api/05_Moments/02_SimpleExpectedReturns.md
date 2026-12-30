@@ -30,6 +30,6 @@ With a [`CoveragePolicy`](@ref) in its `cvg` field, the estimator fits each asse
 
 ```@docs
 partial_fit!(state::SimpleExpectedReturnsState, x::VecNum, ::Nothing, ::Option{<:AbstractVector{<:Bool}})
-partial_fit!(state::SimpleExpectedReturnsState, x::VecNum, cvg::CoveragePolicy, active_mask::Option{<:AbstractVector{<:Bool}})
+partial_fit!(state::SimpleExpectedReturnsState, x::VecNum, cvg::CoveragePolicy, amsk::Option{<:AbstractVector{<:Bool}})
 fold_inactive!(::ResetCoverage, state::SimpleExpectedReturnsState, ni::AbstractVector{<:Bool})
 ```

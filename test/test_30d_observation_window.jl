@@ -58,7 +58,7 @@ using PortfolioOptimisers: port_opt_view, observation_window_rows
         w = ObservationWindow(; start = TimeDependent([1, nothing]),
                               stop = TimeDependent([5, 9]),
                               length = TimeDependent([nothing, CountOf(2)]))
-        ctx = po.TimeDependentContext(; i = 2, n = 2, rd = rd, train_idx = [1:9, 1:9],
+        ctx = po.TimeDependentContext(; i = 2, n_folds = 2, rd = rd, train_idx = [1:9, 1:9],
                                       test_idx = [10:12, 10:12])
         w2 = po.update_time_dependent_estimator(w, ctx)
         @test isnothing(w2.start) && w2.stop == 9 && w2.length == CountOf(2)
@@ -95,8 +95,8 @@ using PortfolioOptimisers: port_opt_view, observation_window_rows
         # A schedule keeps the mode of each entry and of its default.
         w = ObservationWindow(;
                               length = TimeDependent([FractionOf(0.28), up]; default = up))
-        ctx(i) = po.TimeDependentContext(; i = i, n = 2, rd = rd, train_idx = [1:9, 1:9],
-                                         test_idx = [10:12, 10:12])
+        ctx(i) = po.TimeDependentContext(; i = i, n_folds = 2, rd = rd,
+                                         train_idx = [1:9, 1:9], test_idx = [10:12, 10:12])
         @test po.update_time_dependent_estimator(w, ctx(1)).length === FractionOf(0.28)
         @test po.update_time_dependent_estimator(w, ctx(2)).length === up
         @test fit(Pipeline(; steps = (w, tail(pr)...)), pr).results[1].rows == 58:80

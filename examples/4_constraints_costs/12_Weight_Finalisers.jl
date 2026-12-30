@@ -121,7 +121,7 @@ println("Assets held by the capped inverse volatility portfolio: ",
 #=
 ## 4. The distance that the finaliser minimises
 
-The `alg` keyword of the finaliser states the distance between the weights of the formula and
+The `norm` keyword of the finaliser states the distance between the weights of the formula and
 the finalised weights. The default [`ErrorWeightFinaliser`](@ref) is the 1-norm of the relative
 deviation, and it moves as few weights as it can. A projection geometry measures the distance as
 a divergence: [`EuclideanProjection`](@ref) is the squared Euclidean distance, and
@@ -134,7 +134,7 @@ table prints the ratio of each finalised weight to the base weight.
 algs = [ErrorWeightFinaliser(), EuclideanProjection(), EntropicProjection()]
 alg_labels = ["1-norm", "Euclidean", "Entropic"]
 res_algs = [optimise(hrp(; sets = sets,
-                         wf = JuMPWeightFinaliser(; slv = slv, lcse = lcse, alg = alg)),
+                         wf = JuMPWeightFinaliser(; slv = slv, lcse = lcse, obj = alg)),
                      rd) for alg in algs]
 
 pretty_table(DataFrame(["Asset" => rd.nx,
@@ -342,7 +342,7 @@ asset 4 to zero. [`CashDeficitSource`](@ref) in the field `d_src` takes such a l
     [`JuMPOptimiser`](@ref). The weights of the formula move to the nearest weights that meet the
     constraints, at the cost of one solve, and a mixed-integer solve for a mixed-integer
     constraint.
-  - The `alg` of the finaliser states the distance. The 1-norm changes few weights, and the
+  - The `obj` of the finaliser states the distance. The 1-norm changes few weights, and the
     entropic divergence keeps the ratios of the weights inside each part of the book.
   - A failed solve of a finaliser with a constraint gives an [`OptimisationFailure`](@ref), and
     the fallback of the optimiser runs.

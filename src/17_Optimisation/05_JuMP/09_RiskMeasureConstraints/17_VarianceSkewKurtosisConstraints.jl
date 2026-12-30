@@ -128,9 +128,9 @@ function set_risk_constraints!(model::JuMP.Model, i::Any, r::VarianceSkewKurtosi
                                term::RiskMeasureSettings = r.settings,
                                prefix::Symbol = Symbol(""), kwargs...)
     assert_high_order_quantity(r.sk.sk, pr, :VarianceSkewKurtosis, :sk,
-                               :CoskewnessEstimator)
+                               :AbstractCoskewnessEstimator)
     assert_high_order_quantity(r.kt.kt, pr, :VarianceSkewKurtosis, :kt,
-                               :CokurtosisEstimator)
+                               :AbstractCokurtosisEstimator)
     w = get_w(model, prefix)
     sc = get_constraint_scale(model)
     sigma = nothing_scalar_array_selector(r.vr.sigma, pr.sigma)
@@ -143,7 +143,8 @@ function set_risk_constraints!(model::JuMP.Model, i::Any, r::VarianceSkewKurtosi
     S2kt = transpose(S2 * kt * transpose(S2))
     vr_bound = variance_risk_bounds_val(LinearBound(), r.vr.settings.ub)
     sk_bound = variance_risk_bounds_val(LinearBound(), r.sk.settings.lb)
-    kt_bound = variance_risk_bounds_val(ifelse(isa(r.kt.alg, QuadSecondMomentFormulations),
+    kt_bound = variance_risk_bounds_val(ifelse(isa(r.kt.formulation,
+                                                   QuadSecondMomentFormulations),
                                                LinearBound(), SquaredBound()),
                                         r.kt.settings.ub)
     bounded = !all(isnothing, (vr_bound, sk_bound, kt_bound, r.settings.ub))

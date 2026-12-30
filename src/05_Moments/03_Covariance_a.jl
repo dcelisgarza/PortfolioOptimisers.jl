@@ -797,7 +797,7 @@ Returns a nested covariance estimator in a form that accepts all the calls that 
 
 A field bound to `StatsBase.CovarianceEstimator` accepts an estimator that the library does not own, such as `StatsBase.SimpleCovariance()`. The library calls a nested estimator in these three ways, and `StatsBase` has no method for any of them:
 
-  - With its own keywords, such as `iv`, `ivpa` and `active_mask`.
+  - With its own keywords, such as `iv`, `ivpa` and `amsk`.
   - With an Asset Panel argument.
   - Through `Statistics.var` and `Statistics.std`.
 
@@ -844,7 +844,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Estimates the covariance matrix of asset returns from a centring estimator, a covariance estimator, and a moment algorithm.
 
-`me` centres the data, `ce` computes the covariance matrix, and `alg` selects the full moment or the semi-moment.
+`me` centres the data, `ce` computes the covariance matrix, and `deviation` selects the full moment or the semi-moment.
 
 `w` weights the whole estimate, so it weights the centre and the deviations. The four methods send `me` and `ce` through [`factory`](@ref), which replaces the weights that each of them holds with `w`. Pass `mean` for a centre that `w` does not describe.
 
@@ -863,7 +863,7 @@ A frequency weight above one repeats a row and adds no rank, and the default can
 Four cases do not read `ddof`:
 
   - A centre that is given and not fitted takes no degree of freedom, so the count is `T`. It is the `mean` of the caller, or a `me` for which [`centre_is_fitted`](@ref) answers `false`.
-  - A [`SemiMoment`](@ref) fits its inner estimator about zero, which is a given centre.
+  - A [`DownsideDeviation`](@ref) fits its inner estimator about zero, which is a given centre.
   - The available-case arm of `cvg` counts the observations of each pair.
   - Each other `ce` sets its own divisor. `ddof` is not the divisor of the default `ce`, which its field `corrected` sets.
 
@@ -876,7 +876,7 @@ $(DocStringExtensions.FIELDS)
     Covariance(;
         me::AbstractExpectedReturnsEstimator = SimpleExpectedReturns(),
         ce::StatsBase.CovarianceEstimator = GeneralCovariance(),
-        alg::AbstractMomentAlgorithm = FullMoment(),
+        deviation::AbstractDeviationForm = FullDeviation(),
         w::Option{<:ObsWeights} = nothing,
         cvg::Option{<:CoveragePolicy} = nothing,
         ddof::Integer = 1,
@@ -924,23 +924,23 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> Covariance()
 Covariance
-   me ┼ SimpleExpectedReturns
-      │   w ┴ nothing
-   ce ┼ GeneralCovariance
-      │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-      │    w ┴ nothing
-  alg ┼ FullMoment()
-    w ┴ nothing
+         me ┼ SimpleExpectedReturns
+            │   w ┴ nothing
+         ce ┼ GeneralCovariance
+            │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+            │    w ┴ nothing
+  deviation ┼ FullDeviation()
+          w ┴ nothing
 
 julia> Covariance(; w = StatsBase.AnalyticWeights([0.2, 0.3, 0.5]))
 Covariance
-   me ┼ SimpleExpectedReturns
-      │   w ┴ nothing
-   ce ┼ GeneralCovariance
-      │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-      │    w ┴ nothing
-  alg ┼ FullMoment()
-    w ┴ StatsBase.AnalyticWeights{Float64, Float64, Vector{Float64}}: [0.2, 0.3, 0.5]
+         me ┼ SimpleExpectedReturns
+            │   w ┴ nothing
+         ce ┼ GeneralCovariance
+            │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+            │    w ┴ nothing
+  deviation ┼ FullDeviation()
+          w ┴ StatsBase.AnalyticWeights{Float64, Float64, Vector{Float64}}: [0.2, 0.3, 0.5]
 ```
 
 # Related
@@ -948,8 +948,8 @@ Covariance
   - [`AbstractCovarianceEstimator`](@ref)
   - [`GeneralCovariance`](@ref)
   - [`SimpleExpectedReturns`](@ref)
-  - [`FullMoment`](@ref)
-  - [`SemiMoment`](@ref)
+  - [`FullDeviation`](@ref)
+  - [`DownsideDeviation`](@ref)
   - [`Option`](@ref)
   - [`StatsBase.AbstractWeights`](https://juliastats.org/StatsBase.jl/stable/weights/)
   - [`covariance_centre_and_estimator`](@ref)
@@ -969,9 +969,9 @@ Covariance
     """
     @fprop @vprop ce
     """
-    $(field_dict[:malg])
+    $(field_dict[:deviation_alg])
     """
-    alg
+    deviation
     """
     $(field_dict[:oow])
     """
@@ -989,24 +989,24 @@ Covariance
     """
     @fprop @vprop cache
     function Covariance(me::AbstractExpectedReturnsEstimator,
-                        ce::StatsBase.CovarianceEstimator, alg::AbstractMomentAlgorithm,
+                        ce::StatsBase.CovarianceEstimator, deviation::AbstractDeviationForm,
                         w::Option{<:ObsWeights}, cvg::Option{<:CoveragePolicy},
                         ddof::Integer, cache::Option{<:AbstractPartialFitState})
         assert_covariance_estimator(ce, :ce)
         assert_nonempty_nonneg_finite_val(w, :w)
         assert_coverage_fittable(cvg, me, w, "Covariance", ce)
         assert_nonempty_nonneg_finite_val(ddof, :ddof)
-        return new{typeof(me), typeof(ce), typeof(alg), typeof(w), typeof(cvg),
-                   typeof(ddof), typeof(cache)}(me, ce, alg, w, cvg, ddof, cache)
+        return new{typeof(me), typeof(ce), typeof(deviation), typeof(w), typeof(cvg),
+                   typeof(ddof), typeof(cache)}(me, ce, deviation, w, cvg, ddof, cache)
     end
 end
 function Covariance(; me::AbstractExpectedReturnsEstimator = SimpleExpectedReturns(),
                     ce::StatsBase.CovarianceEstimator = GeneralCovariance(),
-                    alg::AbstractMomentAlgorithm = FullMoment(),
+                    deviation::AbstractDeviationForm = FullDeviation(),
                     w::Option{<:ObsWeights} = nothing,
                     cvg::Option{<:CoveragePolicy} = nothing, ddof::Integer = 1,
                     cache::Option{<:AbstractPartialFitState} = nothing)::Covariance
-    return Covariance(me, ce, alg, w, cvg, ddof, cache)
+    return Covariance(me, ce, deviation, w, cvg, ddof, cache)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1023,7 +1023,7 @@ A `cache` holds the state of an incremental fit. That state is not part of the c
 
 # Returns
 
-  - `fields::Tuple`: The field names to render, which is `(:me, :ce, :alg, :w)`, then `:cvg` with a policy, then `:ddof` with another value than one.
+  - `fields::Tuple`: The field names to render, which is `(:me, :ce, :deviation, :w)`, then `:cvg` with a policy, then `:ddof` with another value than one.
 
 # Related
 
@@ -1033,7 +1033,11 @@ A `cache` holds the state of an incremental fit. That state is not part of the c
   - [`set_show_nothing_fields!`](@ref)
 """
 function show_fields(ce::Covariance)
-    fields = isnothing(ce.cvg) ? (:me, :ce, :alg, :w) : (:me, :ce, :alg, :w, :cvg)
+    fields = if isnothing(ce.cvg)
+        (:me, :ce, :deviation, :w)
+    else
+        (:me, :ce, :deviation, :w, :cvg)
+    end
     return isone(ce.ddof) ? fields : (fields..., :ddof)
 end
 """
@@ -1106,9 +1110,9 @@ function covariance_centre_and_estimator(ce::Covariance, X::MatNum; dims::Int = 
 end
 # `ce.w` replaces the weights of `ce.ce` when it is set, as `covariance_centre_and_estimator`
 # does, so only an unweighted `Covariance` reads the count of its inner estimator. The fit takes
-# `mean` and `active_mask` by name, and the weights read the other keywords.
+# `mean` and `amsk` by name, and the weights read the other keywords.
 function effective_observation_count(ce::Covariance, X::MatNum; mean = nothing,
-                                     active_mask = nothing, kwargs...)
+                                     amsk = nothing, kwargs...)
     return if isnothing(ce.w)
         effective_observation_count(ce.ce, X; kwargs...)
     else
@@ -1134,7 +1138,7 @@ Compute the covariance matrix with a [`Covariance`](@ref) estimator.
 
 # Mathematical definition
 
-FullMoment covariance:
+FullDeviation covariance:
 
 ```math
 \\begin{align}
@@ -1142,7 +1146,7 @@ FullMoment covariance:
 \\end{align}
 ```
 
-SemiMoment covariance, the downside covariance of the de-meaned returns clipped at zero:
+DownsideDeviation covariance, the downside covariance of the de-meaned returns clipped at zero:
 
 ```math
 \\begin{align}
@@ -1167,15 +1171,15 @@ The semi-covariance keeps the ``T-1`` divisor of the full moment, so it is not t
 # Algorithm
 
  1. Get the centring vector `mu` and the inner estimator `cel` with [`covariance_centre_and_estimator`](@ref). When `mean` is `nothing`, `mu` comes from `ce.me`. Otherwise it comes from `mean`. When `ce.w` is not `nothing`, `ce.w` first gets to `ce.me` and `ce.ce` through [`factory`](@ref).
- 2. Call `Statistics.cov(cel, X; dims = dims, mean = mu, kwargs...)`. Under [`SemiMoment`](@ref), first replace `X` with `min.(X .- mu, 0)`, and call the inner estimator with a zero mean.
+ 2. Call `Statistics.cov(cel, X; dims = dims, mean = mu, kwargs...)`. Under [`DownsideDeviation`](@ref), first replace `X` with `min.(X .- mu, 0)`, and call the inner estimator with a zero mean.
 
-[`coverage_covariance`](@ref) does these steps. It dispatches on the `alg` and `cvg` fields of `ce`, so one method serves every moment algorithm.
+[`coverage_covariance`](@ref) does these steps. It dispatches on the `deviation` and `cvg` fields of `ce`, so one method serves every moment algorithm.
 
 # Arguments
 
   - $(arg_dict[:ce])
-      + `ce.alg::FullMoment`: The [`FullMoment`](@ref) moment algorithm gives the covariance matrix.
-      + `ce.alg::SemiMoment`: The [`SemiMoment`](@ref) moment algorithm gives the semi-covariance matrix.
+      + `ce.deviation::FullDeviation`: The [`FullDeviation`](@ref) moment algorithm gives the covariance matrix.
+      + `ce.deviation::DownsideDeviation`: The [`DownsideDeviation`](@ref) moment algorithm gives the semi-covariance matrix.
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
   - $(arg_dict[:omean]) If it is `nothing`, the method computes it with `ce.me`.
@@ -1195,7 +1199,7 @@ julia> cov(Covariance(), X)
  0.0001  0.0001
  0.0001  0.0001
 
-julia> cov(Covariance(; alg = SemiMoment()), X)
+julia> cov(Covariance(; deviation = DownsideDeviation()), X)
 2×2 Matrix{Float64}:
  5.0e-5  5.0e-5
  5.0e-5  5.0e-5
@@ -1206,22 +1210,22 @@ julia> cov(Covariance(; alg = SemiMoment()), X)
   - [`Covariance`](@ref)
   - [`AbstractCovarianceEstimator`](@ref)
   - [`GeneralCovariance`](@ref)
-  - [`FullMoment`](@ref)
-  - [`SemiMoment`](@ref)
+  - [`FullDeviation`](@ref)
+  - [`DownsideDeviation`](@ref)
   - [`cor(ce::Covariance, X::MatNum; dims::Int = 1, mean = nothing, kwargs...)`](@ref)
 """
 function Statistics.cov(ce::Covariance, X::MatNum; dims::Int = 1, mean = nothing,
-                        active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+                        amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
     return coverage_covariance(Statistics.cov, ce, ce.cvg, X; dims = dims, mean = mean,
-                               active_mask = active_mask, kwargs...)
+                               amsk = amsk, kwargs...)
 end
 """
     coverage_covariance(f, ce, cvg, X; dims::Int = 1, mean = nothing,
-                        active_mask = nothing, kwargs...) -> MatNum
+                        amsk = nothing, kwargs...) -> MatNum
 
 Routes a covariance or correlation fit to the Coverage Universe arm or to the available-case arm.
 
-The `cvg` field of the estimator is the third argument, so dispatch on the policy selects the arm, not a branch on its value. [`coverage_mean`](@ref) does the same for a sample mean. `f` is `Statistics.cov` or `Statistics.cor`. The moment algorithm of `ce` selects the family of arms. The [`FullMoment`](@ref) arms fold. The [`SemiMoment`](@ref) arms have no recursion, and they make two passes over the block.
+The `cvg` field of the estimator is the third argument, so dispatch on the policy selects the arm, not a branch on its value. [`coverage_mean`](@ref) does the same for a sample mean. `f` is `Statistics.cov` or `Statistics.cor`. The moment algorithm of `ce` selects the family of arms. The [`FullDeviation`](@ref) arms fold. The [`DownsideDeviation`](@ref) arms have no recursion, and they make two passes over the block.
 
 # Arguments
 
@@ -1231,7 +1235,7 @@ The `cvg` field of the estimator is the third argument, so dispatch on the polic
   - $(arg_dict[:X])
   - $(arg_dict[:dims])
   - `mean`: A precomputed centre, or `nothing`.
-  - `active_mask`: The active mask of the Asset Panel, `observations × assets`, or `nothing`. The Coverage Universe arms refuse an inactive cell, as they refuse a return that is not finite.
+  - `amsk`: The active mask of the Asset Panel, `observations × assets`, or `nothing`. The Coverage Universe arms refuse an inactive cell, as they refuse a return that is not finite.
   - `kwargs...`: More keyword arguments for the centring estimator and for the inner covariance estimator.
 
 # Returns
@@ -1249,9 +1253,9 @@ function coverage_covariance end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-The `Nothing` method of the [`FullMoment`](@ref) arm of [`coverage_covariance`](@ref) is the Coverage Universe arm. It gets the centre and the inner estimator with [`covariance_centre_and_estimator`](@ref), and then calls the inner estimator. Before the call, a robust inner estimator reads the row limit of the centre of `me` with [`assert_centre_rows`](@ref). The inner estimator gets that centre as a vector, and cannot read whether it lies in the affine hull of the observations. [`fitted_centre_estimator`](@ref) gives it the form that counts a fitted centre.
+The `Nothing` method of the [`FullDeviation`](@ref) arm of [`coverage_covariance`](@ref) is the Coverage Universe arm. It gets the centre and the inner estimator with [`covariance_centre_and_estimator`](@ref), and then calls the inner estimator. Before the call, a robust inner estimator reads the row limit of the centre of `me` with [`assert_centre_rows`](@ref). The inner estimator gets that centre as a vector, and cannot read whether it lies in the affine hull of the observations. [`fitted_centre_estimator`](@ref) gives it the form that counts a fitted centre.
 
-This is the body that the verb had before the `cvg` field existed. It refuses a gap and an inactive cell of `active_mask` with [`assert_finite_sample`](@ref), because a plain estimator reads an inactive cell as a return that is not finite.
+This is the body that the verb had before the `cvg` field existed. It refuses a gap and an inactive cell of `amsk` with [`assert_finite_sample`](@ref), because a plain estimator reads an inactive cell as a return that is not finite.
 
 # Related
 
@@ -1260,11 +1264,11 @@ This is the body that the verb had before the `cvg` field existed. It refuses a 
   - [`fitted_centre_estimator`](@ref)
   - [`assert_centre_rows`](@ref)
 """
-function coverage_covariance(f::F, ce::Covariance{<:Any, <:Any, <:FullMoment}, ::Nothing,
+function coverage_covariance(f::F, ce::Covariance{<:Any, <:Any, <:FullDeviation}, ::Nothing,
                              X::MatNum; dims::Int = 1, mean = nothing,
-                             active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                             amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
                              kwargs...) where {F}
-    assert_finite_sample(X, active_mask)
+    assert_finite_sample(X, amsk)
     mu, cel = covariance_centre_and_estimator(ce, X; dims = dims, mean = mean, kwargs...)
     # A robust inner estimator sees a vector; it reads the limit of the centre of `me` here.
     assert_centre_rows(cel, X, dims, covariance_centre_off_hull(ce, mean))
@@ -1273,7 +1277,7 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-The [`CoveragePolicy`](@ref) method of the [`FullMoment`](@ref) arm of [`coverage_covariance`](@ref) is the available-case arm. It fits each pair on the observations at which its two assets are finite and active. The batch result is the incremental result, because the arm folds the block through [`partial_fit!`](@ref) and then reads the state.
+The [`CoveragePolicy`](@ref) method of the [`FullDeviation`](@ref) arm of [`coverage_covariance`](@ref) is the available-case arm. It fits each pair on the observations at which its two assets are finite and active. The batch result is the incremental result, because the arm folds the block through [`partial_fit!`](@ref) and then reads the state.
 
 The centre of a pair is the mean of that pair, which a pairwise Welford recursion holds, so the diagonal is the ordinary available-case variance of each asset. An off-diagonal entry is centred on the observations that the pair shares. The `pair_variance` rule of the policy names the observations of the variances that normalise it. The arm refuses a `mean` from the caller. [`partial_fit_corrected`](@ref) refuses a `ce.ce`, a `ce.me` or a `ce.w` that an incremental fit cannot reproduce.
 
@@ -1291,15 +1295,15 @@ The centre of a pair is the mean of that pair, which a pairwise Welford recursio
   - [`coverage_correlation`](@ref)
   - [`partial_fit!`](@ref)
 """
-function coverage_covariance(f::F, ce::Covariance{<:Any, <:Any, <:FullMoment, Nothing},
+function coverage_covariance(f::F, ce::Covariance{<:Any, <:Any, <:FullDeviation, Nothing},
                              cvg::CoveragePolicy, X::MatNum; dims::Int = 1, mean = nothing,
-                             active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                             amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
                              strict::Bool = false, kwargs...) where {F}
     @argcheck(isnothing(mean),
               ArgumentError("an available-case covariance centres each pair on that pair's own observations, so it cannot take a centre fitted over the whole window. Pass `mean = nothing`, or clear `cvg`."))
     partial_fit_corrected(ce)
-    ce = partial_fit!(Covariance(; me = ce.me, ce = ce.ce, alg = ce.alg, w = ce.w,
-                                 cvg = cvg), X; dims = dims, active_mask = active_mask)
+    ce = partial_fit!(Covariance(; me = ce.me, ce = ce.ce, deviation = ce.deviation,
+                                 w = ce.w, cvg = cvg), X; dims = dims, amsk = amsk)
     return coverage_correlation(f, Statistics.cov(ce; strict = strict))
 end
 """
@@ -1334,7 +1338,7 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-The `Nothing` method of the [`SemiMoment`](@ref) arm of [`coverage_covariance`](@ref) is the Coverage Universe arm. It clips the de-meaned returns at zero before it computes the covariance or the correlation matrix, so the matrix holds only the downside co-movements. This is the body that the verb had before the `cvg` field existed. It refuses a gap and an inactive cell of `active_mask` with [`assert_finite_sample`](@ref), because a plain estimator reads an inactive cell as a return that is not finite.
+The `Nothing` method of the [`DownsideDeviation`](@ref) arm of [`coverage_covariance`](@ref) is the Coverage Universe arm. It clips the de-meaned returns at zero before it computes the covariance or the correlation matrix, so the matrix holds only the downside co-movements. This is the body that the verb had before the `cvg` field existed. It refuses a gap and an inactive cell of `amsk` with [`assert_finite_sample`](@ref), because a plain estimator reads an inactive cell as a return that is not finite.
 
 # Algorithm
 
@@ -1346,13 +1350,13 @@ The `Nothing` method of the [`SemiMoment`](@ref) arm of [`coverage_covariance`](
 # Related
 
   - [`coverage_covariance`](@ref)
-  - [`SemiMoment`](@ref)
+  - [`DownsideDeviation`](@ref)
 """
-function coverage_covariance(f::F, ce::Covariance{<:Any, <:Any, <:SemiMoment}, ::Nothing,
-                             X::MatNum; dims::Int = 1, mean = nothing,
-                             active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+function coverage_covariance(f::F, ce::Covariance{<:Any, <:Any, <:DownsideDeviation},
+                             ::Nothing, X::MatNum; dims::Int = 1, mean = nothing,
+                             amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
                              kwargs...) where {F}
-    assert_finite_sample(X, active_mask)
+    assert_finite_sample(X, amsk)
     mu, cel = covariance_centre_and_estimator(ce, X; dims = dims, mean = mean, kwargs...)
     X = min.(X .- mu, zero(eltype(X)))
     return f(cel, X; dims = dims, mean = zero(eltype(X)), kwargs...)
@@ -1360,9 +1364,9 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-The [`CoveragePolicy`](@ref) method of the [`SemiMoment`](@ref) arm of [`coverage_covariance`](@ref) is the available-case arm. It makes two passes over the block and does not fold, because a semi-covariance has no incremental recursion. The clip is about a centre that the whole window sets, so a new observation changes all the past terms.
+The [`CoveragePolicy`](@ref) method of the [`DownsideDeviation`](@ref) arm of [`coverage_covariance`](@ref) is the available-case arm. It makes two passes over the block and does not fold, because a semi-covariance has no incremental recursion. The clip is about a centre that the whole window sets, so a new observation changes all the past terms.
 
-The centre is the available-case mean of each asset, over only the finite and active observations of that asset. It is not the mean of the pair, which the [`FullMoment`](@ref) arm uses. The plain path has the same asymmetry. It takes the clip about a centre, and the co-moment about zero.
+The centre is the available-case mean of each asset, over only the finite and active observations of that asset. It is not the mean of the pair, which the [`FullDeviation`](@ref) arm uses. The plain path has the same asymmetry. It takes the clip about a centre, and the co-moment about zero.
 
 # Algorithm
 
@@ -1382,15 +1386,16 @@ The centre is the available-case mean of each asset, over only the finite and ac
   - [`coverage_divide`](@ref)
   - [`coverage_pair_covariance`](@ref)
 """
-function coverage_covariance(f::F, ce::Covariance{<:Any, <:Any, <:SemiMoment, Nothing},
+function coverage_covariance(f::F,
+                             ce::Covariance{<:Any, <:Any, <:DownsideDeviation, Nothing},
                              cvg::CoveragePolicy, X::MatNum; dims::Int = 1, mean = nothing,
-                             active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                             amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
                              strict::Bool = false, kwargs...) where {F}
     assert_dims(dims)
     assert_partial_fittable(ce.me, ce.w, "Covariance")
     @argcheck(isnothing(mean),
               ArgumentError("an available-case semi-covariance centres each asset on that asset's own observations, so it cannot take a centre fitted over the whole window. Pass `mean = nothing`, or clear `cvg`."))
-    Xo, msk, mu, active, stale = coverage_valid_block(X, active_mask, cvg.alg; dims = dims)
+    Xo, msk, mu, active, stale = coverage_valid_block(X, amsk, cvg.delist; dims = dims)
     Y = min.(Xo .- transpose(mu), zero(eltype(mu)))
     Y[.!msk] .= zero(eltype(Y))
     mski = Int.(msk)
@@ -1437,21 +1442,21 @@ Where:
   - $(math_dict[:sigma_hat_i])
   - ``\\hat{\\sigma}_j``: The estimated standard deviation of asset ``j``.
 
-The `alg` field of `ce` changes ``\\hat{\\mathbf{\\Sigma}}``. [`SemiMoment`](@ref) standardises the semi-covariance, so the diagonal is one and an off-diagonal entry is a downside correlation.
+The `deviation` field of `ce` changes ``\\hat{\\mathbf{\\Sigma}}``. [`DownsideDeviation`](@ref) standardises the semi-covariance, so the diagonal is one and an off-diagonal entry is a downside correlation.
 
 # Algorithm
 
  1. Get the centring vector `mu` and the inner estimator `cel` with [`covariance_centre_and_estimator`](@ref). When `mean` is `nothing`, `mu` comes from `ce.me`. Otherwise it comes from `mean`. When `ce.w` is not `nothing`, `ce.w` first gets to `ce.me` and `ce.ce` through [`factory`](@ref).
- 2. Call `Statistics.cor(cel, X; dims = dims, mean = mu, kwargs...)`. Under [`SemiMoment`](@ref), first replace `X` with `min.(X .- mu, 0)`, and call the inner estimator with a zero mean.
+ 2. Call `Statistics.cor(cel, X; dims = dims, mean = mu, kwargs...)`. Under [`DownsideDeviation`](@ref), first replace `X` with `min.(X .- mu, 0)`, and call the inner estimator with a zero mean.
 
-[`coverage_covariance`](@ref) does these steps. It dispatches on the `alg` and `cvg` fields of `ce`, so one method serves every moment algorithm.
+[`coverage_covariance`](@ref) does these steps. It dispatches on the `deviation` and `cvg` fields of `ce`, so one method serves every moment algorithm.
 
 # Arguments
 
   - $(arg_dict[:ce])
 
-      + `ce.alg::FullMoment`: The [`FullMoment`](@ref) moment algorithm gives the correlation matrix.
-      + `ce.alg::SemiMoment`: The [`SemiMoment`](@ref) moment algorithm gives the downside correlation matrix.
+      + `ce.deviation::FullDeviation`: The [`FullDeviation`](@ref) moment algorithm gives the correlation matrix.
+      + `ce.deviation::DownsideDeviation`: The [`DownsideDeviation`](@ref) moment algorithm gives the downside correlation matrix.
 
   - $(arg_dict[:X])
 
@@ -1481,14 +1486,14 @@ julia> cor(Covariance(), X)
   - [`Covariance`](@ref)
   - [`AbstractCovarianceEstimator`](@ref)
   - [`GeneralCovariance`](@ref)
-  - [`FullMoment`](@ref)
-  - [`SemiMoment`](@ref)
+  - [`FullDeviation`](@ref)
+  - [`DownsideDeviation`](@ref)
   - [`cov(ce::Covariance, X::MatNum; dims::Int = 1, mean = nothing, kwargs...)`](@ref)
 """
 function Statistics.cor(ce::Covariance, X::MatNum; dims::Int = 1, mean = nothing,
-                        active_mask::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+                        amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
     return coverage_covariance(Statistics.cor, ce, ce.cvg, X; dims = dims, mean = mean,
-                               active_mask = active_mask, kwargs...)
+                               amsk = amsk, kwargs...)
 end
 
 export GeneralCovariance, Covariance

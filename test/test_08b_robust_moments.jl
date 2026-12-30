@@ -84,7 +84,7 @@ so the `MethodError` retry could not see it. The weighted seam densifies instead
           Statistics.cov(ce, X; dims = 1)
     @test Statistics.cov(ce, view(X, 1:size(X, 1), :); dims = 1) ≈
           Statistics.cov(ce, X; dims = 1)
-    pe = EntropyPoolingPrior(; alg = H1_EntropyPooling())
+    pe = EntropyPoolingPrior(; stages = H1_EntropyPooling())
     @test prior(pe, permutedims(X); dims = 2).sigma ≈ prior(pe, X).sigma
 end
 
@@ -101,8 +101,8 @@ end
     @test PortfolioOptimisers.library_covariance_estimator(gc) === gc
     @test PortfolioOptimisers.library_covariance_estimator(sc) isa GeneralCovariance
     pairs = ((Covariance(; ce = sc), Covariance(; ce = gc)),
-             (Covariance(; ce = sc, alg = SemiMoment()),
-              Covariance(; ce = gc, alg = SemiMoment())),
+             (Covariance(; ce = sc, deviation = DownsideDeviation()),
+              Covariance(; ce = gc, deviation = DownsideDeviation())),
              (CorrelationCovariance(; ce = sc), CorrelationCovariance(; ce = gc)),
              (PortfolioOptimisersCovariance(; ce = sc),
               PortfolioOptimisersCovariance(; ce = gc)),
@@ -147,7 +147,7 @@ Strictness of observation weight resolution.
 
 `get_observation_weights` returns `nothing` to mean *no weights were requested*, never
 *weights were unavailable*. Every `isnothing` branch downstream reads it the first way and
-computes an unweighted result, so a `DynamicAbstractWeights` that resolved to `nothing`
+computes an unweighted result, so an `AbstractDynamicWeights` that resolved to `nothing`
 would silently produce a plausible-looking but unweighted answer. It raises instead.
 
 See docs/adr/0043-nothing-observation-weights-means-unweighted-not-unavailable.md and issue
@@ -158,7 +158,7 @@ cannot hold a `struct`.
 =#
 
 # Implements both documented arities.
-struct CompleteObsWeights{T} <: PortfolioOptimisers.DynamicAbstractWeights
+struct CompleteObsWeights{T} <: PortfolioOptimisers.AbstractDynamicWeights
     half_life::T
 end
 function PortfolioOptimisers.get_observation_weights(w::CompleteObsWeights,
@@ -174,7 +174,7 @@ end
 
 # Implements the vector arity ONLY. Handing this a matrix is the trap under test: before
 # the split it resolved to `nothing` and every call site quietly went unweighted.
-struct VectorOnlyObsWeights <: PortfolioOptimisers.DynamicAbstractWeights end
+struct VectorOnlyObsWeights <: PortfolioOptimisers.AbstractDynamicWeights end
 function PortfolioOptimisers.get_observation_weights(::VectorOnlyObsWeights,
                                                      X::PortfolioOptimisers.VecNum;
                                                      kwargs...)
@@ -183,7 +183,7 @@ end
 
 # Implements the matrix arity ONLY, as a type that reads the returns matrix does. A moment
 # measure that handed it to a nested variance estimator met the vector arity and raised.
-struct MatrixOnlyObsWeights <: PortfolioOptimisers.DynamicAbstractWeights end
+struct MatrixOnlyObsWeights <: PortfolioOptimisers.AbstractDynamicWeights end
 function PortfolioOptimisers.get_observation_weights(::MatrixOnlyObsWeights,
                                                      X::PortfolioOptimisers.MatNum;
                                                      dims::Int = 1, kwargs...)
@@ -222,7 +222,7 @@ const PO = PortfolioOptimisers
     end
 
     @testset "ObservationWeightsError" begin
-        @test PO.ObservationWeightsError <: PO.PortfolioOptimisersError
+        @test PO.ObservationWeightsError <: PO.AbstractPortfolioOptimisersError
 
         err = try
             PO.get_observation_weights(VectorOnlyObsWeights(), X; dims = 1)
@@ -237,7 +237,7 @@ const PO = PortfolioOptimisers
         @test occursin("2-dimensional input of size (60, 5)", msg)
         @test occursin("X::VecNum", msg)
         @test occursin("X::MatNum", msg)
-        @test occursin("DynamicAbstractWeights", msg)
+        @test occursin("AbstractDynamicWeights", msg)
     end
 
     @testset "kwargs.weights constructor guards" begin
@@ -252,10 +252,10 @@ const PO = PortfolioOptimisers
         # message names a point weight. The two regression kernels weight observations.
         for (sym, quantity, f) in
             (("kwargs.weights", "point weights", () -> KMeansAlgorithm(; kwargs = bad)),
-             ("tgt.kwargs.weights", "observation weights",
-              () -> StepwiseRegression(; tgt = bad_tgt)),
-             ("retgt.kwargs.weights", "observation weights",
-              () -> DimensionReductionRegression(; retgt = bad_tgt)))
+             ("target.kwargs.weights", "observation weights",
+              () -> StepwiseRegression(; target = bad_tgt)),
+             ("target.kwargs.weights", "observation weights",
+              () -> DimensionReductionRegression(; target = bad_tgt)))
             @test_throws ArgumentError f()
             msg = sprint(showerror, try
                              f()
@@ -271,15 +271,15 @@ const PO = PortfolioOptimisers
         # The emptiness guard beside it is unaffected: its exception takes a message.
         empty_tgt = LinearModel(; kwargs = (; weights = aweights(Float64[])))
         @test_throws PO.IsEmptyError KMeansAlgorithm(; kwargs = (; weights = Float64[]))
-        @test_throws PO.IsEmptyError StepwiseRegression(; tgt = empty_tgt)
-        @test_throws PO.IsEmptyError DimensionReductionRegression(; retgt = empty_tgt)
+        @test_throws PO.IsEmptyError StepwiseRegression(; target = empty_tgt)
+        @test_throws PO.IsEmptyError DimensionReductionRegression(; target = empty_tgt)
 
         # A well-formed `weights` entry still constructs.
         good = (; weights = aweights(fill(inv(60), 60)))
         good_tgt = LinearModel(; kwargs = good)
         @test KMeansAlgorithm(; kwargs = good).kwargs === good
-        @test StepwiseRegression(; tgt = good_tgt).tgt.kwargs === good
-        @test DimensionReductionRegression(; retgt = good_tgt).retgt.kwargs === good
+        @test StepwiseRegression(; target = good_tgt).target.kwargs === good
+        @test DimensionReductionRegression(; target = good_tgt).target.kwargs === good
     end
 
     @testset "moment_window_and_weights" begin
@@ -368,8 +368,10 @@ const PO = PortfolioOptimisers
         rw = PO.get_observation_weights(cw, X; dims = 1)
         for (dyn, sta) in ((LowOrderMoment(; w = cw), LowOrderMoment(; w = rw)),
                            (HighOrderMoment(; w = cw), HighOrderMoment(; w = rw)),
-                           (HighOrderMoment(; w = cw, alg = PO.FourthMoment(; alg = PO.SemiMoment())),
-                            HighOrderMoment(; w = rw, alg = PO.FourthMoment(; alg = PO.SemiMoment()))),
+                           (HighOrderMoment(; w = cw,
+                                            moment = PO.FourthMoment(; deviation = PO.DownsideDeviation())),
+                            HighOrderMoment(; w = rw,
+                                            moment = PO.FourthMoment(; deviation = PO.DownsideDeviation()))),
                            (PO.ThirdCentralMoment(; w = cw), PO.ThirdCentralMoment(; w = rw)),
                            (PO.ThirdCentralMoment(; w = cw, ve = SimpleVariance()),
                             PO.ThirdCentralMoment(; w = rw, ve = SimpleVariance())))
@@ -386,7 +388,7 @@ const PO = PortfolioOptimisers
         # so a non-default setting survives it. An earlier set of hand-written rebuilds
         # dropped fields: `Skewness` reset its `settings`.
         for r in (LowOrderMoment(; w = cw, settings = RiskMeasureSettings(; scale = 3),
-                                 mu = 0.001, alg = SecondMoment()),
+                                 mu = 0.001, moment = SecondMoment()),
                   HighOrderMoment(; w = cw, settings = RiskMeasureSettings(; scale = 3),
                                   mu = 0.001, ve = SimpleVariance(; me = nothing)),
                   PO.ThirdCentralMoment(; w = cw,
@@ -397,8 +399,8 @@ const PO = PortfolioOptimisers
                                         mu = 0.001, ve = SimpleVariance()))
             rebuilt = PO.resolve_observation_weights(r, X)
             @test rebuilt.w == rw
-            @test all(f -> f in (:w, :alg, :ve) || getfield(rebuilt, f) === getfield(r, f),
-                      fieldnames(typeof(r)))
+            @test all(f -> f in (:w, :moment, :ve) ||
+                           getfield(rebuilt, f) === getfield(r, f), fieldnames(typeof(r)))
         end
         # A measure that is not a moment measure returns unchanged.
         mad = MedianAbsoluteDeviation(; w = cw)
@@ -416,11 +418,11 @@ const PO = PortfolioOptimisers
         pr = prior(HighOrderPriorEstimator(), X)
         mu = pr.mu
         sv = SimpleVariance(; me = nothing)
-        for f in (ow -> LowOrderMoment(; w = ow, mu = mu, alg = SecondMoment()),
+        for f in (ow -> LowOrderMoment(; w = ow, mu = mu, moment = SecondMoment()),
                   ow -> LowOrderMoment(; w = ow, mu = mu,
-                                       alg = SecondMoment(; alg1 = PO.SemiMoment())),
+                                       moment = SecondMoment(; deviation = PO.DownsideDeviation())),
                   ow -> HighOrderMoment(; w = ow, mu = mu, ve = sv),
-                  ow -> HighOrderMoment(; w = ow, mu = mu, alg = PO.FourthMoment(), ve = sv),
+                  ow -> HighOrderMoment(; w = ow, mu = mu, moment = PO.FourthMoment(), ve = sv),
                   ow -> PO.ThirdCentralMoment(; w = ow, mu = mu, ve = SimpleVariance()))
             dyn, sta = f(mw), f(rw)
             val = factory(sta, pr)(w, X)
@@ -439,7 +441,7 @@ returns/drawdown twin.
 A tail measure and its drawdown twin are one programme under the substitution
 `net_X -> -dd[2:T+1]` (`risk_series`). They used to disagree about what they handed
 `get_observation_weights`: the returns tails passed `net_X`, a vector of JuMP expressions
-that matches neither documented arity, so a `DynamicAbstractWeights` ALWAYS raised there;
+that matches neither documented arity, so an `AbstractDynamicWeights` ALWAYS raised there;
 the drawdown twins passed `pr.X` and resolved. One substitution, two answers. Both sides now
 pass `pr.X`, which is the documented `MatNum` arity.
 =#
@@ -464,15 +466,15 @@ pass `pr.X`, which is the documented `MatNum` arity.
         PO.set_model_scales!(model, mr.opt.sc, mr.opt.so)
         PO.set_model_observations!(model, size(attrs.pr.X, 1))
         PO.set_maximum_ratio_factor_variables!(model, mr.obj)
-        PO.set_w!(model, attrs.pr.X, mr.wi)
+        PO.set_w!(model, attrs.pr.X, mr.w_ini)
         PO.assemble_jump_model!(model, mr, mr.opt, attrs, rd, mr.r, mr.obj)
         return sprint(print, model)
     end
 
     # Resolving the weights is all the dynamic type buys: the model is the one the measure
     # builds when it is handed the same weights directly.
-    for (dyn, sta) in ((ValueatRisk(; w = cw, alg = MIPValueatRisk()),
-                        ValueatRisk(; w = sw, alg = MIPValueatRisk())),
+    for (dyn, sta) in ((ValueatRisk(; w = cw, formulation = MIPValueatRisk()),
+                        ValueatRisk(; w = sw, formulation = MIPValueatRisk())),
                        (DrawdownatRisk(; w = cw), DrawdownatRisk(; w = sw)),
                        (ConditionalValueatRisk(; w = cw), ConditionalValueatRisk(; w = sw)),
                        (ConditionalDrawdownatRisk(; w = cw), ConditionalDrawdownatRisk(; w = sw)),
@@ -519,7 +521,7 @@ pass `pr.X`, which is the documented `MatNum` arity.
             gap = zero(eltype(F))
             for i in axes(Y, 2)
                 y = view(Y, :, i)
-                coefs = PO.StatsAPI.coef(PO.StatsAPI.fit(re.retgt, f1, y))
+                coefs = PO.StatsAPI.coef(PO.StatsAPI.fit(re.target, f1, y))
                 pred = reg.b[i] .+ F * view(reg.M, i, :)
                 gap = max(gap, maximum(abs, f1 * coefs .- pred))
             end
@@ -557,7 +559,7 @@ The three defects, each of which a testset below now pins:
      so `cov(ImpliedVolatility(), X; iv = IV)` -- the type's own default algorithm -- raised
      a `MethodError` for every input.
 
-  2. `cov` and `cor` called `predict_realised_vols(ce.alg, X, iv, ivpa)`, where the method
+  2. `cov` and `cor` called `predict_realised_vols(ce.predictor, X, iv, ivpa)`, where the method
      declares `(alg, iv, X, ivpa)`. The two matrices were swapped, so the premium algorithm
      returned the last row of the *returns* as a volatility, sign and all.
 
@@ -667,26 +669,27 @@ end
         # One entry per column of `assets/ImpliedVolatility.csv.gz`, in order.
         ces = [(ImpliedVolatility(; ppy = 252), (;)),
                (ImpliedVolatility(; ppy = 252,
-                                  alg = ImpliedVolatilityRegression(; ws = 30)), (;)),
-               (ImpliedVolatility(; alg = ImpliedVolatilityRegression(; ws = 25), ppy = 63),
+                                  predictor = ImpliedVolatilityRegression(; window = 30)),
                 (;)),
+               (ImpliedVolatility(; predictor = ImpliedVolatilityRegression(; window = 25),
+                                  ppy = 63), (;)),
                (ImpliedVolatility(; ppy = 252,
-                                  alg = ImpliedVolatilityRegression(;
-                                                                    ve = SimpleVariance(;
-                                                                                        corrected = false))),
+                                  predictor = ImpliedVolatilityRegression(;
+                                                                          ve = SimpleVariance(;
+                                                                                              corrected = false))),
                 (;)), (ImpliedVolatility(; ppy = 252, ce = SpearmanCovariance()), (;)),
                # `ImpliedVolatility` carries no `mp`, so the wrapper applies the denoise
                # step to its last matrix (#1865).
                (PortfolioOptimisersCovariance(; ce = ImpliedVolatility(; ppy = 252),
                                               mp = MatrixProcessing(;
                                                                     dn = Denoise(;
-                                                                                 alg = SpectralDenoise()))),
+                                                                                 noise = SpectralDenoise()))),
                 (;)),
-               (ImpliedVolatility(; ppy = 252, alg = ImpliedVolatilityPremium()),
+               (ImpliedVolatility(; ppy = 252, predictor = ImpliedVolatilityPremium()),
                 (; ivpa = 1.2)),
-               (ImpliedVolatility(; alg = ImpliedVolatilityPremium(), ppy = 63),
+               (ImpliedVolatility(; predictor = ImpliedVolatilityPremium(), ppy = 63),
                 (; ivpa = ivpav)),
-               (ImpliedVolatility(; ppy = 252, alg = ImpliedVolatilityPremium(),
+               (ImpliedVolatility(; ppy = 252, predictor = ImpliedVolatilityPremium(),
                                   ce = KendallCovariance()), (; ivpa = ivpav))]
         df = CSV.read(joinpath(@__DIR__, "./assets/ImpliedVolatility.csv.gz"), DataFrame)
         @test length(ces) == size(df, 2)
@@ -732,11 +735,11 @@ end
         for (ve, ws, ppy) in
             [(SimpleVariance(), 20, 252), (SimpleVariance(; corrected = false), 30, 252),
              (SimpleVariance(), 25, 63)]
-            alg = ImpliedVolatilityRegression(; ve = ve, ws = ws)
+            alg = ImpliedVolatilityRegression(; ve = ve, window = ws)
             got = PortfolioOptimisers.predict_realised_vols(alg, iv / sqrt(ppy), X, nothing)
             @test isapprox(got, hand_predict(ve, X, iv, ws, ppy))
             # The prediction is the diagonal of the covariance the estimator returns.
-            sigma = cov(ImpliedVolatility(; alg = alg, ppy = ppy), X; iv = iv)
+            sigma = cov(ImpliedVolatility(; predictor = alg, ppy = ppy), X; iv = iv)
             @test isapprox(sqrt.(diag(sigma)), got)
         end
         # #1886: the estimator names its first column, the column of ones, to the target. An
@@ -753,8 +756,8 @@ end
                                                :); dims = 1) for c in 1:chunk]))
         big = ElasticNet(; strength = FixedStrength(; gamma = 1e8))
         got = PortfolioOptimisers.predict_realised_vols(ImpliedVolatilityRegression(;
-                                                                                    ws = ws,
-                                                                                    re = big),
+                                                                                    window = ws,
+                                                                                    target = big),
                                                         iv / sqrt(ppy), X, nothing)
         @test got ≈ exp.(vec(mean(lrv[2:chunk, :]; dims = 1)))
     end
@@ -763,7 +766,7 @@ end
         rho = cor(Covariance(), X)
         for (alg, kwargs) in [(ImpliedVolatilityRegression(), (;)),
                               (ImpliedVolatilityPremium(), (; ivpa = 1.2))]
-            ce = ImpliedVolatility(; ppy = 252, alg = alg)
+            ce = ImpliedVolatility(; ppy = 252, predictor = alg)
             sigma = cov(ce, X; iv = iv, kwargs...)
             sd = PortfolioOptimisers.predict_realised_vols(alg, iv / sqrt(ce.ppy), X,
                                                            get(kwargs, :ivpa, nothing))
@@ -778,13 +781,13 @@ end
     end
 
     @testset "ImpliedVolatilityPremium divides the latest implied volatility" begin
-        ce = ImpliedVolatility(; ppy = 252, alg = ImpliedVolatilityPremium())
+        ce = ImpliedVolatility(; ppy = 252, predictor = ImpliedVolatilityPremium())
         for ivpa in (1.2, ivpav)
             sd = sqrt.(diag(cov(ce, X; iv = iv, ivpa = ivpa)))
             @test isapprox(sd, vec(iv[end, :]) ./ sqrt(ce.ppy) ./ ivpa)
         end
         # `ppy` rescales the whole diagonal by sqrt(ppy).
-        ce2 = ImpliedVolatility(; alg = ImpliedVolatilityPremium(), ppy = 63)
+        ce2 = ImpliedVolatility(; predictor = ImpliedVolatilityPremium(), ppy = 63)
         @test isapprox(sqrt.(diag(cov(ce2, X; iv = iv, ivpa = 1.2))) * sqrt(63),
                        sqrt.(diag(cov(ce, X; iv = iv, ivpa = 1.2))) * sqrt(252))
     end
@@ -812,28 +815,29 @@ end
         # A window of one row has no dispersion: its corrected standard deviation is `NaN`
         # and its uncorrected one is zero, whose logarithm is `-Inf`. A window of two rows
         # has a corrected standard deviation with one degree of freedom (#1796).
-        @test_throws DomainError ImpliedVolatilityRegression(; ws = 1)
-        @test ImpliedVolatilityRegression(; ws = 2).ws == 2
+        @test_throws DomainError ImpliedVolatilityRegression(; window = 1)
+        @test ImpliedVolatilityRegression(; window = 2).window == 2
         #=
         The fit has one row fewer than the windows, for three coefficients (#1796). Three
         windows give two rows, so the coefficients have no unique value: the oracle accepts
         that floor, and the second asset of the issue's reproduction got a per-period
         volatility of 15. Four windows give three rows and no residual. So `T = 252` refuses
-        `ws = 63` (four windows) and `ws = 84` (three), and accepts `ws = 50` (five).
+        `window = 63` (four windows) and `window = 84` (three), and accepts `window = 50` (five).
         =#
         for ws in (126, 84, 63)
             @test_throws DomainError cov(ImpliedVolatility(; ppy = 252,
-                                                           alg = ImpliedVolatilityRegression(;
-                                                                                             ws = ws)),
+                                                           predictor = ImpliedVolatilityRegression(;
+                                                                                                   window = ws)),
                                          X; iv = iv)
         end
         @test all(isfinite,
                   diag(cov(ImpliedVolatility(; ppy = 252,
-                                             alg = ImpliedVolatilityRegression(; ws = 50)),
+                                             predictor = ImpliedVolatilityRegression(;
+                                                                                     window = 50)),
                            X; iv = iv)))
         # The premium algorithm has no default factor.
         @test_throws ArgumentError cov(ImpliedVolatility(; ppy = 252,
-                                                         alg = ImpliedVolatilityPremium()),
+                                                         predictor = ImpliedVolatilityPremium()),
                                        X; iv = iv)
         #=
         A factor that is not finite and strictly positive divides the last implied
@@ -847,7 +851,7 @@ end
         accident, and by `NearestCorrelationMatrix`, which named neither `ivpa` nor the
         estimator. The oracle refuses all three at the fit.
         =#
-        cep = ImpliedVolatility(; ppy = 252, alg = ImpliedVolatilityPremium())
+        cep = ImpliedVolatility(; ppy = 252, predictor = ImpliedVolatilityPremium())
         ivpam = copy(ivpav)
         ivpam[1] = -ivpam[1]
         for bad in (-1.2, zero(eltype(ivpav)), NaN, Inf, ivpam)
@@ -933,7 +937,8 @@ end
         # `iv / sqrt(ppy)` is the identity only on annual data, so no default fits every
         # frequency (#1517).
         @test_throws UndefKeywordError ImpliedVolatility()
-        @test_throws UndefKeywordError ImpliedVolatility(; alg = ImpliedVolatilityPremium())
+        @test_throws UndefKeywordError ImpliedVolatility(;
+                                                         predictor = ImpliedVolatilityPremium())
         for bad in (0, -252)
             @test_throws DomainError ImpliedVolatility(; ppy = bad)
         end
@@ -947,7 +952,7 @@ end
 
     #=
     `realised_vol` used to hand each block the estimator untouched. An observation weight is
-    one value per row of the WHOLE sample, so a weighted estimator met a block of `ws` rows
+    one value per row of the WHOLE sample, so a weighted estimator met a block of `window` rows
     with a vector of `T` weights and raised -- `ArgumentError` when only the dispersion was
     weighted, `DimensionMismatch` when the mean was too. The field is typed
     `AbstractVarianceEstimator` and nothing rejected such a value, so an estimator that can
@@ -1052,7 +1057,7 @@ end
                    SimpleVariance(; me = SimpleExpectedReturns(; w = aw), w = aw),
                    SimpleVariance(; me = SimpleExpectedReturns(; w = ew), corrected = false, w = ew), WindowedVariance(; w = aw, window = 15))
             ce = ImpliedVolatility(; ppy = 252,
-                                   alg = ImpliedVolatilityRegression(; ve = ve))
+                                   predictor = ImpliedVolatilityRegression(; ve = ve))
             sigma = cov(ce, X; iv = iv)
             @test all(isfinite, sigma)
             @test isposdef(sigma)
@@ -1076,7 +1081,7 @@ end
         rho = cor(Covariance(), X)
         for (alg, kwargs) in [(ImpliedVolatilityRegression(), (;)),
                               (ImpliedVolatilityPremium(), (; ivpa = 1.2))]
-            ce = ImpliedVolatility(; ppy = 252, alg = alg)
+            ce = ImpliedVolatility(; ppy = 252, predictor = alg)
             sigma = cov(ce, X; iv = iv, kwargs...)
             sd = PortfolioOptimisers.predict_realised_vols(alg, iv / sqrt(ce.ppy), X,
                                                            get(kwargs, :ivpa, nothing))
@@ -1116,7 +1121,7 @@ end
         @test_throws DimensionMismatch cov(ce, X; iv = iv[:, 1:10])
         @test_throws DimensionMismatch cor(ce, X; iv = iv[:, 1:10])
         # The premium branch reads no window at all, so nothing there ever raised.
-        cep = ImpliedVolatility(; ppy = 252, alg = ImpliedVolatilityPremium())
+        cep = ImpliedVolatility(; ppy = 252, predictor = ImpliedVolatilityPremium())
         @test_throws DimensionMismatch cov(cep, X; iv = iv_long, ivpa = 1.2)
         @test_throws DimensionMismatch cor(cep, X; iv = iv_long, ivpa = 1.2)
         # The guard runs AFTER `dims_oriented`, so a bad `dims` still answers `DomainError`.
@@ -1129,7 +1134,7 @@ end
 
     @testset "factory reaches the algorithm's variance estimator" begin
         #=
-        Issue #505. `alg` carried no propagation tag and `ImpliedVolatilityRegression` was
+        Issue #505. `predictor` carried no propagation tag and `ImpliedVolatilityRegression` was
         not `@propagatable`, so `factory` weighted the base correlation estimator and left
         `alg.ve` unweighted. One estimator answered a weighted correlation and an
         unweighted realised volatility, silently.
@@ -1139,28 +1144,28 @@ end
         =#
         f = PortfolioOptimisers.factory(ImpliedVolatility(; ppy = 252), aw)
         @test !isnothing(f.ce.ce.w)
-        @test f.alg.ve.w === aw
-        @test f.alg.ve.me.w === aw
+        @test f.predictor.ve.w === aw
+        @test f.predictor.ve.me.w === aw
         # The tag names one field, so everything else the algorithm holds is rebuilt as it
         # stood.
-        @test f.alg.ws == ImpliedVolatility(; ppy = 252).alg.ws
-        @test f.alg.re isa LinearModel
+        @test f.predictor.window == ImpliedVolatility(; ppy = 252).predictor.window
+        @test f.predictor.target isa LinearModel
         # The algorithm answers the same weighted estimator on its own.
         @test PortfolioOptimisers.factory(ImpliedVolatilityRegression(), aw).ve.w === aw
         # `factory` writes the incoming value over a hand-set one, as it does on every
         # `@wprop` field.
         uw = AnalyticWeights(fill(inv(length(aw)), length(aw)))
         g = PortfolioOptimisers.factory(ImpliedVolatility(; ppy = 252,
-                                                          alg = ImpliedVolatilityRegression(;
-                                                                                            ve = SimpleVariance(;
-                                                                                                                w = uw))),
+                                                          predictor = ImpliedVolatilityRegression(;
+                                                                                                  ve = SimpleVariance(;
+                                                                                                                      w = uw))),
                                         aw)
-        @test g.alg.ve.w === aw
+        @test g.predictor.ve.w === aw
         # `ImpliedVolatilityPremium` holds no estimator, so it comes back unchanged.
-        p = ImpliedVolatility(; ppy = 252, alg = ImpliedVolatilityPremium())
-        @test PortfolioOptimisers.factory(p, aw).alg === p.alg
+        p = ImpliedVolatility(; ppy = 252, predictor = ImpliedVolatilityPremium())
+        @test PortfolioOptimisers.factory(p, aw).predictor === p.predictor
         # A `factory` call that carries no weights leaves every estimator alone.
-        @test PortfolioOptimisers.factory(ImpliedVolatility(; ppy = 252), nothing).alg.ve.w ===
+        @test PortfolioOptimisers.factory(ImpliedVolatility(; ppy = 252), nothing).predictor.ve.w ===
               nothing
     end
 
@@ -1172,15 +1177,15 @@ end
         =#
         nested = ImpliedVolatility(; ppy = 252,
                                    ce = ImpliedVolatility(; ppy = 252,
-                                                          alg = ImpliedVolatilityRegression(;
-                                                                                            ws = 30)))
+                                                          predictor = ImpliedVolatilityRegression(;
+                                                                                                  window = 30)))
         sigma = cov(nested, X; iv = iv)
         @test size(sigma) == (N, N)
         @test isposdef(sigma)
         # The inner estimator answers a correlation, so only the outer scaling reaches the
         # diagonal.
         @test isapprox(sqrt.(diag(sigma)),
-                       PortfolioOptimisers.predict_realised_vols(nested.alg,
+                       PortfolioOptimisers.predict_realised_vols(nested.predictor,
                                                                  iv / sqrt(nested.ppy), X,
                                                                  nothing))
         # `implied_vol` answers a view, as its `# Algorithm` step 2 says.
@@ -1206,15 +1211,16 @@ end
         correlation and nothing else, so no volatility reaches the answer at all.
         =#
         base = cor(Covariance(), X)
-        cep = ImpliedVolatility(; ppy = 252, alg = ImpliedVolatilityPremium())
+        cep = ImpliedVolatility(; ppy = 252, predictor = ImpliedVolatilityPremium())
         # The answer does not move with the volatilities, at ANY scale, and is bit-exact.
         for ivpa in (1.2, 1.7, ivpav, 1e-6, 1e6)
             @test cor(cep, X; iv = iv, ivpa = ivpa) == base
         end
         for ws in (20, 25, 30)
             @test cor(ImpliedVolatility(; ppy = 252,
-                                        alg = ImpliedVolatilityRegression(; ws = ws)), X;
-                      iv = iv) == base
+                                        predictor = ImpliedVolatilityRegression(;
+                                                                                window = ws)),
+                      X; iv = iv) == base
         end
         #=
         A zero implied volatility. The covariance that `cov` builds is singular, and a zero
@@ -1232,7 +1238,8 @@ end
         =#
         @test_throws ArgumentError cor(cep, X; iv = iv)
         @test_throws ArgumentError cov(cep, X; iv = iv)
-        few = ImpliedVolatility(; ppy = 252, alg = ImpliedVolatilityRegression(; ws = 100))
+        few = ImpliedVolatility(; ppy = 252,
+                                predictor = ImpliedVolatilityRegression(; window = 100))
         @test_throws DomainError cor(few, X; iv = iv)
         @test_throws DomainError cov(few, X; iv = iv)
     end
@@ -1262,7 +1269,7 @@ end
         side of, and the last -- so that a mask derived from ANY absent cell excludes the
         column under both.
         =#
-        cep = ImpliedVolatility(; ppy = 252, alg = ImpliedVolatilityPremium())
+        cep = ImpliedVolatility(; ppy = 252, predictor = ImpliedVolatilityPremium())
         creg = ImpliedVolatility(; ppy = 252)
         keep = [i != 3 for i in 1:N]
 
@@ -2191,7 +2198,7 @@ end
                 SmythBrobyGerber1(), SmythBrobyGerber2(), SmythBrobyCount0(),
                 SmythBrobyCount1(), SmythBrobyCount2())
         X = randn(StableRNG(20260824), 60, 5)
-        rhos = [cor(SmythBrobyCovariance(; alg = a, pdm = nothing), X) for a in algs]
+        rhos = [cor(SmythBrobyCovariance(; stat = a, pdm = nothing), X) for a in algs]
         for i in 1:9, j in (i + 1):9
             @test !isapprox(rhos[i], rhos[j])
         end
@@ -2213,7 +2220,7 @@ end
                 :gerber => (SmythBrobyGerber0(), SmythBrobyGerber1(), SmythBrobyGerber2()),
                 :count => (SmythBrobyCount0(), SmythBrobyCount1(), SmythBrobyCount2()))
         for (fam, algs) in fams, (v, a) in enumerate(algs)
-            got = cor(SmythBrobyCovariance(; alg = a, pdm = nothing), X)
+            got = cor(SmythBrobyCovariance(; stat = a, pdm = nothing), X)
             want = sb_reference(X, mu, sd; family = fam, variant = v - 1)
             @test got == want
         end
@@ -2234,18 +2241,18 @@ end
         for (galg, salg) in
             ((Gerber0(), SmythBrobyCount0()), (Gerber1(), SmythBrobyCount1()),
              (Gerber2(), SmythBrobyCount2()))
-            g = cor(GerberCovariance(; alg = galg, t = t, pdm = nothing), X)
-            s = cor(SmythBrobyCovariance(; alg = salg, c1 = 0.0, c2 = t, c3 = 1e6, me = me0,
-                                         pdm = nothing), X)
+            g = cor(GerberCovariance(; stat = galg, t = t, pdm = nothing), X)
+            s = cor(SmythBrobyCovariance(; stat = salg, c1 = 0.0, c2 = t, c3 = 1e6,
+                                         me = me0, pdm = nothing), X)
             @test g == s
         end
 
         # The delta prefix does NOT reduce to Gerber under the same settings: it sums
         # contributions where Gerber counts votes, which is the source's own point.
-        d = cor(SmythBrobyCovariance(; alg = SmythBroby1(), c1 = 0.0, c2 = t, c3 = 1e6,
+        d = cor(SmythBrobyCovariance(; stat = SmythBroby1(), c1 = 0.0, c2 = t, c3 = 1e6,
                                      me = me0, pdm = nothing), X)
         @test !isapprox(d,
-                        cor(GerberCovariance(; alg = Gerber1(), t = t, pdm = nothing), X))
+                        cor(GerberCovariance(; stat = Gerber1(), t = t, pdm = nothing), X))
     end
 
     @testset "the gate seam: the confusion zone reads the UNCENTRED return" begin
@@ -2256,7 +2263,7 @@ end
         correlation, so the seam is load-bearing rather than cosmetic.
         =#
         X = randn(StableRNG(2718), 90, 4) .+ [3.0 -2.0 0.5 0.0]
-        ce = SmythBrobyCovariance(; alg = SmythBroby1(), pdm = nothing)
+        ce = SmythBrobyCovariance(; stat = SmythBroby1(), pdm = nothing)
         mu = vec(mean(ce.me, X; dims = 1))
         sd = vec(std(ce.ve, X; dims = 1))
         as_is = PO.smythbroby(ce, X, mu, sd, nothing)
@@ -2297,21 +2304,21 @@ end
 
     @testset "the two mutating kernels write into rho and into nothing else" begin
         X = randn(StableRNG(99), 50, 4)
-        ce = SmythBrobyCovariance(; alg = SmythBroby2(), pdm = nothing)
+        ce = SmythBrobyCovariance(; stat = SmythBroby2(), pdm = nothing)
         mu = vec(mean(ce.me, X; dims = 1))
         sd = vec(std(ce.ve, X; dims = 1))
         Xc, muc, sdc = copy(X), copy(mu), copy(sd)
-        pol = PO.SmythBrobyKernel(ce.alg, mu, sd, ce.c1, ce.c2, ce.c3, ce.n, nothing)
+        pol = PO.SmythBrobyKernel(ce.stat, mu, sd, ce.c1, ce.c2, ce.c3, ce.n, nothing)
 
         rho = Matrix{Float64}(undef, 4, 4)
         PO.gerber_comovement!(rho, ce.ex, X, pol)
         @test X == Xc
         @test mu == muc
         @test sd == sdc
-        @test pol.alg === ce.alg
+        @test pol.stat === ce.stat
 
         raw = copy(rho)
-        PO.standardise_comovement!(ce.alg, rho)
+        PO.standardise_comovement!(ce.stat, rho)
         @test X == Xc
         @test mu == muc
         @test sd == sdc
@@ -2391,7 +2398,7 @@ end
         big = maximum(abs, X) / minimum(sdX) + 1
         for a in (SmythBroby0(), SmythBroby1(), SmythBroby2(), SmythBrobyGerber1(),
                   SmythBrobyCount1())
-            r = cor(SmythBrobyCovariance(; c1 = big, alg = a, pdm = nothing), X)
+            r = cor(SmythBrobyCovariance(; c1 = big, stat = a, pdm = nothing), X)
             @test isapprox(r, I(4))
             @test all(isfinite, r)
             @test all(iszero, r - Matrix(1.0I, 4, 4))
@@ -2399,15 +2406,15 @@ end
 
         # A `c3` at the bottom of its range rejects on the outer cut-off instead, with the
         # same result and by a different arm.
-        r = cor(SmythBrobyCovariance(; c2 = 0.0, c3 = 1e-12, alg = SmythBroby1(),
+        r = cor(SmythBrobyCovariance(; c2 = 0.0, c3 = 1e-12, stat = SmythBroby1(),
                                      pdm = nothing), X)
         @test isapprox(r, I(4))
 
         # At `c2 = 0` no observation is one-sided, so the neutral score is empty and the
         # trailing `0` and `1` markers coincide exactly.
-        r0 = cor(SmythBrobyCovariance(; c1 = 0.0, c2 = 0.0, alg = SmythBroby0(),
+        r0 = cor(SmythBrobyCovariance(; c1 = 0.0, c2 = 0.0, stat = SmythBroby0(),
                                       pdm = nothing), X)
-        r1 = cor(SmythBrobyCovariance(; c1 = 0.0, c2 = 0.0, alg = SmythBroby1(),
+        r1 = cor(SmythBrobyCovariance(; c1 = 0.0, c2 = 0.0, stat = SmythBroby1(),
                                       pdm = nothing), X)
         @test r0 == r1
     end
@@ -2448,13 +2455,13 @@ end
         @test PO.sb_delta(1.5, 1.0, Inf) == sqrt(2.5 * 2.0)
         # Every `n` the guard admits gives a unit diagonal and a finite matrix.
         for n in (0, 0.5, 2, Inf)
-            r = cor(SmythBrobyCovariance(; n = n, alg = SmythBroby1(), pdm = nothing), X)
+            r = cor(SmythBrobyCovariance(; n = n, stat = SmythBroby1(), pdm = nothing), X)
             @test all(isapprox.(diag(r), 1))
             @test all(isfinite, r)
         end
         # `n = 2` is the default, and the guard moves no shipped number.
-        @test isapprox(cor(SmythBrobyCovariance(; alg = SmythBroby1(), pdm = nothing), X),
-                       cor(SmythBrobyCovariance(; n = 2, alg = SmythBroby1(),
+        @test isapprox(cor(SmythBrobyCovariance(; stat = SmythBroby1(), pdm = nothing), X),
+                       cor(SmythBrobyCovariance(; n = 2, stat = SmythBroby1(),
                                                 pdm = nothing), X))
     end
 
@@ -2462,7 +2469,7 @@ end
         X = randn(StableRNG(7), 70, 5) .* [0.4 1.2 2.5 0.9 1.1]
         for a in (SmythBroby0(), SmythBroby1(), SmythBroby2(), SmythBrobyGerber1(),
                   SmythBrobyGerber2(), SmythBrobyCount1(), SmythBrobyCount2())
-            ce = SmythBrobyCovariance(; alg = a)
+            ce = SmythBrobyCovariance(; stat = a)
             rho = cor(ce, X)
             sigma = cov(ce, X)
             sd = vec(std(ce.ve, X; dims = 1))
@@ -2488,9 +2495,9 @@ end
         # The estimator carries `pdm` because the statistic is a matrix of pairwise scores
         # and is not positive definite in general. `pdm = nothing` returns the raw one.
         X = randn(StableRNG(2024), 40, 12)
-        raw = cor(SmythBrobyCovariance(; alg = SmythBroby0(), pdm = nothing), X)
+        raw = cor(SmythBrobyCovariance(; stat = SmythBroby0(), pdm = nothing), X)
         @test minimum(eigvals(Symmetric(raw))) < 0
-        fixed = cor(SmythBrobyCovariance(; alg = SmythBroby0()), X)
+        fixed = cor(SmythBrobyCovariance(; stat = SmythBroby0()), X)
         @test minimum(eigvals(Symmetric(fixed))) >= -sqrt(eps(Float64))
         @test !isapprox(raw, fixed)
     end
@@ -2505,13 +2512,13 @@ end
         =#
         X = randn(StableRNG(21), 30, 20)
         lmin(ce) = minimum(eigvals(Symmetric(cor(ce, X))))
-        @test lmin(SmythBrobyCovariance(; alg = SmythBroby1(), pdm = nothing)) < -0.05
-        @test lmin(SmythBrobyCovariance(; alg = SmythBrobyGerber1(), pdm = nothing)) < -0.3
-        @test lmin(SmythBrobyCovariance(; alg = SmythBrobyCount1(), pdm = nothing)) > 0
-        @test lmin(GerberCovariance(; alg = Gerber1(), pdm = nothing)) > 0
+        @test lmin(SmythBrobyCovariance(; stat = SmythBroby1(), pdm = nothing)) < -0.05
+        @test lmin(SmythBrobyCovariance(; stat = SmythBrobyGerber1(), pdm = nothing)) < -0.3
+        @test lmin(SmythBrobyCovariance(; stat = SmythBrobyCount1(), pdm = nothing)) > 0
+        @test lmin(GerberCovariance(; stat = Gerber1(), pdm = nothing)) > 0
         # `pdm` repairs both.
         for a in (SmythBroby1(), SmythBrobyGerber1())
-            @test lmin(SmythBrobyCovariance(; alg = a)) >= -sqrt(eps(Float64))
+            @test lmin(SmythBrobyCovariance(; stat = a)) >= -sqrt(eps(Float64))
         end
     end
 
@@ -2618,13 +2625,13 @@ function raised_message(f)
 end
 
 # A decay that implements no `regenerate_decay` of its own. The interface of
-# `GerberIQDecayEstimator` asks for the method, and the library puts no other decay in its
+# `AbstractGerberIQDecayEstimator` asks for the method, and the library puts no other decay in its
 # place (#2876).
-struct UnresolvedDecay <: PO.GerberIQDecayEstimator end
+struct UnresolvedDecay <: PO.AbstractGerberIQDecayEstimator end
 (::UnresolvedDecay)(T::Number, k::Number) = 1.0
 # A delay estimator that owns its rounding mode: the mode of the decay does not reach it
 # (#2876).
-struct HalfDelay2876 <: PO.GerberIQEpsilonEstimator end
+struct HalfDelay2876 <: PO.AbstractGerberIQEpsilonEstimator end
 function (::HalfDelay2876)(X::PO.MatNum)
     return round(Int, size(X, 1) / 2 - 0.5, RoundNearestTiesUp)
 end
@@ -2645,7 +2652,7 @@ end
         weights of its channel in BOTH templates, so the two collapse onto the same template.
         Before ADR 0094 an inconsistent `n15` was the only thing that separated them.
         =#
-        rhos = map(k -> cor(GerberIQCovariance(; kind = k, pdm = nothing), X),
+        rhos = map(k -> cor(GerberIQCovariance(; template = k, pdm = nothing), X),
                    (BasicGerberIQ(), PartialGerberIQ(), FullGerberIQ()))
         for r in rhos
             @test isapprox(diag(r), ones(size(X, 2)))
@@ -2685,11 +2692,11 @@ end
         # `AssetVolatilityGerberIQScaler` scales each threshold by that asset's own
         # volatility. That is the classic statistic, on all three markers.
         for c in (0.5, 1.5), alg in (Gerber0(), Gerber1(), Gerber2())
-            ceq = GerberIQCovariance(; c = c, kind = BasicGerberIQ(; d = c, n = 1.0),
-                                     sc = AssetVolatilityGerberIQScaler(),
+            ceq = GerberIQCovariance(; c = c, template = BasicGerberIQ(; d = c, n = 1.0),
+                                     scaler = AssetVolatilityGerberIQScaler(),
                                      decay = ExpGerberIQDecay(; e = 0.0, y = 0.0),
-                                     alg = alg, pdm = nothing)
-            cep = GerberCovariance(; t = c, alg = alg, pdm = nothing)
+                                     stat = alg, pdm = nothing)
+            cep = GerberCovariance(; t = c, stat = alg, pdm = nothing)
             #=
             `Gerber0` and `Gerber1` divide by a sum this family builds the same way, so they
             agree bit-for-bit. `Gerber2` divides by `sqrt(di * dj)` where the classic family
@@ -2708,18 +2715,17 @@ end
     @testset "The threshold scaler" begin
         # The estimator hands each asset its own volatility, and the equivalent function
         # agrees with it exactly.
-        @test PO.gerber_iq_scaling(AssetVolatilityGerberIQScaler(), sd[1], sd[2]) ==
-              (sd[1], sd[2])
-        @test PO.gerber_iq_scaling((x, y) -> (x, y), sd[1], sd[2]) == (sd[1], sd[2])
-        @test cor(GerberIQCovariance(; sc = AssetVolatilityGerberIQScaler(), pdm = nothing),
-                  X) == cor(GerberIQCovariance(; sc = (x, y) -> (x, y), pdm = nothing), X)
+        @test AssetVolatilityGerberIQScaler()(sd[1], sd[2]) == (sd[1], sd[2])
+        @test cor(GerberIQCovariance(; scaler = AssetVolatilityGerberIQScaler(),
+                                     pdm = nothing), X) ==
+              cor(GerberIQCovariance(; scaler = (x, y) -> (x, y), pdm = nothing), X)
 
-        # `nothing` is the pair mean on both axes, so it is a different statistic.
+        # The default is the pair mean on both axes, so it is a different statistic.
         m = (sd[1] + sd[2]) / 2
-        @test PO.gerber_iq_scaling(nothing, sd[1], sd[2]) == (m, m)
-        @test !isapprox(cor(GerberIQCovariance(; sc = AssetVolatilityGerberIQScaler(),
+        @test PairMeanGerberIQScaler()(sd[1], sd[2]) == (m, m)
+        @test !isapprox(cor(GerberIQCovariance(; scaler = AssetVolatilityGerberIQScaler(),
                                                pdm = nothing), X),
-                        cor(GerberIQCovariance(; sc = nothing, pdm = nothing), X))
+                        cor(GerberIQCovariance(; pdm = nothing), X))
     end
 
     @testset "The temporal decay" begin
@@ -2786,20 +2792,19 @@ end
         @test SampleShapeGerberIQDelay()(ones(10, 4)) == 8
         @test SampleShapeGerberIQDelay(; rounding = RoundDown)(ones(6, 4)) == 4
         @test SampleShapeGerberIQDelay(; rounding = RoundNearest)(ones(10, 4)) == 8
-        # A value passes through each verb, and a rule is called on `X`: a function, a
+        # A value passes through the verb, and a rule is called on `X`: a function, a
         # default rule and a callable struct of the user. `nothing` has no arm.
-        @test_throws MethodError PO.gerber_iq_eps(nothing, X)
-        @test_throws MethodError PO.gerber_iq_gamma(nothing, X)
-        @test PO.gerber_iq_eps(3.0, X) === 3.0
-        @test PO.gerber_iq_eps(3, X) === 3
-        @test PO.gerber_iq_eps(x -> round(Int, size(x, 1) - size(x, 1) / size(x, 2)), X) ==
-              PO.gerber_iq_eps(SampleShapeGerberIQDelay(), X) ==
+        @test_throws MethodError PO.resolve_value(nothing, X)
+        @test PO.resolve_value(3.0, X) === 3.0
+        @test PO.resolve_value(3, X) === 3
+        @test PO.resolve_value(x -> round(Int, size(x, 1) - size(x, 1) / size(x, 2)), X) ==
+              PO.resolve_value(SampleShapeGerberIQDelay(), X) ==
               round(Int, T - T / N)
-        @test PO.gerber_iq_eps(x -> 2.5, X) == 2.5
-        @test PO.gerber_iq_eps(HalfDelay2876(), ones(6, 4)) == 3
-        @test PO.gerber_iq_gamma(0.1, X) == 0.1
-        @test PO.gerber_iq_gamma(x -> log(2) / size(x, 2), X) ==
-              PO.gerber_iq_gamma(AssetHalfLifeGerberIQRate(), X) ==
+        @test PO.resolve_value(x -> 2.5, X) == 2.5
+        @test PO.resolve_value(HalfDelay2876(), ones(6, 4)) == 3
+        @test PO.resolve_value(0.1, X) == 0.1
+        @test PO.resolve_value(x -> log(2) / size(x, 2), X) ==
+              PO.resolve_value(AssetHalfLifeGerberIQRate(), X) ==
               log(2) / N
         # Each form reaches `regenerate_decay`: a stated number, a function and a callable.
         @test PO.regenerate_decay(ExpGerberIQDecay(; e = 5, y = 0.1), X) ===
@@ -2869,7 +2874,7 @@ end
         # Past it the raise carries `c` in `.val`, and names the boundary that failed and
         # both values in `.msg`.
         @test raised_message(() -> PO.gerber_iq_assert_c_d(0.6, BasicGerberIQ(; d = 0.5))) ==
-              "DomainError with 0.6:\n`c` is 0.6, and `kind.d` is 0.5. The centre band is inside the boundary, so `c <= kind.d` must hold."
+              "DomainError with 0.6:\n`c` is 0.6, and `template.d` is 0.5. The centre band is inside the boundary, so `c <= template.d` must hold."
         # Each boundary of the two multi-boundary templates is checked on its own, so raise
         # each one in turn by keeping the others clear of `c`.
         for (f, kind) in
@@ -2878,7 +2883,7 @@ end
              ("ddp", PartialGerberIQ(; dcp = 3.0, dcn = 3.0, ddp = 1.0, ddn = 3.0)),
              ("ddn", PartialGerberIQ(; dcp = 3.0, dcn = 3.0, ddp = 3.0, ddn = 1.0)))
             @test raised_message(() -> PO.gerber_iq_assert_c_d(2.0, kind)) ==
-                  "DomainError with 2.0:\n`c` is 2.0, and `kind.$f` is 1.0. The centre band is inside the boundary, so `c <= kind.$f` must hold."
+                  "DomainError with 2.0:\n`c` is 2.0, and `template.$f` is 1.0. The centre band is inside the boundary, so `c <= template.$f` must hold."
         end
         # `FullGerberIQ` sorts each pair of boundaries, so `dp2 <= dp1` and `dn2 <= dn1`
         # always hold and only the inner one of each pair can raise.
@@ -2886,11 +2891,11 @@ end
             (("dp2", FullGerberIQ(; dp1 = 3.0, dp2 = 1.0, dn1 = 3.0, dn2 = 3.0)),
              ("dn2", FullGerberIQ(; dp1 = 3.0, dp2 = 3.0, dn1 = 3.0, dn2 = 1.0)))
             @test raised_message(() -> PO.gerber_iq_assert_c_d(2.0, kind)) ==
-                  "DomainError with 2.0:\n`c` is 2.0, and `kind.$f` is 1.0. The centre band is inside the boundary, so `c <= kind.$f` must hold."
+                  "DomainError with 2.0:\n`c` is 2.0, and `template.$f` is 1.0. The centre band is inside the boundary, so `c <= template.$f` must hold."
         end
         # The estimator runs the guard, so a wrong pair never reaches the kernel.
         @test_throws DomainError GerberIQCovariance(; c = 3.0,
-                                                    kind = BasicGerberIQ(; d = 2.0))
+                                                    template = BasicGerberIQ(; d = 2.0))
     end
 
     @testset "gerber_IQ_delta" begin
@@ -2984,8 +2989,8 @@ end
         # defaults this sample returned `1.0299`, which is #494.
         Xb = Float64[4.0 1.5; 4.0 1.5; -4.0 -1.5; -4.0 -1.5]
         kind = FullGerberIQ(; dp1 = 3.0, dp2 = 2.0, dn1 = 3.0, dn2 = 2.0)
-        mk(k) = GerberIQCovariance(; c = 1.0, kind = k, alg = Gerber2(),
-                                   sc = (x, y) -> (1.0, 1.0),
+        mk(k) = GerberIQCovariance(; c = 1.0, template = k, stat = Gerber2(),
+                                   scaler = (x, y) -> (1.0, 1.0),
                                    decay = ExpGerberIQDecay(; e = 0.0, y = 0.0),
                                    pdm = nothing)
         hand = 2 * (kind.n15 + kind.n16) /
@@ -2996,7 +3001,7 @@ end
         # estimator through the clamp, and comes out on the bound.
         kraw = FullGerberIQ(; dp1 = 3.0, dp2 = 2.0, dn1 = 3.0, dn2 = 2.0, n15 = 1.0,
                             n16 = 1.0)
-        @test mk(kraw).kind == clamp_every_mixed(kraw)
+        @test mk(kraw).template == clamp_every_mixed(kraw)
         @test cor(mk(kraw), Xb)[1, 2] == 1
 
         # #494's own reproduction, on the discordant channel `n13`. Its flanking classes are
@@ -3006,7 +3011,7 @@ end
         Xn = Float64[4.0 -4.0; 4.0 -4.0; -4.0 4.0; -4.0 4.0]
         kbad = FullGerberIQ(; dp1 = 3.0, dp2 = 2.0, dn1 = 3.0, dn2 = 2.0, n11 = 0.1,
                             n12 = 0.1, n13 = 1.0)
-        @test mk(kbad).kind.n13 == sqrt(kbad.n11 * kbad.n12)
+        @test mk(kbad).template.n13 == sqrt(kbad.n11 * kbad.n12)
         @test cor(mk(kbad), Xn)[1, 2] == -1
 
         #=
@@ -3018,7 +3023,8 @@ end
         denominator was read from the assembled diagonal, which is #500.
         =#
         Xm = Float64[10.0 1.0; 10.0 1.0; -10.0 -1.0; -10.0 -1.0]
-        mks(sc) = GerberIQCovariance(; kind = PartialGerberIQ(), alg = Gerber2(), sc = sc,
+        mks(sc) = GerberIQCovariance(; template = PartialGerberIQ(), stat = Gerber2(),
+                                     scaler = sc,
                                      decay = ExpGerberIQDecay(; e = 0.0, y = 0.0),
                                      pdm = nothing)
         sep = cor(mks(AssetVolatilityGerberIQScaler()), Xm)
@@ -3033,10 +3039,10 @@ end
         correlation matrix and a covariance matrix, so an exact one decides that branch by
         construction. #500's second finding is what this closes.
         =#
-        for sc in
-            (nothing, AssetVolatilityGerberIQScaler(), (x, y) -> (min(x, y), min(x, y)))
-            r = cor(GerberIQCovariance(; kind = FullGerberIQ(), alg = Gerber2(), sc = sc,
-                                       pdm = nothing), X)
+        for sc in (PairMeanGerberIQScaler(), AssetVolatilityGerberIQScaler(),
+                   (x, y) -> (min(x, y), min(x, y)))
+            r = cor(GerberIQCovariance(; template = FullGerberIQ(), stat = Gerber2(),
+                                       scaler = sc, pdm = nothing), X)
             @test all(isone, diag(r))
             @test maximum(abs, r) <= 1
         end
@@ -3055,7 +3061,7 @@ end
                              dn1 = d2 + 1.5 * rand(rngb), dn2 = d2,
                              Dict(Symbol("n$i") => rand(rngb) for i in 1:21)...)
             sc = if trial % 3 == 0
-                nothing
+                PairMeanGerberIQScaler()
             else
                 (if trial % 3 == 1
                      (x, y) -> (min(x, y), min(x, y))
@@ -3063,8 +3069,8 @@ end
                      (x, y) -> (max(x, y), max(x, y))
                  end)
             end
-            ce = GerberIQCovariance(; c = d2 * rand(rngb), kind = k, alg = Gerber2(),
-                                    sc = sc,
+            ce = GerberIQCovariance(; c = d2 * rand(rngb), template = k, stat = Gerber2(),
+                                    scaler = sc,
                                     decay = ExpGerberIQDecay(; e = 0.0,
                                                              y = 0.05 * rand(rngb)),
                                     pdm = nothing)
@@ -3083,8 +3089,8 @@ end
         sd1 = ones(1, 2)
         no_decay = ExpGerberIQDecay(; e = 100, y = 0.0)
         function rho(a, Xs)
-            ce1 = GerberIQCovariance(; alg = a, pdm = nothing, decay = no_decay,
-                                     sc = AssetVolatilityGerberIQScaler(), c = 0.1)
+            ce1 = GerberIQCovariance(; stat = a, pdm = nothing, decay = no_decay,
+                                     scaler = AssetVolatilityGerberIQScaler(), c = 0.1)
             return PortfolioOptimisers.gerber_IQ(ce1, Xs, sd1, nothing)[1, 2]
         end
         @test rho(Gerber0(), X1) == rho(Gerber0(), X0)

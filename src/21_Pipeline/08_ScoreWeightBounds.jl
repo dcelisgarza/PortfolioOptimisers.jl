@@ -73,7 +73,7 @@ ScoreWeightBounds
             │    fields ┼ String: \"volume\"
             │      stat ┼ MedianValue
             │           │   w ┴ nothing
-            │       bib ┼ nothing
+            │       bib ┼ typeof(PortfolioOptimisers.bigger_is_better): PortfolioOptimisers.bigger_is_better
             │   min_obs ┴ Int64: 1
         val ┼ Float64: 0.5
        dval ┼ nothing
@@ -304,7 +304,7 @@ Resolve a [`ScoreWeightBounds`](@ref) on the returns of a fit.
 ```jldoctest
 julia> pnl = asset_panel([NumericPanelInput(; name = "volume",
                                             vals = [1.0 0.5 0.25; 2.0 1.0 0.5; 0.5 0.25 NaN],
-                                            alg = ForwardPanelFill())]; amsk = trues(3, 3),
+                                            fill = ForwardPanelFill())]; amsk = trues(3, 3),
                          emsk = trues(3, 3));
 
 julia> rd = ReturnsResult(; nx = ["A", "B", "C"], X = zeros(3, 3), pnl = pnl);

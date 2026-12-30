@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Abstract supertype of the rules that decide what an available-case fit does with a delisted asset.
 
-All concrete subtypes should subtype `AbstractCoverageAlgorithm`. A member of the family goes in the `alg` field of a [`CoveragePolicy`](@ref). The family exists because a delisting has more than one correct treatment. One caller keeps the history of the asset and drops the asset at once. Another caller throws the history away, so that a relisting starts cold. A third holds the asset in the frame for a stated number of observations after it goes.
+All concrete subtypes should subtype `AbstractCoverageAlgorithm`. A member of the family goes in the `delist` field of a [`CoveragePolicy`](@ref). The family exists because a delisting has more than one correct treatment. One caller keeps the history of the asset and drops the asset at once. Another caller throws the history away, so that a relisting starts cold. A third holds the asset in the frame for a stated number of observations after it goes.
 
 # Interfaces
 
@@ -599,7 +599,7 @@ A covariance normalises each pair by the variances of its shared observations. T
 
 The default, [`SharedRowVariance`](@ref), reads the shared observations, so a change of volatility outside them does not move the correlation, and no correlation exceeds one. The covariance is that correlation times the two volatilities of the answer. [`OwnRowVariance`](@ref) divides the product by its count alone, and the correlation that it implies can exceed one.
 
-The two rules give one variance for each asset, and one matrix where every asset has the same observations. A [`DynamicAbstractWeights`](@ref) that reads the values is the exception, because it gives each pair weights of its own. The default then takes the two variances under those weights. Three pairs can read three sets of observations, so the matrix can be indefinite under either rule. A mean, a variance and a higher co-moment hold no such pair, so the rule binds on a covariance and a correlation alone.
+The two rules give one variance for each asset, and one matrix where every asset has the same observations. An [`AbstractDynamicWeights`](@ref) that reads the values is the exception, because it gives each pair weights of its own. The default then takes the two variances under those weights. Three pairs can read three sets of observations, so the matrix can be indefinite under either rule. A mean, a variance and a higher co-moment hold no such pair, so the rule binds on a covariance and a correlation alone.
 
 A correlation of a few shared observations is a weak estimate under each rule, and with two of them it is one in size. Set `min_coverage` to keep an asset with a short history out of the answer.
 
@@ -611,7 +611,7 @@ $(DocStringExtensions.FIELDS)
 
     CoveragePolicy(;
         min_coverage::Real = 0.0,
-        alg::AbstractCoverageAlgorithm = DecayCoverage(),
+        delist::AbstractCoverageAlgorithm = DecayCoverage(),
         peel::Option{<:AbstractPeel} = MinimalPeel(),
         pair_variance::AbstractPairVarianceRule = SharedRowVariance()
     ) -> CoveragePolicy
@@ -628,7 +628,7 @@ Keywords correspond to the struct's fields.
 julia> CoveragePolicy(; min_coverage = 0.25)
 CoveragePolicy
    min_coverage ┼ Float64: 0.25
-            alg ┼ DecayCoverage()
+         delist ┼ DecayCoverage()
            peel ┼ MinimalPeel()
   pair_variance ┴ SharedRowVariance()
 ```
@@ -653,9 +653,9 @@ CoveragePolicy
     """
     min_coverage
     """
-    `alg`: Coverage algorithm, the rule that decides what happens to a delisted asset.
+    `delist`: Coverage algorithm, the rule that decides what happens to a delisted asset.
     """
-    alg
+    delist
     """
     `peel`: Peel rule, which chooses the assets an available-case covariance removes so that no pair of admitted assets with a variance is left without a covariance, or `nothing` to skip the peel and leave the `NaN` of each undetermined pair for the matrix repair to refuse.
     """
@@ -664,23 +664,21 @@ CoveragePolicy
     $(field_dict[:ew_pair_variance])
     """
     pair_variance
-    function CoveragePolicy(min_coverage::Real, alg::AbstractCoverageAlgorithm,
+    function CoveragePolicy(min_coverage::Real, delist::AbstractCoverageAlgorithm,
                             peel::Option{<:AbstractPeel},
                             pair_variance::AbstractPairVarianceRule)
         @argcheck(zero(min_coverage) <= min_coverage <= one(min_coverage),
                   DomainError(min_coverage,
                               "`min_coverage` is a share of the observations folded, so it must lie in [0, 1]."))
-        return new{typeof(min_coverage), typeof(alg), typeof(peel), typeof(pair_variance)}(min_coverage,
-                                                                                           alg,
-                                                                                           peel,
-                                                                                           pair_variance)
+        return new{typeof(min_coverage), typeof(delist), typeof(peel),
+                   typeof(pair_variance)}(min_coverage, delist, peel, pair_variance)
     end
 end
 function CoveragePolicy(; min_coverage::Real = 0.0,
-                        alg::AbstractCoverageAlgorithm = DecayCoverage(),
+                        delist::AbstractCoverageAlgorithm = DecayCoverage(),
                         peel::Option{<:AbstractPeel} = MinimalPeel(),
                         pair_variance::AbstractPairVarianceRule = SharedRowVariance())::CoveragePolicy
-    return CoveragePolicy(min_coverage, alg, peel, pair_variance)
+    return CoveragePolicy(min_coverage, delist, peel, pair_variance)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -845,12 +843,12 @@ An asset is **valid** when its return is finite and the active mask admits it. T
 # Arguments
 
   - `x`: One observation, one entry per asset.
-  - `active_mask`: The active mask of the Asset Panel at this observation, or `nothing`.
+  - `amsk`: The active mask of the Asset Panel at this observation, or `nothing`.
   - `counts`: The component whose `active` field holds the mask of the previous observation.
 
 # Validation
 
-  - `active_mask`, when it is given, has one entry per asset. A `DimensionMismatch` is thrown otherwise.
+  - `amsk`, when it is given, has one entry per asset. A `DimensionMismatch` is thrown otherwise.
 
 # Returns
 
@@ -862,15 +860,15 @@ An asset is **valid** when its return is finite and the active mask admits it. T
   - [`fold_inactive!`](@ref)
   - [`partial_fit!`](@ref)
 """
-function coverage_valid(x::VecNum, active_mask::Option{<:AbstractVector{<:Bool}},
+function coverage_valid(x::VecNum, amsk::Option{<:AbstractVector{<:Bool}},
                         counts::CoverageCounts)
     finite = isfinite.(x)
-    return if isnothing(active_mask)
+    return if isnothing(amsk)
         finite, falses(length(x))
     else
-        @argcheck(length(active_mask) == length(x),
-                  DimensionMismatch("the active mask must have one entry per asset, but the observation has $(length(x)) entries and the mask has $(length(active_mask))."))
-        finite .& active_mask, (.!active_mask) .& counts.active
+        @argcheck(length(amsk) == length(x),
+                  DimensionMismatch("the active mask must have one entry per asset, but the observation has $(length(x)) entries and the mask has $(length(amsk))."))
+        finite .& amsk, (.!amsk) .& counts.active
     end
 end
 """
@@ -887,7 +885,7 @@ Moves the per-asset bookkeeping of a [`CoverageCounts`](@ref) on by one observat
 
   - `counts`: The component to move on, mutated in place.
   - `valid`: The valid assets of this observation.
-  - `active_mask`: The active mask of this observation, or `nothing`.
+  - `amsk`: The active mask of this observation, or `nothing`.
 
 # Returns
 
@@ -899,14 +897,14 @@ Moves the per-asset bookkeeping of a [`CoverageCounts`](@ref) on by one observat
   - [`coverage_valid`](@ref)
 """
 function coverage_step!(counts::CoverageCounts, valid::AbstractVector{<:Bool},
-                        active_mask::Option{<:AbstractVector{<:Bool}})::Nothing
+                        amsk::Option{<:AbstractVector{<:Bool}})::Nothing
     for i in eachindex(valid)
         counts.stale[i] = valid[i] ? 0 : counts.stale[i] + 1
     end
-    if isnothing(active_mask)
+    if isnothing(amsk)
         counts.active .= true
     else
-        counts.active .= active_mask
+        counts.active .= amsk
     end
     return nothing
 end
@@ -975,13 +973,13 @@ It is the block counterpart of [`coverage_valid`](@ref), [`fold_inactive!`](@ref
 # Arguments
 
   - `X`: The block of observations.
-  - `active_mask`: The active mask of the Asset Panel over the block, or `nothing`.
+  - `amsk`: The active mask of the Asset Panel over the block, or `nothing`.
   - `alg`: The coverage algorithm of the policy.
   - `dims`: Whether the observations lie on the rows, `1`, or on the columns, `2`.
 
 # Validation
 
-  - `active_mask`, when it is given, has the shape of `X`. A `DimensionMismatch` is thrown otherwise.
+  - `amsk`, when it is given, has the shape of `X`. A `DimensionMismatch` is thrown otherwise.
 
 # Returns
 
@@ -994,14 +992,14 @@ It is the block counterpart of [`coverage_valid`](@ref), [`fold_inactive!`](@ref
   - [`coverage_inactive_block!`](@ref)
   - [`CoverageCounts`](@ref)
 """
-function coverage_valid_block(X::MatNum, active_mask::Option{<:AbstractMatrix{<:Bool}},
+function coverage_valid_block(X::MatNum, amsk::Option{<:AbstractMatrix{<:Bool}},
                               alg::AbstractCoverageAlgorithm; dims::Int = 1)
     Xo = dims_oriented(dims, X)
     F = isfinite.(Xo)
-    amsk = isnothing(active_mask) ? nothing : dims_oriented(dims, active_mask)
+    amsk = isnothing(amsk) ? nothing : dims_oriented(dims, amsk)
     if !isnothing(amsk)
         @argcheck(size(amsk) == size(Xo),
-                  DimensionMismatch("size(X) ($(size(Xo))) must match size(active_mask) ($(size(amsk)))"))
+                  DimensionMismatch("size(X) ($(size(Xo))) must match size(amsk) ($(size(amsk)))"))
         F .&= amsk
     end
     amsk = excluding_mask(amsk)
@@ -1316,8 +1314,8 @@ function coverage_admission(cvg::CoveragePolicy, counts::CoverageCounts, n::Inte
     cmsk = BitVector(undef, length(nu))
     d = max(n, one(n))
     for i in eachindex(nu, cmsk)
-        cmsk[i] = admits(cvg.alg, count_share(nu[i], d, cvg.min_coverage), counts.active[i],
-                         counts.stale[i], cvg.min_coverage)
+        cmsk[i] = admits(cvg.delist, count_share(nu[i], d, cvg.min_coverage),
+                         counts.active[i], counts.stale[i], cvg.min_coverage)
     end
     return all(cmsk) ? nothing : cmsk
 end

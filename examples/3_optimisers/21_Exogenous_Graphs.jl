@@ -296,7 +296,7 @@ own distance matrix, and the default [`QuadraticBlend`](@ref) takes the root of 
 of their squares. The check rebuilds the blend from its parts.
 =#
 
-de_ret = Distance(; alg = CanonicalDistance())
+de_ret = Distance(; transform = CanonicalDistance())
 de_walk = WalkDistance(; ng = gu)
 de_blend = BlendDistance(; des = [de_ret, de_walk], w = [0.5, 0.5])
 D_ret = last(cor_and_dist(de_ret, ce, rd.X; rd = rd))
@@ -358,7 +358,7 @@ P = phylogeny_matrix(xn, rd).X
 
 #=
 A centrality reads the direction of the edges. Along the out-edges, the in-degree of an asset,
-`DegreeCentrality(; kind = 1)`, counts the nodes that depend on it directly, divided by the number
+`DegreeCentrality(; dir = InEdges())`, counts the nodes that depend on it directly, divided by the number
 of nodes less one. An oil producer has three: `CrudeOil`, `NaturalGas` and a bank. A [`CentralityConstraint`](@ref) bounds the weighted
 average centrality of the portfolio. We halve the centrality of the minimum-variance portfolio,
 so the portfolio holds less of the assets that many nodes depend on. The check reads the bound
@@ -369,7 +369,7 @@ slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
              settings = Dict("verbose" => false),
              check_sol = (; allow_local = true, allow_almost = true))
 cte = CentralityEstimator(; pl = ExogenousNetwork(; ng = gu, dir = OutEdges()),
-                          ct = DegreeCentrality(; kind = 1))
+                          ct = DegreeCentrality(; dir = InEdges()))
 c = centrality_vector(cte, rd).X
 res_mv = optimise(MeanRisk(; opt = JuMPOptimiser(; slv = slv)), rd)
 cap_c = sum(c .* res_mv.w) / 2

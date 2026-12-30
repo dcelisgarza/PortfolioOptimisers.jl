@@ -198,7 +198,7 @@ Pipeline), which the decision tickets of the map can change.
                                                                         ucs = NormalUncertaintySet(;
                                                                                                    pe = EmpiricalPrior(),
                                                                                                    rng = StableRNG(1651),
-                                                                                                   alg = BoxUncertaintySetAlgorithm())))),
+                                                                                                   shape = BoxUncertaintySetAlgorithm())))),
                       r))
         case!("MeanRisk, UncertaintySetVariance with its own prior, $b", :solved,
               () -> w(MeanRisk(;
@@ -239,15 +239,14 @@ Pipeline), which the decision tickets of the map can change.
         case!("FactorRiskContribution, $b", :solved,
               () -> w(FactorRiskContribution(; re = excess_readers(StepwiseRegression()),
                                              opt = excess_jump()), r))
-        case!("NearOptimalCentering, $b", :solved,
-              () -> w(NearOptimalCentering(; opt = excess_jump()), r))
-        case!("NearOptimalCentering, UncertaintySetVariance with its own prior, $b",
-              :solved,
-              () -> w(NearOptimalCentering(;
-                                           r = excess_readers(UncertaintySetVariance(;
-                                                                                     ucs = DeltaUncertaintySet(;
-                                                                                                               pe = EmpiricalPrior()))),
-                                           opt = excess_jump()), r))
+        case!("NearOptimalCentring, $b", :solved,
+              () -> w(NearOptimalCentring(; opt = excess_jump()), r))
+        case!("NearOptimalCentring, UncertaintySetVariance with its own prior, $b", :solved,
+              () -> w(NearOptimalCentring(;
+                                          r = excess_readers(UncertaintySetVariance(;
+                                                                                    ucs = DeltaUncertaintySet(;
+                                                                                                              pe = EmpiricalPrior()))),
+                                          opt = excess_jump()), r))
 
         # The hierarchical heads. A FactorPrior gives a prior `X` that differs from the
         # data `X - B`, so the two sources differ. The online step folds no FactorPrior, so
@@ -313,7 +312,7 @@ Pipeline), which the decision tickets of the map can change.
         case!("ucs, NormalUncertaintySet box, $b", :exact,
               () -> (u = excess_ucs(NormalUncertaintySet(; pe = EmpiricalPrior(),
                                                          rng = StableRNG(1679),
-                                                         alg = BoxUncertaintySetAlgorithm()),
+                                                         shape = BoxUncertaintySetAlgorithm()),
                                     r); vcat(u[1].lb, u[1].ub, vec(u[2].lb), vec(u[2].ub))))
         case!("linear_constraints, an exposure that refits the loadings, $b", :exact,
               () -> vec(excess_exposure(exposure(), sets, r).ineq.A))
@@ -369,7 +368,7 @@ Pipeline), which the decision tickets of the map can change.
         for (key, opt) in (("MeanRisk", MeanRisk(; opt = excess_jump())),
                            ("RiskBudgeting", RiskBudgeting(; opt = excess_jump())),
                            ("RelaxedRiskBudgeting", RelaxedRiskBudgeting(; opt = excess_jump())),
-                           ("NearOptimalCentering", NearOptimalCentering(; opt = excess_jump())),
+                           ("NearOptimalCentring", NearOptimalCentring(; opt = excess_jump())),
                            ("HierarchicalRiskParity, EmpiricalPrior, x_src = :data",
                             HierarchicalRiskParity(; ser = excess_ser(),
                                                    opt = excess_hierarchical(; x_src = :data))),
@@ -393,7 +392,7 @@ Pipeline), which the decision tickets of the map can change.
         end
 
         # The online selection head (#1662) and the readers of its rows (#1663).
-        sel(alg; kw...) = quiet(() -> optimise(excess_selection(; alg = alg, kw...), r).w)
+        sel(rule; kw...) = quiet(() -> optimise(excess_selection(; rule = rule, kw...), r).w)
         for (name, alg) in (("ExponentiatedGradient", ExponentiatedGradient()),
                             ("PassiveAggressiveMeanReversion", PassiveAggressiveMeanReversion(; eps = 1.0)),
                             ("ForecastReversion", ForecastReversion(; eps = 1.002)),
@@ -404,32 +403,32 @@ Pipeline), which the decision tickets of the map can change.
         end
         case!("online: OnlinePortfolioSelection, ExponentiatedGradient, $b", :exact,
               () -> quiet(() -> optimise(stepall(excess_selection(;
-                                                                  alg = ExponentiatedGradient()),
+                                                                  rule = ExponentiatedGradient()),
                                                  r)).w))
         r24 = rows(r, 1:24)
         lead() = MeanRisk(; opt = excess_jump(; pe = EmpiricalPrior()))
         case!("FollowTheLeader, a CorrelationMatch selector, $b", :solved,
               () -> quiet(() -> optimise(excess_selection(;
-                                                          alg = FollowTheLeader(;
-                                                                                sel = CorrelationMatch())),
+                                                          rule = FollowTheLeader(;
+                                                                                 sel = CorrelationMatch())),
                                          r24).w))
         case!("FollowTheLeader, a leader in the Excess Frame, $b", :solved,
               () -> quiet(() -> optimise(OnlinePortfolioSelection(;
-                                                                  alg = FollowTheLeader(;
-                                                                                        opt = lead())),
+                                                                  rule = FollowTheLeader(;
+                                                                                         opt = lead())),
                                          r24).w))
         case!("ShortTermLossControlPortfolio, $b", :solved,
               () -> quiet(() -> optimise(OnlinePortfolioSelection(;
-                                                                  alg = excess_loss_control(;
-                                                                                            gamma = 5.0)),
+                                                                  rule = excess_loss_control(;
+                                                                                             gamma = 5.0)),
                                          r24).w))
         case!("LowDimensionEnsemblePortfolio, $b", :solved,
               () -> quiet(() -> optimise(OnlinePortfolioSelection(;
-                                                                  alg = excess_ensemble()),
+                                                                  rule = excess_ensemble()),
                                          r24).w))
         md() = MirrorDescent(; eta = 50.0, obj = excess_risk_loss(; window = 8))
         case!("MirrorDescent, a RiskLoss in the Excess Frame, $b", :exact,
-              () -> quiet(() -> optimise(OnlinePortfolioSelection(; alg = md()), r).w))
+              () -> quiet(() -> optimise(OnlinePortfolioSelection(; rule = md()), r).w))
         case!("MirrorDescent, a RiskLoss and the head in the Excess Frame, $b", :exact,
               () -> sel(md()))
         vset() = excess_programme_set(;
@@ -438,7 +437,7 @@ Pipeline), which the decision tickets of the map can change.
                                                                                   ub = 2e-5)))
         case!("ProgrammeAllocationSet, a Variance ceiling, $b", :solved,
               () -> quiet(() -> optimise(OnlinePortfolioSelection(;
-                                                                  alg = PassiveAggressiveMeanReversion(),
+                                                                  rule = PassiveAggressiveMeanReversion(),
                                                                   set = vset()), r).w))
         # The graph slots of a set read the rows of the step at the default (#1689), as the
         # same slots of a JuMP head do. Under its `FactorPrior` the rows differ from `pr.X`.
@@ -457,7 +456,7 @@ Pipeline), which the decision tickets of the map can change.
         case!("ProgrammeAllocationSet, phylogeny and centrality constraints, FactorPrior, $b",
               :solved,
               () -> quiet(() -> optimise(OnlinePortfolioSelection(;
-                                                                  alg = PassiveAggressiveMeanReversion(),
+                                                                  rule = PassiveAggressiveMeanReversion(),
                                                                   set = gset()), r).w))
     end
 
@@ -481,7 +480,7 @@ Pipeline), which the decision tickets of the map can change.
                                                  "value" => CompositeExposure(;
                                                                               descriptors = [BookToPrice()],
                                                                               family = "style")],
-                                      minra = 10)
+                                      min_assets = 10)
     for (b, r) in (("vector B",
                     ReturnsResult(; nx = rc.nx, X = rc.X, ts = rc.ts, pnl = rc.pnl, nb = ["BM"], B = Bcv)),
                    ("matrix B",
@@ -543,7 +542,7 @@ Pipeline), which the decision tickets of the map can change.
           () -> (g = log_wealth_regret(pred); vcat(g.regret, finite(g.cumulative))))
     case!("performance_summary against the benchmark of the prediction", :solved,
           () -> (s = performance_summary(pred);
-                 [s.excess_ret, s.tracking_error, s.information_ratio]))
+                 [s.excess_return, s.tracking_error, s.information_ratio]))
 
     # The pins, recorded on `dev` at 201f29aa71 with today's `brt`. Change no value here.
     pins = Dict{String, Vector{Float64}}("MeanRisk, vector B" =>
@@ -582,10 +581,10 @@ Pipeline), which the decision tickets of the map can change.
                                          "FactorRiskContribution, vector B" =>
                                              [0.207583186, 0.2474113979, 0.1345040755,
                                               0.08680065616, 0.05415810581, 0.2695425786],
-                                         "NearOptimalCentering, vector B" =>
+                                         "NearOptimalCentring, vector B" =>
                                              [0.3404287974, 0.005515696667, 0.009179416698,
                                               0.07632233989, 0.3229231792, 0.2456305702],
-                                         "NearOptimalCentering, UncertaintySetVariance with its own prior, vector B" =>
+                                         "NearOptimalCentring, UncertaintySetVariance with its own prior, vector B" =>
                                              [0.3408808025, 0.005890788688, 0.009932516269,
                                               0.0780622264, 0.3191127832, 0.2461208829],
                                          "HierarchicalRiskParity, FactorPrior, x_src = :prior, vector B" =>
@@ -907,10 +906,10 @@ Pipeline), which the decision tickets of the map can change.
                                          "FactorRiskContribution, matrix B" =>
                                              [0.188243276, 0.22463333, 0.1684680627,
                                               0.09297874526, 0.06444192237, 0.2612346637],
-                                         "NearOptimalCentering, matrix B" =>
+                                         "NearOptimalCentring, matrix B" =>
                                              [0.3384393752, 0.01231026699, 0.02060860669,
                                               0.1249921958, 0.3145278403, 0.189121715],
-                                         "NearOptimalCentering, UncertaintySetVariance with its own prior, matrix B" =>
+                                         "NearOptimalCentring, UncertaintySetVariance with its own prior, matrix B" =>
                                              [0.3368559707, 0.0139104018, 0.02376142842,
                                               0.131429248, 0.3071888937, 0.1868540574],
                                          "HierarchicalRiskParity, FactorPrior, x_src = :prior, matrix B" =>

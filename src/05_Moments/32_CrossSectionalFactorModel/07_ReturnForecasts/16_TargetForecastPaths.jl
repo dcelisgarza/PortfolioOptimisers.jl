@@ -113,7 +113,7 @@ struct MeanPathCalibration <: AbstractPathCalibration end
 """
     splits_by_date(cv) -> Bool
     splits_by_date(cv::DateWalkForward) -> Bool
-    splits_by_date(cv::Online{<:WalkForwardEstimator}) -> Bool
+    splits_by_date(cv::Online{<:AbstractWalkForwardEstimator}) -> Bool
     splits_by_date(cv::MultipleRandomised) -> Bool
 
 Answer whether the calibration rule of a [`TargetReturnForecast`](@ref) cuts its folds at dates.
@@ -173,13 +173,13 @@ function forecast_timestamps(rfe::Option{<:AbstractReturnForecastEstimator},
     return reads_timestamps(rfe) ? ts : nothing
 end
 """
-    calibrates_out_of_fold(cv::CrossValidationEstimator, rd::ReturnsResult) -> Bool
+    calibrates_out_of_fold(cv::AbstractCrossValidationEstimator, rd::ReturnsResult) -> Bool
     calibrates_out_of_fold(cv::KFold, rd::ReturnsResult) -> Bool
     calibrates_out_of_fold(cv::CombinatorialCrossValidation, rd::ReturnsResult) -> Bool
     calibrates_out_of_fold(cv::IndexWalkForward, rd::ReturnsResult) -> Bool
     calibrates_out_of_fold(cv::DateWalkForward, rd::ReturnsResult) -> Bool
     calibrates_out_of_fold(cv::HindsightSplit, rd::ReturnsResult) -> Bool
-    calibrates_out_of_fold(cv::Online{<:WalkForwardEstimator}, rd::ReturnsResult) -> Bool
+    calibrates_out_of_fold(cv::Online{<:AbstractWalkForwardEstimator}, rd::ReturnsResult) -> Bool
     calibrates_out_of_fold(cv::MultipleRandomised, rd::ReturnsResult) -> Bool
 
 Answer whether the scheme that calibrates a [`TargetReturnForecast`](@ref) can form its folds on the rows of `rd`.
@@ -215,13 +215,14 @@ The method that Julia selects is the algorithm. ``m`` is the number of rows of `
   - [`n_splits`](@ref)
   - [`AbstractCalibrationWarmup`](@ref)
 """
-function calibrates_out_of_fold(cv::CrossValidationEstimator, rd::ReturnsResult)::Bool
+function calibrates_out_of_fold(cv::AbstractCrossValidationEstimator,
+                                rd::ReturnsResult)::Bool
     return cv_nobs(rd) >= 2 * n_splits(cv, rd)
 end
 """
-    purge_empties_training(cv::CrossValidationEstimator, rd::ReturnsResult) -> Bool
+    purge_empties_training(cv::AbstractCrossValidationEstimator, rd::ReturnsResult) -> Bool
     purge_empties_training(cv::DateWalkForward, rd::ReturnsResult) -> Bool
-    purge_empties_training(cv::Online{<:WalkForwardEstimator}, rd::ReturnsResult) -> Bool
+    purge_empties_training(cv::Online{<:AbstractWalkForwardEstimator}, rd::ReturnsResult) -> Bool
     purge_empties_training(cv::MultipleRandomised, rd::ReturnsResult) -> Bool
 
 Answer whether the purge takes every training row of a fold that has some.
@@ -251,14 +252,14 @@ The method that Julia selects is the algorithm.
   - [`calibration_folds`](@ref)
   - [`calibrates_out_of_fold`](@ref)
 """
-function purge_empties_training(::CrossValidationEstimator, ::ReturnsResult)::Bool
+function purge_empties_training(::AbstractCrossValidationEstimator, ::ReturnsResult)::Bool
     return false
 end
 """
-    calibration_split(cv::CrossValidationEstimator, rd::ReturnsResult, usable)
+    calibration_split(cv::AbstractCrossValidationEstimator, rd::ReturnsResult, usable)
         -> Option{<:Tuple}
     calibration_split(cv::DateWalkForward, rd::ReturnsResult, usable) -> Option{<:Tuple}
-    calibration_split(cv::Online{<:WalkForwardEstimator}, rd::ReturnsResult, usable)
+    calibration_split(cv::Online{<:AbstractWalkForwardEstimator}, rd::ReturnsResult, usable)
         -> Option{<:Tuple}
     calibration_split(cv::MultipleRandomised, rd::ReturnsResult, usable) -> Option{<:Tuple}
 
@@ -300,7 +301,7 @@ A window that has a usable fold keeps it when `rd` gets more rows. A scheme with
   - [`calibrates_out_of_fold`](@ref)
   - [`usable_calibration_folds`](@ref)
 """
-function calibration_split(cv::CrossValidationEstimator, rd::ReturnsResult,
+function calibration_split(cv::AbstractCrossValidationEstimator, rd::ReturnsResult,
                            usable::F)::Option{<:Tuple} where {F}
     (; train_idx, test_idx) = Base.split(cv, rd)
     return usable_calibration_folds(train_idx, test_idx, usable)
@@ -331,7 +332,7 @@ function usable_calibration_folds(train_idx::VecVecInt, test_idx::VecVecInt,
     return any(kept) ? (train_idx[kept], test_idx[kept]) : nothing
 end
 """
-    calibration_folds(cv::CrossValidationEstimator, Tf::Type, ok::AbstractVector{Bool},
+    calibration_folds(cv::AbstractCrossValidationEstimator, Tf::Type, ok::AbstractVector{Bool},
                       N::Integer, ts::Option{<:AbstractVector}) -> Option{<:Tuple}
 
 Split the valid samples of a [`TargetReturnForecast`](@ref) into the training and test samples of each fold. Return `nothing` while the scheme can form none.
@@ -367,8 +368,9 @@ A sample is a pair of an observation and an asset, so the samples of one observa
   - [`calibrates_out_of_fold`](@ref)
   - [`calibration_date_folds`](@ref)
 """
-function calibration_folds(cv::CrossValidationEstimator, Tf::Type, ok::AbstractVector{Bool},
-                           N::Integer, ts::Option{<:AbstractVector})::Option{<:Tuple}
+function calibration_folds(cv::AbstractCrossValidationEstimator, Tf::Type,
+                           ok::AbstractVector{Bool}, N::Integer,
+                           ts::Option{<:AbstractVector})::Option{<:Tuple}
     if splits_by_date(cv)
         return calibration_date_folds(cv, Tf, ok, N, ts)
     end
@@ -380,7 +382,7 @@ function calibration_folds(cv::CrossValidationEstimator, Tf::Type, ok::AbstractV
     return train_idx, test_idx
 end
 """
-    calibration_date_folds(cv::CrossValidationEstimator, Tf::Type,
+    calibration_date_folds(cv::AbstractCrossValidationEstimator, Tf::Type,
                            ok::AbstractVector{Bool}, N::Integer,
                            ts::Option{<:AbstractVector}) -> Option{<:Tuple}
 
@@ -415,7 +417,7 @@ An observation in the warm-up of the scores has no valid sample. The function le
   - [`calibration_split`](@ref)
   - [`target_forecast_row`](@ref)
 """
-function calibration_date_folds(cv::CrossValidationEstimator, Tf::Type,
+function calibration_date_folds(cv::AbstractCrossValidationEstimator, Tf::Type,
                                 ok::AbstractVector{Bool}, N::Integer,
                                 ts::Option{<:AbstractVector})::Option{<:Tuple}
     @argcheck(!isnothing(ts),

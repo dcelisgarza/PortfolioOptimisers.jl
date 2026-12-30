@@ -5,17 +5,17 @@ Abstract supertype for all cross-validation result types.
 
 # Related
 
-  - [`CrossValidationEstimator`](@ref)
-  - [`OptimisationCrossValidationResult`](@ref)
-  - [`NonOptimisationCrossValidationResult`](@ref)
+  - [`AbstractCrossValidationEstimator`](@ref)
+  - [`AbstractOptimisationCrossValidationResult`](@ref)
+  - [`AbstractNonOptimisationCrossValidationResult`](@ref)
 """
-abstract type CrossValidationResult <: AbstractResult end
+abstract type AbstractCrossValidationResult <: AbstractResult end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Give a split result back unchanged.
 
-A [`CrossValidationResult`](@ref) holds folds that are already split, so an entry point that calls `split(cv, rd)` on a scheme reads the same folds when it holds a result in place of the scheme. The data argument is not read.
+An [`AbstractCrossValidationResult`](@ref) holds folds that are already split, so an entry point that calls `split(cv, rd)` on a scheme reads the same folds when it holds a result in place of the scheme. The data argument is not read.
 
 # Arguments
 
@@ -26,20 +26,20 @@ A [`CrossValidationResult`](@ref) holds folds that are already split, so an entr
 
   - `res`, the same object.
 """
-function Base.split(res::CrossValidationResult, args...)
+function Base.split(res::AbstractCrossValidationResult, args...)
     return res
 end
 """
-    CVER = Union{CVE_Onl, CrossValidationResult}
+    CVER = Union{CVE_Onl, AbstractCrossValidationResult}
 
 Union of all cross-validation schemes, plain or online, and result types.
 
 # Related
 
   - [`CVE_Onl`](@ref)
-  - [`CrossValidationResult`](@ref)
+  - [`AbstractCrossValidationResult`](@ref)
 """
-const CVER = Union{CVE_Onl, CrossValidationResult}
+const CVER = Union{CVE_Onl, AbstractCrossValidationResult}
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -49,11 +49,12 @@ out-of-sample testing of optimisation pipelines.
 
 # Related
 
-  - [`CrossValidationEstimator`](@ref)
-  - [`SequentialCrossValidationEstimator`](@ref)
-  - [`NonSequentialCrossValidationEstimator`](@ref)
+  - [`AbstractCrossValidationEstimator`](@ref)
+  - [`AbstractSequentialCrossValidationEstimator`](@ref)
+  - [`AbstractNonSequentialCrossValidationEstimator`](@ref)
 """
-abstract type OptimisationCrossValidationEstimator <: CrossValidationEstimator end
+abstract type AbstractOptimisationCrossValidationEstimator <:
+              AbstractCrossValidationEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -62,12 +63,13 @@ schemes produce time-ordered, non-overlapping folds (e.g. walk-forward).
 
 # Related
 
-  - [`OptimisationCrossValidationEstimator`](@ref)
-  - [`SequentialCrossValidationResult`](@ref)
+  - [`AbstractOptimisationCrossValidationEstimator`](@ref)
+  - [`AbstractSequentialCrossValidationResult`](@ref)
   - [`IndexWalkForward`](@ref)
   - [`DateWalkForward`](@ref)
 """
-abstract type SequentialCrossValidationEstimator <: OptimisationCrossValidationEstimator end
+abstract type AbstractSequentialCrossValidationEstimator <:
+              AbstractOptimisationCrossValidationEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -77,12 +79,13 @@ combinatorial split.
 
 # Related
 
-  - [`OptimisationCrossValidationEstimator`](@ref)
-  - [`NonSequentialCrossValidationResult`](@ref)
+  - [`AbstractOptimisationCrossValidationEstimator`](@ref)
+  - [`AbstractNonSequentialCrossValidationResult`](@ref)
   - [`KFold`](@ref)
   - [`CombinatorialCrossValidation`](@ref)
 """
-abstract type NonSequentialCrossValidationEstimator <: OptimisationCrossValidationEstimator end
+abstract type AbstractNonSequentialCrossValidationEstimator <:
+              AbstractOptimisationCrossValidationEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -90,11 +93,11 @@ Abstract supertype for all optimisation cross-validation result types.
 
 # Related
 
-  - [`CrossValidationResult`](@ref)
-  - [`SequentialCrossValidationResult`](@ref)
-  - [`NonSequentialCrossValidationResult`](@ref)
+  - [`AbstractCrossValidationResult`](@ref)
+  - [`AbstractSequentialCrossValidationResult`](@ref)
+  - [`AbstractNonSequentialCrossValidationResult`](@ref)
 """
-abstract type OptimisationCrossValidationResult <: CrossValidationResult end
+abstract type AbstractOptimisationCrossValidationResult <: AbstractCrossValidationResult end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -102,11 +105,12 @@ Abstract supertype for sequential optimisation cross-validation results.
 
 # Related
 
-  - [`OptimisationCrossValidationResult`](@ref)
-  - [`SequentialCrossValidationEstimator`](@ref)
+  - [`AbstractOptimisationCrossValidationResult`](@ref)
+  - [`AbstractSequentialCrossValidationEstimator`](@ref)
   - [`WalkForwardResult`](@ref)
 """
-abstract type SequentialCrossValidationResult <: OptimisationCrossValidationResult end
+abstract type AbstractSequentialCrossValidationResult <:
+              AbstractOptimisationCrossValidationResult end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -114,17 +118,19 @@ Abstract supertype for non-sequential optimisation cross-validation results.
 
 # Related
 
-  - [`OptimisationCrossValidationResult`](@ref)
-  - [`NonSequentialCrossValidationEstimator`](@ref)
+  - [`AbstractOptimisationCrossValidationResult`](@ref)
+  - [`AbstractNonSequentialCrossValidationEstimator`](@ref)
   - [`KFoldResult`](@ref)
   - [`CombinatorialCrossValidationResult`](@ref)
 """
-abstract type NonSequentialCrossValidationResult <: OptimisationCrossValidationResult end
+abstract type AbstractNonSequentialCrossValidationResult <:
+              AbstractOptimisationCrossValidationResult end
 # The split has already happened, so the count is the length of the enumeration the result
 # carries, and the data argument the estimator methods take is not read. The ignored slot
 # gives the `n_splits(cv)` and `n_splits(cv, rd)` pair that the `n_splits` docstring promises
-# for a result type; every concrete `OptimisationCrossValidationResult` carries `test_idx`.
-function n_splits(res::OptimisationCrossValidationResult, ::Option{<:Prices_RR} = nothing)
+# for a result type; every concrete `AbstractOptimisationCrossValidationResult` carries `test_idx`.
+function n_splits(res::AbstractOptimisationCrossValidationResult,
+                  ::Option{<:Prices_RR} = nothing)
     return length(res.test_idx)
 end
 """
@@ -136,13 +142,13 @@ Union of all non-sequential cross-validation estimators and results.
 
 # Related
 
-  - [`NonSequentialCrossValidationEstimator`](@ref)
-  - [`NonSequentialCrossValidationResult`](@ref)
+  - [`AbstractNonSequentialCrossValidationEstimator`](@ref)
+  - [`AbstractNonSequentialCrossValidationResult`](@ref)
   - [`SeqCVER`](@ref)
   - [`folds_are_time_ordered`](@ref)
 """
-const NonSeqCVER = Union{NonSequentialCrossValidationEstimator,
-                         NonSequentialCrossValidationResult}
+const NonSeqCVER = Union{AbstractNonSequentialCrossValidationEstimator,
+                         AbstractNonSequentialCrossValidationResult}
 """
     SeqCVER
 
@@ -150,11 +156,12 @@ Union of all sequential cross-validation estimators and results.
 
 # Related
 
-  - [`SequentialCrossValidationEstimator`](@ref)
-  - [`SequentialCrossValidationResult`](@ref)
+  - [`AbstractSequentialCrossValidationEstimator`](@ref)
+  - [`AbstractSequentialCrossValidationResult`](@ref)
   - [`NonSeqCVER`](@ref)
 """
-const SeqCVER = Union{SequentialCrossValidationEstimator, SequentialCrossValidationResult}
+const SeqCVER = Union{AbstractSequentialCrossValidationEstimator,
+                      AbstractSequentialCrossValidationResult}
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
@@ -280,11 +287,12 @@ optimiser on every path.
 
 # Related
 
-  - [`CrossValidationEstimator`](@ref)
-  - [`NonOptimisationSequentialCrossValidationEstimator`](@ref)
-  - [`NonOptimisationCrossValidationResult`](@ref)
+  - [`AbstractCrossValidationEstimator`](@ref)
+  - [`AbstractNonOptimisationSequentialCrossValidationEstimator`](@ref)
+  - [`AbstractNonOptimisationCrossValidationResult`](@ref)
 """
-abstract type NonOptimisationCrossValidationEstimator <: CrossValidationEstimator end
+abstract type AbstractNonOptimisationCrossValidationEstimator <:
+              AbstractCrossValidationEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -293,11 +301,11 @@ schemes produce time-ordered, non-overlapping folds.
 
 # Related
 
-  - [`NonOptimisationCrossValidationEstimator`](@ref)
-  - [`NonOptimisationSequentialCrossValidationResult`](@ref)
+  - [`AbstractNonOptimisationCrossValidationEstimator`](@ref)
+  - [`AbstractNonOptimisationSequentialCrossValidationResult`](@ref)
 """
-abstract type NonOptimisationSequentialCrossValidationEstimator <:
-              NonOptimisationCrossValidationEstimator end
+abstract type AbstractNonOptimisationSequentialCrossValidationEstimator <:
+              AbstractNonOptimisationCrossValidationEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -306,11 +314,11 @@ routines.
 
 # Related
 
-  - [`CrossValidationResult`](@ref)
-  - [`NonOptimisationCrossValidationEstimator`](@ref)
-  - [`NonOptimisationSequentialCrossValidationResult`](@ref)
+  - [`AbstractCrossValidationResult`](@ref)
+  - [`AbstractNonOptimisationCrossValidationEstimator`](@ref)
+  - [`AbstractNonOptimisationSequentialCrossValidationResult`](@ref)
 """
-abstract type NonOptimisationCrossValidationResult <: CrossValidationResult end
+abstract type AbstractNonOptimisationCrossValidationResult <: AbstractCrossValidationResult end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -318,11 +326,11 @@ Abstract supertype for sequential non-optimisation cross-validation result types
 
 # Related
 
-  - [`NonOptimisationCrossValidationResult`](@ref)
-  - [`NonOptimisationSequentialCrossValidationEstimator`](@ref)
+  - [`AbstractNonOptimisationCrossValidationResult`](@ref)
+  - [`AbstractNonOptimisationSequentialCrossValidationEstimator`](@ref)
 """
-abstract type NonOptimisationSequentialCrossValidationResult <:
-              NonOptimisationCrossValidationResult end
+abstract type AbstractNonOptimisationSequentialCrossValidationResult <:
+              AbstractNonOptimisationCrossValidationResult end
 # The non-sequential pair below is the empty cell of the non-optimisation branch. No scheme
 # subtypes it yet. A future twin of `MultipleRandomised` over a `KFold` or a combinatorial inner
 # scheme, whose folds are not a timeline, can uncomment the pair and subtype it (#1873).
@@ -336,11 +344,11 @@ combinatorial folds.
 
 # Related
 
-  - [`NonOptimisationCrossValidationEstimator`](@ref)
-  - [`NonOptimisationNonSequentialCrossValidationResult`](@ref)
+  - [`AbstractNonOptimisationCrossValidationEstimator`](@ref)
+  - [`AbstractNonOptimisationNonSequentialCrossValidationResult`](@ref)
 """
-abstract type NonOptimisationNonSequentialCrossValidationEstimator <:
-              NonOptimisationCrossValidationEstimator end
+abstract type AbstractNonOptimisationNonSequentialCrossValidationEstimator <:
+              AbstractNonOptimisationCrossValidationEstimator end
 """
 $(DocStringExtensions.TYPEDEF)
 
@@ -348,11 +356,11 @@ Abstract supertype for non-sequential non-optimisation cross-validation result t
 
 # Related
 
-  - [`NonOptimisationCrossValidationResult`](@ref)
-  - [`NonOptimisationNonSequentialCrossValidationEstimator`](@ref)
+  - [`AbstractNonOptimisationCrossValidationResult`](@ref)
+  - [`AbstractNonOptimisationNonSequentialCrossValidationEstimator`](@ref)
 """
-abstract type NonOptimisationNonSequentialCrossValidationResult <:
-              NonOptimisationCrossValidationResult end
+abstract type AbstractNonOptimisationNonSequentialCrossValidationResult <:
+              AbstractNonOptimisationCrossValidationResult end
 =#
 """
 $(DocStringExtensions.TYPEDEF)
@@ -594,17 +602,17 @@ The failure payload names the member and the reason, so a reader of `res.retcode
   - [`held_weights_result`](@ref)
 """
 function ruined_retcodes(retcode::VecOptRetCode, ruined::VecInt)
-    return OptimisationReturnCode[if i in ruined
-                                      OptimisationFailure(;
-                                                          res = "the drifted wealth of member $(i) is not positive, so the fold dropped it and its series and held weights are `NaN`")
-                                  else
-                                      rc
-                                  end
-                                  for (i, rc) in pairs(retcode)]
+    return AbstractOptimisationReturnCode[if i in ruined
+                                              OptimisationFailure(;
+                                                                  res = "the drifted wealth of member $(i) is not positive, so the fold dropped it and its series and held weights are `NaN`")
+                                          else
+                                              rc
+                                          end
+                                          for (i, rc) in pairs(retcode)]
 end
 """
-    mark_ruined_members(res::NonFiniteAllocationOptimisationResult, ruined::Nothing)
-    mark_ruined_members(res::NonFiniteAllocationOptimisationResult, ruined::VecInt)
+    mark_ruined_members(res::AbstractNonFiniteAllocationOptimisationResult, ruined::Nothing)
+    mark_ruined_members(res::AbstractNonFiniteAllocationOptimisationResult, ruined::VecInt)
 
 Rebuild a fold's optimisation result so that its ruined members carry a failure code.
 
@@ -622,7 +630,7 @@ A failure code is enough to drop the member. A reader of one member reads the co
 
 # Returns
 
-  - `NonFiniteAllocationOptimisationResult`: The result, rebuilt only when a member was ruined.
+  - `AbstractNonFiniteAllocationOptimisationResult`: The result, rebuilt only when a member was ruined.
 
 # Related
 
@@ -630,10 +638,11 @@ A failure code is enough to drop the member. A reader of one member reads the co
   - [`set_retcode`](@ref)
   - [`held_weights_result`](@ref)
 """
-function mark_ruined_members(res::NonFiniteAllocationOptimisationResult, ::Nothing)
+function mark_ruined_members(res::AbstractNonFiniteAllocationOptimisationResult, ::Nothing)
     return res
 end
-function mark_ruined_members(res::NonFiniteAllocationOptimisationResult, ruined::VecInt)
+function mark_ruined_members(res::AbstractNonFiniteAllocationOptimisationResult,
+                             ruined::VecInt)
     return if isempty(ruined)
         res
     else
@@ -705,7 +714,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     PredictionResult(;
-        res::NonFiniteAllocationOptimisationResult,
+        res::AbstractNonFiniteAllocationOptimisationResult,
         rd::PredictionReturnsResult,
         hw::Option{<:HeldWeightsResult} = nothing,
         idx::Option{<:VecInt} = nothing
@@ -713,7 +722,7 @@ $(DocStringExtensions.FIELDS)
 
 Keywords correspond to the struct's fields. `res` and `rd` are required, because a fold prediction needs both. `hw` defaults to `nothing`, which is a fold that held its target weights on every observation. `idx` defaults to `nothing`, which is a prediction made over returns data that no fold index selected.
 
-The type of `res` is not a type parameter. The field is bound to `NonFiniteAllocationOptimisationResult`, so the folds of two optimisers have one type when their `rd`, `hw` and `idx` have one type, and [`MultiPeriodPredictionResult`](@ref) narrows its folds to that type. The type parameters are the types of `rd`, `hw` and `idx`, in that order. A reader of `res` dispatches on its value at run time.
+The type of `res` is not a type parameter. The field is bound to `AbstractNonFiniteAllocationOptimisationResult`, so the folds of two optimisers have one type when their `rd`, `hw` and `idx` have one type, and [`MultiPeriodPredictionResult`](@ref) narrows its folds to that type. The type parameters are the types of `rd`, `hw` and `idx`, in that order. A reader of `res` dispatches on its value at run time.
 
 `hw` is present only when a Weight Drift or a Previous-Weights Source ran over the fold, and the fold-taking consumers dispatch on its type. It carries the asset returns of the fold, the weights the drift started from, the weights held after the last observation and the drift that made them. [`weight_path`](@ref) rebuilds the weight path from it.
 
@@ -721,7 +730,7 @@ The type of `res` is not a type parameter. The field is bound to `NonFiniteAlloc
 
   - [`MultiPeriodPredictionResult`](@ref)
   - [`PopulationPredictionResult`](@ref)
-  - [`predict(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref)
+  - [`predict(res::AbstractNonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref)
   - [`fit_predict`](@ref)
   - [`PredictionReturnsResult`](@ref)
   - [`rebuild_returns_result`](@ref)
@@ -732,7 +741,7 @@ The type of `res` is not a type parameter. The field is bound to `NonFiniteAlloc
     """
     $(field_dict[:pred_res])
     """
-    res::NonFiniteAllocationOptimisationResult
+    res::AbstractNonFiniteAllocationOptimisationResult
     """
     $(field_dict[:rd])
     """
@@ -745,7 +754,7 @@ The type of `res` is not a type parameter. The field is bound to `NonFiniteAlloc
     Position of each observation of the fold in the returns data that the cross-validation split, the `test_idx` of the fold, or `nothing` when no fold index selected the observations.
     """
     idx
-    function PredictionResult(res::NonFiniteAllocationOptimisationResult,
+    function PredictionResult(res::AbstractNonFiniteAllocationOptimisationResult,
                               rd::PredictionReturnsResult, hw::Option{<:HeldWeightsResult},
                               idx::Option{<:VecInt})
         # `res` is not a type parameter, so the folds of every optimiser share one type
@@ -753,12 +762,57 @@ The type of `res` is not a type parameter. The field is bound to `NonFiniteAlloc
         return new{typeof(rd), typeof(hw), typeof(idx)}(res, rd, hw, idx)
     end
 end
-function PredictionResult(; res::NonFiniteAllocationOptimisationResult,
+function PredictionResult(; res::AbstractNonFiniteAllocationOptimisationResult,
                           rd::PredictionReturnsResult,
                           hw::Option{<:HeldWeightsResult} = nothing,
                           idx::Option{<:VecInt} = nothing)::PredictionResult
     return PredictionResult(res, rd, hw, idx)
 end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Picks the Previous-Weights Source of a scheme from its Weight Drift.
+
+An instance is the default `pws` of the timeline schemes. A call with `nothing` gives [`TargetWeights`](@ref), and a call with an [`AbstractWeightDrift`](@ref) gives [`DriftedWeights`](@ref). These are the two consistent pairs. If the series drifts, the fund holds the drifted weights at the end of the fold. The trade that it places next is the distance from them. A turnover that a drifting series charges against the targets prices a trade that no one placed.
+
+The rule names no weights of its own, so it is not an [`AbstractPreviousWeightsSource`](@ref), and a slot that needs a source refuses it.
+
+# Examples
+
+```jldoctest
+julia> DriftDependentWeights()(nothing)
+TargetWeights()
+
+julia> DriftDependentWeights()(SelfFinancingDrift())
+DriftedWeights()
+```
+
+# Related
+
+  - [`AbstractPreviousWeightsSource`](@ref)
+  - [`TargetWeights`](@ref)
+  - [`DriftedWeights`](@ref)
+  - [`resolve_previous_weights_source`](@ref)
+"""
+struct DriftDependentWeights <: AbstractAlgorithm end
+function (::DriftDependentWeights)(::Nothing)
+    return TargetWeights()
+end
+function (::DriftDependentWeights)(::AbstractWeightDrift)
+    return DriftedWeights()
+end
+"""
+    const PrevWeightsSource_DriftRule = Union{AbstractPreviousWeightsSource, DriftDependentWeights}
+
+Alias for the `pws` slot of a timeline scheme: a Previous-Weights Source, or the rule that picks one from the Weight Drift.
+
+# Related
+
+  - [`AbstractPreviousWeightsSource`](@ref)
+  - [`DriftDependentWeights`](@ref)
+"""
+const PrevWeightsSource_DriftRule = Union{AbstractPreviousWeightsSource,
+                                          DriftDependentWeights}
 """
     previous_weights(pws::Any, prev::Nothing)
     previous_weights(pws::Nothing, prev::PredictionResult)
@@ -766,7 +820,7 @@ end
 
 Read the weights a fold threads into the fold that follows it.
 
-This is the one function that reads the Previous-Weights Source. The first fold of a run has no fold behind it, so it threads nothing whatever the source is. A later fold threads the target weights of the previous fold under a `nothing` source, and the weights that fold **held** after its last observation under a source. The source is the one [`resolve_previous_weights_source`](@ref) gives, so a scheme that sets `wd` and no `pws` threads the held weights.
+This is the one function that reads the Previous-Weights Source. The first fold of a run has no fold behind it, so it threads nothing whatever the source is. A later fold threads the target weights of the previous fold under a `nothing` source, and the weights that fold **held** after its last observation under a source. The source is the one [`resolve_previous_weights_source`](@ref) gives, so a scheme that sets `wd` and keeps the default `pws` threads the held weights.
 
 `prev` is the last fold whose weights can be threaded, which is not always the fold before. The sequential loops advance it only when [`threads_weights`](@ref) holds of a fold, so a failed fold is skipped and the fold before it is read. The weights this function gives are therefore finite whenever it gives any.
 
@@ -841,7 +895,7 @@ function threads_weights(::AbstractPreviousWeightsSource, pred::PredictionResult
     return all(w -> all(isfinite, w), held_weight_members(pred.hw.w))
 end
 """
-    fold_solved(retcode::OptimisationReturnCode)
+    fold_solved(retcode::AbstractOptimisationReturnCode)
     fold_solved(retcode::VecOptRetCode)
 
 Say whether a fold's return code, or every member's under a population, is an [`OptimisationSuccess`](@ref).
@@ -851,7 +905,7 @@ Say whether a fold's return code, or every member's under a population, is an [`
   - [`threads_weights`](@ref)
   - [`OptimisationSuccess`](@ref)
 """
-function fold_solved(retcode::OptimisationReturnCode)
+function fold_solved(retcode::AbstractOptimisationReturnCode)
     return isa(retcode, OptimisationSuccess)
 end
 function fold_solved(retcode::VecOptRetCode)
@@ -899,7 +953,7 @@ Represents the outer collection of cross-validation paths, where each inner vect
   - [`CombinatorialCrossValidation`](@ref)
 """
 const VecVecPredRes = AbstractVector{<:VecPredRes}
-function expected_risk(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM,
+function expected_risk(sca::Option{<:AbstractScalariser}, r::BaseRM_VecBaseRM,
                        pred::PredictionResult; kwargs...)
     return realised_risk(sca, r, pred.rd.X; kwargs...)
 end
@@ -936,7 +990,7 @@ end
 
 Split a fold's net return series over the assets that produced it.
 
-This is the fold-taking method of [`calc_net_asset_returns`](@ref), and the mirror of [`calc_net_returns(res::OptimisationResult, X, fees)`](@ref). It finds the asset returns, the weight path and the fee of the fold, so a caller that holds a fold reaches the split in one call. The fee is spread over the length of the fold as [`predict`](@ref) spread it, so the rows of the result sum to the series the fold stored, to rounding.
+This is the fold-taking method of [`calc_net_asset_returns`](@ref), and the mirror of [`calc_net_returns(res::AbstractOptimisationResult, X, fees)`](@ref). It finds the asset returns, the weight path and the fee of the fold, so a caller that holds a fold reaches the split in one call. The fee is spread over the length of the fold as [`predict`](@ref) spread it, so the rows of the result sum to the series the fold stored, to rounding.
 
 A fold that carries no Held Weights record raises. `pred.rd.X` is the **portfolio** series, not the asset returns, so a fold whose scheme set neither `wd` nor a `DriftedWeights` source keeps no matrix to split.
 
@@ -1241,7 +1295,7 @@ The constructor narrows `pred` to the concrete type of its folds with [`concrete
 
   - [`PredictionResult`](@ref)
   - [`PopulationPredictionResult`](@ref)
-  - [`predict(res::NonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref)
+  - [`predict(res::AbstractNonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref)
   - [`sort_by_measure`](@ref)
   - [`PredictionReturnsResult`](@ref)
   - [`Resume`](@ref)
@@ -1326,7 +1380,7 @@ const VecMPredRes = AbstractVector{<:MultiPeriodPredictionResult}
     compute(rd, pred.rd; broadcast)
     derived(mrd)
 end
-function expected_risk(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM,
+function expected_risk(sca::Option{<:AbstractScalariser}, r::BaseRM_VecBaseRM,
                        mpred::MultiPeriodPredictionResult; kwargs...)
     return realised_risk(sca, r, mpred.mrd.X; kwargs...)
 end
@@ -1432,11 +1486,11 @@ function PopulationPredictionResult(;
                                                                                                  0))::PopulationPredictionResult
     return PopulationPredictionResult(pred)
 end
-function expected_risk(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM, preds::VecMPredRes;
-                       kwargs...)
+function expected_risk(sca::Option{<:AbstractScalariser}, r::BaseRM_VecBaseRM,
+                       preds::VecMPredRes; kwargs...)
     return promoted_entries([expected_risk(sca, r, pred; kwargs...) for pred in preds])
 end
-function expected_risk(sca::Option{<:Scalariser}, r::BaseRM_VecBaseRM,
+function expected_risk(sca::Option{<:AbstractScalariser}, r::BaseRM_VecBaseRM,
                        ppred::PopulationPredictionResult; kwargs...)
     return promoted_entries([expected_risk(sca, r, p; kwargs...) for p in ppred.pred])
 end
@@ -1445,7 +1499,7 @@ end
 # does. The methods of a `PrRM`, which refuse a prediction, are positional too, so both forms
 # reach them.
 function expected_risk(r::BaseRM_VecBaseRM, p::Union{AbstractPredictionResult, VecMPredRes};
-                       sca::Option{<:Scalariser} = nothing, kwargs...)
+                       sca::Option{<:AbstractScalariser} = nothing, kwargs...)
     return expected_risk(sca, r, p; kwargs...)
 end
 """
@@ -1728,8 +1782,8 @@ function investable_fold_view(imsk::BitVector, w::VecNum_VecVecNum, rd::ReturnsR
     return investable_weights_view(imsk, w), port_opt_view(rd, findall(imsk)), fees
 end
 """
-    fold_fees(res::OptimisationResult, fees::Nothing, X::MatNum)
-    fold_fees(res::OptimisationResult, fees::Fees, X::MatNum)
+    fold_fees(res::AbstractOptimisationResult, fees::Nothing, X::MatNum)
+    fold_fees(res::AbstractOptimisationResult, fees::Fees, X::MatNum)
 
 Resolve the fee a fold-taking consumer charges: the result's own, or a caller's viewed at the result's Investable Mask.
 
@@ -1744,7 +1798,7 @@ Without the view, a per-asset rate on the full universe met the reduced weights 
 
 # Arguments
 
-  - `res::OptimisationResult`: The fold's optimisation result, carrying the mask and its own fee.
+  - `res::AbstractOptimisationResult`: The fold's optimisation result, carrying the mask and its own fee.
   - `fees`: A caller's [`Fees`](@ref) on the caller's universe, or `nothing` to charge the result's own.
   - `X`: The fold's expanded record, `observations × assets` on the caller's universe. Only its width is read.
 
@@ -1759,13 +1813,13 @@ Without the view, a per-asset rate on the full universe met the reduced weights 
   - [`investable_fold_view`](@ref)
   - [`result_investable_mask`](@ref)
 """
-function fold_fees(res::OptimisationResult, ::Nothing, ::MatNum)
+function fold_fees(res::AbstractOptimisationResult, ::Nothing, ::MatNum)
     return extract_fees(res, nothing)
 end
-function fold_fees(res::OptimisationResult, fees::Fees, X::MatNum)
+function fold_fees(res::AbstractOptimisationResult, fees::Fees, X::MatNum)
     return investable_fees_view(fees, result_investable_mask(res), X)
 end
 
 export PredictionResult, MultiPeriodPredictionResult, PopulationPredictionResult,
-       PredictionReturnsResult, predict, sort_by_measure
+       PredictionReturnsResult, predict, sort_by_measure, DriftDependentWeights
 public previous_weights

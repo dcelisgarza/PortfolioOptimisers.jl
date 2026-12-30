@@ -166,7 +166,7 @@ end
     w1 = res.w
     res = solve_ro(MaximumRatio(), (; ret = ArithmeticReturn(; ucs = box)))
     @test JuMP.lower_bound(res.model[:k]) ≈ 1e-4 * ohf / max(ohf, maximum(pr_ro.mu))
-    res = solve_ro(MaximumRatio(; kmin = 0.5), (; ret = ArithmeticReturn()))
+    res = solve_ro(MaximumRatio(; min_k = 0.5), (; ret = ArithmeticReturn()))
     @test JuMP.lower_bound(res.model[:k]) == 0.5
     # No portfolio beats the rate, so `k` lands on the floor.
     res = solve_ro(MaximumRatio(; rf = 1.0), (; ret = ArithmeticReturn()))
@@ -296,7 +296,7 @@ end
     ws = solve_ro(MaximumRatio(), (;)).w
     @test isapprox(solve_ro(MaximumRatio(), (;); r = Variance()).w, ws; atol = 1e-4)
     @test isapprox(solve_ro(MaximumRatio(), (;);
-                            r = Variance(; alg = QuadraticRiskExpression())).w, ws;
+                            r = Variance(; formulation = QuadraticRiskExpression())).w, ws;
                    atol = 1e-4)
 end
 

@@ -16,8 +16,8 @@ $(DocStringExtensions.FIELDS)
         clr::Option{<:AbstractClusteringResult},
         wb::Option{<:WeightBounds},
         fees::Option{<:Fees},
-        resi::AbstractVector{<:NonFiniteAllocationOptimisationResult},
-        reso::OptimisationResult,
+        resi::AbstractVector{<:AbstractNonFiniteAllocationOptimisationResult},
+        reso::AbstractOptimisationResult,
         cv::Option{<:OptCVE_Onl},
         scorer::Option{<:PredictionCrossValScorer},
         retcode::OptRetCode_VecOptRetCode,
@@ -34,7 +34,7 @@ The keyword constructor expands `w` from the investable universe to the full ass
 # Related
 
   - [`NestedClustered`](@ref)
-  - [`NonFiniteAllocationOptimisationResult`](@ref)
+  - [`AbstractNonFiniteAllocationOptimisationResult`](@ref)
   - [`StackingResult`](@ref)
   - [`investable_reduction`](@ref)
   - [`expand_investable_weights`](@ref)
@@ -45,7 +45,7 @@ The keyword constructor expands `w` from the investable universe to the full ass
   - $(ref_dict[:mlp1]) Section 7.6.
   - $(ref_dict[:cajas2025]) Sections 12.3.1 and 12.3.2.
 """
-@concrete struct NestedClusteredResult <: NonJuMPOptimisationResult
+@concrete struct NestedClusteredResult <: AbstractNonJuMPOptimisationResult
     """
     $(field_dict[:pr])
     """
@@ -101,8 +101,9 @@ The keyword constructor expands `w` from the investable universe to the full ass
     function NestedClusteredResult(pr::Option{<:AbstractPriorResult},
                                    clr::Option{<:AbstractClusteringResult},
                                    wb::Option{<:WeightBounds}, fees::Option{<:Fees},
-                                   resi::AbstractVector{<:NonFiniteAllocationOptimisationResult},
-                                   reso::OptimisationResult, cv::Option{<:OptCVE_Onl},
+                                   resi::AbstractVector{<:AbstractNonFiniteAllocationOptimisationResult},
+                                   reso::AbstractOptimisationResult,
+                                   cv::Option{<:OptCVE_Onl},
                                    scorer::Option{<:PredictionCrossValScorer},
                                    retcode::OptRetCode_VecOptRetCode, w::VecNum_VecVecNum,
                                    wl::Option{<:WL_VecWL}, imsk::Option{<:BitVector},
@@ -116,8 +117,8 @@ end
 function NestedClusteredResult(; pr::Option{<:AbstractPriorResult},
                                clr::Option{<:AbstractClusteringResult},
                                wb::Option{<:WeightBounds}, fees::Option{<:Fees},
-                               resi::AbstractVector{<:NonFiniteAllocationOptimisationResult},
-                               reso::OptimisationResult, cv::Option{<:OptCVE_Onl},
+                               resi::AbstractVector{<:AbstractNonFiniteAllocationOptimisationResult},
+                               reso::AbstractOptimisationResult, cv::Option{<:OptCVE_Onl},
                                scorer::Option{<:PredictionCrossValScorer},
                                retcode::OptRetCode_VecOptRetCode, w::VecNum_VecVecNum,
                                wl::Option{<:WL_VecWL} = nothing,
@@ -205,7 +206,7 @@ end
 """
     assert_internal_optimiser(opt::HierarchicalEqualRiskContribution)
     assert_internal_optimiser(opt::Union{HierarchicalRiskParity, SchurComplementHierarchicalRiskParity})
-    assert_internal_optimiser(opt::JuMPOptimisationEstimator)
+    assert_internal_optimiser(opt::AbstractJuMPOptimisationEstimator)
     assert_internal_optimiser(opt::VecOptE_Opt_TD)
     assert_internal_optimiser(opt::NestedClustered)
 
@@ -277,7 +278,7 @@ A precomputed risk contribution constraint states its rows over the full asset u
 function assert_rc_variance(::Any)::Nothing
     return nothing
 end
-function assert_rc_variance(opt::RiskJuMPOptimisationEstimator)::Nothing
+function assert_rc_variance(opt::AbstractRiskJuMPOptimisationEstimator)::Nothing
     if isa(opt.r, Variance)
         @argcheck(!isa(opt.r.rc, LinearConstraint),
                   "`rc` cannot be a `LinearConstraint` because there is no way to only consider items from a specific group and because this would break factor risk contribution")
@@ -321,7 +322,7 @@ function assert_rc_pl(opt::FactorRiskContribution)::Nothing
               ArgumentError("opt.frc_ple cannot be a precomputed AbstractPhylogenyConstraintResult, or a TimeDependent schedule whose entries or default hold one, in a nested optimiser; use an estimator instead"))
     return nothing
 end
-function assert_internal_optimiser(opt::JuMPOptimisationEstimator)::Nothing
+function assert_internal_optimiser(opt::AbstractJuMPOptimisationEstimator)::Nothing
     assert_rc_variance(opt)
     assert_rc_pl(opt)
     @argcheck(!holds_precomputed(opt.opt.lcse, LinearConstraint),
@@ -341,8 +342,8 @@ function assert_internal_optimiser(opt::VecOptE_Opt_TD)::Nothing
     return nothing
 end
 """
-    assert_external_optimiser(opt::ClusteringOptimisationEstimator)
-    assert_external_optimiser(opt::JuMPOptimisationEstimator)
+    assert_external_optimiser(opt::AbstractClusteringOptimisationEstimator)
+    assert_external_optimiser(opt::AbstractJuMPOptimisationEstimator)
     assert_external_optimiser(opt::RiskBudgetingOptimiser)
     assert_external_optimiser(opt::FactorRiskContribution)
     assert_external_optimiser(opt::VecOptE_Opt_TD)
@@ -377,7 +378,7 @@ The methods throw an `ArgumentError` otherwise.
   - [`assert_internal_optimiser`](@ref)
   - [`holds_precomputed`](@ref)
 """
-function assert_external_optimiser(opt::ClusteringOptimisationEstimator)::Nothing
+function assert_external_optimiser(opt::AbstractClusteringOptimisationEstimator)::Nothing
     assert_estimated_prior(opt.opt.pe, "opt.opt.pe")
     assert_internal_optimiser(opt)
     return nothing
@@ -549,7 +550,7 @@ function assert_estimated_prior(pe, name::AbstractString)::Nothing
               ArgumentError("$name cannot be a precomputed AbstractPriorResult, or a TimeDependent schedule whose entries or default hold one; use an estimator instead"))
     return nothing
 end
-function assert_external_optimiser(opt::JuMPOptimisationEstimator)::Nothing
+function assert_external_optimiser(opt::AbstractJuMPOptimisationEstimator)::Nothing
     #! Maybe results can be allowed with a warning. This goes for other stuff like bounds and threshold vectors. And then the optimisation can throw a domain error when it comes to using them.
     assert_estimated_prior(opt.opt.pe, "opt.opt.pe")
     assert_external_lcse(opt)
@@ -647,7 +648,7 @@ $(DocStringExtensions.FIELDS)
         opto::OptE_TD,
         cv::Option{<:OptCVE_Onl} = nothing,
         scorer::Option{<:PredictionCrossValScorer} = nothing,
-        wf::TD{<:WeightFinaliser} = IterativeWeightFinaliser(),
+        wf::TD{<:AbstractWeightFinaliser} = IterativeWeightFinaliser(),
         min_solved::TD{<:Real_CountFraction} = FractionOf(1),
         ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(),
         fb::TDO_Option{<:OptE_Opt} = nothing,
@@ -716,7 +717,7 @@ $(val_dict[:count_fraction_grid])
 
   - [`optimise`](@ref)
   - [`NestedClusteredResult`](@ref)
-  - [`ClusteringOptimisationEstimator`](@ref)
+  - [`AbstractClusteringOptimisationEstimator`](@ref)
   - [`HierarchicalRiskParity`](@ref)
   - [`Stacking`](@ref)
   - [`predict_outer_returns`](@ref)
@@ -730,7 +731,7 @@ $(val_dict[:count_fraction_grid])
   - $(ref_dict[:mlp1]) Section 7.6.
   - $(ref_dict[:cajas2025]) Sections 12.3.1 and 12.3.2.
 """
-@propagatable @concrete struct NestedClustered <: ClusteringOptimisationEstimator
+@propagatable @concrete struct NestedClustered <: AbstractClusteringOptimisationEstimator
     """
     $(field_dict[:pe])
     """
@@ -800,7 +801,7 @@ $(val_dict[:count_fraction_grid])
                              sets::TD_Option{<:UniverseSets}, opti::OptE_TD, opto::OptE_TD,
                              cv::Option{<:OptCVE_Onl},
                              scorer::Option{<:PredictionCrossValScorer},
-                             wf::TD{<:WeightFinaliser},
+                             wf::TD{<:AbstractWeightFinaliser},
                              min_solved::TD{<:Real_CountFraction},
                              ex::FLoops.Transducers.Executor, fb::TDO_Option{<:OptE_Opt},
                              strict::Bool, pcol::AbstractPanelCollapseAlgorithm,
@@ -847,7 +848,7 @@ function NestedClustered(; pe::Onl{<:TD{<:PrE_Pr}} = EmpiricalPrior(),
                          sets::TD_Option{<:UniverseSets} = nothing, opti::OptE_TD,
                          opto::OptE_TD, cv::Option{<:OptCVE_Onl} = nothing,
                          scorer::Option{<:PredictionCrossValScorer} = nothing,
-                         wf::TD{<:WeightFinaliser} = IterativeWeightFinaliser(),
+                         wf::TD{<:AbstractWeightFinaliser} = IterativeWeightFinaliser(),
                          min_solved::TD{<:Real_CountFraction} = FractionOf(1),
                          ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(),
                          fb::TDO_Option{<:OptE_Opt} = nothing, strict::Bool = false,
@@ -1100,9 +1101,9 @@ Run the nested clustered optimisation.
   - [`NestedClusteredResult`](@ref)
   - [`optimise`](@ref)
 """
-function _optimise(nco::NestedClustered, rd::Option{<:ReturnsResult};
-                   str_names::Bool = false, save::Bool = true,
-                   rmsk::Option{BitVector} = nothing, kwargs...)
+function optimise_once(nco::NestedClustered, rd::Option{<:ReturnsResult};
+                       str_names::Bool = false, save::Bool = true,
+                       rmsk::Option{BitVector} = nothing, kwargs...)
     nco = reset_time_dependent_estimator(nco)
     pr = prior(nco.pe, rd)
     # A weight and a fee take the element type of the returns.
@@ -1144,10 +1145,10 @@ function _optimise(nco::NestedClustered, rd::Option{<:ReturnsResult};
     rwf = distance_reader_call(fit_finaliser_readers, wf, pr, rdr, nco.strict)
     if clr isa DistanceReaderRefusalError || rwf isa DistanceReaderRefusalError
         err = clr isa DistanceReaderRefusalError ? clr : rwf
-        return _optimise(rebuild_struct(nco0, (; pe = pr0)), rd; str_names = str_names,
-                         save = save,
-                         rmsk = distance_reader_refusal_mask(err, imsk, rd, nco0.strict),
-                         kwargs...)
+        return optimise_once(rebuild_struct(nco0, (; pe = pr0)), rd; str_names = str_names,
+                             save = save,
+                             rmsk = distance_reader_refusal_mask(err, imsk, rd,
+                                                                 nco0.strict), kwargs...)
     end
     assert_clustering_universe(clr, size(X, 2))
     idx = assignments(clr)
@@ -1156,7 +1157,7 @@ function _optimise(nco::NestedClustered, rd::Option{<:ReturnsResult};
     opto = _update_asset_sets(nco, synthetic_asset_names(clr.k)).opto
     wi = zeros(Tf, size(X, 2), clr.k)
     opti = nco.opti
-    resi = Vector{NonFiniteAllocationOptimisationResult}(undef, clr.k)
+    resi = Vector{AbstractNonFiniteAllocationOptimisationResult}(undef, clr.k)
     FLoops.@floop nco.ex for (i, cl) in pairs(cls)
         optic = port_opt_view(opti, cl, X)
         rdc = port_opt_view(rdr, cl)

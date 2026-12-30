@@ -1,5 +1,5 @@
 ```@meta
-Description = "Cross-Sectional Regression Diagnostics (a), public API of PortfolioOptimisers.jl: cs_gram, cs_regression_t_stats, cs_regression_t_stat_exceedance_rate, …"
+Description = "Cross-Sectional Regression Diagnostics (a), public API of PortfolioOptimisers.jl: cross_sectional_gram, cross_sectional_regression_t_stats, …"
 ```
 
 # [Cross-Sectional Regression Diagnostics (a)](@id api-cross-sectional-regression-diagnostics)
@@ -7,11 +7,11 @@ Description = "Cross-Sectional Regression Diagnostics (a), public API of Portfol
 ## Functions
 
 ```@docs
-cs_gram
-cs_regression_t_stats
-cs_regression_t_stat_exceedance_rate
-cs_regression_r2
-cs_regression_adjusted_r2
-cs_regression_aic
-cs_regression_bic
+cross_sectional_gram
+cross_sectional_regression_t_stats
+cross_sectional_regression_t_stat_exceedance_rate
+cross_sectional_regression_r2(B::Arr3Num, f::MatNum, eps::MatNum, w::Option{<:MatNum} = nothing)
+cross_sectional_regression_adjusted_r2
+cross_sectional_regression_aic
+cross_sectional_regression_bic
 ```

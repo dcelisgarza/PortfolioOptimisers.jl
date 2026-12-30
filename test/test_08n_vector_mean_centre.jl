@@ -37,7 +37,7 @@ function vector_mean_sample(T, N)
 end
 # A shrinkage whose covariance has an inverse on a square sample too.
 function vector_mean_shrunk(alg; me = SimpleExpectedReturns())
-    return ShrunkExpectedReturns(; me = me, alg = alg,
+    return ShrunkExpectedReturns(; me = me, shr = alg,
                                  ce = LinearShrinkage(DiagonalUnequalVariance(), 0.5))
 end
 # Every expected returns estimator of the library. The ones that need more observations than
@@ -68,13 +68,13 @@ function vector_mean_slots()
     mp = MatrixProcessing(; pdm = nothing)
     sk(e, X; kwargs...) = first(coskewness(e, X; kwargs...))
     return ((me -> Covariance(; me = me), cov),
-            (me -> Covariance(; me = me, alg = SemiMoment()), cov),
+            (me -> Covariance(; me = me, deviation = DownsideDeviation()), cov),
             (me -> SimpleVariance(; me = me), var),
             (me -> Coskewness(; me = me, mp = mp), sk),
-            (me -> Coskewness(; me = me, mp = mp, alg = SemiMoment()), sk),
+            (me -> Coskewness(; me = me, mp = mp, deviation = DownsideDeviation()), sk),
             (me -> Cokurtosis(; me = me, mp = mp), cokurtosis),
-            (me -> Cokurtosis(; me = me, mp = mp, alg = SemiMoment()), cokurtosis),
-            (me -> GerberCovariance(; me = me, pdm = nothing), cov),
+            (me -> Cokurtosis(; me = me, mp = mp, deviation = DownsideDeviation()),
+             cokurtosis), (me -> GerberCovariance(; me = me, pdm = nothing), cov),
             (me -> GerberCovariance(; ve = SimpleVariance(; me = me), pdm = nothing), cov),
             (me -> GerberIQCovariance(; me = me, pdm = nothing), cov),
             (me -> SmythBrobyCovariance(; me = me, pdm = nothing), cov))
@@ -99,7 +99,7 @@ end
     arms = (SimpleExpectedReturns(; w = w), SimpleExpectedReturns(; cvg = cvg),
             SimpleExpectedReturns(; cvg = cvg, w = w), MedianExpectedReturns(; w = w),
             EquilibriumExpectedReturns(; w = fill(0.2, 6), l = 2.5),
-            PriceLevelExpectedReturns(; alg = ExponentialMovingAverage()),
+            PriceLevelExpectedReturns(; stat = ExponentialMovingAverage()),
             WindowedExpectedReturns(; me = ew, rule = SeedWindow()))
     # An `Online` estimator reads the rows of this buffer.
     online = VMC.update_online_estimator(Online(SimpleExpectedReturns()))
@@ -208,9 +208,10 @@ end
             Xt = permutedims(X)
             v = 0.001 .* collect(1:size(X, 2))
             row, col = reshape(v, 1, :), reshape(v, :, 1)
-            for (e, f) in ((Covariance(), cov), (Covariance(; alg = SemiMoment()), cov),
-                           (SimpleVariance(), var), (Cokurtosis(), cokurtosis),
-                           (GerberCovariance(), cov), (GerberIQCovariance(), cov))
+            for (e, f) in
+                ((Covariance(), cov), (Covariance(; deviation = DownsideDeviation()), cov),
+                 (SimpleVariance(), var), (Cokurtosis(), cokurtosis),
+                 (GerberCovariance(), cov), (GerberIQCovariance(), cov))
                 @test f(e, X; mean = v) == f(e, X; mean = row)
             end
             w = AnalyticWeights(collect(eweights(1:size(X, 1), 0.1; scale = true)))
@@ -234,8 +235,8 @@ end
     @testset "The sample mean of a shrinkage" begin
         for X in (tall, square),
             alg in (JamesStein(), BayesStein(), BodnarOkhrinParolya(),
-                    JamesStein(; tgt = VolatilityWeighted()),
-                    BayesStein(; tgt = MeanSquaredError()))
+                    JamesStein(; target = VolatilityWeighted()),
+                    BayesStein(; target = MeanSquaredError()))
 
             if X === square && alg isa BodnarOkhrinParolya
                 continue

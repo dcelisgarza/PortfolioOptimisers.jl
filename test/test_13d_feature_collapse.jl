@@ -326,7 +326,7 @@ end
         for (mk, weights_of) in ((mk_st, stacked_wi), (mk_nco, clustered_wi))
             for (rd, Zsrc, sq) in
                 ((rd_r, Zr, false), (rd_sq, Zsq, true), (rd_3d, Z3, false))
-                ro = RecordingDistance(FeatureDistance(; alg = StackObservations()))
+                ro = RecordingDistance(FeatureDistance(; collapse = StackObservations()))
                 res = optimise(mk(ro), rd)
                 @test isapprox(sum(res.w), 1)
                 @test length(ro.seen) == 1
@@ -348,7 +348,7 @@ end
         to the most recent fold.
         =#
         n_folds = 3
-        cvopt = KFold(; n = n_folds)
+        cvopt = KFold(; n_folds = n_folds)
         mk_st(de) = Stacking(;
                              opti = [plain_hrp(),
                                      HierarchicalEqualRiskContribution(;
@@ -360,7 +360,7 @@ end
                                      ex = seq)
         for mk in (mk_st, mk_nco)
             for (rd, nfeat) in ((rd_r, K), (rd_3d, K))
-                ro = RecordingDistance(FeatureDistance(; alg = StackObservations()))
+                ro = RecordingDistance(FeatureDistance(; collapse = StackObservations()))
                 res = optimise(mk(ro), rd)
                 @test isapprox(sum(res.w), 1)
                 Zo = ro.seen[1]
@@ -372,7 +372,7 @@ end
 
             # A static source is constant within each fold and changes at the boundaries:
             # one distinct feature row per fold, per synthetic asset.
-            ro = RecordingDistance(FeatureDistance(; alg = StackObservations()))
+            ro = RecordingDistance(FeatureDistance(; collapse = StackObservations()))
             optimise(mk(ro), rd_r)
             Zo = ro.seen[1]
             for i in axes(Zo, 1)
@@ -385,8 +385,8 @@ end
         sz = size(rd_r.X)
         rd_nf = ReturnsResult(; nx = rd_r.nx, X = rd_r.X, ts = rd_r.ts,
                               pnl = AssetPanel(; amsk = trues(sz), emsk = trues(sz)))
-        nco = NestedClustered(; opti = plain_hrp(), opto = plain_hrp(), cv = KFold(; n = 3),
-                              ex = seq)
+        nco = NestedClustered(; opti = plain_hrp(), opto = plain_hrp(),
+                              cv = KFold(; n_folds = 3), ex = seq)
         res = optimise(nco, rd_nf)
         # The panel holds no field, so no outer problem reads it: the answer is the one of
         # the same data with no panel at all.
@@ -429,7 +429,7 @@ end
                                                                                         cle = ClustersEstimator(;
                                                                                                                 ce = cec,
                                                                                                                 de = rm))),
-                              cv = KFold(; n = 3), ex = seq)
+                              cv = KFold(; n_folds = 3), ex = seq)
         resm = optimise(ncm, rd_m)
         @test assignments(resm.clr) == [1, 2, 2, 2, 1, 2, 2, 2]
         po = only(rm.rds).pnl
@@ -454,8 +454,8 @@ end
         real universe depending on whether `cv` was set. That is the assertion below, and
         it is a deliberate behaviour change from `T x N x nassets`.
         =#
-        cvopt = KFold(; n = 3)
-        ro = RecordingDistance(FeatureDistance(; alg = StackObservations()))
+        cvopt = KFold(; n_folds = 3)
+        ro = RecordingDistance(FeatureDistance(; collapse = StackObservations()))
         st = Stacking(;
                       opti = [plain_hrp(),
                               HierarchicalEqualRiskContribution(;
@@ -479,7 +479,7 @@ end
         feature axis per cluster and there was nothing to stack them against. The seam has
         the full universe legitimately in scope, so it never faces that mismatch.
         =#
-        rn = RecordingDistance(FeatureDistance(; alg = StackObservations()))
+        rn = RecordingDistance(FeatureDistance(; collapse = StackObservations()))
         nco = NestedClustered(; cle = ClustersEstimator(; de = FeatureDistance()),
                               opti = plain_hrp(), opto = hrp_of(rn), cv = cvopt, ex = seq)
         res = optimise(nco, rd_sq)
@@ -500,7 +500,7 @@ end
         end
         rd_3dsq = ReturnsResult(; nx = nx, X = X, nf = nf, F = F, ts = ts,
                                 pnl = sqpanel(nx, Z3sq))
-        r3 = RecordingDistance(FeatureDistance(; alg = StackObservations()))
+        r3 = RecordingDistance(FeatureDistance(; collapse = StackObservations()))
         nco3 = NestedClustered(; cle = ClustersEstimator(; de = FeatureDistance()),
                                opti = plain_hrp(), opto = hrp_of(r3), cv = cvopt, ex = seq)
         optimise(nco3, rd_3dsq)
@@ -522,7 +522,7 @@ end
         `≈`, not bit-for-bit: the seam contracts the whole universe at once where the
         non-`cv` path is called per fold, and gemm reassociation makes the last bits differ.
         =#
-        cv = KFold(; n = 3)
+        cv = KFold(; n_folds = 3)
         test_idx = PO.split(cv, rd_r).test_idx
         cls = [[1, 2, 3, 4], [5, 6, 7, 8]]
         herc() = HierarchicalEqualRiskContribution(;
@@ -605,7 +605,7 @@ end
         nothing to match, and a time-varying feature matrix cannot say which observation
         each fold's observations are. That is refused, loudly and by name.
         =#
-        cv = KFold(; n = 3)
+        cv = KFold(; n_folds = 3)
         herc() = HierarchicalEqualRiskContribution(;
                                                    opt = HierarchicalOptimiser(; slv = slv))
         rd_3d_nots = ReturnsResult(; nx = nx, X = X, nf = nf, F = F,
@@ -646,15 +646,16 @@ end
         The invariant predates this map; nothing ever stated it. It matters most on the
         combinatorial path, where each sub-portfolio's `scorer` picks a path independently.
         =#
-        p3 = PO.cross_val_predict(plain_hrp(), rd_r, KFold(; n = 3); ex = seq)
-        p4 = PO.cross_val_predict(plain_hrp(), rd_r, KFold(; n = 4); ex = seq)
+        p3 = PO.cross_val_predict(plain_hrp(), rd_r, KFold(; n_folds = 3); ex = seq)
+        p4 = PO.cross_val_predict(plain_hrp(), rd_r, KFold(; n_folds = 4); ex = seq)
         @test_throws DimensionMismatch PO.rebuild_returns_result(rd_r, [p3, p4],
                                                                  PO.FullUniverse(),
                                                                  RenormaliseActive())
 
         # Same number of folds, different rows in them.
         pw = PO.cross_val_predict(plain_hrp(), rd_r, IndexWalkForward(60, 63); ex = seq)
-        pk = PO.cross_val_predict(plain_hrp(), rd_r, KFold(; n = length(pw.pred)); ex = seq)
+        pk = PO.cross_val_predict(plain_hrp(), rd_r, KFold(; n_folds = length(pw.pred));
+                                  ex = seq)
         @test_throws DimensionMismatch PO.rebuild_returns_result(rd_r, [pw, pk],
                                                                  PO.FullUniverse(),
                                                                  RenormaliseActive())
@@ -771,7 +772,7 @@ end
         hold data, weighted by those weights.
         =#
         function outer_features(rd)
-            ro = RecordingDistance(FeatureDistance(; alg = StackObservations()))
+            ro = RecordingDistance(FeatureDistance(; collapse = StackObservations()))
             nco = NestedClustered(; opti = plain_hrp(), opto = hrp_of(ro), ex = seq)
             res = optimise(nco, rd)
             idx = assignments(res.clr)
@@ -925,8 +926,8 @@ end
         # Four optimisations whose outer problem reads the collapsed panel: each
         # meta-optimiser, with and without cross-validation. The cash rule divides by
         # nothing, so its fit is the reference that each mask and each rule must equal.
-        cvopt = KFold(; n = 3)
-        outer() = hrp_of(FeatureDistance(; alg = StackObservations()))
+        cvopt = KFold(; n_folds = 3)
+        outer() = hrp_of(FeatureDistance(; collapse = StackObservations()))
         function metas(pcol)
             return [NestedClustered(; cle = ClustersEstimator(; de = FeatureDistance()),
                                     opti = plain_hrp(), opto = outer(), pcol = pcol,
@@ -970,8 +971,9 @@ end
                              ce = Covariance(; cvg = cvg))
         cls = [[1], collect(2:N)]
         u = PO.ClusterUniverse(cls)
-        preds = [PO.cross_val_predict(InverseVolatility(; pe = pec), rdm, KFold(; n = 4);
-                                      cols = cl, ex = seq) for cl in cls]
+        preds = [PO.cross_val_predict(InverseVolatility(; pe = pec), rdm,
+                                      KFold(; n_folds = 4); cols = cl, ex = seq)
+                 for cl in cls]
         rows = PO.fold_row_indices(rdm, preds[1].pred)
         for alg in (RenormaliseActive(), InactiveAsCash())
             ro = PO.rebuild_returns_result(rdm, preds, u, alg)
@@ -1014,7 +1016,7 @@ end
         for pnl in (nothing, rectpanel(nf, Zr))
             rdn = ReturnsResult(; nx = nx, X = X, iv = ivn, ivpa = collect(1.0:N),
                                 pnl = pnl)
-            preds = [PO.cross_val_predict(InverseVolatility(), rdn, KFold(; n = 4);
+            preds = [PO.cross_val_predict(InverseVolatility(), rdn, KFold(; n_folds = 4);
                                           cols = cl, ex = seq) for cl in cls]
             rows = [p.idx for p in preds[1].pred]
             ros = map((RenormaliseActive(), InactiveAsCash())) do alg
@@ -1038,8 +1040,8 @@ end
         end
         # A fold that records no rows cannot collapse again, and says so.
         rdn = ReturnsResult(; nx = nx, X = X, iv = ivn)
-        preds = [PO.cross_val_predict(InverseVolatility(), rdn, KFold(; n = 4); cols = cl,
-                                      ex = seq) for cl in cls]
+        preds = [PO.cross_val_predict(InverseVolatility(), rdn, KFold(; n_folds = 4);
+                                      cols = cl, ex = seq) for cl in cls]
         bare = [MultiPeriodPredictionResult(;
                                             pred = [PredictionResult(; res = p.res,
                                                                      rd = p.rd, hw = p.hw)
@@ -1073,15 +1075,15 @@ end
         @test_throws MethodError PredictionReturnsResult(; nx = ["_1"], X = Xf,
                                                          pnl = matrix_panel(["a", "b"], Zf))
         # Nothing is lost: the seam reaches every fold's weights and rows through `pred`.
-        pred = PO.cross_val_predict(plain_hrp(), rd_3d, KFold(; n = 3); ex = seq)
+        pred = PO.cross_val_predict(plain_hrp(), rd_3d, KFold(; n_folds = 3); ex = seq)
         @test length(pred.pred) == 3
         @test all(p -> isa(p.res.w, AbstractVector{<:Real}), pred.pred)
         @test all(p -> !isnothing(p.rd.ts), pred.pred)
         @test PO.fold_row_indices(rd_3d, pred.pred) ==
-              PO.split(KFold(; n = 3), rd_3d).test_idx
+              PO.split(KFold(; n_folds = 3), rd_3d).test_idx
         # A static carrier has no observation axis to locate, so the recovery is a no-op
         # there -- which is why that shape never asks for a clock at all.
-        pred_r = PO.cross_val_predict(plain_hrp(), rd_r, KFold(; n = 3); ex = seq)
+        pred_r = PO.cross_val_predict(plain_hrp(), rd_r, KFold(; n_folds = 3); ex = seq)
         @test PO.fold_row_indices(rd_r, pred_r.pred) == fill(Colon(), 3)
         @test PO.fold_feature_anchors(rd_r, pred_r.pred) ==
               [length(p.rd.X) for p in pred_r.pred]

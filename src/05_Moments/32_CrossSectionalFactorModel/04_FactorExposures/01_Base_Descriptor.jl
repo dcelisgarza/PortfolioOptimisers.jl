@@ -129,7 +129,7 @@ Every Descriptor Estimator reads its Panel Fields through this function, and so 
 
 ```jldoctest
 julia> pnl = asset_panel([NumericPanelInput(; name = "mcap", vals = [1.0 2.0; NaN 4.0],
-                                            alg = ForwardPanelFill(; val = 0.0)),
+                                            fill = ForwardPanelFill(; val = 0.0)),
                           NumericPanelInput(; name = "debt", vals = [0.5 1.0; 1.5 2.0])];
                          amsk = [true false; true true], emsk = [true false; true true]);
 

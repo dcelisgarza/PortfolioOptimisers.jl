@@ -2,7 +2,7 @@ include(joinpath(@__DIR__, "test18_setup.jl"))
 
 @testset "Scalarisers" begin
     opt = JuMPOptimiser(; pe = pr, slv = slv)
-    r = [StandardDeviation(), LowOrderMoment(; alg = MeanAbsoluteDeviation())]
+    r = [StandardDeviation(), LowOrderMoment(; moment = MeanAbsoluteDeviation())]
     w0_1 = optimise(MeanRisk(; r = r[1], opt = opt), rd).w
     w0_2 = optimise(MeanRisk(; r = r[2], opt = opt), rd).w
 
@@ -36,9 +36,9 @@ end
 @testset "Arithmetic return uncertainty set" begin
     rng = StableRNG(123456789)
     ucs1 = mu_ucs(NormalUncertaintySet(; pe = EmpiricalPrior(), rng = rng,
-                                       alg = BoxUncertaintySetAlgorithm()), pr.X)
+                                       shape = BoxUncertaintySetAlgorithm()), pr.X)
     ucs2 = mu_ucs(NormalUncertaintySet(; pe = EmpiricalPrior(), rng = rng,
-                                       alg = EllipsoidalUncertaintySetAlgorithm()), pr.X)
+                                       shape = EllipsoidalUncertaintySetAlgorithm()), pr.X)
     ucss = [ucs1, ucs2]
     objs = [MinimumRisk(), MaximumRatio(; rf = rf), MaximumReturn()]
     df = CSV.read(joinpath(@__DIR__, "./assets/MeanRiskUncertainty.csv.gz"), DataFrame)
@@ -67,18 +67,18 @@ end
     # level of a return `Frontier` and an anchor of a centring read the value that the
     # bound row holds, and not the nominal `mu'w`.
     l1e = CharacteristicUncertaintySet(; pe = EmpiricalPrior(),
-                                       alg = L1UncertaintySetAlgorithm(;
-                                                                       method = ActiveAssetsUncertaintyAlgorithm(;
-                                                                                                                 active = CountOf(5))))
+                                       shape = L1UncertaintySetAlgorithm(;
+                                                                         radius = ActiveAssetsUncertaintyAlgorithm(;
+                                                                                                                   active = CountOf(5))))
     l1 = mu_ucs(l1e, rd)
     nue(alg) = NormalUncertaintySet(; pe = EmpiricalPrior(), rng = StableRNG(2185),
-                                    alg = alg)
+                                    shape = alg)
     sets = (mu_ucs(nue(BoxUncertaintySetAlgorithm()), pr.X),
             mu_ucs(nue(EllipsoidalUncertaintySetAlgorithm()), pr.X), l1,
             SignedL1UncertaintySet(; ep = 0.01, en = 0.02, sd = sqrt.(diag(pr.sigma))),
             mu_ucs(NormalUncertaintySet(;
-                                        alg = NormBallUncertaintySetAlgorithm(;
-                                                                              diagonal = false)),
+                                        shape = NormBallUncertaintySetAlgorithm(;
+                                                                                diagonal = false)),
                    pr.X))
     for ucs in sets
         ret = ArithmeticReturn(; ucs = ucs)
@@ -104,7 +104,8 @@ end
     pure = optimise(MeanRisk(; r = NoRisk(), obj = MaximumReturn(),
                              opt = JuMPOptimiser(; pe = pr, slv = slv, ret = ret_l1)))
     rt_top = JuMP.objective_value(pure.model)
-    w_min = optimise(MeanRisk(; opt = JuMPOptimiser(; pe = pr, slv = slv, ret = ret_l1))).w
+    min_risk_w = optimise(MeanRisk(;
+                                   opt = JuMPOptimiser(; pe = pr, slv = slv, ret = ret_l1))).w
     for u in (l1, l1e)
         ret = ArithmeticReturn(; ucs = u,
                                settings = JuMPReturnsSettings(; lb = Frontier(; N = 3)))
@@ -115,28 +116,28 @@ end
         @test isapprox(rts[end], rt_top; rtol = 1e-6)
         # The first level is the worst case of the minimum-risk portfolio, and the point
         # meets it. The variance is flat at its minimum, so the point can hold a small slack.
-        @test rts[1] >= expected_return(ret_l1, w_min, pr) - 1e-8
+        @test rts[1] >= expected_return(ret_l1, min_risk_w, pr) - 1e-8
         @test issorted(rts)
     end
     # Each anchor of a centring is a value of the expression that its model bounds. Both
     # models keep the sets, so each anchor is the worst case over the sets.
     sus = sigma_ucs(nue(BoxUncertaintySetAlgorithm()), pr.X)
     usv = UncertaintySetVariance(; ucs = sus)
-    for alg in (UnconstrainedNearOptimalCentering(), ConstrainedNearOptimalCentering())
-        noc = NearOptimalCentering(; alg = alg, r = usv,
-                                   opt = JuMPOptimiser(; pe = pr, slv = slv, ret = ret_l1))
-        s = PortfolioOptimisers.near_optimal_centering_setup(noc, rd)
+    for alg in (UnconstrainedNearOptimalCentring(), ConstrainedNearOptimalCentring())
+        noc = NearOptimalCentring(; constraints = alg, r = usv,
+                                  opt = JuMPOptimiser(; pe = pr, slv = slv, ret = ret_l1))
+        s = PortfolioOptimisers.near_optimal_centring_setup(noc, rd)
         rk = s.rk_opt - s.rk_delta
         rt = s.rt_opt + s.rt_delta
-        @test isapprox(rk, expected_risk(usv, s.w_opt, pr); rtol = 1e-10)
-        @test isapprox(rt, expected_return(ret_l1, s.w_opt, pr); rtol = 1e-10)
-        @test rk > expected_risk(Variance(), s.w_opt, pr)
-        @test rt < LinearAlgebra.dot(pr.mu, s.w_opt)
+        @test isapprox(rk, expected_risk(usv, s.opt_w, pr); rtol = 1e-10)
+        @test isapprox(rt, expected_return(ret_l1, s.opt_w, pr); rtol = 1e-10)
+        @test rk > expected_risk(Variance(), s.opt_w, pr)
+        @test rt < LinearAlgebra.dot(pr.mu, s.opt_w)
         @test s.r isa UncertaintySetVariance && s.opt.ret.ucs isa L1UncertaintySet
     end
     # The removed `ucs_flag` is not a keyword.
-    @test_throws MethodError NearOptimalCentering(; ucs_flag = false, r = usv,
-                                                  opt = JuMPOptimiser(; pe = pr, slv = slv))
+    @test_throws MethodError NearOptimalCentring(; ucs_flag = false, r = usv,
+                                                 opt = JuMPOptimiser(; pe = pr, slv = slv))
 end
 
 @testset "Weight bounds" begin
@@ -525,7 +526,7 @@ end
     obj = MaximumRatio()
     # On the lift with the corner `k` the relaxation is tight here, so the shares of the
     # returned weights meet the rows.
-    r = Variance(; rc = lcs, ratio_alg = LinearRatio())
+    r = Variance(; rc = lcs, ratio_formulation = LinearRatio())
     res = optimise(MeanRisk(; obj = obj, opt = opt, r = r))
     rkc = risk_contribution(factory(r, pr, slv), res.w, pr)
     rkc = rkc / sum(rkc)
@@ -569,50 +570,55 @@ end
     opt = JuMPOptimiser(; pe = pr, slv = slv)
     mip_opt = JuMPOptimiser(; pe = pr, slv = mip_slv)
     rs1 = [LowOrderMoment(; mu = 0),
-           LowOrderMoment(; mu = 0, alg = MeanAbsoluteDeviation()),
-           LowOrderMoment(; mu = 0, alg = SecondMoment(; alg1 = SemiMoment())),
-           LowOrderMoment(; mu = 0, alg = SecondMoment()),
+           LowOrderMoment(; mu = 0, moment = MeanAbsoluteDeviation()),
            LowOrderMoment(; mu = 0,
-                          alg = SecondMoment(; alg1 = SemiMoment(),
-                                             alg2 = SOCRiskExpression())),
-           LowOrderMoment(; mu = 0, alg = SecondMoment(; alg2 = SOCRiskExpression())),
+                          moment = SecondMoment(; deviation = DownsideDeviation())),
+           LowOrderMoment(; mu = 0, moment = SecondMoment()),
            LowOrderMoment(; mu = 0,
-                          alg = SecondMoment(; alg1 = SemiMoment(),
-                                             alg2 = RSOCRiskExpression())),
-           LowOrderMoment(; mu = 0, alg = SecondMoment(; alg2 = RSOCRiskExpression())),
+                          moment = SecondMoment(; deviation = DownsideDeviation(),
+                                                formulation = SOCRiskExpression())),
            LowOrderMoment(; mu = 0,
-                          alg = SecondMoment(; alg1 = SemiMoment(),
-                                             alg2 = QuadraticRiskExpression())),
-           LowOrderMoment(; mu = 0, alg = SecondMoment(; alg2 = QuadraticRiskExpression())),
+                          moment = SecondMoment(; formulation = SOCRiskExpression())),
+           LowOrderMoment(; mu = 0,
+                          moment = SecondMoment(; deviation = DownsideDeviation(),
+                                                formulation = RSOCRiskExpression())),
+           LowOrderMoment(; mu = 0,
+                          moment = SecondMoment(; formulation = RSOCRiskExpression())),
+           LowOrderMoment(; mu = 0,
+                          moment = SecondMoment(; deviation = DownsideDeviation(),
+                                                formulation = QuadraticRiskExpression())),
+           LowOrderMoment(; mu = 0,
+                          moment = SecondMoment(; formulation = QuadraticRiskExpression())),
            ConditionalValueatRisk(), EntropicValueatRisk(), ConditionalValueatRiskRange(),
            EntropicValueatRiskRange(),
            DistributionallyRobustConditionalValueatRisk(; l = 1e-1, r = 1e-3),
            DistributionallyRobustConditionalValueatRiskRange(; l_a = 1e-1, r_a = 1e-3,
                                                              l_b = 1e-1, r_b = 1e-3),
            ValueatRisk(), ValueatRiskRange(),
-           ValueatRisk(; alg = DistributionValueatRisk()),
-           ValueatRiskRange(; alg = DistributionValueatRisk()), DrawdownatRisk(),
-           LowOrderMoment(; mu = 0, alg = EvenMoment()),
-           LowOrderMoment(; mu = 0, alg = EvenMoment(; alg = SemiMoment()))]
+           ValueatRisk(; formulation = DistributionValueatRisk()),
+           ValueatRiskRange(; formulation = DistributionValueatRisk()), DrawdownatRisk(),
+           LowOrderMoment(; mu = 0, moment = EvenMoment()),
+           LowOrderMoment(; mu = 0, moment = EvenMoment(; deviation = DownsideDeviation()))]
     rs2 = [LowOrderMoment(; mu = 0, w = wp),
-           LowOrderMoment(; mu = 0, w = wp, alg = MeanAbsoluteDeviation()),
-           LowOrderMoment(; mu = 0, w = wp, alg = SecondMoment(; alg1 = SemiMoment())),
-           LowOrderMoment(; mu = 0, w = wp, alg = SecondMoment()),
+           LowOrderMoment(; mu = 0, w = wp, moment = MeanAbsoluteDeviation()),
            LowOrderMoment(; mu = 0, w = wp,
-                          alg = SecondMoment(; alg1 = SemiMoment(),
-                                             alg2 = SOCRiskExpression())),
+                          moment = SecondMoment(; deviation = DownsideDeviation())),
+           LowOrderMoment(; mu = 0, w = wp, moment = SecondMoment()),
            LowOrderMoment(; mu = 0, w = wp,
-                          alg = SecondMoment(; alg2 = SOCRiskExpression())),
+                          moment = SecondMoment(; deviation = DownsideDeviation(),
+                                                formulation = SOCRiskExpression())),
            LowOrderMoment(; mu = 0, w = wp,
-                          alg = SecondMoment(; alg1 = SemiMoment(),
-                                             alg2 = RSOCRiskExpression())),
+                          moment = SecondMoment(; formulation = SOCRiskExpression())),
            LowOrderMoment(; mu = 0, w = wp,
-                          alg = SecondMoment(; alg2 = RSOCRiskExpression())),
+                          moment = SecondMoment(; deviation = DownsideDeviation(),
+                                                formulation = RSOCRiskExpression())),
            LowOrderMoment(; mu = 0, w = wp,
-                          alg = SecondMoment(; alg1 = SemiMoment(),
-                                             alg2 = QuadraticRiskExpression())),
+                          moment = SecondMoment(; formulation = RSOCRiskExpression())),
            LowOrderMoment(; mu = 0, w = wp,
-                          alg = SecondMoment(; alg2 = QuadraticRiskExpression())),
+                          moment = SecondMoment(; deviation = DownsideDeviation(),
+                                                formulation = QuadraticRiskExpression())),
+           LowOrderMoment(; mu = 0, w = wp,
+                          moment = SecondMoment(; formulation = QuadraticRiskExpression())),
            ConditionalValueatRisk(; w = wp), EntropicValueatRisk(; w = wp),
            ConditionalValueatRiskRange(; w = wp), EntropicValueatRiskRange(; w = wp),
            DistributionallyRobustConditionalValueatRisk(; l = 1e-1, r = 1e-3, w = wp),
@@ -620,10 +626,12 @@ end
                                                              l_b = 1e-1, r_b = 1e-3,
                                                              w = wp), ValueatRisk(; w = wp),
            ValueatRiskRange(; w = wp),
-           ValueatRisk(; alg = DistributionValueatRisk(), w = wp),
-           ValueatRiskRange(; alg = DistributionValueatRisk(), w = wp),
-           DrawdownatRisk(; w = wp), LowOrderMoment(; mu = 0, w = wp, alg = EvenMoment()),
-           LowOrderMoment(; mu = 0, w = wp, alg = EvenMoment(; alg = SemiMoment()))]
+           ValueatRisk(; formulation = DistributionValueatRisk(), w = wp),
+           ValueatRiskRange(; formulation = DistributionValueatRisk(), w = wp),
+           DrawdownatRisk(; w = wp),
+           LowOrderMoment(; mu = 0, w = wp, moment = EvenMoment()),
+           LowOrderMoment(; mu = 0, w = wp,
+                          moment = EvenMoment(; deviation = DownsideDeviation()))]
     for (i, (r1, r2)) in enumerate(zip(rs1, rs2))
         if i <= 21
             continue
@@ -709,9 +717,9 @@ end
                                                                                                  pe = EmpiricalPrior(;
                                                                                                                      x_src = s),
                                                                                                  rng = StableRNG(1651),
-                                                                                                 alg = BoxUncertaintySetAlgorithm())))),
+                                                                                                 shape = BoxUncertaintySetAlgorithm())))),
              s -> MeanRisk(; r = usv(s), opt = jo(s)),
-             s -> NearOptimalCentering(; r = usv(s), opt = jo(s)),
+             s -> NearOptimalCentring(; r = usv(s), opt = jo(s)),
              s -> RiskBudgeting(;
                                 rba = FactorRiskBudgeting(;
                                                           re = DimensionReductionRegression(;
@@ -752,7 +760,7 @@ end
     # inner or outer optimiser. The outer problem reads the raw returns of the
     # sub-portfolios, in the path without folds and in the cross-validated path
     # (ADR 0215, decision 3).
-    for cv in (nothing, KFold(; n = 5)),
+    for cv in (nothing, KFold(; n_folds = 5)),
         mk in (s -> Stacking(; pe = EmpiricalPrior(; x_src = s), cv = cv,
                              opti = [MeanRisk(; opt = jo(nothing)), InverseVolatility()],
                              opto = MeanRisk(; opt = jo(nothing))),
@@ -827,7 +835,7 @@ end
     @test PO.reader_frames(PO.Online(epx), "pe", true).excess
     @test PO.refits_regression(PO.Online(EmpiricalPrior()))
     @test PO.returns_source(PO.Online(epx)) === xs
-    @test noframes(PO.reader_frames([0.5, 0.5], "wi", true))
+    @test noframes(PO.reader_frames([0.5, 0.5], "w_ini", true))
     @test noframes(PO.reader_frames(ArithmeticReturn(), "ret", true))
     # A field whose type holds no reader adds no path and no frames (#2484). The step into a
     # field answers `nothing` for it, and every walk skips that answer.
@@ -872,7 +880,7 @@ end
                                                                   cle = ClustersEstimator(;
                                                                                           x_src = DataSource())))
     for mk in (opt -> InverseVolatility(; pe = epx), opt -> MeanRisk(; opt = opt),
-               opt -> NearOptimalCentering(; opt = opt), opt -> RiskBudgeting(; opt = opt),
+               opt -> NearOptimalCentring(; opt = opt), opt -> RiskBudgeting(; opt = opt),
                opt -> RelaxedRiskBudgeting(; opt = opt),
                opt -> HierarchicalEqualRiskContribution(),
                opt -> SchurComplementHierarchicalRiskParity(),
@@ -905,7 +913,7 @@ end
                                                                tr = [TrackingError(;
                                                                                    tr = DataBenchmarkTracking())])
     @test_throws "of `FactorRiskContribution`" FactorRiskContribution(; opt = jx, r = dbt)
-    @test_throws "of `NearOptimalCentering`" NearOptimalCentering(; opt = jx, r = dbt)
+    @test_throws "of `NearOptimalCentring`" NearOptimalCentring(; opt = jx, r = dbt)
     @test_throws "of `RiskBudgeting`" RiskBudgeting(; opt = jx, r = dbt)
     @test_throws "`r.tr` of `HierarchicalRiskParity`" HierarchicalRiskParity(; opt = hx,
                                                                              r = dbt)
@@ -1018,7 +1026,7 @@ end
     X = randn(rng, 40, 3) / 100
     rd_mip = ReturnsResult(; nx = ["a", "b", "c"], X = X)
     pr_mip = prior(EmpiricalPrior(), X)
-    r = ValueatRiskRange(; alpha = 0.1, beta = 0.1, alg = MIPValueatRisk())
+    r = ValueatRiskRange(; alpha = 0.1, beta = 0.1, formulation = MIPValueatRisk())
     res = optimise(MeanRisk(; r = r, obj = MinimumRisk(),
                             opt = JuMPOptimiser(; pe = pr_mip, slv = mip_slv)), rd_mip)
     x = X * res.w

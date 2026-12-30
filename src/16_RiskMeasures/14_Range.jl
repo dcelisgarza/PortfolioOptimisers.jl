@@ -66,7 +66,7 @@ julia> Range()([-0.1])
 
 # Related
 
-  - [`RiskMeasure`](@ref)
+  - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`WorstRealisation`](@ref)
   - [`ValueatRiskRange`](@ref)
@@ -77,7 +77,7 @@ julia> Range()([-0.1])
 
   - $(ref_dict[:cajas2025]) Section 7.2.3.1, Equation 7.73. $(ref_dict[:no_original_source])
 """
-@concrete struct Range <: RangeRiskMeasure
+@concrete struct Range <: AbstractRangeRiskMeasure
     """
     $(field_dict[:settings_rm])
     """

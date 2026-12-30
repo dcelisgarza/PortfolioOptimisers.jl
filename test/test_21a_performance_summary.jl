@@ -32,7 +32,7 @@ The other statistics are pinned here too, because nothing else pins them.
     ddev = sqrt(mean(min.(ret, 0) .^ 2) * 4)
     @test isapprox(ps.sortino, (m * 4) / ddev)
     dd = PortfolioOptimisers.drawdowns(PortfolioOptimisers.cumulative_returns(ret, false),
-                                       false; cX = true)
+                                       false; cumulative = true)
     @test isapprox(ps.max_drawdown, minimum(dd))
     @test isapprox(ps.calmar, (m * 4) / abs(minimum(dd)))
     # `cvar` is reported in return space, the opposite sign to the risk measure.
@@ -161,7 +161,7 @@ end
     @test iszero(ps.ann_volatility)
     @test isnan(ps.sharpe)
     @test isnan(ps.sharpe_stderr)
-    @test isapprox(ps.excess_ret, 0.05 * 12)
+    @test isapprox(ps.excess_return, 0.05 * 12)
     @test iszero(ps.tracking_error)
     @test isnan(ps.information_ratio)
     # Every constant series of the issue's sweep, of both signs, and a constant excess series
@@ -208,7 +208,7 @@ end
     e = f .- b
     @test maximum(abs, e .- mean(e)) > length(e) * eps() * maximum(abs, e)
     pe = performance_summary(f; ppy = 252, benchmark = b)
-    @test pe.excess_ret ≈ 252e-6
+    @test pe.excess_return ≈ 252e-6
     @test iszero(pe.tracking_error)
     @test isnan(pe.information_ratio)
     # The difference of two series of different number types has the round-off of the shorter
@@ -281,10 +281,10 @@ end
     live = performance_summary(Float32[0.02, -0.01, 0.03, -0.02];
                                benchmark = Float32[0.01, 0, 0.01, 0])
     @test all(isfinite,
-              (live.sharpe, live.sharpe_stderr, live.sortino, live.calmar, live.excess_ret,
-               live.tracking_error, live.information_ratio))
+              (live.sharpe, live.sharpe_stderr, live.sortino, live.calmar,
+               live.excess_return, live.tracking_error, live.information_ratio))
     @test live.sortino isa Float32
-    for f in (:sharpe, :sharpe_stderr, :sortino, :calmar, :excess_ret, :tracking_error,
+    for f in (:sharpe, :sharpe_stderr, :sortino, :calmar, :excess_return, :tracking_error,
               :information_ratio)
         @test typeof(getproperty(flat, f)) == typeof(getproperty(live, f))
     end
@@ -457,31 +457,31 @@ end
 
     @testset "`ExpectedReturn` reports the aggregate return as its risk" begin
         fees = Fees(; l = 0.01)
-        r = ExpectedReturn(; rt = ArithmeticReturn(; mu = ER_MU))
+        r = ExpectedReturn(; ret = ArithmeticReturn(; mu = ER_MU))
         @test expected_risk(r, ER_W, ER_PR) == 0.02
         @test isapprox(expected_risk(r, ER_W, ER_PR, fees),
                        0.02 - first(calc_fees(ER_W, size(ER_X, 1), fees)))
-        @test expected_risk(ExpectedReturn(; rt = [rA, rB]), ER_W, ER_PR) == 0.04
-        @test keys(PO.deferred_slots(r)) == (:rt,)
+        @test expected_risk(ExpectedReturn(; ret = [rA, rB]), ER_W, ER_PR) == 0.04
+        @test keys(PO.deferred_slots(r)) == (:ret,)
         @test_throws PortfolioOptimisers.IsEmptyError ExpectedReturn(;
-                                                                     rt = PO.JuMPReturnsEstimator[])
+                                                                     ret = PO.AbstractJuMPReturnsEstimator[])
     end
 
     @testset "`ExpectedReturnRiskRatio` pins its own `sca` and `rf`" begin
         rks = [factory(Variance(), ER_PR),
                factory(ConditionalValueatRisk(; alpha = 0.1), ER_PR)]
         rts = [rA, rB]
-        r = ExpectedReturnRiskRatio(; rt = rts, rk = rks, sca = SumScalariser(), rf = 0.001)
+        r = ExpectedReturnRiskRatio(; ret = rts, r = rks, sca = SumScalariser(), rf = 0.001)
         want = expected_ratio(rks, rts, ER_W, ER_PR; sca = SumScalariser(), rf = 0.001)
         @test expected_risk(r, ER_W, ER_PR) == want
         # A `sca` and an `rf` at the call site lose to the fields.
         @test expected_risk(r, ER_W, ER_PR; sca = MaximumScalariser(), rf = 0.5) == want
-        @test keys(PO.deferred_slots(r)) == (:rt, :rk)
+        @test keys(PO.deferred_slots(r)) == (:ret, :r)
         @test !PO.needs_previous_weights(r)
         @test_throws PortfolioOptimisers.IsEmptyError ExpectedReturnRiskRatio(;
-                                                                              rt = PO.JuMPReturnsEstimator[])
+                                                                              ret = PO.AbstractJuMPReturnsEstimator[])
         @test_throws PortfolioOptimisers.IsEmptyError ExpectedReturnRiskRatio(;
-                                                                              rk = PO.AbstractBaseRiskMeasure[])
+                                                                              r = PO.AbstractBaseRiskMeasure[])
         @test_throws PortfolioOptimisers.IsNonFiniteError ExpectedReturnRiskRatio(;
                                                                                   rf = NaN)
         @test_throws PortfolioOptimisers.IsNonFiniteError ExpectedReturnRiskRatio(;
@@ -490,10 +490,10 @@ end
 
     @testset "a vector of weight vectors resolves the measure once" begin
         wv = [ER_W, fill(0.25, 4)]
-        r = ExpectedReturn(; rt = ArithmeticReturn(; mu = MedianExpectedReturns()))
+        r = ExpectedReturn(; ret = ArithmeticReturn(; mu = MedianExpectedReturns()))
         mu_med = vec(PO.mean(MedianExpectedReturns(), ER_X))
         @test isapprox(expected_risk(r, wv, ER_PR), [dot(wi, mu_med) for wi in wv])
-        rr = ExpectedReturnRiskRatio(; rk = Variance(), rf = 0.001,
+        rr = ExpectedReturnRiskRatio(; r = Variance(), rf = 0.001,
                                      sca = MaximumScalariser())
         @test isapprox(expected_risk(rr, wv, ER_PR),
                        [expected_risk(factory(rr, ER_PR), wi, ER_PR) for wi in wv])
@@ -532,17 +532,17 @@ end
         msg = PO.prrm_prediction_message(ExpectedReturn(), predv)
         @test occursin("PredictionResult", msg)
         @test occursin("MeanReturn", msg)
-        # A singular `rt` swaps cleanly, so the message carries no second sentence.
+        # A singular `ret` swaps cleanly, so the message carries no second sentence.
         @test !occursin("return terms", msg)
 
         msg_rr = PO.prrm_prediction_message(ExpectedReturnRiskRatio(), mpred)
         @test occursin("MultiPeriodPredictionResult", msg_rr)
         @test occursin("MeanReturnRiskRatio", msg_rr)
 
-        # A vector `rt` cannot collapse to a measure that carries no return estimator.
-        wide = ExpectedReturn(; rt = [ArithmeticReturn(), NoReturn()])
+        # A vector `ret` cannot collapse to a measure that carries no return estimator.
+        wide = ExpectedReturn(; ret = [ArithmeticReturn(), NoReturn()])
         msg_wide = PO.prrm_prediction_message(wide, predv)
-        @test occursin("`rt` holds 2 return terms", msg_wide)
+        @test occursin("`ret` holds 2 return terms", msg_wide)
         @test occursin("Scalarise the terms yourself", msg_wide)
     end
 end
@@ -580,7 +580,7 @@ end
         # -0.0045 and -0.0065 are the REPL's own numbers for the first and the last row.
         @test isapprox(df[1, "Eq"], -0.0045)
         @test isapprox(df[4, "Eq"], -0.0065)
-        @test names(df) == ["index", "Eq", "Bd", "Total"]
+        @test names(df) == ["effect", "Eq", "Bd", "Total"]
     end
 
     @testset "the identity holds, per class and overall" begin
@@ -777,7 +777,8 @@ end
     @test isconcretetype(eltype(p.pred))
     @test typeof(p) === typeof(q)
     # The field keeps the Result of the optimiser of each fold.
-    @test fieldtype(eltype(p.pred), :res) === PO.NonFiniteAllocationOptimisationResult
+    @test fieldtype(eltype(p.pred), :res) ===
+          PO.AbstractNonFiniteAllocationOptimisationResult
     @test typeof(p.pred[1].res) !== typeof(q.pred[1].res)
     # A reader of `res` infers abstractly, but the value is concrete at run time.
     ps = performance_summary(p; ppy = 12)
@@ -825,7 +826,7 @@ end
 
 @testset "#1941: a Result does not carry the type of its scalariser or returns estimator" begin
     # ADR 0067, amendment of 2026-11-02. Every JuMP optimisation Result held the types of
-    # `sca` and `ret` in the type parameters of `pa`, and the hierarchical Results held the
+    # `sca` and `ret` in the type parameters of `p_a`, and the hierarchical Results held the
     # types of their scalarisers and of the HERC measures. Each new part gave a new Result type
     # and a new compilation of every verb on it. The fields keep their bounds and leave the
     # type parameters.
@@ -869,9 +870,9 @@ function ps_prediction(r, ts; w = [1.0], nx = ["P"], B = nothing)
     return PredictionResult(; res = res, rd = rd)
 end
 const PS_FIGS = (:n_periods, :ann_return, :ann_volatility, :sharpe, :sharpe_stderr,
-                 :sortino, :calmar, :max_drawdown, :cvar, :excess_ret, :tracking_error,
+                 :sortino, :calmar, :max_drawdown, :cvar, :excess_return, :tracking_error,
                  :information_ratio, :turnover, :n_eff, :long_exposure, :short_exposure,
-                 :gross_exposure, :net_exposure, :date0, :date1)
+                 :gross_exposure, :net_exposure, :ts_first, :ts_last)
 const PS_TS = Date(2024, 1, 1) .+ Day.(0:59)
 const PS_RD = ReturnsResult(; nx = ["A", "B", "C", "D"], X = ER_X, ts = PS_TS)
 
@@ -881,7 +882,7 @@ const PS_RD = ReturnsResult(; nx = ["A", "B", "C", "D"], X = ER_X, ts = PS_TS)
     @testset "one series gives scalar fields, and the keys are `nothing`" begin
         @test ps.sharpe isa Number && ps.n_periods isa Integer
         @test isnothing(ps.names) && isnothing(ps.paths) && isnothing(ps.members)
-        @test isnothing(ps.date0) && isnothing(ps.date1)
+        @test isnothing(ps.ts_first) && isnothing(ps.ts_last)
         @test ps.rf == 0 && isnan(ps.n_eff) && isempty(ps.measures) && isempty(ps.risk)
         @test @inferred(performance_summary(ret)) isa PerformanceSummaryResult
         @test @inferred(performance_summary(ER_W, ER_X)) isa PerformanceSummaryResult
@@ -897,7 +898,7 @@ const PS_RD = ReturnsResult(; nx = ["A", "B", "C", "D"], X = ER_X, ts = PS_TS)
     end
     @testset "a returns result gives the dates of its rows" begin
         pr = performance_summary(ER_W, PS_RD)
-        @test pr.date0 == PS_TS[1] && pr.date1 == PS_TS[end]
+        @test pr.ts_first == PS_TS[1] && pr.ts_last == PS_TS[end]
         @test pr.n_eff ≈ number_effective_assets(ER_W)
     end
 end
@@ -974,7 +975,7 @@ end
     v = PO.sharpe_ratio_variance_factor(sr, skewness(ret), kurtosis(ret)) /
         (length(ret) - 1)
     @test ps.sharpe_stderr ≈ sqrt(v * 12)
-    for f in (:ann_return, :ann_volatility, :calmar, :max_drawdown, :cvar, :excess_ret)
+    for f in (:ann_return, :ann_volatility, :calmar, :max_drawdown, :cvar, :excess_return)
         @test isequal(getfield(ps, f), getfield(ps0, f))
     end
     @test ps.sharpe < ps0.sharpe
@@ -1014,12 +1015,12 @@ end
     @test ps.members == [1, 2] && all(isnothing, ps.paths)
     for j in 1:2
         one = performance_summary(X[j]; ppy = 4, benchmark = B[j])
-        for f in (:ann_return, :sharpe, :sortino, :excess_ret, :tracking_error)
+        for f in (:ann_return, :sharpe, :sortino, :excess_return, :tracking_error)
             @test getfield(ps, f)[j] == getfield(one, f)
         end
     end
     # `benchmark = nothing` turns the excess statistics off for every member.
-    @test all(isnan, performance_summary(pred; benchmark = nothing).excess_ret)
+    @test all(isnan, performance_summary(pred; benchmark = nothing).excess_return)
     # A weight set with many members gives one entry for each member.
     W = [[0.4, 0.3, 0.2, 0.1], [0.25, 0.25, 0.25, 0.25]]
     pw = performance_summary(W, PS_RD; ppy = 12)
@@ -1066,8 +1067,8 @@ end
     @test ps.sharpe[P + 1] == performance_summary(single).sharpe
     # Entries on different rows are permitted, and each carries its own rows.
     @test ps.n_periods[P + 1] == 30 && ps.n_periods[P + 2] == 3
-    @test ps.date0[P + 2] == PS_TS[1] && ps.date1[P + 2] == PS_TS[3]
-    @test ps.date1[P + 1] == PS_TS[end]
+    @test ps.ts_first[P + 2] == PS_TS[1] && ps.ts_last[P + 2] == PS_TS[3]
+    @test ps.ts_last[P + 1] == PS_TS[end]
     # The default names, a wrong length and an empty vector.
     @test performance_summary([single, many]).names ==
           ["Portfolio 1", "Portfolio 2", "Portfolio 2"]
@@ -1104,9 +1105,9 @@ end
     ps = performance_summary([ret, ret[1:30]]; names = ["a", "b"], ppy = 12, rf = 0.001,
                              measures = [:mdd => MaximumDrawdown()])
     df = DataFrame(ps)
-    cols = ["name", "path", "member", "date0", "date1", "n_periods", "ann_return",
+    cols = ["name", "path", "member", "ts_first", "ts_last", "n_periods", "ann_return",
             "ann_volatility", "sharpe", "sharpe_stderr", "sortino", "calmar",
-            "max_drawdown", "cvar", "excess_ret", "tracking_error", "information_ratio",
+            "max_drawdown", "cvar", "excess_return", "tracking_error", "information_ratio",
             "turnover", "n_eff", "long_exposure", "short_exposure", "gross_exposure",
             "net_exposure", "mdd"]
     @test names(df) == cols
@@ -1184,17 +1185,19 @@ end
     bare = PerformanceSummaryResult(;
                                     (k => v
                                      for (k, v) in fields(one)
-                                     if !(k in (:names, :paths, :members, :date0, :date1,
-                                                :measures, :risk)))...)
-    @test isnothing(bare.names) && isnothing(bare.date0) && bare.risk == (;)
+                                     if !(k in
+                                          (:names, :paths, :members, :ts_first, :ts_last,
+                                           :measures, :risk)))...)
+    @test isnothing(bare.names) && isnothing(bare.ts_first) && bare.risk == (;)
     # A summary of many entries takes `nothing` at each entry of an omitted key or date, the
     # shape that `performance_summary` builds and that the readers index.
     bare2 = PerformanceSummaryResult(;
                                      (k => v
                                       for (k, v) in fields(many)
-                                      if !(k in (:names, :paths, :members, :date0, :date1)))...)
+                                      if !(k in
+                                           (:names, :paths, :members, :ts_first, :ts_last)))...)
     @test isequal(bare2.names, [nothing, nothing]) && isequal(bare2.paths, many.paths)
-    @test isequal(bare2.date1, many.date1)
+    @test isequal(bare2.ts_last, many.ts_last)
     rebuilt(ps, k, v) = PerformanceSummaryResult(; fields(ps)..., k => v)
     # A key of one entry is any value, such as the vector `id` of a path.
     @test rebuilt(one, :paths, [1, 2]).paths == [1, 2]

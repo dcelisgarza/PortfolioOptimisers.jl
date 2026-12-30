@@ -45,15 +45,15 @@ Its weights were solved over the full universe, and a sub-portfolio of them has 
   - [`TimeDependent`](@ref)
   - [`MultipleRandomised`](@ref)
 """
-function port_opt_view(res::OptimisationResult, ::Colon, args...)
+function port_opt_view(res::AbstractOptimisationResult, ::Colon, args...)
     return res
 end
-function port_opt_view(::OptimisationResult, ::Any, args...)
+function port_opt_view(::AbstractOptimisationResult, ::Any, args...)
     return throw(ArgumentError("a precomputed optimisation result cannot be viewed to an asset subset: its weights were solved over the full universe and a sub-portfolio of them has no defined meaning. A TimeDependent schedule holding precomputed results is therefore incompatible with asset-subsampling cross-validation (e.g. MultipleRandomised); use estimator entries there instead."))
 end
 # A precomputed fallback answers on the universe it was solved on, so the view of its
 # holder keeps it. See `view_child`.
-function view_child(res::OptimisationResult, ::Any, args...)
+function view_child(res::AbstractOptimisationResult, ::Any, args...)
     return res
 end
 """
@@ -413,10 +413,10 @@ function investable_weights_view(imsk::BitVector, wl::WeightLevels)
     return WeightLevels(view(wl.c, imsk), view(wl.k, imsk))
 end
 """
-    optimise(opt::OptimisationEstimator, args...; kwargs...) -> OptimisationResult
-    optimise(opt::OptimisationResult, args...; kwargs...) -> OptimisationResult
+    optimise(opt::AbstractPortfolioOptimiser, args...; kwargs...) -> AbstractOptimisationResult
+    optimise(opt::AbstractOptimisationResult, args...; kwargs...) -> AbstractOptimisationResult
 
-Run a portfolio optimisation with the estimator `opt`, and return an [`OptimisationResult`](@ref).
+Run a portfolio optimisation with the estimator `opt`, and return an [`AbstractOptimisationResult`](@ref).
 
 When the solve of `opt` returns an [`OptimisationFailure`](@ref), the fallback in `opt.fb` runs next, and the chain continues until one attempt succeeds or no fallback is left. A fallback can also be a precomputed result, which is then the answer.
 
@@ -424,26 +424,26 @@ A result passed as `opt` is returned unchanged.
 
 # Arguments
 
-  - `opt`: Optimisation estimator (for example a [`JuMPOptimisationEstimator`](@ref) subtype), or a result to pass through.
+  - `opt`: Optimisation estimator (for example an [`AbstractJuMPOptimisationEstimator`](@ref) subtype), or a result to pass through.
   - `args`: Positional arguments forwarded to the solve of the estimator, usually the [`ReturnsResult`](@ref). A result ignores them.
   - `kwargs`: Keyword arguments forwarded to the solve of the estimator. A result ignores them.
 
 # Returns
 
-  - [`OptimisationResult`](@ref): The optimisation result.
+  - [`AbstractOptimisationResult`](@ref): The optimisation result.
 
 # Related
 
-  - [`OptimisationEstimator`](@ref)
-  - [`OptimisationResult`](@ref)
+  - [`AbstractPortfolioOptimiser`](@ref)
+  - [`AbstractOptimisationResult`](@ref)
   - [`OptimisationSuccess`](@ref)
   - [`OptimisationFailure`](@ref)
 """
-function optimise(opt::OptimisationResult, args...; kwargs...)
+function optimise(opt::AbstractOptimisationResult, args...; kwargs...)
     return opt
 end
 """
-    _optimise(opt, args...; kwargs...)
+    optimise_once(opt, args...; kwargs...)
 
 Solve one optimisation estimator once, with no fallback.
 
@@ -457,24 +457,24 @@ Solve one optimisation estimator once, with no fallback.
 
 # Returns
 
-  - `res::OptimisationResult`: The result of the estimator. Its `retcode` decides whether [`optimise`](@ref) runs the fallback.
+  - `res::AbstractOptimisationResult`: The result of the estimator. Its `retcode` decides whether [`optimise`](@ref) runs the fallback.
 
 # Related
 
   - [`optimise`](@ref)
   - [`MeanRisk`](@ref)
   - [`RiskBudgeting`](@ref)
-  - [`NearOptimalCentering`](@ref)
+  - [`NearOptimalCentring`](@ref)
 """
-function _optimise end
+function optimise_once end
 # A precomputed result is a fallback that the `fb` aliases admit, so the fallback loop of
 # `optimise` answers it as it stands.
-function _optimise(res::OptimisationResult, args...; kwargs...)
+function optimise_once(res::AbstractOptimisationResult, args...; kwargs...)
     return res
 end
 """
-    shared_series_solve(opt, rd::ReturnsResult, args...; kwargs...) -> OptimisationResult
-    shared_series_solve(opt, args...; kwargs...) -> OptimisationResult
+    shared_series_solve(opt, rd::ReturnsResult, args...; kwargs...) -> AbstractOptimisationResult
+    shared_series_solve(opt, args...; kwargs...) -> AbstractOptimisationResult
 
 Solve `opt` once on the observations that it keeps after a Shared Series gap, and record the cut on the prior that the solve fits.
 
@@ -486,18 +486,18 @@ The prior that the solve fits then sees no gap, and it counts its rows among the
 
 The method that Julia selects is the algorithm.
 
- 1. A [`ReturnsResult`](@ref) first: find the kept observations with [`optimiser_shared_series_rows`](@ref), which reads the group of `opt` and its prior, see [`group_source`](@ref). Solve `opt` with [`_optimise`](@ref) on the cut of [`optimiser_shared_series_view`](@ref). When the cut drops an observation, the solve reads `opt` cut at the same observations with [`shared_series_estimator`](@ref), so each fixed observation weight in its tree loses them too. When the cut dropped an observation and the solve fitted its prior, replace the prior of the result with its record, through [`set_result_prior`](@ref).
- 2. Any other data: solve `opt` with `_optimise` on it unchanged.
+ 1. A [`ReturnsResult`](@ref) first: find the kept observations with [`optimiser_shared_series_rows`](@ref), which reads the group of `opt` and its prior, see [`group_source`](@ref). Solve `opt` with [`optimise_once`](@ref) on the cut of [`optimiser_shared_series_view`](@ref). When the cut drops an observation, the solve reads `opt` cut at the same observations with [`shared_series_estimator`](@ref), so each fixed observation weight in its tree loses them too. When the cut dropped an observation and the solve fitted its prior, replace the prior of the result with its record, through [`set_result_prior`](@ref).
+ 2. Any other data: solve `opt` with `optimise_once` on it unchanged.
 
 # Arguments
 
   - `opt`: The estimator of the attempt, or a precomputed result.
   - $(arg_dict[:optargs])
-  - `kwargs...`: The keyword arguments of [`_optimise`](@ref), passed on unchanged.
+  - `kwargs...`: The keyword arguments of [`optimise_once`](@ref), passed on unchanged.
 
 # Returns
 
-  - `res::OptimisationResult`: The result of the solve.
+  - `res::AbstractOptimisationResult`: The result of the solve.
 
 # Related
 
@@ -510,23 +510,23 @@ The method that Julia selects is the algorithm.
 function shared_series_solve(opt, rd::ReturnsResult, args...; kwargs...)
     rows = optimiser_shared_series_rows(rd, opt)
     if isnothing(rows)
-        return _optimise(opt, optimiser_shared_series_view(rd, opt, rows), args...;
-                         kwargs...)
+        return optimise_once(opt, optimiser_shared_series_view(rd, opt, rows), args...;
+                             kwargs...)
     end
     T = size(rd.X, 1)
-    res = _optimise(shared_series_estimator(opt, rows, T),
-                    optimiser_shared_series_view(rd, opt, rows), args...; kwargs...)
+    res = optimise_once(shared_series_estimator(opt, rows, T),
+                        optimiser_shared_series_view(rd, opt, rows), args...; kwargs...)
     if !fits_prior(opt)
         return res
     end
     return set_result_prior(res, pr -> shared_series_record(pr, rows, T))
 end
 function shared_series_solve(opt, args...; kwargs...)
-    return _optimise(opt, args...; kwargs...)
+    return optimise_once(opt, args...; kwargs...)
 end
 """
-    covered_solve(opt, rd::ReturnsResult, args...; kwargs...) -> OptimisationResult
-    covered_solve(opt, args...; kwargs...) -> OptimisationResult
+    covered_solve(opt, rd::ReturnsResult, args...; kwargs...) -> AbstractOptimisationResult
+    covered_solve(opt, args...; kwargs...) -> AbstractOptimisationResult
 
 Solve `opt` once with [`shared_series_solve`](@ref), or fail when the solve states no universe over `rd`.
 
@@ -553,11 +553,11 @@ The method that Julia selects is the algorithm.
 
   - `opt`: The estimator of the attempt, or a precomputed result.
   - $(arg_dict[:optargs])
-  - `kwargs...`: The keyword arguments of [`_optimise`](@ref), passed on unchanged.
+  - `kwargs...`: The keyword arguments of [`optimise_once`](@ref), passed on unchanged.
 
 # Returns
 
-  - `res::OptimisationResult`: The result of the solve, or the failure of a window over which the solve states no universe.
+  - `res::AbstractOptimisationResult`: The result of the solve, or the failure of a window over which the solve states no universe.
 
 # Related
 
@@ -599,7 +599,7 @@ The weights are `NaN` at every column of `X`, or `nothing` when `X` is `nothing`
 # Related
 
   - [`PreviousWeights`](@ref)
-  - [`_optimise(pw::PreviousWeights, rd::Option{<:ReturnsResult} = nothing; kwargs...)`](@ref)
+  - [`optimise_once(pw::PreviousWeights, rd::Option{<:ReturnsResult} = nothing; kwargs...)`](@ref)
   - [`failed_outer_result`](@ref)
 """
 function failed_hold_weights(::Nothing)
@@ -642,7 +642,7 @@ function uncovered_window_failure(rd::ReturnsResult,
                                    w = failed_hold_weights(rd.X), fb = nothing)
 end
 """
-    walk_fallbacks(solve, opt::OptimisationEstimator) -> OptimisationResult
+    walk_fallbacks(solve, opt::AbstractPortfolioOptimiser) -> AbstractOptimisationResult
 
 Solve an optimisation estimator with `solve`, and walk its fallback chain when a solve fails.
 
@@ -658,12 +658,12 @@ Solve an optimisation estimator with `solve`, and walk its fallback chain when a
 
 # Arguments
 
-  - `solve`: A function of one estimator or one precomputed result that returns an [`OptimisationResult`](@ref). It returns a precomputed result unchanged.
+  - `solve`: A function of one estimator or one precomputed result that returns an [`AbstractOptimisationResult`](@ref). It returns a precomputed result unchanged.
   - `opt`: The first estimator of the chain.
 
 # Returns
 
-  - `res::OptimisationResult`: The answer of the chain, carrying the failed attempts in `fb`.
+  - `res::AbstractOptimisationResult`: The answer of the chain, carrying the failed attempts in `fb`.
 
 # Related
 
@@ -671,7 +671,7 @@ Solve an optimisation estimator with `solve`, and walk its fallback chain when a
   - [`any_solved`](@ref)
   - [`FbChain`](@ref)
 """
-function walk_fallbacks(solve::F, opt::OptimisationEstimator) where {F}
+function walk_fallbacks(solve::F, opt::AbstractPortfolioOptimiser) where {F}
     res = solve(opt)
     # A solve with a success, or an estimator with no fallback, is the answer. It returns
     # before the chain exists, so it allocates no chain, and for a `fb` of type `Nothing` the
@@ -679,12 +679,12 @@ function walk_fallbacks(solve::F, opt::OptimisationEstimator) where {F}
     if any_solved(res.retcode) || isnothing(opt.fb)
         return res
     end
-    fb = Tuple{OptimisationEstimator, OptimisationResult}[]
+    fb = Tuple{AbstractPortfolioOptimiser, AbstractOptimisationResult}[]
     current_opt = opt
     # A precomputed result answers itself and ends the chain: its own `fb` records how it
     # was answered, and is not a fallback to walk on to.
     while !any_solved(res.retcode) &&
-          isa(current_opt, OptimisationEstimator) &&
+          isa(current_opt, AbstractPortfolioOptimiser) &&
           !isnothing(current_opt.fb)
         push!(fb, (current_opt, res))
         current_opt = current_opt.fb
@@ -717,7 +717,7 @@ A solve with no returns data is `optimise(opt)`, with no second argument. It nee
 
 # Arguments
 
-  - `opt::OptimisationEstimator`: The optimisation estimator to use.
+  - `opt::AbstractPortfolioOptimiser`: The optimisation estimator to use.
   - $(arg_dict[:optargs])
   - $(arg_dict[:optkwargs])
 
@@ -728,11 +728,11 @@ A solve with no returns data is `optimise(opt)`, with no second argument. It nee
 
 # Returns
 
-  - `res::OptimisationResult`: The answer of the chain, carrying the failed attempts in `fb`.
+  - `res::AbstractOptimisationResult`: The answer of the chain, carrying the failed attempts in `fb`.
 
 # Related
 
-  - [`_optimise`](@ref)
+  - [`optimise_once`](@ref)
   - [`batch_optimise`](@ref)
   - [`assert_returns_data_entry`](@ref)
   - [`walk_fallbacks`](@ref)
@@ -741,18 +741,18 @@ A solve with no returns data is `optimise(opt)`, with no second argument. It nee
   - [`reset_time_dependent_estimator`](@ref)
   - [`assert_batch_entry`](@ref)
 """
-function optimise(opt::OptimisationEstimator, args...; kwargs...)
+function optimise(opt::AbstractPortfolioOptimiser, args...; kwargs...)
     assert_returns_data_entry(opt, args...)
     return batch_optimise(opt, args...; kwargs...)
 end
 """
-    batch_optimise(opt::OptimisationEstimator, args...; kwargs...) -> OptimisationResult
-    batch_optimise(res::OptimisationResult, args...; kwargs...) -> OptimisationResult
-    batch_optimise(td::TD_OptE_Opt, args...; kwargs...) -> OptimisationResult
+    batch_optimise(opt::AbstractPortfolioOptimiser, args...; kwargs...) -> AbstractOptimisationResult
+    batch_optimise(res::AbstractOptimisationResult, args...; kwargs...) -> AbstractOptimisationResult
+    batch_optimise(td::TD_OptE_Opt, args...; kwargs...) -> AbstractOptimisationResult
 
 Solve an optimisation estimator over its data, or over no returns data, and walk its fallback chain when a solve fails.
 
-It is the body of [`optimise`](@ref) after the refusal of [`assert_returns_data_entry`](@ref). A caller that can hold no returns data calls it directly with `nothing`. These callers are `optimise(opt)` with no data, and the inner optimisers of [`NestedClustered`](@ref), [`Stacking`](@ref) and [`SubsetResampling`](@ref) on a prior result. The corner solves of [`NearOptimalCentering`](@ref) and the reference optimiser of a [`VarianceFraction`](@ref) call it too. A precomputed result answers itself, as `optimise` answers it.
+It is the body of [`optimise`](@ref) after the refusal of [`assert_returns_data_entry`](@ref). A caller that can hold no returns data calls it directly with `nothing`. These callers are `optimise(opt)` with no data, and the inner optimisers of [`NestedClustered`](@ref), [`Stacking`](@ref) and [`SubsetResampling`](@ref) on a prior result. The corner solves of [`NearOptimalCentring`](@ref) and the reference optimiser of a [`VarianceFraction`](@ref) call it too. A precomputed result answers itself, as `optimise` answers it.
 
 A [`TimeDependent`](@ref) schedule can stand in for the inner optimiser of a meta-optimiser. It resolves to its `default` with [`reset_time_dependent_estimator`](@ref), as in `optimise`, and that optimiser runs.
 
@@ -760,12 +760,12 @@ A [`TimeDependent`](@ref) schedule can stand in for the inner optimiser of a met
 
  1. Refuse an [`Online`](@ref) in the tree of `opt` with [`assert_batch_entry`](@ref), and check the Exogenous Graphs of the data with [`assert_graph_entry`](@ref).
  2. Reset every time-dependent schedule of `opt` to its fold-less value with [`reset_time_dependent_estimator`](@ref), giving `current_opt`.
- 3. Walk the fallback chain of `current_opt` with [`walk_fallbacks`](@ref). Its solve is [`covered_solve`](@ref), which solves with [`shared_series_solve`](@ref). That drops the observations of a Shared Series gap that an estimator reads before [`_optimise`](@ref) runs. A window with no asset in the Coverage Universe of the solve gives an [`OptimisationFailure`](@ref). A precomputed result gives itself.
+ 3. Walk the fallback chain of `current_opt` with [`walk_fallbacks`](@ref). Its solve is [`covered_solve`](@ref), which solves with [`shared_series_solve`](@ref). That drops the observations of a Shared Series gap that an estimator reads before [`optimise_once`](@ref) runs. A window with no asset in the Coverage Universe of the solve gives an [`OptimisationFailure`](@ref). A precomputed result gives itself.
 
 # Arguments
 
-  - `opt::OptimisationEstimator`: The optimisation estimator to use.
-  - `res::OptimisationResult`: A precomputed result, which the method returns.
+  - `opt::AbstractPortfolioOptimiser`: The optimisation estimator to use.
+  - `res::AbstractOptimisationResult`: A precomputed result, which the method returns.
   - `td::TD_OptE_Opt`: A schedule in the place of the optimiser, see [`TD_OptE_Opt`](@ref).
   - `args`: The data of the solve, a [`ReturnsResult`](@ref) or `nothing` for a continuous optimiser.
   - $(arg_dict[:optkwargs])
@@ -777,7 +777,7 @@ A [`TimeDependent`](@ref) schedule can stand in for the inner optimiser of a met
 
 # Returns
 
-  - `res::OptimisationResult`: The answer of the chain, carrying the failed attempts in `fb`.
+  - `res::AbstractOptimisationResult`: The answer of the chain, carrying the failed attempts in `fb`.
 
 # Related
 
@@ -786,22 +786,22 @@ A [`TimeDependent`](@ref) schedule can stand in for the inner optimiser of a met
   - [`walk_fallbacks`](@ref)
   - [`reset_time_dependent_estimator`](@ref)
 """
-function batch_optimise(opt::OptimisationEstimator, args...; kwargs...)
+function batch_optimise(opt::AbstractPortfolioOptimiser, args...; kwargs...)
     assert_batch_entry(opt, "`optimise`")
     assert_graph_entry(opt, args...)
     return walk_fallbacks(x -> covered_solve(x, args...; kwargs...),
                           reset_time_dependent_estimator(opt))
 end
-function batch_optimise(res::OptimisationResult, args...; kwargs...)
+function batch_optimise(res::AbstractOptimisationResult, args...; kwargs...)
     return res
 end
 function batch_optimise(td::TD_OptE_Opt, args...; kwargs...)
     return batch_optimise(reset_time_dependent_estimator(td), args...; kwargs...)
 end
 """
-    assert_returns_data_entry(::OptimisationEstimator, ::Any...) -> nothing
-    assert_returns_data_entry(opt::OptimisationEstimator, ::Nothing, ::Any...)
-    assert_returns_data_entry(opt::OptimisationEstimator, ::typeof(ReturnsResult()), ::Any...)
+    assert_returns_data_entry(::AbstractPortfolioOptimiser, ::Any...) -> nothing
+    assert_returns_data_entry(opt::AbstractPortfolioOptimiser, ::Nothing, ::Any...)
+    assert_returns_data_entry(opt::AbstractPortfolioOptimiser, ::typeof(ReturnsResult()), ::Any...)
 
 Refuse returns data that hold no field at the entry of `optimise(opt, rd)`.
 
@@ -827,22 +827,22 @@ The solve with no returns data is `optimise(opt)`, with no second argument, and 
   - [`batch_optimise`](@ref)
   - [`returns_data_entry_message`](@ref)
 """
-function assert_returns_data_entry(::OptimisationEstimator, ::Any...)::Nothing
+function assert_returns_data_entry(::AbstractPortfolioOptimiser, ::Any...)::Nothing
     return nothing
 end
-function assert_returns_data_entry(opt::OptimisationEstimator, ::Nothing, ::Any...)
+function assert_returns_data_entry(opt::AbstractPortfolioOptimiser, ::Nothing, ::Any...)
     return throw(IsNothingError(returns_data_entry_message(opt, "`nothing`")))
 end
 # A `ReturnsResult` whose every field is `nothing` has the type of the empty one, and no
 # other `ReturnsResult` has that type: each of its type parameters is `Nothing`.
-function assert_returns_data_entry(opt::OptimisationEstimator, ::typeof(ReturnsResult()),
-                                   ::Any...)
+function assert_returns_data_entry(opt::AbstractPortfolioOptimiser,
+                                   ::typeof(ReturnsResult()), ::Any...)
     return throw(IsNothingError(returns_data_entry_message(opt,
                                                            "a `ReturnsResult` whose every field is `nothing`")))
 end
 """
-    returns_data_entry_message(::OptimisationEstimator, what::AbstractString) -> String
-    returns_data_entry_message(::FiniteAllocationOptimisationEstimator, what::AbstractString) -> String
+    returns_data_entry_message(::AbstractPortfolioOptimiser, what::AbstractString) -> String
+    returns_data_entry_message(::AbstractFiniteAllocationOptimisationEstimator, what::AbstractString) -> String
 
 Text of the refusal of [`assert_returns_data_entry`](@ref).
 
@@ -862,7 +862,7 @@ A continuous optimiser solves over returns data, so its text names the solve wit
   - [`assert_returns_data_entry`](@ref)
   - [`FiniteAllocationInput`](@ref)
 """
-function returns_data_entry_message(::OptimisationEstimator, what::AbstractString)
+function returns_data_entry_message(::AbstractPortfolioOptimiser, what::AbstractString)
     return "`optimise(opt, rd)` solves over the returns data `rd`, and this `rd` is $what. A solve with no returns data is `optimise(opt)`, with no second argument. It needs a prior result in the prior of `opt`, for example `pe = prior(EmpiricalPrior(), rd)`, or a state that `partial_fit!(opt, rd)` folded."
 end
 """
@@ -901,9 +901,9 @@ A meta-optimiser calls `assert_internal_optimiser` on an inner optimiser, and a 
   - [`assert_external_optimiser`](@ref)
   - [`port_opt_view`](@ref)
   - [`NestedClustered`](@ref)
-  - [`NonFiniteAllocationOptimisationResult`](@ref)
+  - [`AbstractNonFiniteAllocationOptimisationResult`](@ref)
 """
-function assert_internal_optimiser(::NonFiniteAllocationOptimisationResult)::Nothing
+function assert_internal_optimiser(::AbstractNonFiniteAllocationOptimisationResult)::Nothing
     return nothing
 end
 """
@@ -921,11 +921,11 @@ A meta-optimiser calls `assert_external_optimiser` on its outer optimiser, which
 
   - [`assert_internal_optimiser`](@ref)
   - [`NestedClustered`](@ref)
-  - [`NonFiniteAllocationOptimisationResult`](@ref)
+  - [`AbstractNonFiniteAllocationOptimisationResult`](@ref)
 """
-function assert_external_optimiser(::NonFiniteAllocationOptimisationResult)::Nothing
+function assert_external_optimiser(::AbstractNonFiniteAllocationOptimisationResult)::Nothing
     return nothing
 end
 
 export optimise
-public _optimise
+public optimise_once

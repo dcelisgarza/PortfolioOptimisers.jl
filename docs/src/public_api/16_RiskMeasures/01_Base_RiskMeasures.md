@@ -1,5 +1,5 @@
 ```@meta
-Description = "Base Risk Measures, public API of PortfolioOptimisers.jl: RiskMeasure, RangeRiskMeasure, HierarchicalRiskMeasure, Frontier, AbstractRiskMeasureSettings, …"
+Description = "Base Risk Measures, public API of PortfolioOptimisers.jl: AbstractRiskMeasure, AbstractRangeRiskMeasure, AbstractHierarchicalRiskMeasure, Frontier, …"
 ```
 
 # [Base Risk Measures](@id api-base-risk-measures)
@@ -119,20 +119,20 @@ The last column names the solver that the library recommends.
 | Dispersion    | [`Skewness`](@ref)                                                                                                                            | -                   | -              | -                           |
 
 ```@docs
-RiskMeasure
-RangeRiskMeasure
-HierarchicalRiskMeasure
+AbstractRiskMeasure
+AbstractRangeRiskMeasure
+AbstractHierarchicalRiskMeasure
 Frontier
 AbstractRiskMeasureSettings
 RiskMeasureSettings
 HierarchicalRiskMeasureSettings
-Scalariser
+AbstractScalariser
 scalarise
 SumScalariser
 MaximumScalariser
 MinimumScalariser
 LogSumExpScalariser
-FrontierBoundEstimator
+AbstractFrontierBoundEstimator
 LinearBound
 SquareRootBound
 SquaredBound

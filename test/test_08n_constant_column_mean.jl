@@ -131,7 +131,8 @@ end
                                                 ("no weights" => nothing, "weights" => w),
                                                 ce in (GeneralCovariance(; w = wi),
                                                        Covariance(; w = wi),
-                                                       Covariance(; w = wi, alg = SemiMoment()),
+                                                       Covariance(; w = wi,
+                                                                  deviation = DownsideDeviation()),
                                                        PortfolioOptimisersCovariance(;
                                                                                      ce = Covariance(;
                                                                                                      w = wi)))
@@ -223,27 +224,28 @@ end
     wv = SimpleVariance(; w = w, me = SimpleExpectedReturns(; w = w))
     family(; kw...) = (GerberCovariance(; kw...), GerberIQCovariance(; kw...),
                        SmythBrobyCovariance(; kw...))
-    @testset "$(nameof(typeof(ce))), $(nameof(typeof(ce.alg))), $name" for (name, ve) in
-                                                                           ("no weights" =>
-                                                                                SimpleVariance(),
-                                                                            "weights" => wv,
-                                                                            "a covariance" =>
-                                                                                Covariance()),
-                                                                           ce in (family(;
-                                                                                         ve = ve)...,
-                                                                                  GerberCovariance(;
-                                                                                                   ve = ve,
-                                                                                                   alg = Gerber0()),
-                                                                                  GerberCovariance(;
-                                                                                                   ve = ve,
-                                                                                                   alg = Gerber2()),
-                                                                                  GerberCovariance(;
-                                                                                                   ve = ve,
-                                                                                                   t = 0.0,
-                                                                                                   pdm = nothing),
-                                                                                  SmythBrobyCovariance(;
-                                                                                                       ve = ve,
-                                                                                                       alg = SmythBrobyCount2()))
+    @testset "$(nameof(typeof(ce))), $(nameof(typeof(ce.stat))), $name" for (name, ve) in
+                                                                            ("no weights" =>
+                                                                                 SimpleVariance(),
+                                                                             "weights" =>
+                                                                                 wv,
+                                                                             "a covariance" =>
+                                                                                 Covariance()),
+                                                                            ce in (family(;
+                                                                                          ve = ve)...,
+                                                                                   GerberCovariance(;
+                                                                                                    ve = ve,
+                                                                                                    stat = Gerber0()),
+                                                                                   GerberCovariance(;
+                                                                                                    ve = ve,
+                                                                                                    stat = Gerber2()),
+                                                                                   GerberCovariance(;
+                                                                                                    ve = ve,
+                                                                                                    t = 0.0,
+                                                                                                    pdm = nothing),
+                                                                                   SmythBrobyCovariance(;
+                                                                                                        ve = ve,
+                                                                                                        stat = SmythBrobyCount2()))
 
         R, sd = cor(ce, Xc), vec(std(ve, Xc))
         @test iszero(sd[5]) && unit_row(R)
@@ -277,7 +279,7 @@ end
         @test zero_row(cov(PortfolioOptimisersCovariance(; ce = ce), Xc))
     end
     @testset "Float32, $(nameof(typeof(ce)))" for ce in (family()...,
-                                                         GerberCovariance(; alg = Gerber0()))
+                                                         GerberCovariance(; stat = Gerber0()))
         X32, Xc32 = Float32.(X), Float32.(Xc)
         @test zero_row(cov(ce, Xc32))
         # The zero of a pair with no crossing has the type of the other entries.
@@ -317,9 +319,9 @@ end
     @testset "Matrix processing leaves the asset out, $(nameof(typeof(ce)))" for ce in
                                                                                  (GerberCovariance(),
                                                                                   SmythBrobyCovariance())
-        for mp in (MatrixProcessing(; dn = Denoise(; alg = FixedDenoise())),
+        for mp in (MatrixProcessing(; dn = Denoise(; noise = FixedDenoise())),
                    MatrixProcessing(; dn = NonlinearShrinkage()),
-                   MatrixProcessing(; alg = LoGo()))
+                   MatrixProcessing(; custom = LoGo()))
             pc = PortfolioOptimisersCovariance(; ce = ce, mp = mp)
             D = cov(pc, Xc)
             @test zero_row(D)
@@ -367,12 +369,12 @@ end
     @testset "The shrunk expected returns, $(nameof(typeof(tgt)))" for tgt in (GrandMean(),
                                                                                VolatilityWeighted(),
                                                                                MeanSquaredError())
-        for alg in (JamesStein(; tgt = tgt), BayesStein(; tgt = tgt),
-                    BodnarOkhrinParolya(; tgt = tgt))
+        for alg in (JamesStein(; target = tgt), BayesStein(; target = tgt),
+                    BodnarOkhrinParolya(; target = tgt))
             est(S) = vec(mean(ShrunkExpectedReturns(; ce = ConstantColumnMatrix(S),
-                                                    alg = alg), Xc))
+                                                    shr = alg), Xc))
             @test isapprox(est(pr.sigma), est(near(1e-22)); rtol = 1e-6)
-            @test all(isfinite, vec(mean(ShrunkExpectedReturns(; alg = alg), Xc)))
+            @test all(isfinite, vec(mean(ShrunkExpectedReturns(; shr = alg), Xc)))
         end
     end
     @testset "Two constants share the weight of the volatility-weighted target" begin
@@ -381,20 +383,20 @@ end
         S = cov(Covariance(), Xt)
         @test CCM.target_mean(VolatilityWeighted(), mu, S)[1] ≈ (mu[5] + mu[end]) / 2
         # The two are not equal to the target, so the intensity has the limit zero.
-        for alg in (BayesStein(; tgt = VolatilityWeighted()), BodnarOkhrinParolya())
-            @test vec(mean(ShrunkExpectedReturns(; alg = alg), Xt)) == vec(mu)
+        for alg in (BayesStein(; target = VolatilityWeighted()), BodnarOkhrinParolya())
+            @test vec(mean(ShrunkExpectedReturns(; shr = alg), Xt)) == vec(mu)
         end
         # A sample of constants alone gives the sample mean.
         R = repeat([0.01 0.02 0.03], 40)
         for alg in (JamesStein(), BayesStein(), BodnarOkhrinParolya())
-            @test mean(ShrunkExpectedReturns(; alg = alg), R) == R[1:1, :]
+            @test mean(ShrunkExpectedReturns(; shr = alg), R) == R[1:1, :]
         end
     end
     @testset "A window of equal constants gives the sample mean (#3155), $(nameof(typeof(tgt)))" for tgt in
                                                                                                      (GrandMean(),
                                                                                                       VolatilityWeighted(),
                                                                                                       MeanSquaredError())
-        me = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya(; tgt = tgt))
+        me = ShrunkExpectedReturns(; shr = BodnarOkhrinParolya(; target = tgt))
         # More rows than assets, as many, fewer, and one asset.
         for (t, n) in ((T, 3), (12, 12), (8, 12), (T, 1)), v in (c, 0.0, -c)
             R = fill(v, t, n)
@@ -413,7 +415,7 @@ end
         @test isapprox(dist(1e-2) / dist(1e-4), 100; rtol = 1e-6)
         # One row has no more observations than the one counted asset, so the row check comes
         # first, as it does in the prior.
-        one_row = ShrunkExpectedReturns(; alg = me.alg,
+        one_row = ShrunkExpectedReturns(; shr = me.shr,
                                         ce = ConstantColumnMatrix(zeros(3, 3)))
         @test_throws "got T = 1, N = 1" mean(one_row, fill(c, 1, 3))
         # Equal means of assets that move have no limit, and the error stays. The column sums
@@ -425,9 +427,9 @@ end
     end
     @testset "The constant assets count as one (#3133), $(nameof(typeof(alg)))" for alg in
                                                                                     (BayesStein(;
-                                                                                                tgt = VolatilityWeighted()),
+                                                                                                target = VolatilityWeighted()),
                                                                                      BodnarOkhrinParolya())
-        est(k, rows = 1:T) = vec(mean(ShrunkExpectedReturns(; alg = alg),
+        est(k, rows = 1:T) = vec(mean(ShrunkExpectedReturns(; shr = alg),
                                       hcat(X, fill(c, T, k))[rows, :]))
         one_cash = est(1)
         @test one_cash[1:N] != vec(mean(X; dims = 1))
@@ -442,7 +444,7 @@ end
         @test CCM.shrinkage_asset_count(nothing, 4) == 4
         @test CCM.shrinkage_asset_count(BitVector([1, 0, 1, 1]), 4) == 4
         @test CCM.shrinkage_asset_count(BitVector([1, 0, 0, 0]), 4) == 2
-        me = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya())
+        me = ShrunkExpectedReturns(; shr = BodnarOkhrinParolya())
         Xt = hcat(X, fill(c, T, 10))
         # The row check of the prior counts as the mean does.
         @test isnothing(CCM.fit_rows_message(me, Xt[1:20, :]))
@@ -452,9 +454,9 @@ end
         # An asset that the mask leaves out is no constant of the fit.
         amsk = trues(20, N + 10)
         amsk[:, (N + 2):end] .= false
-        @test isnothing(CCM.fit_rows_message(me, Xt[1:20, :]; active_mask = amsk))
+        @test isnothing(CCM.fit_rows_message(me, Xt[1:20, :]; amsk = amsk))
         amsk[:, 1:4] .= false
-        @test endswith(CCM.fit_rows_message(me, Xt[1:9, :]; active_mask = amsk[1:9, :]),
+        @test endswith(CCM.fit_rows_message(me, Xt[1:9, :]; amsk = amsk[1:9, :]),
                        "got T = 9, N = 9")
     end
     @testset "The row check reads the covariance of the mean (#3133)" begin
@@ -468,14 +470,14 @@ end
                         ce = GeneralCovariance(;
                                                ce = LinearShrinkage(DiagonalCommonVariance(),
                                                                     :lw)))
-        me = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya(), ce = ce)
+        me = ShrunkExpectedReturns(; shr = BodnarOkhrinParolya(), ce = ce)
         @test_throws "got T = 20, N = 22" mean(me, Xt[1:20, :])
         prs = @test_logs((:warn, r"got T = 20, N = 22"), match_mode = :any,
                          both(EmpiricalPrior(; me = me), Xt[1:20, :]))
         @test all(CCM.prices_no_asset, prs)
         # Halted assets alone with one return count as one. Their estimate is the return, with
         # fewer rows than assets, as many, and more (#3155).
-        halted = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya())
+        halted = ShrunkExpectedReturns(; shr = BodnarOkhrinParolya())
         for t in (8, 12, 20)
             R = fill(c, t, 12)
             @test isnothing(CCM.fit_rows_message(halted, R))
@@ -487,23 +489,23 @@ end
             amsk = trues(t, 12)
             amsk[:, end] .= false
             @test isnothing(CCM.fit_rows_message(halted, hcat(R[:, 1:11], X[1:t, 1]);
-                                                 active_mask = amsk))
+                                                 amsk = amsk))
         end
         # The check does not fit a covariance with a row limit of its own, and it does not
         # raise the cause of a fit that cannot read the values. Each constant then counts.
         # The row check of a window past the rows of the sample raises a `BoundsError`.
         wce = WindowedCovariance(; window = 1:15)
         @test endswith(CCM.fit_rows_message(ShrunkExpectedReturns(;
-                                                                  alg = BodnarOkhrinParolya(),
+                                                                  shr = BodnarOkhrinParolya(),
                                                                   ce = wce), Xt[1:8, :]),
                        "got T = 8, N = 22")
         for ce in (MinimumCovarianceDeterminant(), SingularColumnCovariance(),
                    DomainColumnCovariance())
-            est = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya(), ce = ce)
+            est = ShrunkExpectedReturns(; shr = BodnarOkhrinParolya(), ce = ce)
             @test endswith(CCM.fit_rows_message(est, Xt[1:20, :]), "got T = 20, N = 22")
         end
         # The check raises an interrupt again.
-        stop = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya(),
+        stop = ShrunkExpectedReturns(; shr = BodnarOkhrinParolya(),
                                      ce = InterruptedColumnCovariance())
         @test_throws InterruptException CCM.fit_rows_message(stop, Xt[1:20, :])
         # The default covariance gives them a zero variance, so they count as one.
@@ -514,7 +516,7 @@ end
     end
     @testset "The row check fits only for two constant assets (#3133)" begin
         fits = Ref(0)
-        me = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya(),
+        me = ShrunkExpectedReturns(; shr = BodnarOkhrinParolya(),
                                    ce = CountedColumnCovariance(fits))
         # No constant asset, and one, in a window with no more rows than assets.
         for W in (X[1:8, :], hcat(X, fill(c, T))[1:8, :])
@@ -524,15 +526,15 @@ end
         Xt = hcat(X, fill(c, T, 2))[1:8, :]
         amsk = trues(size(Xt))
         amsk[:, end] .= false
-        @test !isnothing(CCM.fit_rows_message(me, Xt; active_mask = amsk))
+        @test !isnothing(CCM.fit_rows_message(me, Xt; amsk = amsk))
         @test fits[] == 0
         @test isnothing(CCM.fit_rows_message(me, hcat(X, fill(c, T, 10))[1:20, :]))
         @test fits[] == 1
     end
     @testset "The row check reads no implied volatility (#3133)" begin
         iv = 0.2 .+ abs.(hcat(X, X[:, 1:10])[1:20, :])
-        ce = ImpliedVolatility(; alg = ImpliedVolatilityPremium(), ppy = 252)
-        me = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya(), ce = ce)
+        ce = ImpliedVolatility(; predictor = ImpliedVolatilityPremium(), ppy = 252)
+        me = ShrunkExpectedReturns(; shr = BodnarOkhrinParolya(), ce = ce)
         pe = EmpiricalPrior(; me = me)
         for W in (X[1:8, :], hcat(X, fill(c, T, 10))[1:20, :])
             N1 = size(W, 2)
@@ -552,7 +554,7 @@ end
         nx = string.(1:size(W, 2))
         rd = ReturnsResult(; nx = nx, X = W, nb = ["b"],
                            B = 0.01 .* randn(StableRNG(5), 20))
-        me = ShrunkExpectedReturns(; alg = BodnarOkhrinParolya())
+        me = ShrunkExpectedReturns(; shr = BodnarOkhrinParolya())
         cle = ClustersEstimator(;
                                 ce = PortfolioOptimisersCovariance(;
                                                                    ce = Covariance(;
@@ -573,13 +575,13 @@ end
         @test res.w ≈ fill(1 / 22, 22)
     end
     @testset "LoGo builds its graph on the other assets" begin
-        ce = PortfolioOptimisersCovariance(; mp = MatrixProcessing(; alg = LoGo()))
+        ce = PortfolioOptimisersCovariance(; mp = MatrixProcessing(; custom = LoGo()))
         S = cov(ce, Xc)
         @test iszero(S[5, :]) && iszero(S[:, 5])
         @test isapprox(S[keep, keep], cov(ce, X); rtol = 1e-10)
         # A distance that reads the sample reads the columns of the other assets.
         for dims in (1, 2)
-            je = LoGo(; de = Distance(; alg = VariationOfInformationDistance()))
+            je = LoGo(; de = Distance(; transform = VariationOfInformationDistance()))
             S1, S2 = copy(pr.sigma), pr.sigma[keep, keep]
             CCM.logo!(je, S1, dims == 1 ? Xc : permutedims(Xc); dims = dims)
             CCM.logo!(je, S2, dims == 1 ? X : permutedims(X); dims = dims)
@@ -594,19 +596,19 @@ end
         for tgt in (IdentityTarget(), ScaledIdentityTarget(), DiagonalTarget(),
                     CommonCovarianceTarget(), ConstantCorrelationTarget(),
                     Matrix(1e-4 * I, N + 1, N + 1))
-            ce = GeodesicShrinkageCovariance(; tgt = tgt, alpha = 0.3)
+            ce = GeodesicShrinkageCovariance(; target = tgt, alpha = 0.3)
             S = cov(ce, Xc)
             @test iszero(S[5, :]) && iszero(S[:, 5])
             @test isposdef(S[keep, keep])
             @test all(isnan, cor(ce, Xc)[5, :])
         end
         for tgt in (DiagonalTarget(), ConstantCorrelationTarget()), alpha in (0.3, 1.0)
-            ce = GeodesicShrinkageCovariance(; tgt = tgt, alpha = alpha)
+            ce = GeodesicShrinkageCovariance(; target = tgt, alpha = alpha)
             @test isapprox(cov(ce, Xc)[keep, keep], cov(ce, X); rtol = 1e-10)
         end
     end
     @testset "RadialTailDecay reads the distances of the other assets" begin
-        rule = RadialTailDecay(; kmin = 5)
+        rule = RadialTailDecay(; min_k = 5)
         prk = prior(EmpiricalPrior(), X)
         kappa(p, s) = rule(:kappa, p, nothing, nothing,
                            CalibrationContext(; alpha = 0.1, series = s))
@@ -626,7 +628,7 @@ end
     @testset "The Normal uncertainty sets" begin
         rd = ReturnsResult(; nx = string.(1:(N + 1)), X = Xc)
         rdk = ReturnsResult(; nx = string.(keep), X = X)
-        ue(alg) = NormalUncertaintySet(; pe = EmpiricalPrior(), alg = alg, n_sim = 200,
+        ue(alg) = NormalUncertaintySet(; pe = EmpiricalPrior(), shape = alg, n_sim = 200,
                                        rng = StableRNG(1), seed = 7)
         s, sk = sigma_ucs(ue(BoxUncertaintySetAlgorithm()), rd),
                 sigma_ucs(ue(BoxUncertaintySetAlgorithm()), rdk)
@@ -637,14 +639,14 @@ end
         end
         for diagonal in (true, false)
             alg = EllipsoidalUncertaintySetAlgorithm(;
-                                                     method = NormalKUncertaintyAlgorithm(),
+                                                     radius = NormalKUncertaintyAlgorithm(),
                                                      diagonal = diagonal)
             # The constant adds nothing to a distance, so the radius is the one without it.
             m, mk = mu_ucs(ue(alg), rd), mu_ucs(ue(alg), rdk)
             @test iszero(m.sigma[5, :])
             @test isapprox(m.k, mk.k; rtol = 1e-8)
         end
-        alg = EllipsoidalUncertaintySetAlgorithm(; method = NormalKUncertaintyAlgorithm())
+        alg = EllipsoidalUncertaintySetAlgorithm(; radius = NormalKUncertaintyAlgorithm())
         v, vk = sigma_ucs(ue(alg), rd), sigma_ucs(ue(alg), rdk)
         @test isapprox(v.k, vk.k; rtol = 1e-8)
         # A sample of constants alone has no error to draw.
@@ -674,8 +676,8 @@ end
         pk = bbl(Fc[:, [1, 3]], nf[[1, 3]], "f1 == 0.002")
         @test isapprox(p.mu, pk.mu; rtol = 1e-8)
         @test isapprox(p.sigma, pk.sigma; rtol = 1e-8)
-        @test p.fpr.mu[2] === cf
-        @test iszero(p.fpr.sigma[2, :])
+        @test p.f_pr.mu[2] === cf
+        @test iszero(p.f_pr.sigma[2, :])
         # A view that adds the constant to a factor states the value of the factor.
         q = bbl(Fc, nf, "f1 + f2 == $(0.002 + cf)")
         @test isapprox(q.mu, p.mu; rtol = 1e-8)
@@ -703,33 +705,35 @@ end
     x = fill(c, T)
     @testset "Vector measures" begin
         for wi in (nothing, w)
-            @test CCM.vec_to_real_measure(MeanValue(; w = wi), x) === c
-            @test iszero(CCM.vec_to_real_measure(StandardDeviationValue(; w = wi), x))
-            @test iszero(CCM.vec_to_real_measure(VarianceValue(; w = wi), x))
+            @test CCM.vector_to_scalar_measure(MeanValue(; w = wi), x) === c
+            @test iszero(CCM.vector_to_scalar_measure(StandardDeviationValue(; w = wi), x))
+            @test iszero(CCM.vector_to_scalar_measure(VarianceValue(; w = wi), x))
             # A centre of the caller stays.
-            @test CCM.vec_to_real_measure(VarianceValue(; w = wi), x; mean = 0.0) > 0
-            @test CCM.vec_to_real_measure(StandardDeviationValue(; w = wi), x; mean = 0.0) >
-                  0
-            @test CCM.vec_to_real_measure(StandardisedValue(; mv = MeanValue(; w = wi),
-                                                            sv = StandardDeviationValue(;
-                                                                                        w = wi)),
-                                          x) == c / sqrt(eps())
+            @test CCM.vector_to_scalar_measure(VarianceValue(; w = wi), x; mean = 0.0) > 0
+            @test CCM.vector_to_scalar_measure(StandardDeviationValue(; w = wi), x;
+                                               mean = 0.0) > 0
+            @test CCM.vector_to_scalar_measure(StandardisedValue(; mv = MeanValue(; w = wi),
+                                                                 sv = StandardDeviationValue(;
+                                                                                             w = wi)),
+                                               x) == c / sqrt(eps())
         end
-        @test CCM.vec_to_real_measure(StandardDeviationValue(), X[:, 1]) === std(X[:, 1])
-        @test CCM.vec_to_real_measure(VarianceValue(), X[:, 1]) === var(X[:, 1])
-        @test CCM.vec_to_real_measure(VarianceValue(; w = w), X[:, 1]) ===
+        @test CCM.vector_to_scalar_measure(StandardDeviationValue(), X[:, 1]) ===
+              std(X[:, 1])
+        @test CCM.vector_to_scalar_measure(VarianceValue(), X[:, 1]) === var(X[:, 1])
+        @test CCM.vector_to_scalar_measure(VarianceValue(; w = w), X[:, 1]) ===
               var(X[:, 1], w; corrected = true)
         t = Tuple(X[1:5, 1])
-        @test CCM.vec_to_real_measure(StandardDeviationValue(), t) === std(t)
-        @test CCM.vec_to_real_measure(VarianceValue(), t) === var(t)
-        @test CCM.vec_to_real_measure(MeanValue(), t) === mean(t)
+        @test CCM.vector_to_scalar_measure(StandardDeviationValue(), t) === std(t)
+        @test CCM.vector_to_scalar_measure(VarianceValue(), t) === var(t)
+        @test CCM.vector_to_scalar_measure(MeanValue(), t) === mean(t)
     end
     @testset "Risk measures of a constant series" begin
         for wi in (nothing, w)
-            for r in (LowOrderMoment(; w = wi, alg = MeanAbsoluteDeviation()),
-                      LowOrderMoment(; w = wi), LowOrderMoment(; w = wi, alg = SecondMoment()),
+            for r in (LowOrderMoment(; w = wi, moment = MeanAbsoluteDeviation()),
+                      LowOrderMoment(; w = wi),
+                      LowOrderMoment(; w = wi, moment = SecondMoment()),
                       HighOrderMoment(; w = wi), ThirdCentralMoment(; w = wi),
-                      MedianAbsoluteDeviation(; w = wi, mu = MeanCentering()))
+                      MedianAbsoluteDeviation(; w = wi, mu = MeanCentring()))
                 @test iszero(r(x))
             end
             @test MeanReturn(; w = wi)(x) === c

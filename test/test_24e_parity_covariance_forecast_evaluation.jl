@@ -155,7 +155,7 @@ using Dates
                                                                  centring = PreCentred()),
                                            rd, cv; target = HorizonReturn())
         mt = WildBootstrapMeanTest(; seed = 1787)
-        c = covariance_forecast_compare(a, b; mt = mt)
+        c = covariance_forecast_comparison(a, b; mt = mt)
         k = (a.n_valid .> 0) .& (b.n_valid .> 0)
         @test count(!, k) == 1
         @test c.n_steps == count(k)

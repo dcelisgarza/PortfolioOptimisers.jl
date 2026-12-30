@@ -19,7 +19,7 @@ PortfolioOptimisers.weighted_pair_covariance
 PortfolioOptimisers.own_sample_weights
 PortfolioOptimisers.is_own_sample
 PortfolioOptimisers.weighted_pair_block!
-PortfolioOptimisers.coverage_covariance(f, ce::Covariance{<:Any, <:Any, <:FullMoment, <:PortfolioOptimisers.ObsWeights}, cvg::CoveragePolicy, X::PortfolioOptimisers.MatNum)
+PortfolioOptimisers.coverage_covariance(f, ce::Covariance{<:Any, <:Any, <:FullDeviation, <:PortfolioOptimisers.ObsWeights}, cvg::CoveragePolicy, X::PortfolioOptimisers.MatNum)
 PortfolioOptimisers.weighted_comoment_cell
 PortfolioOptimisers.weighted_comoment
 PortfolioOptimisers.weighted_comoment_block

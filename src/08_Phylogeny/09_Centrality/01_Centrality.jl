@@ -82,7 +82,7 @@ Only the five algorithms that declare a polarity have an `ov` field. [`DegreeCen
 
 # It is a choice, not a simplification, and it moves no default
 
-A centrality over the topology alone can be more stable across folds, for the same reason that a fixed `dmax` is stable across folds under [`PathLength`](@ref). That is not a reason to make it the default.
+A centrality over the topology alone can be more stable across folds, for the same reason that a fixed `max_d` is stable across folds under [`PathLength`](@ref). That is not a reason to make it the default.
 
 **The shipped default is already unweighted.** The default `ct` of [`CentralityEstimator`](@ref) is [`DegreeCentrality`](@ref), which declares no polarity. A caller who names no algorithm already gets this answer. A default of `ov = TopologyOnly()` changes the answer only for a caller who selected one of the five. For those five, the weights of the source give the correct answer, and [`AbstractCentralityPolarity`](@ref) states why.
 
@@ -511,9 +511,9 @@ Where:
 
 The factor is the only difference, and it does not change the ranking. [`average_centrality`](@ref) is linear in the score vector, so the average changes by the same factor.
 
-# The three `kind` values
+# The three directions
 
-`kind = 0` counts the total degree, `kind = 1` the in-degree, and `kind = 2` the out-degree. A network that a phylogeny estimator fits to the returns is undirected. On an undirected graph the three are one number.
+`dir = AnyEdges()` counts the total degree, `dir = InEdges()` the in-degree, and `dir = OutEdges()` the out-degree. A network that a phylogeny estimator fits to the returns is undirected. On an undirected graph the three are one number.
 
 An [`ExogenousNetwork`](@ref) under [`OutEdges`](@ref) or [`InEdges`](@ref) gives a directed graph, and there the three differ. An edge from `A` to `B` states that `A` depends on `B`. Along the out-edges at the default `HopCount(; n = 1)`, the in-degree of an asset counts the nodes that depend on it directly. Its out-degree counts the nodes that it depends on directly.
 
@@ -524,7 +524,7 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     DegreeCentrality(;
-        kind::Integer = 0,
+        dir::AbstractEdgeDirection = AnyEdges(),
         kwargs::NamedTuple = (;)
     ) -> DegreeCentrality
 
@@ -532,14 +532,14 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - `0 <= kind <= 2`.
+  - `dir` has a method of [`degree_centrality_code`](@ref). [`BothEdges`](@ref) raises a `MethodError`, because it asks for two degrees.
 
 # Examples
 
 ```jldoctest
-julia> DegreeCentrality(; kind = 1)
+julia> DegreeCentrality(; dir = InEdges())
 DegreeCentrality
-    kind ┼ Int64: 1
+     dir ┼ InEdges()
   kwargs ┴ @NamedTuple{}: NamedTuple()
 ```
 
@@ -548,6 +548,8 @@ DegreeCentrality
   - [`AbstractCentralityAlgorithm`](@ref)
   - [`centrality_polarity`](@ref)
   - [`TopologyOnly`](@ref)
+  - [`AbstractEdgeDirection`](@ref)
+  - [`degree_centrality_code`](@ref)
   - [`Graphs._degree_centrality`](https://juliagraphs.org/Graphs.jl/stable/algorithms/centrality/#Graphs.degree_centrality-Tuple%7BAbstractGraph%7D)
 
 # References
@@ -557,20 +559,55 @@ DegreeCentrality
 """
 @concrete struct DegreeCentrality <: AbstractCentralityAlgorithm
     """
-    Degree to count. `0` counts the total degree, `1` the in-degree, and `2` the out-degree.
+    $(field_dict[:degree_dir])
     """
-    kind
+    dir
     """
     $(field_dict[:ctkwargs])
     """
     kwargs
-    function DegreeCentrality(kind::Integer, kwargs::NamedTuple)
-        @argcheck(kind in 0:2, DomainError(kind, "kind must be in 0:2"))
-        return new{typeof(kind), typeof(kwargs)}(kind, kwargs)
+    function DegreeCentrality(dir::AbstractEdgeDirection, kwargs::NamedTuple)
+        # A direction with no single degree, such as `BothEdges`, has no method of
+        # `degree_centrality_code`, so its `MethodError` comes here, before any fit.
+        degree_centrality_code(dir)
+        return new{typeof(dir), typeof(kwargs)}(dir, kwargs)
     end
 end
-function DegreeCentrality(; kind::Integer = 0, kwargs::NamedTuple = (;))::DegreeCentrality
-    return DegreeCentrality(kind, kwargs)
+function DegreeCentrality(; dir::AbstractEdgeDirection = AnyEdges(),
+                          kwargs::NamedTuple = (;))::DegreeCentrality
+    return DegreeCentrality(dir, kwargs)
+end
+"""
+    degree_centrality_code(dir::AnyEdges) -> Int
+    degree_centrality_code(dir::InEdges) -> Int
+    degree_centrality_code(dir::OutEdges) -> Int
+
+Return the code by which `Graphs._degree_centrality` selects the degree that a [`DegreeCentrality`](@ref) counts.
+
+The code is `0` for the total degree, `1` for the in-degree and `2` for the out-degree. [`BothEdges`](@ref) has no method, because it asks for two degrees.
+
+# Arguments
+
+  - `dir`: The direction of the edges to count.
+
+# Returns
+
+  - `code::Int`: The code of the degree.
+
+# Related
+
+  - [`DegreeCentrality`](@ref)
+  - [`AbstractEdgeDirection`](@ref)
+  - [`calc_centrality`](@ref)
+"""
+function degree_centrality_code(::AnyEdges)::Int
+    return 0
+end
+function degree_centrality_code(::InEdges)::Int
+    return 1
+end
+function degree_centrality_code(::OutEdges)::Int
+    return 2
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1019,7 +1056,7 @@ The type of `ct` selects one routine of [`Graphs.jl`](https://juliagraphs.org/Gr
  2. Splat the configuration of `ct` into that call.
 
       + [`BetweennessCentrality`](@ref), [`ClosenessCentrality`](@ref) and [`StressCentrality`](@ref): `args` and `kwargs`.
-      + [`DegreeCentrality`](@ref): `kind` and `kwargs`.
+      + [`DegreeCentrality`](@ref): `dir` and `kwargs`.
       + [`KatzCentrality`](@ref): `alpha`.
       + [`Pagerank`](@ref): `alpha`, `n` and `epsilon`.
       + [`EigenvectorCentrality`](@ref) and [`RadialityCentrality`](@ref): nothing.
@@ -1064,7 +1101,7 @@ function calc_centrality(ct::ClosenessCentrality, g::Graphs.AbstractGraph)
     return Graphs.closeness_centrality(g, ct.args...; ct.kwargs...)
 end
 function calc_centrality(ct::DegreeCentrality, g::Graphs.AbstractGraph)
-    return Graphs._degree_centrality(g, ct.kind; ct.kwargs...)
+    return Graphs._degree_centrality(g, degree_centrality_code(ct.dir); ct.kwargs...)
 end
 function calc_centrality(::EigenvectorCentrality, g::Graphs.AbstractGraph)
     return Graphs.eigenvector_centrality(g::Graphs.AbstractGraph)

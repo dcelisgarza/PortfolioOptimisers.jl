@@ -720,7 +720,7 @@ $(DocStringExtensions.FIELDS)
     NumericPanelInput(;
         name::AbstractString,
         vals::AbstractArray,
-        alg::Option{<:AbstractPanelFillAlgorithm} = nothing
+        fill::Option{<:AbstractPanelFillAlgorithm} = nothing
     ) -> NumericPanelInput
 
 Keywords correspond to the struct's fields.
@@ -739,7 +739,7 @@ julia> NumericPanelInput(; name = "mcap", vals = [1.0 2.0; 3.0 4.0])
 NumericPanelInput
   name ┼ String: "mcap"
   vals ┼ 2×2 Matrix{Float64}
-   alg ┴ nothing
+  fill ┴ nothing
 ```
 
 # Related
@@ -762,17 +762,17 @@ NumericPanelInput
     """
     The policy that resolves the blanks, or `nothing` to refuse a blank.
     """
-    alg
+    fill
     function NumericPanelInput(name::AbstractString, vals::AbstractArray,
-                               alg::Option{<:AbstractPanelFillAlgorithm})
+                               fill::Option{<:AbstractPanelFillAlgorithm})
         assert_panel_input(name, vals, 1, 2)
-        assert_panel_fill_value(alg, Number, name)
-        return new{typeof(name), typeof(vals), typeof(alg)}(name, vals, alg)
+        assert_panel_fill_value(fill, Number, name)
+        return new{typeof(name), typeof(vals), typeof(fill)}(name, vals, fill)
     end
 end
 function NumericPanelInput(; name::AbstractString, vals::AbstractArray,
-                           alg::Option{<:AbstractPanelFillAlgorithm} = nothing)::NumericPanelInput
-    return NumericPanelInput(name, vals, alg)
+                           fill::Option{<:AbstractPanelFillAlgorithm} = nothing)::NumericPanelInput
+    return NumericPanelInput(name, vals, fill)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -789,7 +789,7 @@ $(DocStringExtensions.FIELDS)
         name::AbstractString,
         vals::AbstractArray,
         levels::Option{<:VecStr} = nothing,
-        alg::Option{<:AbstractPanelFillAlgorithm} = nothing
+        fill::Option{<:AbstractPanelFillAlgorithm} = nothing
     ) -> CategoricalPanelInput
 
 Keywords correspond to the struct's fields.
@@ -810,7 +810,7 @@ CategoricalPanelInput
     name ┼ String: "sector"
     vals ┼ 2×2 Matrix{String}
   levels ┼ nothing
-     alg ┴ nothing
+    fill ┴ nothing
 ```
 
 # Related
@@ -840,23 +840,23 @@ CategoricalPanelInput
     """
     The policy that resolves the blanks, or `nothing` to refuse a blank. When `levels` is given, a `val` that the policy writes must be one of them, or [`panel_input_field`](@ref) throws.
     """
-    alg
+    fill
     function CategoricalPanelInput(name::AbstractString, vals::AbstractArray,
                                    levels::Option{<:VecStr},
-                                   alg::Option{<:AbstractPanelFillAlgorithm})
+                                   fill::Option{<:AbstractPanelFillAlgorithm})
         assert_panel_input(name, vals, 1, 2)
         if !isnothing(levels)
             assert_panel_labels(levels, :levels)
         end
-        assert_panel_fill_value(alg, AbstractString, name)
-        return new{typeof(name), typeof(vals), typeof(levels), typeof(alg)}(name, vals,
-                                                                            levels, alg)
+        assert_panel_fill_value(fill, AbstractString, name)
+        return new{typeof(name), typeof(vals), typeof(levels), typeof(fill)}(name, vals,
+                                                                             levels, fill)
     end
 end
 function CategoricalPanelInput(; name::AbstractString, vals::AbstractArray,
                                levels::Option{<:VecStr} = nothing,
-                               alg::Option{<:AbstractPanelFillAlgorithm} = nothing)::CategoricalPanelInput
-    return CategoricalPanelInput(name, vals, levels, alg)
+                               fill::Option{<:AbstractPanelFillAlgorithm} = nothing)::CategoricalPanelInput
+    return CategoricalPanelInput(name, vals, levels, fill)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -875,7 +875,7 @@ $(DocStringExtensions.FIELDS)
         axis::AbstractString,
         labels::VecStr,
         groups::Option{<:VecStr} = nothing,
-        alg::Option{<:AbstractPanelFillAlgorithm} = nothing
+        fill::Option{<:AbstractPanelFillAlgorithm} = nothing
     ) -> TensorPanelInput
 
 Keywords correspond to the struct's fields.
@@ -899,7 +899,7 @@ TensorPanelInput
     axis ┼ String: "factor"
   labels ┼ Vector{String}: ["size"]
   groups ┼ nothing
-     alg ┴ nothing
+    fill ┴ nothing
 ```
 
 # Related
@@ -936,23 +936,23 @@ TensorPanelInput
     """
     The policy that resolves the blanks, or `nothing` to refuse a blank.
     """
-    alg
+    fill
     function TensorPanelInput(name::AbstractString, vals::AbstractArray,
                               axis::AbstractString, labels::VecStr,
                               groups::Option{<:VecStr},
-                              alg::Option{<:AbstractPanelFillAlgorithm})
+                              fill::Option{<:AbstractPanelFillAlgorithm})
         assert_panel_input(name, vals, 2, 3)
         @argcheck(size(vals, 2) == length(labels),
                   DimensionMismatch("the tensor Panel Field \"$name\" needs one label per entry of the second axis of vals, the label axis, got $(size(vals, 2)) entries and length(labels) = $(length(labels))"))
-        assert_panel_fill_value(alg, Number, name)
+        assert_panel_fill_value(fill, Number, name)
         return new{typeof(name), typeof(vals), typeof(axis), typeof(labels), typeof(groups),
-                   typeof(alg)}(name, vals, axis, labels, groups, alg)
+                   typeof(fill)}(name, vals, axis, labels, groups, fill)
     end
 end
 function TensorPanelInput(; name::AbstractString, vals::AbstractArray, axis::AbstractString,
                           labels::VecStr, groups::Option{<:VecStr} = nothing,
-                          alg::Option{<:AbstractPanelFillAlgorithm} = nothing)::TensorPanelInput
-    return TensorPanelInput(name, vals, axis, labels, groups, alg)
+                          fill::Option{<:AbstractPanelFillAlgorithm} = nothing)::TensorPanelInput
+    return TensorPanelInput(name, vals, axis, labels, groups, fill)
 end
 """
     assert_panel_input(name::AbstractString, vals::AbstractArray, s::Integer, t::Integer) -> nothing
@@ -1067,8 +1067,8 @@ Check that a static raw Panel Field does not carry a directional fill policy.
 """
 function assert_panel_input_fill(inp::AbstractPanelFieldInput)::Nothing
     @argcheck(!(panel_input_is_static(inp) &&
-                isa(inp.alg, Union{ForwardPanelFill, BackwardPanelFill})),
-              ArgumentError("the Panel Field \"$(inp.name)\" is static, so it has no observation axis to carry a value along, and its fill policy $(nameof(typeof(inp.alg))) is directional. Use alg = nothing or ConstantPanelFill, or give the raw values an observation axis."))
+                isa(inp.fill, Union{ForwardPanelFill, BackwardPanelFill})),
+              ArgumentError("the Panel Field \"$(inp.name)\" is static, so it has no observation axis to carry a value along, and its fill policy $(nameof(typeof(inp.fill))) is directional. Use fill = nothing or ConstantPanelFill, or give the raw values an observation axis."))
     return nothing
 end
 """
@@ -1235,7 +1235,7 @@ The method that Julia selects is the algorithm, and the three differ only in the
 """
 function panel_resolve(inp::NumericPanelInput,
                        amsk::Option{<:AbstractMatrix{Bool}} = nothing)
-    f = panel_fill_array(inp.vals, inp.alg, inp.name, panel_input_mask(inp, amsk))
+    f = panel_fill_array(inp.vals, inp.fill, inp.name, panel_input_mask(inp, amsk))
     out = Array{panel_value_eltype(f)}(undef, size(inp.vals))
     obs = BitArray(undef, size(inp.vals))
     for i in CartesianIndices(inp.vals)
@@ -1247,7 +1247,7 @@ function panel_resolve(inp::NumericPanelInput,
 end
 function panel_resolve(inp::CategoricalPanelInput,
                        amsk::Option{<:AbstractMatrix{Bool}} = nothing)
-    f = panel_fill_array(inp.vals, inp.alg, inp.name, panel_input_mask(inp, amsk))
+    f = panel_fill_array(inp.vals, inp.fill, inp.name, panel_input_mask(inp, amsk))
     out = Array{String}(undef, size(inp.vals))
     obs = BitArray(undef, size(inp.vals))
     for i in CartesianIndices(inp.vals)
@@ -1258,7 +1258,7 @@ function panel_resolve(inp::CategoricalPanelInput,
 end
 function panel_resolve(inp::TensorPanelInput,
                        amsk::Option{<:AbstractMatrix{Bool}} = nothing)
-    f = panel_fill_array(inp.vals, inp.alg, inp.name, panel_input_mask(inp, amsk))
+    f = panel_fill_array(inp.vals, inp.fill, inp.name, panel_input_mask(inp, amsk))
     out = Array{panel_value_eltype(f)}(undef, size(inp.vals))
     obs = BitArray(undef, size(inp.vals))
     for i in CartesianIndices(inp.vals)
@@ -1309,7 +1309,7 @@ The Panel Field holds the observed mask only when the fill policy is not `nothin
 function panel_input_field(inp::NumericPanelInput, vals::AbstractArray{<:Real},
                            obs::BitArray)
     return NumericPanelField(; name = inp.name, vals = vals,
-                             omsk = isnothing(inp.alg) ? nothing : obs)
+                             omsk = isnothing(inp.fill) ? nothing : obs)
 end
 function panel_input_field(inp::CategoricalPanelInput, vals::AbstractArray{String},
                            obs::BitArray)
@@ -1323,13 +1323,13 @@ function panel_input_field(inp::CategoricalPanelInput, vals::AbstractArray{Strin
         codes[i] = k
     end
     return CategoricalPanelField(; name = inp.name, levels = levels, codes = codes,
-                                 omsk = isnothing(inp.alg) ? nothing : obs)
+                                 omsk = isnothing(inp.fill) ? nothing : obs)
 end
 function panel_input_field(inp::TensorPanelInput, vals::AbstractArray{<:Real},
                            obs::BitArray)
     return TensorPanelField(; name = inp.name, axis = inp.axis, labels = inp.labels,
                             groups = inp.groups, vals = vals,
-                            omsk = isnothing(inp.alg) ? nothing : obs)
+                            omsk = isnothing(inp.fill) ? nothing : obs)
 end
 """
     panel_placeholder_array(vals::AbstractArray, alg::Option{<:AbstractPanelFillAlgorithm}, amsk::Nothing) -> BitArray
@@ -1418,7 +1418,7 @@ end
 function panel_input_placeholder(inp::Union{NumericPanelInput, CategoricalPanelInput,
                                             TensorPanelInput},
                                  amsk::Option{<:AbstractMatrix{Bool}})
-    plc = panel_placeholder_array(inp.vals, inp.alg, panel_input_mask(inp, amsk))
+    plc = panel_placeholder_array(inp.vals, inp.fill, panel_input_mask(inp, amsk))
     return any(plc) ? plc : nothing
 end
 """

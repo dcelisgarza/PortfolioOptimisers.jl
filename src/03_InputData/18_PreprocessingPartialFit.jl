@@ -528,7 +528,7 @@ Each return of the rows that the verb returns equals the return that the batch c
 """
 function partial_fit_transform(ptr::PricesToReturns, pr::PricesResult)
     @argcheck(supports_partial_fit(ptr),
-              ArgumentError("a `PricesToReturns` with a `$(typeof(ptr.gap_return_alg).name.name)` gap rule has no online form: a Gap Return algorithm may read the whole price column, and a block holds the prices up to its own end only, so the returns written at one step can differ from the ones the whole history gives. Use `CatchUpGapReturn()` or the default rule, or declare a refit with `Online(pipe)`."))
+              ArgumentError("a `PricesToReturns` with a `$(typeof(ptr.gap_return).name.name)` gap rule has no online form: a Gap Return algorithm may read the whole price column, and a block holds the prices up to its own end only, so the returns written at one step can differ from the ones the whole history gives. Use `CatchUpGapReturn()` or the default rule, or declare a refit with `Online(pipe)`."))
     n = data_row_count(pr)
     @argcheck(n > 0, IsEmptyError("a block of prices holds at least one observation"))
     P = series_values(pr)
@@ -543,17 +543,17 @@ function partial_fit_transform(ptr::PricesToReturns, pr::PricesResult)
         rw = prices_to_returns(plain, window)
         m = size(rw.X, 1)
         rd = port_opt_view(rw, (m - n + 1):m, :)
-        if isnothing(ptr.gap_return_alg)
+        if isnothing(ptr.gap_return)
             rd
         else
             R = series_values_returns(rd)
-            block_gap_return!(ptr.gap_return_alg, R, P, state.anchor,
-                              series_values(state.tail), ptr.ret_method)
-            returns_with_series(rd, R, ptr.gap_return_alg)
+            block_gap_return!(ptr.gap_return, R, P, state.anchor, series_values(state.tail),
+                              ptr.ret_method)
+            returns_with_series(rd, R, ptr.gap_return)
         end
     end
     tail = port_opt_view(pr, n:n, :)
-    anchor = if isnothing(ptr.gap_return_alg)
+    anchor = if isnothing(ptr.gap_return)
         nothing
     else
         advance_anchor(if isnothing(state)
@@ -667,7 +667,7 @@ function fit_preprocessing(ptr::PricesToReturns)
     return rebuild_struct(ptr, (; cache = nothing))
 end
 function supports_partial_fit(ptr::PricesToReturns)
-    return isnothing(ptr.gap_return_alg) || isa(ptr.gap_return_alg, CatchUpGapReturn)
+    return isnothing(ptr.gap_return) || isa(ptr.gap_return, CatchUpGapReturn)
 end
 #! End: PricesToReturns.
 #! Begin: PriceGapFill.
@@ -686,12 +686,12 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    PriceGapFillState(; nx::AbstractVector{Symbol}, v::AbstractVector,
-                      held::AbstractVector{Bool}, te)
+    PriceGapFillState(; nx::AbstractVector{Symbol}, vals::AbstractVector,
+                      held::AbstractVector{Bool}, ts_last)
 
 ## Validation
 
-  - `length(nx) == length(v) == length(held)`. A `DimensionMismatch` is thrown otherwise.
+  - `length(nx) == length(vals) == length(held)`. A `DimensionMismatch` is thrown otherwise.
 
 # Related
 
@@ -707,7 +707,7 @@ $(DocStringExtensions.FIELDS)
     """
     The last observed price of each asset, or `missing` where no price was observed.
     """
-    v
+    vals
     """
     Whether the listing of each asset holds from its last observed price to the end of the last block, so that the price seeds the next block. For an asset with no observed price, whether the folded blocks hold no absence.
     """
@@ -715,28 +715,29 @@ $(DocStringExtensions.FIELDS)
     """
     The last timestamp of the last block folded. The carried prices precede each observation after it, and the fitted result records it as the end of its training window.
     """
-    te
-    function PriceGapFillState(nx::AbstractVector{Symbol}, v::AbstractVector,
-                               held::AbstractVector{Bool}, te)
-        @argcheck(length(nx) == length(v) == length(held), DimensionMismatch)
-        return new{typeof(nx), typeof(v), typeof(held), typeof(te)}(nx, v, held, te)
+    ts_last
+    function PriceGapFillState(nx::AbstractVector{Symbol}, vals::AbstractVector,
+                               held::AbstractVector{Bool}, ts_last)
+        @argcheck(length(nx) == length(vals) == length(held), DimensionMismatch)
+        return new{typeof(nx), typeof(vals), typeof(held), typeof(ts_last)}(nx, vals, held,
+                                                                            ts_last)
     end
 end
-function PriceGapFillState(; nx::AbstractVector{Symbol}, v::AbstractVector,
-                           held::AbstractVector{Bool}, te)::PriceGapFillState
-    return PriceGapFillState(nx, v, held, te)
+function PriceGapFillState(; nx::AbstractVector{Symbol}, vals::AbstractVector,
+                           held::AbstractVector{Bool}, ts_last)::PriceGapFillState
+    return PriceGapFillState(nx, vals, held, ts_last)
 end
 function Base.copy(x::PriceGapFillState)
-    return PriceGapFillState(copy(x.nx), copy(x.v), copy(x.held), x.te)
+    return PriceGapFillState(copy(x.nx), copy(x.vals), copy(x.held), x.ts_last)
 end
 function merge_states(a::PriceGapFillState, b::PriceGapFillState)
     assert_pinned_value(a.nx, b.nx, :nx)
     #! A column that `b` priced carries `b`'s flag. A column that `b` did not price carries
     #! `a`'s price, which reaches the end of `b` only when `b` holds no absence either.
     return PriceGapFillState(; nx = a.nx,
-                             v = [ismissing(y) ? x : y for (x, y) in zip(a.v, b.v)],
-                             held = map((y, p, q) -> ismissing(y) ? p & q : q, b.v, a.held,
-                                        b.held), te = b.te)
+                             vals = [ismissing(y) ? x : y for (x, y) in zip(a.vals, b.vals)],
+                             held = map((y, p, q) -> ismissing(y) ? p & q : q, b.vals,
+                                        a.held, b.held), ts_last = b.ts_last)
 end
 """
     partial_fit_transform(est::PriceGapFill, pr::PricesResult) -> (est′, pr′)
@@ -750,7 +751,7 @@ A column that no earlier block priced has no carried price. A gap that opens suc
  1. Check that the convention is a [`CarriedPrice`](@ref).
  2. Read the asset names `names` and a copy `vals` of the prices, with each gap as `NaN`. When the step keeps a state, check that `names` equals the names that the state pinned, and read the carried prices `v` and their flags `held` from the state. Otherwise `v` is `missing` and `held` is `true` for each asset.
  3. Resolve the Listing Span `span` that bounds the fill with [`gap_fill_span`](@ref), as the batch replay does.
- 4. Find `t0`, the first row of the block after the end `te` of the state. With no state, `t0` is one row past the end of the block.
+ 4. Find `t0`, the first row of the block after the end `ts_last` of the state. With no state, `t0` is one row past the end of the block.
  5. For each column `j`, find the last observed row `t`.
  6. Fill the gaps of column `j` of `vals` with [`gap_fill_column!`](@ref). A column with a carried price and a set flag takes the price as the seed from row `t0`. Any other column gets a `missing` seed, so its gaps fill from the earlier prices of the block only.
  7. When `t` exists, the new carried price `vnew[j]` is `vals[t, j]`, and the new flag tells with [`gap_fill_open`](@ref) whether the Listing Span of `pr` holds from `t` to the end of the block. Otherwise the new flag is the old flag, cleared when the span breaks inside the block.
@@ -787,7 +788,7 @@ function partial_fit_transform(est::PriceGapFill, pr::PricesResult)
         Vector{Union{Missing, eltype(vals)}}(missing, length(names)), trues(length(names))
     else
         assert_pinned_value(state.nx, names, :nx)
-        state.v, state.held
+        state.vals, state.held
     end
     raw = prices_listing_span(pr)
     span = gap_fill_span(raw, vals, est.strict)
@@ -795,7 +796,7 @@ function partial_fit_transform(est::PriceGapFill, pr::PricesResult)
     #! A carried price is written only after the rows it was read from, as the batch replay
     #! writes its seed only after the training window. With no state nothing precedes the
     #! block, so no seed is written; with one, the block follows the state's end.
-    t0 = isnothing(state) ? size(vals, 1) + 1 : searchsortedlast(ts, state.te) + 1
+    t0 = isnothing(state) ? size(vals, 1) + 1 : searchsortedlast(ts, state.ts_last) + 1
     vnew = copy(v)
     hnew = copy(held)
     for j in axes(vals, 2)
@@ -814,7 +815,7 @@ function partial_fit_transform(est::PriceGapFill, pr::PricesResult)
     end
     out = rebuild_struct(pr,
                          (; X = TimeSeries.TimeArray(ts, vals, TimeSeries.colnames(pr.X))))
-    cache = PriceGapFillState(; nx = names, v = vnew, held = hnew, te = last(ts))
+    cache = PriceGapFillState(; nx = names, vals = vnew, held = hnew, ts_last = last(ts))
     return rebuild_struct(est, (; cache = cache)), out
 end
 """
@@ -827,8 +828,8 @@ The result holds each asset of the folded blocks, with its last observed price, 
 # Algorithm
 
  1. Read the state with [`partial_fit_cache`](@ref).
- 2. Read into `v` the carried price of each asset whose flag in `held` is set, and `missing` for the others. An asset that no block priced has no carried price, so its entry is `missing` too. The element type of `v` drops `Missing` when no seed is `missing`.
- 3. Build the [`PriceGapFillResult`](@ref) from a copy of the names of the state, `v`, the end `te` of the state, and the `fill` and `strict` of the step.
+ 2. Read into `vals` the carried price of each asset whose flag in `held` is set, and `missing` for the others. An asset that no block priced has no carried price, so its entry is `missing` too. The element type of `vals` drops `Missing` when no seed is `missing`.
+ 3. Build the [`PriceGapFillResult`](@ref) from a copy of the names of the state, `vals`, the end `ts_last` of the state, and the `fill` and `strict` of the step.
 
 # Validation
 
@@ -847,8 +848,8 @@ function fit_preprocessing(est::PriceGapFill)
     state = partial_fit_cache(est)
     #! An asset that no block priced keeps its entry with a `missing` seed, as in the batch
     #! fit, so a later window fills its gaps from its own prices (#1974).
-    v = identity.([state.held[j] ? state.v[j] : missing for j in eachindex(state.v)])
-    return PriceGapFillResult(copy(state.nx), v, state.te, est.fill, est.strict)
+    v = identity.([state.held[j] ? state.vals[j] : missing for j in eachindex(state.vals)])
+    return PriceGapFillResult(copy(state.nx), v, state.ts_last, est.fill, est.strict)
 end
 function supports_partial_fit(est::PriceGapFill)
     return isa(est.fill, CarriedPrice)

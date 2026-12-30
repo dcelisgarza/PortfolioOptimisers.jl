@@ -34,7 +34,7 @@ expanding walk-forward, and on small markets the weights by hand.
     on2 = OnlineIndexWalkForward(2, 1)
     ba2 = IndexWalkForward(2, 1; expand_train = true)
     want = [[0.6, 0.4], [8 / 9, 1 / 9]]
-    bah(set; kw...) = OPS(; alg = BuyAndHold(), set = set, kw...)
+    bah(set; kw...) = OPS(; rule = BuyAndHold(), set = set, kw...)
     vec2 = TimeDependent([box(0.6), box(1.0)])
     fun2 = TimeDependent(ctx -> box(ctx.i == 1 ? 0.6 : 1.0))
     hits(res) = all(isapprox(w, v; atol = 1e-14) for (w, v) in zip(weights(res), want))
@@ -75,7 +75,7 @@ expanding walk-forward, and on small markets the weights by hand.
     end
 
     @testset "Online equals batch, beside a member that swaps its prior (#2992)" begin
-        eg(set) = OPS(; alg = ExponentiatedGradient(; eta = 0.5), set = set)
+        eg(set) = OPS(; rule = ExponentiatedGradient(; eta = 0.5), set = set)
         # The set changes at folds 3 and 4, and the prior of the other member at folds 2 and 4.
         sets = TimeDependent([box(0.4), box(0.4), box(0.27), box(0.9)])
         plain = EmpiricalPrior()
@@ -103,17 +103,17 @@ expanding walk-forward, and on small markets the weights by hand.
         ftl(wb) = FollowTheLeader(; opt = minvar(wb), gamma = 0.5)
         for td in
             (TimeDependent([lo, lo, hi, lo]), TimeDependent(ctx -> ctx.i == 3 ? hi : lo))
-            lead = OPS(; alg = ftl(td))
-            mix = OPS(; alg = ExpertMixture(; experts = [BuyAndHold(), ftl(td)]))
+            lead = OPS(; rule = ftl(td))
+            mix = OPS(; rule = ExpertMixture(; experts = [BuyAndHold(), ftl(td)]))
             for est in (lead, mix, Blend(; members = [lead]))
                 @test isa(po.step_scheduled_estimator(est), po.ScheduledOnlineEstimator)
                 o = cross_val_predict(est, rd, online_cv)
                 @test maxdiff(o, cross_val_predict(est, rd, batch_cv)) < 1e-8
             end
         end
-        o = cross_val_predict(OPS(; alg = ftl(TimeDependent([lo, lo, hi, lo]))), rd,
+        o = cross_val_predict(OPS(; rule = ftl(TimeDependent([lo, lo, hi, lo]))), rd,
                               online_cv)
-        @test maxdiff(o, cross_val_predict(OPS(; alg = ftl(lo)), rd, online_cv)) > 1e-3
+        @test maxdiff(o, cross_val_predict(OPS(; rule = ftl(lo)), rd, online_cv)) > 1e-3
         # A schedule that reads the previous weights gives a new leader at each fold, and the
         # loop calls the function once in each fold.
         seen = Bool[]
@@ -125,16 +125,16 @@ expanding walk-forward, and on small markets the weights by hand.
                                                             lo
                                                         end
                                                     end))
-        o = cross_val_predict(OPS(; alg = ftl(pwf)), rd, online_cv)
+        o = cross_val_predict(OPS(; rule = ftl(pwf)), rd, online_cv)
         @test seen == [true; falses(K - 1)]
-        @test maxdiff(o, cross_val_predict(OPS(; alg = ftl(pwf)), rd, batch_cv)) < 1e-8
+        @test maxdiff(o, cross_val_predict(OPS(; rule = ftl(pwf)), rd, batch_cv)) < 1e-8
     end
 
     @testset "Two coupled schedules pair by fold alone (#2992, #2861)" begin
         us = UniverseSets(; dict = Dict("nx" => nx))
         named(u) = BoundedAllocationSet(; wb = WeightBounds(; lb = 0.0, ub = u), sets = us)
         fe(l) = FeesEstimator(; l = Dict("A" => l, "B" => 2l))
-        eg(set, fees) = OPS(; alg = ExponentiatedGradient(; eta = 0.5), set = set,
+        eg(set, fees) = OPS(; rule = ExponentiatedGradient(; eta = 0.5), set = set,
                             fees = fees)
         # The fee of folds 3 and 4 reads the sets of its own entry of `set`. The set of folds 1
         # and 2 holds none, and the fee changes at fold 2 where the set does not.
@@ -192,7 +192,7 @@ expanding walk-forward, and on small markets the weights by hand.
         @test late.bind === :outermost
         near = TimeDependent([1, 2], :nearest)
         @test po.time_dependent_value(po.threaded_schedule(near),
-                                      TimeDependentContext(; i = 2, n = 2, rd = rd,
+                                      TimeDependentContext(; i = 2, n_folds = 2, rd = rd,
                                                            train_idx = [1:2, 1:3],
                                                            test_idx = [3:3, 4:4])) == 2
     end
@@ -242,7 +242,7 @@ expanding walk-forward, and on small markets the weights by hand.
         near = TimeDependent([a, b], :nearest; default = c)
         @test po.port_opt_view(near, [1, 3]).bind === :nearest
         # The mark still turns off the check of a pair that no fold makes.
-        eg(fees) = OPS(; alg = ExponentiatedGradient(; eta = 0.5), fees = fees)
+        eg(fees) = OPS(; rule = ExponentiatedGradient(; eta = 0.5), fees = fees)
         @test_throws IsNothingError eg(TimeDependent(fees))
         @test isa(eg(po.threaded_schedule(TimeDependent(fees))), OPS)
     end
@@ -259,7 +259,7 @@ expanding walk-forward, and on small markets the weights by hand.
                                              ret = ArithmeticReturn(;
                                                                     settings = JuMPReturnsSettings(;
                                                                                                    lb = 0.002)))
-        gp(set) = OPS(; alg = GradientProjection(; eta = 0.5), set = set)
+        gp(set) = OPS(; rule = GradientProjection(; eta = 0.5), set = set)
         va, vd = view("A"), view("D")
         vecv = TimeDependent([va, va, vd, va])
         funv = TimeDependent(ctx -> ctx.i == 3 ? vd : va)
@@ -290,24 +290,24 @@ expanding walk-forward, and on small markets the weights by hand.
         for (alg, still, other) in
             ((fr(alphas), fr(0.5), fr(0.9)), (md(vecv), md(va), md(vd)),
              (ex(alphas), ex(0.5), ex(0.9)))
-            head = OPS(; alg = alg)
+            head = OPS(; rule = alg)
             @test po.holds_step_schedule(head)
             o = cross_val_predict(head, rd, online_cv)
             @test maxdiff(o, cross_val_predict(head, rd, batch_cv)) < 1e-10
             # Fold 3 is the static head of its entry, and each other fold is that of the first
             # entry. The two static heads differ at each fold, so a fold under the wrong entry
             # fails.
-            s = weights(cross_val_predict(OPS(; alg = still), rd, online_cv))
-            z = weights(cross_val_predict(OPS(; alg = other), rd, online_cv))
+            s = weights(cross_val_predict(OPS(; rule = still), rd, online_cv))
+            z = weights(cross_val_predict(OPS(; rule = other), rd, online_cv))
             @test all(isapprox(weights(o)[i], (i == 3 ? z : s)[i]; atol = 1e-10)
                       for i in 1:K)
             @test all(maximum(abs, z[i] - s[i]) > 1e-3 for i in 1:K)
         end
         # An entry that repeats keeps the state, also below a vector of rules.
-        ctx(i) = TimeDependentContext(; i = i, n = K, rd = rd,
+        ctx(i) = TimeDependentContext(; i = i, n_folds = K, rd = rd,
                                       train_idx = [1:20, 1:30, 1:40, 1:50],
                                       test_idx = [21:30, 31:40, 41:50, 51:60])
-        mix = OPS(; alg = ex(alphas))
+        mix = OPS(; rule = ex(alphas))
         e1, _ = po.swap_step_schedules(po.step_scheduled_estimator(mix), ctx(1), 0, nothing)
         e2, l2 = po.swap_step_schedules(e1, ctx(2), 20, nothing)
         @test e2 === e1 && l2 == 20 && !po.is_time_dependent(e1.step)
@@ -320,7 +320,7 @@ expanding walk-forward, and on small markets the weights by hand.
     @testset "One entry for two folds steps, and starts nothing again (#2992)" begin
         train = [1:20, 1:30, 1:40, 1:50]
         test = [21:30, 31:40, 41:50, 51:60]
-        ctx(i) = TimeDependentContext(; i = i, n = K, rd = rd, train_idx = train,
+        ctx(i) = TimeDependentContext(; i = i, n_folds = K, rd = rd, train_idx = train,
                                       test_idx = test)
         s = box(0.4)
         bcrp = BestConstantRebalancedPortfolio(;
@@ -328,8 +328,8 @@ expanding walk-forward, and on small markets the weights by hand.
                                                                                     lb = 0.0,
                                                                                     ub = 0.3),
                                                                        K)))
-        for est in (OPS(; alg = ExponentiatedGradient(), set = TimeDependent(fill(s, K))),
-                    OPS(; alg = FollowTheLeader(; opt = bcrp)))
+        for est in (OPS(; rule = ExponentiatedGradient(), set = TimeDependent(fill(s, K))),
+                    OPS(; rule = FollowTheLeader(; opt = bcrp)))
             e1, l1 = po.swap_step_schedules(po.step_scheduled_estimator(est), ctx(1), 0,
                                             nothing)
             @test l1 == 0 && length(e1.entries) == 1
@@ -339,12 +339,12 @@ expanding walk-forward, and on small markets the weights by hand.
             @test e2 === e1 && l2 == 20
         end
         # The run is the run of the static head, to the last bit.
-        eg(set) = OPS(; alg = ExponentiatedGradient(), set = set)
+        eg(set) = OPS(; rule = ExponentiatedGradient(), set = set)
         o = cross_val_predict(eg(TimeDependent(fill(s, K))), rd, online_cv)
         @test weights(o) == weights(cross_val_predict(eg(s), rd, online_cv))
         # A head with no schedule on the route of the step threads as it is.
         fees = TimeDependent(fill(Fees(; l = 0.01), K))
-        for est in (eg(s), OPS(; alg = BuyAndHold(), fees = fees))
+        for est in (eg(s), OPS(; rule = BuyAndHold(), fees = fees))
             @test po.step_scheduled_estimator(est) === est
             @test po.resolve_step_schedules(identity, est) === (est, ())
         end
@@ -356,7 +356,7 @@ expanding walk-forward, and on small markets the weights by hand.
     end
 
     @testset "A resume and an asset view of a scheduled set (#2992)" begin
-        sched = OPS(; alg = ExponentiatedGradient(; eta = 0.5),
+        sched = OPS(; rule = ExponentiatedGradient(; eta = 0.5),
                     set = TimeDependent(ctx -> ctx.i >= 3 ? box(0.9) : box(0.27)))
         one = cross_val_predict(sched, rd, online_cv)
         # The entry changes at the first new fold, or the resumed fold steps the old entry.
@@ -378,7 +378,7 @@ expanding walk-forward, and on small markets the weights by hand.
         @test hand.res.w == old.pred[end].res.w && hand.rd.X == old.pred[end].rd.X
         sub = MultipleRandomised(online_cv; subset_size = 3, n_subsets = 2, seed = 1)
         bub = MultipleRandomised(batch_cv; subset_size = 3, n_subsets = 2, seed = 1)
-        capped = OPS(; alg = ExponentiatedGradient(; eta = 0.5),
+        capped = OPS(; rule = ExponentiatedGradient(; eta = 0.5),
                      set = TimeDependent([box(0.5), box(0.4), box(0.4), box(0.9)]))
         for (a, b) in zip(cross_val_predict(capped, rd, sub).pred,
                           cross_val_predict(capped, rd, bub).pred)
@@ -400,7 +400,7 @@ expanding walk-forward, and on small markets the weights by hand.
     rdf = ReturnsResult(; nx = nx, X = Xf, ts = ts[1:12],
                         pnl = AssetPanel(; amsk = amsk, emsk = copy(amsk)))
     caps = box([1.0, 1.0, 0.4, 0.4])
-    failing(fb; set = caps) = OPS(; alg = BuyAndHold(), set = set,
+    failing(fb; set = caps) = OPS(; rule = BuyAndHold(), set = set,
                                   w0 = [0.5, 0.5, 0.0, 0.0], fb = fb)
     onf = OnlineIndexWalkForward(6, 2)
     baf = IndexWalkForward(6, 2; expand_train = true)
@@ -434,7 +434,7 @@ expanding walk-forward, and on small markets the weights by hand.
         @test isapprox(pw.pred[1].res.w, ew; atol = 1e-12)
         # An inner head with a scheduled `set` runs its history under the entry of the fold.
         open_set = TimeDependent([box(0.5), box([1.0, 1.0, 0.7, 0.7]), box(0.5)])
-        inner = OPS(; alg = BuyAndHold(), set = open_set, w0 = [0.0, 0.0, 0.8, 0.2])
+        inner = OPS(; rule = BuyAndHold(), set = open_set, w0 = [0.0, 0.0, 0.8, 0.2])
         @test po.holds_step_schedule(inner)
         o = cross_val_predict(failing(inner), rdf, onf)
         b = cross_val_predict(failing(inner), rdf, baf)
@@ -473,7 +473,7 @@ expanding walk-forward, and on small markets the weights by hand.
         late = TimeDependent(ctx -> InverseVolatility(; pe = ctx.i == 2 ? warm : plain))
         @test_throws ArgumentError cross_val_predict(failing(late), rdf, onf)
         # A fold whose head succeeds fits no entry, so that value meets no check.
-        free = OPS(; alg = BuyAndHold(), fb = late)
+        free = OPS(; rule = BuyAndHold(), fb = late)
         @test length(cross_val_predict(free, rd, OnlineIndexWalkForward(20, 10)).pred) == K
     end
 

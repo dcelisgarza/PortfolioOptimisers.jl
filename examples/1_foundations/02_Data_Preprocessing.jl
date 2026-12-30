@@ -269,7 +269,7 @@ over the prices.
     are gone. A keyword stays on the conversion only if it changes how a return is computed.
     [`PriceGapFill`](@ref) now fills, and [`MissingDataFilter`](@ref) deletes.
 
-    Three keywords stayed, `ret_method`, `padding` and `gap_return_alg`. The other inputs the
+    Three keywords stayed, `ret_method`, `padding` and `gap_return`. The other inputs the
     conversion used to take are now fields of the [`PricesResult`](@ref) it takes. `join_method`
     and `collapse_args` change the dates of the observations, so they belong to
     [`PriceIngestion`](@ref). `prices_to_returns(X)` on a bare price table returns the same result

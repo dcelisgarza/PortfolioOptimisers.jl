@@ -100,7 +100,7 @@ With `higham = true`, Higham's alternating projections with Dykstra's correction
 \\end{align}
 ```
 
-The iterations start at ``\\mathbf{Y}_0 = \\mathbf{C}`` and ``\\Delta\\mathbf{S}_0 = \\mathbf{0}``. They stop when ``\\lambda_{\\min}(\\mathbf{Y}_k) \\geq -n\\, \\varepsilon \\max_i |\\lambda_i(\\mathbf{Y}_k)|``, or after `iter` iterations. The clip then runs on the last ``\\mathbf{Y}_k``, so a sequence that has not converged still gives a repaired matrix, and the algorithm never refuses the call for that reason.
+The iterations start at ``\\mathbf{Y}_0 = \\mathbf{C}`` and ``\\Delta\\mathbf{S}_0 = \\mathbf{0}``. They stop when ``\\lambda_{\\min}(\\mathbf{Y}_k) \\geq -n\\, \\varepsilon \\max_i |\\lambda_i(\\mathbf{Y}_k)|``, or after `max_iters` iterations. The clip then runs on the last ``\\mathbf{Y}_k``, so a sequence that has not converged still gives a repaired matrix, and the algorithm never refuses the call for that reason.
 
 This is Algorithm 3.3 of [higham2002](@cite) with the unweighted Frobenius norm. That algorithm projects onto the positive semidefinite cone with a floor of zero, and it states no stop test. Section 4 of that work stops on the relative change of the iterates, Equation 4.1. The floor of ``5 \\varepsilon`` and the stop test above are this library's changes.
 
@@ -142,7 +142,7 @@ $(DocStringExtensions.FIELDS)
     ClippedNearestCorrelation(;
         tau::Number = 1e-13,
         higham::Bool = false,
-        iter::Integer = 100,
+        max_iters::Integer = 100,
     ) -> ClippedNearestCorrelation
 
 Keywords correspond to the struct's fields.
@@ -150,16 +150,16 @@ Keywords correspond to the struct's fields.
 ## Validation
 
   - `0 < tau < 1`.
-  - `iter > 0`.
+  - `max_iters > 0`.
 
 # Examples
 
 ```jldoctest
 julia> ClippedNearestCorrelation()
 ClippedNearestCorrelation
-     tau ┼ Float64: 1.0e-13
-  higham ┼ Bool: false
-    iter ┴ Int64: 100
+        tau ┼ Float64: 1.0e-13
+     higham ┼ Bool: false
+  max_iters ┴ Int64: 100
 ```
 
 The correlation matrix below passes the Cholesky factorisation, and its smallest eigenvalue is about `1e-15`. The default `PositiveDefinite()` accepts it unchanged. The clip lifts its smallest eigenvalue to about `tau`.
@@ -206,16 +206,16 @@ true
     """
     Largest number of iterations of the alternating projections. The algorithm reads it only when `higham` is `true`.
     """
-    iter
-    function ClippedNearestCorrelation(tau::Number, higham::Bool, iter::Integer)
+    max_iters
+    function ClippedNearestCorrelation(tau::Number, higham::Bool, max_iters::Integer)
         assert_unit_interval(tau, :tau)
-        assert_gt0(iter, :iter)
-        return new{typeof(tau), typeof(higham), typeof(iter)}(tau, higham, iter)
+        assert_gt0(max_iters, :max_iters)
+        return new{typeof(tau), typeof(higham), typeof(max_iters)}(tau, higham, max_iters)
     end
 end
 function ClippedNearestCorrelation(; tau::Number = 1e-13, higham::Bool = false,
-                                   iter::Integer = 100)
-    return ClippedNearestCorrelation(tau, higham, iter)
+                                   max_iters::Integer = 100)
+    return ClippedNearestCorrelation(tau, higham, max_iters)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -623,7 +623,7 @@ function posdef_repair!(alg::ClippedNearestCorrelation, X::MatNum; kwargs...)
     s = sqrt.(v)
     C = clipped_correlation(X, v)
     if alg.higham
-        C = higham_alternating_projections(C, alg.iter)
+        C = higham_alternating_projections(C, alg.max_iters)
     end
     E = LinearAlgebra.eigen(LinearAlgebra.Symmetric(C, :L))
     for tau in (alg.tau, 10 * alg.tau)
@@ -789,12 +789,12 @@ Run Higham's alternating projections with Dykstra's correction on a correlation 
 
 This is Algorithm 3.3 of [higham2002](@cite) with the unweighted Frobenius norm. The floor of `5 * eps` in step 2.2 and the stop test of step 2.5 are this library's changes. The original algorithm projects with a floor of zero and states no stop test. Section 4 of that work stops on the relative change of the iterates, Equation 4.1.
 
-The iterations stop at the first iterate that is positive semidefinite to round-off, or after `iter` iterations. The function returns the last iterate in both cases, and the clip that follows repairs the rest. An iterate that has not converged has a unit diagonal and a spectrum that is nearly positive semidefinite, so its clip is a valid correlation matrix, and it is nearer the input than the clip of the input alone.
+The iterations stop at the first iterate that is positive semidefinite to round-off, or after `max_iters` iterations. The function returns the last iterate in both cases, and the clip that follows repairs the rest. An iterate that has not converged has a unit diagonal and a spectrum that is nearly positive semidefinite, so its clip is a valid correlation matrix, and it is nearer the input than the clip of the input alone.
 
 # Algorithm
 
  1. Set `Y` to `C` and the correction `dS` to zero.
- 2. For each of at most `iter` iterations:
+ 2. For each of at most `max_iters` iterations:
      1. Subtract `dS` from `Y` into `R`.
      2. Clip the eigenvalues of `R` at `5 * eps` into `Y`.
      3. Set `dS` to `Y - R`.
@@ -805,7 +805,7 @@ The iterations stop at the first iterate that is positive semidefinite to round-
 # Arguments
 
   - `C`: The correlation matrix.
-  - `iter`: The largest number of iterations.
+  - `max_iters`: The largest number of iterations.
 
 # Returns
 
@@ -820,11 +820,11 @@ The iterations stop at the first iterate that is positive semidefinite to round-
 
   - $(ref_dict[:higham2002]) Section 3.2, Algorithm 3.3, and Section 4, Equation 4.1.
 """
-function higham_alternating_projections(C::MatNum, iter::Integer)
+function higham_alternating_projections(C::MatNum, max_iters::Integer)
     T = real(eltype(C))
     Y = C
     dS = zero(C)
-    for _ in 1:iter
+    for _ in 1:max_iters
         R = Y - dS
         E = LinearAlgebra.eigen(LinearAlgebra.Symmetric(R, :L))
         Y = (E.vectors .* transpose(max.(E.values, 5 * eps(T)))) * transpose(E.vectors)

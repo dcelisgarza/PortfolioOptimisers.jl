@@ -96,9 +96,9 @@ takes none. The type was inferred in each form (#3055).
         e = partial_fit!(T(), X[1:30, :])
         @test allocs(rebuild_cache, e) == 0
         # The pair bound admits every pair of numbers and `nothing`, and refuses the rest.
-        @test T(; regime_lohi_mult = (1, 2)).regime_lohi_mult === (1, 2)
-        @test isnothing(T(; regime_lohi_mult = nothing).regime_lohi_mult)
-        @test_throws TypeError T(; regime_lohi_mult = ("a", "b"))
+        @test T(; regime_mult_bounds = (1, 2)).regime_mult_bounds === (1, 2)
+        @test isnothing(T(; regime_mult_bounds = nothing).regime_mult_bounds)
+        @test_throws TypeError T(; regime_mult_bounds = ("a", "b"))
     end
     debias_check(m) = PO.assert_regime_debias(m, ExactDebias(), :name)
     for m in (FirstMomentRegimeAdjusted(), RootMeanSquaredAdjusted(), LogRegimeAdjusted())
@@ -176,7 +176,9 @@ state its estimator no longer matches.
         two = partial_fit!(partial_fit!(Covariance(), X[1:20, :]), X[21:50, :])
         @test isapprox(cov(two), cov(partial_fit!(Covariance(), X)); rtol = 1e-12)
         @test_throws DomainError partial_fit!(Covariance(), X; dims = 3)
-        @test_throws ArgumentError partial_fit!(Covariance(; alg = SemiMoment()), X)
+        @test_throws ArgumentError partial_fit!(Covariance(;
+                                                           deviation = DownsideDeviation()),
+                                                X)
     end
 
     @testset "Associativity of merge_states" begin
@@ -287,13 +289,15 @@ state its estimator no longer matches.
         @test isnothing(pe.assert_partial_fittable(SimpleExpectedReturns(), nothing,
                                                    "Probe"))
         @test isnothing(pe.assert_partial_fittable(nothing, nothing, "Probe"))
-        # SemiMoment clamps before the covariance, and the clamp reads a whole-sample centre.
-        @test_throws ArgumentError partial_fit!(Covariance(; alg = SemiMoment()), X[1, :])
+        # DownsideDeviation clamps before the covariance, and the clamp reads a whole-sample centre.
+        @test_throws ArgumentError partial_fit!(Covariance(;
+                                                           deviation = DownsideDeviation()),
+                                                X[1, :])
         # Every covariance estimator but `StatsBase.SimpleCovariance`, read through the
         # wrapper walk.
         @test_throws ArgumentError partial_fit!(GeneralCovariance(;
                                                                   ce = Covariance(;
-                                                                                  alg = SemiMoment())),
+                                                                                  deviation = DownsideDeviation())),
                                                 X[1, :])
         @test_throws ArgumentError partial_fit!(Covariance(;
                                                            ce = PortfolioOptimisersCovariance()),
@@ -492,7 +496,7 @@ The incremental fit of the third and fourth co-moments, issue #703.
 
 Four properties are asserted, and they are the four the ticket names: the per-row fit
 reproduces the batch number to machine precision, the merge of two states is associative, the
-`SemiMoment` arm refuses, and the state's element count is written down so a later change that
+`DownsideDeviation` arm refuses, and the state's element count is written down so a later change that
 widens it is visible.
 
 The last four testsets are the seam-wide rulings of #712, built by #714 and recorded in ADR
@@ -639,14 +643,14 @@ PortfolioOptimisers.reads_sample_values(::WrongDist2234) = false
         # the host. An all-active mask leaves the fold as it is, and an inactive cell reads as
         # a non-finite return (#1648).
         amsk = trues(size(X))
-        @test cokurtosis(partial_fit!(Cokurtosis(), X; active_mask = amsk)) ==
+        @test cokurtosis(partial_fit!(Cokurtosis(), X; amsk = amsk)) ==
               cokurtosis(partial_fit!(Cokurtosis(), X))
-        @test first(coskewness(partial_fit!(Coskewness(), X; active_mask = amsk))) ==
+        @test first(coskewness(partial_fit!(Coskewness(), X; amsk = amsk))) ==
               first(coskewness(partial_fit!(Coskewness(), X)))
         ske_m, kte_m, ske_v, kte_v = Coskewness(), Cokurtosis(), Coskewness(), Cokurtosis()
         for i in axes(X, 1)
-            ske_m = partial_fit!(ske_m, X[i, :]; active_mask = view(amsk, i, :))
-            kte_m = partial_fit!(kte_m, X[i, :]; active_mask = view(amsk, i, :))
+            ske_m = partial_fit!(ske_m, X[i, :]; amsk = view(amsk, i, :))
+            kte_m = partial_fit!(kte_m, X[i, :]; amsk = view(amsk, i, :))
             ske_v = partial_fit!(ske_v, X[i, :])
             kte_v = partial_fit!(kte_v, X[i, :])
         end
@@ -671,8 +675,9 @@ PortfolioOptimisers.reads_sample_values(::WrongDist2234) = false
         @test all(isnan, V[2, :]) && all(isnan, V[:, 2])
     end
 
-    @testset "The SemiMoment arm refuses" begin
-        for est in (Coskewness(; alg = SemiMoment()), Cokurtosis(; alg = SemiMoment()))
+    @testset "The DownsideDeviation arm refuses" begin
+        for est in (Coskewness(; deviation = DownsideDeviation()),
+                    Cokurtosis(; deviation = DownsideDeviation()))
             err = try
                 partial_fit!(est, X)
                 nothing
@@ -680,7 +685,7 @@ PortfolioOptimisers.reads_sample_values(::WrongDist2234) = false
                 e
             end
             @test isa(err, ArgumentError)
-            @test occursin("SemiMoment", err.msg)
+            @test occursin("DownsideDeviation", err.msg)
             @test occursin("clip", err.msg)
         end
     end
@@ -706,9 +711,9 @@ PortfolioOptimisers.reads_sample_values(::WrongDist2234) = false
         # answered and the read-out raised a DomainError about a NaN distance.
         X10 = randn(StableRNG(713), 80, 10) .* 0.02
         mpl = MatrixProcessing(;
-                               alg = LoGo(;
-                                          de = Distance(;
-                                                        alg = VariationOfInformationDistance())))
+                               custom = LoGo(;
+                                             de = Distance(;
+                                                           transform = VariationOfInformationDistance())))
         ske = Coskewness(; mp = mpl)
         kte = Cokurtosis(; mp = mpl)
         for est in (ske, kte)
@@ -803,20 +808,20 @@ PortfolioOptimisers.reads_sample_values(::WrongDist2234) = false
         @test isa(PO.forecaster_seed(SimpleExpectedReturns()), PO.ForecasterState)
     end
 
-    @testset "An alg step that reads no value of the sample folds (#2231)" begin
+    @testset "An custom step that reads no value of the sample folds (#2231)" begin
         # The default `LoGo()` reads the correlation matrix alone, so the shape of the sample
         # is enough, and every fold gives the batch answer.
         X10 = randn(StableRNG(2231), 80, 10) .* 0.02
-        mpl = MatrixProcessing(; alg = LoGo())
+        mpl = MatrixProcessing(; custom = LoGo())
         @test !PO.reads_sample_values(nothing)
         @test !PO.reads_sample_values(LoGo())
         @test !PO.reads_sample_values(LoGo(;
                                            de = DistanceDistance(;
-                                                                 alg = CanonicalDistance())))
-        @test !PO.reads_sample_values(LoGo(; de = Distance(; alg = LogDistance())))
+                                                                 transform = CanonicalDistance())))
+        @test !PO.reads_sample_values(LoGo(; de = Distance(; transform = LogDistance())))
         @test PO.reads_sample_values(LoGo(;
                                           de = Distance(;
-                                                        alg = VariationOfInformationDistance())))
+                                                        transform = VariationOfInformationDistance())))
         @test PO.reads_sample_values(LoGo(; de = FeatureDistance()))
         @test PO.supports_shape_processing(mpl)
         @test isnothing(PO.assert_shape_only_matrix_processing(mpl))
@@ -837,7 +842,7 @@ PortfolioOptimisers.reads_sample_values(::WrongDist2234) = false
         end
         @test isapprox(last(coskewness(sr)), last(sb); rtol = 1e-10)
         # The tensor of 80 row folds equals the batch tensor to 6.1e-16 relative, as it does
-        # with no `alg`. `LoGo` inverts the clique blocks of a cokurtosis with a condition
+        # with no `custom`. `LoGo` inverts the clique blocks of a cokurtosis with a condition
         # number of 2.2e12, so the last bit grows to 4.5e-5 relative (measured 2026-11-21).
         @test isapprox(cokurtosis(kr), kb; rtol = 1e-3)
         # The composite folds the same step through the shape route, which runs the step
@@ -856,9 +861,9 @@ PortfolioOptimisers.reads_sample_values(::WrongDist2234) = false
         # A step that reads the sample refuses at the composite fold too.
         cev = PortfolioOptimisersCovariance(;
                                             mp = MatrixProcessing(;
-                                                                  alg = LoGo(;
-                                                                             de = Distance(;
-                                                                                           alg = VariationOfInformationDistance()))))
+                                                                  custom = LoGo(;
+                                                                                de = Distance(;
+                                                                                              transform = VariationOfInformationDistance()))))
         @test !PO.supports_partial_fit(cev)
         @test !PO.series_folds(cev)
         @test_throws ArgumentError partial_fit!(cev, X10)
@@ -873,32 +878,33 @@ PortfolioOptimisers.reads_sample_values(::WrongDist2234) = false
     @testset "A distance of your own folds inside LoGo when it states that it reads no sample (#2233)" begin
         X10 = randn(StableRNG(2233), 80, 10) .* 0.02
         # The distance family gives the answer, and `LoGo` reads it from its distance.
-        @test !PO.reads_sample_values(Distance(; alg = LogDistance()))
-        @test !PO.reads_sample_values(DistanceDistance(; alg = LogDistance()))
-        @test !PO.reads_sample_values(DistanceDistance(; alg = CanonicalDistance()))
-        @test PO.reads_sample_values(Distance(; alg = VariationOfInformationDistance()))
+        @test !PO.reads_sample_values(Distance(; transform = LogDistance()))
+        @test !PO.reads_sample_values(DistanceDistance(; transform = LogDistance()))
+        @test !PO.reads_sample_values(DistanceDistance(; transform = CanonicalDistance()))
+        @test PO.reads_sample_values(Distance(;
+                                              transform = VariationOfInformationDistance()))
         @test PO.reads_sample_values(DistanceDistance(;
-                                                      alg = VariationOfInformationDistance()))
+                                                      transform = VariationOfInformationDistance()))
         @test PO.reads_sample_values(FeatureDistance())
         @test PO.reads_sample_values(RhoDist2233())
         @test PO.reads_sample_values(RhoAlg2233())
-        @test PO.reads_sample_values(Distance(; alg = RhoAlg2233()))
-        @test !PO.reads_sample_values(Distance(; alg = RhoAlg2233Opt()))
-        @test !PO.reads_sample_values(DistanceDistance(; alg = RhoAlg2233Opt()))
+        @test PO.reads_sample_values(Distance(; transform = RhoAlg2233()))
+        @test !PO.reads_sample_values(Distance(; transform = RhoAlg2233Opt()))
+        @test !PO.reads_sample_values(DistanceDistance(; transform = RhoAlg2233Opt()))
         for (plain, opt) in ((RhoDist2233(), RhoDist2233Opt()),
-                             (Distance(; alg = RhoAlg2233()), Distance(; alg = RhoAlg2233Opt())))
+                             (Distance(; transform = RhoAlg2233()), Distance(; transform = RhoAlg2233Opt())))
             # Without the opt-in, the library cannot see what the distance reads, so the
             # fold refuses and a call with no sample raises.
-            mpp = MatrixProcessing(; alg = LoGo(; de = plain))
-            @test PO.reads_sample_values(mpp.alg)
+            mpp = MatrixProcessing(; custom = LoGo(; de = plain))
+            @test PO.reads_sample_values(mpp.custom)
             @test_throws ArgumentError partial_fit!(Coskewness(; mp = mpp), X10)
             @test_throws ArgumentError partial_fit!(PortfolioOptimisersCovariance(;
                                                                                   mp = mpp),
                                                     X10)
-            @test_throws IsNothingError PO.logo(mpp.alg, cov(X10))
+            @test_throws IsNothingError PO.logo(mpp.custom, cov(X10))
             # With the opt-in, every family folds and gives the batch answer.
-            mpo = MatrixProcessing(; alg = LoGo(; de = opt))
-            @test !PO.reads_sample_values(mpo.alg)
+            mpo = MatrixProcessing(; custom = LoGo(; de = opt))
+            @test !PO.reads_sample_values(mpo.custom)
             ske = Coskewness(; mp = mpo)
             kte = Cokurtosis(; mp = mpo)
             ce = PortfolioOptimisersCovariance(; mp = mpo)
@@ -910,18 +916,18 @@ PortfolioOptimisers.reads_sample_values(::WrongDist2234) = false
             @test isapprox(cokurtosis(partial_fit!(kte, X10)), cokurtosis(kte, X10);
                            rtol = 1e-12)
             @test isapprox(cov(partial_fit!(ce, X10)), cov(ce, X10); rtol = 1e-12)
-            @test isapprox(PO.logo(mpo.alg, cov(X10)), PO.logo(mpo.alg, cov(X10), X10);
-                           rtol = 1e-12)
+            @test isapprox(PO.logo(mpo.custom, cov(X10)),
+                           PO.logo(mpo.custom, cov(X10), X10); rtol = 1e-12)
         end
     end
 
     @testset "A wrong opt-in raises at every read-out, and the shape routes equal the batch (#2234)" begin
         X10 = randn(StableRNG(2234), 80, 10) .* 0.02
-        # Each read-out gives the `:alg` step no sample, so a type that reads `X` raises.
+        # Each read-out gives the `:custom` step no sample, so a type that reads `X` raises.
         # Before #2234 the higher-moment read-outs gave it zeros and returned a matrix.
-        for mpw in (MatrixProcessing(; alg = WrongAlg2234()),
-                    MatrixProcessing(; alg = LoGo(; de = WrongDist2234())))
-            @test !PO.reads_sample_values(mpw.alg)
+        for mpw in (MatrixProcessing(; custom = WrongAlg2234()),
+                    MatrixProcessing(; custom = LoGo(; de = WrongDist2234())))
+            @test !PO.reads_sample_values(mpw.custom)
             ske = partial_fit!(Coskewness(; mp = mpw), X10)
             kte = partial_fit!(Cokurtosis(; mp = mpw), X10)
             ce = partial_fit!(PortfolioOptimisersCovariance(; mp = mpw), X10)

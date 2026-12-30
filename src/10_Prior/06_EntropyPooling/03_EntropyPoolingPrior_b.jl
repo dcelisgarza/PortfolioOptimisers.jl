@@ -2,20 +2,22 @@
 # calls through `rebuild_struct`. They are here and not beside their types, because the file
 # of the types is at its limit of code lines.
 function SequentialConditionalValueatRiskViewConstraint(; xd, cd, xp, cp, c, b, alpha, rhs,
-                                                        iters, tol)
+                                                        max_iters, tol)
     return SequentialConditionalValueatRiskViewConstraint(xd, cd, xp, cp, c, b, alpha, rhs,
-                                                          iters, tol)
+                                                          max_iters, tol)
 end
 function SequentialEntropicValueatRiskViewConstraint(; xd, cd, xp, cp, c, b, alpha, rhs,
-                                                     iters, tol, args, kwargs, zlo_frac)
+                                                     max_iters, tol, args, kwargs,
+                                                     z_lb_frac)
     return SequentialEntropicValueatRiskViewConstraint(xd, cd, xp, cp, c, b, alpha, rhs,
-                                                       iters, tol, args, kwargs, zlo_frac)
+                                                       max_iters, tol, args, kwargs,
+                                                       z_lb_frac)
 end
 function SequentialRelativisticValueatRiskViewConstraint(; xd, cd, xp, cp, c, b, alpha,
-                                                         kappa, rhs, iters, tol, args,
+                                                         kappa, rhs, max_iters, tol, args,
                                                          kwargs, bracket)
     return SequentialRelativisticValueatRiskViewConstraint(xd, cd, xp, cp, c, b, alpha,
-                                                           kappa, rhs, iters, tol, args,
+                                                           kappa, rhs, max_iters, tol, args,
                                                            kwargs, bracket)
 end
 """
@@ -95,7 +97,7 @@ end
 """
     get_pr_value(pr::AbstractPriorResult, i::Integer, ::Val{:evar}, alpha::Number,
                  w::Option{<:ObsWeights} = nothing, args::Tuple = (),
-                 kwargs::NamedTuple = (;), zlo_frac::Option{<:Number} = nothing)
+                 kwargs::NamedTuple = (;), z_lb_frac::Option{<:Number} = nothing)
 
 Compute the entropic value at risk (EVaR) of asset `i` from a prior result.
 
@@ -110,7 +112,7 @@ Compute the entropic value at risk (EVaR) of asset `i` from a prior result.
   - $(arg_dict[:oow])
   - $(arg_dict[:optargs])
   - $(arg_dict[:optkwargs])
-  - `zlo_frac`: The lower end of the bracket of the dual variable, as a fraction of the upper end, which goes to [`ep_evar`](@ref).
+  - `z_lb_frac`: The lower end of the bracket of the dual variable, as a fraction of the upper end, which goes to [`ep_evar`](@ref).
 
 # Returns
 
@@ -124,7 +126,7 @@ Compute the entropic value at risk (EVaR) of asset `i` from a prior result.
 """
 function get_pr_value(pr::AbstractPriorResult, i::Integer, ::Val{:evar}, alpha::Number,
                       w::Option{<:ObsWeights} = nothing, args::Tuple = (),
-                      kwargs::NamedTuple = (;), zlo_frac::Option{<:Number} = nothing)
+                      kwargs::NamedTuple = (;), z_lb_frac::Option{<:Number} = nothing)
     if isone(alpha)
         return get_pr_value(pr, i, Val(:cvar), alpha, w)
     end
@@ -132,7 +134,7 @@ function get_pr_value(pr::AbstractPriorResult, i::Integer, ::Val{:evar}, alpha::
     iT = inv(T)
     w = isnothing(w) ? range(iT, iT; length = T) : w
     return ep_evar(-view(pr.X, :, i), w, alpha; args = args, kwargs = kwargs,
-                   zlo_frac = zlo_frac).evar
+                   z_lb_frac = z_lb_frac).evar
 end
 """
     get_pr_value(pr::AbstractPriorResult, i::Integer, ::Val{:rlvar}, alpha::Number,
@@ -777,8 +779,8 @@ function ep_add_cvar_view!(tvs::AbstractVector, alg::SequentialTailView,
     xd, cd, xp, cp, rhs = ep_sequential_sides(x, coef, op, rhs, pv)
     tv = SequentialConditionalValueatRiskViewConstraint(xd, cd, xp, cp,
                                                         zeros(typeof(rhs), length(w)),
-                                                        zero(rhs), alpha, rhs, alg.iters,
-                                                        alg.tol)
+                                                        zero(rhs), alpha, rhs,
+                                                        alg.max_iters, alg.tol)
     push!(tvs, ep_sequential_start(tv, w))
     return nothing
 end
@@ -788,7 +790,7 @@ end
                       x::AbstractVector{<:VecNum}, coef::VecNum, alpha::Number, op::Symbol,
                       rhs::Number, w::VecNum, zstar::VecNum, pv::Number, eqn::AbstractString;
                       args::Tuple = (), kwargs::NamedTuple = (;),
-                      zlo_frac::Option{<:Number} = nothing)
+                      z_lb_frac::Option{<:Number} = nothing)
 
 Lower one entropic value-at-risk view into the constraints that its formulation needs.
 
@@ -820,7 +822,7 @@ Lower one entropic value-at-risk view into the constraints that its formulation 
   - `eqn`: The equation of the view, for the error messages.
   - $(arg_dict[:optargs])
   - $(arg_dict[:optkwargs])
-  - `zlo_frac`: The lower end of the bracket of the dual variable, as a fraction of the upper end, which goes to [`ep_evar`](@ref).
+  - `z_lb_frac`: The lower end of the bracket of the dual variable, as a fraction of the upper end, which goes to [`ep_evar`](@ref).
 
 # Validation
 
@@ -845,7 +847,7 @@ function ep_add_evar_view!(epc::AbstractDict, tvs::AbstractVector,
                            ::ConicEntropicValueatRiskView, x::AbstractVector{<:VecNum},
                            coef::VecNum, alpha::Number, op::Symbol, rhs::Number, w::VecNum,
                            zstar::VecNum, pv::Number, eqn::AbstractString; args::Tuple = (),
-                           kwargs::NamedTuple = (;), zlo_frac::Option{<:Number} = nothing)
+                           kwargs::NamedTuple = (;), z_lb_frac::Option{<:Number} = nothing)
     @argcheck(all(>(zero(eltype(coef))), coef),
               ArgumentError("View `$(eqn)` carries coefficients of both signs. `ConicEntropicValueatRiskView` writes a positive combination of EVaRs, whose upper level set is convex; a relative view needs `SequentialTailView`."))
     @argcheck(op != :leq,
@@ -859,15 +861,15 @@ function ep_add_evar_view!(epc::AbstractDict, tvs::AbstractVector, alg::GridTail
                            x::AbstractVector{<:VecNum}, coef::VecNum, alpha::Number,
                            op::Symbol, rhs::Number, w::VecNum, zstar::VecNum, pv::Number,
                            eqn::AbstractString; args::Tuple = (), kwargs::NamedTuple = (;),
-                           zlo_frac::Option{<:Number} = nothing)
+                           z_lb_frac::Option{<:Number} = nothing)
     @argcheck(isone(length(x)),
               ArgumentError("View `$(eqn)` names $(length(x)) assets. `GridTailView` writes the EVaR of a single asset; use `ConicEntropicValueatRiskView` for a lower bound on a positive combination, and `SequentialTailView` for an upper bound or a relative view."))
-    (; pct, K, M, iters, tol, tilt_iters) = alg
+    (; pct, K, M, max_iters, tol, max_tilt_iters) = alg
     x = x[1]
     wi = w ./ sum(w)
-    z = ep_evar_grid(x, wi, alpha, op, rhs, zstar[1], pct, K; iters = iters, tol = tol,
-                     tilt_iters = tilt_iters, args = args, kwargs = kwargs,
-                     zlo_frac = zlo_frac)
+    z = ep_evar_grid(x, wi, alpha, op, rhs, zstar[1], pct, K; max_iters = max_iters,
+                     tol = tol, max_tilt_iters = max_tilt_iters, args = args,
+                     kwargs = kwargs, z_lb_frac = z_lb_frac)
     function row(zk)
         c, isc = ep_evar_grid_row(x, rhs, zk)
         return c, alpha * isc
@@ -887,12 +889,12 @@ function ep_add_evar_view!(epc::AbstractDict, tvs::AbstractVector, alg::Sequenti
                            x::AbstractVector{<:VecNum}, coef::VecNum, alpha::Number,
                            op::Symbol, rhs::Number, w::VecNum, zstar::VecNum, pv::Number,
                            eqn::AbstractString; args::Tuple = (), kwargs::NamedTuple = (;),
-                           zlo_frac::Option{<:Number} = nothing)
+                           z_lb_frac::Option{<:Number} = nothing)
     xd, cd, xp, cp, rhs = ep_sequential_sides(x, coef, op, rhs, pv)
     tv = SequentialEntropicValueatRiskViewConstraint(xd, cd, xp, cp,
                                                      zeros(typeof(rhs), length(w)),
-                                                     zero(rhs), alpha, rhs, alg.iters,
-                                                     alg.tol, args, kwargs, zlo_frac)
+                                                     zero(rhs), alpha, rhs, alg.max_iters,
+                                                     alg.tol, args, kwargs, z_lb_frac)
     push!(tvs, ep_sequential_start(tv, w))
     return nothing
 end
@@ -1043,12 +1045,12 @@ function ep_add_rlvar_view!(epc::AbstractDict, tvs::AbstractVector, alg::GridTai
                             bracket::Option{<:RelativisticValueatRiskViewBracket} = nothing)
     @argcheck(isone(length(x)),
               ArgumentError("View `$(eqn)` names $(length(x)) assets. `GridTailView` writes the RLVaR of a single asset; use `ConicRelativisticValueatRiskView` for a lower bound on a positive combination, and `SequentialTailView` for an upper bound or a relative view."))
-    (; pct, K, M, iters, tol, tilt_iters) = alg
+    (; pct, K, M, max_iters, tol, max_tilt_iters) = alg
     x = x[1]
     wi = w ./ sum(w)
-    t, z = ep_rlvar_grid(x, wi, alpha, kappa, op, rhs, zstar[1], pv, pct, K; iters = iters,
-                         tol = tol, tilt_iters = tilt_iters, args = args, kwargs = kwargs,
-                         bracket = bracket)
+    t, z = ep_rlvar_grid(x, wi, alpha, kappa, op, rhs, zstar[1], pv, pct, K;
+                         max_iters = max_iters, tol = tol, max_tilt_iters = max_tilt_iters,
+                         args = args, kwargs = kwargs, bracket = bracket)
     function row(g)
         return ep_rlvar_grid_row(x, rhs, g[1], g[2], alpha, kappa)
     end
@@ -1074,8 +1076,8 @@ function ep_add_rlvar_view!(epc::AbstractDict, tvs::AbstractVector, alg::Sequent
     tv = SequentialRelativisticValueatRiskViewConstraint(xd, cd, xp, cp,
                                                          zeros(typeof(rhs), length(w)),
                                                          zero(rhs), alpha, kappa, rhs,
-                                                         alg.iters, alg.tol, args, kwargs,
-                                                         bracket)
+                                                         alg.max_iters, alg.tol, args,
+                                                         kwargs, bracket)
     push!(tvs, ep_sequential_start(tv, w))
     return nothing
 end
@@ -1109,7 +1111,7 @@ function ep_tail_view_prior_args(tail_views::ConditionalValueatRiskView, w::VecN
 end
 function ep_tail_view_prior_args(tail_views::EntropicValueatRiskView, w::VecNum)
     return (:evar, tail_views.alpha, StatsBase.pweights(w), tail_views.args,
-            tail_views.kwargs, tail_views.zlo_frac)
+            tail_views.kwargs, tail_views.z_lb_frac)
 end
 function ep_tail_view_prior_args(tail_views::RelativisticValueatRiskView, w::VecNum)
     return (:rlvar, tail_views.alpha, tail_views.kappa, StatsBase.pweights(w),
@@ -1249,7 +1251,7 @@ end
 function ep_add_tail_view!(epc::AbstractDict, tvs::AbstractVector,
                            tail_views::EntropicValueatRiskView, alg, X::MatNum,
                            terms::TailViewTerms, eqn::AbstractString, w::VecNum)
-    (; alpha, args, kwargs, zlo_frac) = tail_views
+    (; alpha, args, kwargs, z_lb_frac) = tail_views
     nt = ep_normalise_tail_view(terms, X, w, eqn, "EVaR")
     if isnothing(nt)
         return nothing
@@ -1258,13 +1260,13 @@ function ep_add_tail_view!(epc::AbstractDict, tvs::AbstractVector,
     pv = zero(rhs)
     zstar = Vector{typeof(rhs)}(undef, length(x))
     for (k, (xi, ci)) in enumerate(zip(x, coef))
-        e = ep_evar(xi, w, alpha; args = args, kwargs = kwargs, zlo_frac = zlo_frac)
+        e = ep_evar(xi, w, alpha; args = args, kwargs = kwargs, z_lb_frac = z_lb_frac)
         pv += ci * e.evar
         zstar[k] = e.z
     end
     alg = ep_evar_formulation(alg, mixed, isone(length(x)), op, rhs, pv)
     ep_add_evar_view!(epc, tvs, alg, x, coef, alpha, op, rhs, w, zstar, pv, eqn;
-                      args = args, kwargs = kwargs, zlo_frac = zlo_frac)
+                      args = args, kwargs = kwargs, z_lb_frac = z_lb_frac)
     return nothing
 end
 function ep_add_tail_view!(epc::AbstractDict, tvs::AbstractVector,

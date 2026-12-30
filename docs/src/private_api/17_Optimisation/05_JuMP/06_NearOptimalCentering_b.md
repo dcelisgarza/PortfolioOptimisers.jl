@@ -1,13 +1,13 @@
 ```@meta
-Description = "Near optimal centering (b), private API of PortfolioOptimisers.jl: assemble_near_optimal_centering_model!, anchor_cone_scale, solve_near_optimal_centering!, …"
+Description = "Near optimal centering (b), private API of PortfolioOptimisers.jl: assemble_near_optimal_centring_model!, anchor_cone_scale, solve_near_optimal_centring!, …"
 ```
 
 # Near optimal centering (b): private API
 
 ```@docs
-assemble_near_optimal_centering_model!(::UnconstrainedNearOptimalCentering, model::JuMP.Model, noc::NearOptimalCentering, setup::NearOptimalSetup, rd::ReturnsResult)
+assemble_near_optimal_centring_model!(::UnconstrainedNearOptimalCentring, model::JuMP.Model, noc::NearOptimalCentring, setup::NearOptimalSetup, rd::ReturnsResult)
 anchor_cone_scale
-solve_near_optimal_centering!(::UnconstrainedNearOptimalCentering, model::JuMP.Model, noc::NearOptimalCentering, setup::NearOptimalSetup)
+solve_near_optimal_centring!(::UnconstrainedNearOptimalCentring, model::JuMP.Model, noc::NearOptimalCentring, setup::NearOptimalSetup)
 get_overall_retcode
-compute_risk_ubs(model::JuMP.Model, noc::NearOptimalCentering{<:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:ConstrainedNearOptimalCentering}, pr::AbstractPriorResult, fees::Option{<:Fees}, w_min::VecNum, w_max::VecNum, args...)
+compute_risk_ubs(model::JuMP.Model, noc::NearOptimalCentring{<:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:ConstrainedNearOptimalCentring}, pr::AbstractPriorResult, fees::Option{<:Fees}, min_risk_w::VecNum, max_return_w::VecNum, args...)
 ```

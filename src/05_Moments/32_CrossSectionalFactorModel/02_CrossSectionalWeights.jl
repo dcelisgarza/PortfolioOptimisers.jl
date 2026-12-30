@@ -11,9 +11,9 @@ All concrete and/or abstract types representing cross-sectional weight policies 
 
 In order to implement a new concrete type that works seamlessly with the library, subtype `AbstractCrossSectionalWeightsAlgorithm` and implement the following methods:
 
-## `cs_weights_initial`
+## `cross_sectional_weights_initial`
 
-  - [`cs_weights_initial(alg::AbstractCrossSectionalWeightsAlgorithm, mcap::Option{<:MatNum}, mask::AbstractMatrix{Bool})`](@ref): Returns the weights of the first pass.
+  - [`cross_sectional_weights_initial(alg::AbstractCrossSectionalWeightsAlgorithm, mcap::Option{<:MatNum}, mask::AbstractMatrix{Bool})`](@ref): Returns the weights of the first pass.
 
 ### Arguments
 
@@ -25,9 +25,9 @@ In order to implement a new concrete type that works seamlessly with the library
 
   - `W0::Matrix{<:Number}`: First-pass weights `observations × assets`, zero outside `mask`.
 
-## `cs_weights_refine`
+## `cross_sectional_weights_refine`
 
-  - [`cs_weights_refine(alg::AbstractCrossSectionalWeightsAlgorithm, W0::MatNum, eps::MatNum, ve::StatsBase.CovarianceEstimator, mask::AbstractMatrix{Bool}; kwargs...)`](@ref): Returns the weights of the second pass. A member whose [`needs_second_pass`](@ref) is `false` needs no method, because the caller never calls it.
+  - [`cross_sectional_weights_refine(alg::AbstractCrossSectionalWeightsAlgorithm, W0::MatNum, eps::MatNum, ve::StatsBase.CovarianceEstimator, mask::AbstractMatrix{Bool}; kwargs...)`](@ref): Returns the weights of the second pass. A member whose [`needs_second_pass`](@ref) is `false` needs no method, because the caller never calls it.
 
 ### Arguments
 
@@ -37,7 +37,7 @@ In order to implement a new concrete type that works seamlessly with the library
   - `ve`: Variance estimator.
   - `mask`: Eligibility mask `observations × assets`.
   - `h1`: Keyword argument. The leverage-one mask of the first pass, `observations × assets`, or `nothing`. [`CrossSectionalFactorPrior`](@ref) always gives it, so a method names it.
-  - `kwargs...`: Additional keyword arguments of the variance estimator, such as the `active_mask` that the prior gives.
+  - `kwargs...`: Additional keyword arguments of the variance estimator, such as the `amsk` that the prior gives.
 
 ### Returns
 
@@ -53,7 +53,7 @@ In order to implement a new concrete type that works seamlessly with the library
 
 ### Returns
 
-  - `val::Bool`: `true` when [`cs_weights_refine`](@ref) is called, `false` otherwise.
+  - `val::Bool`: `true` when [`cross_sectional_weights_refine`](@ref) is called, `false` otherwise.
 
 ### Examples
 
@@ -62,12 +62,12 @@ A one-pass member that gives every eligible asset the same weight needs one meth
 ```jldoctest
 julia> struct MyWeights <: PortfolioOptimisers.AbstractCrossSectionalWeightsAlgorithm end
 
-julia> function PortfolioOptimisers.cs_weights_initial(::MyWeights, mcap,
-                                                       mask::AbstractMatrix{Bool})
+julia> function PortfolioOptimisers.cross_sectional_weights_initial(::MyWeights, mcap,
+                                                                    mask::AbstractMatrix{Bool})
            return Matrix{Float64}(mask)
        end
 
-julia> PortfolioOptimisers.cs_weights_initial(MyWeights(), nothing, [true false true])
+julia> PortfolioOptimisers.cross_sectional_weights_initial(MyWeights(), nothing, [true false true])
 1×3 Matrix{Float64}:
  1.0  0.0  1.0
 
@@ -96,7 +96,7 @@ The trait keeps the fit loop in the caller, which reads top to bottom, so the we
 
 # Returns
 
-  - `val::Bool`: `true` when the caller must run [`cs_weights_refine`](@ref) and fit again, `false` when the first-pass weights are the answer.
+  - `val::Bool`: `true` when the caller must run [`cross_sectional_weights_refine`](@ref) and fit again, `false` when the first-pass weights are the answer.
 
 # Examples
 
@@ -113,7 +113,7 @@ true
   - [`AbstractCrossSectionalWeightsAlgorithm`](@ref)
   - [`MarketCapWeights`](@ref)
   - [`BlendedInverseVarianceWeights`](@ref)
-  - [`cs_weights_refine`](@ref)
+  - [`cross_sectional_weights_refine`](@ref)
   - [`needs_previous_weights`](@ref)
 """
 function needs_second_pass(::AbstractCrossSectionalWeightsAlgorithm)::Bool
@@ -172,7 +172,7 @@ MarketCapWeights
 
   - [`AbstractCrossSectionalWeightsAlgorithm`](@ref)
   - [`BlendedInverseVarianceWeights`](@ref)
-  - [`cs_weights_initial`](@ref)
+  - [`cross_sectional_weights_initial`](@ref)
   - [`cross_sectional_cap_weights`](@ref)
 
 # References
@@ -338,7 +338,7 @@ true
 # Related
 
   - [`AbstractInverseVarianceFillRule`](@ref)
-  - [`cs_weights_blend`](@ref)
+  - [`cross_sectional_weights_blend`](@ref)
 """
 function capitalisation_weight_mask(::CapitalisationInverseVarianceFill, IV::MatNum,
                                     mask::AbstractMatrix{Bool},
@@ -456,8 +456,8 @@ BlendedInverseVarianceWeights
 
   - [`AbstractCrossSectionalWeightsAlgorithm`](@ref)
   - [`MarketCapWeights`](@ref)
-  - [`cs_weights_initial`](@ref)
-  - [`cs_weights_refine`](@ref)
+  - [`cross_sectional_weights_initial`](@ref)
+  - [`cross_sectional_weights_refine`](@ref)
   - [`variance_series`](@ref)
   - [`AbstractInverseVarianceFillRule`](@ref)
 
@@ -557,7 +557,7 @@ julia> PortfolioOptimisers.cross_sectional_cap_weights(0.0, nothing, mask)
 
   - [`MarketCapWeights`](@ref)
   - [`BlendedInverseVarianceWeights`](@ref)
-  - [`cs_weights_initial`](@ref)
+  - [`cross_sectional_weights_initial`](@ref)
 """
 function cross_sectional_cap_weights(p::Real, mcap::Option{<:MatNum},
                                      mask::AbstractMatrix{Bool})::MatNum
@@ -582,7 +582,7 @@ function cross_sectional_cap_weights(p::Real, mcap::Option{<:MatNum},
     return W0
 end
 """
-    cs_weights_initial(alg::Union{MarketCapWeights, BlendedInverseVarianceWeights},
+    cross_sectional_weights_initial(alg::Union{MarketCapWeights, BlendedInverseVarianceWeights},
                        mcap::Option{<:MatNum}, mask::AbstractMatrix{Bool}) -> Matrix{<:Number}
 
 Return the first-pass cross-sectional regression weights of a weight policy.
@@ -606,8 +606,8 @@ Both members read the capitalisation the same way, so both call [`cross_sectiona
 # Examples
 
 ```jldoctest
-julia> PortfolioOptimisers.cs_weights_initial(MarketCapWeights(; p = 1.0), [2.0 3.0 5.0],
-                                              [true true false])
+julia> PortfolioOptimisers.cross_sectional_weights_initial(MarketCapWeights(; p = 1.0),
+                                                           [2.0 3.0 5.0], [true true false])
 1×3 Matrix{Float64}:
  2.0  3.0  0.0
 ```
@@ -618,10 +618,12 @@ julia> PortfolioOptimisers.cs_weights_initial(MarketCapWeights(; p = 1.0), [2.0 
   - [`MarketCapWeights`](@ref)
   - [`BlendedInverseVarianceWeights`](@ref)
   - [`cross_sectional_cap_weights`](@ref)
-  - [`cs_weights_refine`](@ref)
+  - [`cross_sectional_weights_refine`](@ref)
 """
-function cs_weights_initial(alg::Union{MarketCapWeights, BlendedInverseVarianceWeights},
-                            mcap::Option{<:MatNum}, mask::AbstractMatrix{Bool})::MatNum
+function cross_sectional_weights_initial(alg::Union{MarketCapWeights,
+                                                    BlendedInverseVarianceWeights},
+                                         mcap::Option{<:MatNum},
+                                         mask::AbstractMatrix{Bool})::MatNum
     return cross_sectional_cap_weights(alg.p, mcap, mask)
 end
 """
@@ -629,7 +631,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the lagged inverse of a variance series.
 
-Row `t` reads row `t - 1` of the series. Row `1` reads `v0`, and it is `NaN` when no variance precedes the series. An entry never carries the squared residual of its own observation. [`cs_weights_refine`](@ref) reads the series of a residual matrix through it. The carry fold of a [`CrossSectionalFactorPrior`](@ref) reads the series of its folded variance through it, with the variance after the previous step as `v0`.
+Row `t` reads row `t - 1` of the series. Row `1` reads `v0`, and it is `NaN` when no variance precedes the series. An entry never carries the squared residual of its own observation. [`cross_sectional_weights_refine`](@ref) reads the series of a residual matrix through it. The carry fold of a [`CrossSectionalFactorPrior`](@ref) reads the series of its folded variance through it, with the variance after the previous step as `v0`.
 
 # Algorithm
 
@@ -664,8 +666,8 @@ julia> PortfolioOptimisers.cross_sectional_lagged_inverse([NaN NaN; 2.0 8.0; 1.0
 
 # Related
 
-  - [`cs_weights_refine`](@ref)
-  - [`cs_weights_blend`](@ref)
+  - [`cross_sectional_weights_refine`](@ref)
+  - [`cross_sectional_weights_blend`](@ref)
 """
 function cross_sectional_lagged_inverse(V::MatNum, mask::AbstractMatrix{Bool},
                                         v0::Option{<:VecNum})::MatNum
@@ -728,7 +730,7 @@ julia> IV
 # Related
 
   - [`BlendedInverseVarianceWeights`](@ref)
-  - [`cs_weights_refine`](@ref)
+  - [`cross_sectional_weights_refine`](@ref)
   - [`cross_sectional_median_cap!`](@ref)
 """
 function cross_sectional_winsorise!(IV::Matrix{<:Number}, W0::MatNum,
@@ -805,7 +807,7 @@ julia> IV
 # Related
 
   - [`BlendedInverseVarianceWeights`](@ref)
-  - [`cs_weights_refine`](@ref)
+  - [`cross_sectional_weights_refine`](@ref)
   - [`cross_sectional_winsorise!`](@ref)
 """
 function cross_sectional_median_cap!(IV::Matrix{<:Number}, ratio::Real)::BitVector
@@ -831,20 +833,20 @@ function cross_sectional_median_cap!(IV::Matrix{<:Number}, ratio::Real)::BitVect
     return ready
 end
 """
-    cs_weights_refine(alg::BlendedInverseVarianceWeights, W0::MatNum, eps::MatNum,
+    cross_sectional_weights_refine(alg::BlendedInverseVarianceWeights, W0::MatNum, eps::MatNum,
                       ve::StatsBase.CovarianceEstimator, mask::AbstractMatrix{Bool};
                       h1::Option{<:AbstractMatrix{Bool}} = nothing,
                       kwargs...) -> Matrix{<:Number}
 
 Return the second-pass cross-sectional regression weights of a weight policy.
 
-The verb takes the first-pass weights and residuals as arguments rather than reading them off the policy, because a weight policy is configuration and holds no fitted data. A caller runs it only when [`needs_second_pass`](@ref) answers `true`. An observation whose eligible first-pass weights sum to zero returns `NaN` for every eligible pair, because both components are normalised. When `alg.p` is not zero, [`cs_weights_initial`](@ref) builds such a row from a row whose eligible capitalisations are all zero. A single zero capitalisation leaves the row finite. Its pair takes no part in the quantiles, and its capitalisation component is zero.
+The verb takes the first-pass weights and residuals as arguments rather than reading them off the policy, because a weight policy is configuration and holds no fitted data. A caller runs it only when [`needs_second_pass`](@ref) answers `true`. An observation whose eligible first-pass weights sum to zero returns `NaN` for every eligible pair, because both components are normalised. When `alg.p` is not zero, [`cross_sectional_weights_initial`](@ref) builds such a row from a row whose eligible capitalisations are all zero. A single zero capitalisation leaves the row finite. Its pair takes no part in the quantiles, and its capitalisation component is zero.
 
 # Algorithm
 
  1. Write a gap over the residual of each pair that `h1` marks through [`leverage_one_variance_residuals`](@ref).
  2. Take the variance series of those residuals through [`variance_series`](@ref), and lag and invert it through [`cross_sectional_lagged_inverse`](@ref).
- 3. Blend the inverse variances with the first-pass weights through [`cs_weights_blend`](@ref).
+ 3. Blend the inverse variances with the first-pass weights through [`cross_sectional_weights_blend`](@ref).
 
 # Arguments
 
@@ -875,9 +877,10 @@ julia> eps = [1.0 2.0; 3.0 6.0; 2.0 4.0];
 
 julia> alg = BlendedInverseVarianceWeights(; p = 0.0, lambda = 1.0);
 
-julia> W0 = PortfolioOptimisers.cs_weights_initial(alg, nothing, trues(3, 2));
+julia> W0 = PortfolioOptimisers.cross_sectional_weights_initial(alg, nothing, trues(3, 2));
 
-julia> PortfolioOptimisers.cs_weights_refine(alg, W0, eps, SimpleVariance(), trues(3, 2))
+julia> PortfolioOptimisers.cross_sectional_weights_refine(alg, W0, eps, SimpleVariance(),
+                                                          trues(3, 2))
 3×2 Matrix{Float64}:
  0.5    0.5
  0.5    0.5
@@ -888,15 +891,17 @@ julia> PortfolioOptimisers.cs_weights_refine(alg, W0, eps, SimpleVariance(), tru
 
   - [`AbstractCrossSectionalWeightsAlgorithm`](@ref)
   - [`BlendedInverseVarianceWeights`](@ref)
-  - [`cs_weights_initial`](@ref)
+  - [`cross_sectional_weights_initial`](@ref)
   - [`needs_second_pass`](@ref)
   - [`cross_sectional_lagged_inverse`](@ref)
   - [`cross_sectional_winsorise!`](@ref)
   - [`cross_sectional_median_cap!`](@ref)
 """
-function cs_weights_refine(alg::BlendedInverseVarianceWeights, W0::MatNum, eps::MatNum,
-                           ve::StatsBase.CovarianceEstimator, mask::AbstractMatrix{Bool};
-                           h1::Option{<:AbstractMatrix{Bool}} = nothing, kwargs...)::MatNum
+function cross_sectional_weights_refine(alg::BlendedInverseVarianceWeights, W0::MatNum,
+                                        eps::MatNum, ve::StatsBase.CovarianceEstimator,
+                                        mask::AbstractMatrix{Bool};
+                                        h1::Option{<:AbstractMatrix{Bool}} = nothing,
+                                        kwargs...)::MatNum
     @argcheck(!isempty(eps), IsEmptyError("eps cannot be empty"))
     @argcheck(size(W0) == size(eps),
               DimensionMismatch("W0 ($(size(W0, 1))×$(size(W0, 2))) must match eps ($(size(eps, 1))×$(size(eps, 2)))"))
@@ -905,14 +910,14 @@ function cs_weights_refine(alg::BlendedInverseVarianceWeights, W0::MatNum, eps::
     E = leverage_one_variance_residuals(MaskedLeverageOne(), ve, h1, eps, 0)
     V = variance_series(ve, E; dims = 1, kwargs...)
     IV = cross_sectional_lagged_inverse(V, mask, nothing)
-    return cs_weights_blend(alg, W0, IV, mask, h1)
+    return cross_sectional_weights_blend(alg, W0, IV, mask, h1)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Blend the first-pass weights with lagged inverse variances into the second-pass weights.
 
-[`cs_weights_refine`](@ref) runs it on the inverse variances of its residuals. The carry fold of a [`CrossSectionalFactorPrior`](@ref) runs it on the inverse variances of the new observations, which it reads from its folded variance. Each observation is blended on its own row, so the two calls give the same row.
+[`cross_sectional_weights_refine`](@ref) runs it on the inverse variances of its residuals. The carry fold of a [`CrossSectionalFactorPrior`](@ref) runs it on the inverse variances of the new observations, which it reads from its folded variance. Each observation is blended on its own row, so the two calls give the same row.
 
 # Algorithm
 
@@ -943,14 +948,14 @@ Blend the first-pass weights with lagged inverse variances into the second-pass 
 
 # Related
 
-  - [`cs_weights_refine`](@ref)
+  - [`cross_sectional_weights_refine`](@ref)
   - [`cross_sectional_lagged_inverse`](@ref)
   - [`capitalisation_weight_mask`](@ref)
   - [`cross_sectional_leave_out!`](@ref)
 """
-function cs_weights_blend(alg::BlendedInverseVarianceWeights, W0::MatNum,
-                          IV::Matrix{<:Number}, mask::AbstractMatrix{Bool},
-                          h1::Option{<:AbstractMatrix{Bool}})::MatNum
+function cross_sectional_weights_blend(alg::BlendedInverseVarianceWeights, W0::MatNum,
+                                       IV::Matrix{<:Number}, mask::AbstractMatrix{Bool},
+                                       h1::Option{<:AbstractMatrix{Bool}})::MatNum
     @argcheck(size(W0) == size(IV),
               DimensionMismatch("W0 ($(size(W0, 1))×$(size(W0, 2))) must match IV ($(size(IV, 1))×$(size(IV, 2)))"))
     keep = capitalisation_weight_mask(alg.inverse_variance_fill, IV, mask, h1)
@@ -978,7 +983,7 @@ end
 
 Give each asset of `keep` its capitalisation weight in the inverse variance component of the blend, and scale the other assets to the rest, in place.
 
-[`cs_weights_blend`](@ref) normalised the inverse variance component over the assets outside `keep`. This step scales it to the share that those assets have in the capitalisation component. The two components then have the same sum over those assets, and their ratios are those of a universe without the assets of `keep`. An asset of `keep` has its capitalisation weight in both components, so the blend gives it that weight at each `lambda`. Each component sums to one, so such an asset also has the correct weight against a sibling in its level.
+[`cross_sectional_weights_blend`](@ref) normalised the inverse variance component over the assets outside `keep`. This step scales it to the share that those assets have in the capitalisation component. The two components then have the same sum over those assets, and their ratios are those of a universe without the assets of `keep`. An asset of `keep` has its capitalisation weight in both components, so the blend gives it that weight at each `lambda`. Each component sums to one, so such an asset also has the correct weight against a sibling in its level.
 
 # Algorithm
 
@@ -1000,7 +1005,7 @@ Give each asset of `keep` its capitalisation weight in the inverse variance comp
 
 # Related
 
-  - [`cs_weights_blend`](@ref)
+  - [`cross_sectional_weights_blend`](@ref)
   - [`capitalisation_weight_mask`](@ref)
   - [`cross_sectional_median_cap!`](@ref)
 """
@@ -1024,4 +1029,5 @@ end
 export MarketCapWeights, BlendedInverseVarianceWeights, CapitalisationInverseVarianceFill,
        ZeroInverseVarianceFill
 public AbstractCrossSectionalWeightsAlgorithm, AbstractInverseVarianceFillRule,
-       capitalisation_weight_mask, cs_weights_initial, cs_weights_refine, needs_second_pass
+       capitalisation_weight_mask, cross_sectional_weights_initial,
+       cross_sectional_weights_refine, needs_second_pass

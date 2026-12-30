@@ -494,7 +494,7 @@ $(DocStringExtensions.FIELDS)
         X::MatNum,
         Z::MatNum,
         Y::MatNum,
-        tgt::Option{<:MatNum},
+        target::Option{<:MatNum},
         intensity,
         centre::Option{<:VecNum},
         loc::VecNum,
@@ -523,7 +523,7 @@ $(DocStringExtensions.FIELDS)
     """
     $(field_dict[:mcd_smp_tgt])
     """
-    tgt
+    target
     """
     $(field_dict[:mcd_smp_intensity])
     """
@@ -642,7 +642,7 @@ $(DocStringExtensions.FIELDS)
     SubsetShrinkage(
         rho::Number,
         c::Number,
-        tgt::MatNum
+        target::MatNum
     ) -> SubsetShrinkage
 
 # Related
@@ -662,7 +662,7 @@ $(DocStringExtensions.FIELDS)
     """
     $(field_dict[:mcd_tgt])
     """
-    tgt
+    target
 end
 """
     shrink_scatter!(S::MatNum, reg::Nothing) -> MatNum
@@ -700,7 +700,7 @@ function shrink_scatter!(S::MatNum, c::Number)
 end
 function shrink_scatter!(S::MatNum, reg::SubsetShrinkage)
     S .*= (1 - reg.rho) * reg.c
-    S .+= reg.rho .* reg.tgt
+    S .+= reg.rho .* reg.target
     return S
 end
 """
@@ -810,7 +810,7 @@ function scatter_rows(D::MatNum, k::Integer, reg::SubsetShrinkage)
     # The factors take the type of the deviations, as `shrink_scatter!` writes into the scatter.
     o = real(one(eltype(D)))
     return vcat(D .* oftype(o, sqrt((1 - reg.rho) * reg.c / k)),
-                oftype(o, sqrt(reg.rho)) .* LinearAlgebra.cholesky(reg.tgt).U)
+                oftype(o, sqrt(reg.rho)) .* LinearAlgebra.cholesky(reg.target).U)
 end
 """
     exact_fit_spectrum(test::PivotShareTest, S::MatNum, D::MatNum) -> Tuple{VecNum, MatNum, Number}
@@ -1071,7 +1071,7 @@ function nearest_positions(d::VecNum, h::Integer)
 end
 """
     mcd_csteps(Z::MatNum, idx::AbstractVector{<:Integer}, h::Integer, fixed::Bool,
-               reg::Option{<:SubsetShrinkage}, maxsteps::Integer,
+               reg::Option{<:SubsetShrinkage}, max_iters::Integer,
                exact::Option{<:AbstractExactFitRule},
                test::AbstractExactFitTest) -> Tuple{Vector{Int}, Number, Bool}
 
@@ -1079,14 +1079,14 @@ Does concentration steps from the subset `idx`, and returns the last subset, its
 
 The objective of a subset is the logarithm of the determinant of its covariance matrix.
 
-A concentration step fits the mean and the covariance matrix of the subset, computes the distance of every observation, and takes the `h` nearest observations as the new subset. Theorem 1 of [rousseeuw1999](@cite) states that the determinant of the new covariance matrix is not larger than the old one. Theorem 1 of [boudt2020](@cite) states the same for a shrunk scatter. The steps stop when the subset does not change, or after `maxsteps` steps. The number of subsets is finite, so the steps converge. A start of real data converges in a few steps.
+A concentration step fits the mean and the covariance matrix of the subset, computes the distance of every observation, and takes the `h` nearest observations as the new subset. Theorem 1 of [rousseeuw1999](@cite) states that the determinant of the new covariance matrix is not larger than the old one. Theorem 1 of [boudt2020](@cite) states the same for a shrunk scatter. The steps stop when the subset does not change, or after `max_iters` steps. The number of subsets is finite, so the steps converge. A start of real data converges in a few steps.
 
 A subset whose covariance matrix the test `test` reads as singular, see [`scatter_factor`](@ref), is an exact fit. The distances in its metric do not exist, so the steps stop there, and the rule `exact` gives the objective of the start, see [`AbstractExactFitRule`](@ref).
 
 # Algorithm
 
  1. Fit the subset with [`mcd_subset_fit`](@ref), shrink its scatter with [`shrink_scatter!`](@ref), and factorise it with [`scatter_factor`](@ref). If it is an exact fit, return it with the objective [`exact_fit_objective`](@ref) at `Inf`.
- 2. Repeat at most `maxsteps` times. Compute the distances with [`squared_distances`](@ref). Take the `h` nearest observations with a partial sort. Stop if this subset is the old subset, and otherwise fit it. If the new subset is an exact fit, take the objective [`exact_fit_objective`](@ref) at the logarithm of the determinant of the old subset. Return the new subset when the objective is `-Inf`, and the old subset otherwise.
+ 2. Repeat at most `max_iters` times. Compute the distances with [`squared_distances`](@ref). Take the `h` nearest observations with a partial sort. Stop if this subset is the old subset, and otherwise fit it. If the new subset is an exact fit, take the objective [`exact_fit_objective`](@ref) at the logarithm of the determinant of the old subset. Return the new subset when the objective is `-Inf`, and the old subset otherwise.
  3. Return the subset, the logarithm of the determinant of its covariance matrix, and whether the last step kept it.
 
 # Arguments
@@ -1096,7 +1096,7 @@ A subset whose covariance matrix the test `test` reads as singular, see [`scatte
   - `h`: The size of the subset.
   - `fixed`: Whether the centre is fixed at zero.
   - `reg`: The [`SubsetShrinkage`](@ref) of the subset scatter, or `nothing`.
-  - `maxsteps`: The largest number of steps.
+  - `max_iters`: The largest number of steps.
   - `exact`: The rule for an exact fit, or `nothing`.
   - `test`: The test of an exact fit, see [`AbstractExactFitTest`](@ref).
 
@@ -1120,7 +1120,7 @@ A subset whose covariance matrix the test `test` reads as singular, see [`scatte
   - $(ref_dict[:boudt2020]) Section 3, Theorem 1.
 """
 function mcd_csteps(Z::MatNum, idx::AbstractVector{<:Integer}, h::Integer, fixed::Bool,
-                    reg::Option{<:SubsetShrinkage}, maxsteps::Integer,
+                    reg::Option{<:SubsetShrinkage}, max_iters::Integer,
                     exact::Option{<:AbstractExactFitRule}, test::AbstractExactFitTest)
     idx = sort(idx)
     nidx = similar(idx)
@@ -1131,7 +1131,7 @@ function mcd_csteps(Z::MatNum, idx::AbstractVector{<:Integer}, h::Integer, fixed
         return idx, exact_fit_objective(exact, typemax(real(eltype(S)))), true
     end
     done = false
-    for _ in 1:maxsteps
+    for _ in 1:max_iters
         sort!(copyto!(nidx, nearest_positions(squared_distances(Z, m, C), h)))
         done = nidx == idx
         if done
@@ -1272,7 +1272,7 @@ function mcd_univariate_search(smp::MinimumCovarianceDeterminantSample, h::Integ
 end
 """
     mcd_search(alg::AbstractMinimumCovarianceDeterminantAlgorithm, smp::MinimumCovarianceDeterminantSample, h::Integer, c::Number,
-               maxsteps::Integer, exact::Option{<:AbstractExactFitRule}, test::AbstractExactFitTest) -> Tuple{Vector{Int}, Option{<:Number}}
+               max_iters::Integer, exact::Option{<:AbstractExactFitRule}, test::AbstractExactFitTest) -> Tuple{Vector{Int}, Option{<:Number}}
 
 Returns the positions of the best subset of `h` observations that the search `alg` finds, and the shrinkage intensity.
 
@@ -1283,7 +1283,7 @@ The data of one variable have an exact subset, which [`mcd_univariate_search`](@
  1. When `h` is the number of observations, take every position, with the intensity of [`mcd_intensity`](@ref) for this subset. When the data have one column, take the subset and the intensity of [`mcd_univariate_search`](@ref).
  2. Otherwise, take the starts of the search with [`mcd_starts`](@ref), and the intensity and the starts that it permits with [`pooled_intensity`](@ref).
  3. Keep the best starts of a search with many starts with [`mcd_refine`](@ref).
- 4. Do at most `maxsteps` concentration steps from each start with [`mcd_csteps`](@ref), until the subset does not change. Return the subset with the smallest determinant, see [`best_mcd_subset`](@ref). The first start wins a tie. The rule `exact` gives the objective of a start that reaches an exact fit, see [`AbstractExactFitRule`](@ref).
+ 4. Do at most `max_iters` concentration steps from each start with [`mcd_csteps`](@ref), until the subset does not change. Return the subset with the smallest determinant, see [`best_mcd_subset`](@ref). The first start wins a tie. The rule `exact` gives the objective of a start that reaches an exact fit, see [`AbstractExactFitRule`](@ref).
 
 A subset of every observation is the one subset, so the rule does not apply to it.
 
@@ -1293,7 +1293,7 @@ A subset of every observation is the one subset, so the rule does not apply to i
   - `smp`: The data of the fit.
   - `h`: The size of the subset.
   - `c`: The consistency factor of the scatter of the subset.
-  - `maxsteps`: The largest number of concentration steps from one start, the field `iters` of [`MinimumCovarianceDeterminant`](@ref).
+  - `max_iters`: The largest number of concentration steps from one start, the field `max_iters` of [`MinimumCovarianceDeterminant`](@ref).
   - `exact`: The rule for an exact fit, or `nothing`.
   - `test`: The test of an exact fit, see [`AbstractExactFitTest`](@ref).
 
@@ -1314,7 +1314,7 @@ A subset of every observation is the one subset, so the rule does not apply to i
 """
 function mcd_search(alg::AbstractMinimumCovarianceDeterminantAlgorithm,
                     smp::MinimumCovarianceDeterminantSample, h::Integer, c::Number,
-                    maxsteps::Integer, exact::Option{<:AbstractExactFitRule},
+                    max_iters::Integer, exact::Option{<:AbstractExactFitRule},
                     test::AbstractExactFitTest)
     Z = smp.Z
     n, p = size(Z)
@@ -1330,17 +1330,17 @@ function mcd_search(alg::AbstractMinimumCovarianceDeterminantAlgorithm,
     rho, starts = pooled_intensity(smp.intensity, Z, starts, c, fixed)
     reg = subset_shrinkage(rho, c, p)
     starts = mcd_refine(alg, Z, starts, h, fixed, reg, exact, test)
-    return best_mcd_subset(Z, starts, h, fixed, reg, maxsteps, exact, test), rho
+    return best_mcd_subset(Z, starts, h, fixed, reg, max_iters, exact, test), rho
 end
 """
     best_mcd_subset(Z::MatNum, starts, h::Integer, fixed::Bool,
-                    reg::Option{<:SubsetShrinkage}, maxsteps::Integer,
+                    reg::Option{<:SubsetShrinkage}, max_iters::Integer,
                     exact::Option{<:AbstractExactFitRule},
                     test::AbstractExactFitTest) -> Vector{Int}
 
 Does concentration steps from each start until the subset does not change, and returns the subset with the smallest determinant.
 
-The function does at most `maxsteps` steps from each start. It warns when the steps of the start that it returns do not converge, and returns their last subset.
+The function does at most `max_iters` steps from each start. It warns when the steps of the start that it returns do not converge, and returns their last subset.
 
 The objective of a start that reaches an exact fit comes from the rule `exact`, see [`exact_fit_objective`](@ref).
 
@@ -1351,7 +1351,7 @@ The objective of a start that reaches an exact fit comes from the rule `exact`, 
   - `h`: The size of the subset.
   - `fixed`: Whether the centre is fixed at zero.
   - `reg`: The [`SubsetShrinkage`](@ref) of the subset scatter, or `nothing`.
-  - `maxsteps`: The largest number of concentration steps from one start.
+  - `max_iters`: The largest number of concentration steps from one start.
   - `exact`: The rule for an exact fit, or `nothing`.
   - `test`: The test of an exact fit, see [`AbstractExactFitTest`](@ref).
 
@@ -1370,11 +1370,11 @@ The objective of a start that reaches an exact fit comes from the rule `exact`, 
   - [`AbstractExactFitRule`](@ref)
 """
 function best_mcd_subset(Z::MatNum, starts, h::Integer, fixed::Bool,
-                         reg::Option{<:SubsetShrinkage}, maxsteps::Integer,
+                         reg::Option{<:SubsetShrinkage}, max_iters::Integer,
                          exact::Option{<:AbstractExactFitRule}, test::AbstractExactFitTest)
     best, bobj, bdone = Int[], typemax(real(eltype(Z))), true
     for start in starts
-        idx, obj, done = mcd_csteps(Z, start, h, fixed, reg, maxsteps, exact, test)
+        idx, obj, done = mcd_csteps(Z, start, h, fixed, reg, max_iters, exact, test)
         if obj < bobj
             best, bobj, bdone = idx, obj, done
         end
@@ -1382,7 +1382,7 @@ function best_mcd_subset(Z::MatNum, starts, h::Integer, fixed::Bool,
     @argcheck(!isempty(best),
               SingularFitError("each start of the search of the MCD is an exact fit: h observations that lie on a hyperplane, so the covariance matrix of the subset is singular. Ties or discrete returns give this, such as an asset whose return is zero on h days or more. A robust covariance needs data in general position"))
     if !bdone
-        @warn("The concentration steps of the MCD did not converge in $(maxsteps) steps, the field `iters` of `MinimumCovarianceDeterminant`. The last subset is returned.",
+        @warn("The concentration steps of the MCD did not converge in $(max_iters) steps, the field `max_iters` of `MinimumCovarianceDeterminant`. The last subset is returned.",
               maxlog = log_limit(:warn), _id = @log_id())
     end
     return best

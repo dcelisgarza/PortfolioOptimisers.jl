@@ -21,10 +21,10 @@ Keywords correspond to the struct's fields.
 # Related
 
   - [`FactorRiskContribution`](@ref)
-  - [`RiskJuMPOptimisationResult`](@ref)
+  - [`AbstractRiskJuMPOptimisationResult`](@ref)
   - [`JuMPOptimisationResult`](@ref)
 """
-@concrete struct FactorRiskContributionResult <: RiskJuMPOptimisationResult
+@concrete struct FactorRiskContributionResult <: AbstractRiskJuMPOptimisationResult
     """
     Shared JuMP result core, see [`JuMPOptimisationResult`](@ref).
     """
@@ -109,15 +109,96 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
+Abstract supertype of the rules that set the off-factor weights of a factor optimiser.
+
+The off-factor weights ``\\boldsymbol{w}_2`` are the weights on the directions that the loadings do not span. The field `off_factor` of [`FactorRiskContribution`](@ref) and of [`FactorRiskBudgeting`](@ref) holds a member of this family, or `nothing`. With `nothing` the model has no off-factor weights, and the asset weights stay in the column space of the loadings. With a member, [`set_factor_risk_contribution_constraints!`](@ref) creates the off-factor weights, and the member adds the rows that fix them.
+
+A concrete type that selects such a rule is a subtype of `AbstractOffFactorAlgorithm`.
+
+# Interfaces
+
+To add a rule, subtype `AbstractOffFactorAlgorithm` and implement the method below. The verb is `public` and not exported, so define the method on the qualified name, `PortfolioOptimisers.set_off_factor_constraints!`.
+
+## `set_off_factor_constraints!`
+
+  - `set_off_factor_constraints!(model::JuMP.Model, alg::MyOffFactor, b2::MatNum, pr::Option{<:AbstractPriorResult}) -> Nothing`: Adds the rows that the rule puts on the off-factor weights. The build calls it once, after it registers `w1`, `w2` and `w`. Register each row in the model.
+
+### Arguments
+
+  - `model`: The JuMP model. It holds the factor weights `w1`, the off-factor weights `w2` and the asset weights `w`.
+  - `alg`: The concrete subtype instance.
+  - `b2`: The off-factor basis, one column for each entry of `w2`.
+  - `pr`: The prior result of the solve.
+
+### Returns
+
+  - `nothing`. The method adds rows to `model`.
+
+# Related
+
+  - [`FreeOffFactor`](@ref)
+  - [`HedgedOffFactor`](@ref)
+  - [`FactorRiskContribution`](@ref)
+  - [`FactorRiskBudgeting`](@ref)
+  - [`set_off_factor_constraints!`](@ref)
+"""
+abstract type AbstractOffFactorAlgorithm <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Leaves the off-factor weights free, so the solve sets them.
+
+The asset weights can then be any vector of size ``N``. It is the default of [`FactorRiskBudgeting`](@ref). The off-factor contribution to the risk takes no factor budget, and it can differ from zero.
+
+# Examples
+
+```jldoctest
+julia> FreeOffFactor()
+FreeOffFactor()
+```
+
+# Related
+
+  - [`AbstractOffFactorAlgorithm`](@ref)
+  - [`HedgedOffFactor`](@ref)
+  - [`FactorRiskContribution`](@ref)
+  - [`FactorRiskBudgeting`](@ref)
+"""
+struct FreeOffFactor <: AbstractOffFactorAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Fixes the off-factor weights at the minimum-variance hedge of the factor exposures.
+
+The model adds the rows ``\\mathbf{B}_2^\\intercal \\mathbf{\\Sigma} \\boldsymbol{w} = \\boldsymbol{0}``, so the off-factor weights take no risk contribution under the variance. The weights then lie in a subspace of dimension ``N_f``, so a bound that the weights of [`FreeOffFactor`](@ref) meet can make the model infeasible. [`set_off_factor_constraints!`](@ref) states the rows.
+
+# Examples
+
+```jldoctest
+julia> HedgedOffFactor()
+HedgedOffFactor()
+```
+
+# Related
+
+  - [`AbstractOffFactorAlgorithm`](@ref)
+  - [`FreeOffFactor`](@ref)
+  - [`FactorRiskContribution`](@ref)
+  - [`FactorRiskBudgeting`](@ref)
+"""
+struct HedgedOffFactor <: AbstractOffFactorAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
 Solves a mean-risk problem whose decision variable is the vector of factor weights, not the vector of asset weights.
 
 The asset weights are a linear map of the factor weights through the factor loadings, so a constraint on the decision variable is a constraint on a factor. `FactorRiskContribution` changes the basis and sets **no** risk budget of its own. A target contribution of a factor is a row of the `rc` constraints of the risk measure, as the target of an asset is.
 
-Under [`Variance`](@ref) the `rc` rows sit on the semidefinite relaxation of Formulation 16 of [sdprp](@cite), over the factor weights. With `flag = true` the lift covers the off-factor weights ``\\boldsymbol{w}_2`` too. The variance is then the variance of the returned weights, and each row states the Euler contribution of a factor as a share of the whole variance, as [`factor_risk_contribution`](@ref) reports it. [`set_risk_constraints!`](@ref) states the formulation. A solve can report success while the factor shares of the returned portfolio miss the rows, so compare [`factor_risk_contribution`](@ref) of the result with them. The `## Risk contribution constraints` subsection of [`Variance`](@ref) states the relaxation and the condition under which the rows bind.
+Under [`Variance`](@ref) the `rc` rows sit on the semidefinite relaxation of Formulation 16 of [sdprp](@cite), over the factor weights. With an `off_factor` the lift covers the off-factor weights ``\\boldsymbol{w}_2`` too. The variance is then the variance of the returned weights, and each row states the Euler contribution of a factor as a share of the whole variance, as [`factor_risk_contribution`](@ref) reports it. [`set_risk_constraints!`](@ref) states the formulation. A solve can report success while the factor shares of the returned portfolio miss the rows, so compare [`factor_risk_contribution`](@ref) of the result with them. The `## Risk contribution constraints` subsection of [`Variance`](@ref) states the relaxation and the condition under which the rows bind.
 
-A [`Variance`](@ref) always takes this semidefinite formulation here, with or without rows. Under [`MaximumRatio`](@ref) the `ratio_alg` of the variance selects the degree of its objective term, and so the ratio. The default gives the Sharpe ratio, and [`LinearRatio`](@ref) gives the excess return per unit of variance. The `# Mathematical definition` of [`MaximumRatio`](@ref) states the rule, and [`set_sdp_frc_objective_lift!`](@ref) states the lift.
+A [`Variance`](@ref) always takes this semidefinite formulation here, with or without rows. Under [`MaximumRatio`](@ref) the `ratio_formulation` of the variance selects the degree of its objective term, and so the ratio. The default gives the Sharpe ratio, and [`LinearRatio`](@ref) gives the excess return per unit of variance. The `# Mathematical definition` of [`MaximumRatio`](@ref) states the rule, and [`set_sdp_frc_objective_lift!`](@ref) states the lift.
 
-A number in `settings.ub` of a risk measure bounds the risk of the returned asset weights, and a number in `settings.lb` of a return term bounds their return, as under [`MeanRisk`](@ref). The asset weights are a linear map of the decision variables, so each bound is a convex row on them. A bound binds when the unbounded solve violates it. A bound that no weights of the constraints meet makes the model infeasible. With `flag = false` the weights stay in the column space of ``\\mathbf{B}``, so the least risk and the largest return can be worse than under [`MeanRisk`](@ref). The optimiser solves its model once. A [`Frontier`](@ref) or a vector in `settings.ub` raises an `ArgumentError`, see [`set_risk_upper_bound!`](@ref). A return term with a [`Frontier`](@ref) or a vector floor raises an `ArgumentError`, see [`assert_frontier_sweep_owner`](@ref). [`MeanRisk`](@ref) sweeps a frontier.
+A number in `settings.ub` of a risk measure bounds the risk of the returned asset weights, and a number in `settings.lb` of a return term bounds their return, as under [`MeanRisk`](@ref). The asset weights are a linear map of the decision variables, so each bound is a convex row on them. A bound binds when the unbounded solve violates it. A bound that no weights of the constraints meet makes the model infeasible. With `off_factor = nothing` the weights stay in the column space of ``\\mathbf{B}``, so the least risk and the largest return can be worse than under [`MeanRisk`](@ref). The optimiser solves its model once. A [`Frontier`](@ref) or a vector in `settings.ub` raises an `ArgumentError`, see [`set_risk_upper_bound!`](@ref). A return term with a [`Frontier`](@ref) or a vector floor raises an `ArgumentError`, see [`assert_frontier_sweep_owner`](@ref). [`MeanRisk`](@ref) sweeps a frontier.
 
 # Mathematical definition
 
@@ -129,7 +210,7 @@ The factor model of the loadings, which `re` fits or the prior carries:
 \\end{align}
 ```
 
-The asset weights are a linear map of the decision variables. The first form is the model when `flag = false`, and the second is the model when `flag = true`:
+The asset weights are a linear map of the decision variables. The first form is the model when `off_factor = nothing`, and the second is the model with an [`AbstractOffFactorAlgorithm`](@ref) in `off_factor`:
 
 ```math
 \\begin{align}
@@ -170,7 +251,7 @@ Where:
   - ``\\mathbf{B}_1``: The factor basis, ``N \\times N_f``.
   - ``\\mathbf{B}_2``: The off-factor basis, ``N \\times (N - \\operatorname{rank}\\mathbf{B})``.
   - ``(\\cdot)^{+}``: Moore-Penrose pseudoinverse.
-  - ``f(\\boldsymbol{w})``: The objective, which `obj` selects, see [`ObjectiveFunction`](@ref).
+  - ``f(\\boldsymbol{w})``: The objective, which `obj` selects, see [`AbstractObjectiveFunction`](@ref).
   - $(math_dict[:W_feas])
   - $(math_dict[:R_w])
   - ``RC_j``: Risk contribution of factor ``j``.
@@ -186,20 +267,20 @@ $(DocStringExtensions.FIELDS)
         opt::JuMPOptimiser,
         re::TD{<:RegE_Reg} = StepwiseRegression(),
         r::TD{<:RM_VecRM} = Variance(),
-        obj::TD{<:ObjectiveFunction} = MinimumRisk(),
+        obj::TD{<:AbstractObjectiveFunction} = MinimumRisk(),
         frc_ple::TD_Option{<:Union{PlCE_PlC, AbstractVector}} = nothing,
         sets::TD_Option{<:UniverseSets} = nothing,
-        wi::TD_Option{<:VecNum} = nothing,
-        flag::Bool = false,
+        w_ini::TD_Option{<:VecNum} = nothing,
+        off_factor::Option{<:AbstractOffFactorAlgorithm} = nothing,
         fb::TDO_Option{<:OptE_Opt} = nothing
     ) -> FactorRiskContribution
 
-Keywords correspond to the struct's fields. A field typed [`TD`](@ref), [`TD_Option`](@ref) or [`TDO_Option`](@ref) can hold a [`TimeDependent`](@ref) schedule in place of a static value. These fields define the problem: the factor model, the risk measure, the objective, the factor phylogeny constraints, the asset sets, the warm start and the fallback. A cross-validation fold loop resolves each schedule for its fold, and an `optimise` outside a fold uses the static default of each field. `flag` controls the execution and is always static. `frc_ple` takes a vector that mixes estimators and Results, through [`narrow_mixed_vector`](@ref).
+Keywords correspond to the struct's fields. A field typed [`TD`](@ref), [`TD_Option`](@ref) or [`TDO_Option`](@ref) can hold a [`TimeDependent`](@ref) schedule in place of a static value. These fields define the problem: the factor model, the risk measure, the objective, the factor phylogeny constraints, the asset sets, the warm start and the fallback. A cross-validation fold loop resolves each schedule for its fold, and an `optimise` outside a fold uses the static default of each field. `off_factor` states the basis of the model and is always static. `frc_ple` takes a vector that mixes estimators and Results, through [`narrow_mixed_vector`](@ref).
 
 ## Validation
 
   - If `r` is a vector: `!isempty(r)`.
-  - If `frc_ple` or `wi` is a vector: `!isempty`.
+  - If `frc_ple` or `w_ini` is a vector: `!isempty`.
   - `fb` schedules: `bind !== :nearest`.
   - The risk expression is not identically zero. The problem is stated in the factor basis,
     so a model with no risk term bounds nothing. A [`NoRisk`](@ref) measure and
@@ -225,8 +306,8 @@ Keywords correspond to the struct's fields. A field typed [`TD`](@ref), [`TD_Opt
   - The method reads the returns matrix `X` as its third argument. When `opt.pe` holds a prior **result**, the method replaces `X` with `opt.pe.X`, so the children are viewed against the observations of the prior and not against the matrix of the caller.
   - `opt` and `r` recurse through [`port_opt_view`](@ref) with that matrix. `re` recurses with the index alone, which slices its loadings to the selected assets and keeps every factor.
   - `fb` goes through [`view_child`](@ref), which views a fallback estimator and keeps a fallback result.
-  - `wi` is not changed, because it holds start values of the **factor** weights. The asset selection does not index the factor axis.
-  - `obj`, `frc_ple`, `sets` and `flag` are not changed.
+  - `w_ini` is not changed, because it holds start values of the **factor** weights. The asset selection does not index the factor axis.
+  - `obj`, `frc_ple`, `sets` and `off_factor` are not changed.
 
 ## Observation weight parameters
 
@@ -242,10 +323,11 @@ Keywords correspond to the struct's fields. A field typed [`TD`](@ref), [`TD_Opt
 
   - [`optimise`](@ref)
   - [`FactorRiskContributionResult`](@ref)
-  - [`RiskJuMPOptimisationEstimator`](@ref)
+  - [`AbstractRiskJuMPOptimisationEstimator`](@ref)
   - [`MeanRisk`](@ref)
   - [`RiskBudgeting`](@ref)
   - [`factor_risk_contribution`](@ref)
+  - [`AbstractOffFactorAlgorithm`](@ref)
   - [`set_factor_risk_contribution_constraints!`](@ref)
   - [`factory`](@ref)
   - [`port_opt_view`](@ref)
@@ -257,7 +339,8 @@ Keywords correspond to the struct's fields. A field typed [`TD`](@ref), [`TD_Opt
   - $(ref_dict[:meucci2007]) Section 4, Equations 20 and 21. The completion of the basis by the null space.
   - $(ref_dict[:sdprp]) Section 3.2, Formulation 16. The semidefinite relaxation of the `rc` rows under [`Variance`](@ref).
 """
-@propagatable @concrete struct FactorRiskContribution <: RiskJuMPOptimisationEstimator
+@propagatable @concrete struct FactorRiskContribution <:
+                               AbstractRiskJuMPOptimisationEstimator
     """
     $(field_dict[:opt_jmp])
     """
@@ -285,20 +368,21 @@ Keywords correspond to the struct's fields. A field typed [`TD`](@ref), [`TD_Opt
     """
     $(field_dict[:wi])
     """
-    wi
+    w_ini
     """
-    $(field_dict[:flag])
+    $(field_dict[:off_factor])
     """
-    flag
+    off_factor
     """
     $(field_dict[:fb])
     """
     @fprop fb
     function FactorRiskContribution(opt::JuMPOptimiser, re::TD{<:RegE_Reg},
-                                    r::TD{<:RM_VecRM}, obj::TD{<:ObjectiveFunction},
+                                    r::TD{<:RM_VecRM}, obj::TD{<:AbstractObjectiveFunction},
                                     frc_ple::TD_Option{<:PlCE_PlC_VecPlCE_PlC},
                                     sets::TD_Option{<:UniverseSets},
-                                    wi::TD_Option{<:VecNum}, flag::Bool,
+                                    w_ini::TD_Option{<:VecNum},
+                                    off_factor::Option{<:AbstractOffFactorAlgorithm},
                                     fb::TDO_Option{<:OptE_Opt})
         assert_no_nearest_bind_optimiser_schedule(fb, :fb, :FactorRiskContribution)
         if isa(r, AbstractVector)
@@ -306,13 +390,14 @@ Keywords correspond to the struct's fields. A field typed [`TD`](@ref), [`TD_Opt
         end
         assert_risk_measure_required(r, :FactorRiskContribution;
                                      flag = zero_risk_expression_flag)
-        for (x, name) in ((frc_ple, :frc_ple), (wi, :wi))
+        for (x, name) in ((frc_ple, :frc_ple), (w_ini, :w_ini))
             if isa(x, AbstractVector)
                 @argcheck(!isempty(x), IsEmptyError("$name cannot be empty"))
             end
         end
         assert_time_dependent_substitution(FactorRiskContribution,
-                                           (; opt, re, r, obj, frc_ple, sets, wi, flag, fb),
+                                           (; opt, re, r, obj, frc_ple, sets, w_ini,
+                                            off_factor, fb),
                                            factor_risk_contribution_td_defaults())
         assert_data_benchmark_prior(r, opt.pe, :r, :FactorRiskContribution, "opt.pe")
         # The head writes no lift of the asset weights, so a semidefinite asset phylogeny
@@ -328,9 +413,11 @@ Keywords correspond to the struct's fields. A field typed [`TD`](@ref), [`TD_Opt
         @argcheck(!holds_node_reader(frc_ple),
                   ArgumentError("`frc_ple` of `FactorRiskContribution` holds an `ExogenousNetwork` or a `WalkProfilePanel`, which finds the assets among the nodes of an Exogenous Graph. The factor phylogeny reads factors, which are not nodes of the graph. Put a phylogeny of the assets in `opt.ple`."))
         est = new{typeof(opt), typeof(re), typeof(r), typeof(obj), typeof(frc_ple),
-                  typeof(sets), typeof(wi), typeof(flag), typeof(fb)}(opt, re, r, obj,
-                                                                      frc_ple, sets, wi,
-                                                                      flag, fb)
+                  typeof(sets), typeof(w_ini), typeof(off_factor), typeof(fb)}(opt, re, r,
+                                                                               obj, frc_ple,
+                                                                               sets, w_ini,
+                                                                               off_factor,
+                                                                               fb)
         warn_raw_readers(est)
         return est
     end
@@ -338,14 +425,15 @@ end
 function FactorRiskContribution(; opt::JuMPOptimiser,
                                 re::TD{<:RegE_Reg} = StepwiseRegression(),
                                 r::TD{<:RM_VecRM} = Variance(),
-                                obj::TD{<:ObjectiveFunction} = MinimumRisk(),
+                                obj::TD{<:AbstractObjectiveFunction} = MinimumRisk(),
                                 frc_ple::TD_Option{<:Union{PlCE_PlC, AbstractVector}} = nothing,
                                 sets::TD_Option{<:UniverseSets} = nothing,
-                                wi::TD_Option{<:VecNum} = nothing, flag::Bool = false,
+                                w_ini::TD_Option{<:VecNum} = nothing,
+                                off_factor::Option{<:AbstractOffFactorAlgorithm} = nothing,
                                 fb::TDO_Option{<:OptE_Opt} = nothing)::FactorRiskContribution
     return FactorRiskContribution(opt, re, r, obj,
                                   narrow_mixed_vector(frc_ple, PlCE_PlC, :frc_ple), sets,
-                                  wi, flag, fb)
+                                  w_ini, off_factor, fb)
 end
 function time_dependent_field_defaults(::FactorRiskContribution)::NamedTuple
     return factor_risk_contribution_td_defaults()
@@ -388,8 +476,9 @@ function port_opt_view(frc::FactorRiskContribution, i, X::MatNum,
     re = port_opt_view(frc.re, i)
     r = port_opt_view(frc.r, i, X)
     return FactorRiskContribution(; opt = opt, re = re, r = r, obj = frc.obj,
-                                  frc_ple = frc.frc_ple, sets = frc.sets, wi = frc.wi,
-                                  flag = frc.flag, fb = view_child(frc.fb, i, X))
+                                  frc_ple = frc.frc_ple, sets = frc.sets, w_ini = frc.w_ini,
+                                  off_factor = frc.off_factor,
+                                  fb = view_child(frc.fb, i, X))
 end
 # The fields that the view slices are on the asset axis. `sets` names the factors, because the
 # head solves for the factor weights, so the check reads it against the factor names.
@@ -400,13 +489,63 @@ function factor_axis_fields(::FactorRiskContribution)
     return (:sets,)
 end
 """
-    set_factor_risk_contribution_constraints!(model, re, rd, pr, flag, wi; hedge = false)
+    set_off_factor_constraints!(model::JuMP.Model, ::FreeOffFactor, ::MatNum,
+                                ::Option{<:AbstractPriorResult})
+    set_off_factor_constraints!(model::JuMP.Model, ::HedgedOffFactor, b2::MatNum,
+                                pr::AbstractPriorResult)
+
+Add the rows of an [`AbstractOffFactorAlgorithm`](@ref) on the off-factor weights.
+
+[`FreeOffFactor`](@ref) adds no row. [`HedgedOffFactor`](@ref) adds the rows ``\\mathbf{B}_2^\\intercal \\mathbf{\\Sigma} \\boldsymbol{w} = \\boldsymbol{0}``, which fix the off-factor weights at the minimum-variance hedge of the factor exposures ``\\boldsymbol{w}_1``. They are the first-order condition of ``\\boldsymbol{w}^\\intercal \\mathbf{\\Sigma} \\boldsymbol{w}`` in ``\\boldsymbol{w}_2``. So the off-factor weights take no risk contribution under the variance, and ``\\boldsymbol{w}^\\intercal \\mathbf{\\Sigma} \\boldsymbol{w} = \\boldsymbol{w}_1^\\intercal (\\mathbf{B}^\\intercal \\mathbf{\\Sigma}^{-1} \\mathbf{B})^{-1} \\boldsymbol{w}_1``. The weights then lie in a subspace of dimension ``N_f``, so a bound that the free off-factor weights meet can make the model infeasible.
+
+# JuMP formulation
+
+## Constraints
+
+  - `cfrb_hedge`: ``s_c \\mathbf{B}_2^\\intercal \\mathbf{\\Sigma} \\boldsymbol{w} = \\boldsymbol{0}``, under [`HedgedOffFactor`](@ref).
+
+Where:
+
+  - $(math_dict[:w_1_factor])
+  - $(math_dict[:w_2_off_factor])
+  - $(math_dict[:w_port])
+  - ``\\mathbf{B}_2``: The off-factor basis, `b2`.
+  - $(math_dict[:B_loadings])
+  - ``\\mathbf{\\Sigma}``: The covariance matrix of the prior, `pr.sigma`.
+  - $(math_dict[:sc_scale])
+
+# Arguments
+
+  - `model`: JuMP model, with `w` registered.
+  - `alg`: The rule of the off-factor weights. The method dispatches on it.
+  - `b2`: The off-factor basis.
+  - `pr`: Prior result. The method of [`HedgedOffFactor`](@ref) reads its `sigma`.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`AbstractOffFactorAlgorithm`](@ref)
+  - [`set_factor_risk_contribution_constraints!`](@ref)
+"""
+function set_off_factor_constraints!(::JuMP.Model, ::FreeOffFactor, ::MatNum,
+                                     ::Option{<:AbstractPriorResult})
+    return nothing
+end
+function set_off_factor_constraints!(model::JuMP.Model, ::HedgedOffFactor, b2::MatNum,
+                                     pr::AbstractPriorResult)
+    sc = get_constraint_scale(model)
+    JuMP.@constraint(model, cfrb_hedge, sc * (transpose(b2) * pr.sigma * get_w(model)) == 0)
+    return nothing
+end
+"""
+    set_factor_risk_contribution_constraints!(model, re, rd, pr, off_factor, wi)
 
 Create the factor weights of a model, and register the asset weights `w` as their image in the asset basis.
 
-The `# Mathematical definition` of [`FactorRiskContribution`](@ref) states the two forms of the map, which `flag` selects.
-
-When `flag` and `hedge` are both `true`, the rows ``\\mathbf{B}_2^\\intercal \\mathbf{\\Sigma} \\boldsymbol{w} = \\boldsymbol{0}`` fix the off-factor weights at the minimum-variance hedge of the factor exposures ``\\boldsymbol{w}_1``. They are the first-order condition of ``\\boldsymbol{w}^\\intercal \\mathbf{\\Sigma} \\boldsymbol{w}`` in ``\\boldsymbol{w}_2``. So the off-factor weights take no risk contribution under the variance, and ``\\boldsymbol{w}^\\intercal \\mathbf{\\Sigma} \\boldsymbol{w} = \\boldsymbol{w}_1^\\intercal (\\mathbf{B}^\\intercal \\mathbf{\\Sigma}^{-1} \\mathbf{B})^{-1} \\boldsymbol{w}_1``. The weights then lie in a subspace of dimension ``N_f``, so a bound that the free off-factor weights meet can make the model infeasible.
+The `# Mathematical definition` of [`FactorRiskContribution`](@ref) states the two forms of the map, which `off_factor` selects. The rows of an [`AbstractOffFactorAlgorithm`](@ref) come from [`set_off_factor_constraints!`](@ref).
 
 [`resolve_factor_regression`](@ref) picks the loadings, in the order that the value-level [`factor_risk_contribution`](@ref) uses: a precomputed [`Regression`](@ref) in `re`, then the `rr` of the prior, then a fit on `rd`. The prior comes before the fit, so the basis of the decision variable is the basis through which the prior projected its moments.
 
@@ -418,8 +557,8 @@ When `flag` and `hedge` are both `true`, the rows ``\\mathbf{B}_2^\\intercal \\m
 
  1. Pick the loadings `rr` with [`resolve_factor_regression`](@ref).
  2. Form `Bt`, the transpose of the loadings, and `b1`, the pseudoinverse of `Bt`. `Nf` is the number of columns of `b1`.
- 3. When `flag` is `true`, form `b2` from an orthonormal basis of the null space of `Bt`, create `w1` and `w2`, and register `w`. When `hedge` is also `true`, add the hedge rows.
- 4. When `flag` is `false`, set `b2 = nothing`, create `w1`, and register `w`.
+ 3. When `off_factor` is `nothing`, set `b2 = nothing`, create `w1`, and register `w`.
+ 4. Otherwise, form `b2` from an orthonormal basis of the null space of `Bt`, create `w1` and `w2`, and register `w`. Add the rows of `off_factor` with [`set_off_factor_constraints!`](@ref).
  5. Set the start values of `w1` from `wi` with [`set_initial_w!`](@ref).
 
 # JuMP formulation
@@ -427,15 +566,11 @@ When `flag` and `hedge` are both `true`, the rows ``\\mathbf{B}_2^\\intercal \\m
 ## Variables
 
   - `w1`: Created, ``N_f`` entries.
-  - `w2`: Created when `flag = true`, one entry for each column of ``\\mathbf{B}_2``.
+  - `w2`: Created when `off_factor` is not `nothing`, one entry for each column of ``\\mathbf{B}_2``.
 
 ## Expressions
 
-  - `w`: ``\\mathbf{B}_1 \\boldsymbol{w}_1``, or ``\\mathbf{B}_1 \\boldsymbol{w}_1 + \\mathbf{B}_2 \\boldsymbol{w}_2`` when `flag = true`.
-
-## Constraints
-
-  - `cfrb_hedge`: ``s_c \\mathbf{B}_2^\\intercal \\mathbf{\\Sigma} \\boldsymbol{w} = \\boldsymbol{0}``, when `flag = true` and `hedge = true`.
+  - `w`: ``\\mathbf{B}_1 \\boldsymbol{w}_1``, or ``\\mathbf{B}_1 \\boldsymbol{w}_1 + \\mathbf{B}_2 \\boldsymbol{w}_2`` when `off_factor` is not `nothing`.
 
 Where:
 
@@ -445,59 +580,58 @@ Where:
   - ``\\mathbf{B}_1``: The factor basis, ``(\\mathbf{B}^\\intercal)^{+}``.
   - ``\\mathbf{B}_2``: The off-factor basis, an orthonormal basis of the null space of ``\\mathbf{B}^\\intercal``, ``N \\times (N - \\operatorname{rank}\\mathbf{B})``.
   - $(math_dict[:B_loadings])
-  - ``\\mathbf{\\Sigma}``: The covariance matrix of the prior, `pr.sigma`.
-  - $(math_dict[:sc_scale])
 
 # Arguments
 
   - `model`: JuMP model.
   - `re`: Regression result or estimator ([`RegE_Reg`](@ref)).
   - `rd`: Returns result that carries `X` and `F`. The method reads it only to fit the loadings.
-  - `pr`: Prior result. The method reads its loadings, and `sigma` for the hedge rows.
-  - `flag`: `true` adds the off-factor weights.
+  - `pr`: Prior result. The method reads its loadings, and `off_factor` can read its moments.
+  - `off_factor`: The rule of the off-factor weights, or `nothing` for no off-factor weights.
   - `wi`: Start values of the factor weights, or `nothing`.
-  - `hedge`: `true` adds the hedge rows. The method reads it only when `flag` is `true`, and then `pr` must carry `sigma`.
 
 # Returns
 
-  - `b1, b2, rr`: The factor basis, the off-factor basis, and the loadings of both. `b2` is `nothing` when `flag` is `false`.
+  - `b1, b2, rr`: The factor basis, the off-factor basis, and the loadings of both. `b2` is `nothing` when `off_factor` is `nothing`.
 
 # Related
 
   - [`FactorRiskContribution`](@ref)
+  - [`AbstractOffFactorAlgorithm`](@ref)
   - [`resolve_factor_regression`](@ref)
   - [`RegE_Reg`](@ref)
 """
 function set_factor_risk_contribution_constraints!(model::JuMP.Model, re::RegE_Reg,
                                                    rd::Option{<:ReturnsResult},
                                                    pr::Option{<:AbstractPriorResult},
-                                                   flag::Bool, wi::Option{<:VecNum};
-                                                   hedge::Bool = false)
+                                                   ::Nothing, wi::Option{<:VecNum})
+    rr = resolve_factor_regression(re, rd, pr)
+    b1 = LinearAlgebra.pinv(transpose(rr.L))
+    JuMP.@variable(model, w1[1:size(b1, 2)])
+    JuMP.@expression(model, w, b1 * w1)
+    set_initial_w!(w1, wi)
+    return b1, nothing, rr
+end
+function set_factor_risk_contribution_constraints!(model::JuMP.Model, re::RegE_Reg,
+                                                   rd::Option{<:ReturnsResult},
+                                                   pr::Option{<:AbstractPriorResult},
+                                                   off_factor::AbstractOffFactorAlgorithm,
+                                                   wi::Option{<:VecNum})
     rr = resolve_factor_regression(re, rd, pr)
     Bt = transpose(rr.L)
     b1 = LinearAlgebra.pinv(Bt)
-    Nf = size(b1, 2)
-    if flag
-        b2 = LinearAlgebra.pinv(transpose(LinearAlgebra.nullspace(Bt)))
-        # The null space has `N - rank(B)` columns, which is more than `N - Nf` when the
-        # loadings have a lower rank, so `w2` takes its size from `b2`.
-        JuMP.@variable(model, w1[1:Nf])
-        JuMP.@variable(model, w2[1:size(b2, 2)])
-        JuMP.@expression(model, w, b1 * w1 + b2 * w2)
-        if hedge
-            sc = get_constraint_scale(model)
-            JuMP.@constraint(model, cfrb_hedge, sc * (transpose(b2) * pr.sigma * w) == 0)
-        end
-    else
-        b2 = nothing
-        JuMP.@variable(model, w1[1:Nf])
-        JuMP.@expression(model, w, b1 * w1)
-    end
+    b2 = LinearAlgebra.pinv(transpose(LinearAlgebra.nullspace(Bt)))
+    # The null space has `N - rank(B)` columns, which is more than `N - Nf` when the
+    # loadings have a lower rank, so `w2` takes its size from `b2`.
+    JuMP.@variable(model, w1[1:size(b1, 2)])
+    JuMP.@variable(model, w2[1:size(b2, 2)])
+    JuMP.@expression(model, w, b1 * w1 + b2 * w2)
+    set_off_factor_constraints!(model, off_factor, b2, pr)
     set_initial_w!(w1, wi)
     return b1, b2, rr
 end
 """
-    _optimise(frc::FactorRiskContribution, rd::Option{<:ReturnsResult} = nothing;
+    optimise_once(frc::FactorRiskContribution, rd::Option{<:ReturnsResult} = nothing;
               str_names::Bool = false, save::Bool = true, blocks::Tuple = (),
               kwargs...) -> FactorRiskContributionResult
 
@@ -512,9 +646,9 @@ Build the model of a [`FactorRiskContribution`](@ref), solve it, and return its 
  3. Take the view of `frc` and of `rd` at the investable assets with [`investable_view`](@ref). Both are unchanged when every asset is investable.
  4. Bind the benchmark of each [`DataBenchmarkTracking`](@ref) measure to `rd` with [`bind_data_benchmark`](@ref). Fit the uncertainty set of each [`UncertaintySetVariance`](@ref) on `rd` and the reduced prior with [`ucs_risk_measure`](@ref).
  5. Build a new model. Register the scales with [`set_model_scales!`](@ref), the number of observations with [`set_model_observations!`](@ref), the homogenisation variables of a ratio with [`set_maximum_ratio_factor_variables!`](@ref) and the corner of a lifted variance with [`set_sdp_lift_corner!`](@ref).
- 6. Create the factor weights and register `w` with [`set_factor_risk_contribution_constraints!`](@ref), giving `b1`, `b2` and `rr`. `b` is `b1`, or `[b1 b2]` when `flag = true`, the basis of the whole decision vector.
+ 6. Create the factor weights and register `w` with [`set_factor_risk_contribution_constraints!`](@ref), giving `b1`, `b2` and `rr`. `b` is `b1`, or `[b1 b2]` when `off_factor` is not `nothing`, the basis of the whole decision vector.
  7. Add the weight bounds, the budgets, the constraints, the return terms and the risk measures of every block with [`assemble_jump_model!`](@ref), which reads `b`. Under a variable ``k``, the gate of a block with no stated big-M constant keeps its big-M rows, [`big_m_rows!`](@ref). The constructor refuses an asset phylogeny of the semidefinite kind, so the assembly adds the rows of an integer one alone.
- 8. Resolve `frc.frc_ple` on the factor returns with [`phylogeny_constraints`](@ref), giving `frc_plr`. Add its rows with [`set_sdp_frc_phylogeny_constraints!`](@ref) and [`set_frc_iplg_constraints!`](@ref), whose gates also keep their big-M rows when `ss` is not a number. After this last row, compute the ceiling on ``k`` from the inputs of a [`ScaleCeiling`](@ref), and write the big-M rows that wait, with [`set_big_m_rows!`](@ref).
+ 8. Resolve `frc.frc_ple` on the factor returns with [`phylogeny_constraints`](@ref), giving `frc_plr`. Add its rows with [`set_sdp_frc_phylogeny_constraints!`](@ref) and [`set_frc_iplg_constraints!`](@ref), whose gates also keep their big-M rows when `big_m` is not a number. After this last row, compute the ceiling on ``k`` from the inputs of a [`ScaleCeiling`](@ref), and write the big-M rows that wait, with [`set_big_m_rows!`](@ref).
  9. Set the objective with [`set_portfolio_objective_function!`](@ref), and solve with [`optimise_JuMP_model!`](@ref), giving `retcode` and `sol`.
 10. Under [`RaiseScaleCeiling`](@ref), repeat steps 5 to 9 with a larger ceiling of ``k`` while its certificate fails, with [`scale_ceiling_solve`](@ref).
 11. Build the result. It holds `attrs`, `retcode`, `sol`, the model when `save` is `true`, the risk measures resolved against the prior, `rr` and `frc_plr`.
@@ -539,9 +673,9 @@ Build the model of a [`FactorRiskContribution`](@ref), solve it, and return its 
   - [`set_factor_risk_contribution_constraints!`](@ref)
   - [`FactorRiskContributionResult`](@ref)
 """
-function _optimise(frc::FactorRiskContribution, rd::Option{<:ReturnsResult} = nothing;
-                   str_names::Bool = false, save::Bool = true, blocks::Tuple = (),
-                   kwargs...)
+function optimise_once(frc::FactorRiskContribution, rd::Option{<:ReturnsResult} = nothing;
+                       str_names::Bool = false, save::Bool = true, blocks::Tuple = (),
+                       kwargs...)
     frc = reset_time_dependent_estimator(frc)
     attrs = resolve_jump_optimiser(frc.opt, rd; blocks = blocks, kwargs...)
     # The bundle reduced what it carries. The head carries the rest — an initial weight
@@ -562,10 +696,11 @@ function _optimise(frc::FactorRiskContribution, rd::Option{<:ReturnsResult} = no
             set_maximum_ratio_factor_variables!(model, frc.obj)
             set_sdp_lift_corner!(model, frc.obj, attrs.pr)
             local b1, b2, rr = set_factor_risk_contribution_constraints!(model, frc.re, rd,
-                                                                         attrs.pr, frc.flag,
-                                                                         frc.wi)
-            # The risk builders read the basis of the whole decision vector, so a variance under
-            # `flag = true` prices the off-factor weights too (#1350).
+                                                                         attrs.pr,
+                                                                         frc.off_factor,
+                                                                         frc.w_ini)
+            # The risk builders read the basis of the whole decision vector, so a variance
+            # prices the off-factor weights too (#1350).
             b = isnothing(b2) ? b1 : hcat(b1, b2)
             assemble_jump_model!(model, frc, frc.opt, attrs, rd, frc.r, frc.obj, b;
                                  blocks = blocks)
@@ -573,7 +708,8 @@ function _optimise(frc::FactorRiskContribution, rd::Option{<:ReturnsResult} = no
             # variance builders and `mark_risk_minimised!` write, as the asset phylogeny does.
             local frc_plr = factor_phylogeny_constraints(frc.frc_ple, rd)
             set_sdp_frc_phylogeny_constraints!(model, frc_plr)
-            set_frc_iplg_constraints!(model, frc_plr, attrs.wb, transpose(rr.L), frc.opt.ss)
+            set_frc_iplg_constraints!(model, frc_plr, attrs.wb, transpose(rr.L),
+                                      frc.opt.big_m)
             # After the last row, so the ceiling of a variable `k` reads every row.
             set_big_m_rows!(model, ScaleCeiling(frc, attrs, nothing, fac))
             set_portfolio_objective_function!(model, frc.obj)
@@ -628,4 +764,5 @@ function factor_phylogeny_constraints(ple, ::Nothing)
 end
 @pipe_delegates FactorRiskContribution opt
 @pipe_route_sigma_ucs FactorRiskContribution
-export FactorRiskContribution, FactorRiskContributionResult
+export FactorRiskContribution, FactorRiskContributionResult, FreeOffFactor, HedgedOffFactor
+public AbstractOffFactorAlgorithm, set_off_factor_constraints!

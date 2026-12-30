@@ -12,7 +12,7 @@ LawDebias
 OwnVolatility
 VolatilityBeforeUpdate
 BiasCorrectedVolatility
-RefuseIndefiniteWarmUp
+RefuseIndefiniteWarmup
 ClipIndefiniteBlock
 ScoreIndefiniteBlock
 ```

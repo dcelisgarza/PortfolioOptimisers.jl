@@ -4,7 +4,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 Add tracking risk constraints to `model`.
 
 The `L1Norm` overload uses an L1-norm cone. The `L2Norm` / `SquaredL2Norm`
-overload uses an SOC. The `LpNorm` overload uses power cones parameterised by `r.alg.p`.
+overload uses an SOC. The `LpNorm` overload uses power cones parameterised by `r.norm.p`.
 The `LInfNorm` overload uses an infinity-norm cone. The independent-variable overload
 shifts the weight vector by a benchmark before it builds the inner risk under a nested prefix.
 The dependent-variable overload computes a benchmark risk and adds an L1-norm cone on the
@@ -27,7 +27,7 @@ Where:
   - ``k``: Rebalancing factor (0 or 1).
   - ``c_p``: Normalisation constant depending on the norm order ``p``.
 
-where ``\\boldsymbol{b}`` is the benchmark return series, ``k`` is the budget scaling variable, and ``c_p`` is the norm-order scaling factor, [`norm_factor`](@ref) of `r.alg` (``T - d``, ``\\sqrt{T-d}``, ``1``, etc.).
+where ``\\boldsymbol{b}`` is the benchmark return series, ``k`` is the budget scaling variable, and ``c_p`` is the norm-order scaling factor, [`norm_factor`](@ref) of `r.norm` (``T - d``, ``\\sqrt{T-d}``, ``1``, etc.).
 
 # Arguments
 
@@ -59,7 +59,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
     t_tracking_risk = state_set!(model, prefix, :t_tracking_risk_, i, JuMP.@variable(model))
     tracking_risk = state_set!(model, prefix, :tracking_risk_, i,
                                JuMP.@expression(model,
-                                                t_tracking_risk / norm_factor(r.alg, T)))
+                                                t_tracking_risk / norm_factor(r.norm, T)))
     tr = r.tr
     benchmark = tracking_benchmark(tr, X)
     tracking_r = state_set!(model, prefix, :tracking_r_, i,
@@ -166,7 +166,8 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
     tracking_risk = state_set!(model, prefix, :tracking_risk_, i,
                                JuMP.@expression(model,
                                                 t_tracking_risk /
-                                                norm_factor(L2Norm(; ddof = r.alg.ddof), T)))
+                                                norm_factor(L2Norm(; ddof = r.norm.ddof),
+                                                            T)))
     tr = r.tr
     benchmark = tracking_benchmark(tr, X)
     tracking_r = state_set!(model, prefix, :tracking_r_, i,
@@ -210,17 +211,17 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
                                r::TrackingRiskMeasure{<:Any, <:Any, <:LpNorm},
                                opt::RiskConstraintOwner, pr::AbstractPriorResult, args...;
                                prefix::Symbol = Symbol(""), kwargs...)
-    @argcheck(r.alg.p > 1,
-              DomainError(r.alg.p,
-                          "`LpNorm.p` is $(r.alg.p), and the tracking risk is the `p`-norm of the deviation, which the model states with a power cone of exponent `1 / p`, so `1 < p` must hold. State a value greater than `1`."))
+    @argcheck(r.norm.p > 1,
+              DomainError(r.norm.p,
+                          "`LpNorm.p` is $(r.norm.p), and the tracking risk is the `p`-norm of the deviation, which the model states with a power cone of exponent `1 / p`, so `1 < p` must hold. State a value greater than `1`."))
     sc = get_constraint_scale(model)
     X = pr.X
     net_X = set_net_portfolio_returns!(model, X; prefix = prefix)
     T = length(net_X)
     t_tracking_risk = state_set!(model, prefix, :t_tracking_risk_, i, JuMP.@variable(model))
     r_tr = state_set!(model, prefix, :r_tracking_risk_, i, JuMP.@variable(model, [1:T]))
-    p_inv = inv(r.alg.p)
-    scale = norm_factor(r.alg, T)
+    p_inv = inv(r.norm.p)
+    scale = norm_factor(r.norm, T)
     tracking_risk = state_set!(model, prefix, :tracking_risk_, i,
                                JuMP.@expression(model, t_tracking_risk / scale))
     benchmark = tracking_benchmark(r.tr, X)
@@ -274,7 +275,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
     net_X = set_net_portfolio_returns!(model, X; prefix = prefix)
     T = length(net_X)
     t_tracking_risk = state_set!(model, prefix, :t_tracking_risk_, i, JuMP.@variable(model))
-    scale = norm_factor(r.alg, T)
+    scale = norm_factor(r.norm, T)
     tracking_risk = state_set!(model, prefix, :tracking_risk_, i,
                                JuMP.@expression(model, t_tracking_risk / scale))
     benchmark = tracking_benchmark(r.tr, X)
@@ -313,7 +314,7 @@ A tracked measure can have degree two in the unscaled weights ``\\boldsymbol{y} 
 # Arguments
 
   - $(arg_dict[:model])
-  - `r::RiskMeasure`: The tracked measure.
+  - `r::AbstractRiskMeasure`: The tracked measure.
   - `ub::TrackedRiskBound`: The request. Its `prefix` is the namespace of the tracked build, and the weights that the measure reads are registered under it.
   - $(arg_dict[:opt_rjumpe])
   - $(arg_dict[:pr])
@@ -330,7 +331,7 @@ A tracked measure can have degree two in the unscaled weights ``\\boldsymbol{y} 
   - [`set_degree_one_tracked_risk!`](@ref)
   - [`variance_risk_bounds_val`](@ref)
 """
-function set_tracked_risk_constraints!(model::JuMP.Model, r::RiskMeasure,
+function set_tracked_risk_constraints!(model::JuMP.Model, r::AbstractRiskMeasure,
                                        ub::TrackedRiskBound, opt::RiskConstraintOwner,
                                        pr::AbstractPriorResult, pl::Option{<:PlC_VecPlC},
                                        fees::Option{<:Fees}, args...; kwargs...)
@@ -568,7 +569,7 @@ The weights under `tprefix` are the weights under `prefix`, so the method also r
 reads the enclosing build's lifted matrix ``\\mathbf{W}`` and its marks `variance_flag` and
 `rc_variance`. A semidefinite phylogeny on the head constrains the inner variance. The inner
 variance is no term of the objective, because the tracking constructor clears its `rke`, so
-it does not remove the phylogeny's `p · tr(W)` penalty, [`mark_objective_variance!`](@ref).
+it does not remove the phylogeny's `pen · tr(W)` penalty, [`mark_objective_variance!`](@ref).
 
 # JuMP formulation
 

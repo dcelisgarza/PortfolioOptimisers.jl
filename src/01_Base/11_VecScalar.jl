@@ -67,17 +67,17 @@ Alias for a union of a numeric type, a vector of numeric types and a `VectorScal
 """
 const Num_VecNum_VectorScalar = Union{Num_VecNum, VectorScalar}
 """
-    const Num_ArrNum_VectorScalar_DynWeights = Union{Num_ArrNum, VectorScalar, DynamicAbstractWeights}
+    const Num_ArrNum_VectorScalar_DynWeights = Union{Num_ArrNum, VectorScalar, AbstractDynamicWeights}
 
-Alias for a union of a numeric type, an array of numeric types, a `VectorScalar` result and a [`DynamicAbstractWeights`](@ref).
+Alias for a union of a numeric type, an array of numeric types, a `VectorScalar` result and an [`AbstractDynamicWeights`](@ref).
 
 # Related
 
   - [`Num_ArrNum`](@ref)
   - [`VectorScalar`](@ref)
-  - [`DynamicAbstractWeights`](@ref)
+  - [`AbstractDynamicWeights`](@ref)
 """
 const Num_ArrNum_VectorScalar_DynWeights = Union{Num_ArrNum, VectorScalar,
-                                                 DynamicAbstractWeights}
+                                                 AbstractDynamicWeights}
 
 export VectorScalar

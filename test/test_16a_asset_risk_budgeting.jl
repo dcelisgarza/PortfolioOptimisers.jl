@@ -146,7 +146,7 @@ include(joinpath(@__DIR__, "test16_setup.jl"))
     # Pre-existing, and proved so on a pristine 563604fbf before this map's build landed.
     @test isapprox(rkc, rkb.val, rtol = 1e-4)
 
-    res = optimise(RiskBudgeting(; wi = w0,
+    res = optimise(RiskBudgeting(; w_ini = w0,
                                  rba = AssetRiskBudgeting(; sets = sets,
                                                           rkb = RiskBudgetEstimator(;
                                                                                     val = ["AAPL" =>

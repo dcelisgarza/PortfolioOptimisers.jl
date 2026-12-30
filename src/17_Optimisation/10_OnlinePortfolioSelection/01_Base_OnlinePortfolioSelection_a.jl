@@ -1,7 +1,7 @@
 """
 $(DocStringExtensions.TYPEDEF)
 
-Abstract supertype for the Online Selection Rules that an [`OnlinePortfolioSelection`](@ref) head holds in its `alg` field.
+Abstract supertype for the Online Selection Rules that an [`OnlinePortfolioSelection`](@ref) head holds in its `rule` field.
 
 The rule is the only part of the online portfolio selection family that changes from one rule to the next. It is a struct of the parameters of the rule, a state that holds what the update accumulates, and one update method. The head owns the parts that every rule shares: the Allocation Set, the Causal Pass, the Block Step, the Recursion Result and the checks that refuse a bad input. A rule projects its raw step onto the head's Allocation Set in its own Projection Geometry, which it holds in its `proj` field. The type bound of that field names the geometries that the rule's theorem covers.
 
@@ -51,7 +51,7 @@ julia> function PortfolioOptimisers.online_update!(alg::FixedTarget, st, w::Abst
 
 julia> rd = ReturnsResult(; nx = ["A", "B", "C"], X = [0.1 -0.1 0.0; 0.0 0.2 -0.05]);
 
-julia> opt = OnlinePortfolioSelection(; alg = FixedTarget([0.8, 0.1, 0.1], EuclideanProjection()),
+julia> opt = OnlinePortfolioSelection(; rule = FixedTarget([0.8, 0.1, 0.1], EuclideanProjection()),
                                       set = BoundedAllocationSet(;
                                                                  wb = WeightBounds(; lb = 0,
                                                                                    ub = 0.5)));
@@ -149,17 +149,17 @@ julia> PortfolioOptimisers.project(FixedDiagonal([1.0, 3.0]), set, [0.8, 0.8], [
 """
 abstract type AbstractProjectionGeometry <: AbstractAlgorithm end
 """
-    const WfF_ProjG = Union{JuMPWeightFinaliserFormulation, AbstractProjectionGeometry}
+    const WfF_ProjG = Union{AbstractJuMPWeightFinaliserFormulation, AbstractProjectionGeometry}
 
 The families of the objective of a [`JuMPWeightFinaliser`](@ref): a deviation from the input weights, or a Projection Geometry.
 
 # Related
 
-  - [`JuMPWeightFinaliserFormulation`](@ref)
+  - [`AbstractJuMPWeightFinaliserFormulation`](@ref)
   - [`AbstractProjectionGeometry`](@ref)
   - [`JuMPWeightFinaliser`](@ref)
 """
-const WfF_ProjG = Union{JuMPWeightFinaliserFormulation, AbstractProjectionGeometry}
+const WfF_ProjG = Union{AbstractJuMPWeightFinaliserFormulation, AbstractProjectionGeometry}
 """
 $(DocStringExtensions.TYPEDEF)
 

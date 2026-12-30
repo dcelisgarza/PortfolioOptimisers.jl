@@ -124,7 +124,7 @@ end
                same(x.sigma, b.sigma) &&
                same(x.X, b.X) &&
                same(x.o_X, b.o_X) &&
-               same(x.fpr.X, b.fpr.X) &&
+               same(x.f_pr.X, b.f_pr.X) &&
                same(x.rr.csr.f, b.rr.csr.f) &&
                same(x.rr.vs, b.rr.vs) &&
                same(x.rr.Ms, b.rr.Ms) &&
@@ -146,7 +146,7 @@ end
     function near(x, b; tol = 1e-12)
         return all(((p, q),) -> close_to(p, q; tol = tol),
                    ((x.mu, b.mu), (x.sigma, b.sigma), (x.X, b.X), (x.o_X, b.o_X),
-                    (x.fpr.X, b.fpr.X), (x.rr.csr.f, b.rr.csr.f), (x.rr.vs, b.rr.vs),
+                    (x.f_pr.X, b.f_pr.X), (x.rr.csr.f, b.rr.csr.f), (x.rr.vs, b.rr.vs),
                     (x.rr.Ms, b.rr.Ms), (x.rr.rw, b.rr.rw))) && x.rr.idx == b.rr.idx
     end
     dropped(pr) = pr.rr.nf[po.dropped_factor_indices(pr.rr.fcb)]
@@ -158,7 +158,7 @@ end
         # the carry keeps the rows of the lag alone, and every step equals the batch fit to the
         # last bit. The state carries the Descriptor Scores with the state of each Descriptor.
         ind = grid_config("FamOne", rd).factors
-        fk = (; lambda = 0.4, c = 0.6, minra = 5, pe = GRID_PE, ve = GRID_VE,
+        fk = (; lambda = 0.4, c = 0.6, min_assets = 5, pe = GRID_PE, ve = GRID_VE,
               families = ["industry" => nothing])
         e = (0, 90, 91, 92, 170, 250)
         for de in (Reversal(), RollingMomentum(; window = 40, skip = 5))
@@ -177,7 +177,7 @@ end
                     st = x.pe.cache
                     @test size(st.win.X, 1) == 2
                     @test same(x.pr.mu, b.mu) && same(x.pr.sigma, b.sigma)
-                    @test same(x.pr.rr.rf.mu, b.rr.rf.mu)
+                    @test same(x.pr.rr.forecast.mu, b.rr.forecast.mu)
                     @test isa(st.fds.descriptors[2].cache, po.RollingLogReturnState)
                 end
             end
@@ -195,7 +195,7 @@ end
                     "industry" => OneHotExposure(; field = "industry", family = "industry")]
         rev = DescriptorScores(; descriptors = [Reversal(; window = 10), BookToPrice()])
         pe = CrossSectionalFactorPrior(; lambda = 1, factors = momentum,
-                                       families = ["industry" => nothing], minra = 5,
+                                       families = ["industry" => nothing], min_assets = 5,
                                        pe = GRID_PE, ve = GRID_VE,
                                        rfe = FixedWeightedReturnForecast(; scores = rev,
                                                                          scale = 0.02))
@@ -218,7 +218,7 @@ end
                 @test isequal(x.pr.mu, b.mu) && isequal(x.pr.sigma, b.sigma)
             elseif isa(b, LowOrderPrior)
                 fitted += 1
-                @test same(x.pr.mu, b.mu) && same(x.pr.rr.rf.hist, b.rr.rf.hist)
+                @test same(x.pr.mu, b.mu) && same(x.pr.rr.forecast.hist, b.rr.forecast.hist)
             else
                 @test typeof(x.pr) == typeof(b)
             end

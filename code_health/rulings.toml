@@ -562,7 +562,7 @@ rationale = "keyword-constructor-arity"
 
 [[exemption]]
 path = "src/17_Optimisation/05_JuMP/06_NearOptimalCentering_a.jl"
-definition = "NearOptimalCentering"
+definition = "NearOptimalCentring"
 metric = "arg"
 rationale = "keyword-constructor-arity"
 
@@ -754,13 +754,13 @@ rationale = "a-definition-a-file-split-moved-unchanged"
 
 [[exemption]]
 path = "src/17_Optimisation/05_JuMP/06_NearOptimalCentering_a.jl"
-definition = "NearOptimalCentering"
+definition = "NearOptimalCentring"
 metric = "cyc"
 rationale = "a-definition-a-file-split-moved-unchanged"
 
 [[exemption]]
 path = "src/17_Optimisation/05_JuMP/06_NearOptimalCentering_a.jl"
-definition = "near_optimal_centering_setup"
+definition = "near_optimal_centring_setup"
 metric = "cyc"
 rationale = "a-definition-a-file-split-moved-unchanged"
 
@@ -1054,15 +1054,6 @@ path = "src/17_Optimisation/10_OnlinePortfolioSelection/03_OnlinePortfolioSelect
 definition = "online_selection_failure"
 misses = 1
 rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
-
-# #2533: the one-line `pipe_writes` method of the allocation step returns the `Symbol`
-# `:allocation`. `test_30e_weights_to_shares.jl` compares that value, and a mutation of it to
-# `:opt` fails 16 tests, while the line reads 0.
-[[coverage_exemption]]
-path = "src/21_Pipeline/11_WeightsToShares.jl"
-definition = "pipe_writes"
-misses = 1
-rationale = "a-method-whose-body-is-a-symbol-literal"
 
 # Run 51123938168 (f92e1182f1): the `function` line of the `SteinShrinkage` functor reads 0 while
 # the lines of its body carry 5 and 9 hits. The line has read 0 on each run since b4e4300ab7
