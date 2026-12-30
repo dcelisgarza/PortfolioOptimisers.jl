@@ -757,3 +757,16 @@ matrix is 3.705 under `OwnRowVariance()` and 3.803 under the default. With gaps,
 | A dynamic weight | Hold `V` under every one. | It moves the last bits of a sample with no gap, where the weights read the number of rows alone. |
 | A dynamic weight | Put the two forms behind a type. | They give one number up to round-off where the weights are equal, and one is wrong where they differ. |
 | A pair with two shared observations | Peel it. | It removes an asset that has a covariance, and ADR 0181 reports such a pair. |
+
+## Amendment (2026-12-30, #3090)
+
+**A mask keyword of `nothing` beside a panel states no mask, on both routes.** The amendment of
+2026-10-12 lets the keyword `amsk` take the place of the mask of the panel. It did not say what
+`amsk = nothing` means. `coverage_mask_source` read it as "not stated" and kept the mask of the
+panel. The panel method of a mask-aware estimator put the keywords after the masks of the panel, so
+`nothing` removed the mask, and the same call gave two answers by estimator. `stated_mask` now makes
+the choice for both routes, for `amsk` and for `emsk`: a matrix takes the place of the mask of the
+panel, and `nothing` keeps it. A caller that wants a fit with no mask passes no panel. The
+alternative, a keyword of `nothing` that removes the mask on both routes, was refused: a prior passes
+the keywords of its caller to each member, so a keyword that holds the default value of the verb
+would change the answer.

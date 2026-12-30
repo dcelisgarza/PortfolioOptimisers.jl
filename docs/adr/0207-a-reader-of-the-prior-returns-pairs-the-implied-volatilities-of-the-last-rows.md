@@ -77,3 +77,12 @@ A prior that keeps rows other than the last ones must record them, and it must a
   forwards `rr` and `fpr`.
 - The rows of `src/10_Prior/01_Base_Prior.jl` grew past the size ceiling, so the Scenario Fill and
   Scenario Cap helpers moved unchanged to `src/10_Prior/19_PriorScenarios.jl`.
+
+## Amendment (2026-12-30, #3089)
+
+**An opinion pool cuts its whole sample to the rows of `data_pe`.** The decision says that the rows
+of `pr.X` are the last ones of the returns. `OpinionPoolingPrior` is a reader of `pr.X`: it gives the
+returns of `data_pe` to the opinions and to `pe`. It paired them with the uncut factor returns, Asset
+Panel and keywords. `pool_sample` now cuts all of them to the last `size(X1, 1)` rows, in the fit, in
+the refit with and with no cache, and in the pin of the online step. When `data_pe` answers as many
+rows as it reads, or more, nothing is cut, so a `data_pe` that makes scenarios of its own still works.

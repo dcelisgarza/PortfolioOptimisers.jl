@@ -227,3 +227,40 @@ fit raises, where the rejected verb would have weighted the wrong rows.
 A new verb with the opposite sense of `keeps_observations`, such as `can_change_num_obs`, was
 rejected. It states the fact that `keeps_observations` already states, under a second name, and its
 fallback would have to be `true` to stay safe.
+
+## Amendment (2026-12-30, #3089, #3185)
+
+**The pin of an online step puts the caller's `w` on the rows that `data_pe` reads.** The amendment
+of 2026-10-15 lets a caller's `pe.w` reach the innermost scenarios, and `prior_probability_factory`
+does so in the batch fit. `pin_prior_choice` of a pool used `factory`, which gave the 40 weights of a
+Scenario Cap to an estimator that reads 60 rows. It now uses `prior_probability_factory` too.
+
+**An opinion pool starts from the weights of its `data_pe`.** The decision reads `pr.w` second,
+because a nested pooling prior already tilted its scenarios. The pool did not do so: it read the
+returns of `data_pe` alone. The rule is now the one of the maintainer (2026-12-28), each prior keeps
+its own weights and no opinion reads another opinion:
+
++ An opinion that states a `w`, on itself or on a prior that it wraps, starts from that `w`.
++ An opinion that states none starts from the weights of `data_pe`.
++ The remainder `1 - sum(w)` has the weights of `data_pe`.
++ The rules hold at each depth. In a pool that an opinion wraps, each inner opinion and the inner
+  remainder follow them, so the nested pool gives the answer of the same opinions in one pool. When
+  the inner pool has a `data_pe` that reweights, that `data_pe` takes the weights, and the inner
+  opinions start from its posterior.
++ When `data_pe` is `nothing` or answers no weights, each number is the one of before.
+
+**A caller's `w` around a pool is still the prior of the innermost scenarios.** When `data_pe`
+reweights, the innermost scenarios are its own. It starts from `w`, and the opinions follow the rule
+above. When it does not, `w` reaches each opinion, as before, and now the remainder too, which had
+equal weights. `pool_probability_factory` holds both cases. `reweighting_prior` answers which prior of
+a tree solves for the probabilities, and a new prior that forwards the `w` of a prior that it wraps
+needs a method of it.
+
+**One walk serves both.** `prior_probability_factory` puts a caller's `w` on a tree and replaces each
+`w` in it. An opinion takes the weights of `data_pe` through the same function, wrapped in
+`DefaultProbabilities`, which stop at each prior that states its own. The pin of the online step
+passes the same wrapper as its `w`. A pool whose `data_pe` answers no weights holds the weights in a
+private `StatedScenarios`, which keeps the returns of `data_pe`, or of the caller, as they are. An
+entropy pooling prior with no view was refused for that place: it answers the returns of an
+`EmpiricalPrior`, which fills the gaps that the opinions must see, and it costs one more fit. A field
+of the pool for these weights was refused too, because it adds a public name beside `w`.
