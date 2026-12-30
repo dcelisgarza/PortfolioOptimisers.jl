@@ -423,7 +423,7 @@ candidates you try, the higher it is. Two functions correct for the search, and 
 every candidate, one column each.
 
   - [`deflated_sharpe_ratio`](@ref) gives the probability that the true Sharpe ratio of the best
-    candidate is above zero. Candidates that move together count as fewer trials, and
+    candidate is above zero. Groups of similar candidates count as fewer trials, and
     [`number_effective_trials`](@ref) gives that count.
   - [`multiple_testing_hurdle`](@ref) gives the value that the t-statistic of a candidate must exceed. A
     [`DoubleBootstrap`](@ref) finds it by resampling the returns, from `p0`, the share of the candidates
@@ -470,7 +470,9 @@ pretty_table(DataFrame("Quantity" => ["Candidates", "Effective number of trials"
 
 #=
 A deflated Sharpe ratio of 0.95 or more is the usual level to accept a strategy. A t-statistic below
-the hurdle is one that a search over candidates with no skill can give.
+the hurdle is one that a search over candidates with no skill can give. Here the best candidate passes
+both. The correction lowers its probability, which stays above 0.95, and the largest t-statistic is above
+the hurdle.
 
 You can tune any estimator that cross-validation accepts. You can also tune a
 [`Pipeline`](@ref), and the pipelines example tunes an asset filter and a gap fill.

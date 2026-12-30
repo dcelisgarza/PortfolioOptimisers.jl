@@ -324,7 +324,8 @@ such a weight is larger than a tolerance, `1e-6` by default.
 The constraints of a mixed-integer [`MaximumRatio`](@ref) need an upper limit on an internal scale. When the
 constraints allow a portfolio whose return is below the risk-free rate, that limit is an estimate, and one
 that is too low can cut off the best portfolio. The optimiser checks the limit after the solve and warns
-when the check fails. The field `kceil` can do more. [`RaiseScaleCeiling`](@ref) raises the limit and solves
+when the check fails. When it cannot check the limit, it warns too, and no action runs. The field
+`kceil` can do more. [`RaiseScaleCeiling`](@ref) raises the limit and solves
 again, and [`RefuseScaleCeiling`](@ref) returns a failure.
 
 Each action runs only when its check fails, so you can set both on a problem that has no such trouble. We

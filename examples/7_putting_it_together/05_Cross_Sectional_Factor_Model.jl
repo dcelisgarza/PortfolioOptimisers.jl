@@ -858,8 +858,9 @@ pretty_table(DataFrame("ce" => first.(block_ces),
 
 #=
 With `nothing` the prior gives the two assets no idiosyncratic correlation, and it overstates the
-risk of the position that is long one and short the other. The `issuer` field gives the prior the one
-pair that shares a company.
+risk of the position that is long one and short the other. The default `BlockDiagonalCovariance()` gives
+the same numbers, because its search links a pair only at a correlation of 0.5 or more, and this pair
+has about 0.3. The `issuer` field gives the prior the one pair that shares a company.
 
 The rule `bcor` states where the correlations inside a block come from.
 

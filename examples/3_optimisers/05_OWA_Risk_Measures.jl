@@ -256,8 +256,9 @@ plot_stacked_bar_composition(lcrm_results, rd)
 
 So far every day counts the same. An OWA measure also takes observation weights in its field `w`, for
 example to make recent days count more. They are not the OWA weights in `owa`: an observation weight
-belongs to a day, and an OWA weight belongs to a rank. A prior that you fit with observation weights
-hands them to the measure in the same way.
+belongs to a day, and an OWA weight belongs to a rank. A prior whose result holds observation
+weights in its field `w`, such as an [`EntropyPoolingPrior`](@ref), hands them to the measure. An
+[`EmpiricalPrior`](@ref) does not, even when its moments are weighted, so state `w` on the measure.
 
 We let the weight of a day halve every 60 days. The CVaR written as an OWA measure and
 [`ConditionalValueatRisk`](@ref) then give the same number again, on the equal-weight portfolio.
@@ -295,8 +296,8 @@ Unequal weights work with the approximate and the exact formulation. `SortingNet
 raises an `ArgumentError`, because a sorted return no longer shows which day it came from.
 
 Weights of this kind stand for a number of observations that is rarely whole, and the L-moments are
-defined for a whole number. The default of [`OWA_LMoment`](@ref) takes the mean of the two whole
-numbers next to it, and `OWA_LMoment(; fractional_count = RoundedCount())` rounds to the nearest one.
+defined for a whole number. The default of [`OWA_LMoment`](@ref) computes the measure at the two
+whole numbers next to it and takes their weighted mean, and `OWA_LMoment(; fractional_count = RoundedCount())` rounds to the nearest one.
 
 ## Summary
 
