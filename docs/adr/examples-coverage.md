@@ -2,7 +2,7 @@
 
 This page tracks which pipeline-stage topics have a worked example or user-guide page, which
 are partially covered, and which are still unwritten. The grouping follows the structure that
-[ADR 0014](https://github.com/dcelisgarza/PortfolioOptimisers.jl/blob/main/docs/adr/0014-group-docs-by-pipeline-stage.md)
+[ADR 0014](0014-group-docs-by-pipeline-stage.md)
 fixes. That ADR records the *decision*, and this page is the *current inventory*.
 
 ## Status rules
