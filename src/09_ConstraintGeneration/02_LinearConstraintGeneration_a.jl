@@ -629,6 +629,7 @@ This form is for a view, and it runs no check. It keeps the seven keys of `sets`
   - If a key in `dict` starts with the same value as `cfkey`, `haskey(dict, cfkey)` and `length(dict[k]) == length(dict[cfkey])`.
   - If a key in `dict` starts with the same value as `ucfkey`, there must be a corresponding key in `dict` where the `ucfkey` prefix is replaced by the `cfkey` prefix, and its length must equal `length(dict[cfkey])`.
   - If `dict` carries `nikey`, its entries are unique, and none of them is also in `dict[xkey]`. An asset is investable or it is not, and a name on both axes is priced twice, once as a holding and once as a forced exit.
+  - The list under `nikey`, and each list under a key that starts with `xkey`, `tfkey` or `cfkey`, is a vector. It has one entry for each column of the data. Each other list, a group, can be a vector or a tuple, and it keeps its form.
   - No key of `dict` is a name on an axis that `dict` declares. A group that holds only the entry of its own name, `"A" => ["A"]`, is valid. [`assert_sets_names`](@ref) holds the rule and its reason.
   - A key that starts with `uxkey`, `utfkey` or `ucfkey` lists each entry of its partition once, in any order. [`assert_unique_entry_groups`](@ref) holds the rule and its reason.
   - The values of the seven key fields are reserved, also when `dict` does not hold them. No asset, factor or label of a partition is equal to one of them. With `nikey = "gone"`, the name `"gone"` is refused and the name `"ni"` is valid.
@@ -1242,10 +1243,11 @@ function counterpart_axis_names(sets::UniverseSets, nxkey::AbstractString)::VecS
     return get(sets.dict, key, String[])
 end
 """
-    shed_departed_members(members::AbstractVector, other::VecStr,
+    shed_departed_members(members::Union{AbstractVector, Tuple}, other::VecStr,
                           ledger::Option{<:AbstractVector}, group::AbstractString,
                           eqn::AbstractString) -> AbstractVector
-    shed_departed_members(members1::AbstractVector, members2::AbstractVector,
+    shed_departed_members(members1::Union{AbstractVector, Tuple},
+                          members2::Union{AbstractVector, Tuple},
                           keep::Option{<:AbstractVector{Bool}}) -> Tuple
 
 Remove from the member list of a group the names that are on the counterpart axis, and record the removal in the Departure Ledger of the entry of the fit.
@@ -1269,7 +1271,7 @@ An empty `other` means that every asset is investable, and `keep` is then `nothi
 
 # Returns
 
-  - `members::AbstractVector`: The members that are not on `other`, in their original order, or the first departed member when none survived. An empty `members` stays empty.
+  - `members::Union{AbstractVector, Tuple}`: The members that are not on `other`, in their original order and in the form of the caller, or the first departed member when none survived. An empty `members` stays empty.
   - `(members1, members2)::Tuple`: The pair form, restricted to the positions that `keep` holds, or the first pair when it holds none. Two empty lists stay empty.
 
 # Related
@@ -1281,7 +1283,7 @@ An empty `other` means that every asset is investable, and `keep` is then `nothi
   - [`non_investable_sets`](@ref)
   - [`UniverseSets`](@ref)
 """
-function shed_departed_members(members::AbstractVector, other::VecStr,
+function shed_departed_members(members::Union{AbstractVector, Tuple}, other::VecStr,
                                ledger::Option{<:AbstractVector}, group::AbstractString,
                                eqn::AbstractString)
     if isempty(other)
@@ -1291,7 +1293,8 @@ function shed_departed_members(members::AbstractVector, other::VecStr,
     record_group_shed!(ledger, group, length(members) - length(kept), length(kept), eqn)
     return isempty(kept) ? first(members, 1) : kept
 end
-function shed_departed_members(members1::AbstractVector, members2::AbstractVector,
+function shed_departed_members(members1::Union{AbstractVector, Tuple},
+                               members2::Union{AbstractVector, Tuple},
                                keep::Option{<:AbstractVector{Bool}})
     if isnothing(keep) || isempty(members1)
         return members1, members2
@@ -1303,7 +1306,7 @@ function shed_departed_members(members1::AbstractVector, members2::AbstractVecto
     end
 end
 """
-    name_to_val!(nx::VecStr, sdict::AbstractDict, key::Any, val::Number,
+    name_to_val!(nx::VecStr_TupStr, sdict::AbstractDict, key::Any, val::Number,
                  arr::VecNum, strict::Bool, nxkey::AbstractString,
                  other::VecStr = String[])
 
@@ -1353,8 +1356,8 @@ The two asset axes are counterparts of each other, and the relation is symmetric
   - [`unknown_variable_msg`](@ref)
   - [`missing_group_assets_msg`](@ref)
 """
-function name_to_val!(nx::VecStr, sdict::AbstractDict, key::Any, val::Number, arr::VecNum,
-                      strict::Bool, nxkey::AbstractString,
+function name_to_val!(nx::VecStr_TupStr, sdict::AbstractDict, key::Any, val::Number,
+                      arr::VecNum, strict::Bool, nxkey::AbstractString,
                       other::VecStr = String[])::Nothing
     members = resolve_axis_name(key, nx, sdict)
     if isnothing(members)
@@ -1368,8 +1371,8 @@ function name_to_val!(nx::VecStr, sdict::AbstractDict, key::Any, val::Number, ar
         # A missing key may be a mistyped asset *or* a mistyped group/set name, so widen the
         # suggestion pool beyond the raw universe to include the group/set keys.
         return strict_diagnostic(unknown_variable_msg(key, nx, nxkey;
-                                                      candidates = [nx;
-                                                                    collect(keys(sdict))]),
+                                                      candidates = vcat(collect(nx),
+                                                                        collect(keys(sdict)))),
                                  strict; id = @log_id(key, nxkey),
                                  consequence = "term dropped")
     end

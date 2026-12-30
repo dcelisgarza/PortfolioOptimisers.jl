@@ -212,13 +212,14 @@ function get_black_litterman_views(lcs::PR_VecPR, sets::UniverseSets,
     At = Vector{datatype}(undef, length(nx))
     Sa = similar(At)
     nt = Vector{Int}(undef, length(nx))
+    Ai = BitVector(undef, length(nx))
     for (i, lc) in enumerate(lcs)
         fill!(At, zero(eltype(At)))
         fill!(Sa, zero(eltype(Sa)))
         fill!(nt, 0)
         dropped = false
         for (v, c) in zip(lc.vars, lc.coef)
-            Ai = (nx .== v)
+            Ai .= nx .== v
             if !any(isone, Ai)
                 # A view is a **row**: `a + c == 0.05` fitted without `c` asserts
                 # `a == 0.05`, which is a different and stronger claim than the caller

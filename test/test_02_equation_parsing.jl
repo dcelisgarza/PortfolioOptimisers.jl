@@ -1711,3 +1711,97 @@ end
     @test replace_group_by_assets(res, s; nx = ["f1", "f2"]) === res
     @test only(replace_group_by_assets([res], s; nx = ["f1"])) === res
 end
+
+@testset "A group is a vector or a tuple, in each input (#3170)" begin
+    PO = PortfolioOptimisers
+    mk(f; extra...) = UniverseSets(;
+                                   dict = Dict{String, Any}("nx" => ["A", "B", "C", "D"],
+                                                            "nx_s" =>
+                                                                ["s1", "s2", "s3", "s1"],
+                                                            "ux_s" => f(["s3", "s1", "s2"]),
+                                                            "G" => f(["B", "D"]),
+                                                            "H" => f(["A", "C"]),
+                                                            "one" => f(["C"]),
+                                                            "nodes" =>
+                                                                f(["f2", "f3", "f1"]),
+                                                            (String(k) => v
+                                                             for (k, v) in extra)...))
+    v, t = mk(identity), mk(Tuple)
+    @test t.dict["G"] === ("B", "D")
+    lc(s, eqn; key = nothing, kw...) = linear_constraints(LinearConstraintEstimator(;
+                                                                                    val = eqn,
+                                                                                    key = key),
+                                                          s; strict = true, kw...)
+    # A plain group, and the list under a stated key.
+    @test lc(t, "G + 2*one <= 0.3").ineq.A == lc(v, "G + 2*one <= 0.3").ineq.A == [0 1 2 1]
+    @test lc(t, "G == 0.3"; group_mean = true).eq.A == [0 0.5 0 0.5]
+    @test lc(t, "s1 - s3 <= 0.3"; key = "ux_s").ineq.A == [-1 1 0]
+    @test asset_sets_matrix("nx_s", t) == asset_sets_matrix("nx_s", v)
+    # The view of the assets that remain.
+    tv = PO.port_opt_view(t, [1, 3])
+    @test tv.dict["G"] === ("B", "D")
+    @test lc(tv, "s1 - s3 <= 0.3"; key = "ux_s").ineq.A == [-1 1]
+    # A Black-Litterman view.
+    for (eqn, key, P) in
+        (("G == 0.1", nothing, [0 0.5 0 0.5]), ("s2 == 0.1", "ux_s", [0 0 1]))
+        blv = [black_litterman_views(LinearConstraintEstimator(; val = eqn, key = key), s;
+                                     strict = true) for s in (v, t)]
+        @test blv[1].P == blv[2].P == P
+        @test blv[2].Q == [0.1]
+    end
+    # Thresholds, weight bounds and the other inputs of `estimator_to_val`.
+    thr = ThresholdEstimator(; val = ["s1" => 0.1, "s3" => 0.2], key = "ux_s")
+    @test threshold_constraints(thr, t; strict = true).val == [0.2, 0.1, 0.0]
+    @test PO.estimator_to_val(["G" => 0.3], t, 1.0; strict = true) == [1, 0.3, 1, 0.3]
+    # A wrong name gives the message of a vector.
+    miss(s) =
+        try
+            PO.estimator_to_val(["s4" => 0.3], s, 1.0, "ux_s"; strict = true)
+        catch e
+            sprint(showerror, e)
+        end
+    @test miss(t) == miss(v)
+    @test occursin("variable `s4` not in asset universe (3 assets under key `ux_s`)",
+                   miss(t))
+    @test_throws ArgumentError lc(t, "s4 <= 0.3"; key = "ux_s")
+    # A group that lost members, and one that lost them all.
+    left = mk(Tuple; ni = ["Z"], K = ("Z", "A"), L = ("Z",))
+    gone = mk(identity; ni = ["Z"], K = ["Z", "A"], L = ["Z"])
+    for s in (left, gone)
+        @test lc(s, "K <= 0.3").ineq.A == [1 0 0 0]
+        @test isnothing(lc(s, "L <= 0.3"))
+    end
+    # Pairs of groups and references to the prior.
+    pair(s, eqn) = replace_group_by_assets(parse_equation(eqn; ops1 = ("==",),
+                                                          ops2 = (:call, :(==))), s, false,
+                                           true, true).vars
+    @test pair(t, "(G, H) == 0.3") == pair(v, "(G, H) == 0.3") == ["([B, D], [A, C])"]
+    @test pair(t, "(G, H) == prior(G, H)") == pair(v, "(G, H) == prior(G, H)")
+    shed(f) = mk(f; ni = ["Z"], K = f(["Z", "A"]), M = f(["B", "C"]))
+    @test pair(shed(Tuple), "(K, M) == 0.3") ==
+          pair(shed(identity), "(K, M) == 0.3") ==
+          ["([A], [C])"]
+    all_gone(f) = mk(f; ni = ["Z"], K = f(["Z"]), M = f(["B"]))
+    @test pair(all_gone(Tuple), "(K, M) == 0.3") ==
+          pair(all_gone(identity), "(K, M) == 0.3") ==
+          ["([Z], [B])"]
+    mean_vars(s) = replace_group_by_assets(parse_equation("G == prior(G)"; ops1 = ("==",),
+                                                          ops2 = (:call, :(==))), s, false,
+                                           true).vars
+    @test mean_vars(t) == mean_vars(v)
+    # The names that a constraint space declares.
+    basis = PO.ConstraintBasis(; M = [1.0 2.0; 3.0 4.0], nx = ("f1", "f2"), key = "g",
+                               axis = "node")
+    db = PO.declared_basis(basis, t, "nodes")
+    @test db.nx === ("f2", "f3", "f1")
+    @test db.M == PO.declared_basis(basis, v, "nodes").M == [2 0 1; 4 0 3]
+    @test linear_constraints("f1 + f3 <= 0.1", t, "nodes"; rr = db).ineq.A == [1 3]
+    # An axis and a partition have one entry for each column of the data.
+    for (k, val) in
+        ("nx" => ("A", "B"), "nx_s" => ("s1", "s2"), "nf" => ("f1",), "ncf" => ("f1",),
+         "ni" => ("Z",))
+        dict = merge(Dict{String, Any}("nx" => ["A", "B"]), Dict(k => val))
+        @test_throws ArgumentError("the list under the key `$k` of the UniverseSets has one entry for each asset or factor, so it must be a vector. Got\ntypeof(dict[$k]) => $(typeof(val))\nWrite `collect(...)` around it. A plain group can be a vector or a tuple.") UniverseSets(;
+                                                                                                                                                                                                                                                                                      dict = dict)
+    end
+end

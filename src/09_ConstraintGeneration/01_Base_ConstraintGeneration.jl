@@ -131,7 +131,7 @@ $(DocStringExtensions.FIELDS)
 
     ConstraintBasis(;
         M::MatNum,
-        nx::VecStr,
+        nx::VecStr_TupStr,
         axis::AbstractString,
         key::AbstractString
     ) -> ConstraintBasis
@@ -177,14 +177,14 @@ PortfolioOptimisers.ConstraintBasis
     $(field_dict[:cb_key])
     """
     key
-    function ConstraintBasis(M::MatNum, nx::VecStr, axis::AbstractString,
+    function ConstraintBasis(M::MatNum, nx::VecStr_TupStr, axis::AbstractString,
                              key::AbstractString)
         @argcheck(size(M, 2) == length(nx),
                   DimensionMismatch("a change of basis holds one column of M for each of its names, and size(M, 2) ($(size(M, 2))) is not length(nx) ($(length(nx)))"))
         return new{typeof(M), typeof(nx), typeof(axis), typeof(key)}(M, nx, axis, key)
     end
 end
-function ConstraintBasis(; M::MatNum, nx::VecStr, axis::AbstractString,
+function ConstraintBasis(; M::MatNum, nx::VecStr_TupStr, axis::AbstractString,
                          key::AbstractString)::ConstraintBasis
     return ConstraintBasis(M, nx, axis, key)
 end
@@ -201,7 +201,7 @@ Alias for the values that a row of a linear constraint can be re-based through. 
 """
 const RowBasis = Union{AbstractLoadingsRegressionResult, ConstraintBasis}
 """
-    constraint_row_length(rr, nx::VecStr) -> Int
+    constraint_row_length(rr, nx::VecStr_TupStr) -> Int
 
 Return the length of an assembled constraint row.
 
@@ -228,10 +228,10 @@ The method that Julia selects is the algorithm, and the re-basis selects it.
   - [`get_linear_constraints`](@ref)
   - [`constraint_row_term`](@ref)
 """
-function constraint_row_length(::Nothing, nx::VecStr)::Int
+function constraint_row_length(::Nothing, nx::VecStr_TupStr)::Int
     return length(nx)
 end
-function constraint_row_length(rr::RowBasis, ::VecStr)::Int
+function constraint_row_length(rr::RowBasis, ::VecStr_TupStr)::Int
     return size(rr.M, 1)
 end
 """
@@ -405,7 +405,7 @@ function comparison_sign_ineq_flag(op::AbstractString)::Tuple{Int, Bool}
     end
 end
 """
-    resolve_axis_name(name, nx::AbstractVector, sdict::AbstractDict) -> Option{Vector}
+    resolve_axis_name(name, nx::Union{AbstractVector, Tuple}, sdict::AbstractDict) -> Option{Vector}
 
 Resolve one name against an axis. An entry of the axis resolves to itself, a key of `sdict` resolves to its members, and an unknown name gives `nothing`.
 
@@ -462,7 +462,7 @@ true
   - [`assert_sets_names`](@ref)
   - [`UniverseSets`](@ref)
 """
-function resolve_axis_name(name, nx::AbstractVector, sdict::AbstractDict)
+function resolve_axis_name(name, nx::Union{AbstractVector, Tuple}, sdict::AbstractDict)
     if name in nx
         return [name]
     end
@@ -528,9 +528,10 @@ An input reads the axis first and the dictionary second, see [`resolve_axis_name
 
 # Algorithm
 
- 1. For each key of `dict` that names an axis, a partition or a unique-entry group, check its entries with [`assert_names_not_reserved`](@ref).
- 2. For each axis that `dict` declares, check its names with [`assert_axis_names_free`](@ref).
- 3. Check the unique-entry groups of each axis with [`assert_unique_entry_groups`](@ref).
+ 1. Check that each axis and each partition is a vector with [`assert_positional_lists`](@ref).
+ 2. For each key of `dict` that names an axis, a partition or a unique-entry group, check its entries with [`assert_names_not_reserved`](@ref).
+ 3. For each axis that `dict` declares, check its names with [`assert_axis_names_free`](@ref).
+ 4. Check the unique-entry groups of each axis with [`assert_unique_entry_groups`](@ref).
 
 # Arguments
 
@@ -539,7 +540,7 @@ An input reads the axis first and the dictionary second, see [`resolve_axis_name
 
 # Validation
 
-  - The rules of [`assert_names_not_reserved`](@ref), [`assert_axis_names_free`](@ref) and [`assert_unique_entry_groups`](@ref).
+  - The rules of [`assert_positional_lists`](@ref), [`assert_names_not_reserved`](@ref), [`assert_axis_names_free`](@ref) and [`assert_unique_entry_groups`](@ref).
 
 # Returns
 
@@ -552,6 +553,7 @@ An input reads the axis first and the dictionary second, see [`resolve_axis_name
   - [`replace_group_by_assets`](@ref)
 """
 function assert_sets_names(dict::AbstractDict, ks::NamedTuple)::Nothing
+    assert_positional_lists(dict, ks)
     # `nikey` has no partition, so it matches a key exactly and not by prefix.
     prefixes = Base.front(values(ks))
     holds_names(k) = k == ks.nikey || any(p -> startswith(k, p), prefixes)
@@ -562,6 +564,45 @@ function assert_sets_names(dict::AbstractDict, ks::NamedTuple)::Nothing
         assert_axis_names_free(dict, dict[k], k)
     end
     assert_unique_entry_groups(dict, ks)
+    return nothing
+end
+"""
+    assert_positional_lists(dict::AbstractDict, ks::NamedTuple) -> Nothing
+
+Refuse a tuple as an axis or as a partition of an axis.
+
+Such a list has one entry for each asset or for each factor, in the order of the columns of the returns data. The data hold the names in a vector, and a view cuts each such list by the index of the assets that remain. A group is a set of names with no position, so it can be a vector or a tuple.
+
+# Algorithm
+
+ 1. Find each key of `dict` that starts with `xkey`, `tfkey` or `cfkey`, and the key `nikey`.
+ 2. Refuse a list under such a key that is not a vector.
+
+# Arguments
+
+  - `dict`: The dictionary of the [`UniverseSets`](@ref).
+  - `ks`: The seven key fields, as a named tuple.
+
+# Validation
+
+  - Each list of step 1 is an `AbstractVector`. Raises an `ArgumentError`.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`UniverseSets`](@ref)
+  - [`assert_sets_names`](@ref)
+"""
+function assert_positional_lists(dict::AbstractDict, ks::NamedTuple)::Nothing
+    prefixes = (ks.xkey, ks.tfkey, ks.cfkey)
+    for (k, v) in dict
+        @argcheck(isa(v, AbstractVector) ||
+                  k != ks.nikey && !any(p -> startswith(k, p), prefixes),
+                  ArgumentError("the list under the key `$k` of the UniverseSets has one entry for each asset or factor, so it must be a vector. Got\ntypeof(dict[$k]) => $(typeof(v))\nWrite `collect(...)` around it. A plain group can be a vector or a tuple."))
+    end
     return nothing
 end
 """
@@ -748,7 +789,7 @@ function assert_non_investable_axis(dict::AbstractDict, xkey::AbstractString,
     return nothing
 end
 """
-    axis_name_indices(members, nx::AbstractVector, on_missing) -> Vector
+    axis_name_indices(members, nx::Union{AbstractVector, Tuple}, on_missing) -> Vector
 
 Map resolved member names to indices on an axis, drop the members that are not on the axis, and report them once through `on_missing`.
 
@@ -798,7 +839,7 @@ julia> missed
   - [`resolve_axis_name`](@ref)
   - [`missing_group_assets_msg`](@ref)
 """
-function axis_name_indices(members, nx::AbstractVector, on_missing)
+function axis_name_indices(members, nx::Union{AbstractVector, Tuple}, on_missing)
     idx = [findfirst(x -> isequal(x, m), nx) for m in members]
     missing_members = members[isnothing.(idx)]
     filter!(!isnothing, idx)

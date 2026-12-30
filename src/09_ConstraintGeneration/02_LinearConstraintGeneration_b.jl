@@ -610,7 +610,7 @@ function surviving_pair_positions(res::ParsingResult, sets::UniverseSets, other:
             continue
         end
         known &= all(x -> x in nx || x in other, Iterators.flatten((ga, gb)))
-        push!(marks, n.match => map((a, b) -> a in other || b in other, ga, gb))
+        push!(marks, n.match => [a in other || b in other for (a, b) in zip(ga, gb)])
     end
     if !known || !any(any ∘ last, marks)
         return nothing
@@ -765,7 +765,7 @@ end
 """
     replace_group_by_assets(res::PR_VecPR, sets::UniverseSets, group_mean::Bool = false,
                             ep_flag::Bool = false, rho_flag::Bool = false;
-                            nx::AbstractVector = sets.dict[sets.xkey],
+                            nx::VecStr_TupStr = sets.dict[sets.xkey],
                             ledger::Option{<:AbstractVector} = nothing)
 
 Expand group or special variable references in a [`ParsingResult`](@ref) to their corresponding asset names.
@@ -873,7 +873,7 @@ ParsingResult
 function replace_group_by_assets(res::ParsingResult, sets::UniverseSets,
                                  group_mean::Bool = false, ep_flag::Bool = false,
                                  rho_flag::Bool = false;
-                                 nx::AbstractVector = sets.dict[sets.xkey],
+                                 nx::VecStr_TupStr = sets.dict[sets.xkey],
                                  ledger::Option{<:AbstractVector} = nothing)::ParsingResult
     @argcheck(!(group_mean && (rho_flag || ep_flag)),
               ArgumentError("group_mean can only be true if ep_flag and rho_flag are false. Got\ngroup_mean => $(group_mean)\nep_flag => $(ep_flag)\nrho_flag => $(rho_flag)."))
@@ -1131,13 +1131,14 @@ function get_linear_constraints(lcs::PR_VecPR, sets::UniverseSets,
     At = Vector{datatype}(undef, N)
     Sa = similar(At)
     nt = Vector{Int}(undef, N)
+    Ai = BitVector(undef, length(nx))
     for lc in lcs
         fill!(At, zero(eltype(At)))
         fill!(Sa, zero(eltype(Sa)))
         fill!(nt, 0)
         dropped = false
         for (v, c) in zip(lc.vars, lc.coef)
-            Ai = (nx .== v)
+            Ai .= nx .== v
             if !any(isone, Ai)
                 # A view is a **row**: `a + c == 0.05` fitted without `c` asserts
                 # `a == 0.05`, which is a different and stronger claim than the caller
