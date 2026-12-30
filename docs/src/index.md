@@ -129,6 +129,21 @@ julia> Pkg.add(PackageSpec(; name = "PortfolioOptimisers"))
 
 - Releases are frequent, and each one holds one change or a few related changes. The [migration guide](@ref migration) lists each breaking change and the code to write instead.
 
+## Citation
+
+If the library helps your work, cite it with the DOI [10.5281/zenodo.21381667](https://doi.org/10.5281/zenodo.21381667). It stands for every version and opens the newest one. To state the version that you used, take the DOI of that version from the same page.
+
+```bibtex
+@software{celisgarza_portfoliooptimisers,
+  author    = {Celis Garza, Daniel},
+  title     = {{PortfolioOptimisers.jl}},
+  year      = {2025},
+  publisher = {Zenodo},
+  doi       = {10.5281/zenodo.21381667},
+  url       = {https://doi.org/10.5281/zenodo.21381667}
+}
+```
+
 ## Quick-start
 
 This section loads a year of prices, finds the portfolio of minimum variance, turns its weights into whole shares, and plots the result. The [examples](https://dcelisgarza.github.io/PortfolioOptimisers.jl/stable/examples/00_Examples) explain each step at more length, and the docstrings on the [API](https://dcelisgarza.github.io/PortfolioOptimisers.jl/stable/00_API) pages include short examples.
