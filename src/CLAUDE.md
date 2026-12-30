@@ -15,7 +15,7 @@ routes every subject that this list does not name.
   [`julia-source-code.instructions.md`][sc] § *A design is chosen by the standing test*.
 - **An estimator never holds a Result**, except a Partial Fit State.
   [`julia-source-code.instructions.md`][sc] § *Estimator, Algorithm, and Result Roles*, and
-  [ADR 0106](../docs/adr/0106-a-partial-fit-state-is-the-one-result-an-estimator-holds.md).
+  [ADR 0106](https://github.com/dcelisgarza/PortfolioOptimisers.jl/blob/decisions-and-research/docs/adr/0106-a-partial-fit-state-is-the-one-result-an-estimator-holds.md).
 - **A numeric type is derived, never coerced.** [`julia-source-code.instructions.md`][sc]
   § *Numeric types come from the data*. `test/test_55_numeric_coercion_census.jl` gates it.
 - **A container takes the element type of its values, and `Any` is the last resort.**
@@ -23,7 +23,7 @@ routes every subject that this list does not name.
   values*. `test/test_87_any_container_census.jl` gates it.
 - **`nothing` spells a skipped procedure or a trivial default, never a singleton. An abstract type,
   not a `Union` of its members. A covariance estimator takes no `mp` field.**
-  [ADR 0222](../docs/adr/0222-a-type-is-kept-by-default-and-nothing-spells-a-skipped-procedure.md).
+  [ADR 0222](https://github.com/dcelisgarza/PortfolioOptimisers.jl/blob/decisions-and-research/docs/adr/0222-a-type-is-kept-by-default-and-nothing-spells-a-skipped-procedure.md).
 - **A slot of a value or of a rule holds the rule by default, as a callable struct that owns its
   parameters. `nothing` hides no formula.** [`julia-source-code.instructions.md`][sc] § *A slot of
   a value or of a rule holds the rule by default*.

@@ -251,10 +251,8 @@ and is held to the family's promises:
                               fill(1 / 3, 3) .+ 0.01 .* g, fill(1 / 3, 3))
         @test f(bres.w) > f(one_step)
         @test f(bres.w) >= maximum(f(Float64.(1:3 .== k)) for k in 1:3)
-        # The parity oracle is the prototype itself, kept under `research/prototypes/` and
-        # loaded by the first-set test file.
-        @test isfile(joinpath(@__DIR__, "..", "research", "prototypes",
-                              "09_online_portfolio_selection.jl"))
+        # The parity oracle is the prototype itself, which the first-set test file loads.
+        @test isfile(joinpath(@__DIR__, "online_portfolio_selection_prototype.jl"))
     end
 
     @testset "6. The weight path renders, and a read-out reaches the finite allocation" begin

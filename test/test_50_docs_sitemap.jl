@@ -117,66 +117,64 @@ end
 end
 
 #=
-The ADR index (`docs/adr/README.md`, the P10 review of PR #625). The index is hand-written,
-and the page states its own rule: "Add a row here when you add an ADR." ADR 0097 shipped
-with no row and nothing turned red, because no test read the index.
-
-The census lives here rather than in the docs build for the reason the sitemap tests give
-above: a full docs build is slow and run by hand, and Documenter reports a missing row
-never, because a row that was never written breaks no link.
-
-The row's title is not checked against the ADR's own heading. Many rows shorten the heading
-on purpose, and that is the index working as intended.
+The decision records and the research notes are on the branch `decisions-and-research` alone, which
+follows `main`, so that `main` holds the library and its download stays small (ADR 0240, #3216). An
+old habit, or a merge of that branch, would bring the folders back. The census reads the tracked
+files, so a folder that git does not track does not fail it.
 =#
-@testset "ADR index" begin
-    adr_dir = joinpath(@__DIR__, "..", "docs", "adr")
-
-    # `NNNN-slug.md`, the name every numbered ADR carries. `README.md` and
-    # `examples-coverage.md` are not ADRs and match nothing.
-    files = Dict{String, String}()
-    for file in readdir(adr_dir)
-        m = match(r"^(\d{4})-.+\.md$", file)
-        isnothing(m) || (files[m.captures[1]] = file)
+@testset "main holds no decision record and no research note" begin
+    root = joinpath(@__DIR__, "..")
+    tracked = split(read(`git -C $root ls-files`, String), '\n'; keepempty = false)
+    # An empty list would make the check below hold of nothing.
+    @test "Project.toml" in tracked
+    back = filter(p -> startswith(p, "docs/adr/") || startswith(p, "research/"), tracked)
+    if !isempty(back)
+        @warn "$(length(back)) file(s), $(first(back)) the first, belong on the branch `decisions-and-research`. The `land-work` skill § *A decision record* gives the steps."
     end
+    @test isempty(back)
+end
 
-    # One row of the decisions table: the number, the linked title, the `Am.` column.
-    rows = Tuple{String, String}[]
-    for line in eachline(joinpath(adr_dir, "README.md"))
-        m = match(r"^\| (\d{4}) \| \[.+?\]\((.+?)\) \|", line)
-        isnothing(m) || push!(rows, (m.captures[1], m.captures[2]))
-    end
-    numbers = first.(rows)
+#=
+`.github/adr_index.jl` checks the index of the ADRs on the branch `decisions-and-research`, where the
+suite does not run. The suite of `main` runs it on a fixture.
+=#
+module AdrIndexSeam
+include(joinpath(@__DIR__, "..", ".github", "adr_index.jl"))
+end
 
-    @testset "every ADR carries a row" begin
-        unindexed = sort(collect(setdiff(keys(files), numbers)))
-        if !isempty(unindexed)
-            @warn "ADRs with no row in `docs/adr/README.md`: $(join(unindexed, ", "))"
-        end
-        @test isempty(unindexed)
+@testset "The check of the ADR index names each defect" begin
+    row(n, link) = "| $n | [A title]($link) | | What it settles. |\n"
+    function problems(files, rows...)
+        dir = mktempdir()
+        foreach(f -> write(joinpath(dir, f), "# A title\n"), files)
+        write(joinpath(dir, "README.md"),
+              "| # | Decision | Am. | What it settles |\n| --- | --- | --- | --- |\n",
+              rows...)
+        return AdrIndexSeam.adr_index_problems(dir)
     end
+    a, b = "0001-a-rule.md", "0002-another-rule.md"
+    # A page that is not an ADR needs no row.
+    @test isempty(problems([a, b, "examples-coverage.md"], row("0001", a), row("0002", b)))
+    @test problems([a, b], row("0001", a)) == ["ADR 0002 has no row."]
+    @test problems([a], row("0001", a), row("0002", b)) == ["The row 0002 has no ADR."]
+    @test problems([a, b], row("0001", a), row("0002", "0002-old.md")) ==
+          ["The row 0002 links 0002-old.md, and the ADR is $b."]
+    @test problems([a, b], row("0002", b), row("0001", a)) ==
+          ["The row 0001 stands after the row 0002."]
+    @test problems([a], row("0001", a), row("0001", a)) == ["The number 0001 has two rows."]
+    @test problems([a, "0001-b.md"], row("0001", a)) ==
+          ["Two ADRs carry the number 0001: $a, 0001-b.md."]
+    @test problems(["examples-coverage.md"]) == ["The index has no row."]
 
-    @testset "every row carries an ADR" begin
-        # The other direction, as `NOT_A_FEATURE` is checked in `test_26_docs.jl`: a row
-        # for a file that a rename or a deletion took away is a dead link on the page.
-        orphaned = sort(collect(setdiff(numbers, keys(files))))
-        if !isempty(orphaned)
-            @warn "Rows of `docs/adr/README.md` with no ADR file: $(join(orphaned, ", "))"
-        end
-        @test isempty(orphaned)
+    script = joinpath(@__DIR__, "..", ".github", "adr_index.jl")
+    dir = mktempdir()
+    function code(dir)
+        cmd = `$(Base.julia_cmd()) --startup-file=no $script $dir`
+        return run(pipeline(ignorestatus(cmd); stdout = devnull, stderr = devnull)).exitcode
     end
-
-    @testset "a number is written once, and the rows read in order" begin
-        @test allunique(numbers)
-        @test issorted(numbers)
-    end
-
-    @testset "a row links the file that carries its number" begin
-        # A slug changes when a decision is reworded, and the link is the only place the
-        # index states the file name.
-        stale = sort([n for (n, link) in rows if get(files, n, nothing) != link])
-        if !isempty(stale)
-            @warn "Rows of `docs/adr/README.md` whose link is not their ADR: $(join(stale, ", "))"
-        end
-        @test isempty(stale)
-    end
+    # A checkout of `main` holds no index.
+    @test code(dir) == 1
+    write(joinpath(dir, a), "# A title\n")
+    write(joinpath(dir, "README.md"), "| 0001 | [A title]($a) | | What it settles. |\n")
+    @test code(dir) == 0
 end

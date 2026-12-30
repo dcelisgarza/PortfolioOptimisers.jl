@@ -13,7 +13,7 @@ end
     using PortfolioOptimisers, Test
 
     #=
-    Issue #1120, decided by [ADR 0154](../docs/adr/0154-a-private-abstract-type-earns-a-public-declaration-when-its-interfaces-section-names-the-seam.md):
+    Issue #1120, decided by ADR 0154:
     a `# Interfaces` docstring section is the seam signal, not a new marker. An abstract type
     carrying one is a genuine extension point, and documenting the contract already is the
     public promise -- the type, and every verb its section names under a `` ## `verb` ``

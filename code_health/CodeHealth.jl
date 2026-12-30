@@ -7,7 +7,8 @@ provenance, applies the ratchet, pairs renames, and renders a failure for a term
 Actions.
 
 The decisions this module implements are recorded in ADRs 0071 to 0077, ADR 0082 and ADR 0175
-under `docs/adr/`. The maintenance procedure that calls it is `docs/src/contribute/3-code-health.md`.
+of the branch `decisions-and-research`. The maintenance procedure that calls it is
+`docs/src/contribute/3-code-health.md`.
 """
 module CodeHealth
 
