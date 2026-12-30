@@ -234,6 +234,7 @@ The library uses a strict **inner/outer constructor split** for all structs:
   - It takes concrete positional arguments and no keyword arguments.
   - It does all the validation, with `@argcheck` or the shared `assert_*` helpers.
   - It calls `new{typeof(arg1), typeof(arg2), ...}(arg1, arg2, ...)` explicitly.
+  - It writes each value of `new` out, and it never splats the values, as `new{...}(fs...)` does (#3055). Julia counts the arguments of each `new` when it lowers the struct, and it counts a splat as no argument. It then takes the fields of the struct as possibly undefined. So it stores no value of a type with a pointer field inline: each value takes one allocation, also as a field of another struct. The type parameters can come from a tuple `fs` of the fields, as `new{map(typeof, fs)...}(arg1, arg2, ...)`. A struct with many fields, such as `CrossSectionalFactorPrior`, writes `new{fieldtypes(typeof(fs))...}`. `map` over a tuple that is long enough to be a `Base.Any32` is not inferred, and `fieldtypes` is. `test/test_80_struct_layout_census.jl` gates the values on every struct of `src/` and `ext/`.
 
 - **Outer constructor** (keyword arguments, default values):
   - It takes keyword arguments with default values.

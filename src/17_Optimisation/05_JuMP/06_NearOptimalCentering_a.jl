@@ -438,7 +438,9 @@ Keywords correspond to the struct's fields. A field of the type [`TD`](@ref), [`
         assert_data_benchmark_prior(r, opt.pe, :r, :NearOptimalCentring, "opt.pe")
         fs = (opt, r, obj, bins, min_risk_w, min_risk_w_ini, opt_w, opt_w_ini, max_return_w,
               max_return_w_ini, constraints, fb)
-        est = new{map(typeof, fs)...}(fs...)
+        est = new{map(typeof, fs)...}(opt, r, obj, bins, min_risk_w, min_risk_w_ini, opt_w,
+                                      opt_w_ini, max_return_w, max_return_w_ini,
+                                      constraints, fb)
         warn_raw_readers(est)
         return est
     end
@@ -679,7 +681,10 @@ $(DocStringExtensions.FIELDS)
         fs = (opt_w, rk_opt, rt_opt, rk_delta, rt_delta, min_risk_rt, max_return_rt,
               rt_ends, min_risk_w, max_return_w, r, opt, attrs, min_risk_w_retcode,
               opt_w_retcode, max_return_w_retcode)
-        return new{map(typeof, fs)...}(fs...)
+        return new{map(typeof, fs)...}(opt_w, rk_opt, rt_opt, rk_delta, rt_delta,
+                                       min_risk_rt, max_return_rt, rt_ends, min_risk_w,
+                                       max_return_w, r, opt, attrs, min_risk_w_retcode,
+                                       opt_w_retcode, max_return_w_retcode)
     end
 end
 function NearOptimalSetup(; opt_w::VecNum_VecVecNum, rk_opt::Union{Number, VecNum},

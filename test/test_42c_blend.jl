@@ -170,6 +170,63 @@
         bls = Blend(; members = [pls], wr = ProportionalRedistribution())
         rls = @test_logs (:warn, r"0.2 on its short side") optimise(bls, rd)
         @test sum(rls.w) ≈ 1.2
+        # The asset outside the call has no risk, so the member holds it alone. Its levels
+        # state the ratios of the two others, and the rule reads them (#3081).
+        zr = ReturnsResult(; nx = ["A1", "A2", "Z1"], X = 0.01 .* randn(StableRNG(4), T, 3))
+        zero_risk(v) = fit(Pipeline(;
+                                    steps = [InverseVolatility(;
+                                                               pe = LowOrderPrior(;
+                                                                                  X = zr.X,
+                                                                                  mu = zeros(3),
+                                                                                  sigma = diagm([1.0,
+                                                                                                 4,
+                                                                                                 v^2])))]),
+                           zr)
+        two = ReturnsResult(; nx = nx[1:2], X = X[:, 1:2])
+        for (wr, w2) in ((ProportionalRedistribution(), [2 / 3, 1 / 3]),
+                         (EvenRedistribution(), [0.5, 0.5]))
+            bz(v) = Blend(; members = [zero_risk(v)], wr = wr, strict = true)
+            rz = optimise(bz(0.0), two)
+            @test rz.w ≈ w2 atol = 1e-12
+            # A small risk gives the same weights. An even split has no small weight there.
+            if isa(wr, ProportionalRedistribution)
+                @test optimise(bz(1e-9), two).w ≈ w2 atol = 1e-6
+            end
+        end
+        # The small weights scale with the held asset that takes the mass. The mix with an
+        # upper bound of zero on the held asset reads their ratios.
+        zt = ReturnsResult(; nx = ["A1", "A2", "A3", "Z1"],
+                           X = 0.01 .* randn(StableRNG(5), T, 4))
+        tiny(v) = fit(Pipeline(;
+                               steps = [InverseVolatility(;
+                                                          pe = LowOrderPrior(; X = zt.X,
+                                                                             mu = zeros(4),
+                                                                             sigma = diagm([1.0,
+                                                                                            4,
+                                                                                            v^2,
+                                                                                            v^2])))]),
+                      zt)
+        three = ReturnsResult(; nx = nx[1:3], X = X[:, 1:3])
+        flat(v) = optimise(InverseVolatility(;
+                                             pe = LowOrderPrior(; X = three.X,
+                                                                mu = zeros(3),
+                                                                sigma = diagm([9.0, 1, v^2]))),
+                           three)
+        capped(v) = optimise(Blend(; members = [tiny(v), flat(v)],
+                                   wr = ProportionalRedistribution(; rtol = 0),
+                                   wb = WeightBounds(; lb = 0.0, ub = [1.0, 1.0, 0.0])),
+                             three).w
+        # The rule doubles the ratios 1/2 and 1/4 of the first member, and the ratios of
+        # the second are 1/3 and 1.
+        @test capped(0.0) ≈ [4 / 3, 3 / 2, 0] / (17 / 6) atol = 1e-12
+        @test capped(1e-9) ≈ capped(0.0) atol = 1e-6
+        f0 = (w, m) -> PO.redistribute_weights(nothing, w, m)
+        for wr in (nothing, f0)
+            rz = @test_logs (:warn, r"do not hold") optimise(Blend(;
+                                                                   members = [zero_risk(0.0)],
+                                                                   wr = wr), two)
+            @test iszero(sum(rz.w))
+        end
         # A bare Result has no names, so a wrong length raises.
         bare8 = optimise(InverseVolatility(), sub)
         @test_throws DimensionMismatch optimise(Blend(; members = [bare8, mems[1]]), rd)

@@ -825,7 +825,9 @@ CrossSectionalFactorModel
         assert_cross_sectional_block_rows(idx, ts, csr)
         fs = (M, L, b, csr, Ms, vs, esigma, edof, ediv, rw, bw, nf, fam, fcb, unseen, lag,
               forecast, fx, fr, lambda, c, idx, ts, amr, hist, variance_leverage_one_mask)
-        return new{map(typeof, fs)...}(fs...)
+        return new{map(typeof, fs)...}(M, L, b, csr, Ms, vs, esigma, edof, ediv, rw, bw, nf,
+                                       fam, fcb, unseen, lag, forecast, fx, fr, lambda, c,
+                                       idx, ts, amr, hist, variance_leverage_one_mask)
     end
 end
 function CrossSectionalFactorModel(; M::MatNum, L::Option{<:MatNum} = nothing, b::VecNum,

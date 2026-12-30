@@ -523,7 +523,7 @@ CrossSectionalRegression
                       DimensionMismatch("lv ($(length(lv))) must have one entry per column of f ($(size(f, 2)))"))
         end
         fs = (f, eps, n, edof, b, h1, dc, lv, uf)
-        return new{map(typeof, fs)...}(fs...)
+        return new{map(typeof, fs)...}(f, eps, n, edof, b, h1, dc, lv, uf)
     end
 end
 function CrossSectionalRegression(; f::MatNum, eps::MatNum, n::AbstractVector{<:Integer},
