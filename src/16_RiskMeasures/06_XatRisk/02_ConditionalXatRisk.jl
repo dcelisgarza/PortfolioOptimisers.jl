@@ -1627,7 +1627,9 @@ end
 
 Return the probability of each loss in the tail of the largest losses of total probability `alpha`.
 
-It is the distribution under which the expected loss is the [`ConditionalValueatRisk`](@ref). The largest losses take their probability divided by `alpha`, and the loss at the end of the tail takes the rest. A rest that is only rounding is no mass: it is at most `alpha` times [`budget_rounding`](@ref) of the number of the losses, and it is nearer to zero than to the probability of the loss. The first bound is relative to `alpha`, so the largest loss takes the whole tail at a level that is smaller than the rounding of one. In a long sample of `Float32`, the first bound alone is larger than each probability.
+It is the distribution under which the expected loss is the [`ConditionalValueatRisk`](@ref). The largest losses take their probability divided by `alpha`, and the loss at the end of the tail takes the rest.
+
+A rest that is only rounding is no mass. Such a rest is at most `alpha` times [`budget_rounding`](@ref) of the number of the losses. It is also nearer to zero than to the probability of the loss. The first bound is relative to `alpha`. The largest loss thus takes the whole tail at a level that is smaller than the rounding of one. In a long sample of `Float32`, the first bound alone is larger than each probability.
 
 # Arguments
 
@@ -1672,7 +1674,9 @@ end
 
 Set to zero each mass of `q` that is only the rounding of the sums behind it.
 
-A mass is the difference of two cumulative sums, so it carries a rounding of the order of the sums. The function reads a mass as rounding when it is at most [`budget_rounding`](@ref) of the sum of the absolute masses, and it is also nearer to zero than to the share of the observation in that sum. The share is the probability of the observation times the sum. An observation with a very small probability thus keeps its mass. In a long sample of `Float32`, the first bound alone is larger than each share.
+A mass is the difference of two cumulative sums, so it carries a rounding of the order of the sums.
+
+The function reads a mass as rounding when two conditions hold. The mass is at most [`budget_rounding`](@ref) of the sum of the absolute masses. It is also nearer to zero than to the share of the observation in that sum. The share is the probability of the observation times the sum. An observation with a very small probability thus keeps its mass. In a long sample of `Float32`, the first bound alone is larger than each share.
 
 # Arguments
 

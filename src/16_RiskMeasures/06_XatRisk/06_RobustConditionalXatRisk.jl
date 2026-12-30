@@ -750,7 +750,7 @@ The measure is the largest of functions that are each homogeneous of degree one.
 
 Assets with one weight take the radius in proportion to their mean gross returns. Two weights that differ by less than the rounding of the search are two steps of the order, or one. The product with ``\\boldsymbol{w}`` is the value in both cases.
 
-At the levels zero and one, an asset of zero weight takes the radius that no other asset gains from, which is its own derivative on the long side. When two or more assets share that case, the transport holds the derivative of each asset alone, and it is not one point of ``\\mathcal{P}``. The product with ``\\boldsymbol{w}`` does not change.
+At the levels zero and one, an asset of zero weight takes the radius that no other asset gains from. That is its own derivative on the long side. When two or more assets share that case, the transport holds the derivative of each asset alone. It is then not one point of ``\\mathcal{P}``. The product with ``\\boldsymbol{w}`` does not change.
 
 Where:
 
