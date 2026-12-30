@@ -834,7 +834,7 @@ Split a Return Forecast Result against the latest Factor Exposures of the estima
 # Algorithm
 
  1. No Return Forecast Result: return `nothing` for both parts.
- 2. Split `rf.mu` against the latest exposures of the estimated factors with [`cross_sectional_alpha_split`](@ref), under the weights of the latest row of `csfm.rw`, giving `g` and `ap`. The observed factors are the trailing columns of `L`, and the split leaves them out, so `g` has one entry per column of `csr.f`.
+ 2. Split `rf.mu` against the latest exposures of the estimated factors with [`cross_sectional_alpha_split`](@ref), under the weights of the latest row of `csfm.rw`, giving `g` and `ap`. The split follows the Unseen Member rule `csfm.unseen`, with the basis of the latest row from [`cross_sectional_split_basis`](@ref). The observed factors are the trailing columns of `L`, and the split leaves them out, so `g` has one entry per column of `csr.f`.
  3. Scale `ap` with [`orthogonal_forecast_rescale`](@ref), which changes it under [`OrthogonalPartCalibration`](@ref) alone.
 
 # Arguments
@@ -857,6 +857,7 @@ Split a Return Forecast Result against the latest Factor Exposures of the estima
   - [`ForecastSplitResult`](@ref)
   - [`cross_sectional_return_forecast`](@ref)
   - [`cross_sectional_alpha_split`](@ref)
+  - [`cross_sectional_split_basis`](@ref)
   - [`orthogonal_forecast_rescale`](@ref)
 """
 function cross_sectional_forecast_split(::AbstractOrthogonalForecastFit, ::Nothing,
@@ -871,13 +872,51 @@ function cross_sectional_forecast_split(ofit::AbstractOrthogonalForecastFit,
     rw = csfm.rw
     #! The observed factors are the trailing columns of `L`, and the fit observes their
     #! returns, so the forecast splits against the loadings the regression estimated.
+    est = estimated_factor_columns(csfm)
     L = view(csfm.L, :, 1:size(csfm.csr.f, 2))
-    (; g, ap) = cross_sectional_alpha_split(cre, rf.mu, L, @view(rw[size(rw, 1), :]))
+    fcb = cross_sectional_split_basis(csfm.fcb, size(rw, 1), length(est))
+    (; g, ap) = cross_sectional_alpha_split(cre, rf.mu, L, @view(rw[size(rw, 1), :]),
+                                            csfm.unseen, fcb, view(csfm.M, :, est))
     return orthogonal_forecast_rescale(ofit, rf, g, ap)
 end
 """
+    cross_sectional_split_basis(fcb::Nothing, t::Integer, K::Integer) -> Nothing
+    cross_sectional_split_basis(fcb::FactorFamilyBasis, t::Integer, K::Integer)
+        -> FactorFamilyBasis
+
+Return the Factor Family Basis that the split of a Return Forecast reads at one observation of a [`CrossSectionalFactorModel`](@ref).
+
+The basis of the block has one row per observation, and its raw axis ends with the observed factors. An observed factor is in no family, and the split runs over the estimated factors alone. The basis of the split has one row, and its raw axis ends with the last estimated factor.
+
+# Arguments
+
+  - `fcb`: The Factor Family Basis of the block, or `nothing`.
+  - `t`: The observation of the block.
+  - `K`: The number of estimated factors on the raw axis.
+
+# Returns
+
+  - `fcb::Option{<:FactorFamilyBasis}`: The basis of the split, or `nothing` without a constrained Factor Family.
+
+# Related
+
+  - [`cross_sectional_alpha_split`](@ref)
+  - [`factor_basis_slice`](@ref)
+  - [`estimated_factor_columns`](@ref)
+"""
+function cross_sectional_split_basis(::Nothing, ::Integer, ::Integer)::Nothing
+    return nothing
+end
+function cross_sectional_split_basis(fcb::FactorFamilyBasis, t::Integer,
+                                     K::Integer)::FactorFamilyBasis
+    return rebuild_struct(factor_basis_slice(fcb, t:t), (; K = K))
+end
+"""
     cross_sectional_alpha_split(cre::AbstractCrossSectionalRegressionEstimator, mu::VecNum,
-                                L::MatNum, w::VecNum) -> ForecastSplitResult
+                                L::MatNum, w::VecNum,
+                                unseen::AbstractUnseenMemberRule = SolvedUnseenMember(),
+                                fcb::Option{<:FactorFamilyBasis} = nothing,
+                                M::MatNum = L) -> ForecastSplitResult
 
 Split a Return Forecast into the part the latest Factor Exposures span and the part they do not.
 
@@ -910,8 +949,9 @@ The orthogonal part is ``\\boldsymbol{\\alpha} - \\mathbf{B}_{T} \\boldsymbol{g}
 
  1. If `mu` is zero at every asset, return a zero `g` and a zero `ap`. No regression runs.
  2. Copy `w` into `wv`, and set to zero the weight of every asset whose forecast, or whose row of exposures, is not finite. The weights come from the lagged fit, so a positive weight says nothing about the finiteness of the latest forecast. If no weight in `wv` is positive, return the zero split of step 1.
- 3. Regress `mu` on `L` across the assets under `wv`, through `cre`, giving `g`.
- 4. Subtract `L * g` from `mu`, giving `ap`.
+ 3. Take the design of the split from `L` with [`unseen_member_design`](@ref), under the rule `unseen` and the weights `wv`. A member of a constrained Factor Family is an Unseen Member of the split when no asset of positive weight in `wv` loads on it. An example is a country whose assets have no forecast. Under [`ZeroUnseenMember`](@ref) that member gets a coefficient of zero, and the zero-sum condition holds over the other members, as in the factor regression. The answer `g` then does not depend on the member that the family drops. Under [`SolvedUnseenMember`](@ref), or without a basis, the design is `L`.
+ 4. Regress `mu` on that design across the assets under `wv`, through `cre`, and map the coefficients back with [`unseen_member_returns`](@ref), giving `g`.
+ 5. Subtract `L * g` from `mu`, giving `ap`.
 
 # Arguments
 
@@ -919,10 +959,14 @@ The orthogonal part is ``\\boldsymbol{\\alpha} - \\mathbf{B}_{T} \\boldsymbol{g}
   - `mu`: The Return Forecast, one entry per asset of the coverage universe.
   - `L`: The latest Factor Exposures, `assets × factors`, in the basis the fit ran in.
   - `w`: The regression weights of the latest fit, one entry per asset.
+  - `unseen`: The Unseen Member rule of the prior.
+  - `fcb`: The Factor Family Basis that gives `L` from `M`, with one row, or `nothing` without a constrained Factor Family.
+  - `M`: The latest Factor Exposures on the raw axis, `assets × raw factors`.
 
 # Validation
 
   - The rules of [`cross_sectional_regression`](@ref).
+  - The rules of [`unseen_member_design`](@ref).
 
 # Returns
 
@@ -934,10 +978,15 @@ The orthogonal part is ``\\boldsymbol{\\alpha} - \\mathbf{B}_{T} \\boldsymbol{g}
   - [`CrossSectionalFactorPrior`](@ref)
   - [`cross_sectional_return_forecast`](@ref)
   - [`cross_sectional_regression`](@ref)
+  - [`cross_sectional_split_basis`](@ref)
+  - [`unseen_member_design`](@ref)
   - [`AbstractReturnForecastResult`](@ref)
 """
 function cross_sectional_alpha_split(cre::AbstractCrossSectionalRegressionEstimator,
-                                     mu::VecNum, L::MatNum, w::VecNum)
+                                     mu::VecNum, L::MatNum, w::VecNum,
+                                     unseen::AbstractUnseenMemberRule = SolvedUnseenMember(),
+                                     fcb::Option{<:FactorFamilyBasis} = nothing,
+                                     M::MatNum = L)
     N = size(L, 1)
     K = size(L, 2)
     Tf = promote_type(real(eltype(mu)), real(eltype(L)), real(eltype(w)))
@@ -953,9 +1002,11 @@ function cross_sectional_alpha_split(cre::AbstractCrossSectionalRegressionEstima
     if !any(x -> x > zero(x), wv)
         return ForecastSplitResult(zeros(Tf, K), zeros(Tf, N))
     end
-    csr = cross_sectional_regression(cre, reshape(L, N, K, 1), reshape(mu, 1, N),
-                                     reshape(wv, 1, N))
-    g = csr.f[1, :]
+    W = reshape(wv, 1, N)
+    ud = unseen_member_design(unseen, fcb, reshape(M, N, size(M, 2), 1),
+                              reshape(L, N, K, 1), W)
+    csr = cross_sectional_regression(cre, ud.Z, reshape(mu, 1, N), W)
+    g = unseen_member_returns(csr, ud.P).f[1, :]
     return ForecastSplitResult(g, mu - L * g)
 end
 """

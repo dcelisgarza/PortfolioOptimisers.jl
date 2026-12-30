@@ -462,7 +462,7 @@ julia> CrossSectionalFactorPrior(; factors = ["mkt" => ConstantExposure()], lag 
     """
     families
     """
-    Unseen Member rule of the constrained Factor Families, a member of [`AbstractUnseenMemberRule`](@ref). An Unseen Member is a member that no asset of positive regression weight loads on at one observation. Under [`ZeroUnseenMember`](@ref), the default, it has a return of zero there, and the zero-sum condition of the observation holds over the other members. Under [`SolvedUnseenMember`](@ref) it stays in the condition, and the solve algorithm of `cre` gives its return, which then depends on the dropped member.
+    Unseen Member rule of the constrained Factor Families, a member of [`AbstractUnseenMemberRule`](@ref). An Unseen Member is a member that no asset of positive regression weight loads on at one observation. Under [`ZeroUnseenMember`](@ref), the default, it has a return of zero there, and the zero-sum condition of the observation holds over the other members. Under [`SolvedUnseenMember`](@ref) it stays in the condition, and the solve algorithm of `cre` gives its return, which then depends on the dropped member. The split of the Return Forecast follows the rule too, where an asset with no forecast has no weight.
     """
     unseen
     """

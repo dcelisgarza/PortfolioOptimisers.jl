@@ -645,6 +645,7 @@ An estimated factor of a Cross-Sectional Factor Prior whose exposure is zero at 
 **Unseen Member**
 A member of a constrained Factor Family that no asset of positive regression weight loads on at one observation of a Cross-Sectional Factor Prior. The exposures lag the returns, so the zero-sum condition of the observation reads earlier benchmark weights, which can still weight the member after its last asset delists. The data state nothing about its return there. The Unseen Member rule of the prior states the return. By default it is a return of zero at that observation, with the zero-sum condition held over the other members. So the observation is identified, and its factor returns do not depend on the dropped member (#1606).
 The Cross-Sectional Factor Model block stores the rule, so the regression diagnostics and the standard errors of a factor attribution read the design that the fit regressed on, and they do not depend on the dropped member either (#1609).
+The split of the Return Forecast follows the rule too. A member is unseen there when no asset of it has a forecast, or when none has a return on the last row, and it then gets a coefficient of zero (#3193).
 A rule answers an `UnseenMemberDesignResult`: the design to regress on, and the change of each observation that maps its coefficients back. A new rule builds it, and its constructor refuses a change that is not square on the factor axis of the design, or that names no observation of it (#2093).
 *Avoid*: an Empty Factor, which no asset loads on at any observation of the fit.
 
