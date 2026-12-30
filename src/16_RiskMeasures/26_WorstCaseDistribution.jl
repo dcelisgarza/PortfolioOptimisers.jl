@@ -150,6 +150,43 @@ function worst_loss_probability(L::VecNum, pr::VecNum, l::Number)
     return sum(pr[t] for t in eachindex(L, pr) if L[t] == l)
 end
 """
+    finite_loss_level(a::Number, alpha::Number, pr::VecNum) -> Option{<:Number}
+
+Return the significance level of a tail measure on the finite losses, or `nothing` when the level is larger than one.
+
+A series with a loss of ``-\\infty`` has finite losses of total probability ``P``. On them the measure takes the level ``\\alpha / P``, or ``\\alpha / P^{1/p}`` for [`PRM`](@ref). A level larger than one gives the measure ``-\\infty``, and a level of one gives the expected loss, which is finite. ``P`` is a sum of rounded probabilities, so a level that is one in exact arithmetic can be above one after the rounding. Ten probabilities of `0.1`, of which eight are finite, sum to `0.7999999999999999`, below the level `0.8`.
+
+# Algorithm
+
+ 1. When `a` is at most one, return `a`.
+ 2. When `a - 1` is at most [`budget_rounding`](@ref) of the number of the probabilities, return one. Each probability carries the rounding of one quotient and of the sum of the weights. The sum of the finite ones adds its own rounding. The relative error of the level is then at most the bound of that function. The bound takes the least precise type of `alpha` and `pr`.
+ 3. Otherwise, return `nothing`.
+
+# Arguments
+
+  - `a`: The level, `alpha` divided by the total probability of the finite losses, or by its power `1/p`.
+  - `alpha`: Significance level of the measure on the whole sample.
+  - `pr`: Probabilities of the observations with positive weight, from [`positive_weight_losses`](@ref).
+
+# Returns
+
+  - The level, at most one, or `nothing` when the measure is ``-\\infty``.
+
+# Related
+
+  - [`entropic_finite_rows`](@ref)
+  - [`relativistic_finite_rows`](@ref)
+  - [`power_norm_finite_rows`](@ref)
+  - [`budget_rounding`](@ref)
+  - [`finite_loss_value`](@ref)
+"""
+function finite_loss_level(a::Number, alpha::Number, pr::VecNum)
+    if a <= one(a)
+        return a
+    end
+    return a - one(a) <= budget_rounding(length(pr), alpha, pr) ? one(a) : nothing
+end
+"""
     finite_loss_value(::Nothing, L::VecNum, l::Number) -> Number
     finite_loss_value(sol::Tuple, L::VecNum, l::Number) -> Number
 

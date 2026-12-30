@@ -270,3 +270,13 @@ end
     @test isapprox(PO.RRM(x, 0.05, 0.9, wk), 0.02; rtol = 1e-12)
     @test isapprox(PO.RRM_worst_case(x, 0.05, 0.9, wk), [0, 1, 0, 0]; atol = 1e-12)
 end
+
+@testset "The level of a tail measure on the finite losses" begin
+    # Ten probabilities of 0.1 round by at most a few units, and a level above one by more is
+    # no rounding.
+    p = fill(0.1, 10)
+    @test PO.finite_loss_level(0.5, 0.4, p) == 0.5
+    @test PO.finite_loss_level(1.0, 0.8, p) == 1.0
+    @test PO.finite_loss_level(0.8 / sum(p[1:8]), 0.8, p) == 1.0
+    @test isnothing(PO.finite_loss_level(1.01, 0.808, p))
+end

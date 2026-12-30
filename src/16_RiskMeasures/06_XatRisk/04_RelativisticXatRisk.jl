@@ -247,8 +247,9 @@ Return the Worst-Case Distribution of the Relativistic Value-at-Risk on the fini
 # Algorithm
 
  1. Take the indices `F` of the finite losses and their probability `P`.
- 2. When `alpha` is larger than `P`, no distribution of the ball avoids the loss of ``-\\infty``, and the measure is ``-\\infty``. Return `nothing`.
- 3. Otherwise, find the distribution on the finite losses with [`relativistic_rows`](@ref), with the product `T` times the probability of the losses of ``-\\infty``.
+ 2. Take the level `alpha / P` with [`finite_loss_level`](@ref), which gives one to a level that is above one by rounding alone. When the level is larger than one, no distribution of the ball avoids the loss of ``-\\infty``, and the measure is ``-\\infty``. Return `nothing`.
+ 3. When the level is one, the ball holds `pr[F] / P` alone. Return that distribution.
+ 4. Otherwise, find the distribution on the finite losses with [`relativistic_rows`](@ref), with the product `T` times the probability of the losses of ``-\\infty``.
 
 # Arguments
 
@@ -266,13 +267,19 @@ Return the Worst-Case Distribution of the Relativistic Value-at-Risk on the fini
 
   - [`RRM`](@ref)
   - [`relativistic_rows`](@ref)
+  - [`finite_loss_level`](@ref)
   - [`finite_loss_value`](@ref)
 """
 function relativistic_finite_rows(L::VecNum, pr::VecNum, alpha::Number, kappa::Number,
                                   T::Number)
     F = findall(isfinite, L)
-    if alpha > sum(view(pr, F))
+    P = sum(view(pr, F))
+    a = finite_loss_level(alpha / P, alpha, pr)
+    if isnothing(a)
         return nothing
+    end
+    if isone(a)
+        return view(pr, F) / P, F
     end
     pinf = sum(pr[i] for i in eachindex(L, pr) if isinf(L[i]))
     return relativistic_rows(view(L, F), view(pr, F), alpha, kappa, T, T * pinf), F
