@@ -270,7 +270,9 @@ end
 
 Choose the active mask that one fit reads to derive its Coverage Universe.
 
-A caller gives the active mask in one of two forms. An Asset Panel holds it, `observations × assets` whatever `dims` says. A matrix call gives it as the `amsk` keyword, of the shape of `X`. Both forms state the same thing, so a plain moment estimator must reach the same Coverage Universe from each. The keyword takes the place of the mask of the panel when the caller gives both, as it does on the route of a mask-aware estimator in [`coverage_panel_moment`](@ref), where the keyword comes after the mask of the panel.
+A caller gives the active mask in one of two forms. An Asset Panel holds it, `observations × assets` whatever `dims` says. A matrix call gives it as the `amsk` keyword, of the shape of `X`. Both forms state the same thing, so a plain moment estimator must reach the same Coverage Universe from each.
+
+The keyword takes the place of the mask of the panel when the caller gives both. The keyword `nothing` states no mask, so the mask of the panel stays. [`stated_mask`](@ref) is the same rule on the route of a mask-aware estimator.
 
 # Arguments
 
@@ -287,6 +289,7 @@ A caller gives the active mask in one of two forms. An Asset Panel holds it, `ob
 
   - [`coverage_mask`](@ref)
   - [`coverage_reduction`](@ref)
+  - [`stated_mask`](@ref)
   - [`AssetPanel`](@ref)
 """
 function coverage_mask_source(pnl::Option{<:AssetPanel}, ::Nothing, ::Int)
@@ -1148,6 +1151,40 @@ function panel_moment_masks(pnl::AssetPanel)
     return pnl.amsk, pnl.emsk
 end
 """
+    stated_mask(mask::Nothing, own::Option{<:AbstractMatrix{<:Bool}}, dims::Int)
+        -> Option{<:AbstractMatrix{<:Bool}}
+    stated_mask(mask::AbstractMatrix{<:Bool}, own::Option{<:AbstractMatrix{<:Bool}},
+                dims::Int) -> AbstractMatrix{<:Bool}
+
+Choose between a universe mask that the caller states as a keyword and the mask of the Asset Panel.
+
+The keyword `nothing` states no mask, so the mask of the panel stays. A caller that wants a fit with no mask passes no panel.
+
+# Arguments
+
+  - `mask`: The mask of the caller, with the orientation of the returns, or `nothing`.
+  - `own`: The mask of the panel, `observations × assets` whatever `dims` says, or `nothing`.
+  - $(arg_dict[:dims])
+
+# Returns
+
+  - `mask::Option{<:AbstractMatrix{<:Bool}}`: The mask of the caller when it is not `nothing`, and otherwise the mask of the panel, turned to the orientation of the returns.
+
+# Related
+
+  - [`active_mask_moment`](@ref)
+  - [`universe_mask_moment`](@ref)
+  - [`coverage_mask_source`](@ref)
+  - [`dims_oriented`](@ref)
+"""
+function stated_mask(::Nothing, own::Option{<:AbstractMatrix{<:Bool}}, dims::Int)
+    return dims_oriented(dims, own)
+end
+function stated_mask(mask::AbstractMatrix{<:Bool}, ::Option{<:AbstractMatrix{<:Bool}},
+                     ::Int)
+    return mask
+end
+"""
     coverage_series_frame(X::MatNum, pnl::Option{<:AssetPanel},
                           amsk::Option{<:AbstractMatrix{<:Bool}} = nothing) -> Tuple
 
@@ -1161,7 +1198,7 @@ A variance divides, so the frame takes the element type of `X`. A `Float32` samp
 
 # Algorithm
 
- 1. Take `amsk`. When it is `nothing`, read the active mask of `pnl` with [`panel_moment_masks`](@ref).
+ 1. Choose between `amsk` and the active mask of `pnl` with [`stated_mask`](@ref).
  2. Check that the mask has the size of `X` when it is not `nothing`.
  3. Allocate an array of the size of `X` with the element type `eltype(X)`, and give it to [`coverage_nan_frame`](@ref), which refuses a type with no `NaN` and returns `val`, the array filled with `NaN`.
 
@@ -1182,12 +1219,13 @@ A variance divides, so the frame takes the element type of `X`. A `Float32` samp
 
 # Related
 
+  - [`stated_mask`](@ref)
   - [`variance_series`](@ref)
   - [`panel_moment_masks`](@ref)
 """
 function coverage_series_frame(X::MatNum, pnl::Option{<:AssetPanel},
                                amsk::Option{<:AbstractMatrix{<:Bool}} = nothing)
-    amsk = isnothing(amsk) ? first(panel_moment_masks(pnl)) : amsk
+    amsk = stated_mask(amsk, first(panel_moment_masks(pnl)), 1)
     @argcheck(isnothing(amsk) || size(amsk) == size(X),
               DimensionMismatch("a variance series pairs row t of the active mask with row t of the returns matrix, so the two must be the same size, got $(size(X)) for X, oriented to observations × assets, against $(isnothing(amsk) ? nothing : size(amsk)) for the active mask, which is the keyword `amsk` or `pnl.amsk`"))
     val = coverage_nan_frame(similar(X, eltype(X), size(X)))
@@ -1482,7 +1520,7 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-[`CoveragePolicy`](@ref) method of [`coverage_panel_moment`](@ref), the available-case route. It gives the estimator the whole window and the active mask of the panel, turned to the orientation of `X`, and the estimator writes its own frame.
+[`CoveragePolicy`](@ref) method of [`coverage_panel_moment`](@ref), the available-case route. It gives the estimator the whole window and the active mask of the panel, turned to the orientation of `X`, and the estimator writes its own frame. A keyword `amsk` that is not `nothing` takes the place of the mask of the panel, see [`active_mask_moment`](@ref).
 
 # Related
 
@@ -1493,8 +1531,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 function coverage_panel_moment(f::F, est, ::CoveragePolicy, X::MatNum,
                                pnl::Option{<:AssetPanel}, ::E; dims::Int = 1,
                                kwargs...) where {F, E}
-    amsk, _ = dims_oriented(dims, panel_moment_masks(pnl)...)
-    return f(est, X; dims = dims, amsk = amsk, kwargs...)
+    return active_mask_moment(f, est, X, pnl; dims = dims, kwargs...)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1693,8 +1730,6 @@ function variance_series(ce::Union{Covariance{<:Any, <:Any, <:Any, <:Any, <:Cove
     kw = dims_oriented_keywords(dims; kwargs...)
     assert_keyword_rows(X, 1; kw...)
     val, amsk = coverage_series_frame(X, pnl, get(kw, :amsk, nothing))
-    # A stated `nothing` turns the mask of the panel off, as it does in the panel method of `var`.
-    amsk = get(kw, :amsk, amsk)
     kw = Base.structdiff(kw, NamedTuple{(:amsk,)})
     for t in axes(X, 1)
         val[t, :] = vec(Statistics.var(obs_weights_view(ce, 1:t), view(X, 1:t, :); dims = 1,

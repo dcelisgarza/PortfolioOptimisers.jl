@@ -490,13 +490,12 @@ This estimator reads the active mask of the panel itself, so it overrides the re
 # Related
 
   - [`ExpWeightedVariance`](@ref)
-  - [`panel_moment_masks`](@ref)
+  - [`active_mask_moment`](@ref)
   - [`Statistics.var(ce::AbstractCovarianceEstimator, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)`](@ref)
 """
 function Statistics.var(ce::ExpWeightedVariance, X::MatNum, pnl::Option{<:AssetPanel};
                         dims::Int = 1, kwargs...)
-    amsk, _ = dims_oriented(dims, panel_moment_masks(pnl)...)
-    return Statistics.var(ce, X; dims = dims, amsk = amsk, kwargs...)
+    return active_mask_moment(Statistics.var, ce, X, pnl; dims = dims, kwargs...)
 end
 """
     Statistics.std(
@@ -530,8 +529,7 @@ This is the square root of the variance of the same call, and it reads the panel
 """
 function Statistics.std(ce::ExpWeightedVariance, X::MatNum, pnl::Option{<:AssetPanel};
                         dims::Int = 1, kwargs...)
-    amsk, _ = dims_oriented(dims, panel_moment_masks(pnl)...)
-    return Statistics.std(ce, X; dims = dims, amsk = amsk, kwargs...)
+    return active_mask_moment(Statistics.std, ce, X, pnl; dims = dims, kwargs...)
 end
 """
     variance_series(
@@ -567,8 +565,7 @@ This is the variance of the same call, read after each observation, and it reads
 """
 function variance_series(ce::ExpWeightedVariance, X::MatNum, pnl::Option{<:AssetPanel};
                          dims::Int = 1, kwargs...)
-    amsk, _ = dims_oriented(dims, panel_moment_masks(pnl)...)
-    return variance_series(ce, X; dims = dims, amsk = amsk, kwargs...)
+    return active_mask_moment(variance_series, ce, X, pnl; dims = dims, kwargs...)
 end
 """
     partial_fit!(

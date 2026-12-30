@@ -24,5 +24,6 @@ process_observation!(cache::RegimeAdjustedVarianceState, ce::RegimeAdjustedExpWe
 regime_adjusted_variance_pass!
 regime_adjusted_variance
 variance_series(ce::RegimeAdjustedExpWeightedVariance, X::MatNum; dims::Int = 1, emsk::Option{<:AbstractMatrix{<:Bool}} = nothing, amsk::Option{<:AbstractMatrix{<:Bool}} = nothing, kwargs...)
+universe_mask_moment
 Base.copy(x::PortfolioOptimisers.RegimeAdjustedVarianceState)
 ```

@@ -1295,13 +1295,12 @@ This estimator reads an active mask, so it replaces the reduce-and-expand root o
 # Related
 
   - [`ExpWeightedCovariance`](@ref)
-  - [`panel_moment_masks`](@ref)
+  - [`active_mask_moment`](@ref)
   - [`Statistics.cov(ce::AbstractCovarianceEstimator, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)`](@ref)
 """
 function Statistics.cov(ce::ExpWeightedCovariance, X::MatNum, pnl::Option{<:AssetPanel};
                         dims::Int = 1, kwargs...)
-    amsk, _ = dims_oriented(dims, panel_moment_masks(pnl)...)
-    return Statistics.cov(ce, X; dims = dims, amsk = amsk, kwargs...)
+    return active_mask_moment(Statistics.cov, ce, X, pnl; dims = dims, kwargs...)
 end
 """
     Statistics.cor(
@@ -1340,8 +1339,7 @@ This is the covariance of the same call, rescaled to a unit diagonal, and it rea
 """
 function Statistics.cor(ce::ExpWeightedCovariance, X::MatNum, pnl::Option{<:AssetPanel};
                         dims::Int = 1, kwargs...)
-    amsk, _ = dims_oriented(dims, panel_moment_masks(pnl)...)
-    return Statistics.cor(ce, X; dims = dims, amsk = amsk, kwargs...)
+    return active_mask_moment(Statistics.cor, ce, X, pnl; dims = dims, kwargs...)
 end
 """
     Statistics.var(
@@ -1380,8 +1378,7 @@ This is the diagonal of the covariance of the same call, and it reads the active
 """
 function Statistics.var(ce::ExpWeightedCovariance, X::MatNum, pnl::Option{<:AssetPanel};
                         dims::Int = 1, kwargs...)
-    amsk, _ = dims_oriented(dims, panel_moment_masks(pnl)...)
-    return Statistics.var(ce, X; dims = dims, amsk = amsk, kwargs...)
+    return active_mask_moment(Statistics.var, ce, X, pnl; dims = dims, kwargs...)
 end
 """
     Statistics.std(
@@ -1420,8 +1417,7 @@ This is the square root of the diagonal of the covariance of the same call, and 
 """
 function Statistics.std(ce::ExpWeightedCovariance, X::MatNum, pnl::Option{<:AssetPanel};
                         dims::Int = 1, kwargs...)
-    amsk, _ = dims_oriented(dims, panel_moment_masks(pnl)...)
-    return Statistics.std(ce, X; dims = dims, amsk = amsk, kwargs...)
+    return active_mask_moment(Statistics.std, ce, X, pnl; dims = dims, kwargs...)
 end
 """
     variance_series(
@@ -1462,8 +1458,7 @@ This is the diagonal of the covariance of the same call, read after each observa
 """
 function variance_series(ce::ExpWeightedCovariance, X::MatNum, pnl::Option{<:AssetPanel};
                          dims::Int = 1, kwargs...)
-    amsk, _ = dims_oriented(dims, panel_moment_masks(pnl)...)
-    return variance_series(ce, X; dims = dims, amsk = amsk, kwargs...)
+    return active_mask_moment(variance_series, ce, X, pnl; dims = dims, kwargs...)
 end
 """
     partial_fit!(

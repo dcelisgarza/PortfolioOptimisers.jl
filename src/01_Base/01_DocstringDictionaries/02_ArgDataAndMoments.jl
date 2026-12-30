@@ -263,7 +263,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :pf_buffer_M => "`M`: Backing matrix of the estimation mask, of the shape of `X`, or `nothing` when the buffer records none. It is the second per-observation mask the batch verbs take, it is carried on the same terms as `A`, and only the two regime-adjusted families read it.",#
                  :pf_active_mask => "`amsk`: The active mask of the block, of the shape of `X`, or `nothing`. A buffer records it for every observation it holds or for none of them.",#
                  :pf_estimation_mask => "`emsk`: The estimation mask of the block, of the shape of `X`, or `nothing`. It is carried on the same terms as `amsk`.",#
-                 :cvg_active_mask => "`amsk`: The active mask of `X`, of the shape of `X`, or `nothing`. When it is not `nothing`, it takes the place of the active mask of `pnl`.",#
+                 :cvg_active_mask => "`amsk`: The active mask of `X`, of the shape of `X`, or `nothing`. When it is not `nothing`, it takes the place of the active mask of `pnl`. When it is `nothing`, the call reads the active mask of `pnl`.",#
                  :robust_fits => "`robust_fits`: A [`RobustFitRecord`](@ref) that makes this call and the read of the location share one robust fit, or `nothing`.",#
                  # The price gap fill.
                  :strict_span => "`strict`: If `true`, a window with a gap from a `PricesResult` that states no Listing Span raises an `ArgumentError`. If `false`, it issues a warning.",#

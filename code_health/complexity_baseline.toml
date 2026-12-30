@@ -143,7 +143,7 @@ commit = "051788e0b4"
 "src/05_Moments/26_Windowed/06_WindowedPreamble.jl" = { cyc = 7, cog = 8, arg = 8, macros = [] }
 "src/05_Moments/27_MedianExpectedReturns.jl" = { cyc = 2, cog = 1, arg = 4, macros = ["@propagatable"] }
 "src/05_Moments/28_CustomValueExpectedReturns.jl" = { cyc = 1, cog = 1, arg = 4, macros = [] }
-"src/05_Moments/29_ExpWeighted/01_ExpWeightedExpectedReturns.jl" = { cyc = 5, cog = 7, arg = 6, macros = [] }
+"src/05_Moments/29_ExpWeighted/01_ExpWeightedExpectedReturns.jl" = { cyc = 5, cog = 7, arg = 7, macros = [] }
 "src/05_Moments/29_ExpWeighted/02_ExpWeightedVariance.jl" = { cyc = 5, cog = 7, arg = 6, macros = [] }
 "src/05_Moments/29_ExpWeighted/03_ExpWeightedCovariance.jl" = { cyc = 5, cog = 7, arg = 6, macros = [] }
 "src/05_Moments/29_ExpWeighted/04_ExpWeightedCentring.jl" = { cyc = 4, cog = 6, arg = 8, macros = [] }
