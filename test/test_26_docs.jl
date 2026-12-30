@@ -25,7 +25,9 @@ end
 #=
 The docs build stops at an `@ref` whose name no longer exists, after it ran every example. A
 rename breaks such a link in a past section of the migration guide, which keeps the old name. The
-name then stays as plain code. The docstrings and the generated pages are outside this check.
+name then stays as plain code. A docstring under `src/` breaks the build in the same way, when a
+sentence still links a private function that a later commit replaced. The generated pages are outside
+this check.
 =#
 @testset "each name that a page links exists" begin
     using PortfolioOptimisers, Test
@@ -39,19 +41,34 @@ name then stays as plain code. The docstrings and the generated pages are outsid
         written = dir == "docs/src" ? ".md" : ".jl"
         append!(pages, joinpath.(path, filter(endswith(written), files)))
     end
+    sources = [joinpath(path, file) for (path, _, files) in walkdir(joinpath(root, "src"))
+               for file in files if endswith(file, ".jl")]
+    @test any(endswith("04_WeightFinalisers.jl"), sources)
     # An `@ref` also reaches a heading by its text, such as the page `# WalkForward`.
     headings = Set(m[1] for page in pages if endswith(page, ".md")
                    for m in eachmatch(r"^#+ (\w+)$"m, read(page, String)))
-    dead(text) = [m[1]
-                  for m in eachmatch(r"\[`([A-Za-z_]\w*!?)`\]\(@ref(?: [\w.]+)?\)", text)
-                  if !(isdefined(PortfolioOptimisers, Symbol(m[1])) || m[1] in headings)]
+    # `[`name`](@ref Target)` links the target, and the name is its text.
+    linked(m) = isnothing(m[2]) ? m[1] : last(split(m[2], '.'))
+    dead(text) = [linked(m)
+                  for m in
+                      eachmatch(r"\[`([A-Za-z_]\w*!?)`\]\(@ref(?: ([\w.]+!?))?\)", text)
+                  if !(isdefined(PortfolioOptimisers, Symbol(linked(m))) ||
+                       linked(m) in headings)]
     @test dead("[`MeanRisk`](@ref), [`NoSuchName`](@ref) and `NoSuchName`") ==
           ["NoSuchName"]
     @test dead("[`no_such`](@ref PortfolioOptimisers.no_such)") == ["no_such"]
-    broken = [relpath(page, root) => names for page in pages
-              for names in (dead(read(page, String)),) if !isempty(names)]
+    @test isempty(dead("[`a_field`](@ref MeanRisk)"))
+    # A block comment of a source file holds code that is off, and Documenter does not read it.
+    text(path) =
+        if path in sources
+            replace(read(path, String), r"#=.*?=#"s => "")
+        else
+            read(path, String)
+        end
+    broken = [relpath(path, root) => names for path in [pages; sources]
+              for names in (dead(text(path)),) if !isempty(names)]
     if !isempty(broken)
-        @warn "Pages that link a name that PortfolioOptimisers does not define. Give the new name, or plain code in a past section of the migration guide: $broken"
+        @warn "Pages and docstrings that link a name that PortfolioOptimisers does not define. Give the new name, or plain code in a past section of the migration guide: $broken"
     end
     @test isempty(broken)
 end

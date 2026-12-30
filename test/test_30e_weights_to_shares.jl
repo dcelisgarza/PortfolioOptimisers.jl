@@ -32,7 +32,7 @@ struct NoFoldEx <: PortfolioOptimisers.FLoops.Transducers.Executor end
                  settings = Dict("log_to_console" => false))
 
     @testset "the fields are those of the input, with its defaults" begin
-        fs = filter(f -> !(f in (:w, :prices)), fieldnames(FiniteAllocationInput))
+        fs = filter(f -> !(f in (:w, :prices, :wl)), fieldnames(FiniteAllocationInput))
         @test fieldnames(WeightsToShares) == (:allocator, fs..., :mws, :in_folds)
         @test po.WEIGHTS_TO_SHARES_FIELDS == fs
         s = WeightsToShares()

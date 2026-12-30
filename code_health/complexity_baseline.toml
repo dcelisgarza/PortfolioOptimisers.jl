@@ -5,7 +5,7 @@
 julia = "1.13.6"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "051788e0b4"
+commit = "6399a9f433"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { cyc = 7, cog = 6, arg = 5, macros = [] }
@@ -465,9 +465,10 @@ commit = "051788e0b4"
 "src/17_Optimisation/06_Meta/02_NestedClustered.jl" = { cyc = 8, cog = 9, arg = 16, macros = ["@propagatable"] }
 "src/17_Optimisation/06_Meta/03_Stacking.jl" = { cyc = 10, cog = 12, arg = 16, macros = ["@propagatable"] }
 "src/17_Optimisation/06_Meta/04_SubsetResampling.jl" = { cyc = 7, cog = 7, arg = 16, macros = ["@propagatable"] }
-"src/17_Optimisation/07_FiniteAllocation/01_Base_FiniteAllocation.jl" = { cyc = 8, cog = 7, arg = 9, macros = [] }
+"src/17_Optimisation/07_FiniteAllocation/01_Base_FiniteAllocation.jl" = { cyc = 9, cog = 8, arg = 10, macros = [] }
 "src/17_Optimisation/07_FiniteAllocation/02_DiscreteFiniteAllocation.jl" = { cyc = 6, cog = 9, arg = 11, macros = ["@propagatable"] }
 "src/17_Optimisation/07_FiniteAllocation/03_GreedyFiniteAllocation.jl" = { cyc = 9, cog = 14, arg = 7, macros = ["@propagatable"] }
+"src/17_Optimisation/07_FiniteAllocation/04_WeightRedistribution.jl" = { cyc = 6, cog = 7, arg = 6, macros = [] }
 "src/17_Optimisation/08_RiskMeasureCompatibility.jl" = { cyc = 2, cog = 2, arg = 2, macros = [] }
 "src/17_Optimisation/09_OnlineOptimisation_a.jl" = { cyc = 5, cog = 5, arg = 7, macros = [] }
 "src/17_Optimisation/09_OnlineOptimisation_b.jl" = { cyc = 7, cog = 5, arg = 3, macros = [] }
@@ -493,6 +494,7 @@ commit = "051788e0b4"
 "src/17_Optimisation/13_Blend/02_BlendCandidates.jl" = { cyc = 5, cog = 8, arg = 4, macros = [] }
 "src/17_Optimisation/13_Blend/03_BlendPredictions.jl" = { cyc = 6, cog = 10, arg = 7, macros = [] }
 "src/17_Optimisation/14_LevelledWeightProgramme.jl" = { cyc = 9, cog = 11, arg = 10, macros = [] }
+"src/17_Optimisation/15_MovedWeightLevels.jl" = { cyc = 7, cog = 8, arg = 5, macros = [] }
 "src/18_ExpectedReturns/01_ExpectedReturns.jl" = { cyc = 3, cog = 4, arg = 9, macros = ["@propagatable"] }
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { cyc = 2, cog = 1, arg = 7, macros = [] }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { cyc = 8, cog = 10, arg = 30, macros = [] }
