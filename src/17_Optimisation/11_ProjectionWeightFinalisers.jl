@@ -415,7 +415,11 @@ function moved_weight_levels(::EntropicWeightFinaliser, wb::WeightBounds, w0::Ve
     # Under a negative lower bound the finaliser gives the Euclidean projection.
     lb = geometry_weight_bounds(EntropicProjection(), wb).lb
     entropic = isnothing(lb) || all(x -> x >= zero(x), lb)
-    return entropic ? bounded_weight_levels(wb, w0, w, wl) : nothing
+    return if entropic
+        bounded_weight_levels(wb, w0, w, wl)
+    else
+        euclidean_weight_levels(wb, w0, w, wl)
+    end
 end
 function opt_weight_bounds(wf::IterativeWeightFinaliser, wb::WeightBounds, w::VecNum,
                            ::Any...)
