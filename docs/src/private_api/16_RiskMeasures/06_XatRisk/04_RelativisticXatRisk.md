@@ -15,6 +15,8 @@ relativistic_rows
 relativistic_finite_rows
 relativistic_level
 relativistic_log_ratio
+relativistic_move
+relativistic_bounds
 relativistic_shift
 relativistic_condition
 ```
