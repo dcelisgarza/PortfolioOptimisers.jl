@@ -837,7 +837,7 @@ end
 @testset "JuMP model assembly (solver-free)" begin
     using Test, PortfolioOptimisers, CSV, TimeSeries, Clarabel, JuMP
     PO = PortfolioOptimisers
-    rd = prices_to_returns(TimeArray(CSV.File(joinpath(@__DIR__, "./assets/SP500.csv.gz"));
+    rd = prices_to_returns(TimeArray(CSV.File(exampledata("SP500.csv.gz"));
                                      timestamp = :Date)[(end - 252):end])
     slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
                  check_sol = (; allow_local = true, allow_almost = true),
@@ -1127,7 +1127,7 @@ struct InertConstraint <: PO.AbstractCustomJuMPConstraint end
 struct InertObjective <: PO.AbstractCustomJuMPObjective end
 
 @testset "custom JuMP objective/constraint hooks" begin
-    rd = prices_to_returns(TimeArray(CSV.File(joinpath(@__DIR__, "./assets/SP500.csv.gz"));
+    rd = prices_to_returns(TimeArray(CSV.File(exampledata("SP500.csv.gz"));
                                      timestamp = :Date)[(end - 252):end])
     pr = prior(EmpiricalPrior(), rd)
     slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,

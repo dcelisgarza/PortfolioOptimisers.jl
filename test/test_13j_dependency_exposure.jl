@@ -2,7 +2,7 @@
 The Dependency Exposure (#2173, map #2162), at parity with the oracle at v1.14.4. The generator
 of the stored cases is in the parity folder `graph2162/dep2173`, with a README.
 
-Every stored case is `test/assets/Parity_Dep_<Case>_<Output>.csv.gz`. An exposure is one row
+Every stored case is `Parity_Dep_<Case>_<Output>.csv.gz`. An exposure is one row
 for each (row of weights, node) in the oracle's index order, with the columns weight, direct,
 indirect and total.
 

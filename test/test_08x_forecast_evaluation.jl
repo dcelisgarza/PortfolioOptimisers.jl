@@ -5373,7 +5373,7 @@ output, on the fixture of that file. The oracle scores the same forecast history
 history and the same estimation mask through its own public evaluation, so the forecast itself is
 out of the comparison: a member's history is at parity since #1386.
 
-Every stored case under `test/assets/Parity_ForecastEvaluation_<Case>_<Output>.csv.gz` is the
+Every stored case `Parity_ForecastEvaluation_<Case>_<Output>.csv.gz` is the
 oracle output of one row of `FE_CASES`:
 
   - `Series`: one row per oracle date, the date, the Spearman and the Pearson coefficient, the

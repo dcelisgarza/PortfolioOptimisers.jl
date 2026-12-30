@@ -1,7 +1,7 @@
 @testset "Phylogeny tests" begin
     using PortfolioOptimisers, Test, Clustering, CSV, DataFrames, TimeSeries, StableRNGs,
           StatsBase, SparseArrays, LinearAlgebra, Clarabel
-    rd = prices_to_returns(TimeArray(CSV.File(joinpath(@__DIR__, "./assets/SP500.csv.gz"));
+    rd = prices_to_returns(TimeArray(CSV.File(exampledata("SP500.csv.gz"));
                                      timestamp = :Date)[(end - 252):end])
     pr = prior(EmpiricalPrior(), rd)
     wt = pweights(fill(inv(size(pr.X, 1)), size(pr.X, 1)))
@@ -1346,8 +1346,8 @@
         ces = [BetweennessCentrality(), ClosenessCentrality(), DegreeCentrality(),
                EigenvectorCentrality(), KatzCentrality(), Pagerank(), RadialityCentrality(),
                StressCentrality()]
-        df1 = CSV.read(joinpath(@__DIR__, "./assets/Centrality1.csv.gz"), DataFrame)
-        df2 = CSV.read(joinpath(@__DIR__, "./assets/AverageCentrality1.csv.gz"), DataFrame)
+        df1 = CSV.read(testdata("Centrality1.csv.gz"), DataFrame)
+        df2 = CSV.read(testdata("AverageCentrality1.csv.gz"), DataFrame)
         w = fill(inv(20), 20)
         for (i, ce) in enumerate(ces)
             v1 = centrality_vector(CentralityEstimator(; ct = ce), pr)
@@ -1372,7 +1372,7 @@
         end
     end
     @testset "Phylogeny matrix" begin
-        df = CSV.read(joinpath(@__DIR__, "./assets/PhylogenyMatrix1.csv.gz"), DataFrame)
+        df = CSV.read(testdata("PhylogenyMatrix1.csv.gz"), DataFrame)
         for i in 1:8
             A = phylogeny_matrix(NetworkEstimator(; sep = HopCount(; n = i)), pr)
             @test A === phylogeny_matrix(A)
@@ -1385,7 +1385,7 @@
             @test res
         end
 
-        df = CSV.read(joinpath(@__DIR__, "./assets/PhylogenyMatrix2.csv.gz"), DataFrame)
+        df = CSV.read(testdata("PhylogenyMatrix2.csv.gz"), DataFrame)
         for i in 1:5
             A = phylogeny_matrix(NetworkEstimator(; sep = HopCount(; n = i),
                                                   graph = MaximumDistanceSimilarity()), pr).X
@@ -1397,7 +1397,7 @@
             @test res
         end
 
-        df = CSV.read(joinpath(@__DIR__, "./assets/PhylogenyMatrix3.csv.gz"), DataFrame)
+        df = CSV.read(testdata("PhylogenyMatrix3.csv.gz"), DataFrame)
         A = phylogeny_matrix(ClustersEstimator(), pr).X
         @test isapprox(vec(A), df[!, 1])
 
@@ -1415,7 +1415,7 @@
         @test A1 == A2
         @test A1 == A3
 
-        df = CSV.read(joinpath(@__DIR__, "./assets/PhylogenyMatrix4.csv.gz"), DataFrame)
+        df = CSV.read(testdata("PhylogenyMatrix4.csv.gz"), DataFrame)
         A = phylogeny_matrix(ClustersEstimator(;
                                                alg = KMeansAlgorithm(; rng = StableRNG(420),
                                                                      kwargs = (;
@@ -1546,7 +1546,7 @@
         end
     end
     # Issue #511. This testset and the `LoGo` testset below sat inside a `#=` … `=#` from
-    # commit 2e3a993bf4 until now, and the fixture they read, `assets/asset_prices.csv`,
+    # commit 2e3a993bf4 until now, and the fixture they read, `asset_prices.csv`,
     # never reached the repository. Both are rebuilt here on the file's own SP500 window.
     #
     # Every `_t` value below was re-recorded from a run of this code. A re-recorded value
@@ -1839,7 +1839,7 @@
         for (sim, file) in
             ((MaximumDistanceSimilarity(), "LoGo-MaximumDistanceSimilarity.csv.gz"),
              (ExponentialSimilarity(), "LoGo-ExponentialSimilarity.csv.gz"))
-            logo_t = CSV.read(joinpath(@__DIR__, "./assets/", file), DataFrame)
+            logo_t = CSV.read(testdata(file), DataFrame)
             for i in eachindex(des)
                 sigma1 = copy(sigma)
                 sigma2 = copy(sigma)
@@ -2385,7 +2385,7 @@ struct UndeclaredCentrality <: PortfolioOptimisers.AbstractCentralityAlgorithm e
     G = PortfolioOptimisers.Graphs
     SWG = PortfolioOptimisers.SimpleWeightedGraphs
 
-    rd = prices_to_returns(TimeArray(CSV.File(joinpath(@__DIR__, "./assets/SP500.csv.gz"));
+    rd = prices_to_returns(TimeArray(CSV.File(exampledata("SP500.csv.gz"));
                                      timestamp = :Date)[(end - 252):end])
     X = prior(EmpiricalPrior(), rd).X
     nte_t = NetworkEstimator()                                       # tree branch
@@ -2654,7 +2654,7 @@ on every source, and nothing warns and nothing goes inert.
     PO = PortfolioOptimisers
     G = PortfolioOptimisers.Graphs
 
-    rd = prices_to_returns(TimeArray(CSV.File(joinpath(@__DIR__, "./assets/SP500.csv.gz"));
+    rd = prices_to_returns(TimeArray(CSV.File(exampledata("SP500.csv.gz"));
                                      timestamp = :Date)[(end - 252):end])
     X = prior(EmpiricalPrior(), rd).X
     nte_t = NetworkEstimator()                                       # tree branch
@@ -2849,7 +2849,7 @@ end
 
 @testset "A separation budget may be a rule" begin
     using PortfolioOptimisers, Test, CSV, DataFrames, TimeSeries, LinearAlgebra
-    rd = prices_to_returns(TimeArray(CSV.File(joinpath(@__DIR__, "./assets/SP500.csv.gz"));
+    rd = prices_to_returns(TimeArray(CSV.File(exampledata("SP500.csv.gz"));
                                      timestamp = :Date)[(end - 252):end])
     pr = prior(EmpiricalPrior(), rd)
     X = pr.X
@@ -3705,8 +3705,7 @@ end
           SparseArrays, LinearAlgebra
 
     PO470 = PortfolioOptimisers
-    rd470 = prices_to_returns(TimeArray(CSV.File(joinpath(@__DIR__,
-                                                          "./assets/SP500.csv.gz"));
+    rd470 = prices_to_returns(TimeArray(CSV.File(exampledata("SP500.csv.gz"));
                                         timestamp = :Date)[(end - 252):end])
     X470 = rd470.X
     ce470 = PortfolioOptimisersCovariance()
@@ -4101,7 +4100,7 @@ end
           SparseArrays, LinearAlgebra
 
     PO470b = PortfolioOptimisers
-    rd = prices_to_returns(TimeArray(CSV.File(joinpath(@__DIR__, "./assets/SP500.csv.gz"));
+    rd = prices_to_returns(TimeArray(CSV.File(exampledata("SP500.csv.gz"));
                                      timestamp = :Date)[(end - 252):end])
     X = rd.X
     rho = PO470b.cor(PortfolioOptimisersCovariance(), X)
@@ -4224,8 +4223,7 @@ Defined at top level because a `@testset` body becomes a function.
     PO472 = PortfolioOptimisers
     Gr472 = PortfolioOptimisers.Graphs
     cc = PortfolioOptimisers.calc_centrality
-    rd472 = prices_to_returns(TimeArray(CSV.File(joinpath(@__DIR__,
-                                                          "./assets/SP500.csv.gz"));
+    rd472 = prices_to_returns(TimeArray(CSV.File(exampledata("SP500.csv.gz"));
                                         timestamp = :Date)[(end - 252):end])
     Xt = prior(EmpiricalPrior(), rd472).X
 

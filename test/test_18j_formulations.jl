@@ -410,9 +410,7 @@ end
                                                mean_distance = InequalityBrownianDistanceVariance()),
                   opt = opt)
     res11 = optimise(mr)
-    @test isapprox(res9.w,
-                   CSV.read(joinpath(@__DIR__, "./assets/MeanRiskBDV.csv.gz"), DataFrame)[!,
-                                                                                          1],
+    @test isapprox(res9.w, CSV.read(testdata("MeanRiskBDV.csv.gz"), DataFrame)[!, 1],
                    rtol = 5e-4)
     @test isapprox(res9.w, res10.w; rtol = 5e-4)
     @test isapprox(res9.w, res11.w; rtol = 1e-3)

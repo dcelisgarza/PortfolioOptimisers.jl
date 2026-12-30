@@ -1,0 +1,7 @@
+[testdata]
+git-tree-sha1 = "931bc423dcf6603f5ecc45f5496a384698e2773b"
+lazy = true
+
+    [[testdata.download]]
+    sha256 = "e49ce88ebbe6712f051d21c2b138524b2aa9303a6eef244d88ea1942ffcf9bbe"
+    url = "https://github.com/dcelisgarza/PortfolioOptimisers.jl/releases/download/data/test/testdata-931bc423dcf6603f5ecc45f5496a384698e2773b.tar.gz"

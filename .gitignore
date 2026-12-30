@@ -26,6 +26,11 @@ node_modules
 *.CondaPkg/*
 /docs/.CondaPkg/*
 /test/.CondaPkg/*
+# `test/pack_testdata.jl` unpacks the reference data of the tests into the folder, and writes the
+# archive beside it. The archive is a file of the release `data/test`, and never a file of the
+# repository. #3218.
+/test/_testdata/
+/test/testdata-*.tar.gz
 /docs/node_modules/*
 /docs/package-lock.json
 .venv/

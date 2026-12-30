@@ -7,7 +7,7 @@ exponentially weighted covariance of half-life 20 with a warm-up of 10 observati
 assumes centred, so our location is zero and the oracle's kernel, which centres nothing, reads the
 same test rows. The target is the horizon return, which is the oracle's.
 
-Every stored case under `test/assets/Parity_CovarianceForecastEvaluation_<Case>_<Output>.csv.gz`
+Every stored case `Parity_CovarianceForecastEvaluation_<Case>_<Output>.csv.gz`
 is the oracle output of one row of `CE_CASES`:
 
   - `Steps`: one row per oracle step, the first test row, the count of active assets, the squared
@@ -175,8 +175,8 @@ Each figure is the rolling form of `covariance_forecast_summary`: point t reads 
 window that scored, with the weights the summary gives them. So a window as wide as the run ends
 at the number of the summary, and the first testset pins that identity on every series.
 
-THE PARITY. Every stored case under
-`test/assets/Parity_CovarianceForecastPlots_<Case>_<Figure>.csv.gz` holds the traces of one oracle
+THE PARITY. Every stored case
+`Parity_CovarianceForecastPlots_<Case>_<Figure>.csv.gz` holds the traces of one oracle
 figure: the first column is the first test row of each point, and each next column is one trace.
 A band is two traces, the upper edge and then the lower edge, after its line. The oracle drew
 each figure from our own per-step diagnostics, which `test_24e_parity_covariance_forecast_evaluation.jl`

@@ -44,10 +44,12 @@ covariance of two unrelated assets, carries a relative round-off far above that 
 `scale = :array` measures each cell against the largest entry instead, and a test that uses it
 says why.
 
-**The storage.** A stored oracle output is `test/assets/Parity_<Unit>_<Case>_<Output>.csv.gz`, with
-a header row `x1, x2, …`. `Unit` is the Julia name of the unit under test, `Case` names the
-fixture and the configuration, and `Output` names the field of the result. The test of each stored
-case states in one sentence how the case was made: the fixture, the configuration, and the output.
+**The storage.** A stored oracle output is the file `Parity_<Unit>_<Case>_<Output>.csv.gz` of the
+test data, with a header row `x1, x2, …`. `test/testdata.jl` states where the test data live, and
+`test/pack_testdata.jl` how to add a file to them. `Unit` is the Julia name of the unit under test,
+`Case` names the fixture and the configuration, and `Output` names the field of the result. The test
+of each stored case states in one sentence how the case was made: the fixture, the configuration,
+and the output.
 =#
 using Statistics
 
@@ -342,14 +344,16 @@ function parity_compare(a::AbstractArray, b::AbstractArray; rtol::Real = 1e-12,
 end
 
 """
-    parity_asset(unit, case, output; dir) -> String
+    parity_asset(unit, case, output; dir = nothing) -> String
 
-The path of the stored oracle output `Parity_<unit>_<case>_<output>.csv.gz` under `dir`,
-`test/assets` by default.
+The path of the stored oracle output `Parity_<unit>_<case>_<output>.csv.gz` of the test data, where a
+name that the archive does not have is an error. With a folder `dir`, the path is in that folder, and
+the file need not exist: `parity_store` writes a new one there.
 """
 function parity_asset(unit::AbstractString, case::AbstractString, output::AbstractString;
-                      dir::AbstractString = joinpath(@__DIR__, "assets"))
-    return joinpath(dir, "Parity_$(unit)_$(case)_$(output).csv.gz")
+                      dir::Union{Nothing, AbstractString} = nothing)
+    name = "Parity_$(unit)_$(case)_$(output).csv.gz"
+    return isnothing(dir) ? testdata(name) : joinpath(dir, name)
 end
 
 """
@@ -365,11 +369,11 @@ function parity_store(path::AbstractString, A::AbstractVecOrMat)
 end
 
 """
-    parity_load(unit, case, output; dir) -> Matrix{Float64}
+    parity_load(unit, case, output; dir = nothing) -> Matrix{Float64}
 
 Read the stored oracle output of [`parity_asset`](@ref).
 """
 function parity_load(unit::AbstractString, case::AbstractString, output::AbstractString;
-                     dir::AbstractString = joinpath(@__DIR__, "assets"))
+                     dir::Union{Nothing, AbstractString} = nothing)
     return parity_read(parity_asset(unit, case, output; dir = dir); header = true)
 end

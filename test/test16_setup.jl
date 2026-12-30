@@ -4,11 +4,9 @@
 using Test, PortfolioOptimisers, DataFrames, CSV, TimeSeries, Clarabel, StatsBase, JuMP,
       Pajarito, HiGHS
 rd = prices_to_returns(price_ingestion(PriceIngestion(),
-                                       TimeArray(CSV.File(joinpath(@__DIR__,
-                                                                   "./assets/SP500.csv.gz"));
+                                       TimeArray(CSV.File(exampledata("SP500.csv.gz"));
                                                  timestamp = :Date)[(end - 252):end];
-                                       F = TimeArray(CSV.File(joinpath(@__DIR__,
-                                                                       "./assets/Factors.csv.gz"));
+                                       F = TimeArray(CSV.File(exampledata("Factors.csv.gz"));
                                                      timestamp = :Date)[(end - 252):end]))
 slv = [Solver(; name = :clarabel6, solver = Clarabel.Optimizer,
               check_sol = (; allow_local = true, allow_almost = true),

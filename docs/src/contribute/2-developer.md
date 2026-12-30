@@ -76,6 +76,8 @@ pkg> activate .
 pkg> test
 ```
 
+The first run downloads the reference data of the tests, an archive of about 15 MB that an install of the package does not download. A new or a changed file of reference data goes into that archive, and the section *Test Data* of `.github/instructions/julia-test-writing.instructions.md` gives the steps. In a pull request from a fork, say that the data changed: the maintainer uploads the archive.
+
 ## Working on a new issue
 
 We try to keep a linear history in this repo, so it is important to keep your branches up-to-date.
