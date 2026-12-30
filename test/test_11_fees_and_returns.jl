@@ -2,7 +2,7 @@ using JuMP: JuMP
 include(joinpath(@__DIR__, "parity_harness.jl"))
 @testset "Fees" begin
     using PortfolioOptimisers, Test, DataFrames, TimeSeries, CSV, Clarabel, HiGHS
-    X = TimeArray(CSV.File(joinpath(@__DIR__, "./assets/SP500.csv.gz")); timestamp = :Date)[(end - 252):end]
+    X = TimeArray(CSV.File(exampledata("SP500.csv.gz")); timestamp = :Date)[(end - 252):end]
     rd = prices_to_returns(X)
     pr = prior(EmpiricalPrior(), rd)
     rf = 4.2 / 100 / 252
@@ -66,7 +66,7 @@ include(joinpath(@__DIR__, "parity_harness.jl"))
         return fee
     end
     @testset "Fees" begin
-        df = CSV.read(joinpath(@__DIR__, "./assets/Fees.csv.gz"), DataFrame)
+        df = CSV.read(testdata("Fees.csv.gz"), DataFrame)
         f1s = [0.02002313426946848, 0.12149580659357644]
         for (i, fe) in pairs(fes)
             res_mip = optimise(da,

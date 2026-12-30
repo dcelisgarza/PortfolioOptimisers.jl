@@ -1,0 +1,104 @@
+name: Decision records
+
+# The architecture decision records, `docs/adr/`, and the research notes, `research/`, are on the
+# permanent branch `decisions-and-research` alone, so that `main` holds the library and the download
+# of the package stays small (ADR 0240, #3216).
+#
+# - Each push to `main` merges `main` into the branch, so that an ADR stands beside the code that it
+#   links. `main` holds no file of the two folders, so the merge has no conflict. The branch never
+#   merges into `main`, and `test/test_50_docs_sitemap.jl` refuses its folders there.
+# - After the merge, and on each push of a session to the branch, the job `check` reads the index of
+#   the ADRs and the links of both folders to the files of the branch. A file of `main` that moves
+#   breaks a link of an ADR, and the job names it. Repair the link on the branch.
+#
+# A merge by `GITHUB_TOKEN` starts no workflow, so `check` follows `sync` here. No other workflow
+# names the branch, so a push to it runs no CI of the package.
+
+on:
+  push:
+    branches:
+      - main
+      - decisions-and-research
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A run that waits is replaced by a newer one, which merges the newer `main`.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  BRANCH: decisions-and-research
+
+jobs:
+  sync:
+    name: Merge main into decisions-and-research
+    if: github.repository == 'dcelisgarza/PortfolioOptimisers.jl' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      empty: ${{ steps.merge.outputs.empty }}
+    steps:
+      - name: Merge main
+        id: merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # A branch with no commit of its own does not hold its first commit yet, which restores the
+          # two folders. A merge now would take the folders away until that commit.
+          ahead="$(gh api "repos/$GH_REPO/compare/main...$BRANCH" --jq .ahead_by)"
+          if [ "$ahead" -eq 0 ]; then
+            echo "::notice::$BRANCH has no commit of its own yet, so there is nothing to merge into."
+            echo "empty=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # The server makes the merge. It gives no answer when the branch holds `main`, and the
+          # status 409 on a conflict, which no second try repairs.
+          for try in 1 2 3; do
+            if out="$(gh api "repos/$GH_REPO/merges" -f base="$BRANCH" -f head=main \
+                -f commit_message="Merge main into $BRANCH" --jq .sha 2>&1)"; then
+              echo "${out:-$BRANCH holds main.}"
+              exit 0
+            fi
+            echo "$out"
+            [[ $out != *"HTTP 409"* ]] || break
+            sleep $((try * 10))
+          done
+          echo "::error::main does not merge into $BRANCH. Merge origin/main into a worktree of origin/$BRANCH."
+          exit 1
+
+  check:
+    name: The index and the links of the decision records
+    needs: sync
+    # `sync` is skipped on a push to the branch itself, and its output is then empty.
+    if: >-
+      !cancelled() && needs.sync.result != 'failure' && needs.sync.outputs.empty != 'true' && github.repository == 'dcelisgarza/PortfolioOptimisers.jl'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.BRANCH }}
+          fetch-depth: 0
+      - uses: julia-actions/setup-julia@latest
+        with:
+          version: '1'
+      - name: The index
+        run: julia --startup-file=no .github/adr_index.jl
+      - name: The branch changes nothing outside the two folders
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          base="$(git merge-base origin/main HEAD)"
+          other="$(git diff --name-only "$base" HEAD -- . ':!docs/adr' ':!research')"
+          [ -z "$other" ] || { printf '::error::These files belong on main:\n%s\n' "$other"; exit 1; }
+      - name: The links to files
+        if: ${{ !cancelled() }}
+        uses: lycheeverse/lychee-action@v2
+        with:
+          fail: true
+          args: --offline --config '.lychee.toml' docs/adr research

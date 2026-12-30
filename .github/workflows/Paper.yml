@@ -65,8 +65,21 @@ jobs:
       # listing uses.
       - name: Instantiate environment with development version of the package
         run: julia --color=yes --project=docs -e 'using Pkg; Pkg.instantiate()'
+      # TypstJlyfish 0.1.1 holds Typst_jll at 0.12, which drops text of the references. A JLL
+      # reads a preference for the path of its binary, and Julia reads that preference from an
+      # environment only when its project names the JLL. So the project names Typst_jll too.
       - name: Install TypstJlyfish
-        run: julia --color=yes --project=@jlyfishdoc -e 'using Pkg; Pkg.add("TypstJlyfish")'
+        run: julia --color=yes --project=@jlyfishdoc -e 'using Pkg; Pkg.add(["TypstJlyfish", "Typst_jll"])'
+      # A second environment, with no hold on Typst_jll, resolves the newest Typst.
+      - name: Point TypstJlyfish at the newest Typst
+        run: |
+          julia --color=yes --project=@typst -e 'using Pkg; Pkg.add("Typst_jll")'
+          typst=$(julia --project=@typst -e 'import Typst_jll; print(Typst_jll.typst_path)')
+          env=$(julia --project=@jlyfishdoc -e 'print(dirname(Base.active_project()))')
+          printf "[Typst_jll]\ntypst_path = '%s'\n" "$typst" > "$env/LocalPreferences.toml"
+      - name: Check the version of Typst that TypstJlyfish runs
+        run: >-
+          julia --project=@jlyfishdoc -e 'import TypstJlyfish; out = readchomp(`$(TypstJlyfish.Typst_jll.typst()) --version`); println(out); VersionNumber(split(out)[2]) >= v"0.15" || error("TypstJlyfish runs a Typst older than 0.15")'
       # `recompute: false` keys a cell on its own text, and `main-jlyfish.json` is committed, so a
       # build that kept the cache would render the stored answer and prove nothing. It caches a
       # FAILURE too. Move it aside: the build then recomputes every cell against this checkout,

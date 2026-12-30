@@ -98,15 +98,6 @@ tracked `.jl` files turns the gate red until someone rules on it, and the first 
 ruled on itself."""
 
 [[unmeasured_path]]
-path = "research/"
-reason = """
-Prototypes. They are the subject of the live prototypes-to-seams effort, which will rewrite or \
-delete many of them, and the scheduled job files each offending file at most once ever. An issue \
-against a file that is about to be deleted spends a permanent slot. A prototype is measured on the \
-day it becomes source: moving a file into `src/` faces the entry test of ADR 0074, because an \
-Unmeasured Path holds no row for a rename to pair with."""
-
-[[unmeasured_path]]
 path = ".github/"
 reason = """
 The scripts that the workflows call. They are tooling and not library code, as `code_health/` is."""
@@ -1062,15 +1053,6 @@ path = "src/17_Optimisation/10_OnlinePortfolioSelection/03_OnlinePortfolioSelect
 definition = "online_selection_failure"
 misses = 1
 rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
-
-# #2533: the one-line `pipe_writes` method of the allocation step returns the `Symbol`
-# `:allocation`. `test_30e_weights_to_shares.jl` compares that value, and a mutation of it to
-# `:opt` fails 16 tests, while the line reads 0.
-[[coverage_exemption]]
-path = "src/21_Pipeline/11_WeightsToShares.jl"
-definition = "pipe_writes"
-misses = 1
-rationale = "a-method-whose-body-is-a-symbol-literal"
 
 # #3230: each one-line `counterpart` method returns the `Symbol` of the slot that a slot follows.
 # `test_01c_counterpart_slots.jl` reads each pair through `slot_value`, and compares the result with

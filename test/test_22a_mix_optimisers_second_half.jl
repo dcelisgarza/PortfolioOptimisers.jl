@@ -181,7 +181,7 @@ include(joinpath(@__DIR__, "test22_setup.jl"))
                              MeanRisk(; opt = jopti), InverseVolatility()],
                      opto = SubsetResampling(; subset_size = 0.8, rng = StableRNG(100),
                                              seed = 42, opt = MeanRisk(; opt = jopto)))]
-    df = CSV.read(joinpath(@__DIR__, "./assets/NestedClustered.csv.gz"), DataFrame)
+    df = CSV.read(testdata("NestedClustered.csv.gz"), DataFrame)
     # The loop is split by index over two files, so that each file of the suite runs in
     # about the same time. This file checks one half of `opts`.
     for (i, opt) in collect(enumerate(opts))[(length(opts) ÷ 2 + 1):end]

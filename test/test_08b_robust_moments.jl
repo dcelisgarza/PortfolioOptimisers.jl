@@ -150,7 +150,7 @@ Strictness of observation weight resolution.
 computes an unweighted result, so an `AbstractDynamicWeights` that resolved to `nothing`
 would silently produce a plausible-looking but unweighted answer. It raises instead.
 
-See docs/adr/0043-nothing-observation-weights-means-unweighted-not-unavailable.md and issue
+See ADR 0043 and issue
 #177.
 
 The weight types live at top level because `@testset` expands to a function body, which
@@ -586,7 +586,7 @@ correlation instead. It still runs the volatility model, and still discards it, 
 Three kinds of check run here, and the first two are what catch a drift no invariant sees:
 
   - REFERENCE VALUES, as the rest of the covariance family does it: nine configurations
-    against `assets/ImpliedVolatility.csv.gz`, one flattened covariance per column.
+    against `ImpliedVolatility.csv.gz`, one flattened covariance per column.
 
   - AN INDEPENDENT FIT. The log-linear regression is re-derived here from the normal
     equations through `\`, not through `GLM`, and the two must agree. This is the assertion
@@ -604,7 +604,7 @@ realised volatility, annualised, lifted by a fixed 1.15 volatility risk premium 
 perturbed by a seeded log-normal shock. The result runs from about 9 % to about 120 %
 annualised, and the predicted realised volatilities it produces sit between 0.0093 and
 0.049 daily, which is the range the oracle's own fixture reaches. THE
-RECIPE MUST NOT CHANGE without regenerating `assets/ImpliedVolatility.csv.gz`.
+RECIPE MUST NOT CHANGE without regenerating `ImpliedVolatility.csv.gz`.
 =#
 using PortfolioOptimisers, Statistics, StatsBase
 
@@ -631,11 +631,9 @@ end
           Statistics, LinearAlgebra
 
     rd = prices_to_returns(price_ingestion(PriceIngestion(),
-                                           TimeArray(CSV.File(joinpath(@__DIR__,
-                                                                       "./assets/SP500.csv.gz"));
+                                           TimeArray(CSV.File(exampledata("SP500.csv.gz"));
                                                      timestamp = :Date)[(end - 252):end];
-                                           F = TimeArray(CSV.File(joinpath(@__DIR__,
-                                                                           "./assets/Factors.csv.gz"));
+                                           F = TimeArray(CSV.File(exampledata("Factors.csv.gz"));
                                                          timestamp = :Date)[(end - 252):end]))
     X = rd.X
     T, N = size(X)
@@ -666,7 +664,7 @@ end
     ivpav = collect(range(1.05, 1.35; length = N))
 
     @testset "Reference values" begin
-        # One entry per column of `assets/ImpliedVolatility.csv.gz`, in order.
+        # One entry per column of `ImpliedVolatility.csv.gz`, in order.
         ces = [(ImpliedVolatility(; ppy = 252), (;)),
                (ImpliedVolatility(; ppy = 252,
                                   predictor = ImpliedVolatilityRegression(; window = 30)),
@@ -691,7 +689,7 @@ end
                 (; ivpa = ivpav)),
                (ImpliedVolatility(; ppy = 252, predictor = ImpliedVolatilityPremium(),
                                   ce = KendallCovariance()), (; ivpa = ivpav))]
-        df = CSV.read(joinpath(@__DIR__, "./assets/ImpliedVolatility.csv.gz"), DataFrame)
+        df = CSV.read(testdata("ImpliedVolatility.csv.gz"), DataFrame)
         @test length(ces) == size(df, 2)
         for (i, (ce, kwargs)) in pairs(ces)
             sigma = cov(ce, X; iv = iv, kwargs...)

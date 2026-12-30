@@ -9,5 +9,6 @@ docs/src/capability_catalogue.md
 docs/src/TypeHierarchy.md
 docs/src/api_groups/
 
-# Research notes. They are working documents, not repository documentation.
+# Research notes. They are working documents, not repository documentation. The folder is on the
+# branch `decisions-and-research` alone, and the hook reads this file there too.
 research/

@@ -4,7 +4,7 @@ A Julia portfolio-optimisation library. The library organises the domain as a wo
 
 > data → moments → prior → optimisation → post-processing
 
-A small set of cross-cutting abstractions (Estimator / Algorithm / Result / Factory) is the base of everything else. This file is a glossary and nothing else. It names the concepts and fixes the words for them. The ADRs in `docs/adr/` record the decisions and their reasoning.
+A small set of cross-cutting abstractions (Estimator / Algorithm / Result / Factory) is the base of everything else. This file is a glossary and nothing else. It names the concepts and fixes the words for them. The ADRs, in `docs/adr/` of the branch `decisions-and-research`, record the decisions and their reasoning.
 
 ## 1. Core Abstractions
 

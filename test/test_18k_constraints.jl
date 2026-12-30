@@ -819,8 +819,7 @@ end
 end
 
 @testset "Tracking" begin
-    rdb = prices_to_returns(TimeArray(CSV.File(joinpath(@__DIR__,
-                                                        "./assets/SP500_idx.csv.gz"));
+    rdb = prices_to_returns(TimeArray(CSV.File(exampledata("SP500_idx.csv.gz"));
                                       timestamp = :Date)[(end - 252):end])
     wr = vec(rdb.X)
     opt = JuMPOptimiser(; pe = pr, slv = slv,
@@ -1851,8 +1850,8 @@ end
     # When each asset earns more than the rate, and one of them almost nothing more, the best
     # book is far from that asset. At a constant of 1e4 and a `k` of one half, HiGHS held a
     # sixth asset at 1.2 % of this book, through its integrality tolerance.
-    P = values(TimeArray(CSV.File(joinpath(@__DIR__, "./assets/SP500.csv.gz"));
-                         timestamp = :Date))[2510:2762, :]
+    P = values(TimeArray(CSV.File(exampledata("SP500.csv.gz")); timestamp = :Date))[2510:2762,
+                                                                                    :]
     Xs = P[2:end, :] ./ P[1:(end - 1), :] .- 1
     Xs = Xs .- minimum(mean(Xs; dims = 1)) .+ 1e-7
     prs = prior(EmpiricalPrior(), ReturnsResult(; nx = string.("a", axes(Xs, 2)), X = Xs))

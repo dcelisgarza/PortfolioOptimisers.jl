@@ -4,14 +4,11 @@
 using PortfolioOptimisers, CSV, Test, TimeSeries, Clarabel, DataFrames, StableRNGs,
       Pajarito, HiGHS, JuMP, Clustering, NearestCorrelationMatrix
 rd = prices_to_returns(price_ingestion(PriceIngestion(),
-                                       TimeArray(CSV.File(joinpath(@__DIR__,
-                                                                   "./assets/SP500.csv.gz"));
+                                       TimeArray(CSV.File(exampledata("SP500.csv.gz"));
                                                  timestamp = :Date)[(end - 252):end];
-                                       F = TimeArray(CSV.File(joinpath(@__DIR__,
-                                                                       "./assets/Factors.csv.gz"));
+                                       F = TimeArray(CSV.File(exampledata("Factors.csv.gz"));
                                                      timestamp = :Date)[(end - 252):end],
-                                       B = TimeArray(CSV.File(joinpath(@__DIR__,
-                                                                       "./assets/SP500_idx.csv.gz"));
+                                       B = TimeArray(CSV.File(exampledata("SP500_idx.csv.gz"));
                                                      timestamp = :Date)[(end - 252):end]))
 slv = [Solver(; name = :clarabel1, solver = Clarabel.Optimizer,
               check_sol = (; allow_local = true, allow_almost = true),
@@ -203,7 +200,7 @@ clr = clusterise(ClustersEstimator(), pr)
 # A MIP quantile programme carries one binary per observation, and a range measure carries
 # two blocks of them, so a 253-observation MIP range is out of reach. The MIP range case uses
 # a short window instead, in the way `test18_setup.jl`'s `rd2` serves the expensive measures.
-rd_mip = prices_to_returns(TimeArray(CSV.File(joinpath(@__DIR__, "./assets/SP500.csv.gz"));
+rd_mip = prices_to_returns(TimeArray(CSV.File(exampledata("SP500.csv.gz"));
                                      timestamp = :Date)[(end - 50):end])
 pr_mip = prior(HighOrderPriorEstimator(), rd_mip)
 clr_mip = clusterise(ClustersEstimator(), pr_mip)

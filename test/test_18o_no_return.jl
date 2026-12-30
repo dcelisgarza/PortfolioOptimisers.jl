@@ -115,11 +115,9 @@ end
                                                                 ret = NoReturn())))
     @test isa(res_rrb.retcode, PortfolioOptimisers.OptimisationSuccess)
     rd_f = prices_to_returns(price_ingestion(PriceIngestion(),
-                                             TimeArray(CSV.File(joinpath(@__DIR__,
-                                                                         "./assets/SP500.csv.gz"));
+                                             TimeArray(CSV.File(exampledata("SP500.csv.gz"));
                                                        timestamp = :Date)[(end - 252):end];
-                                             F = TimeArray(CSV.File(joinpath(@__DIR__,
-                                                                             "./assets/Factors.csv.gz"));
+                                             F = TimeArray(CSV.File(exampledata("Factors.csv.gz"));
                                                            timestamp = :Date)[(end - 252):end]))
     pr_f = prior(EmpiricalPrior(), rd_f)
     res_frc = optimise(FactorRiskContribution(; r = Variance(),
@@ -415,11 +413,9 @@ end
     # `MaximumRatio` (a model-build check) and accepted under `MaximumReturn` (a `MeanRisk`
     # constructor check) — uneven against itself. The shared seam closes both.
     rd_f = prices_to_returns(price_ingestion(PriceIngestion(),
-                                             TimeArray(CSV.File(joinpath(@__DIR__,
-                                                                         "./assets/SP500.csv.gz"));
+                                             TimeArray(CSV.File(exampledata("SP500.csv.gz"));
                                                        timestamp = :Date)[(end - 252):end];
-                                             F = TimeArray(CSV.File(joinpath(@__DIR__,
-                                                                             "./assets/Factors.csv.gz"));
+                                             F = TimeArray(CSV.File(exampledata("Factors.csv.gz"));
                                                            timestamp = :Date)[(end - 252):end]))
     pr_f = prior(EmpiricalPrior(), rd_f)
     for ret in (NoReturn(), ArithmeticReturn(; settings = rte_off))

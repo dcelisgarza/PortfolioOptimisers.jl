@@ -3302,7 +3302,7 @@ A `Covariance` with a [`CoveragePolicy`](@ref) fits each pair on the observation
 Covariance(; cvg = CoveragePolicy(; pair_variance = OwnRowVariance()))
 ```
 
-**A dynamic weight that reads the values moves more.** A [`DynamicAbstractWeights`](@ref) resolves on the two assets of a pair. When it reads the returns, the weights of the pair differ from those of each asset. The correlation then reads the two variances under the weights of the pair, also in a sample with no gap. The library has no such type, and your own type can be one. A type that reads the number of rows alone keeps every bit there. `OwnRowVariance()` gives the earlier numbers here too.
+**A dynamic weight that reads the values moves more.** A `DynamicAbstractWeights` resolves on the two assets of a pair. When it reads the returns, the weights of the pair differ from those of each asset. The correlation then reads the two variances under the weights of the pair, also in a sample with no gap. The library has no such type, and your own type can be one. A type that reads the number of rows alone keeps every bit there. `OwnRowVariance()` gives the earlier numbers here too.
 
 **These calls change.**
 
@@ -3611,13 +3611,13 @@ MeanRisk(; r = [bound, MaximumDrawdown(), StandardDeviation()], opt = opt)
 | `[MaximumDrawdown(), bound]` | The bound was not in the model | The bound holds |
 | Two bounds | The first bound held | The smaller bound holds |
 | Two instances with `rke = true` | The first instance counted | Each one counts, times its `scale` |
-| A [`Frontier`](@ref) or a vector of bounds on a later instance | The sweep was not in the model | [`MeanRisk`](@ref) and [`NearOptimalCentering`](@ref) sweep it. Every other JuMP optimiser throws an `ArgumentError`, as it does for a sweep on the first instance |
+| A [`Frontier`](@ref) or a vector of bounds on a later instance | The sweep was not in the model | [`MeanRisk`](@ref) and `NearOptimalCentering` sweep it. Every other JuMP optimiser throws an `ArgumentError`, as it does for a sweep on the first instance |
 
 A sweep on a later instance changes the shape of the result. `[MaximumDrawdown(), swept]`, where `swept` has `ub = Frontier(; N = 3)`, gave one portfolio and now gives three. Two instances with three points each give nine, one for each pair of bounds. Give the later instance one number for one portfolio.
 
-To keep the risk of the last release, remove the instances that the warning named. The one exception is a [`NearOptimalCentering`](@ref) whose later instance has `rke = true`.
+To keep the risk of the last release, remove the instances that the warning named. The one exception is a `NearOptimalCentering` whose later instance has `rke = true`.
 
-The weights of such a [`NearOptimalCentering`](@ref) move too. Its risk targets already held each instance with `rke = true`, but its model held the first instance alone. The model now holds the same measures as the targets. No vector of measures gives the old weights back, because the old targets and the old model held different measures.
+The weights of such a `NearOptimalCentering` move too. Its risk targets already held each instance with `rke = true`, but its model held the first instance alone. The model now holds the same measures as the targets. No vector of measures gives the old weights back, because the old targets and the old model held different measures.
 
 **A [`WorstRealisation`](@ref) in a tail counts too.** A [`WorstRealisation`](@ref) in a tail of a [`GenericValueatRiskRange`](@ref) and a separate one each keep their bound. The separate one also keeps its risk term, so the objective moves when the range comes first and its loss tail has a bound. The bounds in the tails of two ranges both hold too.
 
@@ -3671,7 +3671,7 @@ A universe with no constant asset keeps its numbers.
 
 ### [The weights that a dynamic weight type gives to a measure](@id migration-next-dynamic-measure-weights)
 
-A [`MeanValue`](@ref), a [`MedianValue`](@ref), a [`StandardDeviationValue`](@ref) and a [`VarianceValue`](@ref) refuse fixed weights that are negative or not finite. Before, they did not check the weights of a [`DynamicAbstractWeights`](@ref). A negative weight then gave a wrong number with no message. The values 0.2, 0.6 and 0.7 under the weights -1, 1 and 1 had a mean of 1.1.
+A [`MeanValue`](@ref), a [`MedianValue`](@ref), a [`StandardDeviationValue`](@ref) and a [`VarianceValue`](@ref) refuse fixed weights that are negative or not finite. Before, they did not check the weights of a `DynamicAbstractWeights`. A negative weight then gave a wrong number with no message. The values 0.2, 0.6 and 0.7 under the weights -1, 1 and 1 had a mean of 1.1.
 
 **This call now raises.** A reduction under a dynamic weight type that gives a negative weight raises a `DomainError`, which names the type, the position and the weight. A weight that is not finite raises a `DomainError` too. Few calls meet that part of the rule, because the constructors of StatsBase refuse such weights first, with an `ArgumentError`, unless you state their sum. A [`StandardisedValue`](@ref) raises these errors too, because it reads two such measures. The library has no dynamic weight type, so only your own type can meet the rule. Give a weight of zero to an observation that the measure must not read.
 
@@ -3721,7 +3721,7 @@ An asset of exactly zero risk takes the whole book of an inverse-risk optimiser,
 - Each risk of exactly zero counts as the same small number, in each member and under each measure. A mix of members with risks of a different degree, such as `InverseVolatility(sq = false)` and `InverseVolatility(sq = true)`, keeps this convention. The answer can then differ from the one at a very small variance.
 - With a negative outer weight, the assets of positive weight share the rest where that is the limit of the loop of [`IterativeWeightFinaliser`](@ref): no lower bound is negative, and no positive lower bound holds an asset under its share. Another mix with a negative outer weight keeps its answer.
 - A member that excludes an asset, with an upper bound of zero or a threshold, gives a mix its ratios when its finaliser is [`IterativeWeightFinaliser`](@ref), [`EntropicWeightFinaliser`](@ref), or a [`JuMPWeightFinaliser`](@ref) with a relative deviation, an entropic, a Tsallis or a log-barrier divergence, and no slot. With another finaliser the member keeps its answer, and the mix can give the excluded asset an equal share of the cut weight. State the bound of zero on the outer optimiser too.
-- An algorithm of your own that subtypes [`SchurComplementAlgorithm`](@ref PortfolioOptimisers.SchurComplementAlgorithm) keeps its answer. Add one method of `PortfolioOptimisers.schur_repair_flag`, and a mix then shares by the ratios of its book:
+- An algorithm of your own that subtypes `SchurComplementAlgorithm` keeps its answer. Add one method of `PortfolioOptimisers.schur_repair_flag`, and a mix then shares by the ratios of its book:
 
 ```julia
 PortfolioOptimisers.schur_repair_flag(::MyAlgorithm, flag::Bool, ::Number) = flag
@@ -3874,7 +3874,7 @@ The mark comes from the leverage check of the regression, so `CrossSectionalLine
 
 **The block of a [`CrossSectionalFactorPrior`](@ref) holds the active mask of its observations on every fit.** The field `amr` of the [`CrossSectionalFactorModel`](@ref) was `nothing` unless you passed `cache_reg = true`. The keyword now adds the history of the return forecast alone. When you build a block yourself and an inactive asset has a finite residual, pass `amr` too. Without it, each asset counts as active.
 
-**A weight policy of your own that needs a second pass takes one more keyword.** The prior now gives the mask of the first pass to [`cs_weights_refine`](@ref) as `h1`. A method that passes its `kwargs...` to [`variance_series`](@ref) must name `h1`:
+**A weight policy of your own that needs a second pass takes one more keyword.** The prior now gives the mask of the first pass to `cs_weights_refine` as `h1`. A method that passes its `kwargs...` to [`variance_series`](@ref) must name `h1`:
 
 ```julia
 function PortfolioOptimisers.cs_weights_refine(alg::MyWeights, W0, eps, ve, mask;

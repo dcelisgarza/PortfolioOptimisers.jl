@@ -2,11 +2,9 @@
     using Test, PortfolioOptimisers, DataFrames, TimeSeries, CSV, Clarabel, Dates,
           StableRNGs, Distributions, OrderedCollections, Accessors
     rd = prices_to_returns(price_ingestion(PriceIngestion(),
-                                           TimeArray(CSV.File(joinpath(@__DIR__,
-                                                                       "./assets/SP500.csv.gz"));
+                                           TimeArray(CSV.File(exampledata("SP500.csv.gz"));
                                                      timestamp = :Date)[(end - 252 * 4):end];
-                                           F = TimeArray(CSV.File(joinpath(@__DIR__,
-                                                                           "./assets/Factors.csv.gz"));
+                                           F = TimeArray(CSV.File(exampledata("Factors.csv.gz"));
                                                          timestamp = :Date)[(end - 252 * 4):end]))
     slv = [Solver(; name = :clarabel1, solver = Clarabel.Optimizer,
                   check_sol = (; allow_local = true, allow_almost = true),
@@ -1479,8 +1477,8 @@
     @testset "Cross val predict" begin
         w0 = fill(inv(size(rd.X, 2)), size(rd.X, 2))
         function test_pred(predictions, name; rtol = 1e-6)
-            dft_w = CSV.read(joinpath(@__DIR__, "assets", "$(name)_w.csv.gz"), DataFrame)
-            dft_X = CSV.read(joinpath(@__DIR__, "assets", "$(name)_X.csv.gz"), DataFrame)
+            dft_w = CSV.read(testdata("$(name)_w.csv.gz"), DataFrame)
+            dft_X = CSV.read(testdata("$(name)_X.csv.gz"), DataFrame)
             df_w = DataFrame(; nx = String[], w = Float64[])
             df_X = DataFrame(; X = Float64[], ts = Date[])
             if isa(predictions, MultiPeriodPredictionResult)

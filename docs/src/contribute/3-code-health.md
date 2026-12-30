@@ -37,7 +37,7 @@ The two halves are deliberately separate.
 The gate is a **ratchet**. It compares each file's measured number against the number the
 repository recorded, and it fails only on a rise. It is green the day it lands, and it stays green
 however high a number already stands. See
-`docs/adr/0076-the-code-health-pass-rule-is-a-ratchet.md`.
+[ADR 0076](https://github.com/dcelisgarza/PortfolioOptimisers.jl/blob/decisions-and-research/docs/adr/0076-the-code-health-pass-rule-is-a-ratchet.md).
 
 !!! note "The size ratchet reads its threshold, and the other three do not"
 
@@ -49,13 +49,13 @@ however high a number already stands. See
 
     A plain ratchet was rejected here. A line count moves on every added helper, so a plain ratchet
     would redden on ordinary work, and that is the noise issue #336 already measured. See
-    `docs/adr/0101-the-size-gate-counts-code-lines-and-binds-over-a-threshold.md`.
+    [ADR 0101](https://github.com/dcelisgarza/PortfolioOptimisers.jl/blob/decisions-and-research/docs/adr/0101-the-size-gate-counts-code-lines-and-binds-over-a-threshold.md).
 
 Because the ratchet enforces no improvement, a **scheduled job** files the work. Every Monday it
 looks for files above a threshold, ranks them, and tops the `code-health` label up to **five open
 issues**. The cap is on the open count rather than on one run, so the queue paces itself to what
 gets closed. It files each file once, so the queue is also finite. See
-`docs/adr/0078-the-scheduled-job-files-a-file-once-and-refiles-it-on-a-rise.md`.
+[ADR 0078](https://github.com/dcelisgarza/PortfolioOptimisers.jl/blob/decisions-and-research/docs/adr/0078-the-scheduled-job-files-a-file-once-and-refiles-it-on-a-rise.md).
 
 !!! tip "Your pull request went red and you have no `code-health` issue"
 
@@ -267,7 +267,7 @@ the attribution file, the report kind, and the report message. On a `BuiltinErro
 message carries the **builtin** as well: JET prints a bare constant for that kind, so without it
 one Dismissal would cover every builtin error in the file. The fingerprint carries **no line number
 and no stack trace**, so it survives an edit that moves the code. See
-`docs/adr/0071-a-dismissed-jet-report-is-keyed-by-file-kind-and-message.md` and its amendment.
+[ADR 0071](https://github.com/dcelisgarza/PortfolioOptimisers.jl/blob/decisions-and-research/docs/adr/0071-a-dismissed-jet-report-is-keyed-by-file-kind-and-message.md) and its amendment.
 
 **Take the message from a live measurement, not from an issue body.** The scheduled job writes an
 issue body once and never updates it, so an older issue can quote a message that an earlier
@@ -311,7 +311,7 @@ replacement that means the same thing: a slice that copies where a view reads, a
 temporary array, a broadcast that does not fuse, a search that builds every hit, a linear-algebra
 chain that builds a matrix to read a scalar or a diagonal, one expensive call made twice, and an
 array a loop allocates on every iteration and does not keep. See
-`docs/adr/0175-the-performance-gate-reads-traps-from-the-source-text-and-ratchets-the-count-per-file-and-per-rule.md`.
+[ADR 0175](https://github.com/dcelisgarza/PortfolioOptimisers.jl/blob/decisions-and-research/docs/adr/0175-the-performance-gate-reads-traps-from-the-source-text-and-ratchets-the-count-per-file-and-per-rule.md).
 
 Unlike `jet.jl`, it prints its Findings. `scan` writes nothing, and it costs a few seconds.
 

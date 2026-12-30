@@ -2,7 +2,7 @@
 The Walk Profile and the walk distance (#2172, map #2162), at parity with the oracle at v1.14.4.
 The generator of the stored cases is in the parity folder `graph2162/walk2172`, with a README.
 
-Every stored case is `test/assets/Parity_Walk_<Case>_<Output>.csv.gz`:
+Every stored case is `Parity_Walk_<Case>_<Output>.csv.gz`:
 
   - `G<s>_A`, s = 0..3: a graph of 8 asset nodes `a1..a8` and 5 other nodes, the sources in the
     rows. Seed 1: `a4` has no out-edge. Seed 2: `a4` and `a7`. Seed 3 adds an asset `zz` that is

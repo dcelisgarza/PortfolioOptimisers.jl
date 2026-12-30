@@ -21,13 +21,10 @@
     A name with no number after `test_` is a placeholder (`test_X.jl`, `test_fixture.jl`) or
     a synthetic input of a census, and no test file has that shape, so it is not checked.
 
-    WHAT IS LIVE TEXT. Every tracked text file of the repository, with two exclusions:
-
-      - `docs/adr/`. A released ADR is amended, never rewritten, so an old name there is
-        correct history. A draft ADR is excluded with it, which costs little: an ADR that
-        names a test file names it as evidence, and the merge that made it stale is history
-        too.
-      - this file, which names the dead shapes it refuses in its own comments and tests.
+    WHAT IS LIVE TEXT. Every tracked text file of the repository except this file, which names
+    the dead shapes it refuses in its own comments and tests. The ADRs are on the branch
+    `decisions-and-research` alone. A released ADR is amended, never rewritten, so an old name
+    there is correct history.
 
     The generated pages are untracked, so their `.jl` sources are what this census reads.
     =#
@@ -38,10 +35,7 @@
     self = "test/" * basename(@__FILE__)
     exts = (".jl", ".md", ".toml", ".yml", ".yaml", ".sh", ".py", ".txt")
     corpus = sort!([String(p)
-                    for p in tracked
-                    if any(e -> endswith(p, e), exts) &&
-                           !startswith(p, "docs/adr/") &&
-                           p != self])
+                    for p in tracked if any(e -> endswith(p, e), exts) && p != self])
 
     full_name = r"\btest_\d[A-Za-z0-9_]*\.jl"
     prefix = r"\btest_(\d+[a-z]*)(?![A-Za-z0-9_]|\.jl)"
