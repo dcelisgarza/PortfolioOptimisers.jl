@@ -461,3 +461,101 @@ end
         @test iszero(bytes(wf, wb, p))
     end
 end
+
+@testset "Caps that hold the budget up to rounding (#3177)" begin
+    using PortfolioOptimisers, Test, StableRNGs, LinearAlgebra
+    PO = PortfolioOptimisers
+    solved(res) = isa(res.retcode, OptimisationSuccess)
+    iwf, ewf = IterativeWeightFinaliser(), EntropicWeightFinaliser()
+    book = [0.05, 0.15, 0.2, 0.2, 0.2, 0.2, 0.0]
+    caps = [fill(1 / 6, 6); 1.0]
+    # The caps are the whole budget, and their sum rounds to less than one.
+    @test sum(caps[1:6]) < 1
+
+    @testset "A plain book keeps its zero" begin
+        for wf in (iwf, ewf), lb in (0.0, zeros(7), nothing)
+            w = PO.opt_weight_bounds(wf, WeightBounds(; lb = lb, ub = caps), book)
+            @test w ≈ caps .* (1:7 .< 7) rtol = 1e-14
+            @test iszero(w[7])
+        end
+        # A lower bound of the zero is a part of the budget.
+        lb = [zeros(6); 0.1]
+        ub = [fill(0.15, 6); 1.0]
+        w = PO.opt_weight_bounds(iwf, WeightBounds(; lb = lb, ub = ub), book)
+        @test w ≈ [fill(0.15, 6); 0.1] rtol = 1e-14
+        # Caps in `Float32` carry their own rounding, on each side of the budget.
+        sides = Set{Int}()
+        for n in 2:40
+            u = [fill(1.0f0 / n, n); 1.0f0]
+            push!(sides, sign(sum(Float64, u[1:n]) - 1))
+            w0 = [range(1, 2; length = n); 0.0]
+            w0 ./= sum(w0)
+            for x in (w0, Float32.(w0))
+                w = PO.opt_weight_bounds(iwf, WeightBounds(; lb = 0, ub = u), x)
+                @test iszero(w[end])
+                @test w[1:n] ≈ u[1:n] rtol = 1e-5
+            end
+        end
+        @test -1 in sides && 1 in sides
+        # A budget that is not one, and a book of rational numbers.
+        w = PO.opt_weight_bounds(iwf, WeightBounds(; lb = 0.0, ub = 3 .* caps), 3 .* book)
+        @test w ≈ 3 .* caps .* (1:7 .< 7) rtol = 1e-14
+        q = PO.opt_weight_bounds(iwf,
+                                 WeightBounds(; lb = 0 // 1,
+                                              ub = [fill(1 // 6, 6); 1 // 1]),
+                                 [1 // 20, 3 // 20, 1 // 5, 1 // 5, 1 // 5, 1 // 5, 0 // 1])
+        @test q == [fill(1 // 6, 6); 0 // 1]
+        # Caps with room, or with too little, keep the projection as before.
+        for c in (0.1, 0.16)
+            wb = WeightBounds(; lb = 0.0, ub = [fill(c, 6); 1.0])
+            @test PO.opt_weight_bounds(iwf, wb, book) ≈
+                  PO.euclidean_weight_projection(book, wb) rtol = 1e-12
+        end
+        wb = WeightBounds(; lb = 0.0, ub = [fill(0.3, 6); 1.0])
+        @test PO.opt_weight_bounds(iwf, wb, book) == book
+    end
+
+    @testset "A book with levels keeps them" begin
+        wl = PO.WeightLevels([book[1:6]; 1.0], [zeros(Int, 6); 1])
+        for ub in (caps, [fill(1.0f0 / 6, 6); 1.0f0]), wf in (iwf, ewf)
+            wb = WeightBounds(; lb = 0.0, ub = ub)
+            p, m, lo, hi = PO.active_level_book(wb, book, wl)
+            @test iszero(m)
+            @test lo == zeros(7) && hi == ub
+            rc, w, l = PO.finalise_levelled_weights(wf, wb, book, wl)
+            @test isa(rc, OptimisationSuccess)
+            @test w ≈ ub .* (1:7 .< 7) rtol = 1e-6
+            @test iszero(w[7])
+            @test l.k == [0, 0, 0, 0, 0, 0, 1]
+            @test l.c[7] > 0
+        end
+        # Lower bounds that hold the budget up to rounding leave nothing for level 1.
+        floors = WeightBounds(; lb = [fill(1 / 6, 6); 0.0], ub = 1.0)
+        w = fill(1 / 6, 7) .* (1:7 .< 7)
+        w ./= sum(w)
+        @test sum(floors.lb) < 1
+        @test PO.small_risk_moves_weights(iwf, floors, w, wl)
+        @test isnothing(PO.bounded_weight_levels(floors, w, w, wl))
+    end
+
+    @testset "A mix reads the ratios of the zeros" begin
+        # The first three assets have no risk, and the caps of the inner book are the whole
+        # budget. The last two have the inverse volatilities 1 and 3.
+        X = randn(StableRNG(3177), 30, 5)
+        rd = ReturnsResult(; nx = string.('a':'e'), X = X)
+        pe(V) = LowOrderPrior(; X = X, mu = zeros(5), sigma = diagm(V))
+        V(e) = [e, e, e, 1, 1 / 9]
+        ub = [0.7, 0.2, 0.1, 1, 1]
+        @test sum(ub[1:3]) < 1
+        inner(e, wf) = InverseVolatility(; pe = pe(V(e)), wf = wf,
+                                         wb = WeightBounds(; lb = 0.0, ub = ub))
+        for wf in (iwf, ewf), e in (0.0, 1e-16)
+            res = optimise(Stacking(; pe = pe(V(0.0)), opti = [inner(e, wf)],
+                                    opto = EqualWeighted(),
+                                    wb = WeightBounds(; lb = 0.0,
+                                                      ub = [0.3, 0.2, 0.1, 1, 1])), rd)
+            @test solved(res)
+            @test res.w ≈ [0.3, 0.2, 0.1, 0.1, 0.3] atol = 1e-6
+        end
+    end
+end

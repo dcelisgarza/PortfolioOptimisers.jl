@@ -24,6 +24,8 @@ add_book_levels!
 member_weight_levels
 frontier_weight_levels
 level_weight_bounds
+level_budget_tolerance
+capped_loop_weights
 active_level_book
 finaliser_readers
 investable_finaliser

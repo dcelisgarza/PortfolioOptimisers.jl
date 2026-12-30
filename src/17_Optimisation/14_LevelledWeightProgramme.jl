@@ -75,8 +75,7 @@ function level_weights(wf::JuMPWeightFinaliser, wb::WeightBounds, w::VecNum,
     end
     wb = geometry_weight_bounds(alg, wb)
     assert_geometry_admits_bounds(alg, wb)
-    lo, hi = level_weight_bounds(wb, w, ml)
-    p, m = active_level_book(lo, hi, sum(w), ml)
+    p, m, lo = active_level_book(wb, w, ml)
     # At level zero the book of the ratios is the minimiser of an objective that keeps them. A
     # book that no level can hold comes back as `lo`.
     return m > 0 || ml === wl && p !== lo ? p : w
@@ -1333,7 +1332,7 @@ function solve_level_stages!(model::JuMP.Model, alg::WfF_ProjG, wb::WeightBounds
                              st::VecInt, wi::VecNum, wl::WeightLevels,
                              cbr::Option{<:ResolvedConstraintBlock}, slv::Slv_VecSlv, name,
                              trials::AbstractDict)
-    lo, hi = level_weight_bounds(wb, wi, wl)
+    lo, hi = level_weight_bounds(wb, wi, wl.c)
     stages = sort!(unique(filter(>(0), st)))
     sets = Dict(j => findall(==(j), st) for j in stages)
     m, name, trials = release_level_stages!(model, alg, stages, sets, wl, slv, name, trials)
@@ -1575,7 +1574,7 @@ end
 function solve_finaliser_programme!(model::JuMP.Model, alg::WfF_ProjG, wi::VecNum,
                                     wb::WeightBounds, wl::WeightLevels,
                                     cbr::Option{<:ResolvedConstraintBlock}, slv::Slv_VecSlv)
-    lo = first(level_weight_bounds(wb, wi, wl))
+    lo = first(level_weight_bounds(wb, wi, wl.c))
     st = level_stages(alg, wl)
     own = findall(iszero, st)
     fix_least_weights!(model, findall(!iszero, st), lo)

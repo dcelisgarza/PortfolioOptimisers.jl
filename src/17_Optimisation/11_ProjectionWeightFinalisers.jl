@@ -449,12 +449,12 @@ function opt_weight_bounds(wf::IterativeWeightFinaliser, wb::WeightBounds, w::Ve
         end
     end
     # The loop stalls when no weight lies strictly inside its bounds, and it can diverge on
-    # long-short bounds. Its last vector then breaks the bounds, or is not finite, so the
-    # exact projection of the input replaces it.
+    # long-short bounds. Its last vector then breaks the bounds, or is not finite, so its limit
+    # at the caps or the exact projection of the input replaces it.
     return if all(isfinite, w) && !weights_break_bounds(wb, w)
         w
     else
-        euclidean_weight_projection(w0, wb)
+        capped_loop_weights(wb, w0)
     end
 end
 """
