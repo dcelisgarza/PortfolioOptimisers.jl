@@ -26,7 +26,7 @@ cannot already name. Do not read the whole file. It holds about 316k characters.
   Read `ADR NNNN` with `git show "origin/decisions-and-research:docs/adr/<file>"`, and search with
   `git grep <words> origin/decisions-and-research -- docs/adr`. `docs/adr/README.md` there is the
   index, and it states when an ADR is amended and when it is rewritten in place. A skill that
-  writes an ADR, such as `domain-modeling`, writes it on that branch: the `land-work` skill
+  reads or writes an ADR, such as `domain-modeling`, does so on that branch: the `land-work` skill
   § *A decision record* gives the steps.
 - **`src/CLAUDE.md` lists the design rules for library code**, one line each, with a link to the
   section that owns each rule. Read it, and the sections it links, before you change or plan a
