@@ -184,7 +184,7 @@ res_test = fit(pipe_imp, PricesResult(; X = Xm[501:end], span = span[501:end, :]
 j = findfirst(==(:AAPL), res_train["gap_fill"].nx)
 k = findfirst(==(:AAPL), res_test["gap_fill"].nx)
 fills = DataFrame(; window = ["train (1:500)", "test (501:end)"],
-                  aapl_fill = [res_train["gap_fill"].v[j], res_test["gap_fill"].v[k]])
+                  aapl_fill = [res_train["gap_fill"].vals[j], res_test["gap_fill"].vals[k]])
 pretty_table(fills)
 
 #=
