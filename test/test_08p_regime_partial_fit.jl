@@ -85,8 +85,8 @@ spellings admit the same values, so the rebuild allocates nothing.
 
 The inner constructor of `RegimeAdjustedExpWeightedCovariance` writes each argument of `new` out
 (#3005). With `new{...}(fs...)` over a tuple of its 17 fields, a rebuild took 192 bytes, the size
-of the object, also where the type parameters were written out. With the arguments written out it
-takes none. The type was inferred in each form (#3055).
+of the object, also where the type parameters were written out. `test_80_struct_layout_census.jl`
+states the cause and checks every struct (#3055).
 =#
 @testset "A rebuild of the folded estimator allocates nothing" begin
     X = ra_sample()
