@@ -173,7 +173,8 @@ $(DocStringExtensions.FIELDS)
 
     OpinionPoolingPrior(;
         pes::VecEP,
-        data_pe::Option{<:AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor} = nothing,
+        data_pe::Option{<:Union{AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor,
+                                StatedScenarios}} = nothing,
         pe::AbstractLowOrderPriorEstimator_Asset_Factor_AssetFactor = EmpiricalPrior(),
         pen::Option{<:Number} = nothing,
         w::Option{<:VecNum} = nothing,
@@ -183,7 +184,7 @@ $(DocStringExtensions.FIELDS)
         x_src::Option{<:AbstractReturnsSource} = nothing
     ) -> OpinionPoolingPrior
 
-Keywords correspond to the struct's fields. All arguments are validated for type and value consistency.
+Keywords correspond to the struct's fields. All arguments are validated for type and value consistency. The library alone gives a [`StatedScenarios`](@ref) to `data_pe`, when it rebuilds a pool. A user gives a prior estimator or `nothing`.
 
 ## Validation
 
