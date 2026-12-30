@@ -1016,7 +1016,9 @@ end
 counterpart(::Type{<:AbstractRangeRiskMeasure}, ::Val{:alpha}) = :beta
 counterpart(::Type{<:AbstractRangeRiskMeasure}, ::Val{:beta}) = :alpha
 # The default level of each tail, see `counterpart_default`.
-counterpart_default(::Type{<:ValueatRiskRange}, ::Union{Val{:alpha}, Val{:beta}}) = 0.05
+function counterpart_default(::Type{<:ValueatRiskRange}, ::Union{Val{:alpha}, Val{:beta}})
+    return 0.05
+end
 function ValueatRiskRange(; settings::RiskMeasureSettings = RiskMeasureSettings(),
                           alpha::Counterpart_Option{Num_SigCal} = 0.05,
                           beta::Counterpart_Option{Num_SigCal} = alpha,

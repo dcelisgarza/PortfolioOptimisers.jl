@@ -1072,6 +1072,57 @@ definition = "pipe_writes"
 misses = 1
 rationale = "a-method-whose-body-is-a-symbol-literal"
 
+# #3230: each one-line `counterpart` method returns the `Symbol` of the slot that a slot follows.
+# `test_01c_counterpart_slots.jl` reads each pair through `slot_value`, and compares the result with
+# the value of the named slot.
+[[coverage_exemption]]
+path = "src/05_Moments/05_Gerber/03_GerberIQCovariance_a.jl"
+definition = "counterpart"
+misses = 10
+rationale = "a-method-whose-body-is-a-symbol-literal"
+
+[[coverage_exemption]]
+path = "src/05_Moments/40_RobustCovariance/13_MMCovariance.jl"
+definition = "counterpart"
+misses = 1
+rationale = "a-method-whose-body-is-a-symbol-literal"
+
+[[coverage_exemption]]
+path = "src/16_RiskMeasures/06_XatRisk/01_XatRisk.jl"
+definition = "counterpart"
+misses = 2
+rationale = "a-method-whose-body-is-a-symbol-literal"
+
+[[coverage_exemption]]
+path = "src/16_RiskMeasures/06_XatRisk/02_ConditionalXatRisk.jl"
+definition = "counterpart"
+misses = 4
+rationale = "a-method-whose-body-is-a-symbol-literal"
+
+[[coverage_exemption]]
+path = "src/16_RiskMeasures/06_XatRisk/04_RelativisticXatRisk.jl"
+definition = "counterpart"
+misses = 2
+rationale = "a-method-whose-body-is-a-symbol-literal"
+
+[[coverage_exemption]]
+path = "src/16_RiskMeasures/06_XatRisk/05_PowerNormXatRisk.jl"
+definition = "counterpart"
+misses = 2
+rationale = "a-method-whose-body-is-a-symbol-literal"
+
+[[coverage_exemption]]
+path = "src/17_Optimisation/04_Hierarchical/04_HierarchicalEqualRiskContribution.jl"
+definition = "counterpart"
+misses = 2
+rationale = "a-method-whose-body-is-a-symbol-literal"
+
+[[coverage_exemption]]
+path = "src/21_Pipeline/11_WeightsToShares.jl"
+definition = "counterpart"
+misses = 1
+rationale = "a-method-whose-body-is-a-symbol-literal"
+
 # Run 51123938168 (f92e1182f1): the `function` line of the `SteinShrinkage` functor reads 0 while
 # the lines of its body carry 5 and 9 hits. The line has read 0 on each run since b4e4300ab7
 # (#2955), which does not change the method. It changed `stein_spanned_shrinkage`, which the body
