@@ -1592,12 +1592,12 @@ end
 
 Return the value of a [`ConditionalValueatRiskRange`](@ref) that the sum of its two tails does not give as a finite number.
 
-A return that enters both tails has the difference of its two tail probabilities as its coefficient. Two infinite tails of opposite sign add to `NaN`. The range is a sum over the returns with these coefficients. An infinite return with the coefficient zero has no term in it.
+A return that enters both tails has the difference of its two tail probabilities as its coefficient. Two infinite tails of opposite sign add to `NaN`. The range is a sum over the returns with these coefficients. An infinite return with the coefficient zero has no term in it. When both levels are one, each tail holds the whole sample, so every coefficient is zero.
 
 # Algorithm
 
  1. Take the losses and the probabilities of the observations of positive weight with [`positive_weight_losses`](@ref).
- 2. Subtract the [`tail_probabilities`](@ref) of the gains at `beta` from those of the losses at `alpha`. Set a difference that is only rounding to zero with [`zero_round_off_masses`](@ref).
+ 2. Subtract the [`tail_probabilities`](@ref) of the gains at `beta` from those of the losses at `alpha`.
  3. Return the sum of the products of the differences and the losses with [`infinite_term_sum`](@ref).
 
 # Arguments
@@ -1614,27 +1614,26 @@ A return that enters both tails has the difference of its two tail probabilities
 
   - [`infinite_tail_loss`](@ref)
   - [`tail_probabilities`](@ref)
-  - [`zero_round_off_masses`](@ref)
   - [`infinite_term_sum`](@ref)
 """
 function infinite_tail_range(x::VecNum, r::ConditionalValueatRiskRange, w::Option{<:VecNum})
     L, pr = positive_weight_losses(x, w)
     q = tail_probabilities(L, pr, slot_value(r, Val(:alpha))) -
         tail_probabilities(-L, pr, slot_value(r, Val(:beta)))
-    return infinite_term_sum(zero_round_off_masses(q, pr), L)
+    return infinite_term_sum(q, L)
 end
 """
     tail_probabilities(L::VecNum, pr::VecNum, alpha::Number) -> VecNum
 
 Return the probability of each loss in the tail of the largest losses of total probability `alpha`.
 
-It is the distribution under which the expected loss is the [`ConditionalValueatRisk`](@ref). The largest losses take their probability divided by `alpha`, and the loss at the end of the tail takes the rest. A rest that is only rounding is no mass: it is at most [`budget_rounding`](@ref) of the number of the losses.
+It is the distribution under which the expected loss is the [`ConditionalValueatRisk`](@ref). The largest losses take their probability divided by `alpha`, and the loss at the end of the tail takes the rest. A rest that is only rounding is no mass: it is at most `alpha` times [`budget_rounding`](@ref) of the number of the losses, and it is nearer to zero than to the probability of the loss. The first bound is relative to `alpha`, so the largest loss takes the whole tail at a level that is smaller than the rounding of one. In a long sample of `Float32`, the first bound alone is larger than each probability.
 
 # Arguments
 
   - `L`: Losses of the observations with positive weight, from [`positive_weight_losses`](@ref).
   - `pr`: Probabilities of the same observations.
-  - `alpha`: Significance level, `0 <= alpha <= 1`. At zero, the function returns the [`worst_loss_distribution`](@ref).
+  - `alpha`: Significance level, `0 <= alpha <= 1`. At zero, the function returns the [`worst_loss_distribution`](@ref). At one, it returns `pr`, because the tail is the whole sample.
 
 # Returns
 
@@ -1651,12 +1650,15 @@ function tail_probabilities(L::VecNum, pr::VecNum, alpha::Number)
     if iszero(alpha)
         return worst_loss_distribution(-L, pr)
     end
+    if isone(alpha)
+        return pr
+    end
     left = alpha * one(eltype(pr))
-    lim = budget_rounding(length(pr), alpha, pr)
+    lim = alpha * budget_rounding(length(pr), alpha, pr)
     q = zeros(typeof(left), length(pr))
     # The ascending order of the negated losses, for the reason that the range functor states.
     for i in sortperm(-L)
-        if left <= lim
+        if left <= lim && 2 * left < pr[i]
             break
         end
         take = min(pr[i], left)
@@ -1670,7 +1672,7 @@ end
 
 Set to zero each mass of `q` that is only the rounding of the sums behind it.
 
-A mass is the difference of two cumulative sums, so it carries a rounding of the order of the sums. The function reads a mass as rounding when it is at most [`budget_rounding`](@ref) of the sum of the absolute masses. An observation whose own probability is that small keeps its mass, because its mass is not a rounding.
+A mass is the difference of two cumulative sums, so it carries a rounding of the order of the sums. The function reads a mass as rounding when it is at most [`budget_rounding`](@ref) of the sum of the absolute masses, and it is also nearer to zero than to the share of the observation in that sum. The share is the probability of the observation times the sum. An observation with a very small probability thus keeps its mass. In a long sample of `Float32`, the first bound alone is larger than each share.
 
 # Arguments
 
@@ -1687,10 +1689,10 @@ A mass is the difference of two cumulative sums, so it carries a rounding of the
   - [`budget_rounding`](@ref)
 """
 function zero_round_off_masses(q::VecNum, pr::VecNum)
-    u = budget_rounding(length(q), q, pr)
-    lim = u * sum(abs, q)
-    low = u * sum(pr)
-    return [ifelse(abs(q[i]) <= lim && pr[i] > low, zero(q[i]), q[i])
+    total = sum(abs, q)
+    lim = total * budget_rounding(length(q), q, pr)
+    share = total / sum(pr)
+    return [ifelse(abs(q[i]) <= lim && 2 * abs(q[i]) < pr[i] * share, zero(q[i]), q[i])
             for i in eachindex(q, pr)]
 end
 """

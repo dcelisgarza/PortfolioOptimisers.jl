@@ -750,6 +750,8 @@ The measure is the largest of functions that are each homogeneous of degree one.
 
 Assets with one weight take the radius in proportion to their mean gross returns. Two weights that differ by less than the rounding of the search are two steps of the order, or one. The product with ``\\boldsymbol{w}`` is the value in both cases.
 
+At the levels zero and one, an asset of zero weight takes the radius that no other asset gains from, which is its own derivative on the long side. When two or more assets share that case, the transport holds the derivative of each asset alone, and it is not one point of ``\\mathcal{P}``. The product with ``\\boldsymbol{w}`` does not change.
+
 Where:
 
   - ``\\rho(\\boldsymbol{w})``: Value of the robust tail programme.
@@ -890,7 +892,7 @@ The ball spends its radius on the largest weights first. Assets with one weight 
  1. Go through the weights from the largest to the smallest, one group of equal weights at a time. Stop when no radius is left, or at a weight that is not above the size of the largest short. With no short, that size is zero.
  2. The group takes the smaller of the radius that is left and of the sum of its entries of `abar`. It shares that amount in proportion to them.
  3. The largest shorts take the rest of the radius on their way up, in equal parts, with a negative sign. A move up has no limit, so nothing sets another proportion.
- 4. With no short, the rest gains nothing at a zero weight. An asset of zero weight takes the smaller of the rest and of its entry of `abar`. That is the derivative of the worst mean loss on the long side. Its product with the weight is zero.
+ 4. With no short, the rest gains nothing at a zero weight. An asset of zero weight takes the smaller of the rest and of its entry of `abar`. That is the derivative of the worst mean loss on the long side, for a move of that asset alone. Its product with the weight is zero. Two such assets each take the rest, so together they can take more than the radius.
 
 # Arguments
 

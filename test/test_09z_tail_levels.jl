@@ -349,11 +349,29 @@ end
     end
     # A loss of +Inf keeps the smallest positive weight.
     @test cvar(0.2, pweights([1e-20, 1, 1, 1, 1]))(low) == Inf
+    # A level below the rounding of one still holds the largest loss.
+    for f in (cvar, owac), w in (nothing, w1), a in (1e-17, 1e-300)
+        @test f(a, w)(two) == f(a, w)(low) == Inf
+    end
+    x32 = [-Inf32; fill(0.01f0, 999)]
+    @test cvar(1.0f-4)(x32) == cvar(1.0f-4, pweights(ones(Float32, 1000)))(x32) == Inf32
+    # In a long `Float32` sample the bound on the rounding is above each probability.
+    x32 = [0.001f0 .* (1:7000); fill(Inf32, 3000)]
+    for f in (cvar, owac), w in (nothing, pweights(ones(Float32, 10000)))
+        @test isapprox(f(0.7f0, w)(x32), -3.5005; rtol = 1e-4)
+    end
+    # At the level one each return with a weight has a mass, a very small one too.
+    @test cvar(1, pweights([1, 1, 1, 1, 1e-20]))(top) == -Inf
     # The gain tail of a range follows the same rule on its own side.
     for f in (rng, owar), w in (nothing, w1)
         @test f(0.2, 0.2, w)(two) == f(0.2, 0.2, w)(top) == f(0.8, 0.4, w)(low) == Inf
         # Both tails hold the whole sample, so each return has the coefficient zero.
         @test iszero(f(1, 1, w)(two)) && iszero(f(1, 1, w)(top))
+        # The rounding of the probabilities leaves no coefficient, at each size of the sample.
+        for T in 6:3:40
+            wT = isnothing(w) ? w : pweights(fill(0.1, T))
+            @test iszero(f(1, 1, wT)([-Inf; 0.001 .* (2:T)]))
+        end
         # The best return enters the gain tail alone, and the level zero reads one entry.
         @test f(0, 0.2, w)(top) == f(0.2, 0, w)(top) == f(0, 0, w)(low) == Inf
     end
