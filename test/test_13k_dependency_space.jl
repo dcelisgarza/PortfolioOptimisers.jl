@@ -134,6 +134,17 @@ end
                                                           "grp" => ["A", "S"])), ["A"])
     a = ds_row(ds_ece("grp <= 0.3"), DS_RD; sets = red)
     @test a == [1, 2, 0]
+    # Each list of the sets can be a tuple, and a view of the sets keeps the rows (#3170).
+    dict = Dict("nx" => DS_NX, "hubs" => ["S", "U"], "nodes" => ["U", "T", "S"])
+    vec_sets = UniverseSets(; dict = dict)
+    tup_sets = UniverseSets(; dict = Dict(k => Tuple(v) for (k, v) in dict))
+    for (val, key) in (("hubs <= 0.3", nothing), ("U + T <= 0.3", "nodes"))
+        ece = ds_ece(val; key = key)
+        @test ds_row(ece, DS_SERIES; sets = tup_sets) ==
+              ds_row(ece, DS_SERIES; sets = vec_sets)
+        @test ds_row(ece, DS_SERIES; sets = PO.port_opt_view(tup_sets, [1, 3, 4])) ==
+              ds_row(ece, DS_SERIES; sets = PO.port_opt_view(vec_sets, [1, 3, 4]))
+    end
     # A node name with a space, through a group.
     spaced = ds_rd(ExogenousGraph(; edges = [("A", "The Bank", 1.0)]))
     bank = UniverseSets(; dict = Dict("nx" => DS_NX, "bank" => ["The Bank"]))
