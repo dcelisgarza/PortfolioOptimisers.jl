@@ -1019,6 +1019,25 @@ end
             @test same(rows(s)[:eq], row)
         end
     end
+    # An equality at an observed loss is the two bounds, and one between two losses is one
+    # row (#3188).
+    @testset "An equality at an observed loss" begin
+        v = -sort(xa)[20]
+        lo, hi = lower(v), upper(v)
+        for s in ("A == $v", "2*A == $(2v)", "-2*A == $(-2v)")
+            @test only(keys(rows(s))) == :ineq
+            @test same(rows(s)[:ineq], ([lo[1]; hi[1]], [lo[2]; hi[2]]))
+        end
+        # No loss is above the worst one, so the upper bound has no row.
+        @test states("A == $(-minimum(xa))", lower(-minimum(xa)))
+        @test states("C == 0", lower(0, xc))
+        # An observation of no weight at the target has no mass, so the view is one row.
+        at = findall(==(-v), xa)
+        w0 = pweights([t in at ? 0.0 : 1.0 for t in 1:T])
+        epc = Dict{Symbol, Tuple{<:PO.MatNum, <:PO.VecNum}}()
+        PO.ep_var_views!(vv("A == $v"), epc, pr0, s3, w0)
+        @test only(keys(epc)) == :eq
+    end
     @testset "A reference that resolves to zero" begin
         @test iszero(PO.get_pr_value(pr0, 2, Val(:var), alpha))
         @test states("prior(B) >= A", upper(0))
@@ -1093,6 +1112,75 @@ end
             @test pr.w == fill(inv(T), T)
             msg = only(l.message for l in logs if l.level == Logging.Warn)
             @test occursin("named one of them or holds at every posterior", msg)
+        end
+    end
+end
+
+# #3188: an equality fixed the mass at or above the target at `alpha`. An observation at the
+# target can take that mass above `alpha` with the value at risk at the target, so a view that
+# the prior met changed the posterior.
+@testset "A value at risk equality at an observed loss keeps what meets it" begin
+    using StableRNGs, StatsBase
+    T = 250
+    sets2 = UniverseSets(; dict = Dict("nx" => ["A", "B"]))
+    X = 0.01 .* randn(StableRNG(3188), T, 2) .+ 0.0005
+    # Returns on a grid of 1 % put many observations on one loss.
+    G = round.(X; digits = 2)
+    function post(E, Y, s, a; kwargs...)
+        vv = ValueatRiskView(; views = LinearConstraintEstimator(; val = s), alpha = a)
+        return prior(E(; sets = sets2, var_views = vv, kwargs...), Y)
+    end
+    mass(p, Y, f) = sum(p.w[f.(Y[:, 1])])
+    @testset "$(nameof(E))" for E in (EntropyPoolingPrior, MeucciEntropyPoolingPrior)
+        @testset "The prior meets the view" for Y in (X, G), a in (0.05, 0.03),
+                                                s in
+                                                ("A == prior(A)", "0.1*A == 0.1*prior(A)")
+
+            p = post(E, Y, s, a)
+            @test isapprox(p.w, fill(inv(T), T); rtol = 1e-6)
+            @test isapprox(p.ens, T; rtol = 1e-6)
+            x = Y[:, 1]
+            @test ValueatRisk(; alpha = a, w = p.w)(x) == ValueatRisk(; alpha = a)(x)
+            @test isapprox(std(x, p.w; corrected = false), std(x; corrected = false);
+                           rtol = 1e-6)
+        end
+        # The prior value at risk at 5 % is one step of the grid above this target. The mass
+        # above the target falls to `alpha`, and the mass at the target stays large.
+        @testset "A tie below the prior" begin
+            x = G[:, 1]
+            v0 = ValueatRisk(; alpha = 0.02)(x)
+            v = round(v0 - 0.01; digits = 2)
+            @test v > 0 && count(==(-v), x) > 5
+            p = post(E, G, "A == $v", 0.02)
+            above, at = mass(p, G, <(-v)), mass(p, G, <=(-v))
+            @test isapprox(above, 0.02; rtol = 1e-5)
+            @test at > 0.05
+            # A small shift of the level steps over the residual of the solve.
+            @test ValueatRisk(; alpha = 0.02 + 1e-6, w = p.w)(x) == v
+        end
+        @testset "A tie above the prior" begin
+            x = G[:, 1]
+            v = ValueatRisk(; alpha = 0.05)(x) + 0.01
+            @test count(==(-v), x) > 1
+            p = post(E, G, "A == $v", 0.05)
+            @test isapprox(mass(p, G, <=(-v)), 0.05; rtol = 1e-5)
+            @test mass(p, G, <(-v)) < 0.05
+            @test ValueatRisk(; alpha = 0.05 - 1e-6, w = p.w)(x) == v
+        end
+        # The posterior of one equality row in closed form.
+        @testset "A target between two losses" begin
+            x = X[:, 1]
+            s = sort(x)
+            v = -(s[20] + s[21]) / 2
+            p = post(E, X, "A == $v", 0.05)
+            closed = ifelse.(x .<= -v, 0.05 / 20, 0.95 / (T - 20))
+            @test isapprox(p.w, closed; rtol = 1e-5)
+        end
+        # The weights of the caller are the prior.
+        @testset "Prior weights" begin
+            w = pweights(range(1, 2; length = T) ./ sum(range(1, 2; length = T)))
+            p = post(E, G, "A == prior(A)", 0.05; w = w)
+            @test isapprox(p.w, w; rtol = 1e-6)
         end
     end
 end
