@@ -661,7 +661,7 @@ function counterpart end
 
 Give the default that both slots of a pair take when both hold [`SameAsCounterpart`](@ref).
 
-The keyword constructor of `T` reads the same method for the default of the slot, so the two cannot differ. Only a type where both slots of a pair take the rule adds a method.
+The value equals the default of the keyword constructor of `T`. Only a type where both slots of a pair take the rule adds a method.
 
 # Related
 

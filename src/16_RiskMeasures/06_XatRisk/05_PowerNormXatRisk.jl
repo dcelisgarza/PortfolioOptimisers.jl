@@ -770,11 +770,9 @@ function counterpart_default(::Type{<:PowerNormValueatRiskRange},
     return 2.0
 end
 function PowerNormValueatRiskRange(; settings::RiskMeasureSettings = RiskMeasureSettings(),
-                                   alpha::Counterpart_Option{Num_SigCal} = counterpart_default(PowerNormValueatRiskRange,
-                                                                                               Val(:alpha)),
+                                   alpha::Counterpart_Option{Num_SigCal} = 0.05,
                                    beta::Counterpart_Option{Num_SigCal} = alpha,
-                                   p_a::Counterpart_Option{Number} = counterpart_default(PowerNormValueatRiskRange,
-                                                                                         Val(:p_a)),
+                                   p_a::Counterpart_Option{Number} = 2.0,
                                    p_b::Counterpart_Option{Number} = p_a,
                                    w::Option{<:ObsWeights} = nothing)::PowerNormValueatRiskRange
     return PowerNormValueatRiskRange(settings, alpha, beta, p_a, p_b, w)

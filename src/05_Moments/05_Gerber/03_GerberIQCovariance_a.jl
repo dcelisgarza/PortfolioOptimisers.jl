@@ -1185,14 +1185,14 @@ $(DocStringExtensions.FIELDS)
                       ddn::Counterpart_Option{Number} = dcp,
                       n1::Number = 0.5,
                       n2::Counterpart_Option{Number} = n1,
-                      n3::Number = sqrt(n1 * n2),
+                      n3::Number = sqrt(n1 * counterpart_value(n2, n1)),
                       n4::Number = 1.0,
                       n5::Counterpart_Option{Number} = n4,
-                      n6::Number = sqrt(n4 * n5),
+                      n6::Number = sqrt(n4 * counterpart_value(n5, n4)),
                       n7::Number = sqrt(n1 * n4),
-                      n8::Number = sqrt(n2 * n5),
-                      n9::Number = sqrt(n4 * n2),
-                      n10::Number = sqrt(n1 * n5))
+                      n8::Number = sqrt(counterpart_value(n2, n1) * counterpart_value(n5, n4)),
+                      n9::Number = sqrt(n4 * counterpart_value(n2, n1)),
+                      n10::Number = sqrt(n1 * counterpart_value(n5, n4)))
 
 Keywords correspond to the struct's fields.
 
@@ -1598,25 +1598,25 @@ $(DocStringExtensions.FIELDS)
                    dn2::Counterpart_Option{Number} = dp1,
                    n1::Number = 0.5,
                    n2::Counterpart_Option{Number} = n1,
-                   n3::Number = sqrt(n1 * n2),
+                   n3::Number = sqrt(n1 * counterpart_value(n2, n1)),
                    n4::Number = 0.75,
                    n5::Counterpart_Option{Number} = n4,
-                   n6::Number = sqrt(n4 * n5),
+                   n6::Number = sqrt(n4 * counterpart_value(n5, n4)),
                    n7::Number = sqrt(n1 * n4),
-                   n8::Number = sqrt(n2 * n5),
-                   n9::Number = sqrt(n4 * n2),
-                   n10::Number = sqrt(n1 * n5),
+                   n8::Number = sqrt(counterpart_value(n2, n1) * counterpart_value(n5, n4)),
+                   n9::Number = sqrt(n4 * counterpart_value(n2, n1)),
+                   n10::Number = sqrt(n1 * counterpart_value(n5, n4)),
                    n11::Number = 1.0,
                    n12::Counterpart_Option{Number} = n11,
-                   n13::Number = sqrt(n11 * n12),
+                   n13::Number = sqrt(n11 * counterpart_value(n12, n11)),
                    n14::Number = sqrt(n4 * n11),
                    n15::Number = sqrt(n1 * n11),
-                   n16::Number = sqrt(n2 * n12),
-                   n17::Number = sqrt(n5 * n12),
-                   n18::Number = sqrt(n2 * n11),
-                   n19::Number = sqrt(n5 * n11),
-                   n20::Number = sqrt(n4 * n12),
-                   n21::Number = sqrt(n1 * n12))
+                   n16::Number = sqrt(counterpart_value(n2, n1) * counterpart_value(n12, n11)),
+                   n17::Number = sqrt(counterpart_value(n5, n4) * counterpart_value(n12, n11)),
+                   n18::Number = sqrt(counterpart_value(n2, n1) * n11),
+                   n19::Number = sqrt(counterpart_value(n5, n4) * n11),
+                   n20::Number = sqrt(n4 * counterpart_value(n12, n11)),
+                   n21::Number = sqrt(n1 * counterpart_value(n12, n11)))
 
 Keywords correspond to the struct's fields.
 

@@ -608,8 +608,7 @@ function counterpart_default(::Type{<:EntropicValueatRiskRange},
     return 0.05
 end
 function EntropicValueatRiskRange(; settings::RiskMeasureSettings = RiskMeasureSettings(),
-                                  alpha::Counterpart_Option{Num_SigCal} = counterpart_default(EntropicValueatRiskRange,
-                                                                                              Val(:alpha)),
+                                  alpha::Counterpart_Option{Num_SigCal} = 0.05,
                                   beta::Counterpart_Option{Num_SigCal} = alpha,
                                   w::Option{<:ObsWeights} = nothing)::EntropicValueatRiskRange
     return EntropicValueatRiskRange(settings, alpha, beta, w)

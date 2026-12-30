@@ -44,6 +44,10 @@ using PortfolioOptimisers, Accessors, Clarabel, JuMP, Statistics, Test
             both = R(; a => same, b => same)
             @test value(both) === value(R())
             @test tails(both) == tails(R())
+            # `counterpart_default` states the number of the keyword default for each slot.
+            for s in (a, b)
+                @test PO.slot_value(both, Val(s)) === getproperty(R(), s)
+            end
             @test value(set(both, PropertyLens(a), va)) === value(new)
             @test value(set(both, PropertyLens(b), vb)) === value(new)
             # The default stays a copy, so a lens on one tail moves that tail alone.

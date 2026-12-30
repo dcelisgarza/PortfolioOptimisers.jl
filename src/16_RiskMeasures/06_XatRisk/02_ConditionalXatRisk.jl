@@ -728,8 +728,7 @@ function counterpart_default(::Type{<:ConditionalValueatRiskRange},
 end
 function ConditionalValueatRiskRange(;
                                      settings::RiskMeasureSettings = RiskMeasureSettings(),
-                                     alpha::Counterpart_Option{Num_SigCal} = counterpart_default(ConditionalValueatRiskRange,
-                                                                                                 Val(:alpha)),
+                                     alpha::Counterpart_Option{Num_SigCal} = 0.05,
                                      beta::Counterpart_Option{Num_SigCal} = alpha,
                                      w::Option{<:ObsWeights} = nothing)::ConditionalValueatRiskRange
     return ConditionalValueatRiskRange(settings, alpha, beta, w)
@@ -951,17 +950,12 @@ function counterpart_default(::Type{<:DistributionallyRobustConditionalValueatRi
 end
 function DistributionallyRobustConditionalValueatRiskRange(;
                                                            settings::RiskMeasureSettings = RiskMeasureSettings(),
-                                                           alpha::Counterpart_Option{Num_SigCal} = counterpart_default(DistributionallyRobustConditionalValueatRiskRange,
-                                                                                                                       Val(:alpha)),
-                                                           l_a::Counterpart_Option{Num_AmbTwtCal} = counterpart_default(DistributionallyRobustConditionalValueatRiskRange,
-                                                                                                                        Val(:l_a)),
-                                                           r_a::Counterpart_Option{Num_AmbRadCal} = counterpart_default(DistributionallyRobustConditionalValueatRiskRange,
-                                                                                                                        Val(:r_a)),
+                                                           alpha::Counterpart_Option{Num_SigCal} = 0.05,
+                                                           l_a::Counterpart_Option{Num_AmbTwtCal} = 1.0,
+                                                           r_a::Counterpart_Option{Num_AmbRadCal} = 0.02,
                                                            beta::Counterpart_Option{Num_SigCal} = alpha,
-                                                           l_b::Counterpart_Option{Num_AmbTwtCal} = counterpart_default(DistributionallyRobustConditionalValueatRiskRange,
-                                                                                                                        Val(:l_b)),
-                                                           r_b::Counterpart_Option{Num_AmbRadCal} = counterpart_default(DistributionallyRobustConditionalValueatRiskRange,
-                                                                                                                        Val(:r_b)),
+                                                           l_b::Counterpart_Option{Num_AmbTwtCal} = 1.0,
+                                                           r_b::Counterpart_Option{Num_AmbRadCal} = 0.02,
                                                            w::Option{<:ObsWeights} = nothing,
                                                            formulation::AbstractRobustTailFormulation = InlineDifferenceRobustTail())::DistributionallyRobustConditionalValueatRiskRange
     return DistributionallyRobustConditionalValueatRiskRange(settings, alpha, l_a, r_a,

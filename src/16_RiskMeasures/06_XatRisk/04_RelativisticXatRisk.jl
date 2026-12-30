@@ -797,10 +797,8 @@ function counterpart_default(::Type{<:RelativisticValueatRiskRange},
 end
 function RelativisticValueatRiskRange(;
                                       settings::RiskMeasureSettings = RiskMeasureSettings(),
-                                      alpha::Counterpart_Option{Num_SigCal} = counterpart_default(RelativisticValueatRiskRange,
-                                                                                                  Val(:alpha)),
-                                      kappa_a::Counterpart_Option{Num_DefCal} = counterpart_default(RelativisticValueatRiskRange,
-                                                                                                    Val(:kappa_a)),
+                                      alpha::Counterpart_Option{Num_SigCal} = 0.05,
+                                      kappa_a::Counterpart_Option{Num_DefCal} = 0.3,
                                       beta::Counterpart_Option{Num_SigCal} = alpha,
                                       kappa_b::Counterpart_Option{Num_DefCal} = kappa_a,
                                       w::Option{<:ObsWeights} = nothing)::RelativisticValueatRiskRange
