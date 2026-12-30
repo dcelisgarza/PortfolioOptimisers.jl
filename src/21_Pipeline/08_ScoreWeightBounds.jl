@@ -73,7 +73,7 @@ ScoreWeightBounds
             │    fields ┼ String: \"volume\"
             │      stat ┼ MedianValue
             │           │   w ┴ nothing
-            │       bib ┼ nothing
+            │       bib ┼ typeof(PortfolioOptimisers.bigger_is_better): PortfolioOptimisers.bigger_is_better
             │   min_obs ┴ Int64: 1
         val ┼ Float64: 0.5
        dval ┼ nothing

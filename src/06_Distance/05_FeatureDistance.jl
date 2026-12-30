@@ -769,7 +769,7 @@ AggregateDistances
   pair ┴ RefusePair()
 
 julia> AggregateDistances(; agg = MedianCollapse())
-ERROR: ArgumentError: alg must not be a MedianCollapse: an entrywise median of distance matrices need not satisfy the triangle inequality, so the result would not be a metric. Use MeanCollapse, or aggregate the features instead with AggregateFeatures.
+ERROR: ArgumentError: agg must not be a MedianCollapse: an entrywise median of distance matrices need not satisfy the triangle inequality, so the result would not be a metric. Use MeanCollapse, or aggregate the features instead with AggregateFeatures.
 [...]
 ```
 
