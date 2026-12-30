@@ -1227,9 +1227,17 @@ A result keeps them, so that a mix of books reads the ratios that the zeros of a
 # Algorithm
 
  1. `wf` is an [`IterativeWeightFinaliser`](@ref): return [`bounded_weight_levels`](@ref).
- 2. `wf` is an [`EntropicWeightFinaliser`](@ref): return the same levels. Under a negative lower bound the finaliser gives the Euclidean projection, so return `nothing`.
- 3. `wf` is a [`JuMPWeightFinaliser`](@ref) with no slot whose objective divides by the weights, see [`minimiser_levels`](@ref): return the same levels when its minimiser keeps the ratios, as under the entropic divergence and the L-infinity norm. Under each other norm or divergence, return them when `w` equals `w0`. The finaliser then moves a small weight of an asset that its bounds exclude, and the assets of level zero take it.
- 4. `wf` is any other finaliser: return `nothing`. Each zero of `w` then counts as a true zero. That is right for a zero that a slot of a solver makes. For a [`EuclideanWeightFinaliser`](@ref), a [`ThresholdWeightFinaliser`](@ref) and an absolute deviation it is a limit of the library: a mix does not read the ratios of a member that they change.
+ 2. `wf` is an [`EntropicWeightFinaliser`](@ref): return the same levels. Under a negative lower bound the finaliser gives the Euclidean projection, so return [`euclidean_weight_levels`](@ref).
+ 3. `wf` is a [`EuclideanWeightFinaliser`](@ref): return [`euclidean_weight_levels`](@ref).
+ 4. `wf` is a [`JuMPWeightFinaliser`](@ref) with no slot. When [`gives_euclidean_projection`](@ref) is `true` for its objective, return [`euclidean_weight_levels`](@ref). When its objective divides by the weights, see [`minimiser_levels`](@ref), return the levels of step 1 when its minimiser keeps the ratios, as under the entropic divergence and the L-infinity norm. Under each other norm or divergence, return them when `w` equals `w0`. The finaliser then moves a small weight of an asset that its bounds exclude, and the assets of level zero take it.
+ 5. `wf` is a [`ThresholdWeightFinaliser`](@ref) and no coefficient is negative. Give a true zero to each small weight that a threshold or a bound removes. Each other small weight keeps its coefficient and its level, and [`share_small_mass`](@ref) adds the part that the rule gives it. [`equal_part_receivers`](@ref) states which rules do. With a rule on the long side, the finaliser must also keep the book at a risk of zero, and each held weight must be over its lower bound.
+ 6. Otherwise return `nothing`. Each zero of `w` then counts as a true zero. That is right for a zero that a slot of a solver makes.
+
+Some finalisers can leave a zero that is not a true zero and still give `nothing`. A mix does not read the ratios of a member that they change:
+
+  - A [`JuMPWeightFinaliser`](@ref) with a slot or with a [`GramProjection`](@ref). Its answer at a small risk has no closed form.
+  - A [`ThresholdWeightFinaliser`](@ref) whose rule is a function or a rule of your own.
+  - A Euclidean projection of a book with two held weights or more, one of them on its bound. [`keeps_limit_book`](@ref) states the reason. The same holds for a threshold finaliser whose rule gives a small weight an equal part.
 
 A finaliser of your own that scales the weights adds a method that calls [`bounded_weight_levels`](@ref), beside its method of [`level_weights`](@ref).
 

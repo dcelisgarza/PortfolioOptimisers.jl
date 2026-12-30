@@ -101,6 +101,50 @@ PortfolioOptimisers.schur_repair_flag(::StatedSchur2985, flag::Bool, ::Number) =
             end
         end
 
+        # A Euclidean and a threshold finaliser exclude it too (#3105). The threshold is zero
+        # on the assets that stay.
+        jp(obj) = JuMPWeightFinaliser(;
+                                      slv = Solver(; name = :clarabel,
+                                                   solver = Clarabel.Optimizer,
+                                                   settings = Dict("verbose" => false)),
+                                      obj = obj)
+        th3(lt, wr) = ThresholdWeightFinaliser(; lt = Threshold(; val = lt), wr = wr)
+        out1(n) = set(zeros(n), 1 => 0.1)
+        l2dev = ErrorWeightFinaliser(; norm = L2Norm(), dev = AbsoluteWeightDeviation())
+        euclid(n) = (EuclideanWeightFinaliser(), jp(EuclideanProjection()), jp(l2dev),
+                     th3(out1(n), EvenRedistribution(; rtol = 0)))
+        ratio(n) = (th3(out1(n), ProportionalRedistribution()),
+                    th3(out1(n), EvenRedistribution()),
+                    th3(zeros(n), ProportionalRedistribution()))
+        named(n) = (th3(out1(n), AssetRedistribution(; idx = 2)),)
+        # Under the Euclidean projection, and under an even rule that reads each weight as
+        # held, each free asset takes an equal part of the weight of asset 1. Under another
+        # rule the small weights that stay keep their ratios, but for a named asset, which
+        # takes the whole weight of asset 1.
+        for (V, eu, pr, nm) in (([1.0, 3, 0], [0, 0.8, 0.2], [0, 0.8, 0.2], [0, 0.8, 0.2]),
+                                ([1.0, 3, 2, 0], [0, 16 / 45, 4 / 9, 0.2], [0, 0.32, 0.48, 0.2],
+                                 [0, 32 / 55, 12 / 55, 0.2]))
+            n = length(V)
+            X = randn(StableRNG(3), 20, n)
+            ivn(V, wf) = InverseVolatility(;
+                                           pe = LowOrderPrior(; X = X, mu = zeros(n),
+                                                              sigma = diagm(V)), sq = true,
+                                           wb = cap(1 => 0; n = n), wf = wf)
+            for (wfs, w) in ((euclid(n), eu), (ratio(n), pr), (named(n), nm)), wf in wfs,
+                e in (0.0, 1e-8)
+
+                # A solver does not read a weight of the order of 1e-8.
+                if isa(wf, JuMPWeightFinaliser) && e > 0
+                    continue
+                end
+                res = optimise(Stacking(; pe = ivn(V, wf).pe, opti = [ivn(small(V, e), wf)],
+                                        opto = ew, wb = cap(n => 0.2; n = n)),
+                               ReturnsResult(; nx = nx[1:n], X = X))
+                @test solved(res)
+                @test res.w ≈ w atol = (e > 0 ? 1e-6 : 1e-8)
+            end
+        end
+
         # A finaliser that makes true zeros gives no levels.
         eu = stack([iv(; wb = ub3, wf = EuclideanWeightFinaliser())], ub3)
         @test isnothing(eu.wl)
@@ -502,12 +546,100 @@ PortfolioOptimisers.schur_repair_flag(::StatedSchur2985, flag::Bool, ::Number) =
             @test isnothing(fin(wf, hold)[3])
         end
         # At a small risk each of these finalisers changes the book in another way.
-        @test isnothing(fin(EuclideanWeightFinaliser(), cap(3 => 0; n = 5))[3])
+        # The weight of asset 3 goes to the five free assets in equal parts.
+        rc, w, l = fin(EuclideanWeightFinaliser(), cap(3 => 0; n = 5))
+        @test w == w0 && l.k == [0, 1, 0, 1, 1] && l.c ≈ [1, 2.25, 0, 0.25, 0.25]
+        eul(wb, w0, wl) = PO.euclidean_weight_levels(wb, w0, w0, wl)
+        # A lower bound that holds the whole budget leaves nothing for the other levels.
+        @test isnothing(eul(WeightBounds(; lb = w0, ub = ones(5)), w0, wl))
+        # The held asset takes the mass of level 1 back, so level 2 is free to give its own.
+        l = eul(WeightBounds(; lb = set(w0, 5 => -1), ub = set(ones(5), 2 => 0, 3 => 0)),
+                w0, wl)
+        @test l.k == [0, 0, 0, 2, 2] && l.c ≈ [1, 0, 0, 1.5, -1.5]
+        # Two held weights: the levels do not state the change of each one, and one of the two
+        # is at its cap.
+        two = WL([0.5, 0.5, 1, 2], [0, 0, 1, 1])
+        h = [0.5, 0.5, 0, 0]
+        @test isnothing(eul(cap(1 => 0.5, 3 => 0; n = 4), h, two))
+        l = eul(cap(3 => 0; n = 4), h, two)
+        @test l.k == [0, 0, 0, 1] && l.c ≈ [0.5, 0.5, 0, 7 / 3]
         @test fin(EuclideanWeightFinaliser(), cap(; n = 5))[3] === wl
         # A threshold removes the small weights, so their zeros are true zeros.
         th = ThresholdWeightFinaliser(; lt = Threshold(; val = 0.1))
         @test isnothing(fin(th, cap(; n = 5))[3])
         @test fin(ThresholdWeightFinaliser(), cap(; n = 5))[3] === wl
+        # A threshold of zero keeps a small weight, and the rule decides its coefficient.
+        tw(wr; val = set(zeros(5), 3 => 0.1)) = ThresholdWeightFinaliser(;
+                                                                         lt = Threshold(;
+                                                                                        val = val),
+                                                                         wr = wr)
+        pr, ev = ProportionalRedistribution(), EvenRedistribution()
+        for wr in (pr, ev, nothing, SideRedistribution(; l = pr))
+            rc, w, l = fin(tw(wr), cap(; n = 5))
+            @test w == w0 && l.c == [1, 2, 0, 3, 0] && l.k == [0, 1, 0, 2, 0]
+        end
+        # An even rule with no tolerance reads each weight as held: the weight of asset 3 goes
+        # to assets 1, 2 and 4 in equal parts. A named asset takes all of it. The true zero of
+        # asset 5 takes nothing.
+        third = 1 / 3
+        for (wr, c, k) in
+            ((EvenRedistribution(; rtol = 0), [1, 2 + third, 0, third, 0], [0, 1, 0, 1, 0]),
+             (AssetRedistribution(; idx = 2), [1, 3, 0, 3, 0], [0, 1, 0, 2, 0]),
+             (AssetRedistribution(; idx = [1, 4]), [1, 2, 0, 0.5, 0], [0, 1, 0, 1, 0]),
+             (SideRedistribution(; l = AssetRedistribution(; idx = 2)), [1, 3, 0, 3, 0],
+              [0, 1, 0, 2, 0]))
+            l = fin(tw(wr), cap(; n = 5))[3]
+            @test l.c ≈ c && l.k == k
+        end
+        # The removed weight of a higher level is too small to change a lower one.
+        l = fin(tw(EvenRedistribution(; rtol = 0); val = set(zeros(5), 4 => 0.1)),
+                cap(; n = 5))[3]
+        @test l.c == [1, 2, 1, 0, 0] && l.k == [0, 1, 1, 0, 0]
+        # No asset can take the weight, or the rule is not known.
+        for wr in
+            (AssetRedistribution(; idx = 3), (w, m) -> PO.redistribute_weights(pr, w, m))
+            @test isnothing(PO.moved_weight_levels(tw(wr), cap(; n = 5), w0, w0, wl))
+        end
+        # A held weight at its threshold stays, because the finaliser has a tolerance.
+        l = fin(tw(pr; val = set(zeros(5), 1 => 1, 3 => 0.1)), cap(; n = 5))[3]
+        @test l.c == [1, 2, 0, 3, 0] && l.k == [0, 1, 0, 2, 0]
+        # A held weight at its lower bound cannot give the weight of the other levels.
+        @test isnothing(fin(tw(pr), WeightBounds(; lb = w0, ub = ones(5)))[3])
+        # Two held weights at their caps: a rule that moves no small weight keeps the levels,
+        # and an equal part needs the change of each held weight.
+        th2(wr, wb) = PO.moved_weight_levels(ThresholdWeightFinaliser(; wr = wr), wb, h, h,
+                                             two)
+        full2 = cap(1 => 0.5, 2 => 0.5, 3 => 0; n = 4)
+        for wr in (pr, ev, nothing)
+            l = th2(wr, full2)
+            @test l.c == [0.5, 0.5, 0, 2] && l.k == [0, 0, 0, 1]
+        end
+        @test isnothing(th2(EvenRedistribution(; rtol = 0), full2))
+        l = th2(EvenRedistribution(; rtol = 0), cap(3 => 0; n = 4))
+        @test l.c ≈ [0.5, 0.5, 0, 7 / 3] && l.k == [0, 0, 0, 1]
+        # A rule of `nothing` moves no small weight, also when a cap moves the held one.
+        rc, w, l = fin(tw(nothing), cap(1 => 0.4; n = 5))
+        @test solved((; retcode = rc)) && w == [0.4, 0, 0, 0, 0]
+        @test l.c == [0.4, 2, 0, 3, 0] && l.k == [0, 1, 0, 2, 0]
+        # The levels of a threshold finaliser are those of a long book.
+        @test isnothing(PO.moved_weight_levels(tw(pr; val = zeros(5)),
+                                               WeightBounds(; lb = -ones(5), ub = ones(5)),
+                                               w0, w0,
+                                               WL([1.0, 2, -1, 3, 0], [0, 1, 1, 2, 0])))
+        # The types of the data stay.
+        for T in (Rational{Int}, Float32),
+            wf in (EuclideanWeightFinaliser(),
+                   ThresholdWeightFinaliser(; wr = EvenRedistribution(; rtol = 0)))
+
+            wT = T[1, 0, 0]
+            l = PO.moved_weight_levels(wf,
+                                       WeightBounds(; lb = zeros(T, 3), ub = T[1, 0, 1]),
+                                       wT, wT, WL(T[1, 1, 1 // 3], [0, 1, 1]))
+            @test eltype(l.c) === T && l.c ≈ T[1, 0, 5 // 6] && l.k == [0, 0, 1]
+        end
+        # A coefficient under the machine epsilon keeps its digits.
+        l = eul(cap(2 => 0; n = 3), [1.0, 0, 0], WL([1.0, 1e-18, 3e-18], [0, 1, 1]))
+        @test l.c[3] ≈ 3.5e-18 rtol = 1e-12
         # A programme that divides by the weights keeps the ratios of a small weight that no
         # bound cuts. Its minimiser keeps them on each level when it scales the book.
         jf(obj; kw...) = JuMPWeightFinaliser(; slv = Solver(; solver = nothing), obj = obj,
@@ -523,9 +655,17 @@ PortfolioOptimisers.schur_repair_flag(::StatedSchur2985, flag::Bool, ::Number) =
             @test l.k == [0, 0, 0, 1, 0] && l.c ≈ [0.4, 0.3, 0.3, 0.9, 0]
         end
         @test isnothing(fin(rel(L2Norm()), wb)[3])
-        @test isnothing(fin(jf(ErrorWeightFinaliser(; norm = L2Norm(),
-                                                    dev = AbsoluteWeightDeviation())),
-                            cap(3 => 0; n = 5))[3])
+        abd(n) = jf(ErrorWeightFinaliser(; norm = n, dev = AbsoluteWeightDeviation()))
+        for wf in
+            (jf(EuclideanProjection()), abd(L1Norm()), abd(L2Norm()), abd(SquaredL2Norm()),
+             abd(LpNorm(; p = 3)), abd(LInfNorm()))
+            rc, w, l = fin(wf, cap(3 => 0; n = 5))
+            @test w == w0 && l.k == [0, 1, 0, 1, 1] && l.c ≈ [1, 2.25, 0, 0.25, 0.25]
+        end
+        # No closed form.
+        gram = jf(GramProjection(; slv = Solver(; solver = nothing),
+                                 A = Matrix(1.0I, 5, 5)))
+        @test isnothing(fin(gram, cap(3 => 0; n = 5))[3])
         slot = jf(EntropicProjection(); lcse = LinearConstraintEstimator(; val = "a <= 1"))
         @test isnothing(PO.moved_weight_levels(slot, cap(3 => 0; n = 5), w0, w0, wl))
         # A member that excludes asset 1 gives it no weight in a mix.
@@ -539,6 +679,11 @@ PortfolioOptimisers.schur_repair_flag(::StatedSchur2985, flag::Bool, ::Number) =
         @test l.c == [1, 2, 0, 3, 0] && l.k == [0, 1, 0, 2, 0]
         nb = WeightBounds(; lb = fill(-0.1, 5), ub = wb.ub)
         @test isnothing(fin(EntropicWeightFinaliser(), nb)[3])
+        # The entropic finaliser gives the Euclidean projection under a negative bound.
+        nb = WeightBounds(; lb = fill(-0.1, 5), ub = set(ones(5), 3 => 0))
+        l, le = fin(EntropicWeightFinaliser(), nb)[3],
+                fin(EuclideanWeightFinaliser(), nb)[3]
+        @test l.c == le.c && l.k == le.k == [0, 1, 0, 1, 1]
         # An absent lower bound is zero, also in its resolved form (#3101).
         for lb in (nothing, fill(-Inf, 5)),
             wf in (EntropicWeightFinaliser(), jf(EntropicProjection()))
