@@ -262,7 +262,10 @@
                                "`docs/generate_type_hierarchy.jl`; untracked since ADR 0151",
                            "docs/src/api_groups/**" =>
                                "written by the docs build by " *
-                               "`docs/generate_group_pages.jl`; untracked since ADR 0151")
+                               "`docs/generate_group_pages.jl`; untracked since ADR 0151",
+                           "test/_testdata/" =>
+                               "unpacked by `test/pack_testdata.jl` for an edit of the " *
+                               "reference data; ignored by git (#3218)")
 
     #=
     A folder that is on the branch `decisions-and-research` alone, and the index in it (ADR 0240).

@@ -117,8 +117,7 @@ end
                                        slv = slv))
     nco = NestedClustered(; opti = mr1, opto = mr3)
     res = optimise(nco, rd)
-    df = CSV.read(joinpath(@__DIR__, "./assets/NestedClusteredEfficientFrontier.csv.gz"),
-                  DataFrame)
+    df = CSV.read(testdata("NestedClusteredEfficientFrontier.csv.gz"), DataFrame)
     success = isapprox(Matrix(df), reduce(hcat, res.w); rtol = 1e-3)
     if !success
         find_tol(Matrix(df), reduce(hcat, res.w))
@@ -127,8 +126,7 @@ end
 
     st = Stacking(; opti = [mr1, mr2], opto = mr3)
     res = optimise(st, rd)
-    df = CSV.read(joinpath(@__DIR__, "./assets/StackingEfficientFrontier.csv.gz"),
-                  DataFrame)
+    df = CSV.read(testdata("StackingEfficientFrontier.csv.gz"), DataFrame)
     success = isapprox(Matrix(df), reduce(hcat, res.w); rtol = 5e-4)
     if !success
         find_tol(Matrix(df), reduce(hcat, res.w))

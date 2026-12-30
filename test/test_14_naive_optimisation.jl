@@ -1,6 +1,6 @@
 @testset "Naive optimisation tests" begin
     using PortfolioOptimisers, CSV, Test, TimeSeries, LinearAlgebra, StableRNGs
-    rd = prices_to_returns(TimeArray(CSV.File(joinpath(@__DIR__, "./assets/SP500.csv.gz"));
+    rd = prices_to_returns(TimeArray(CSV.File(exampledata("SP500.csv.gz"));
                                      timestamp = :Date)[(end - 252):end])
     pr = prior(EmpiricalPrior(), rd)
     N = size(pr.X, 2)

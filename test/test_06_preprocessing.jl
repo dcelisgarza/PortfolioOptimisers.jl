@@ -68,7 +68,7 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
         @test all(!isfinite, view(X1, :, 21))
         @test all(!isfinite, view(F1, :, 6))
 
-        df = CSV.read(joinpath(@__DIR__, "assets/prices_to_returns_X_F.csv.gz"), DataFrame)
+        df = CSV.read(testdata("prices_to_returns_X_F.csv.gz"), DataFrame)
         # The oracle stacks the two settings the two calls used to differ in; they always
         # agreed, so one call answers both halves.
         oracle = Matrix(df)
@@ -81,7 +81,7 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
         @test isnothing(rd.F)
         @test all(!isfinite, view(X3, :, 21))
 
-        df = CSV.read(joinpath(@__DIR__, "assets/prices_to_returns_X.csv.gz"), DataFrame)
+        df = CSV.read(testdata("prices_to_returns_X.csv.gz"), DataFrame)
         oracle = Matrix(df)
         @test oracle[1:100, :] == oracle[101:200, :]
         @test view(X3, :, 1:20) == view(oracle, 1:100, :)

@@ -2340,9 +2340,9 @@ FIVE CONVENTIONS SHAPE THE PROBES, and the first three are `test_08s_descriptors
 5. A WINDOW AVERAGES THE SERIES OF AN ASSET OVER THE SAME OBSERVATIONS, where `agg_obs > 1`,
    and an inactive observation clears the open window of the asset.
 
-THE STORED CASES ARE THE ORACLE'S OWN OUTPUT. `assets/EWMarketBeta.csv.gz`
+THE STORED CASES ARE THE ORACLE'S OWN OUTPUT. `EWMarketBeta.csv.gz`
 is `ExpWeightedMarketBeta(half_life = 5, group = "industry", min_group_size = 2,
-bounds = (0.1, 0.9))`, and `assets/EWMacroSensitivity.csv.gz` is
+bounds = (0.1, 0.9))`, and `EWMacroSensitivity.csv.gz` is
 `ExpWeightedMacroSensitivity(half_life = 5, agg_obs = 3)`. Both were produced on the panel the last
 testset rebuilds. They were chosen for the two paths the hand checks below exercise
 least: the James-Stein shrinkage under a clamped weight, and the bivariate partial beta on
@@ -3497,15 +3497,14 @@ end
     @testset "The shrunk beta matches the stored case cell by cell" begin
         D = descriptor(ExpWeightedMarketBeta(; half_life = 5, group = "industry",
                                              min_group_size = 2, bounds = (0.1, 0.9)), rd)
-        E = Matrix(CSV.read(joinpath(@__DIR__, "assets/EWMarketBeta.csv.gz"), DataFrame))
+        E = Matrix(CSV.read(testdata("EWMarketBeta.csv.gz"), DataFrame))
         # rtol = 1e-12 cell by cell; measured maxrel 1.6e-13 (#2132).
         @test parity_compare(D, E; name = "ExpWeightedMarketBeta").ok
     end
     @testset "The aggregated macro sensitivity matches the stored case cell by cell" begin
         D = descriptor(ExpWeightedMacroSensitivity(; half_life = 5, agg_obs = 3), rd;
                        ref = ref)
-        E = Matrix(CSV.read(joinpath(@__DIR__, "assets/EWMacroSensitivity.csv.gz"),
-                            DataFrame))
+        E = Matrix(CSV.read(testdata("EWMacroSensitivity.csv.gz"), DataFrame))
         # rtol = 1e-12 cell by cell; measured maxrel 6.1e-14 (#2132).
         @test parity_compare(D, E; name = "ExpWeightedMacroSensitivity").ok
         # The same series named in the Exogenous Series gives the same case (#1365). Its
