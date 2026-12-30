@@ -450,6 +450,15 @@ end
             @test CAR.pending_choice(caller) && CAR.pending_choice(caller, Xs, ())
             q = CAR.pin_prior_choice(pool(caller.re), Xs[1:k, :], Fs[1:k, :])
             @test q.pes[1].pe.re.pin == k && !CAR.pending_choice(q.pes[1], Xs, ())
+            # Weights of a caller, or of a `data_pe` that reweights, lose no such pin.
+            v = pweights(range(1.0, 2.0; length = k))
+            for (pe1, w) in
+                ((nothing, v), (fp(sw()), v), (EntropyPoolingPrior(; w = v), nothing),
+                 (EntropyPoolingPrior(), v))
+                q = CAR.pin_prior_choice(pool(caller.re; pe1 = pe1), Xs[1:k, :], Fs[1:k, :],
+                                         w)
+                @test q.pes[1].pe.re.pin == k
+            end
             q = OpinionPoolingPrior(; pes = [EntropyPoolingPrior()], pe = caller)
             @test CAR.pin_prior_choice(q, Xs[1:k, :], Fs[1:k, :]).pe.re.pin == k
             # The online step, one observation at a time.

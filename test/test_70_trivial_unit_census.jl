@@ -318,6 +318,8 @@ end
                                                         (:linearised_risk, :linearised_risk) => "(b) a dispatch problem: the slot of a composite holds a measure or a vector, `BaseRM_VecBaseRM`, so the method that takes the scalariser sends a single measure to the measure-first method, where the method of each type wins, as `expected_risk` does (#2100)",
                                                         (:difference_linearised_risk, :difference_linearised_risk) => "(b) a dispatch problem: the slot of a composite holds a measure or a vector, `BaseRM_VecBaseRM`, so the method that takes the scalariser sends a single measure to the measure-first method, where the method of each type wins, as `expected_risk` does (#2100)",
                                                         # src/10_Prior (#2097).
+                                                        (:opinion_pin_weights, :default_probabilities) => "(b) the types of the first two arguments hold a policy: the weights of a caller take the place of those of the opinions only when no prior of `data_pe` reweights the scenarios (#3185)",
+                                                        (:pool_probability_factory, :rebuild_struct) => "(b) the type of the second argument holds a policy: the prior of `data_pe` reweights its scenarios, so it alone takes the weights of the caller, and `rebuild_struct` is the generic rebuild of rule 6 (#3185)",
                                                         (:reads_panel_fields, :any_member) => "(interface) the method of a moment estimator: the three questions of the online step share the callee `any_member`, the walk over its fields (rule 3, #3064)",
                                                         (:reads_timestamps, :any_member) => "(interface) the method of a moment estimator: the three questions of the online step share the callee `any_member`, the walk over its fields (rule 3, #3064)",
                                                         (:reads_estimation_mask, :any_member) => "(interface) the method of any other estimator: the questions of the online step share the callee `any_member`, the walk over its fields (rule 3, #3070)",
@@ -452,7 +454,6 @@ end
                                                # src/10_Prior (#2097).
                                                :dup_elim_sum_view => "4 functions share its callee `dup_elim_sum_matrices` (rule 3, #2097)",
                                                :scenario_factory => "its callee `factory` is a shared public verb (rule 3, #2097)",
-                                               :prior_probability_factory => "its callee `factory` is a shared public verb, and its other methods walk the composites of the prior tree (rule 3, #2116, #2097)",
                                                :regression_factor_names => "its callee `cross_sectional_diagnostic_factor_names` is a shared public verb (rule 3, #2097)",
                                                :leverage_one_residuals => "4 functions share its callee `leverage_one_nan` (rule 3, #2097)",
                                                :cross_sectional_no_asset_prior => "3 functions share its callee `warned_no_asset_prior` (rule 3, #2602)",

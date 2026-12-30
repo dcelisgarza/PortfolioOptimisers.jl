@@ -4682,3 +4682,272 @@ end
         @test prior(s).mu ≈ b.mu && prior(s).sigma ≈ b.sigma
     end
 end
+
+@testset "An opinion pool starts from the scenario weights of its data_pe" begin
+    PO = PortfolioOptimisers
+    X = 0.01 .* randn(StableRNG(3185), 250, 3) .+ [0.0005 0.0002 -0.0001]
+    sets = UniverseSets(; dict = Dict("nx" => ["A", "B", "C"]))
+    lce(s) = LinearConstraintEstimator(; val = s)
+    ep(view, pe = EmpiricalPrior(); mk = EntropyPoolingPrior, kwargs...) = mk(; pe = pe,
+                                                                              sets = sets,
+                                                                              mu_views = lce(view),
+                                                                              kwargs...)
+    near(a, b; rtol = 1e-8) = isapprox(a.w, b.w; rtol = rtol) &&
+                              isapprox(a.mu, b.mu; rtol = rtol) &&
+                              isapprox(a.sigma, b.sigma; rtol = rtol)
+    same(a, b) = a.w == b.w && a.mu == b.mu && a.sigma == b.sigma
+    v = aweights(LinearAlgebra.normalize(rand(StableRNG(1), 250) .+ 0.5, 1))
+    pools = (LinearOpinionPooling(), LogarithmicOpinionPooling())
+    for mk in (EntropyPoolingPrior, MeucciEntropyPoolingPrior), alg in pools
+        pe1 = ep("A == 0.004"; mk = mk)
+        pr1 = prior(pe1, X)
+        op, op2 = ep("B == 0.002"; mk = mk), ep("C == 0.001"; mk = mk)
+        opv = ep("B == 0.002"; mk = mk, w = v)
+        pool(pes, d = pe1; kwargs...) = OpinionPoolingPrior(; pes = pes, data_pe = d,
+                                                            pool = alg, kwargs...)
+        # One opinion of probability one is the opinion around `data_pe`.
+        one_op = prior(pool([op]), X)
+        @test near(one_op, prior(ep("B == 0.002", pe1; mk = mk), X))
+        @test !near(one_op, prior(pool([op], nothing), X); rtol = 1e-3)
+        # The remainder has the weights of `data_pe`.
+        @test near(prior(pool([op]; w = [0.0]), X), pr1)
+        # An opinion that repeats the prior value keeps the distribution of `data_pe`.
+        @test near(prior(pool([ep("A == prior(A)"; mk = mk)]), X), pr1; rtol = 1e-6)
+        # An opinion that states its own `w`, on itself or on the prior that it wraps, starts
+        # from it, and reads no weight of `data_pe`.
+        @test same(prior(pool([opv]), X), prior(pool([opv], nothing), X))
+        opn = ep("B == 0.002", ep("C == 0.001"; mk = mk, w = v); mk = mk)
+        @test same(prior(pool([opn]), X), prior(pool([opn], nothing), X))
+        # No opinion reads another one.
+        w1(p) = PO.opinion_pooling_weights(p, X, nothing, nothing, pr1.w)[3]
+        @test w1(pool([op, op2]))[:, 1] == w1(pool([op]))[:, 1]
+        @test w1(pool([op, opv]))[:, 1] == w1(pool([op]))[:, 1]
+        # A `data_pe` that answers no weights leaves every bit of the pool.
+        for w in (nothing, [0.4, 0.3])
+            @test same(prior(pool([op, op2], EmpiricalPrior(); w = w), X),
+                       prior(pool([op, op2], nothing; w = w), X))
+        end
+        # The refit pools the same weights with the cache of the fit and with no cache.
+        for q in (pool([op, op2]), pool([op, opv]; w = [0.4, 0.3]))
+            prc = prior(q, X; cache_reg = true)
+            a = PO.scenario_prior(q, v, prc, X, nothing, nothing)
+            b = PO.scenario_prior(q, v, nothing, X, nothing, nothing)
+            @test a.mu == b.mu && a.sigma == b.sigma
+            @test last(PO.opinion_pooling_scenarios(q, nothing, X, nothing, nothing)) ==
+                  prc.w
+        end
+        # Prior probabilities of a caller that are uniform state nothing new.
+        u = aweights(fill(inv(250), 250))
+        for q in (pool([op]), pool([op, op2]; w = [0.4, 0.3]), pool([op, opv]))
+            @test near(prior(ep("C == 0.0005", q; mk = mk, w = u), X),
+                       prior(ep("C == 0.0005", q; mk = mk), X); rtol = 1e-6)
+        end
+    end
+
+    # A caller's prior probabilities are those of the remainder too, with a `data_pe` that
+    # answers no weights and with none, and on the scenarios that a cap keeps.
+    op = ep("B == 0.002")
+    v40 = aweights(LinearAlgebra.normalize(rand(StableRNG(2), 40) .+ 0.5, 1))
+    for (d, w) in
+        ((nothing, v), (EmpiricalPrior(), v), (EmpiricalPrior(; max_scenarios = 40), v40))
+        pr = prior(EntropyPoolingPrior(; w = w,
+                                       pe = OpinionPoolingPrior(; pes = [op], w = [0.0],
+                                                                data_pe = d)), X)
+        @test isapprox(pr.w, w; rtol = 1e-8)
+        @test isapprox(pr.mu, vec(transpose(X[(end - length(w) + 1):end, :]) * w);
+                       rtol = 1e-8)
+    end
+
+    # The prior whose probabilities the result of a tree holds, and who states them.
+    F = randn(StableRNG(3), 250, 2) ./ 100
+    blv = BlackLittermanViews(; P = [1.0 0.0 0.0], Q = [0.001])
+    fblv = BlackLittermanViews(; P = [1.0 0.0], Q = [0.001])
+    fpe = EntropyPoolingPrior(; w = v)
+    for (p, r) in ((FactorPrior(; pe = fpe), fpe), (FactorPrior(), nothing),
+                   (BlackLittermanPrior(; pe = fpe, views = blv), fpe),
+                   (BayesianBlackLittermanPrior(; pe = FactorPrior(; pe = fpe), views = fblv), fpe),
+                   (FactorBlackLittermanPrior(; pe = fpe, views = fblv), fpe),
+                   (AugmentedBlackLittermanPrior(; a_pe = fpe, a_views = blv, f_views = fblv), fpe),
+                   (EmpiricalPrior(), nothing))
+        @test PO.reweighting_prior(p) === r
+        @test isnothing(prior(p, X, F).w) == isnothing(r)
+        @test PO.states_probabilities(PO.reweighting_prior(p)) == !isnothing(r)
+    end
+    @test PO.reweighting_prior(CrossSectionalFactorPrior(; pe = fpe,
+                                                         factors = ["market" =>
+                                                                        ConstantExposure()])) ===
+          fpe
+    @test !PO.states_probabilities(OpinionPoolingPrior(; pes = [op]))
+    @test !PO.states_probabilities(OpinionPoolingPrior(; pes = [op, fpe]))
+    @test PO.states_probabilities(OpinionPoolingPrior(; pes = [fpe, fpe]))
+    @test !PO.states_probabilities(OpinionPoolingPrior(; pes = [fpe, fpe], w = [0.4, 0.3]))
+    @test !PO.states_probabilities(OpinionPoolingPrior(; pes = [fpe], data_pe = op))
+    @test PO.states_probabilities(OpinionPoolingPrior(; pes = [op], data_pe = fpe))
+
+    # The online step pins its choice under the weights from which each opinion starts.
+    # The regression selects other factors under those weights than under equal ones.
+    F4 = randn(StableRNG(6), 250, 4) ./ 100
+    X4 = F4 * [1.0 0.2 -0.5; 0.1 0.9 0.4; 0.15 0.1 0.12; 0.05 0.12 0.1] .+
+         randn(StableRNG(106), 250, 3) ./ 150
+    rd = ReturnsResult(; nx = ["A", "B", "C"], X = X4, nf = ["F$i" for i in 1:4], F = F4)
+    fp(choice) = FactorPrior(; re = StepwiseRegression(; choice = choice))
+    d = ep("A == 0.003")
+    mk(c) = OpinionPoolingPrior(;
+                                pes = [ep("B == 0.002", fp(c)),
+                                       ep("C == 0.001", fp(c); w = v)], data_pe = d,
+                                pe = fp(c), w = [0.4, 0.3])
+    s = partial_fit!(PO.update_online_estimator(Online(mk(PinnedChoice()))), rd)
+    @test !PO.pending_choice(s)
+    b = prior(mk(BatchChoice()), rd)
+    @test prior(s).w ≈ b.w && prior(s).mu ≈ b.mu && prior(s).sigma ≈ b.sigma
+    # The step writes the choice alone, and no probability.
+    @test isnothing(s.pes[1].w) && s.pes[2].w == mk(BatchChoice()).pes[2].w
+    # The set is the one of the regression under the weights of `data_pe`.
+    set(w) = PO.pin_regression_choice(fp(PinnedChoice()).re, X4, F4, w).included
+    @test s.pes[1].pe.re.included == set(prior(d, rd).w)
+    @test set(prior(d, rd).w) != set(nothing)
+    @test s.pes[2].pe.re.included == set(v)
+end
+
+@testset "A pool inside an opinion starts as the same opinions in one pool" begin
+    PO = PortfolioOptimisers
+    X = 0.01 .* randn(StableRNG(3185), 250, 3) .+ [0.0005 0.0002 -0.0001]
+    F = 0.01 .* randn(StableRNG(3186), 250, 2) .+ [0.0003 -0.0002]
+    sets = UniverseSets(; dict = Dict("nx" => ["A", "B", "C"]))
+    fsets = UniverseSets(; dict = Dict("nx" => ["F1", "F2"]))
+    lce(s) = LinearConstraintEstimator(; val = s)
+    near(a, b; rtol = 1e-7) = isapprox(a.w, b.w; rtol = rtol) &&
+                              isapprox(a.mu, b.mu; rtol = rtol) &&
+                              isapprox(a.sigma, b.sigma; rtol = rtol)
+    v = aweights(LinearAlgebra.normalize(rand(StableRNG(1), 250) .+ 0.5, 1))
+    pools = (LinearOpinionPooling(), LogarithmicOpinionPooling())
+    for mk in (EntropyPoolingPrior, MeucciEntropyPoolingPrior), alg in pools
+        ep(view, pe = EmpiricalPrior(); sets = sets, kwargs...) = mk(; pe = pe, sets = sets,
+                                                                     mu_views = lce(view),
+                                                                     kwargs...)
+        pool(pes, d = nothing; kwargs...) = OpinionPoolingPrior(; pes = pes, data_pe = d,
+                                                                pool = alg, kwargs...)
+        # An opinion with no view of its own, around a pool.
+        wrap(p) = mk(; pe = p, sets = sets)
+        d = ep("A == 0.003")
+        a, a0, b = ep("B == 0.001"; w = v), ep("B == 0.001"), ep("C == 0.001")
+        # The opinions that state a `w` keep it, and the others and the remainder start from
+        # the weights of `data_pe`.
+        for (pes, w) in
+            (([a, b], nothing), ([a0, b], nothing), ([a, b], [0.4, 0.3]), ([b], [0.4]),
+             ([a], [0.4]), ([a, a], nothing), ([a0, ep("C == 0.001", a0)], nothing))
+            @test near(prior(pool([wrap(pool(pes; w = w))], d), X),
+                       prior(pool(pes, d; w = w), X))
+        end
+        # The answer is not the one of an inner pool that reads no weight of `data_pe`.
+        @test !near(prior(pool([wrap(pool([a, b]))], d), X), prior(pool([a, b]), X);
+                    rtol = 1e-3)
+        # An inner `data_pe` that answers no weights makes the scenarios alone.
+        @test near(prior(pool([wrap(pool([a, b], EmpiricalPrior()))], d), X),
+                   prior(pool([a, b], d), X))
+        # One that reweights its scenarios takes the weights, and the inner opinions start from
+        # its posterior. One that states its probabilities keeps them.
+        @test near(prior(pool([wrap(pool([a, b], ep("B == 0.002")))], d), X),
+                   prior(pool([a, b], ep("B == 0.002", d)), X))
+        @test near(prior(pool([wrap(pool([a, b], ep("B == 0.002"; w = v)))], d), X),
+                   prior(pool([a, b], ep("B == 0.002"; w = v)), X))
+        # Two levels of pools.
+        if isa(alg, LinearOpinionPooling)
+            c = ep("A == 0.001")
+            deep = pool([wrap(pool([wrap(pool([a, b])), c]))], d)
+            @test near(prior(deep, X), prior(pool([a, b, c], d; w = [0.25, 0.25, 0.5]), X))
+        end
+        # A factor prior between the opinion and the inner pool. The inner opinions view the
+        # factors, and the result has the probabilities of the pool of the factors.
+        fa, fb = ep("F1 == 0.001"; sets = fsets, w = v), ep("F2 == 0.001"; sets = fsets)
+        w1 = PO.scenario_probabilities(prior(d, X).w)
+        flat = prior(pool([fa, fb], mk(; w = w1); w = [0.4, 0.3]), F)
+        fac(p) = wrap(FactorPrior(; pe = p))
+        n = prior(pool([fac(pool([fa, fb]; w = [0.4, 0.3]))], d), X, F)
+        @test isapprox(n.w, flat.w; rtol = 1e-7)
+        # A prior of factors that the opinion wraps takes the weights too, at each depth, and one
+        # that states a `w` keeps it.
+        fv(; kwargs...) = ep("F2 == 0.001"; sets = fsets, kwargs...)
+        for (q, r) in ((fv(), fv(; w = w1)),
+                       (ep("F1 == 0.001", fv(); sets = fsets),
+                        ep("F1 == 0.001", fv(; w = w1); sets = fsets)), (fa, fa))
+            @test isapprox(prior(pool([fac(q)], d), X, F).w, prior(r, F).w; rtol = 1e-7)
+        end
+        # A Black-Litterman prior between the opinion and the prior that starts.
+        bl(pe) = wrap(BlackLittermanPrior(; pe = pe, sets = sets,
+                                          views = lce("A == 0.002")))
+        @test near(prior(pool([bl(b)], d), X),
+                   prior(pool([bl(ep("C == 0.001"; w = w1))]), X))
+        # The asset prior starts from the weights, and the factor prior beside it keeps its `w`.
+        both = UniverseSets(; dict = Dict("nx" => ["A", "B", "C"], "nf" => ["F1", "F2"]))
+        abl(pe) = wrap(AugmentedBlackLittermanPrior(; a_pe = pe, f_pe = fa, sets = both,
+                                                    a_views = lce("A == 0.002"),
+                                                    f_views = lce("F1 == 0.002")))
+        @test near(prior(pool([abl(b)], d), X, F),
+                   prior(pool([abl(ep("C == 0.001"; w = w1))]), X, F))
+        # The refit of a prior around the pools, with the cache of the fit and with no cache.
+        for (p, q) in ((pool([wrap(pool([a, b]; w = [0.4, 0.3]))], d),
+                        pool([a, b], d; w = [0.4, 0.3])),)
+            @test near(prior(ep("C == 0.0005", p), X), prior(ep("C == 0.0005", q), X))
+            prc = prior(p, X; cache_reg = true)
+            x = PO.scenario_prior(p, v, prc, X, nothing, nothing)
+            y = PO.scenario_prior(p, v, nothing, X, nothing, nothing)
+            @test x.mu == y.mu && x.sigma == y.sigma
+            @test last(PO.opinion_pooling_scenarios(p, nothing, X, nothing, nothing)) ==
+                  prc.w
+        end
+        # The weights of a caller go to `data_pe`, so the two forms agree under them too.
+        @test near(prior(ep("C == 0.0005", pool([wrap(pool([a, b]))], d); w = v), X),
+                   prior(ep("C == 0.0005", pool([a, b], d); w = v), X))
+    end
+
+    # The weights of a caller do not change the returns that the opinions read, so a gap stays a
+    # gap: uniform weights give the answer of no weights.
+    Xg = copy(X)
+    Xg[1:20, 3] .= NaN
+    ew = EmpiricalPrior(; me = ExpWeightedExpectedReturns(),
+                        ce = PortfolioOptimisersCovariance(; ce = ExpWeightedCovariance()))
+    op = EntropyPoolingPrior(; pe = ew, sets = sets, mu_views = lce("B == 0.002"))
+    q = OpinionPoolingPrior(; pes = [op], w = [0.5], pe = ew)
+    q1 = PO.prior_probability_factory(q, v, Xg, nothing, nothing)
+    @test q1.data_pe isa PO.StatedScenarios
+    @test PO.pool_scenarios(q1.data_pe, Xg, nothing, nothing) === (nothing, v)
+    @test isnothing(PO.scenario_source(q1.data_pe))
+    @test PO.keeps_observations(q1) && PO.kept_scenarios(q1, 250) == 250
+    @test PO.scenario_count(q1, Xg, nothing, nothing) == 250
+    u = aweights(fill(inv(250), 250))
+    # A prior around the pool can put its own weights on a pool that has some.
+    q2 = PO.prior_probability_factory(q1, u, Xg, nothing, nothing)
+    @test PO.pool_scenarios(q2.data_pe, Xg, nothing, nothing) === (nothing, u)
+    @test near(prior(EntropyPoolingPrior(; pe = EntropyPoolingPrior(; pe = q), w = v), X),
+               prior(EntropyPoolingPrior(; pe = q, w = v), X))
+    host(; kwargs...) = EntropyPoolingPrior(; pe = q, sets = sets,
+                                            mu_views = lce("A == 0.001"), kwargs...)
+    @test near(prior(host(; w = u), Xg), prior(host(), Xg); rtol = 1e-6)
+
+    # The online step pins the choice of each inner opinion under the weights from which it
+    # starts, and it writes no probability into the tree.
+    F4 = randn(StableRNG(6), 250, 4) ./ 100
+    X4 = F4 * [1.0 0.2 -0.5; 0.1 0.9 0.4; 0.15 0.1 0.12; 0.05 0.12 0.1] .+
+         randn(StableRNG(106), 250, 3) ./ 150
+    rd = ReturnsResult(; nx = ["A", "B", "C"], X = X4, nf = ["F$i" for i in 1:4], F = F4)
+    fp(c) = FactorPrior(; re = StepwiseRegression(; choice = c))
+    epf(view, c; kwargs...) = EntropyPoolingPrior(; pe = fp(c), sets = sets,
+                                                  mu_views = lce(view), kwargs...)
+    d = EntropyPoolingPrior(; sets = sets, mu_views = lce("A == 0.003"))
+    inner(c) = OpinionPoolingPrior(;
+                                   pes = [epf("B == 0.002", c),
+                                          epf("C == 0.001", c; w = v)], pe = fp(c),
+                                   w = [0.4, 0.3])
+    nested(c) = OpinionPoolingPrior(; pes = [EntropyPoolingPrior(; pe = inner(c))],
+                                    data_pe = d, pe = fp(c))
+    s = partial_fit!(PO.update_online_estimator(Online(nested(PinnedChoice()))), rd)
+    @test !PO.pending_choice(s)
+    x = prior(nested(BatchChoice()), rd)
+    @test prior(s).w ≈ x.w && prior(s).mu ≈ x.mu && prior(s).sigma ≈ x.sigma
+    p = s.pes[1].pe
+    @test isnothing(s.pes[1].w) && isnothing(p.data_pe) && isnothing(p.pes[1].w)
+    set(w) = PO.pin_regression_choice(fp(PinnedChoice()).re, X4, F4, w).included
+    @test p.pes[1].pe.re.included == set(prior(d, rd).w)
+    @test p.pes[2].pe.re.included == set(v)
+end

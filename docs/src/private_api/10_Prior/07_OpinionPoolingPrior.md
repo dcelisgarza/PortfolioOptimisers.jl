@@ -1,5 +1,5 @@
 ```@meta
-Description = "Opinion pooling Prior, private API of PortfolioOptimisers.jl: robust_probabilities, opinion_pooling_weights, pool_sample, opinion_pooling_cache, …"
+Description = "Opinion pooling Prior, private API of PortfolioOptimisers.jl: robust_probabilities, opinion_pooling_weights, pool_scenarios, pool_sample, reweighting_prior, …"
 ```
 
 # Opinion pooling Prior: private API
@@ -7,7 +7,20 @@ Description = "Opinion pooling Prior, private API of PortfolioOptimisers.jl: rob
 ```@docs
 robust_probabilities
 PortfolioOptimisers.opinion_pooling_weights
+PortfolioOptimisers.pool_scenarios
 PortfolioOptimisers.pool_sample
+PortfolioOptimisers.reweighting_prior
+PortfolioOptimisers.DefaultProbabilities
+PortfolioOptimisers.PinWeights
+PortfolioOptimisers.default_probabilities
+PortfolioOptimisers.factory_weights
+PortfolioOptimisers.StatedScenarios
+PortfolioOptimisers.scenario_source
+PortfolioOptimisers.states_probabilities
+PortfolioOptimisers.opinion_start
+PortfolioOptimisers.opinion_pin_weights
+PortfolioOptimisers.leaves_remainder
+PortfolioOptimisers.pool_probability_factory
 PortfolioOptimisers.opinion_pooling_cache
 PortfolioOptimisers.opinion_pooling_scenarios
 PortfolioOptimisers.show_fields(::OpinionPoolingPrior)

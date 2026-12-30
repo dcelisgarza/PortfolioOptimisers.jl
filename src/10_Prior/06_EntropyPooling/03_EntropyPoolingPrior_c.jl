@@ -1148,6 +1148,8 @@ end
 """
     embedded_pin_weights(pe::AbstractPriorEstimator, w)
     embedded_pin_weights(pe::Union{EntropyPoolingPrior, MeucciEntropyPoolingPrior}, w)
+    embedded_pin_weights(pe::Union{EntropyPoolingPrior, MeucciEntropyPoolingPrior},
+                         w::DefaultProbabilities)
 
 Return the observation weights of the fit of `pe.pe`, the prior that `pe` embeds, so that [`pin_prior_choice`](@ref) pins the choice of that fit.
 
@@ -1159,6 +1161,7 @@ The method that Julia selects is the algorithm.
 
  1. Any other prior: return `w`.
  2. An entropy pooling prior: return `w` when it is not `nothing`, and `pe.w` otherwise.
+ 3. An entropy pooling prior under [`DefaultProbabilities`](@ref): return `pe.w` when [`states_probabilities`](@ref) of `pe` is `true`, and `w` when it is `false`. When that `pe.w` is `nothing`, the prior that `pe` wraps keeps its own probabilities.
 
 # Arguments
 
@@ -1167,7 +1170,7 @@ The method that Julia selects is the algorithm.
 
 # Returns
 
-  - `w::Option{<:AbstractWeights}`: The weights of the fit of `pe.pe`, or `nothing`.
+  - `w::Option{<:Union{AbstractWeights, DefaultProbabilities}}`: The weights of the fit of `pe.pe`, or `nothing`.
 
 # Related
 
@@ -1448,6 +1451,14 @@ end
                                         EntropyPoolingPrior,
                                         MeucciEntropyPoolingPrior}, w, n::Integer)
     prior_probability_factory(pe::OpinionPoolingPrior, w, n::Integer)
+    prior_probability_factory(pe::Union{EntropyPoolingPrior, MeucciEntropyPoolingPrior},
+                              w::DefaultProbabilities, X::MatNum, F::Option{<:MatNum},
+                              pnl::Option{<:AssetPanel}; kwargs...)
+    prior_probability_factory(pe::Union{EntropyPoolingPrior, MeucciEntropyPoolingPrior},
+                              w::DefaultProbabilities, n::Integer)
+    prior_probability_factory(pe::Nothing, w, X::MatNum, F::Option{<:MatNum},
+                              pnl::Option{<:AssetPanel}; kwargs...)
+    prior_probability_factory(pe::Nothing, w, n::Integer)
 
 Return [`factory`](@ref) of `pe` under the prior probabilities `w` of the scenarios, with each weighted field on the rows that it reads.
 
@@ -1465,12 +1476,14 @@ The method that Julia selects is the algorithm.
  4. A [`BlackLittermanPrior`](@ref), a [`BayesianBlackLittermanPrior`](@ref) or a nested entropy pooling prior: take [`factory`](@ref) of `pe` under `w`, and replace its `pe` with this function of `pe.pe` under `w` on `X`, `F` and `pnl`, or on the `n` rows.
  5. An [`AugmentedBlackLittermanPrior`](@ref): take [`factory`](@ref) of `pe` under [`scenario_weights`](@ref) of `w` on the rows of `X`. Replace `a_pe` with this function of it on `X` and `pnl`, and `f_pe` with this function of it on the number of rows of `F`.
  6. A [`CrossSectionalFactorPrior`](@ref): take the rows `rw` after the Descriptor warm-up with [`cross_sectional_exposure_stage`](@ref), and check them against the exposure lag with [`cross_sectional_lag_rows_message`](@ref). When the rows are too few for the lag, return `pe`, because the prior gives the `NaN` estimate, which reads no weight. The regression answers `n = length(rw) - pe.lag` factor returns. Take [`factory`](@ref) of `pe` under [`scenario_weights`](@ref) of `w` on the `n` rows, which the regression, the residual block and every other weighted field read. Replace its `pe` with this function of `pe.pe` under `w` on the `n` rows.
- 7. An [`OpinionPoolingPrior`](@ref): take [`factory`](@ref) of `pe` under `w`, which gives `w` to the opinions and to `pe` on the scenarios of the pool. When `data_pe` is set, replace it with this function of `data_pe` under `w` on `X`, `F` and `pnl`, or on the `n` rows, because a Scenario Cap in `data_pe` keeps fewer rows than it reads.
+ 7. An [`OpinionPoolingPrior`](@ref): when `data_pe` is set, take this function of `data_pe` under `w` on `X`, `F` and `pnl`, or on the `n` rows, because a Scenario Cap in `data_pe` keeps fewer rows than it reads. Then put `w` on the pool with [`pool_probability_factory`](@ref). It gives `w` to the opinions, unless `data_pe` reweights its scenarios.
+ 8. An entropy pooling prior under [`DefaultProbabilities`](@ref): return `pe` when [`states_probabilities`](@ref) of it is `true`. Otherwise give it the wrapped probabilities as its `w` when no prior that it wraps reweights the scenarios. When one does, replace `pe.pe` with this function of it under `w`.
+ 9. `nothing`, the `data_pe` of a pool that has none: return `nothing`.
 
 # Arguments
 
-  - `pe`: The prior that an entropy pooling prior embeds.
-  - `w`: The prior probabilities of the scenarios.
+  - `pe`: The prior that an entropy pooling prior embeds, an opinion of a pool, or `nothing`.
+  - `w`: The prior probabilities of the scenarios. [`DefaultProbabilities`](@ref) go only to a prior that states none.
   - $(arg_dict[:X])
   - `F`: Optional factor returns matrix, already oriented.
   - $(arg_dict[:pnl_prior])
@@ -1497,7 +1510,7 @@ function prior_probability_factory(pe::AbstractPriorEstimator, w, X::MatNum,
     return prior_probability_factory(pe, w, size(X, 1))
 end
 function prior_probability_factory(pe::AbstractPriorEstimator, w, ::Integer)
-    return factory(pe, w)
+    return factory(pe, factory_weights(w))
 end
 function prior_probability_factory(pe::EmpiricalPrior, w, n::Integer)
     return factory(pe, scenario_weights(w, n))
@@ -1514,13 +1527,14 @@ function prior_probability_factory(pe::Union{BlackLittermanPrior,
                                    F::Option{<:MatNum}, pnl::Option{<:AssetPanel};
                                    kwargs...)
     inner = prior_probability_factory(pe.pe, w, X, F, pnl; kwargs...)
-    return rebuild_struct(factory(pe, w), (; pe = inner))
+    return rebuild_struct(factory(pe, factory_weights(w)), (; pe = inner))
 end
 function prior_probability_factory(pe::Union{BlackLittermanPrior,
                                              BayesianBlackLittermanPrior,
                                              EntropyPoolingPrior,
                                              MeucciEntropyPoolingPrior}, w, n::Integer)
-    return rebuild_struct(factory(pe, w), (; pe = prior_probability_factory(pe.pe, w, n)))
+    return rebuild_struct(factory(pe, factory_weights(w)),
+                          (; pe = prior_probability_factory(pe.pe, w, n)))
 end
 function prior_probability_factory(pe::AugmentedBlackLittermanPrior, w, X::MatNum,
                                    F::MatNum, pnl::Option{<:AssetPanel}; kwargs...)

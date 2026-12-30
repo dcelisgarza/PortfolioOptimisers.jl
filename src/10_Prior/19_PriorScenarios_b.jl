@@ -230,3 +230,8 @@ function prior_row_count(pr::Union{AbstractPriorResult, FactorPriorMoments})
     T = size(pr.X, 1)
     return convert(promote_type(eltype(pr.mu), eltype(pr.sigma), typeof(T)), T)
 end
+# The result of a cross-sectional factor prior reports the probabilities of its factor prior.
+# `reweighting_prior` documents every method.
+function reweighting_prior(pe::CrossSectionalFactorPrior)
+    return reweighting_prior(pe.pe)
+end

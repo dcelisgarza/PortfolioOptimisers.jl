@@ -289,9 +289,6 @@ end
 function keeps_observations(pe::AugmentedBlackLittermanPrior)::Bool
     return keeps_observations(pe.a_pe) && keeps_observations(pe.f_pe)
 end
-function keeps_observations(pe::OpinionPoolingPrior)::Bool
-    return isnothing(pe.data_pe) || keeps_observations(pe.data_pe)
-end
 function keeps_observations(::Online{<:AbstractPriorEstimator})::Bool
     return false
 end
@@ -352,9 +349,6 @@ function kept_scenarios(pe::AugmentedBlackLittermanPrior, T::Integer)::Option{In
     a = kept_scenarios(pe.a_pe, T)
     f = kept_scenarios(pe.f_pe, T)
     return isnothing(a) || isnothing(f) ? nothing : min(a, f)
-end
-function kept_scenarios(pe::OpinionPoolingPrior, T::Integer)::Option{Int}
-    return isnothing(pe.data_pe) ? T : kept_scenarios(pe.data_pe, T)
 end
 """
     scenario_count(pe::AbstractPriorEstimator, X::MatNum, F::Option{<:MatNum},
@@ -439,17 +433,10 @@ function scenario_count(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
     return min(scenario_count(pe.a_pe, X, nothing, pnl; strict = strict, kwargs...),
                scenario_count(pe.f_pe, F, nothing, nothing; strict = strict))
 end
-function scenario_count(pe::OpinionPoolingPrior, X::MatNum, F::Option{<:MatNum},
-                        pnl::Option{<:AssetPanel}; kwargs...)::Int
-    return if isnothing(pe.data_pe)
-        size(X, 1)
-    else
-        scenario_count(pe.data_pe, X, F, pnl; kwargs...)
-    end
-end
 """
     scenario_weights(w::Nothing, t::Integer)
     scenario_weights(w::ObsWeights, t::Integer)
+    scenario_weights(w::DefaultProbabilities, t::Integer)
 
 Put the probabilities `w` of the scenarios of a capped Prior Result on the `t` observations that its moments read.
 
@@ -457,7 +444,7 @@ Put the probabilities `w` of the scenarios of a capped Prior Result on the `t` o
 
 # Algorithm
 
- 1. A `nothing` `w` returns `nothing`.
+ 1. A `nothing` `w` returns `nothing`. [`DefaultProbabilities`](@ref) give this function of the weights that they wrap.
  2. Otherwise take `s = length(w)`, and refuse `s > t`.
  3. When `s == t`, the cap removed no row: return `w`.
  4. Otherwise return `t - s` zeros followed by `w`, through [`scenario_probabilities`](@ref): in the kind of `w` when it is a [`ScenarioProbabilities`](@ref), and as `StatsBase.AnalyticWeights` otherwise.
