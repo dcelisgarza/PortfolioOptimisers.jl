@@ -351,7 +351,7 @@ commit = "6399a9f433"
 "src/16_RiskMeasures/04_Kurtosis.jl" = { cyc = 3, cog = 2, arg = 5, macros = [] }
 "src/16_RiskMeasures/05_NegativeSkewness.jl" = { cyc = 4, cog = 6, arg = 7, macros = [] }
 "src/16_RiskMeasures/06_XatRisk/01_XatRisk.jl" = { cyc = 5, cog = 4, arg = 6, macros = ["@propagatable"] }
-"src/16_RiskMeasures/06_XatRisk/02_ConditionalXatRisk.jl" = { cyc = 5, cog = 6, arg = 9, macros = ["@propagatable"] }
+"src/16_RiskMeasures/06_XatRisk/02_ConditionalXatRisk.jl" = { cyc = 6, cog = 6, arg = 9, macros = ["@propagatable"] }
 "src/16_RiskMeasures/06_XatRisk/03_EntropicXatRisk.jl" = { cyc = 5, cog = 4, arg = 5, macros = ["@propagatable"] }
 "src/16_RiskMeasures/06_XatRisk/04_RelativisticXatRisk.jl" = { cyc = 7, cog = 6, arg = 6, macros = ["@propagatable"] }
 "src/16_RiskMeasures/06_XatRisk/05_PowerNormXatRisk.jl" = { cyc = 5, cog = 5, arg = 7, macros = ["@propagatable"] }
