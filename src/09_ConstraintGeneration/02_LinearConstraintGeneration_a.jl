@@ -1271,7 +1271,7 @@ An empty `other` means that every asset is investable, and `keep` is then `nothi
 
 # Returns
 
-  - `members::Union{AbstractVector, Tuple}`: The members that are not on `other`, in their original order and in the form of the caller, or the first departed member when none survived. An empty `members` stays empty.
+  - `members::Union{AbstractVector, Tuple}`: The members that are not on `other`, in their original order. When none survived, it is the first departed member. A tuple stays a tuple. An empty `members` stays empty.
   - `(members1, members2)::Tuple`: The pair form, restricted to the positions that `keep` holds, or the first pair when it holds none. Two empty lists stay empty.
 
 # Related
@@ -1531,7 +1531,7 @@ A caller that already holds one value per asset needs no mapping, so this method
 
 # Validation
 
-  - `length(val) == length(sets.dict[ifelse(isnothing(key), sets.xkey, key)])`.
+  - `length(val) == length(sets.dict[ifelse(isnothing(key), sets.xkey, key)])`, see [`assert_positional_values`](@ref).
 
 # Returns
 
@@ -1545,8 +1545,7 @@ A caller that already holds one value per asset needs no mapping, so this method
 """
 function estimator_to_val(val::VecNum, sets::UniverseSets, ::Any = nothing,
                           key::Option{<:AbstractString} = nothing; kwargs...)
-    @argcheck(length(val) == length(sets.dict[ifelse(isnothing(key), sets.xkey, key)]),
-              DimensionMismatch)
+    assert_positional_values(val, sets.dict, something(key, sets.xkey))
     return val
 end
 """

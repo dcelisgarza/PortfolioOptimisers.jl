@@ -20,5 +20,6 @@ assert_names_not_reserved
 assert_axis_names_free
 assert_unique_entry_groups
 assert_non_investable_axis
+assert_positional_values
 axis_name_indices
 ```

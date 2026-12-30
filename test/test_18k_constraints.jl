@@ -3267,3 +3267,100 @@ end
     @test collect(keys(entry[:retrials])) == [:dead]
     @test all(isfinite, res.w)
 end
+
+@testset "A vector of sub-group thresholds follows a view that removes a sub-group (#3180)" begin
+    PO = PortfolioOptimisers
+    hslv = Solver(; name = :highs, solver = HiGHS.Optimizer,
+                  settings = "log_to_console" => false,
+                  check_sol = (; allow_local = true, allow_almost = true))
+    nx = ["a", "b", "c", "d", "e", "f"]
+    grp = ["g1", "g1", "g2", "g2", "g3", "g3"]
+    X = 0.01 .* randn(StableRNG(42), 80, 6) .+ 0.001
+    rd = ReturnsResult(; nx = nx, X = X)
+    sets = UniverseSets(;
+                        dict = Dict("nx" => nx, "nx_grp" => grp,
+                                    "ux_grp" => ["g3", "g1", "g2"]))
+    vec3 = ThresholdEstimator(; val = [0.5, 0.6, 0.7], key = "ux_grp")
+    named = ThresholdEstimator(; val = ["g3" => 0.5, "g1" => 0.6, "g2" => 0.7],
+                               key = "ux_grp")
+    smtx = AssetSetsMatrixEstimator(; group = "nx_grp")
+    block(; kw...) = ConstraintBlock(; sets = sets, smtx = smtx, sgmtx = smtx, kw...)
+    vw(t, i) = PO.port_opt_view(block(; slt = t), i).slt
+
+    # A cluster keeps the numbers of its sub-groups, in the order of the list.
+    @test vw(vec3, [1, 3]).val == [0.6, 0.7]
+    @test vw(vec3, 5:6).val == [0.5]
+    @test vw(vec3, [2, 6]).key == "ux_grp"
+    # A view that keeps each sub-group keeps the object, and so does each other form.
+    @test vw(vec3, [1, 3, 5]) === vec3
+    @test vw(named, [1, 3]) === named
+    for t in (ThresholdEstimator(; val = 0.4, key = "ux_grp"), Threshold([0.1, 0.2, 0.3]),
+              ThresholdEstimator(; val = [0.1, 0.2, 0.3], key = "other"), nothing)
+        @test vw(t, [1, 3]) === t
+    end
+    # Two views in a row, and a block with no sets.
+    twice = PO.port_opt_view(PO.port_opt_view(block(; slt = vec3), [1, 3, 5]), [1, 3])
+    @test twice.slt.val == [0.5, 0.6]
+    @test PO.subgroup_threshold_view(vec3, nothing, nothing) === vec3
+    # Twin slots stay one object, and slots that are not twins stay apart.
+    other = ThresholdEstimator(; val = [0.1, 0.2, 0.3], key = "ux_grp")
+    v = PO.port_opt_view(block(; slt = vec3, sglt = vec3, sst = vec3, sgst = other), [1, 3])
+    @test v.slt === v.sglt
+    @test v.smtx === v.sgmtx
+    @test v.sst.val == [0.6, 0.7] && v.sgst.val == [0.2, 0.3]
+    # A vector of thresholds, and the three forms of a schedule.
+    two = PO.port_opt_view(block(; smtx = [smtx, smtx], sgmtx = nothing,
+                                 slt = [vec3, named]), [1, 3]).slt
+    @test two[1].val == [0.6, 0.7] && two[2] === named
+    td = vw(TimeDependent([vec3, other]; default = other), [1, 3])
+    @test [t.val for t in td.val] == [[0.6, 0.7], [0.2, 0.3]]
+    @test td.default.val == [0.2, 0.3]
+    @test vw(TimeDependent(Returns(vec3)), [1, 3]).val.value.val == [0.6, 0.7]
+    f = ctx -> vec3
+    @test vw(TimeDependent(f), [1, 3]).val === f
+
+    # The optimisation of a cluster gives the answer of the named form.
+    function solve_view(t, i)
+        opt = JuMPOptimiser(; slv = hslv, sets = sets, smtx = smtx, slt = t)
+        mr = MeanRisk(; r = ConditionalValueatRisk(), opt = opt)
+        rdi = ReturnsResult(; nx = nx[i], X = X[:, i])
+        return optimise(PO.port_opt_view(mr, i, X), rdi).w
+    end
+    for i in ([1, 3, 4], [2, 5, 6], [3, 4])
+        ps = [g => x for (g, x) in named.val if g in grp[i]]
+        w = solve_view(vec3, i)
+        @test isapprox(w, solve_view(ThresholdEstimator(; val = ps, key = "ux_grp"), i);
+                       rtol = 1e-8)
+        for (g, x) in ps
+            wg = sum(w[grp[i] .== g])
+            @test abs(wg) < 1e-8 || wg >= x - 1e-8
+        end
+    end
+    # A meta-optimiser over clusters that each lose a sub-group.
+    for t in (vec3, named)
+        opt = JuMPOptimiser(; slv = hslv, sets = sets, smtx = smtx, slt = t)
+        nco = NestedClustered(; opti = MeanRisk(; r = ConditionalValueatRisk(), opt = opt),
+                              opto = EqualWeighted())
+        res = @test_logs min_level = Logging.Error optimise(nco, rd)
+        @test isa(res.retcode, OptimisationSuccess)
+        @test isapprox(sum(res.w), 1; rtol = 1e-8)
+    end
+
+    # The messages ask for names. A short vector is refused before the cut, because it can have
+    # the length of the cut list.
+    short = ThresholdEstimator(; val = [0.1, 0.2], key = "ux_grp")
+    msg = DimensionMismatch("a vector states one number for each of the 3 entries under the key `ux_grp` of the UniverseSets, in their order, and it has 2. State each number with its name, as `[\"<entry>\" => <number>, …]`, and the numbers follow the list when a cluster or a fold removes entries.")
+    @test_throws msg vw(short, [1, 3])
+    @test_throws msg threshold_constraints(short, sets)
+    @test_throws r"state the numbers as a ThresholdEstimator whose `key` lists the sub-groups" solve_view(Threshold([0.1,
+                                                                                                                     0.2,
+                                                                                                                     0.3]),
+                                                                                                          [1,
+                                                                                                           3])
+    lc = LinearConstraint(; ineq = PartialLinearConstraint(; A = [1.0 1.0 1.0], B = [1.0]))
+    @test_throws r"state it as a LinearConstraintEstimator whose `key` lists the sub-groups" JuMPOptimiser(;
+                                                                                                           slv = hslv,
+                                                                                                           sgcarde = lc,
+                                                                                                           sgmtx = ones(2,
+                                                                                                                        6))
+end

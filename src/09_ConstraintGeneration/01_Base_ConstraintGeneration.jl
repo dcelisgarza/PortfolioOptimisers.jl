@@ -789,6 +789,39 @@ function assert_non_investable_axis(dict::AbstractDict, xkey::AbstractString,
     return nothing
 end
 """
+    assert_positional_values(val::VecNum, dict::AbstractDict, key::AbstractString) -> Nothing
+
+Assert that a vector of numbers has one number for each entry of the list under `key`.
+
+Such a vector states no names, so it follows no change of the list. A cluster or a fold can hold fewer entries, and the message then tells the caller to state each number with its name.
+
+# Arguments
+
+  - `val`: The numbers, in the order of the list.
+  - `dict`: The [`UniverseSets`](@ref) dictionary.
+  - `key`: The key of the list.
+
+# Validation
+
+  - `length(val) == length(dict[key])`. Raises a `DimensionMismatch`.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`estimator_to_val`](@ref)
+  - [`subgroup_values_view`](@ref)
+"""
+function assert_positional_values(val::VecNum, dict::AbstractDict,
+                                  key::AbstractString)::Nothing
+    N = length(dict[key])
+    @argcheck(length(val) == N,
+              DimensionMismatch("a vector states one number for each of the $N entries under the key `$key` of the UniverseSets, in their order, and it has $(length(val)). State each number with its name, as `[\"<entry>\" => <number>, …]`, and the numbers follow the list when a cluster or a fold removes entries."))
+    return nothing
+end
+"""
     axis_name_indices(members, nx::Union{AbstractVector, Tuple}, on_missing) -> Vector
 
 Map resolved member names to indices on an axis, drop the members that are not on the axis, and report them once through `on_missing`.
