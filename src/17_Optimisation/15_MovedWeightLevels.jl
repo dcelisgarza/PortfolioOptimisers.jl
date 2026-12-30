@@ -263,14 +263,12 @@ function moved_weight_levels(wf::ThresholdWeightFinaliser, wb::WeightBounds, w0:
     t = finaliser_threshold_values(wf.lt, w, :lt)
     tail = small .& above .& (t .<= weights_bound_tolerance(eltype(w)))
     r = equal_part_receivers(wf.wr, held .| tail, wl.c, true)
-    if isnothing(r)
-        return nothing
-    end
-    # A book that sends its mass to cash moves no small weight. In any other book each held
-    # weight must have room to fall, and an equal part also asks for its exact change.
-    if !leaves_cash(wf.wr, true) &&
-       (any(i -> held[i] && !below[i], eachindex(held, below)) ||
-        !keeps_limit_book(w0, w, above .| !any(r)))
+    # A rule that states no receivers gives no levels. A book that sends its mass to cash moves no
+    # small weight. In any other book each held weight must have room to fall, and an equal part
+    # also asks for its exact change.
+    if isnothing(r) || (!leaves_cash(wf.wr, true) &&
+                        (any(i -> held[i] && !below[i], eachindex(held, below)) ||
+                         !keeps_limit_book(w0, w, above .| !any(r))))
         return nothing
     end
     wl = share_level_mass(wl, small .& .!tail, r)
