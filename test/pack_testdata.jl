@@ -20,7 +20,12 @@ The name of an archive holds the tree hash of its files, so a change of the data
 release `data/test`. Never delete or replace an old one: an old commit reads it.
 
 The hash reads the names and the bytes of the files alone, so it is the same on each run and on each
-machine. A `pack` of data that did not change writes no entry.
+machine. A `pack` of data that did not change writes no entry. The bytes of the archive depend on the
+version of `gzip`, so two cases need the entry of git:
+
+  - The data go back to an earlier state. Its archive is in the release already, so take the entry that
+    `test/Artifacts.toml` had then, and upload nothing.
+  - The archive is lost before its upload. Take the entry of `main` again, and `pack`.
 
 This file is not a test: `test/runtests.jl` discovers only `test_*.jl`.
 =#
@@ -133,10 +138,11 @@ function pack(folder::AbstractString = FOLDER; toml::AbstractString = ARTIFACTS_
               examples::AbstractString = EXAMPLES)
     names = data_files(folder; examples)
     old = artifact_hash(NAME, toml)
-    # `write` gives each file the default mode, so the mode of a source file is not in the hash.
+    # One mode for each file, so neither the mode of a source file nor the machine is in the hash.
     new = create_artifact() do dir
         for name in names
             write(joinpath(dir, name), read(joinpath(folder, name)))
+            chmod(joinpath(dir, name), 0o644)
         end
     end
     hash = bytes2hex(new.bytes)
