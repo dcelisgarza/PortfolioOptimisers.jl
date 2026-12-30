@@ -1,7 +1,7 @@
 """
     const WEIGHTS_TO_SHARES_FIELDS = (:cash, :prev_cash, :horizon, :fees, :imsk, :ca, :wr)
 
-The fields of a [`FiniteAllocationInput`](@ref) that a [`WeightsToShares`](@ref) step states, in field order. These are all the fields except `w` and `prices`, which the `opt` and the `prices` slots give.
+The fields of a [`FiniteAllocationInput`](@ref) that a [`WeightsToShares`](@ref) step states, in field order. These are all the fields except `w`, `wl` and `prices`. The `opt` slot gives the weights and their levels, and the `prices` slot gives the prices.
 
 The step has one field of the same name for each entry, between `alg` and `mws`, and passes each one to the input. The test of the fields of the step pins the list to the fields of the input. A field that the input gains fails that test.
 

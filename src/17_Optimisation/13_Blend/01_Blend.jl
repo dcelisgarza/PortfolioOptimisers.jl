@@ -1006,25 +1006,21 @@ function blend_member_levels(::TargetWeights,
     return weight_levels(res)
 end
 """
-    placed_weight_levels(wl::Nothing, nx::Option{<:VecStr}, names::VecStr, v::VecNum)
-    placed_weight_levels(wl::WeightLevels, nx::Nothing, names::VecStr, v::VecNum)
-    placed_weight_levels(wl::WeightLevels, nx::VecStr, names::VecStr, v::VecNum)
+    placed_weight_levels(wl::Nothing, idx::AbstractVector, v::VecNum) -> Nothing
+    placed_weight_levels(wl::WeightLevels, idx::AbstractVector, v::VecNum) -> WeightLevels
 
 Puts the levels of a member of a [`Blend`](@ref) on the assets of the call, as [`blend_member_weights`](@ref) puts its weights.
 
-A redistribution rule can move the weight of an asset that the call does not hold. The assets that hold a weight get it, and [`held_receivers`](@ref) leaves out a weight that is very small next to the greatest one. A weight with a level above zero is such a weight, so it keeps its coefficient.
-
 # Algorithm
 
- 1. When `wl` or `nx` is `nothing`, return `wl`.
+ 1. When `wl` is `nothing`, return `nothing`.
  2. Give an asset with a placed weight that weight, at level zero.
  3. Give an asset with no placed weight and a level above zero its coefficient and its level. Give each other asset a true zero.
 
 # Arguments
 
   - `wl`: The levels of the member, or `nothing`.
-  - `nx`: Names of the weights of the member, or `nothing` when they are read by position.
-  - `names`: Names of the assets of the call.
+  - `idx`: The position of each asset of the member in the call, or `nothing` for an asset that the call does not hold.
   - `v`: The placed weights of the member.
 
 # Returns
@@ -1036,15 +1032,12 @@ A redistribution rule can move the weight of an asset that the call does not hol
   - [`blend_member_levels`](@ref)
   - [`mixed_weight_levels`](@ref)
 """
-function placed_weight_levels(::Nothing, ::Option{<:VecStr}, ::VecStr, ::VecNum)::Nothing
+function placed_weight_levels(::Nothing, ::AbstractVector, ::VecNum)::Nothing
     return nothing
 end
-function placed_weight_levels(wl::WeightLevels, ::Nothing, ::VecStr, ::VecNum)
-    return wl
-end
-function placed_weight_levels(wl::WeightLevels, nx::VecStr, names::VecStr, v::VecNum)
+function placed_weight_levels(wl::WeightLevels, idx::AbstractVector, v::VecNum)
     c, k = collect(v), zeros(Int, length(v))
-    for (p, i) in enumerate(indexin(nx, names))
+    for (p, i) in enumerate(idx)
         if !isnothing(i) && iszero(v[i]) && wl.k[p] > 0
             c[i], k[i] = wl.c[p], wl.k[p]
         end
@@ -1052,24 +1045,27 @@ function placed_weight_levels(wl::WeightLevels, nx::VecStr, names::VecStr, v::Ve
     return WeightLevels(c, k)
 end
 """
-    blend_member_weights(w::VecNum, nx::Nothing, rd::ReturnsResult,
-                         wr::Option{<:RedistributionAlg_Func}, strict::Bool, k::Integer)
-    blend_member_weights(w::VecNum, nx::VecStr, rd::ReturnsResult,
-                         wr::Option{<:RedistributionAlg_Func}, strict::Bool, k::Integer)
+    blend_member_weights(w::VecNum, wl::Option{<:WeightLevels}, nx::Nothing,
+                         rd::ReturnsResult, wr::Option{<:RedistributionAlg_Func},
+                         strict::Bool, k::Integer) -> Tuple
+    blend_member_weights(w::VecNum, wl::Option{<:WeightLevels}, nx::VecStr,
+                         rd::ReturnsResult, wr::Option{<:RedistributionAlg_Func},
+                         strict::Bool, k::Integer) -> Tuple
 
-Put the weights of member `k` of a [`Blend`](@ref) on the assets of `rd`.
+Put the weights of member `k` of a [`Blend`](@ref), and their levels, on the assets of `rd`.
 
 # Algorithm
 
- 1. When `nx` is `nothing`, read `w` by position, and return it. A [`ReturnsResult`](@ref) always names its assets.
+ 1. When `nx` is `nothing`, read `w` and `wl` by position, and return them. A [`ReturnsResult`](@ref) always names its assets.
  2. Find the position of each asset of `nx` in `rd.nx`. The assets that `rd.nx` does not hold make the mask `msk`.
- 3. Move the weight of the masked assets with [`redistribute_weights`](@ref) under `wr`, after [`assert_redistribution_rule`](@ref) checks `wr` against the length of `w`.
+ 3. Move the weight of the masked assets with [`redistribute_levelled_weights`](@ref) under `wr`, after [`assert_redistribution_rule`](@ref) checks `wr` against the length of `w`.
  4. Check with [`warn_blend_member_cash`](@ref) that the rule keeps the sum of each side.
- 5. Put the other weights at their positions in `rd.nx`, with a zero at every other asset of `rd`.
+ 5. Put the other weights at their positions in `rd.nx`, with a zero at every other asset of `rd`. [`placed_weight_levels`](@ref) puts the levels there.
 
 # Arguments
 
   - `w`: Weights of the member.
+  - `wl`: The [`WeightLevels`](@ref) of `w`, or `nothing`.
   - `nx`: Names of the weights, or `nothing`.
   - $(arg_dict[:rd])
   - `wr`: The redistribution rule of the `Blend`.
@@ -1083,36 +1079,37 @@ Put the weights of member `k` of a [`Blend`](@ref) on the assets of `rd`.
 
 # Returns
 
-  - `v::VecNum`: The weights of the member on the assets of `rd`.
+  - `(v, wl)`: The weights of the member on the assets of `rd`, and their levels or `nothing`.
 
 # Related
 
   - [`Blend`](@ref)
-  - [`redistribute_weights`](@ref)
+  - [`redistribute_levelled_weights`](@ref)
 """
-function blend_member_weights(w::VecNum, ::Nothing, rd::ReturnsResult,
-                              ::Option{<:RedistributionAlg_Func}, ::Bool, k::Integer)
+function blend_member_weights(w::VecNum, wl::Option{<:WeightLevels}, ::Nothing,
+                              rd::ReturnsResult, ::Option{<:RedistributionAlg_Func}, ::Bool,
+                              k::Integer)
     N = size(rd.X, 2)
     @argcheck(length(w) == N,
               DimensionMismatch("member $k of the Blend holds $(length(w)) weights with no asset names, and the returns of the call hold $N assets, so its weights cannot be read by position. Fit it in a Pipeline, `fit(Pipeline(; steps = [opt]), rd)`, whose Result keeps the names of its assets."))
-    return w
+    return w, wl
 end
-function blend_member_weights(w::VecNum, nx::VecStr, rd::ReturnsResult,
-                              wr::Option{<:RedistributionAlg_Func}, strict::Bool,
-                              k::Integer)
+function blend_member_weights(w::VecNum, wl::Option{<:WeightLevels}, nx::VecStr,
+                              rd::ReturnsResult, wr::Option{<:RedistributionAlg_Func},
+                              strict::Bool, k::Integer)
     N = size(rd.X, 2)
     idx = indexin(nx, rd.nx)
     msk = isnothing.(idx)
     if any(msk)
         assert_redistribution_rule(wr, length(w))
-        wt = redistribute_weights(wr, w, msk)
+        wt, wl = redistribute_levelled_weights(wr, w, wl, msk)
         warn_blend_member_cash(w, wt, nx, msk, strict, k)
         w = wt
     end
     v = zeros(eltype(w), N)
     keep = .!msk
     v[something.(view(idx, keep))] = view(w, keep)
-    return v
+    return v, placed_weight_levels(wl, idx, v)
 end
 """
     warn_blend_member_cash(w::VecNum, wt::VecNum, nx::VecStr, msk::AbstractVector{Bool},
@@ -1174,10 +1171,10 @@ Run the blend.
  3. Read the Combination Weight `a`, a vector of ones when `bl.scale` is `nothing`, and take the members with a positive entry, `act`.
  4. Give the Result of each member of `act` under `bl.ex`, with [`blend_member_result`](@ref). Then read its return code, weights and names with [`blend_member_output`](@ref) under `bl.mws`, in order.
  5. Find the members to drop with [`dropped_sub_portfolios`](@ref) under `bl.min_solved`, and name them in one warning.
- 6. Put the weights of each member of `act` that solved on the assets of `rd` with [`blend_member_weights`](@ref), giving column ``k`` of `wi`. The column of a member that failed holds `NaN`, and the column of a dropped member is zero.
+ 6. Read the levels of each member of `act` that solved with [`blend_member_levels`](@ref). Put its weights and its levels on the assets of `rd` with [`blend_member_weights`](@ref), giving column ``k`` of `wi`. The column of a member that failed holds `NaN`, and the column of a dropped member is zero.
  7. Take the coefficients `c`: the entries of `a` at the members that the mean reads, divided by their sum.
  8. Resolve the weight bounds `wb`, the finaliser `wf` and the fees from their fields and `bl.sets`. The finaliser resolves with [`investable_finaliser`](@ref), with no mask.
- 9. Take the mean `wi * c`. When the mean holds a zero, [`blend_member_levels`](@ref) gives the levels of each member, and [`placed_weight_levels`](@ref) puts them on the assets of `rd`. Finalise the mean under `wb` and `wf` with [`finalise_mixed_weights`](@ref), in the context of `rd`, `bl.sets` and the fees, and with no prior. Merge the return codes of the members and of the finaliser with [`subset_resampling_retcode`](@ref).
+ 9. Take the mean `wi * c`. Finalise the mean under `wb` and `wf` with [`finalise_mixed_weights`](@ref), in the context of `rd`, `bl.sets` and the fees, and with no prior. It reads the levels of the members when the mean holds a zero. Merge the return codes of the members and of the finaliser with [`subset_resampling_retcode`](@ref).
 10. Return a [`BlendResult`](@ref).
 
 # Arguments
@@ -1222,13 +1219,16 @@ function optimise_once(bl::Blend, rd::ReturnsResult; kwargs...)
     @argcheck(!any(rc -> isa(rc, AbstractVector), rcs),
               ArgumentError("a member of the Blend gives an efficient frontier, and a Blend reads one weight vector for each member"))
     wi = zeros(Tf, N, K)
+    lvs = Vector{Option{WeightLevels}}(nothing, length(act))
     for (j, k) in pairs(act)
         # The type of a read is known at the call alone, so the loop indexes each read and
         # does not iterate it, which would box the state of each step (#2536).
         out = outs[j]
         # A member that failed holds `NaN`, so the mean fails unless `min_solved` drops it.
         if any_solved(out[1])
-            wi[:, k] = blend_member_weights(out[2], out[3], rd, bl.wr, bl.strict, k)
+            wi[:, k], lvs[j] = blend_member_weights(out[2],
+                                                    blend_member_levels(bl.mws, res[k]),
+                                                    out[3], rd, bl.wr, bl.strict, k)
         else
             wi[:, k] .= convert(Tf, NaN)
         end
@@ -1247,14 +1247,10 @@ function optimise_once(bl::Blend, rd::ReturnsResult; kwargs...)
                                    datatype = Tf)
     wf = investable_finaliser(bl.wf, bl.sets, bl.strict, nothing, rd.X)
     w = wi * c
-    mws = bl.mws
-    # Each member keeps the names of its own weights, so its levels move as its weights did.
     # A mean with no zero has no levels, so it builds no book.
     v = any(iszero, w) ? view(c, used) : nothing
     books = if !isnothing(v)
-        ((axes(wi, 1), view(wi, :, k),
-          placed_weight_levels(blend_member_levels(mws, res[k]), outs[j][3], rd.nx,
-                               view(wi, :, k))) for (j, k) in pairs(act) if !dropped[k])
+        ((axes(wi, 1), view(wi, :, k), lvs[j]) for (j, k) in pairs(act) if !dropped[k])
     end
     retcode, w, wl = finalise_mixed_weights(wf, wb, w, v, nothing, books, nothing, rd,
                                             bl.sets, fees, bl.strict)

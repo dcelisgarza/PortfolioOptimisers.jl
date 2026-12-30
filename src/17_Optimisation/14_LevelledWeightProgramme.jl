@@ -87,14 +87,6 @@ function finalise_start_weights(wf::JuMPWeightFinaliser, wb::WeightBounds, w::Ve
     wl = isnothing(minimiser_levels(wf.obj, wl)) ? nothing : wl
     return finalise_weight_bounds(wf, wb, w0, ctx...; wl = wl)
 end
-function moved_weight_levels(wf::JuMPWeightFinaliser, wb::WeightBounds, w0::VecNum,
-                             w::VecNum, wl::WeightLevels)
-    ml = holds_block_slot(wf.cbe) ? nothing : minimiser_levels(wf.obj, wl)
-    if isnothing(ml) || ml !== wl && w != w0
-        return nothing
-    end
-    return bounded_weight_levels(wb, w0, w, wl)
-end
 """
     target_level_ratio(T::Type, K::Integer) -> Number
 

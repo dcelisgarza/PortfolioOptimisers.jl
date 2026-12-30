@@ -12,14 +12,8 @@ PortfolioOptimisers.AbstractCollateralAlgorithm
 ProceedsCollateral
 CashCollateral
 PortfolioOptimisers.AbstractWeightRedistributionAlgorithm
-ProportionalRedistribution
-EvenRedistribution
-AssetRedistribution
-SideRedistribution
-PortfolioOptimisers.redistribute_weights
 FiniteAllocationInput
 port_opt_view(fai::FiniteAllocationInput, i, args...)
-port_opt_view(wr::AssetRedistribution, i, args...)
 factory(res::AbstractFiniteAllocationOptimisationResult, fb::Option{<:FOptE_FOpt_FbChain})
 ```
 

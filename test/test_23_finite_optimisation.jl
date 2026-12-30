@@ -1257,7 +1257,7 @@ end
             @test_throws DomainError fai(SideRedistribution(; s = bad))
             @test_throws DomainError FiniteAllocationInput(w, p, 1e3, 1e3, nothing, nothing,
                                                            nothing, ProceedsCollateral(),
-                                                           bad)
+                                                           bad, nothing)
         end
         for wr in (nothing, ProportionalRedistribution(), EvenRedistribution(),
                    AssetRedistribution(; idx = 3), AssetRedistribution(; idx = 1:3),
@@ -1663,5 +1663,102 @@ end
         fr = FiniteAllocationInput(; w = [0.5, 0.3, 0.2], prices = [10.0, 20.0, NaN],
                                    cash = 1000.0, wr = rule)
         @test PO.port_opt_view(fr, [2, 1]).w ≈ [0.3, 0.7]
+    end
+end
+@testset "A rule reads the levels of a book whose zero-risk asset has no price (#3081)" begin
+    using PortfolioOptimisers, Test, LinearAlgebra, StableRNGs, HiGHS
+    PO = PortfolioOptimisers
+    #=
+    The volatilities 1, 2 and 0 give the book [0, 0, 1], and the ratio 2 to 1 of the two
+    other assets is in its levels. When the third asset has no price, its weight goes to
+    them by that ratio, as at a small risk.
+    =#
+    slv = Solver(; name = :highs1, solver = HiGHS.Optimizer,
+                 settings = Dict("log_to_console" => false),
+                 check_sol = (; allow_local = true, allow_almost = true))
+    ga, da = GreedyAllocation(), DiscreteAllocation(; slv = slv, fb = nothing)
+    X = randn(StableRNG(3081), 20, 3)
+    book(v) = optimise(InverseVolatility(;
+                                         pe = LowOrderPrior(; X = X, mu = zeros(3),
+                                                            sigma = diagm([1.0, 4, v^2]))))
+    res = book(0.0)
+    @test res.w == [0, 0, 1]
+    p = [1.0, 1.0, NaN]
+    fai(wr; res = res, kw...) = FiniteAllocationInput(res; prices = p, cash = 3000.0,
+                                                      wr = wr, kw...)
+    P, E = ProportionalRedistribution(), EvenRedistribution()
+    for (wr, sh) in ((P, [2000, 1000, 0]), (E, [1500, 1500, 0]), (nothing, [0, 0, 0]),
+                     (SideRedistribution(; l = P), [2000, 1000, 0]),
+                     (AssetRedistribution(; idx = 2), [0, 3000, 0])), alg in (ga, da)
+
+        @test collect(optimise(alg, fai(wr)).shares) ≈ sh
+    end
+    @test PO.prepare_finite_allocation(fai(P))[1] ≈
+          PO.prepare_finite_allocation(fai(P; res = book(1e-9)))[1] atol = 1e-8
+    # A view of the assets moves the weight first, and keeps no levels.
+    v = PO.port_opt_view(fai(P), [1, 2])
+    @test v.w ≈ [2 / 3, 1 / 3] && isnothing(v.wl) && isnothing(v.wr)
+    # A stated `w` has no levels, so its zeros are true zeros.
+    st = fai(P; w = [0.0, 0, 1])
+    @test isnothing(st.wl) && iszero(PO.prepare_finite_allocation(st)[1])
+    @test_throws DimensionMismatch FiniteAllocationInput(; w = [0.0, 1], prices = [1.0, 1],
+                                                         wl = res.wl)
+
+    # The rule alone gives the weights and their levels. The lowest level takes the mass.
+    WL = PO.WeightLevels
+    rl(wr, w, m, wl) = PO.redistribute_levelled_weights(wr, w, wl, m)
+    lv(o) = isnothing(o[2]) ? nothing : (o[2].c, o[2].k)
+    P0, E0 = ProportionalRedistribution(; rtol = 0), EvenRedistribution(; rtol = 0)
+    w, m = [0.0, 0, 0, 1], [false, false, false, true]
+    wl = WL([1.0, 2, 3, 1], [1, 1, 2, 0])
+    o = rl(P, w, m, wl)
+    @test o[1] ≈ [1 / 3, 2 / 3, 0, 0] && o[2].c[3] == 3 && o[2].k == [0, 0, 2, 0]
+    # With `rtol = 0` the rule scales the asset of the higher level too.
+    o = rl(P0, w, m, wl)
+    @test o[1] ≈ [1 / 3, 2 / 3, 0, 0] && o[2].c[3] ≈ 1 && o[2].k == [0, 0, 1, 0]
+    @test rl(E, w, m, wl)[1] ≈ [0.5, 0.5, 0, 0]
+    @test rl(E0, w, m, wl) == ([1, 1, 1, 0] / 3, nothing)
+    @test rl(P, w, [true, true, false, true], wl) == ([0, 0, 1, 0], nothing)
+    @test rl(P, w, trues(4), wl) == (zeros(4), nothing)
+    @test rl(E, w, trues(4), wl) == (zeros(4), nothing)
+    # An asset under the tolerance of the rule is not held at its level.
+    o = rl(P, w, m, WL([1.0, 1e-5, 1, 1], [1, 1, 1, 0]))
+    @test o[1] == [0.5, 0, 0.5, 0] && o[2].c[2] == 1e-5 && o[2].k == [0, 1, 0, 0]
+    # The sign of a coefficient gives the side.
+    sw = [1.5, 0, 0, -0.5]
+    @test rl(P, sw, m, WL([1.5, -1, -2, -0.5], [0, 1, 1, 0]))[1] ≈ [1.5, -1 / 6, -1 / 3, 0]
+    o = rl(P, sw, m, WL([1.5, 1, 2, -0.5], [0, 1, 1, 0]))
+    @test o[1] == [1.5, 0, 0, 0] && lv(o) == ([1.5, 1, 2, 0], [0, 1, 1, 0])
+    # A held asset of the side takes the weight, as it does with no levels. An even split
+    # with `rtol = 0` also reads the small weights as held.
+    hw, hl = [0.5, 0, 0, 0.5], WL([0.5, 1, 2, 0.5], [0, 1, 1, 0])
+    for wr in (P, P0, E, AssetRedistribution(; idx = 1))
+        o = rl(wr, hw, m, hl)
+        @test o[1] == PO.redistribute_weights(wr, hw, m) == [1, 0, 0, 0]
+        @test lv(o) == ([1, (wr === P0 ? 2 : 1) * [1, 2]..., 0], [0, 1, 1, 0])
+    end
+    @test rl(E0, hw, m, hl)[1] ≈ [0.5 + 1 / 6, 1 / 6, 1 / 6, 0]
+    # The mass of a small weight goes to the receivers at its own level.
+    m2 = [false, true, false, false]
+    @test lv(rl(P, hw, m2, hl)) == ([0.5, 0, 2, 0.5], [0, 0, 1, 0])
+    @test lv(rl(AssetRedistribution(; idx = 3), hw, m2, hl)) ==
+          ([0.5, 0, 3, 0.5], [0, 0, 1, 0])
+    o = rl(P, sw, m2, WL([1.5, -1, -2, -0.5], [0, 1, 1, 0]))
+    @test lv(o) == ([1.5, 0, -2, -0.5], [0, 0, 1, 0])
+    # `nothing` and a function keep the small weights that they give no mass.
+    f(w, m) = PO.redistribute_weights(nothing, w, m)
+    g(w, m) = [0, sum(w[m]), 0, 0] .+ f(w, m)
+    for wr in (nothing, f)
+        @test lv(rl(wr, w, m, wl)) == ([1, 2, 3, 0], [1, 1, 2, 0])
+    end
+    @test rl(g, w, m, wl)[1] == [0, 1, 0, 0]
+    @test lv(rl(g, w, m, wl)) == ([1, 1, 3, 0], [1, 0, 2, 0])
+    @test rl(SideRedistribution(; l = E), w, m, wl)[1] == [0.5, 0.5, 0, 0]
+    @test rl(SideRedistribution(; s = E), w, m, wl)[1] == zeros(4)
+    # With no levels the answer is that of the rule, and a data type stays.
+    @test rl(P, hw, m, nothing) == (PO.redistribute_weights(P, hw, m), nothing)
+    for T in (Float32, Rational{Int}), wr in (P, E0)
+        o = rl(wr, T[0, 0, 0, 1], m, WL(T[1, 2, 3, 1], [1, 1, 2, 0]))
+        @test eltype(o[1]) == T && sum(o[1]) ≈ 1
     end
 end

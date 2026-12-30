@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.6"
 julia_syntax = "1.0.2"
-commit = "17185db0e8"
+commit = "b13564a78f"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 144 }
@@ -382,7 +382,7 @@ commit = "17185db0e8"
 "src/17_Optimisation/01_Base_Optimisation/01_OptimisationTypes.jl" = { code = 136 }
 "src/17_Optimisation/01_Base_Optimisation/02_PipeRouting.jl" = { code = 72 }
 "src/17_Optimisation/01_Base_Optimisation/03_TimeDependent.jl" = { code = 496 }
-"src/17_Optimisation/01_Base_Optimisation/04_WeightFinalisers.jl" = { code = 310 }
+"src/17_Optimisation/01_Base_Optimisation/04_WeightFinalisers.jl" = { code = 312 }
 "src/17_Optimisation/01_Base_Optimisation/05_InvestableUniverse.jl" = { code = 243 }
 "src/17_Optimisation/01_Base_Optimisation/06_PanelCollapse.jl" = { code = 307 }
 "src/17_Optimisation/01_Base_Optimisation/07_ResultInvestableView.jl" = { code = 78 }
@@ -466,9 +466,10 @@ commit = "17185db0e8"
 "src/17_Optimisation/06_Meta/02_NestedClustered.jl" = { code = 456 }
 "src/17_Optimisation/06_Meta/03_Stacking.jl" = { code = 296 }
 "src/17_Optimisation/06_Meta/04_SubsetResampling.jl" = { code = 311 }
-"src/17_Optimisation/07_FiniteAllocation/01_Base_FiniteAllocation.jl" = { code = 496 }
+"src/17_Optimisation/07_FiniteAllocation/01_Base_FiniteAllocation.jl" = { code = 281 }
 "src/17_Optimisation/07_FiniteAllocation/02_DiscreteFiniteAllocation.jl" = { code = 216 }
 "src/17_Optimisation/07_FiniteAllocation/03_GreedyFiniteAllocation.jl" = { code = 158 }
+"src/17_Optimisation/07_FiniteAllocation/04_WeightRedistribution.jl" = { code = 293 }
 "src/17_Optimisation/08_RiskMeasureCompatibility.jl" = { code = 42 }
 "src/17_Optimisation/09_OnlineOptimisation_a.jl" = { code = 461 }
 "src/17_Optimisation/09_OnlineOptimisation_b.jl" = { code = 122 }
@@ -488,12 +489,13 @@ commit = "17185db0e8"
 "src/17_Optimisation/10_OnlinePortfolioSelection/12_AllocationSetProgramme.jl" = { code = 499 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/13_SparsePortfolioAlgorithms.jl" = { code = 97 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/14_InvestableStep.jl" = { code = 305 }
-"src/17_Optimisation/11_ProjectionWeightFinalisers.jl" = { code = 494 }
+"src/17_Optimisation/11_ProjectionWeightFinalisers.jl" = { code = 498 }
 "src/17_Optimisation/12_JuMPWeightFinaliser.jl" = { code = 369 }
-"src/17_Optimisation/13_Blend/01_Blend.jl" = { code = 377 }
+"src/17_Optimisation/13_Blend/01_Blend.jl" = { code = 383 }
 "src/17_Optimisation/13_Blend/02_BlendCandidates.jl" = { code = 94 }
 "src/17_Optimisation/13_Blend/03_BlendPredictions.jl" = { code = 182 }
-"src/17_Optimisation/14_LevelledWeightProgramme.jl" = { code = 499 }
+"src/17_Optimisation/14_LevelledWeightProgramme.jl" = { code = 491 }
+"src/17_Optimisation/15_MovedWeightLevels.jl" = { code = 110 }
 "src/18_ExpectedReturns/01_ExpectedReturns.jl" = { code = 234 }
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { code = 37 }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { code = 490 }
@@ -515,7 +517,7 @@ commit = "17185db0e8"
 "src/21_Pipeline/08_ScoreWeightBounds.jl" = { code = 81 }
 "src/21_Pipeline/09_ObservationWindow.jl" = { code = 327 }
 "src/21_Pipeline/10_BlendMembers.jl" = { code = 60 }
-"src/21_Pipeline/11_WeightsToShares.jl" = { code = 242 }
+"src/21_Pipeline/11_WeightsToShares.jl" = { code = 249 }
 "src/21_Pipeline/12_OnlineBlend.jl" = { code = 266 }
 "src/22_Plotting.jl" = { code = 193 }
 "src/23_Aliases.jl" = { code = 318 }
