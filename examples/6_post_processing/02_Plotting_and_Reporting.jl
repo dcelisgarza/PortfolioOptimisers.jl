@@ -110,6 +110,11 @@ table, to compare two portfolios, or to test them. It needs no plotting package.
 The keyword `ppy` is the number of periods in one year. Its default of `1` states each figure
 per period, which is right at any data frequency. Our returns are daily, so `ppy = 252`
 annualises them.
+
+A series that does not vary, such as the returns of a cash account, has no Sharpe ratio, and the summary
+gives `NaN`. The keyword `constant` states how much rounding noise still counts as no variation. Its
+default suits one account, and `constant = EntryCountRoundOff()` suits a book that borrows in one cash
+account and lends in another. See [`EntryCountRoundOff`](@ref).
 =#
 
 performance_summary(res_ratio, rd; ppy = 252)

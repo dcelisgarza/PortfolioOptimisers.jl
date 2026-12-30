@@ -178,6 +178,28 @@ We start above `p = 1` on purpose. The constructor refuses `p = 1`, because the 
 degenerates at that value and no solver solves it. [`ConditionalValueatRisk`](@ref) measures
 that case.
 
+### The two ends of `alpha`
+
+`alpha` takes the values zero and one as well, so you can sweep it over its whole range. At
+`alpha = 1` the tail of CVaR is the whole sample, and the measure is the mean loss. At `alpha = 0` it
+is the worst realisation. [`ValueatRisk`](@ref) at `alpha = 1` is the loss of the best day, which is
+negative when that day is a gain. We evaluate each one on the same portfolio, beside the number it
+equals.
+=#
+
+x_fixed = rd.X * w_fixed
+ends = ["CVaR, alpha = 1" => (ConditionalValueatRisk(; alpha = 1), -mean(x_fixed)),
+        "CVaR, alpha = 0" => (ConditionalValueatRisk(; alpha = 0), wr_ref),
+        "VaR, alpha = 1" => (ValueatRisk(; alpha = 1), -maximum(x_fixed))]
+end_values = [expected_risk(m, w_fixed, rd.X) for (_, (m, _)) in ends]
+end_refs = [ref for (_, (_, ref)) in ends]
+@assert isapprox(end_values, end_refs)
+
+pretty_table(DataFrame("Measure" => first.(ends), "Value" => end_values,
+                       "Mean loss, worst day or best day" => end_refs);
+             formatters = [resfmt], title = "CVaR and VaR at the two ends of alpha")
+
+#=
 ## 6. Both tails with `GenericValueatRiskRange`
 
 [`GenericValueatRiskRange`](@ref) combines any two of these tail measures into a range. One measure
@@ -206,7 +228,69 @@ We plot the four portfolios of section 2 again, with the name of each measure un
 plot_stacked_bar_composition(results, rd; xticks = ([1, 2, 3, 4], names_r))
 
 #=
-## 7. A range as the objective, and a bound on one tail
+## 7. A tail measure that does not trust the sample
+
+Every measure above takes the sample as the truth. A robust tail measure takes it as one guess, and
+asks for the worst value over all the distributions close to it.
+[`DistributionallyRobustConditionalValueatRisk`](@ref) does this for a loss that adds the mean loss
+of the portfolio to `l` times its CVaR. [`DistributionallyRobustConditionalValueatRiskRange`](@ref)
+does it for both tails, and [`DistributionallyRobustConditionalDrawdownatRisk`](@ref) for the
+drawdowns.
+
+`r` states how far the other distributions can be from the sample. It is in the units of the returns
+and it adds the moves of all the assets, so the default `r = 0.02` can move one asset by 2 % on every
+day, or each of our 20 assets by 0.1 %. At `r = 0` only the sample is left.
+
+We minimise the measure at three radii. The table gives its value, the CVaR of the same portfolio and
+the largest weight.
+=#
+
+radii = [0.0, 0.002, 0.02]
+robust = [DistributionallyRobustConditionalValueatRisk(; r = radius) for radius in radii]
+res_robust = [optimise(MeanRisk(; r = r, opt = opt)) for r in robust]
+
+pretty_table(DataFrame("Radius" => string.(radii),
+                       "Robust value" => [expected_risk(r, res.w, rd.X)
+                                          for (r, res) in zip(robust, res_robust)],
+                       "CVaR" => [expected_risk(ConditionalValueatRisk(), res.w, rd.X)
+                                  for res in res_robust],
+                       "Largest weight" => [maximum(res.w) for res in res_robust]);
+             formatters = [resfmt], title = "Minimum robust CVaR portfolios at three radii")
+
+#=
+The robust value contains the mean loss and the cost of the radius, so do not compare it with a CVaR.
+A larger radius spreads the weights, and the CVaR of the portfolio on the sample rises. The robust
+value reads the weights as well as the returns of the portfolio. So [`expected_risk`](@ref) takes the
+weights and the returns matrix, and the measure cannot score a series of portfolio returns.
+
+The field `formulation` states how the model writes the constraints of the measure. The default,
+`InlineDifferenceRobustTail()`, adds no variable and suits a simplex solver.
+[`AuxiliaryDifferenceRobustTail`](@ref) adds one variable per asset and makes the rows shorter, which
+suits an interior-point solver such as Clarabel on a long sample. The optimum is the same.
+=#
+
+r_aux = DistributionallyRobustConditionalValueatRisk(; r = radii[2],
+                                                     formulation = AuxiliaryDifferenceRobustTail())
+res_aux = optimise(MeanRisk(; r = r_aux, opt = opt))
+aux_diff = maximum(abs, res_aux.w - res_robust[2].w)
+@assert aux_diff < 1e-3
+
+pretty_table(DataFrame("Radius" => string(radii[2]),
+                       "Largest difference between the weights" => aux_diff);
+             formatters = [(v, i, j) -> v isa Number ? round(v; sigdigits = 2) : v],
+             title = "The two formulations of the robust CVaR")
+
+#=
+Two cases need care.
+
+  - The measure assumes that no asset loses more than all of its value. It moves a return below
+    -100 % to that limit first, and the distance uses up a part of the radius. When the radius is
+    smaller than the distance, the measure has no value and raises a [`SingularFitError`](@ref).
+  - At `alpha = 0` with a radius above zero, a short position has an infinite robust value. The model
+    then holds every weight at zero or above, and a budget that needs a short position has no
+    solution.
+
+## 8. A range as the objective, and a bound on one tail
 
 A range is a risk measure like any other, so `MinimumRisk`, the default objective of
 [`MeanRisk`](@ref), minimises the sum of the two tails. We take the default
@@ -253,7 +337,7 @@ tail_table = DataFrame(; :portfolio => ["no cap", "gain tail capped"],
 pretty_table(tail_table; formatters = [resfmt])
 
 #=
-## 8. A frontier on the gain tail
+## 9. A frontier on the gain tail
 
 A [`Frontier`](@ref) in the `ub` of a tail sweeps that tail. The optimiser takes the span from the
 value of the tail at two portfolios, the one that minimises the risk and the one that maximises
@@ -277,7 +361,7 @@ pretty_table(DataFrame(; :level => collect(levels), :gain_tail => gain_tail.(res
                                       for w in res_swept.w]); formatters = [resfmt])
 
 #=
-## 9. A range of your own
+## 10. A range of your own
 
 [`GenericValueatRiskRange`](@ref) takes the tail measures of the returns,
 [`ValueatRiskRMs`](@ref). For another pair, write a range type. It subtypes
@@ -348,6 +432,8 @@ does.
   - [`GenericValueatRiskRange`](@ref) combines any two of them into one measure of both
     tails, with a different measure on each side. A bound or a [`Frontier`](@ref) on one tail
     applies to that tail alone.
+  - [`DistributionallyRobustConditionalValueatRisk`](@ref) takes the worst case over the
+    distributions near the sample, and a larger radius spreads the weights.
   - A range type of your own states its two measures in
     [`RangeTails`](@ref PortfolioOptimisers.RangeTails).
 
@@ -364,11 +450,8 @@ Every one of them is convex. We minimised all of them with Clarabel on this page
 #src   each column's minimum, every row climbs CVaR<EVaR<RLVaR<PNVaR, and on the fixed CVaR
 #src   portfolio RLVaR(kappa=0.01)=0.02062 == EVaR(0.02062) while RLVaR(kappa=0.99)=0.02479 ==
 #src   WorstRealisation(0.02479) — a clean EVaR-to-worst-realisation interpolation.
-#src - FINDING (record-only → new tail-risk rollup issue): `PowerNormValueatRisk(; p = 1.0)` is
-#src   accepted by the constructor (`@argcheck p >= 1`) but `expected_risk` returns `NaN` — all
-#src   Clarabel configs hit SLOW_PROGRESS / INSUFFICIENT_PROGRESS at the p=1 boundary (the power
-#src   cone degenerates). Either tighten the validation to `p > 1`, or document that p=1 is a
-#src   degenerate boundary. The example sweeps p in {1.25,1.5,1.75,1.8} to keep the rendered
+#src - The constructor of `PowerNormValueatRisk` refuses `p = 1`, where the power cone degenerates,
+#src   and section 5 says so. The example sweeps p in {1.25,1.5,1.75,1.8} to keep the rendered
 #src   output clean.
 #src - PNVaR at T = 252, alpha = 0.05 equals WorstRealisation for every p >= log(T)/log(20) = 1.85
 #src   (#1282), and the docstring states it. So sections 2 and 3 use p = 1.5, and the

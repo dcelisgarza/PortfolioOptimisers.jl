@@ -87,6 +87,11 @@ comparison operators a view accepts depend on the field. `mu_views`, `sigma_view
 `kt_views`, `cov_views`, `rho_views`, `cvar_views`, `evar_views` and `rlvar_views` take `==`,
 `>=` and `<=`, and `var_views` takes only `==` and `>=`. An operator that a field does not
 accept raises a `ParseError`, which lists the operators that the field allows.
+
+A view can also read the prior. `prior(AAPL)` stands for the prior value of the statistic of the
+field, and a function of such values is allowed too. In `mu_views`,
+`"AAPL >= max(prior(AAPL), 0.0005)"` asks for a mean of at least 5 bps a day, and of at least the
+prior mean when that is higher.
 =#
 
 mu_views = LinearConstraintEstimator(; val = ["AAPL == 0.0008", "tech >= energy"])
@@ -297,7 +302,29 @@ pretty_table(DataFrame(["Prior" => ["empirical", "RLVaR >= 1.05 prior, conic",
     `slv` field of `opt` a vector of solver configurations, shorten the sample, or state the
     view with [`GridTailView`](@ref). Its lower-bound constraints are linear
     in the posterior probabilities, and it adds no cone.
+
+### An upper bound on the value at risk
+
+A VaR view has no `<=`. To state an upper bound, write the number on the left, as in
+`"0.03 >= AAPL"`, which holds Apple's VaR at 3% or less. A coefficient on the asset divides the view,
+so `"2*AAPL >= 0.04"` asks for a VaR of at least 2%. We ask for a VaR of at most 90% of its prior
+value, and the default optimiser finds the posterior.
 =#
+
+pr_var = prior(EntropyPoolingPrior(; sets = sets,
+                                   var_views = ValueatRiskView(;
+                                                               views = LinearConstraintEstimator(;
+                                                                                                 val = "0.9*prior(AAPL) >= AAPL"),
+                                                               alpha = 0.05)), rd)
+prior_var = ValueatRisk(; alpha = 0.05)(x_aapl)
+post_var = ValueatRisk(; alpha = 0.05, w = pr_var.w)(x_aapl)
+
+pretty_table(DataFrame(["Statistic" => ["VaR, prior", "the upper bound", "VaR, posterior"],
+                        "AAPL" => [prior_var, 0.9 * prior_var, post_var]]);
+             formatters = [mmtfmt],
+             title = "AAPL value at risk at alpha = 0.05 under an upper bound")
+
+@assert post_var <= 0.9 * prior_var + 1e-8
 
 #=
 ## 6. Views change the portfolio
@@ -335,6 +362,7 @@ plot_stacked_bar_composition([res_emp, res_ep], rd;
 #src   "var" overwhelmingly reads as "variance".
 #src - RESOLVED (was a misread, → #126): operator support is PER VIEW, not global. parse_equation
 #src   defaults to ops1 = ("==", "<=", ">=") so mu/sigma/sk/kt/cov/rho all accept `<=`. Only
-#src   var_views passes ops1 = ("==", ">=") and cvar_views ops1 = ("==",). My first-pass claim
-#src   that the parser globally rejects `<=` came from testing a var/cvar view. Now documented
-#src   per-view in the EntropyPoolingPrior docstring and in section 3 above.
+#src   var_views passes ops1 = ("==", ">="). The tail fields cvar_views, evar_views and rlvar_views
+#src   take all three operators. MeucciEntropyPoolingPrior takes only `==` in cvar_views. My
+#src   first-pass claim that the parser globally rejects `<=` came from testing a var view. Now
+#src   documented per-view in the EntropyPoolingPrior docstring and in section 3 above.

@@ -109,6 +109,40 @@ the window. An asset that is absent for any part of the window is not estimable 
 it. The suspension, and not the listing, is what keeps the third asset out. Over a window that
 misses the halt it is back in.
 
+You can also keep such an asset and estimate it from the observations that it has. Give the moments a
+[`CoveragePolicy`](@ref). Each mean and variance then reads the observations of its own asset, and each
+correlation reads the observations that both assets have. The rule in `pair_variance` states which
+variances turn the product of a pair into a correlation. The default, [`SharedRowVariance`](@ref), takes
+them over the shared observations, so a change of volatility before a late listing does not move the
+correlation. [`OwnRowVariance`](@ref) takes each one over all the observations of its asset, and that
+correlation can exceed one. We compare the correlation of the late lister with another asset under
+both.
+=#
+
+function pair_cor(rule)
+    cvg = CoveragePolicy(; pair_variance = rule)
+    pr_cvg = prior(EmpiricalPrior(; me = SimpleExpectedReturns(; cvg = cvg),
+                                  ce = PortfolioOptimisersCovariance(;
+                                                                     ce = Covariance(;
+                                                                                     cvg = cvg))),
+                   rd)
+    s = pr_cvg.sigma
+    return s[late, 1] / sqrt(s[late, late] * s[1, 1])
+end
+shared = emsk[:, late] .& emsk[:, 1]
+
+(shared_rule = pair_cor(SharedRowVariance()), own_rule = pair_cor(OwnRowVariance()),
+ shared_rows = cor(rd.X[shared, late], rd.X[shared, 1]))
+
+#=
+The default gives the correlation of the two assets over the rows that they share, and the other rule
+gives a different number.
+
+An [`ExpWeightedCovariance`](@ref) meets the same question at a holiday, when one asset has a return and
+another does not. By default it keeps the covariance of the two as it was, and the matrix can then need a
+repair to be positive semidefinite. With `holiday = ScaleHolidayPairs()` it decays that covariance
+where the matrix needs it. See [`ScaleHolidayPairs`](@ref).
+
 ## 4. An optimiser reduces once, and expands back
 
 Every optimiser family reduces to the investable assets at its entry, after the prior fit and

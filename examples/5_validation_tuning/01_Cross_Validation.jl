@@ -213,7 +213,8 @@ or summarise them. The median path is a common choice, because outliers do not m
 can pick a path with your own function or with a subtype of [`AbstractPredictionScorer`](@ref).
 [`NearestQuantilePrediction`](@ref) computes a measure on all the paths, finds a quantile of the
 values, by default the median, and returns the first path whose value is nearest to it. It
-leaves out paths whose optimisation failed or whose measure is not finite.
+leaves out paths whose optimisation failed or whose measure is not finite. Every measure of a path with
+a failed fold is `NaN`, a tail measure too, so such a path never looks like a path with little risk.
 
 We use the mean return over the variance as the measure. This ratio divides by the variance,
 not by the standard deviation, so it is not a Sharpe ratio.

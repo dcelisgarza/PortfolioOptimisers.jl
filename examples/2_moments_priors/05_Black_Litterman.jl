@@ -157,6 +157,42 @@ pretty_table(DataFrame(; confidence = confs,
              title = "AAPL posterior by view confidence (equilibrium ≈ $(round(pr_eq.mu[i_aapl]*100; digits=4))%, view = 0.08%)")
 
 #=
+### A view on assets that do not move
+
+Cash at a fixed return has a variance of zero, so the data do not say how much each of two cash assets
+gives when you state a view on their spread. By default both give the same amount.
+[`VarianceRatioConstants`](@ref) in `constant` states the relative amounts, and only their ratio counts.
+We add two cash columns to the returns, and state that the first returns 10 bps a day more than
+the second. The second column takes nine times the change of the first.
+=#
+
+T_obs = size(rd.X, 1)
+rd_cash = ReturnsResult(; nx = [rd.nx; "cash1"; "cash2"],
+                        X = [rd.X fill(0.0003, T_obs) fill(0.0001, T_obs)], ts = rd.ts)
+sets_cash = UniverseSets(; dict = Dict("nx" => rd_cash.nx))
+pe_cash = EmpiricalPrior(;
+                         ce = PortfolioOptimisersCovariance(;
+                                                            mp = MatrixProcessing(;
+                                                                                  pdm = nothing)))
+function cash_means(constant)
+    ble = BlackLittermanPrior(; pe = pe_cash, sets = sets_cash, constant = constant,
+                              mp = MatrixProcessing(; pdm = nothing),
+                              views = LinearConstraintEstimator(;
+                                                                val = "cash1 - cash2 == 0.001"))
+    return prior(ble, rd_cash).mu[(end - 1):end]
+end
+
+pretty_table(DataFrame(["Assets" => ["cash1", "cash2"], "Prior" => [0.0003, 0.0001],
+                        "Equal" => cash_means(EqualVarianceConstants()),
+                        "Ratio 1 to 9" => cash_means(VarianceRatioConstants(;
+                                                                            val = ["cash1" => 1,
+                                                                                   "cash2" => 9]))]);
+             formatters = [mmtfmt], title = "Posterior means of two cash assets")
+
+#=
+The spread of the two means is the same in the last two columns. It lies between the prior spread and
+the view, because the view has an uncertainty of its own.
+
 ## 6. The posterior covariance
 
 Black-Litterman updates the covariance as well as the mean. The posterior covariance adds `tau`

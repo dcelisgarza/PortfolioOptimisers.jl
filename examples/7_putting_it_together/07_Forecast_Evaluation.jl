@@ -155,6 +155,55 @@ trait_forecast = TargetReturnForecast(;
                                       target = LinearModel(), horizon = 5, lag = 1)
 
 #=
+### How a regression finds the scale of its forecast
+
+A [`TargetReturnForecast`](@ref) multiplies its prediction by one coefficient, which puts it in return
+units. The coefficient is the slope of the realised returns on predictions, and `cv` states which
+predictions it reads. A model predicts its own training data too well, so each scheme below predicts
+rows that the model did not train on.
+
+  - [`PrequentialCalibration`](@ref), the default, predicts each date from the model of the earlier dates.
+  - [`DateWalkForward`](@ref) trains on a window of dates and predicts the next one. Its `purged_size`
+    leaves out the last training dates, whose target is not yet known at the first test date. With this
+    `horizon` and `lag` that is four dates.
+  - [`CombinatorialCrossValidation`](@ref) predicts each row several times, from models trained on
+    different parts of the sample, some of them later than the row. Its `purged_size` counts rows, one
+    for each asset and date, so we leave out five dates of rows on each side of a test fold. Without
+    them the training targets hold returns of the test fold. `paths` states how the slope reads those
+    predictions. The default, [`PooledPathCalibration`](@ref), reads each one, and
+    [`MeanPathCalibration`](@ref) reads their mean.
+
+We compute the coefficient of the trait regression, and of the same regression on the `signal` field.
+=#
+
+function scale_of(scores; kwargs...)
+    rfe = TargetReturnForecast(; scores = scores, horizon = 5, lag = 1, kwargs...)
+    return return_forecast(rfe, rd, csfm).calib
+end
+purged = 5 * length(rd.nx)
+schemes = ["Prequential" => (;),
+           "Date walk-forward" =>
+               (; cv = DateWalkForward(6, 1; period = Month(1), purged_size = 4)),
+           "Combinatorial, pooled" =>
+               (; cv = CombinatorialCrossValidation(; purged_size = purged)),
+           "Combinatorial, mean" =>
+               (; cv = CombinatorialCrossValidation(; purged_size = purged),
+                paths = MeanPathCalibration())]
+
+pretty_table(DataFrame("Calibration" => first.(schemes),
+                       "Signal regression" =>
+                           [scale_of(signal_scores; last(s)...) for s in schemes],
+                       "Trait regression" =>
+                           [scale_of(trait_forecast.scores; last(s)...) for s in schemes]);
+             formatters = [numfmt], title = "Calibration coefficient of each regression")
+
+#=
+The `signal` field holds the true expected return of each asset plus noise, so its coefficient is
+positive under every scheme. The coefficient of the trait regression is small. It is negative under the
+two schemes that train on earlier dates alone, and positive under the two that also train on later
+dates. A small coefficient shrinks the forecast towards zero, and a change of sign is a warning that
+the scores say little about the returns.
+
 ## 2. The pairing
 
 [`forecast_evaluation`](@ref) is the one call that turns an estimator into something you can score.

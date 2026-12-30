@@ -160,7 +160,9 @@ pretty_table(DataFrame(:assets => rd.nx, :dn => results[1].w, :gerber1 => result
 [`HierarchicalEqualRiskContribution`](@ref) each take a vector of risk measures. You can give
 each measure its own weight, and choose one of four scalarisers to combine them.
 [`SumScalariser`](@ref), [`MaximumScalariser`](@ref) and [`LogSumExpScalariser`](@ref) work with all
-six, and [`MinimumScalariser`](@ref) works only with the two hierarchical optimisers.
+six, and [`MinimumScalariser`](@ref) works only with the two hierarchical optimisers. Each entry of the
+vector counts, so a measure that you list twice enters the sum twice, and each entry keeps its own
+bound.
 
 The restriction on `MinimumScalariser` comes from the optimisation *model*. Minimising a minimum has
 no convex form, so a `JuMP` optimiser does not accept `MinimumScalariser`. When you only combine risk

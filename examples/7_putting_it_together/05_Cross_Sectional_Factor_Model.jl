@@ -28,7 +28,9 @@ every number below against an answer fixed before the estimator ran.
     the directions the factors do not span.
  5. Run the same optimiser through a [`WalkForward`](@ref) under a factor mandate.
  6. Compute a predicted and a realised factor attribution of the book.
- 7. Set what the prior does with a factor that has no asset, and with an asset that has few returns.
+ 7. Set what the prior does where the data is thin or the assets are not independent: a factor with
+    no asset, an asset with few returns, two share classes of one company, a late listing and an
+    asset that is alone in its industry.
 
 !!! tip "When to reach for this"
     Reach for a cross-sectional factor model when your view is about asset traits rather than
@@ -675,10 +677,11 @@ pretty_table(DataFrame("Family" => rr.fam, "Factor" => rr.nf,
              formatters = [numfmt], title = "By factor")
 
 #=
-## 7. Factors and assets with little data
+## 7. Factors and assets with little data, and assets that share a company
 
-Three settings of the prior state what happens where the panel is thin. We build a variant of the
-estimator of section 2 that changes one setting at a time.
+The settings below state what the prior does where the panel is thin, and which assets have
+correlated idiosyncratic returns. We build a variant of the estimator of section 2 that changes one
+setting at a time.
 
 ### A factor with no asset
 
@@ -788,6 +791,169 @@ pretty_table(DataFrame("Setting" => first.(settings),
 Under the default both assets stand alone in the idiosyncratic block. Lowering the bound brings the
 thin asset into the core, but not the late one, which was not active on every date. Pairwise
 completion reaches both.
+
+### Two share classes of one company
+
+The idiosyncratic returns of most assets are close to independent. Two share classes of one company
+are the exception, because they share the news of that company. A diagonal block gives a long-short
+position in the two too much risk. A [`BlockDiagonalCovariance`](@ref) in `ce` keeps the
+correlations inside small blocks of assets and sets every other one to zero.
+
+The blocks come from two places, and you can use both at once. `group` names a categorical field of
+the panel, such as the company that issued the security. `links` finds the pairs with a large
+correlation, and `links = nothing` switches that search off.
+
+Our generator draws independent idiosyncratic returns, so we add one shared shock to two assets of the
+panel, and a field `issuer` that gives them one company.
+=#
+
+twins = [N - 1, N]
+shock = 0.015 .* randn(StableRNG(7), T)
+X_twin = copy(rd.X)
+X_twin[:, twins] .+= shock
+
+issuers = ["Company " * lpad(min(i, N - 1), 3, '0') for i in 1:N]
+issuer = asset_panel([CategoricalPanelInput(; name = "issuer",
+                                            vals = repeat(reshape(issuers, 1, N), T, 1),
+                                            levels = unique(issuers))]; amsk = rd.pnl.amsk,
+                     emsk = rd.pnl.emsk)
+rd_twin = ReturnsResult(; nx = rd.nx, ts = rd.ts, X = X_twin,
+                        pnl = AssetPanel(; pf = [rd.pnl.pf; issuer.pf], amsk = rd.pnl.amsk,
+                                         emsk = rd.pnl.emsk))
+
+block_ces = ["nothing" => nothing, "BlockDiagonalCovariance()" => BlockDiagonalCovariance(),
+             "BlockDiagonalCovariance(; group, links = nothing)" =>
+                 BlockDiagonalCovariance(; group = "issuer", links = nothing)]
+block_priors = [prior(variant(; ce = ce), rd_twin) for (_, ce) in block_ces]
+
+function idiosyncratic(p)
+    S = p.rr.esigma
+    return S isa AbstractVector ? Matrix(Diagonal(S)) : S
+end
+function linked_pairs(p)
+    S = idiosyncratic(p)
+    return count(!iszero(S[i, j]) for j in 1:N for i in 1:(j - 1))
+end
+function idiosyncratic_correlation(p, (i, j))
+    S = idiosyncratic(p)
+    return S[i, j] / sqrt(S[i, i] * S[j, j])
+end
+function pair_volatility(p, (i, j))
+    S = p.sigma
+    return sqrt(252 * (S[i, i] + S[j, j] - 2 * S[i, j]))
+end
+
+pretty_table(DataFrame("ce" => first.(block_ces),
+                       "Correlated pairs" => linked_pairs.(block_priors),
+                       "Idiosyncratic correlation" =>
+                           [idiosyncratic_correlation(p, twins) for p in block_priors],
+                       "Volatility of long one, short the other" =>
+                           [pair_volatility(p, twins) for p in block_priors]);
+             formatters = [numfmt],
+             title = "Two share classes under three idiosyncratic blocks")
+
+@assert idiosyncratic_correlation(block_priors[1], twins) == 0
+@assert idiosyncratic_correlation(block_priors[3], twins) > 0
+@assert linked_pairs(block_priors[3]) == 1
+
+#=
+With `nothing` the prior gives the two assets no idiosyncratic correlation, and it overstates the
+risk of the position that is long one and short the other. The default `BlockDiagonalCovariance()` gives
+the same numbers, because its search links a pair only at a correlation of 0.5 or more, and this pair
+has about 0.3. The `issuer` field gives the prior the one pair that shares a company.
+
+The rule `bcor` states where the correlations inside a block come from.
+
+  - [`PairwiseRows`](@ref), the default, fits each pair on the observations that the pair shares, so
+    a gap of one asset does not touch two others.
+  - [`JointRows`](@ref) fits a whole block on the observations that all its assets share.
+  - [`CommonCorrelation`](@ref) gives every pair of a block one number, the mean of the fitted
+    correlations. Use it for a block of alike assets with few observations.
+
+A new share class shares too few observations with the older one for a fit. The field `unfitted` of
+the first two rules states the correlation of such a pair. `unfitted = BlockAverageCorrelation()`
+takes the mean of the fitted pairs of the block, and `unfitted = StatedCorrelation(; rho = 0.9)`
+takes a number that you state for two assets of one company. [`covariance_blocks`](@ref) returns the
+block of each asset.
+
+### The scenarios of an asset that lists late
+
+The prior also holds a scenario of every asset at every observation of the fit, which a tail measure
+such as [`ConditionalValueatRisk`](@ref) reads. An asset that lists late has no return at the first
+of them. Its factor exposures are known, so the prior computes the factor part of the scenario. The
+field `residual_fill` states the idiosyncratic part. [`MeanResidualFill`](@ref), the default, takes
+the mean of the standardised idiosyncratic returns of the other assets on that date.
+[`ZeroResidualFill`](@ref) takes zero.
+=#
+
+fills = ["MeanResidualFill" => MeanResidualFill(), "ZeroResidualFill" => ZeroResidualFill()]
+fill_priors = [prior(variant(; residual_fill = fill), rd) for (_, fill) in fills]
+rows = (T - size(pr.X, 1) + 1):T
+unlisted = findall(!, view(rd.pnl.amsk, rows, late))
+
+pretty_table(DataFrame("residual_fill" => first.(fills),
+                       "Dates before the listing" => length(unlisted),
+                       "Finite scenarios on them" =>
+                           [count(isfinite, view(p.X, unlisted, late)) for p in fill_priors],
+                       "Volatility of these scenarios" =>
+                           [std(view(p.X, unlisted, late)) for p in fill_priors]);
+             formatters = [numfmt], title = "Scenarios of the last asset to list")
+
+@assert all(p -> all(isfinite, view(p.X, unlisted, late)), fill_priors)
+
+#=
+Both rules give a finite scenario on every date, so the asset can enter a tail measure. These
+scenarios are part of the model and not returns that the asset had.
+
+### An asset that is alone in its industry
+
+When one asset is the only member of its industry, the regression can set the return of the industry
+to whatever makes the residual of that asset zero. The zero says nothing about the idiosyncratic risk of
+the asset. The field `variance_leverage_one_mask` states whether the variance of the asset reads such
+zeros. [`UnmaskedLeverageOne`](@ref), the default, reads them. The return of the industry already
+holds the risk of the asset while it is alone, so the default does not count that risk twice.
+[`MaskedLeverageOne`](@ref) leaves them out, so the variance rests on true residuals alone.
+
+The difference shows after the industry gets a second member. We let all but one of the energy
+companies list after observation 380. A market beta needs 60 returns, so they join the regression after
+observation 440. The table compares the idiosyncratic volatility of the lone company at the end with the
+one that the generator used. The constraint of `families` ties the industry returns to each other, so
+the residual of a lone asset is then small but not zero. We fit without that constraint here.
+=#
+
+lone = energy[findfirst(i -> rd.pnl.amsk[1, i], energy)]
+amsk_lone = copy(rd.pnl.amsk)
+amsk_lone[1:380, setdiff(energy, lone)] .= false
+rd_lone = ReturnsResult(; nx = rd.nx, ts = rd.ts, X = ifelse.(amsk_lone, rd.X, NaN),
+                        pnl = AssetPanel(; pf = rd.pnl.pf, amsk = amsk_lone,
+                                         emsk = amsk_lone))
+masks = ["UnmaskedLeverageOne" => UnmaskedLeverageOne(),
+         "MaskedLeverageOne" => MaskedLeverageOne()]
+lone_priors = [prior(variant(; families = nothing, variance_leverage_one_mask = mask),
+                     rd_lone) for (_, mask) in masks]
+
+pretty_table(DataFrame("variance_leverage_one_mask" => first.(masks),
+                       "Fitted idiosyncratic volatility" =>
+                           [sqrt(p.rr.esigma[lone]) for p in lone_priors],
+                       "True idiosyncratic volatility" => sqrt(syn.ivar[lone]));
+             formatters = [numfmt],
+             title = "The energy company that was alone until observation 440")
+
+@assert lone_priors[1].rr.esigma[lone] < lone_priors[2].rr.esigma[lone]
+
+#=
+The default still remembers the zeros, so it states a volatility below the true one until enough new
+observations arrive. Under `MaskedLeverageOne`, an asset that has always been alone has no variance,
+and the prior then leaves it out of the investable assets.
+
+Two more settings handle an asset whose own variance says nothing.
+
+  - [`OrthogonalUncertaintySet`](@ref) gives an asset that is alone in its industry the mean variance
+    of the other assets. `leverage_one_variance = ZeroLeverageOneVariance()` gives it a variance of
+    zero.
+  - [`BlendedInverseVarianceWeights`](@ref) gives an asset with no variance yet, such as a new
+    listing, its capitalisation weight. `inverse_variance_fill = ZeroInverseVarianceFill()` gives it
+    the fraction `1 - lambda` of that weight.
 
 ## Where to go next
 
