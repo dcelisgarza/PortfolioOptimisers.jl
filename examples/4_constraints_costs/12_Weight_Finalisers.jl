@@ -336,6 +336,38 @@ Under `net = true` the two masses cancel, asset 4 reaches its threshold, and the
 Under `net = false` the lift has no source, so the first run fails, and the default retry sends
 asset 4 to zero. [`CashDeficitSource`](@ref) in the field `d_src` takes such a lift from cash.
 
+## 9. A cap on an asset with no risk
+
+An inverse volatility portfolio gives the whole budget to an asset whose volatility is zero, such as a
+cash column. A cap on that asset frees the rest of the budget, and the default finaliser shares it
+between the other assets in proportion to their inverse volatilities. We add a cash column to the
+returns, and cap each asset at 30%.
+=#
+
+rd_cash = ReturnsResult(; nx = [rd.nx; "CASH"], X = [rd.X zeros(size(rd.X, 1))], ts = rd.ts)
+pe_cash = EmpiricalPrior(;
+                         ce = PortfolioOptimisersCovariance(;
+                                                            mp = MatrixProcessing(;
+                                                                                  pdm = nothing)))
+res_free = optimise(InverseVolatility(; pe = pe_cash), rd_cash)
+res_cap = optimise(InverseVolatility(; pe = pe_cash,
+                                     wb = WeightBounds(; lb = 0.0, ub = 0.3)), rd_cash)
+res_risky = optimise(InverseVolatility(; pe = pr), rd)
+
+pretty_table(DataFrame("Asset" => rd_cash.nx, "No cap" => res_free.w,
+                       "Cap of 30%" => res_cap.w, "No cash column" => [res_risky.w; 0.0]);
+             formatters = [resfmt], title = "Inverse volatility weights with a cash column")
+@assert res_cap.w[1:(end - 1)] ≈ 0.7 * res_risky.w
+
+#=
+The capped portfolio holds 30% in cash, and 70% in the inverse volatility portfolio of the assets
+with risk.
+
+A [`JuMPWeightFinaliser`](@ref) with a penalty on its objective treats such an asset in one of two
+ways. The `placement` of [`ErrorWeightFinaliser`](@ref) chooses, and
+`ErrorWeightFinaliser(; placement = LevelZeroPenaltyPlacement())` makes the weights change smoothly with
+the size of the penalty.
+
 ## What to take away
 
   - A [`JuMPWeightFinaliser`](@ref) gives a clustering or a naive optimiser every constraint of a

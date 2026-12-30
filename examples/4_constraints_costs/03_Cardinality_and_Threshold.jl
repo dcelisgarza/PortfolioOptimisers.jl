@@ -308,12 +308,51 @@ plot_stacked_bar_composition([res_card, res_card_l2, res_gcard, res_set_1, res_s
                                         "group-of-sets"]))
 
 #=
+## 8. When the solver does not keep a yes or no exactly
+
+A mixed-integer solver decides for each asset whether it is in the portfolio, a number that should be
+zero or one. It accepts a number very close to zero as zero, and the asset can then keep a small weight
+that the cardinality does not count. The field `leak` of [`JuMPOptimiser`](@ref) states what happens when
+such a weight is larger than a tolerance, `1e-6` by default.
+
+  - `nothing`, the default, does not check.
+  - [`PolishGateLeak`](@ref) rounds each decision, fixes it and solves the problem again.
+  - [`RefuseGateLeak`](@ref) returns a failure, so the fallback of the optimiser runs.
+  - [`ResolveGateLeak`](@ref) solves again with solvers of your choice, `ResolveGateLeak(; slv = strict_slv)`.
+    Give them a tighter integrality tolerance.
+
+The constraints of a mixed-integer [`MaximumRatio`](@ref) need an upper limit on an internal scale. When the
+constraints allow a portfolio whose return is below the risk-free rate, that limit is an estimate, and one
+that is too low can cut off the best portfolio. The optimiser checks the limit after the solve and warns
+when the check fails. The field `kceil` can do more. [`RaiseScaleCeiling`](@ref) raises the limit and solves
+again, and [`RefuseScaleCeiling`](@ref) returns a failure.
+
+Each action runs only when its check fails, so you can set both on a problem that has no such trouble. We
+solve the maximum ratio with `card = 3` and no penalty.
+=#
+
+res_checked = optimise(MeanRisk(; obj = MaximumRatio(; rf = rf),
+                                opt = JuMPOptimiser(; pe = pr, slv = mip_slv, card = 3,
+                                                    leak = PolishGateLeak(),
+                                                    kceil = RaiseScaleCeiling())))
+println("Active assets (card = 3, both checks): ", count(res_checked.w .> 1e-10))
+println("Return code: ", nameof(typeof(res_checked.retcode)))
+
+#=
+The numbers behind these limits are fields too. [`ScaleCeilingEstimate`](@ref) in the `kest` of `MaximumRatio`
+holds the factors of the estimate. `big_m` of `JuMPOptimiser` sizes the constant that switches a position on
+and off. Its default, [`BoundBigM`](@ref), reads the weight bounds, and only an infinite bound needs its
+factor `fac`. A smaller factor, such as `BoundBigM(; fac = 100)`, can help a solver that fails on such a
+problem.
+
 ## Which keyword to use
 
   - Use `card`, `lt` and `st` to cap the number of assets and to set a minimum position size.
   - Use `gcarde` when the constraint is a linear expression over named assets and groups.
   - Use `smtx` with `scard`, `slt` and `sst` when the constraint acts on the sums of sets.
   - Use `sgmtx` with `sgcarde`, `sglt` and `sgst` when it acts on groups of sets.
+  - Use `leak` and `kceil` to state what happens when the solver does not keep a cardinality, or cuts off
+    a better ratio.
   - If the result carries an infeasible or failed `retcode`, check whether the budget and the
     weight bounds you gave leave room for the threshold and cardinality targets.
 =#

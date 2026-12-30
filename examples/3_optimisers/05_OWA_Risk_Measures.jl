@@ -42,7 +42,8 @@ This page covers three points about OWA measures.
     `ApproximateOrderedWeightsArray`, is the default and the fastest. It replaces those constraints with one p-norm constraint for
     each entry of `p`, and it gives an upper bound on the exact risk that is close when the
     weights change almost linearly with rank. Every optimisation on this page uses the
-    approximate formulation.
+    approximate formulation. The sorting network takes no observation weights that differ, and
+    section 8 shows the weights.
 =#
 
 using PortfolioOptimisers, PrettyTables, DataFrames
@@ -251,6 +252,52 @@ on the right.
 plot_stacked_bar_composition(lcrm_results, rd)
 
 #=
+## 8. Observation weights
+
+So far every day counts the same. An OWA measure also takes observation weights in its field `w`, for
+example to make recent days count more. They are not the OWA weights in `owa`: an observation weight
+belongs to a day, and an OWA weight belongs to a rank. A prior that you fit with observation weights
+hands them to the measure in the same way.
+
+We let the weight of a day halve every 60 days. The CVaR written as an OWA measure and
+[`ConditionalValueatRisk`](@ref) then give the same number again, on the equal-weight portfolio.
+=#
+
+using StatsBase
+
+w_day = eweights(1:T, 1 - exp2(-1 / 60); scale = true)
+w_eq = fill(1 / length(rd.nx), length(rd.nx))
+cvar_values = [expected_risk(r, w_eq, rd.X)
+               for r in (OWA_CVaR(; w = w_day), ConditionalValueatRisk(; w = w_day),
+                         ConditionalValueatRisk())]
+@assert isapprox(cvar_values[1], cvar_values[2])
+
+pretty_table(DataFrame("Measure" => ["OWA_CVaR, recent days count more",
+                                     "ConditionalValueatRisk, recent days count more",
+                                     "ConditionalValueatRisk, equal days"],
+                       "Risk" => cvar_values); formatters = [resfmt],
+             title = "CVaR of the equal-weight portfolio")
+
+#=
+The Gini mean difference corrects for the number of observations, so it must know what kind of weight
+it gets. It refuses the plain `Weights` that `eweights` returns. Wrap them in `aweights`, which states
+that a weight says how reliable a day is. We minimise the measure with and without the weights.
+=#
+
+r_gmd_recent = OWA_GMD(; w = aweights(collect(w_day)))
+res_recent = optimise(MeanRisk(; r = r_gmd_recent, opt = opt))
+
+pretty_table(DataFrame(; :assets => rd.nx, :GMD => results[1].w,
+                       :GMD_recent_days => res_recent.w); formatters = [resfmt])
+
+#=
+Unequal weights work with the approximate and the exact formulation. `SortingNetworkOrderedWeightsArray`
+raises an `ArgumentError`, because a sorted return no longer shows which day it came from.
+
+Weights of this kind stand for a number of observations that is rarely whole, and the L-moments are
+defined for a whole number. The default of [`OWA_LMoment`](@ref) takes the mean of the two whole
+numbers next to it, and `OWA_LMoment(; fractional_count = RoundedCount())` rounds to the nearest one.
+
 ## Summary
 
   - The closed-form functions, such as `owa_gmd`, `owa_tg` and `owa_cvar`, return a weight
@@ -260,6 +307,8 @@ plot_stacked_bar_composition(lcrm_results, rd)
     worst returns through `g`. With its default `k = 2` it gives the Gini mean difference
     portfolio.
   - `OrderedWeightsArrayRange` measures both tails at once.
+  - Observation weights in `w` make some days count more, under the approximate and the exact
+    formulation.
 =#
 
 #src ## Findings (authoring dogfooding — stripped from rendered docs)
