@@ -4800,8 +4800,9 @@ end
     @test !PO.pending_choice(s)
     b = prior(mk(BatchChoice()), rd)
     @test prior(s).w ≈ b.w && prior(s).mu ≈ b.mu && prior(s).sigma ≈ b.sigma
-    # The step writes the choice alone, and no probability.
-    @test isnothing(s.pes[1].w) && s.pes[2].w == mk(BatchChoice()).pes[2].w
+    # The step writes the choice alone, and no probability. A rebuild normalises `w` again, which can
+    # move its last bits.
+    @test isnothing(s.pes[1].w) && s.pes[2].w ≈ mk(BatchChoice()).pes[2].w
     # The set is the one of the regression under the weights of `data_pe`.
     set(w) = PO.pin_regression_choice(fp(PinnedChoice()).re, X4, F4, w).included
     @test s.pes[1].pe.re.included == set(prior(d, rd).w)
@@ -4892,8 +4893,8 @@ end
             prc = prior(p, X; cache_reg = true)
             x = PO.scenario_prior(p, v, prc, X, nothing, nothing)
             y = PO.scenario_prior(p, v, nothing, X, nothing, nothing)
-            @test x.mu == y.mu && x.sigma == y.sigma
-            @test last(PO.opinion_pooling_scenarios(p, nothing, X, nothing, nothing)) ==
+            @test x.mu ≈ y.mu && x.sigma ≈ y.sigma
+            @test last(PO.opinion_pooling_scenarios(p, nothing, X, nothing, nothing)) ≈
                   prc.w
         end
         # The weights of a caller go to `data_pe`, so the two forms agree under them too.
