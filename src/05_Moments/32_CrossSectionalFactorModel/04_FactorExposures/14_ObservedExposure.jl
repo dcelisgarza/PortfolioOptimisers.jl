@@ -117,7 +117,7 @@ ObservedExposure
     """
     series
     """
-    Label of the Factor Family the observed factor belongs to.
+    Label of the Factor Family the observed factor belongs to. The default is a copy of the label of `xe` that the constructor makes one time, and a later change of `xe` leaves it.
     """
     family
     function ObservedExposure(xe::AbstractExposureEstimator, series::AbstractString,

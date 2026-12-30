@@ -594,6 +594,156 @@ function resolve_value(rule::UnresolvedValue, args...)
     return rule(args...)
 end
 """
+$(DocStringExtensions.TYPEDEF)
+
+Rule of a slot that takes the value of its counterpart, another slot of the same object.
+
+Two slots of an object are independent. Where the default of a slot names another slot, the constructor copies the value one time. A later change of one slot leaves the other. The rule is an option that keeps the two equal, such as in the search of a cross-validation over one of them. An object keeps the rule in the field and reads the counterpart each time that it uses the slot. A search that moves the counterpart, or an `Accessors.set` of it, therefore moves both.
+
+No slot has the rule as its default. [`counterpart`](@ref) names the counterpart of each slot that can take it:
+
+  - In a risk measure of two tails, the slot of the other tail.
+  - In [`PartialGerberIQ`](@ref) and [`FullGerberIQ`](@ref), the mirror about zero of a boundary or a weight.
+  - In [`HierarchicalEqualRiskContribution`](@ref), the inner measure and scalariser for the outer ones.
+  - In [`MMCovariance`](@ref), the quantile of the S estimator.
+  - In [`WeightsToShares`](@ref), the `cash`.
+
+The counterpart can hold another rule, such as a calibration rule. The slot then takes that rule, and not the number that the rule gives. The rule computes a value for each of the two slots.
+
+Both slots of a risk measure of two tails can hold the rule. In each other type, the counterpart states a value. Where both slots hold the rule, both take the default of the measure, as [`counterpart_default`](@ref) states it. A search that sets one of them moves both.
+
+# Examples
+
+```jldoctest
+julia> r = ConditionalValueatRiskRange(; alpha = 0.1, beta = SameAsCounterpart());
+
+julia> PortfolioOptimisers.slot_value(r, Val(:beta))
+0.1
+```
+
+# Related
+
+  - [`counterpart`](@ref)
+  - [`counterpart_default`](@ref)
+  - [`slot_value`](@ref)
+  - [`Counterpart_Option`](@ref)
+"""
+struct SameAsCounterpart <: AbstractAlgorithm end
+"""
+    const Counterpart_Option{T} = Union{T, SameAsCounterpart}
+
+Alias for a slot that takes a value of type `T`, or the rule that reads the counterpart of the slot.
+
+A slot with no counterpart does not use the alias. The keyword constructor of its owner then refuses the rule with a `TypeError` that names the slot.
+
+# Related
+
+  - [`SameAsCounterpart`](@ref)
+  - [`counterpart`](@ref)
+"""
+const Counterpart_Option{T} = Union{T, SameAsCounterpart}
+"""
+    counterpart(::Type{<:T}, ::Val{slot}) -> Symbol
+
+Name the slot whose value a slot of `T` takes under [`SameAsCounterpart`](@ref).
+
+A type whose slots take the rule adds one method for each such slot. The method returns a constant, so a read of the slot infers.
+
+# Related
+
+  - [`SameAsCounterpart`](@ref)
+  - [`counterpart_default`](@ref)
+  - [`slot_value`](@ref)
+"""
+function counterpart end
+"""
+    counterpart_default(::Type{<:T}, ::Val{slot}) -> Any
+
+Give the default that both slots of a pair take when both hold [`SameAsCounterpart`](@ref).
+
+The value equals the default of the keyword constructor of `T`. Only a type where both slots of a pair take the rule adds a method.
+
+# Related
+
+  - [`SameAsCounterpart`](@ref)
+  - [`counterpart`](@ref)
+  - [`slot_value`](@ref)
+"""
+function counterpart_default end
+"""
+    slot_value(x, slot::Val) -> Any
+    slot_value(v, x, slot::Val) -> Any
+    slot_value(rule::SameAsCounterpart, x, slot::Val) -> Any
+
+Read a slot of `x` that holds a value or a rule that reads other slots of `x`.
+
+The first method reads the field that `slot` names and passes it on. The method that Julia then selects is the algorithm. A stated value comes back unchanged. A rule reads the other slots of `x`. The names are constants, so the read infers and allocates nothing.
+
+# Arguments
+
+  - `x`: The object that holds the slot.
+  - `slot::Val`: The name of the slot.
+  - `v`: The value of the slot.
+  - `rule`: The rule of the slot.
+
+# Returns
+
+  - `v`: The stated value, or the value that the rule gives. Under [`SameAsCounterpart`](@ref) this is the value of the counterpart, or [`counterpart_default`](@ref) where the counterpart holds the same rule.
+
+# Examples
+
+```jldoctest
+julia> r = PowerNormValueatRiskRange(; p_a = SameAsCounterpart(), p_b = SameAsCounterpart());
+
+julia> PortfolioOptimisers.slot_value(r, Val(:p_a))
+2.0
+```
+
+# Related
+
+  - [`SameAsCounterpart`](@ref)
+  - [`counterpart`](@ref)
+  - [`counterpart_value`](@ref)
+"""
+function slot_value(x, slot::Val{S}) where {S}
+    return slot_value(getfield(x, S), x, slot)
+end
+function slot_value(v, ::Any, ::Val)
+    return v
+end
+function slot_value(::SameAsCounterpart, x, slot::Val)
+    return counterpart_value(getfield(x, counterpart(typeof(x), slot)), x, slot)
+end
+"""
+    counterpart_value(v, x, slot::Val) -> Any
+    counterpart_value(::SameAsCounterpart, x, slot::Val) -> Any
+    counterpart_value(v::Number, c::Number) -> Number
+    counterpart_value(::SameAsCounterpart, c::Number) -> Number
+
+Give the value that a slot of `x` takes from the value `v` of its counterpart.
+
+The value is `v` itself. Where the counterpart holds [`SameAsCounterpart`](@ref) too, neither slot states a value, and the method returns [`counterpart_default`](@ref). A type whose slot takes a part of the counterpart, such as one field of it, adds a method.
+
+The forms of two arguments serve the slots of numbers in a constructor, which holds no object yet. They give the value of the slot `v`, or the value `c` of the counterpart where `v` is the rule.
+
+# Related
+
+  - [`slot_value`](@ref)
+  - [`SameAsCounterpart`](@ref)
+"""
+function counterpart_value(v, ::Any, ::Val)
+    return v
+end
+function counterpart_value(::SameAsCounterpart, x, slot::Val)
+    return counterpart_default(typeof(x), slot)
+end
+function counterpart_value(v::Number, ::Number)
+    return v
+end
+function counterpart_value(::SameAsCounterpart, c::Number)
+    return c
+end
+"""
     const MatNum_VecMatNum = Union{MatNum, VecMatNum}
 
 Alias for a union of a numeric matrix and a vector of numeric matrices.
@@ -685,4 +835,5 @@ Alias for a Panel Field term: the name of one Panel Field, a vector of `name => 
 """
 const PanelTermType = Union{AbstractString,
                             AbstractVector{<:Pair{<:AbstractString, <:Real}}, VecStr}
+export SameAsCounterpart
 public AbstractEstimatorValueAlgorithm, AbstractVectorEstimatorValueAlgorithm

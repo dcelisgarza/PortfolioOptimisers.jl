@@ -575,7 +575,7 @@ DaysToCover
     """
     den
     """
-    $(field_dict[:nonneg_pnl])
+    $(field_dict[:nonneg_pnl]) $(val_dict[:computed_default])
     """
     nonneg
     """
@@ -583,7 +583,7 @@ DaysToCover
     """
     decay
     """
-    $(field_dict[:min_obs])
+    $(field_dict[:min_obs]) $(val_dict[:computed_default])
     """
     min_obs
     """

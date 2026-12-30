@@ -396,7 +396,7 @@ The Internet Appendix of [gerber2025squeezing](@cite) proves that the condition 
 
  1. Allocate the `N × N` output matrix `rho`.
  2. Resolve the decay estimator against `X` with [`regenerate_decay`](@ref), so that its delay and its rate are numbers before the loop starts.
- 3. Make the [`GerberIQKernel`](@ref) policy from the resolved decay and the `stat`, `template`, `scaler` and `c` of the estimator. Give it the standard deviations `sd` and the observation weights `w`.
+ 3. Make the [`GerberIQKernel`](@ref) policy from the resolved decay and the `stat`, `template`, `scaler` and `c` of the estimator. [`gerber_iq_template`](@ref) gives the template with a number in each field. Give it the standard deviations `sd` and the observation weights `w`.
  4. Fill `rho` with [`gerber_comovement!`](@ref). It loops over every pair and every observation, and it reduces the sums of each pair. The Smyth-Broby family uses the same loop.
  5. Write one on each zero diagonal entry with [`comovement_unit_diagonal!`](@ref). An asset that never leaves its noise zone gets a zero diagonal entry, but the diagonal of a correlation matrix is one by definition.
  6. Repair the matrix with [`posdef!`](@ref), because the statistic is not always positive semidefinite. The source states the same, and it repairs the matrix with the nearest correlation matrix.
@@ -436,7 +436,8 @@ function gerber_IQ(ce::GerberIQCovariance, X::MatNum, sd::ArrNum, w::Option{<:Ve
     N = size(X, 2)
     rho = Matrix{eltype(X)}(undef, N, N)
     decay = regenerate_decay(ce.decay, X)
-    pol = GerberIQKernel(ce.stat, ce.template, decay, ce.scaler, ce.c, sd, w)
+    pol = GerberIQKernel(ce.stat, gerber_iq_template(ce.template), decay, ce.scaler, ce.c,
+                         sd, w)
     gerber_comovement!(rho, ce.ex, X, pol)
     comovement_unit_diagonal!(rho)
     posdef!(ce.pdm, rho)

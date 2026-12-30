@@ -1,5 +1,5 @@
 ```@meta
-Description = "Type aliases, private API of PortfolioOptimisers.jl: AbstractCustomValue, Option, UnresolvedValue, resolve_value, VecNum, VecInt, MatNum, ArrNum, Arr3Num, …"
+Description = "Type aliases, private API of PortfolioOptimisers.jl: AbstractCustomValue, Option, UnresolvedValue, resolve_value, Counterpart_Option, counterpart, …"
 ```
 
 # Type aliases: private API
@@ -11,6 +11,11 @@ AbstractCustomValue
 Option{T}
 UnresolvedValue
 resolve_value
+Counterpart_Option
+counterpart
+counterpart_default
+slot_value
+counterpart_value
 VecNum
 VecInt
 MatNum

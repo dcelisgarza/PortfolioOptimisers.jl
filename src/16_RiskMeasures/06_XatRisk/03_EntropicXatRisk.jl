@@ -506,12 +506,14 @@ $(DocStringExtensions.FIELDS)
 
     EntropicValueatRiskRange(;
         settings::RiskMeasureSettings = RiskMeasureSettings(),
-        alpha::Num_SigCal = 0.05,
-        beta::Num_SigCal = alpha,
+        alpha::Counterpart_Option{Num_SigCal} = 0.05,
+        beta::Counterpart_Option{Num_SigCal} = alpha,
         w::Option{<:ObsWeights} = nothing
     ) -> EntropicValueatRiskRange
 
 Keywords correspond to the struct's fields.
+
+$(val_dict[:counterpart_tails])
 
 ## Validation
 
@@ -556,6 +558,7 @@ EntropicValueatRiskRange
 
 # Related
 
+  - [`SameAsCounterpart`](@ref)
   - [`AbstractRiskMeasure`](@ref)
   - [`RiskMeasureSettings`](@ref)
   - [`EntropicValueatRisk`](@ref)
@@ -577,19 +580,21 @@ EntropicValueatRiskRange
     """
     settings
     """
-    $(field_dict[:alpha])
+    $(field_dict[:alpha]) $(val_dict[:counterpart_opt])
     """
     alpha
     """
-    $(field_dict[:beta])
+    $(field_dict[:beta]) $(val_dict[:counterpart_copy])
     """
     beta
     """
     $(field_dict[:oow])
     """
     @pprop @wprop w
-    function EntropicValueatRiskRange(settings::RiskMeasureSettings, alpha::Num_SigCal,
-                                      beta::Num_SigCal, w::Option{<:ObsWeights})
+    function EntropicValueatRiskRange(settings::RiskMeasureSettings,
+                                      alpha::Counterpart_Option{Num_SigCal},
+                                      beta::Counterpart_Option{Num_SigCal},
+                                      w::Option{<:ObsWeights})
         assert_closed_unit_interval(alpha, :alpha)
         assert_closed_unit_interval(beta, :beta)
         assert_nonempty_nonneg_finite_val(w, :w)
@@ -597,22 +602,32 @@ EntropicValueatRiskRange
                                                                              alpha, beta, w)
     end
 end
+# The default level of each tail, see `counterpart_default`.
+function counterpart_default(::Type{<:EntropicValueatRiskRange},
+                             ::Union{Val{:alpha}, Val{:beta}})
+    return 0.05
+end
 function EntropicValueatRiskRange(; settings::RiskMeasureSettings = RiskMeasureSettings(),
-                                  alpha::Num_SigCal = 0.05, beta::Num_SigCal = alpha,
+                                  alpha::Counterpart_Option{Num_SigCal} = 0.05,
+                                  beta::Counterpart_Option{Num_SigCal} = alpha,
                                   w::Option{<:ObsWeights} = nothing)::EntropicValueatRiskRange
     return EntropicValueatRiskRange(settings, alpha, beta, w)
 end
 # Calibration slots — see `calibration_slots`. One slot per tail, each with its own role.
-calibration_slots(x::EntropicValueatRiskRange) = (; alpha = x.alpha, beta = x.beta)
+function calibration_slots(x::EntropicValueatRiskRange)
+    return (; alpha = slot_value(x, Val(:alpha)), beta = slot_value(x, Val(:beta)))
+end
 # Tail decomposition — see `range_tails`. The functor below is the value-level twin: it is
 # the same two tails, evaluated instead of built.
 function range_tails(r::EntropicValueatRiskRange)
     settings = RiskMeasureSettings(; rke = false)
-    return RangeTails(EntropicValueatRisk(; settings = settings, alpha = r.alpha, w = r.w),
-                      EntropicValueatRisk(; settings = settings, alpha = r.beta, w = r.w))
+    return RangeTails(EntropicValueatRisk(; settings = settings,
+                                          alpha = slot_value(r, Val(:alpha)), w = r.w),
+                      EntropicValueatRisk(; settings = settings,
+                                          alpha = slot_value(r, Val(:beta)), w = r.w))
 end
 function (r::EntropicValueatRiskRange)(x::VecNum)
-    return ERM(x, r.alpha, r.w) + ERM(-x, r.beta, r.w)
+    return ERM(x, slot_value(r, Val(:alpha)), r.w) + ERM(-x, slot_value(r, Val(:beta)), r.w)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -922,7 +937,8 @@ function worst_case_distribution(r::EntropicValueatRisk, x::VecNum)
     return ERM_worst_case(x, r.alpha, r.w)
 end
 function worst_case_distribution(r::EntropicValueatRiskRange, x::VecNum)
-    return worst_case_pair(ERM_worst_case(x, r.alpha, r.w), ERM_worst_case(-x, r.beta, r.w))
+    return worst_case_pair(ERM_worst_case(x, slot_value(r, Val(:alpha)), r.w),
+                           ERM_worst_case(-x, slot_value(r, Val(:beta)), r.w))
 end
 function worst_case_distribution(r::EntropicDrawdownatRisk, x::VecNum)
     return ERM_worst_case(absolute_drawdown_vec(x), r.alpha, r.w)

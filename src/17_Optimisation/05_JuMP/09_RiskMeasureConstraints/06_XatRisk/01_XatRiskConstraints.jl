@@ -396,8 +396,8 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
     mu = loss ? mu : -mu
     w = get_w(model, prefix)
     dist = loss ? alg.dist : gain_tail_distribution(alg.dist)
-    z_l = compute_value_at_risk_z(dist, r.alpha)
-    z_h = compute_value_at_risk_cz(dist, r.beta)
+    z_l = compute_value_at_risk_z(dist, slot_value(r, Val(:alpha)))
+    z_h = compute_value_at_risk_cz(dist, slot_value(r, Val(:beta)))
     g_var = set_distribution_var_cone!(model, i, chol_sigma_selector(model, pr, alg), w,
                                        :g_var_range_, :cvar_range_soc_; prefix = prefix)
     var_range_mu = state_set!(model, prefix, :var_range_mu_, i,
