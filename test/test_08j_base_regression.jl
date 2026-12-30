@@ -2087,7 +2087,8 @@ struct BareTestRegression <: PortfolioOptimisers.AbstractCrossSectionalRegressio
         csr = CrossSectionalRegression(; f = ones(2, 2), eps = ones(2, 3), n = [3, 3],
                                        dc = BitMatrix([0 1; 0 0]))
         @test PO.port_opt_view(csr, [1, 3]).dc === csr.dc
-        @test PO.cross_sectional_kept_columns(zeros(4, 2), 0) == Int[]
+        @test PO.cross_sectional_kept_columns(PO.cross_sectional_qr(zeros(4, 2), nothing),
+                                              0) == Int[]
     end
 
     @testset "The two members agree" begin

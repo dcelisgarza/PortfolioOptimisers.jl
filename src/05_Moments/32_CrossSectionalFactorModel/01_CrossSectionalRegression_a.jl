@@ -930,7 +930,7 @@ function cross_sectional_rank(A::MatNum; F = cross_sectional_qr(A, nothing))::In
     if iszero(m)
         return 0
     end
-    tol = maximum(size(R)) * eps(real(eltype(R))) * abs(R[1, 1])
+    tol = cross_sectional_rank_tolerance(F)
     return something(findfirst(i -> abs(R[i, i]) <= tol, 1:m), m + 1) - 1
 end
 """
@@ -1125,7 +1125,7 @@ function cross_sectional_column_drop(fit_cols, D::MatNum, y::VecNum, r::Integer;
         return CrossSectionalSolveResult(zeros(promote_type(eltype(D), eltype(y)),
                                                size(D, 2)), size(D, 1))
     end
-    keep = cross_sectional_kept_columns(D, r; F = F)
+    keep = cross_sectional_kept_columns(F, r)
     c = fit_cols(keep)
     f = zeros(eltype(c.f), size(D, 2))
     f[keep] = c.f
@@ -1231,7 +1231,7 @@ function cross_sectional_mark_dropped!(dc::AbstractMatrix{Bool}, A::MatNum, w::V
     r = cross_sectional_rank(D; F = F)
     if r < size(D, 2)
         dc[t, :] .= true
-        dc[t, cross_sectional_kept_columns(D, r; F = F)] .= false
+        dc[t, cross_sectional_kept_columns(F, r)] .= false
     end
     return nothing
 end
@@ -1246,8 +1246,8 @@ Two coefficient vectors whose difference lies in the null space of the design gi
 
 ```math
 \\begin{align}
-\\boldsymbol{f}^{\\star} &= \\mathbf{B}^{+} \\mathbf{B} \\boldsymbol{f}\\,, &
-\\mathbf{B} &= \\mathbf{R}_{1} \\mathbf{\\Pi}^{\\intercal} \\mathrm{diag}(\\boldsymbol{s})\\,.
+\\boldsymbol{f}^{\\star} &= \\mathbf{D}^{+} \\mathbf{D} \\boldsymbol{f}\\,, &
+\\mathbf{D} &= \\mathbf{Q}_{1} \\mathbf{R}_{1} \\mathbf{\\Pi}^{\\intercal} \\mathrm{diag}(\\boldsymbol{s})\\,.
 \\end{align}
 ```
 
@@ -1255,8 +1255,8 @@ Where:
 
   - ``\\boldsymbol{f}^{\\star}``: Projected coefficient vector.
   - ``\\boldsymbol{f}``: Coefficient vector of the fit on the kept columns.
-  - ``\\mathbf{B}``: Row factor of the weighted design, which [`cross_sectional_row_factor`](@ref) states. Its rows span the row space of the design.
-  - ``\\mathbf{R}_{1}``, ``\\mathbf{\\Pi}``, ``\\boldsymbol{s}``: First `r` rows of the triangular factor, permutation and norms of [`ScaledDesignQR`](@ref).
+  - ``\\mathbf{D}``: Weighted design at its rank. [`cross_sectional_minimum_norm`](@ref) applies its pseudo-inverse to the fitted values in the basis ``\\mathbf{Q}_{1}``.
+  - ``\\mathbf{Q}_{1}``, ``\\mathbf{R}_{1}``, ``\\mathbf{\\Pi}``, ``\\boldsymbol{s}``: First `r` orthonormal columns, first `r` rows of the triangular factor, permutation and norms of [`ScaledDesignQR`](@ref).
 
 # Arguments
 
@@ -1753,7 +1753,7 @@ A refusal names an observation by its row of `X`. The verb fits [`cross_sectiona
 
  1. Take the eligibility mask through [`cross_sectional_design_mask`](@ref).
  2. For each observation `t`, gather the eligible assets, their weights `w`, their exposures `A` and their returns `y` into buffers of the task, and record their count in `n`. The observations are independent problems, and `cre.ex` runs them through [`cross_sectional_foreach`](@ref), which gives each task its buffers once. Each writes its own row, so every executor gives the same result.
- 3. When `cre.intercept` is `true`, take the weighted means `ybar` and `xbar` of `y` and of `A`, and subtract them. An observation with no eligible asset takes zero for both.
+ 3. When `cre.intercept` is `true`, take the weighted means `ybar` and `xbar` of `y` and of `A`, and subtract them. [`cross_sectional_centre!`](@ref) writes a zero column for a factor that the intercept spans. An observation with no eligible asset takes zero for both means.
  4. Scale `A` by `sqrt.(w)`, giving the weighted design. When `cre.leverage` is `true` or the solve algorithm is [`DependentColumnDrop`](@ref), take its [`ScaledDesignQR`](@ref) once. When `cre.leverage` is `true`, mark the eligible assets of leverage one in the row `t` of `h1`, through [`cross_sectional_leverage_one`](@ref) on that factorisation. Otherwise `h1` is `nothing`.
  5. Take the factor returns and the residual count of the observation through [`cross_sectional_coefficients`](@ref), on the same factorisation, and write the factor returns into the row `t` of `f`. An observation with no eligible asset takes zero factor returns under [`CrossSectionalLinearRegression`](@ref), except under [`RankDeficiencyRefusal`](@ref), whose rank test reads an empty design as rank zero and refuses it by name.
  6. When `cre.intercept` is `true`, write `ybar - dot(f[t, :], xbar)` into the entry `t` of `b`. Under [`DependentColumnDrop`](@ref), mark the dropped columns of the observation in the row `t` of `dc`, through [`cross_sectional_mark_dropped!`](@ref).
@@ -1906,9 +1906,7 @@ function cross_sectional_block_regression(cre::Union{CrossSectionalLinearRegress
             yc = view(buf.yc, 1:n[t])
             yc .= y .- ybar
             y = yc
-            Ac = view(buf.Ac, 1:n[t], :)
-            Ac .= A .- transpose(xbar)
-            A = Ac
+            A = cross_sectional_centre!(view(buf.Ac, 1:n[t], :), A, xbar)
         end
         D = view(buf.D, 1:n[t], :)
         D .= A .* sqrt.(w)

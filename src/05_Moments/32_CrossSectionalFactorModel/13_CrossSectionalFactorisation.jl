@@ -729,12 +729,63 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
+Subtract the weighted mean of each factor from its exposures, and write an exact zero column for a factor that the intercept spans.
+
+A factor with one exposure at every eligible asset has a centred column of rounding. The regression scales each column to unit norm, so it cannot see that the column is small. It then reads the rounding as a factor of its own, and gives it a return with no meaning. The size of the exposures before the mean is subtracted states the size of that rounding, so the function makes the test here.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\tilde{A}_{ik} &= \\begin{cases} 0 & \\text{if } \\max_{j} \\lvert A_{jk} - \\bar{x}_{k} \\rvert \\leq \\max(n, K) \\, \\epsilon \\max_{j} \\lvert A_{jk} \\rvert\\,,\\\\ A_{ik} - \\bar{x}_{k} & \\text{otherwise}\\,.\\end{cases}
+\\end{align}
+```
+
+Where:
+
+  - ``\\mathbf{A}``, ``\\tilde{\\mathbf{A}}``: Exposures of the eligible assets, and the centred exposures.
+  - ``\\bar{x}_{k}``: Weighted mean of factor ``k``.
+  - ``n``: Number of eligible assets.
+  - $(math_dict[:K])
+  - ``\\epsilon``: Machine epsilon of the floating-point type of the exposures. The tolerance is that of [`cross_sectional_rank`](@ref).
+
+# Arguments
+
+  - `Ac::MatNum`: A buffer of the size of `A`, overwritten.
+  - `A::MatNum`: Exposures of the eligible assets, `eligible assets × factors`.
+  - `xbar::VecNum`: Weighted mean of each factor.
+
+# Returns
+
+  - `Ac::MatNum`: The centred exposures.
+
+# Related
+
+  - [`cross_sectional_block_regression`](@ref)
+  - [`cross_sectional_rank`](@ref)
+"""
+function cross_sectional_centre!(Ac::MatNum, A::MatNum, xbar::VecNum)::MatNum
+    # The square root of one leaves an integer or a `Rational` type, which has no epsilon.
+    tol = maximum(size(A)) * eps(typeof(sqrt(one(real(eltype(A))))))
+    for k in axes(A, 2)
+        a = view(A, :, k)
+        c = view(Ac, :, k)
+        c .= a .- xbar[k]
+        if maximum(abs, c; init = zero(tol)) <= tol * maximum(abs, a; init = zero(tol))
+            c .= zero(eltype(c))
+        end
+    end
+    return Ac
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
 Divide one column of a weighted design by its norm in place, and return the norm.
 
 # Algorithm
 
  1. Take the sum of the squares of the column. When it is in the range of the type, its root is the norm, and the column takes one reciprocal. The two passes cost about a copy of the column.
- 2. Otherwise the squares overflow or lose digits, so take the norm with `LinearAlgebra.norm`, which scales the entries, and divide each entry.
+ 2. Otherwise the squares overflow or lose digits, so divide the column by its largest entry first. The norm is the product of that entry and the norm of the divided column.
  3. A zero column stays zero, and its norm counts as one.
 
 # Arguments
@@ -758,12 +809,14 @@ function cross_sectional_unit_column!(q::VecNum)
         q .*= inv(s)
         return s
     end
-    s = LinearAlgebra.norm(q)
-    if iszero(s)
+    m = maximum(abs, q; init = zero(T))
+    if iszero(m)
         return one(T)
     end
+    q ./= m
+    s = sqrt(sum(abs2, q))
     q ./= s
-    return s
+    return m * s
 end
 """
     cross_sectional_gram_factor(D::MatNum, gram = nothing) -> Option{<:LinearAlgebra.CholeskyPivoted}
@@ -975,27 +1028,135 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Return the column-pivoted `QR` of the transposed row factor of a rank-deficient weighted design.
+Return the tolerance of the rank test of a weighted design, on the scale of its triangular factor.
 
-Its first `r` orthonormal columns span the row space of the design.
+[`cross_sectional_rank`](@ref) states the definition. A residual of a column at unit norm that is not above the tolerance is rounding.
 
-The first `r` rows of the triangular factor hold the design without the rounding of its dependent columns. With the norms back in place, they are a factor of full row rank in the units of the caller. Every answer that reads this factor is then exact in the rank `r`, in any units.
+# Arguments
+
+  - `F::ScaledDesignQR`: Column-pivoted `QR` of the scaled design, with at least one row and one column.
+
+# Returns
+
+  - `tol::Real`: The tolerance.
+
+# Related
+
+  - [`cross_sectional_rank`](@ref)
+  - [`cross_sectional_dependence`](@ref)
+  - [`cross_sectional_kept_columns`](@ref)
+"""
+function cross_sectional_rank_tolerance(F::ScaledDesignQR)::Real
+    R = F.qr.factors
+    return maximum(size(R)) * eps(real(eltype(R))) * abs(R[1, 1])
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the columns of a rank-deficient weighted design that [`DependentColumnDrop`](@ref) keeps, in their order on the factor axis.
+
+Of two columns that depend on each other, the function keeps the one of larger weighted norm, in the units of the caller. Columns of unit norm tie, so the pivot of [`ScaledDesignQR`](@ref) does not state that choice. The function takes a second pivot over the triangular factor, which holds one row for each factor of the design at most.
+
+A column that depends on the columns before it leaves a residual of rounding, and the rounding of a column in large units can exceed a column in small units. The rank test finds it at unit norm. So the function ignores each column whose residual at unit norm is at most the tolerance of [`cross_sectional_rank`](@ref).
+
+Two norms that agree to rounding tie there too, as the norms of two equal columns do. A weight that falls with the index of the column, in steps of the same tolerance, breaks the tie. The earlier factor then stays at every observation.
+
+[`cross_sectional_column_drop`](@ref) fits them, and [`cross_sectional_mark_dropped!`](@ref) marks the others, so the fit and its mark read one pivot.
 
 # Mathematical definition
 
 ```math
 \\begin{align}
-\\mathbf{D} &= \\mathbf{Q}_{1} \\mathbf{B}\\,, &
-\\mathbf{B} &= \\mathbf{R}_{1} \\mathbf{\\Pi}^{\\intercal} \\mathrm{diag}(\\boldsymbol{s})\\,, &
-\\mathbf{B}^{\\intercal} \\mathbf{\\Pi}_{B} &= \\mathbf{Q}_{B} \\mathbf{R}_{B}\\,.
+k_{i} &= \\underset{k \\,:\\, \\rho_{ik} > \\tau}{\\arg\\max} \\; \\rho_{ik} \\, s_{k} \\, \\omega_{k}\\,, &
+\\rho_{ik} &= \\left\\lVert \\left(\\mathbf{I} - \\mathbf{P}_{i}\\right) \\boldsymbol{r}_{k} \\right\\rVert_{2}\\,, &
+\\omega_{k} &= \\frac{1}{1 + k \\tau}\\,.
 \\end{align}
 ```
 
 Where:
 
-  - ``\\mathbf{Q}_{1}``, ``\\mathbf{R}_{1}``: First `r` columns of the orthonormal factor and first `r` rows of the triangular factor of [`ScaledDesignQR`](@ref). Its permutation is ``\\mathbf{\\Pi}``, and its norms are ``\\boldsymbol{s}``.
-  - ``\\mathbf{B}``: Row factor of the design ``\\mathbf{D}``, `r × factors`.
-  - ``\\mathbf{\\Pi}_{B}``, ``\\mathbf{Q}_{B}``, ``\\mathbf{R}_{B}``: Factors of the answer.
+  - ``k_{i}``: Column that step ``i`` of ``r`` keeps.
+  - ``\\rho_{ik}``: Residual of column ``k`` at unit norm. It is zero for a zero column.
+  - ``\\boldsymbol{r}_{k}``: Column of the triangular factor of [`ScaledDesignQR`](@ref) that belongs to factor ``k``.
+  - ``\\mathbf{P}_{i}``: Projection onto the columns that the steps before ``i`` keep.
+  - ``s_{k}``, ``\\omega_{k}``: Norm and weight of column ``k``.
+  - ``\\tau``: Tolerance of [`cross_sectional_rank`](@ref).
+
+# Algorithm
+
+ 1. Copy the triangular factor, whose columns hold the design at unit norm.
+ 2. For each of the `r` steps, take the residual norm of every column. Keep the column of largest weighted residual among those over the tolerance. When none is over it, keep the largest of the others, so the count is `r`.
+ 3. Subtract the projection on the kept column from every column. Take the projection two times, because the first one leaves rounding along a column that is almost dependent.
+ 4. Return the kept columns, sorted.
+
+# Arguments
+
+  - `F::ScaledDesignQR`: Column-pivoted `QR` of the scaled design.
+  - `r::Integer`: Rank of the design, read by [`cross_sectional_rank`](@ref).
+
+# Returns
+
+  - `keep::Vector{Int}`: Indices of the kept columns, sorted.
+
+# Related
+
+  - [`cross_sectional_column_drop`](@ref)
+  - [`cross_sectional_mark_dropped!`](@ref)
+  - [`cross_sectional_dependence`](@ref)
+"""
+function cross_sectional_kept_columns(F::ScaledDesignQR, r::Integer)::Vector{Int}
+    if iszero(r)
+        return Int[]
+    end
+    p = F.qr.p
+    S = F.qr.R
+    tol = cross_sectional_rank_tolerance(F)
+    # The weight falls with the index in steps of the tolerance of the rank test, so of two
+    # columns whose norms agree to rounding the earlier one stays.
+    s = view(F.norms, p) ./ (1 .+ tol .* p)
+    keep = Int[]
+    for _ in 1:r
+        rho = sqrt.(vec(sum(abs2, S; dims = 1)))
+        # A negative residual leaves a kept column out of every later step.
+        rho[keep] .= -one(eltype(rho))
+        k = argmax(j -> (rho[j] > tol, rho[j] * s[j]), eachindex(rho))
+        q = S[:, k] ./ rho[k]
+        for _ in 1:2
+            LinearAlgebra.mul!(S, q, q' * S, -1, 1)
+        end
+        push!(keep, k)
+    end
+    return sort!(p[keep])
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the kept columns of a rank-deficient weighted design, and the combination of them that gives each other column.
+
+The columns that [`cross_sectional_kept_columns`](@ref) names are the largest ones in the units of the caller. So each other column is a combination of them whose entries stay moderate in those units, and the answers that read it lose no digit to the units.
+
+An entry that is zero in exact arithmetic holds rounding. The rank test ignores a residual of the size of its tolerance, so this function writes a zero for an entry that such a residual can make. Without the zero, a column in large units puts its rounding over the whole return of a factor in small units.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\mathbf{D}_{o} &= \\mathbf{D}_{b} \\mathbf{X}\\,, &
+\\mathbf{X} &= \\mathrm{diag}(\\boldsymbol{s}_{b})^{-1} \\mathbf{C} \\, \\mathrm{diag}(\\boldsymbol{s}_{o})\\,, &
+\\mathbf{C} &= \\mathbf{R}_{b}^{-1} \\mathbf{R}_{o}\\,, \\\\
+\\mathbf{J} &= \\mathrm{diag}(\\boldsymbol{s}_{b})^{-1} \\mathbf{R}_{b}^{-1}\\,, &
+C_{ij} &= 0 \\quad \\text{if } \\lvert C_{ij} \\rvert \\leq \\tau \\lVert \\boldsymbol{e}_{i}^{\\intercal} \\mathbf{R}_{b}^{-1} \\rVert_{2}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\mathbf{D}_{b}``, ``\\mathbf{D}_{o}``: Kept columns of the design, and the other columns.
+  - ``\\mathbf{R}_{b}``, ``\\mathbf{R}_{o}``: First `r` rows of the triangular factor of [`ScaledDesignQR`](@ref), at the kept columns and at the others.
+  - ``\\boldsymbol{s}_{b}``, ``\\boldsymbol{s}_{o}``: Norms of the two sets of columns.
+  - ``\\mathbf{C}``, ``\\mathbf{X}``: Combinations at columns of unit norm, and in the units of the caller.
+  - ``\\mathbf{J}``: Map from the rotated target to the coefficients of a fit on the kept columns.
+  - ``\\tau``: Tolerance of [`cross_sectional_rank`](@ref).
 
 # Arguments
 
@@ -1004,42 +1165,50 @@ Where:
 
 # Returns
 
-  - `G::LinearAlgebra.QRPivoted`: The factorisation of ``\\mathbf{B}^{\\intercal}``, `factors × r`.
+  - `(keep, rest, J, X)::Tuple`: `keep::Vector{Int}` and `rest::Vector{Int}`, the kept columns and the others, sorted. `J::Matrix`, `r × r`. `X::Matrix`, `r × (factors - r)`.
 
 # Related
 
+  - [`cross_sectional_kept_columns`](@ref)
   - [`cross_sectional_minimum_norm`](@ref)
   - [`cross_sectional_coefficient_map`](@ref)
+  - [`cross_sectional_rank_tolerance`](@ref)
 """
-function cross_sectional_row_factor(F::ScaledDesignQR, r::Integer)
-    R = F.qr.factors
-    Bt = zeros(eltype(R), length(F.norms), r)
-    # The factors hold the reflectors under the diagonal.
-    for (j, k) in pairs(F.qr.p), i in 1:min(j, r)
-        Bt[k, i] = R[i, j] * F.norms[k]
-    end
-    return LinearAlgebra.qr!(Bt, LinearAlgebra.ColumnNorm())
+function cross_sectional_dependence(F::ScaledDesignQR, r::Integer)
+    keep = cross_sectional_kept_columns(F, r)
+    rest = setdiff(eachindex(F.norms), keep)
+    # The factors hold the reflectors under the diagonal, and `R` does not.
+    R = view(F.qr.R, 1:r, invperm(F.qr.p))
+    J = inv(R[:, keep])
+    X = J * R[:, rest]
+    tol = cross_sectional_rank_tolerance(F) .* sqrt.(vec(sum(abs2, J; dims = 2)))
+    X .= ifelse.(abs.(X) .<= tol, zero(eltype(X)), X)
+    sb = view(F.norms, keep)
+    J ./= sb
+    X .= X .* transpose(view(F.norms, rest)) ./ sb
+    return keep, rest, J, X
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the coefficients of least norm that give a rank-deficient weighted design the fitted values `c`.
 
-It is the answer of the pseudo-inverse of the design, truncated at the rank of the fit. It completes the orthogonal factorisation that the caller took, so no singular value decomposition of the design runs. The norm reads the units of the caller, as the pseudo-inverse of the design does.
+It is the answer of the pseudo-inverse of the design, truncated at the rank of the fit. It reads the factorisation that the caller took, so no singular value decomposition of the design runs. The norm reads the units of the caller, as the pseudo-inverse of the design does.
 
 # Mathematical definition
 
 ```math
 \\begin{align}
-\\boldsymbol{f} &= \\mathbf{B}^{+} \\boldsymbol{c} = \\mathbf{Q}_{B} \\mathbf{R}_{B}^{-\\intercal} \\mathbf{\\Pi}_{B}^{\\intercal} \\boldsymbol{c}\\,.
+\\boldsymbol{f}_{b} &= \\left(\\mathbf{I} + \\mathbf{X} \\mathbf{X}^{\\intercal}\\right)^{-1} \\mathbf{J} \\boldsymbol{c}\\,, &
+\\boldsymbol{f}_{o} &= \\mathbf{X}^{\\intercal} \\boldsymbol{f}_{b}\\,.
 \\end{align}
 ```
 
 Where:
 
-  - ``\\boldsymbol{f}``: Coefficients of least norm.
-  - ``\\mathbf{B}``, ``\\mathbf{\\Pi}_{B}``, ``\\mathbf{Q}_{B}``, ``\\mathbf{R}_{B}``: Row factor of the design and its factorisation, as [`cross_sectional_row_factor`](@ref) states them.
-  - ``\\boldsymbol{c}``: Fitted values in the basis ``\\mathbf{Q}_{1}``.
+  - ``\\boldsymbol{f}_{b}``, ``\\boldsymbol{f}_{o}``: Coefficients of least norm of the kept columns, and of the others.
+  - ``\\mathbf{J}``, ``\\mathbf{X}``: Map to a fit on the kept columns, and combinations of them, as [`cross_sectional_dependence`](@ref) states them.
+  - ``\\boldsymbol{c}``: Fitted values in the basis ``\\mathbf{Q}_{1}``, the first `r` orthonormal columns of [`ScaledDesignQR`](@ref).
 
 # Arguments
 
@@ -1053,7 +1222,7 @@ Where:
 
 # Related
 
-  - [`cross_sectional_row_factor`](@ref)
+  - [`cross_sectional_dependence`](@ref)
   - [`cross_sectional_solve`](@ref)
   - [`cross_sectional_row_space`](@ref)
 """
@@ -1063,9 +1232,12 @@ function cross_sectional_minimum_norm(F::ScaledDesignQR, r::Integer, c::VecNum):
     if iszero(r)
         return f
     end
-    G = cross_sectional_row_factor(F, r)
-    f[1:r] = LinearAlgebra.UpperTriangular(G.R)' \ c[G.p]
-    return G.Q * f
+    keep, rest, J, X = cross_sectional_dependence(F, r)
+    fb = LinearAlgebra.cholesky!(LinearAlgebra.Hermitian(LinearAlgebra.I + X * X')) \
+         (J * view(c, 1:r))
+    f[keep] = fb
+    f[rest] = X' * fb
+    return f
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1080,7 +1252,9 @@ The pseudo-inverse of the design at the rank of the fit is the map times ``\\mat
 \\begin{align}
 \\mathbf{D}^{+} &= \\mathbf{M} \\mathbf{Q}_{1}^{\\intercal}\\,, &
 \\left(\\mathbf{D}^{\\intercal} \\mathbf{D}\\right)^{+} &= \\mathbf{M} \\mathbf{M}^{\\intercal}\\,, &
-\\mathbf{M} &= \\begin{cases} \\mathrm{diag}(\\boldsymbol{s})^{-1} \\mathbf{\\Pi} \\mathbf{R}^{-1} & \\text{if } r = K\\,,\\\\ \\mathbf{Q}_{B} \\mathbf{R}_{B}^{-\\intercal} \\mathbf{\\Pi}_{B}^{\\intercal} & \\text{otherwise}\\,.\\end{cases}
+\\mathbf{M} &= \\begin{cases} \\mathrm{diag}(\\boldsymbol{s})^{-1} \\mathbf{\\Pi} \\mathbf{R}^{-1} & \\text{if } r = K\\,,\\\\ \\begin{bmatrix} \\mathbf{I} \\\\ \\mathbf{X}^{\\intercal} \\end{bmatrix} \\left(\\mathbf{I} + \\mathbf{X} \\mathbf{X}^{\\intercal}\\right)^{-1} \\mathbf{J} & \\text{otherwise}\\,,\\end{cases}\\\\
+\\mathbf{N} &= \\begin{bmatrix} -\\mathbf{X} \\\\ \\mathbf{I} \\end{bmatrix} \\mathbf{U}^{-1}\\,, &
+\\mathbf{U}^{\\intercal} \\mathbf{U} &= \\mathbf{I} + \\mathbf{X}^{\\intercal} \\mathbf{X}\\,.
 \\end{align}
 ```
 
@@ -1088,8 +1262,9 @@ Where:
 
   - ``\\mathbf{D}``: Weighted design of one observation, `eligible assets × factors`.
   - ``\\mathbf{M}``: The map, `factors × r`.
+  - ``\\mathbf{N}``: Basis of the null space, with the triangular Cholesky factor ``\\mathbf{U}``.
   - ``\\boldsymbol{s}``, ``\\mathbf{\\Pi}``, ``\\mathbf{R}``, ``\\mathbf{Q}_{1}``: Norms, permutation, triangular factor and first `r` orthonormal columns of [`ScaledDesignQR`](@ref).
-  - ``\\mathbf{\\Pi}_{B}``, ``\\mathbf{Q}_{B}``, ``\\mathbf{R}_{B}``: Factors of [`cross_sectional_row_factor`](@ref).
+  - ``\\mathbf{J}``, ``\\mathbf{X}``: Matrices of [`cross_sectional_dependence`](@ref). The first block of rows belongs to the kept columns, and the second one to the others.
   - ``r``: Rank of the design.
   - $(math_dict[:K])
 
@@ -1120,78 +1295,12 @@ function cross_sectional_coefficient_map(F::ScaledDesignQR, r::Integer)
         M ./= F.norms
         return M, M[:, 1:0]
     end
-    G = cross_sectional_row_factor(F, r)
-    Q = G.Q * E
-    # The permutation of the row factor sorts the columns of the inverse of its triangle.
-    M = view(Q, :, 1:r) / LinearAlgebra.UpperTriangular(G.R)'
-    return M[:, invperm(G.p)], Q[:, (r + 1):K]
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Return the columns of a rank-deficient weighted design that [`DependentColumnDrop`](@ref) keeps, in their order on the factor axis.
-
-Of two columns that depend on each other, the function keeps the one of larger weighted norm, in the units of the caller. Columns of unit norm tie, so the function takes a second column-pivoted `QR`, of the triangular factor with the norms back in place. That factor holds one row for each factor of the design.
-
-A column that depends on the columns before it leaves a residual of rounding, whatever its norm. The function keeps the `r` columns whose residual is the largest share of their own norm.
-
-Two norms that agree to rounding tie there too, as the norms of two equal columns do. A weight that falls with the index of the column, in steps of the tolerance of [`cross_sectional_rank`](@ref), breaks the tie. The earlier factor then stays at every observation.
-
-[`cross_sectional_column_drop`](@ref) fits them, and [`cross_sectional_mark_dropped!`](@ref) marks the others, so the fit and its mark read one pivot.
-
-# Mathematical definition
-
-```math
-\\begin{align}
-\\mathbf{R} \\mathbf{\\Pi}^{\\intercal} \\mathrm{diag}(\\boldsymbol{s}) \\mathrm{diag}(\\boldsymbol{\\omega}) \\tilde{\\mathbf{\\Pi}} &= \\tilde{\\mathbf{Q}} \\tilde{\\mathbf{R}}\\,, &
-\\rho_{i} &= \\frac{\\lvert \\tilde{R}_{ii} \\rvert}{\\lVert \\tilde{\\boldsymbol{r}}_{i} \\rVert_{2}}\\,, &
-\\omega_{k} &= \\frac{1}{1 + k \\max(n, K) \\epsilon}\\,.
-\\end{align}
-```
-
-Where:
-
-  - ``\\mathbf{R}``, ``\\mathbf{\\Pi}``, ``\\boldsymbol{s}``: Triangular factor, permutation and norms of [`ScaledDesignQR`](@ref).
-  - ``\\tilde{\\mathbf{\\Pi}}``, ``\\tilde{\\mathbf{Q}}``, ``\\tilde{\\mathbf{R}}``: Factors of the second `QR`, and ``\\tilde{\\boldsymbol{r}}_{i}`` is column ``i`` of ``\\tilde{\\mathbf{R}}``.
-  - ``\\omega_{k}``: Weight of column ``k``, with ``n`` the count of eligible assets and ``\\epsilon`` the machine epsilon of the norms.
-  - $(math_dict[:K])
-  - ``\\rho_{i}``: Share of the norm of pivot ``i`` that the pivots before it do not span. It is zero for a zero column.
-
-# Arguments
-
-  - `D::MatNum`: Weighted design of one observation, `eligible assets × factors`.
-  - `r::Integer`: Rank of `D`, read by [`cross_sectional_rank`](@ref).
-  - `F`: [`ScaledDesignQR`](@ref) of `D`. A caller that read the rank off a factorisation passes it, so the design is factorised once.
-
-# Returns
-
-  - `keep::Vector{Int}`: Indices of the kept columns, sorted.
-
-# Related
-
-  - [`cross_sectional_column_drop`](@ref)
-  - [`cross_sectional_mark_dropped!`](@ref)
-"""
-function cross_sectional_kept_columns(D::MatNum, r::Integer;
-                                      F = cross_sectional_qr(D, nothing))::Vector{Int}
-    if iszero(r)
-        return Int[]
-    end
-    p = F.qr.p
-    # The weight falls with the index in steps of the tolerance of the rank test, so of two
-    # columns whose norms agree to rounding the earlier one stays.
-    tie = maximum(size(D)) * eps(real(eltype(F.norms)))
-    G = LinearAlgebra.qr!(F.qr.R .* transpose(view(F.norms, p) .* inv.(1 .+ tie .* p)),
-                          LinearAlgebra.ColumnNorm())
-    R = G.R
-    # A zero column has a residual of zero over a norm of zero, and its share is zero.
-    share = [if iszero(R[i, i])
-                 zero(eltype(R))
-             else
-                 abs(R[i, i]) / LinearAlgebra.norm(view(R, 1:i, i))
-             end
-             for i in axes(R, 1)]
-    return sort!(p[G.p[partialsortperm(share, 1:r; rev = true)]])
+    keep, rest, J, X = cross_sectional_dependence(F, r)
+    # The two blocks of rows are the unit vectors of the kept columns and of the others.
+    V = E[:, keep] + E[:, rest] * X'
+    M = V * (LinearAlgebra.cholesky!(LinearAlgebra.Hermitian(LinearAlgebra.I + X * X')) \ J)
+    U = LinearAlgebra.cholesky!(LinearAlgebra.Hermitian(LinearAlgebra.I + X' * X)).U
+    return M, (E[:, rest] - E[:, keep] * X) / U
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
