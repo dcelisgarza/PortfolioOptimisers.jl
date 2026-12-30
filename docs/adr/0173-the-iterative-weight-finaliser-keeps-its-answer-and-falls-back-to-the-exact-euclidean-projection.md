@@ -239,3 +239,31 @@ projections (ADR 0159), and both forms of an absent bound give one answer.
 An asset with a negative upper bound stays outside the domain. The fallback of a failed solve,
 `IterativeWeightFinaliser`, keeps the bounds of the caller, because its loop admits a negative
 weight.
+
+## Amendment (2026-12-30): each finaliser with a closed limit gives its levels (#3105)
+
+Decision 5 of the amendment for #2985 left the case of a Euclidean, a threshold or an absolute JuMP
+member that excludes one asset. The mix then read all zeros alike, and gave a weight to the asset
+that the member excludes. `moved_weight_levels` now has a method for each of them.
+
+1. **The Euclidean projection acts on each level alone** (`euclidean_weight_levels`). The change of
+   the book at the order of one level is a Euclidean projection on the budget zero, and a weight on
+   its bound moves one way only. The first level with a shift that is not zero is the last one,
+   because each weight of a higher level is smaller than the shift.
+2. **Each finaliser whose answer is that projection shares the function**: the
+   `EuclideanWeightFinaliser`, the `EntropicWeightFinaliser` under a negative lower bound, and a
+   `JuMPWeightFinaliser` with no slot under a `EuclideanProjection` or an `AbsoluteWeightDeviation`.
+   The Euclidean projection minimises each norm of an absolute deviation, because it moves each free
+   weight by one shift of one sign. Under the L1 and the L-infinity norm it is one of several
+   minimisers. The maintainer ruled on 2026-12-30 that the levels are those of the Euclidean
+   projection there too.
+3. **A threshold finaliser gives the levels of its rule** for `nothing` and for each rule of the
+   library. A `ProportionalRedistribution` keeps the coefficient of a small weight. An
+   `AssetRedistribution`, or an `EvenRedistribution` with `rtol = 0`, gives an equal part of the
+   removed small weights to each receiver. A weight on its threshold within the tolerance of the
+   library stays, as in the finaliser. A book with a negative coefficient gives no levels.
+4. **Two held weights, one of them on its bound, give no levels under an equal shift**. The levels
+   do not hold the change of a weight of level zero, and that change decides the split.
+
+A slot, a `GramProjection`, a plain function and a rule of a user keep `nothing`. Their answer at a
+small risk has no closed form that the library knows.

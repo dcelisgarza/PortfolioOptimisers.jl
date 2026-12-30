@@ -79,3 +79,22 @@ weighted mean of the weights of its members, and `Stacking` does not change.
   names of the member.
 - The budget of the mean is the mean of the budgets of the members. The sum of each side is not kept
   when an asset is long in one member and short in another (case 2 of `measure2519.jl`).
+
+## Amendment (2026-12-30): the rule of an asset outside the call reads the levels of the member (#3081)
+
+A member can hold an asset of zero risk alone, and that asset can be outside the call. No other asset
+of the member then holds a weight, so the rule `wr` found no receiver, and the whole member stayed
+as cash. The Weight Levels of the member state the ratios of its other assets.
+
+1. **The answer is the limit of the rule as each risk of zero goes to zero**
+   (`redistribute_levelled_weights`). The lowest level of the masked assets holds their mass, and the
+   lowest level of the other assets of the side is what a rule reads as held. A rule with `rtol = 0`
+   reads each level as held, so an `EvenRedistribution(; rtol = 0)` gives an equal part to each
+   asset with a ratio. The maintainer ruled this on 2026-12-30.
+2. **The rule moves the weights and their levels in one step.** The mix of the members reads the new
+   levels, and not the levels of the book before the move.
+3. **A finite allocation reads the levels in the same way** for an asset with no price, through the
+   last field `wl` of `FiniteAllocationInput`. The constructor on a result fills it. Weights that the
+   caller states have no levels, so each of their zeros is a true zero.
+
+`nothing`, a plain function and a rule of a user keep their answer. A realised book states no levels.
