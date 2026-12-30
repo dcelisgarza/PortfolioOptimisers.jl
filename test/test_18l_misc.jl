@@ -41,7 +41,7 @@ end
                                        shape = EllipsoidalUncertaintySetAlgorithm()), pr.X)
     ucss = [ucs1, ucs2]
     objs = [MinimumRisk(), MaximumRatio(; rf = rf), MaximumReturn()]
-    df = CSV.read(joinpath(@__DIR__, "./assets/MeanRiskUncertainty.csv.gz"), DataFrame)
+    df = CSV.read(testdata("MeanRiskUncertainty.csv.gz"), DataFrame)
     i = 1
     for ucs in ucss
         for obj in objs
@@ -206,11 +206,9 @@ end
 @testset "Linear weight constraints" begin
     ivpa = rand(StableRNG(123))
     rd = prices_to_returns(price_ingestion(PriceIngestion(),
-                                           TimeArray(CSV.File(joinpath(@__DIR__,
-                                                                       "./assets/SP500.csv.gz"));
+                                           TimeArray(CSV.File(exampledata("SP500.csv.gz"));
                                                      timestamp = :Date)[(end - 252):end];
-                                           B = TimeArray(CSV.File(joinpath(@__DIR__,
-                                                                           "./assets/SP500_idx.csv.gz"));
+                                           B = TimeArray(CSV.File(exampledata("SP500_idx.csv.gz"));
                                                          timestamp = :Date)[(end - 252):end],
                                            iv = iv, ivpa = ivpa))
     pr = prior(HighOrderPriorEstimator(), rd)

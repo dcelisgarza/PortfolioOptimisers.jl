@@ -3,7 +3,7 @@ Parity of the seriation slot of HRP and Schur (#2174, map #2162), with the oracl
 whose seriation package is the one of v1.13.0. The generator of the stored cases is in the
 parity folder `graph2162/ser2174`, with a README.
 
-Every stored case is `test/assets/Parity_Seriation_<Case>_<Output>.csv.gz`:
+Every stored case is `Parity_Seriation_<Case>_<Output>.csv.gz`:
 
   - `TreeN<n>`, n = 7, 10, 20: five return matrices of the 3-factor model of #2164 (T = 5n),
     stacked in `X`. One column per (seed, linkage), seed-major, over single, complete, average

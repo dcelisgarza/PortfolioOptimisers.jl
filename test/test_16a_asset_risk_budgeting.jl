@@ -1,7 +1,7 @@
 include(joinpath(@__DIR__, "test16_setup.jl"))
 
 @testset "Asset Risk Budgeting" begin
-    df = CSV.read(joinpath(@__DIR__, "./assets/AssetRiskBudgeting1.csv.gz"), DataFrame)
+    df = CSV.read(testdata("AssetRiskBudgeting1.csv.gz"), DataFrame)
     opt = JuMPOptimiser(; pe = pr, slv = slv)
     for (i, r) in enumerate(rs)
         r = factory(r, pr, slv)
@@ -62,7 +62,7 @@ include(joinpath(@__DIR__, "test16_setup.jl"))
         @test success
     end
 
-    df = CSV.read(joinpath(@__DIR__, "./assets/AssetRiskBudgeting2.csv.gz"), DataFrame)
+    df = CSV.read(testdata("AssetRiskBudgeting2.csv.gz"), DataFrame)
     for (i, r) in enumerate(rs)
         r = factory(r, pr, slv)
         rb = RiskBudgeting(; r = r, opt = opt,

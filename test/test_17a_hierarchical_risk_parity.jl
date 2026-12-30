@@ -1,7 +1,7 @@
 include(joinpath(@__DIR__, "test17_setup.jl"))
 
 @testset "HierarchicalRiskParity" begin
-    df = CSV.read(joinpath(@__DIR__, "./assets/HierarchicalRiskParity1.csv.gz"), DataFrame)
+    df = CSV.read(testdata("HierarchicalRiskParity1.csv.gz"), DataFrame)
     for (i, r) in pairs(rs)
         res = optimise(HierarchicalRiskParity(; r = r, opt = opt, ser = ser))
         @test isa(res.retcode, OptimisationSuccess)
@@ -16,7 +16,7 @@ end
 @testset "HierarchicalRiskParity vector rm" begin
     sces = [SumScalariser(), MaximumScalariser(), LogSumExpScalariser(; gamma = 1.2e2),
             LogSumExpScalariser(; gamma = 1e6), MinimumScalariser()]
-    df = CSV.read(joinpath(@__DIR__, "./assets/HierarchicalRiskParity2.csv.gz"), DataFrame)
+    df = CSV.read(testdata("HierarchicalRiskParity2.csv.gz"), DataFrame)
     for (i, sca) in pairs(sces)
         res = optimise(HierarchicalRiskParity(;
                                               r = [ConditionalValueatRisk(),

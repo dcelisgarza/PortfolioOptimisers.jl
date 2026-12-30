@@ -2,7 +2,7 @@
 Currency factors at parity with a stored oracle, and inside the meta-optimisers and the folds
 (#1369).
 
-The oracle under `test/assets/CrossSectionalFactorPriorCurrency{Plain,Family}*.csv.gz` holds the
+The oracle `CrossSectionalFactorPriorCurrency{Plain,Family}*.csv.gz` holds the
 factor returns, the factor mean, the factor covariance, `mu` and the loadings of the latest
 observation. Each case was made through the harness of #1376 (#1381): `parity_write` of
 `ccy_fixture().rd`, and the oracle fit of three industry factors and two style factors, each a
@@ -36,8 +36,7 @@ using Statistics, Clarabel
 include(joinpath(@__DIR__, "parity_harness.jl"))
 
 function ccy_asset(name)
-    return Matrix(CSV.read(joinpath(@__DIR__, "assets",
-                                    "CrossSectionalFactorPriorCurrency$(name).csv.gz"),
+    return Matrix(CSV.read(testdata("CrossSectionalFactorPriorCurrency$(name).csv.gz"),
                            DataFrame))
 end
 
@@ -342,8 +341,7 @@ function mac_factors(; ccy = false)
                                               family = "macro")])
 end
 function mac_asset(name)
-    return Matrix(CSV.read(joinpath(@__DIR__, "assets",
-                                    "CrossSectionalFactorPriorMacro$(name).csv.gz"),
+    return Matrix(CSV.read(testdata("CrossSectionalFactorPriorMacro$(name).csv.gz"),
                            DataFrame))
 end
 

@@ -1,7 +1,7 @@
 @testset "Finite allocation" begin
     using PortfolioOptimisers, Clarabel, HiGHS, Test, CSV, TimeSeries, DataFrames,
           LinearAlgebra, StatsBase
-    X = TimeArray(CSV.File(joinpath(@__DIR__, "./assets/SP500.csv.gz")); timestamp = :Date)[(end - 252):end]
+    X = TimeArray(CSV.File(exampledata("SP500.csv.gz")); timestamp = :Date)[(end - 252):end]
     rd = prices_to_returns(X)
     slv = Solver(; name = :clarabel1, solver = Clarabel.Optimizer,
                  settings = Dict("verbose" => false),

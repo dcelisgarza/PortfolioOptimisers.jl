@@ -94,6 +94,14 @@ reasonable tolerances".
 - Use simple, reproducible test data, such as `rand(3, 4)` or `1:10`.
 - Use test data that reaches the feature under test.
 - For a date or time test, use the `Dates` module, for example `Date(2020, 1, 1) .+ Day.(0:2)`.
+- **A stored file of reference data is not a file of the repository.** The files are one archive, a file of the release `data/test`, and `test/Artifacts.toml` holds its address and its hash. The archive is lazy, so an install of the package does not download it, and the first test that reads it does. `test/test_95_test_data_census.jl` gates the rule (#3218).
+- **Read a stored file through a helper of `test/testdata.jl`**, which `init_code` loads. `testdata("covariance.csv.gz")` gives the path of a file of the archive, and `exampledata("SP500.csv.gz")` the path of a file of `examples/`. A name that has no file is an error. Do not choose an assertion with `isfile`: a missing file then skips the assertion, and the run stays green. State the outputs that the case stores.
+- **To add, change or delete a stored file**, do these steps. The header of `test/pack_testdata.jl` gives the details.
+
+  1. Run `julia test/pack_testdata.jl unpack`, and edit the files in `test/_testdata/`.
+  2. Run `julia test/pack_testdata.jl pack`. It names the files that are new, changed and gone, and it writes `test/Artifacts.toml`. The tests on this machine read the new data at once.
+  3. Upload the archive with the command that `pack` prints, before the push. A session with push rights uploads for its own pull request, and the maintainer uploads for a pull request from a fork. Never delete or replace an old archive, because an old commit reads it.
+  4. When a merge conflicts in `test/Artifacts.toml`, take the entry of `main`, and do the steps again with your edit alone. An archive that you packed before the merge does not hold the new files of `main`.
 
 ## Test Organization
 

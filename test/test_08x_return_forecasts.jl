@@ -20,7 +20,7 @@ FOUR CONVENTIONS SHAPE THE PROBES.
    idiosyncratic volatility of the same observation, so its last row is what `mu` reads.
 
 4. THE STORED CASES ARE THE ORACLE'S OWN OUTPUT.
-   `assets/FixedWeightedReturnForecast1.csv.gz` and `assets/FixedWeightedReturnForecast2.csv.gz`
+   `FixedWeightedReturnForecast1.csv.gz` and `FixedWeightedReturnForecast2.csv.gz`
    were produced by the oracle's fixed-weighted alpha estimator, driven on
    the synthetic panel the last testset rebuilds, with the same two raw Descriptors, the same
    weights, the same coverage threshold, the same two transforms, the same grouping and, for
@@ -707,9 +707,7 @@ end
         H = return_forecast(FixedWeightedReturnForecast(; scores = ds, scale = 0.02,
                                                         weights = [0.4, -0.6],
                                                         min_coverage = 0.5), rd, csfm).hist
-        E = Matrix(CSV.read(joinpath(@__DIR__,
-                                     "assets/FixedWeightedReturnForecast1.csv.gz"),
-                            DataFrame))
+        E = Matrix(CSV.read(testdata("FixedWeightedReturnForecast1.csv.gz"), DataFrame))
         @test size(H) == size(E)
         @test isequal(isnan.(H), isnan.(E))
         # Measured maxrel 5.4e-14, cell by cell (#1386).
@@ -722,9 +720,7 @@ end
         rf = return_forecast(FixedWeightedReturnForecast(; scores = ds, scale = 0.03,
                                                          unit = IdiosyncraticSharpeUnit()),
                              rd, csfm)
-        E = Matrix(CSV.read(joinpath(@__DIR__,
-                                     "assets/FixedWeightedReturnForecast2.csv.gz"),
-                            DataFrame))
+        E = Matrix(CSV.read(testdata("FixedWeightedReturnForecast2.csv.gz"), DataFrame))
         @test size(rf.hist) == size(E)
         @test isequal(isnan.(rf.hist), isnan.(E))
         # A score neutralised against the one-hot industry family is a residual, and a
@@ -2384,7 +2380,7 @@ end
                    Passthrough(; field = "market_cap")]
     ds1 = DescriptorScores(; descriptors = descriptors, outlier = ct_out, scoring = ct_sco,
                            group = "industry")
-    stored(name) = Matrix(CSV.read(joinpath(@__DIR__, "assets/$name.csv.gz"), DataFrame))
+    stored(name) = Matrix(CSV.read(testdata("$name.csv.gz"), DataFrame))
 
     @testset "The return unit history matches the stored case cell by cell" begin
         rf = return_forecast(ExpWeightedReturnForecast(; scores = ds1, half_life = 10.0,
@@ -2558,8 +2554,8 @@ THREE MORE CONVENTIONS SHAPE THESE PROBES.
     are exactly `lag + horizon - 1` such rows. Under `false` the fit trains on the block's
     rows alone, and the oracle has no such mode.
 
-    `assets/FixedWeightedReturnForecast3.csv.gz`, `assets/TargetReturnForecast3.csv.gz` and
-    `assets/TargetReturnForecast4.csv.gz` are the oracle's own output on
+    `FixedWeightedReturnForecast3.csv.gz`, `TargetReturnForecast3.csv.gz` and
+    `TargetReturnForecast4.csv.gz` are the oracle's own output on
     the panel this testset rebuilds, with the block padded back onto the whole observation
     axis as the oracle's own prior pads it. Its momentum Descriptor carries a warm-up,
     which is what the earlier stored cases cannot see. The forecast agrees to a relative
@@ -2643,9 +2639,7 @@ THREE MORE CONVENTIONS SHAPE THESE PROBES.
         rf = return_forecast(FixedWeightedReturnForecast(; scores = ds, scale = 0.02,
                                                          weights = [0.4, -0.6],
                                                          min_coverage = 0.5), rd, csfm)
-        E = Matrix(CSV.read(joinpath(@__DIR__,
-                                     "assets/FixedWeightedReturnForecast3.csv.gz"),
-                            DataFrame))
+        E = Matrix(CSV.read(testdata("FixedWeightedReturnForecast3.csv.gz"), DataFrame))
         @test size(E) == (T, N)
         @test size(rf.hist) == (Tb, N)
         B = E[rows, :]
@@ -2680,8 +2674,7 @@ THREE MORE CONVENTIONS SHAPE THESE PROBES.
     @testset "The target member in return units matches the stored case" begin
         rf = return_forecast(TargetReturnForecast(; scores = ds, horizon = 2, lag = 1,
                                                   calibrate = false), rd, csfm)
-        E = vec(Matrix(CSV.read(joinpath(@__DIR__, "assets/TargetReturnForecast3.csv.gz"),
-                                DataFrame)))
+        E = vec(Matrix(CSV.read(testdata("TargetReturnForecast3.csv.gz"), DataFrame)))
         @test isequal(isnan.(rf.mu), isnan.(E))
         # Measured maxrel 1.8e-13 at most over the four stored cases, cell by cell (#1386).
         @test all(isapprox.(rf.mu[isfinite.(E)], E[isfinite.(E)]; rtol = 1e-12))
@@ -2698,8 +2691,7 @@ THREE MORE CONVENTIONS SHAPE THESE PROBES.
                                                   calibrate = true, half_life = 10.0,
                                                   min_obs = 1, cv = KFold(; n_folds = 5)),
                              rd, csfm)
-        E = vec(Matrix(CSV.read(joinpath(@__DIR__, "assets/TargetReturnForecast4.csv.gz"),
-                                DataFrame)))
+        E = vec(Matrix(CSV.read(testdata("TargetReturnForecast4.csv.gz"), DataFrame)))
         # The oracle's own coefficient, which the padded rows never enter.
         # Bit-equal when measured (#1386).
         @test isapprox(rf.calib, -0.7730488894268933; rtol = 1e-14)
