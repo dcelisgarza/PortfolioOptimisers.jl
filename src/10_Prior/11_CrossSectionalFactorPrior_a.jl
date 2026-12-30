@@ -792,7 +792,7 @@ The prior states an entry exactly when the model determines it. An asset of ``\\
 # Algorithm
 
  1. Orient `X`, `F`, `E` and `iv` by `dims`, rebuild the returns data that the Descriptors read, from `X`, `F`, `ne`, `E`, `pnl`, `iv` and `ivpa`, and take the two universe masks off `pnl` with [`cross_sectional_panel_masks`](@ref). Split the factor list into estimated and observed members with [`cross_sectional_factor_partition`](@ref).
- 2. Build the benchmark weights `BW` with [`cross_sectional_cap_weights`](@ref), over the assets of the estimation universe whose return and market capitalisation are finite, and write them onto a copy of the Asset Panel with [`cross_sectional_benchmark_returns`](@ref). The universe and the warm-up read `X`, or the named net returns under `lx`, so a gap in an observed series does not move them. A benchmark power of zero reads no market capitalisation.
+ 2. Build the benchmark weights `BW` with [`cross_sectional_cap_weights`](@ref), over the assets that [`cross_sectional_benchmark_members`](@ref) names and whose market capitalisation is finite, and write them onto a copy of the Asset Panel with [`cross_sectional_benchmark_returns`](@ref). Those are the assets of the estimation universe. A holiday changes no holding of the market: an active asset with a missing return keeps the membership of its last row with a return. An exclusion that the estimation mask states on the gap itself acts from the next row with a return. The universe and the warm-up read `X`, or the named net returns under `lx`, so a gap in an observed series does not move them. A benchmark power of zero reads no market capitalisation.
  3. Read the observed factors from the copy with [`cross_sectional_observed`](@ref), so an observed member that wraps a [`CompositeExposure`](@ref) reads the benchmark weights. Take the returns the regression reads, `Xl`, with [`cross_sectional_local_returns`](@ref). Build every estimated Factor Exposure with [`cross_sectional_exposure_history`](@ref), one dependency layer after another and the members of a layer under `ex`, giving `Ms`, `nf` and `fam`. Under observed factors the estimated members read `Xl` in place of `X`, so a Descriptor of the returns measures the returns the regression explains. The first `pe.lag` rows of the derived `Xl` have no lagged exposure, so the derivation takes the exposure of the same observation there. An observed member cannot read `Xl`, because `Xl` is derived from its exposures. So the observed members that can read returns read `X` net of the observed members that read none, as [`cross_sectional_observed`](@ref) states.
  4. Drop the leading observations the Descriptors warm up over, with [`cross_sectional_warmup`](@ref) on the estimated and the observed exposures together, giving the rows `rw`. [`cross_sectional_exposure_stage`](@ref) runs steps 1 to 4. The window can lie wholly inside the Descriptor warm-up, or leave fewer than two factor returns after the exposure lag, see [`cross_sectional_rows_message`](@ref). Then warn and return the `NaN` estimate over `X` with [`cross_sectional_no_asset_prior`](@ref).
  5. Neutralise the exposures with [`neutralise_exposures!`](@ref), under the benchmark weights and the prior's own regression estimator.
@@ -1255,7 +1255,7 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    ExposureSeries(; amsk, emsk, mcap, BW, Xu, cc, Xl, rde, Ms, nf, fam, xf, rw) -> ExposureSeries
+    ExposureSeries(; amsk, emsk, members, mcap, BW, Xu, cc, Xl, rde, Ms, nf, fam, xf, rw) -> ExposureSeries
 
 Keywords correspond to the struct's fields. [`rebuild_struct`](@ref) calls this form when [`cross_sectional_exposure_stage`](@ref) replaces `rw`.
 
@@ -1274,6 +1274,10 @@ Keywords correspond to the struct's fields. [`rebuild_struct`](@ref) calls this 
     `emsk`: The estimation mask, `observations × assets`.
     """
     emsk
+    """
+    `members`: The assets that the benchmark holds before the market capitalisation cuts any, `observations × assets`.
+    """
+    members
     """
     `mcap`: The market capitalisation, or `nothing`.
     """
@@ -1319,9 +1323,10 @@ Keywords correspond to the struct's fields. [`rebuild_struct`](@ref) calls this 
     """
     rw
 end
-function ExposureSeries(; amsk, emsk, mcap, BW, Xu, cc, Xl, rde, Ms, nf, fam, xf,
+function ExposureSeries(; amsk, emsk, members, mcap, BW, Xu, cc, Xl, rde, Ms, nf, fam, xf,
                         rw)::ExposureSeries
-    return ExposureSeries(amsk, emsk, mcap, BW, Xu, cc, Xl, rde, Ms, nf, fam, xf, rw)
+    return ExposureSeries(amsk, emsk, members, mcap, BW, Xu, cc, Xl, rde, Ms, nf, fam, xf,
+                          rw)
 end
 """
     cross_sectional_exposure_stage(pe::CrossSectionalFactorPrior, X::MatNum,
@@ -1397,6 +1402,7 @@ end
                                     iv::Option{<:MatNum} = nothing,
                                     ivpa::Option{<:Num_VecNum} = nothing,
                                     kept::Option{<:NamedTuple} = nothing,
+                                    members::Option{<:AbstractMatrix{Bool}} = nothing,
                                     g0::Integer = 0,
                                     n::Option{<:Integer} = nothing,
                                     xf::Option{<:AbstractVector} = nothing) -> ExposureSeries
@@ -1424,6 +1430,7 @@ Runs the steps of the fit of a [`CrossSectionalFactorPrior`](@ref) that give a v
   - `iv`: Implied volatilities, written onto the rebuilt returns data.
   - `ivpa`: Implied-volatility risk-premium adjustment, written onto the rebuilt returns data.
   - `kept`: The derived rows of the first rows of `X` and the observed exposures of the last `pe.lag` of them, `(; Xn, Xl, Zo)` as the field `der` of a [`CrossSectionalCarryState`](@ref) holds them, or `nothing`.
+  - `members`: The benchmark membership of the first rows of `X`, as the field `members` of a [`CrossSectionalCarryState`](@ref) holds it, or `nothing`.
   - `g0`: Number of observations before the first row of `X`.
   - `n`: Number of last rows of `X` whose exposure history to compute, or `nothing` for every row. The carry fold gives the number of rows of a step.
   - `xf`: The factor list as the carry fold folded it, or `nothing` for the factor list of `pe`.
@@ -1434,7 +1441,7 @@ Runs the steps of the fit of a [`CrossSectionalFactorPrior`](@ref) that give a v
 
 # Returns
 
-  - `st::ExposureSeries`: The fields `amsk` and `emsk`, the active mask and the estimation mask; `mcap`, the market capitalisation or `nothing`; `BW`, the benchmark weights; `Xu`, the returns that the universe and the warm-up read; `cc`, the observed factors or `nothing`, whose exposures hold the last `n` rows and the `pe.lag` rows before them, or every row; `Xl`, the returns the regression reads; `rde`, the returns data that the estimated members read; `Ms`, `nf` and `fam`, the exposure history of the estimated factors over the last `n` rows or every row, with their names and Factor Family labels; `xf`, the factor list with the state of each Descriptor after the rows of the step; and `rw = nothing`.
+  - `st::ExposureSeries`: The fields `amsk` and `emsk`, the active mask and the estimation mask; `members`, the assets that the benchmark holds; `mcap`, the market capitalisation or `nothing`; `BW`, the benchmark weights; `Xu`, the returns that the universe and the warm-up read; `cc`, the observed factors or `nothing`, whose exposures hold the last `n` rows and the `pe.lag` rows before them, or every row; `Xl`, the returns the regression reads; `rde`, the returns data that the estimated members read; `Ms`, `nf` and `fam`, the exposure history of the estimated factors over the last `n` rows or every row, with their names and Factor Family labels; `xf`, the factor list with the state of each Descriptor after the rows of the step; and `rw = nothing`.
 
 # Related
 
@@ -1450,12 +1457,12 @@ function cross_sectional_exposure_series(pe::CrossSectionalFactorPrior, X::MatNu
                                          iv::Option{<:MatNum} = nothing,
                                          ivpa::Option{<:Num_VecNum} = nothing,
                                          kept::Option{<:NamedTuple} = nothing,
+                                         members::Option{<:AbstractMatrix{Bool}} = nothing,
                                          g0::Integer = 0, n::Option{<:Integer} = nothing,
                                          xf::Option{<:AbstractVector} = nothing)
-    (; amsk, emsk, mcap, BW, rdb, Xu) = cross_sectional_benchmark_stage(pe, X, F, pnl;
-                                                                        ne = ne, E = E,
-                                                                        iv = iv,
-                                                                        ivpa = ivpa)
+    bs = cross_sectional_benchmark_stage(pe, X, F, pnl; ne = ne, E = E, iv = iv,
+                                         ivpa = ivpa, members = members)
+    rdb = bs.rdb
     fl = something(xf, pe.factors)
     (; est, obs) = cross_sectional_factor_partition(fl)
     cc = cross_sectional_observed(obs, rdb, pe.lag, kept, g0, n)
@@ -1473,7 +1480,8 @@ function cross_sectional_exposure_series(pe::CrossSectionalFactorPrior, X::MatNu
     (; Ms, nf, fam, Zo) = cross_sectional_exposure_history(dc.xv, rde, pe.ex; n = n,
                                                            Zo = Zo)
     cc = cross_sectional_observed_rebacked(cc, Zo)
-    return ExposureSeries(amsk, emsk, mcap, BW, Xu, cc, Xl, rde, Ms, nf, fam,
+    return ExposureSeries(bs.amsk, bs.emsk, bs.members, bs.mcap, bs.BW, bs.Xu, cc, Xl, rde,
+                          Ms, nf, fam,
                           cross_sectional_factor_join(fl, dc.xf,
                                                       isnothing(cc) ? obs : cc.xf), nothing)
 end
@@ -1552,129 +1560,6 @@ function cross_sectional_observed_rebacked(cc, ::Nothing)
 end
 function cross_sectional_observed_rebacked(cc::ObservedFactors, Zo::AbstractArray{<:Any, 3})
     return rebuild_struct(cc, (; Z = Zo))
-end
-"""
-$(DocStringExtensions.TYPEDEF)
-
-The masks, the benchmark weights and the rebuilt returns data of a [`CrossSectionalFactorPrior`](@ref).
-
-This type is an implementation detail and is not intended for direct use. [`cross_sectional_benchmark_stage`](@ref) makes it. [`cross_sectional_exposure_series`](@ref) and the forecast history of the carry fold read it.
-
-# Fields
-
-$(DocStringExtensions.FIELDS)
-
-# Related
-
-  - [`cross_sectional_benchmark_stage`](@ref)
-  - [`ExposureSeries`](@ref)
-"""
-@concrete struct BenchmarkSeries
-    """
-    `amsk`: The active mask, `observations × assets`.
-    """
-    amsk
-    """
-    `emsk`: The estimation mask, `observations × assets`.
-    """
-    emsk
-    """
-    `mcap`: The market capitalisation, or `nothing`.
-    """
-    mcap
-    """
-    `BW`: The benchmark weights, `observations × assets`.
-    """
-    BW
-    """
-    `rdb`: The returns data with the benchmark weights on its panel.
-    """
-    rdb
-    """
-    `Xu`: The returns that the universe and the warm-up read.
-    """
-    Xu
-end
-"""
-    cross_sectional_benchmark_stage(pe::CrossSectionalFactorPrior, X::MatNum,
-                                    F::Option{<:MatNum}, pnl::AssetPanel;
-                                    ne::Option{<:VecStr} = nothing,
-                                    E::Option{<:MatNum} = nothing,
-                                    iv::Option{<:MatNum} = nothing,
-                                    ivpa::Option{<:Num_VecNum} = nothing) -> BenchmarkSeries
-
-Rebuilds the returns data of a [`CrossSectionalFactorPrior`](@ref), and writes its benchmark weights onto the Asset Panel.
-
-[`cross_sectional_exposure_stage`](@ref) runs it first. The carry fold runs it on the rows that it carries, because each of its outputs is a value per row: the benchmark weights of a row read the market capitalisation and the returns of that row alone.
-
-# Algorithm
-
- 1. Rebuild the returns data that the Descriptors read, from `X`, `F`, `ne`, `E`, `pnl`, `iv` and `ivpa`. The names of the assets are the column numbers. Take the two universe masks off `pnl` with [`cross_sectional_panel_masks`](@ref).
- 2. Take the returns `Xu` that the universe and the warm-up read: `X`, or the named net returns under `pe.lx`.
- 3. Build the benchmark weights `BW` with [`cross_sectional_cap_weights`](@ref), over the assets of the estimation universe whose return and market capitalisation are finite. A benchmark power of zero reads no market capitalisation.
- 4. Write `BW` onto a copy of the Asset Panel with [`cross_sectional_benchmark_returns`](@ref).
-
-# Arguments
-
-  - `pe`: Cross-Sectional Factor Prior estimator.
-  - $(arg_dict[:X]) It holds one observation per row.
-  - $(arg_dict[:F]) The steps do not read it. They write it onto the rebuilt returns data.
-  - `pnl`: Time-varying Asset Panel of the rows of `X`.
-  - `ne`: Names of the Exogenous Series.
-  - `E`: The Exogenous Series, one observation per row.
-  - `iv`: Implied volatilities, written onto the rebuilt returns data.
-  - `ivpa`: Implied-volatility risk-premium adjustment, written onto the rebuilt returns data.
-
-# Validation
-
-  - The rules of every verb the algorithm names.
-
-# Returns
-
-  - `st::BenchmarkSeries`: The fields `amsk` and `emsk`, the active mask and the estimation mask; `mcap`, the market capitalisation or `nothing`; `BW`, the benchmark weights; `rdb`, the returns data with the benchmark weights on its panel; and `Xu`, the returns that the universe and the warm-up read.
-
-# Related
-
-  - [`cross_sectional_exposure_stage`](@ref)
-  - [`cross_sectional_cap_weights`](@ref)
-  - [`cross_sectional_benchmark_returns`](@ref)
-"""
-function cross_sectional_benchmark_stage(pe::CrossSectionalFactorPrior, X::MatNum,
-                                         F::Option{<:MatNum}, pnl::AssetPanel;
-                                         ne::Option{<:VecStr} = nothing,
-                                         E::Option{<:MatNum} = nothing,
-                                         iv::Option{<:MatNum} = nothing,
-                                         ivpa::Option{<:Num_VecNum} = nothing)
-    # Every Descriptor of the fit reads its Panel Fields off the returns data, so the
-    # returns data is rebuilt here rather than demanded from the caller: the panel is the
-    # one field of it a wrapping prior can forward, and no verb of the fit reads `nx`,
-    # `nb` or `B`. The Return Forecast can read `ts`, and the caller adds it for that
-    # forecast (`forecast_timestamps`).
-    #
-    # A `ReturnsResult` holds names for its returns, and neither a matrix nor a panel
-    # states any, so the names are the column numbers. They are read nowhere. Their length
-    # is: it is the asset axis `check_asset_panel` binds the panel to, which is the check
-    # this rebuild is worth making.
-    rd = ReturnsResult(; nx = string.(1:size(X, 2)), X = X,
-                       nf = isnothing(F) ? nothing : string.(1:size(F, 2)), F = F, ne = ne,
-                       E = E, iv = iv, ivpa = ivpa, pnl = pnl)
-    amsk, emsk = cross_sectional_panel_masks(pnl)
-    # The warm-up and the benchmark universe read the returns the caller stated: `X`, or the
-    # named net returns. The derived net returns hold the observed returns, so a gap in an
-    # observed series over the warm-up would otherwise move it. Neither reads the observed
-    # factors, so the benchmark weights are written before any member reads the panel: an
-    # observed member that wraps a composite reads them too.
-    Xu = isnothing(pe.lx) ? X : descriptor_field_values(rd, pe.lx)
-    mcap = if cross_sectional_needs_market_cap(pe.bp, pe.wa)
-        descriptor_field_values(rd, pe.mcap)
-    else
-        nothing
-    end
-    bmsk = isfinite.(Xu) .& emsk
-    cross_sectional_cap_finite!(bmsk, mcap)
-    BW = cross_sectional_cap_weights(pe.bp, mcap, bmsk)
-    rdb = cross_sectional_benchmark_returns(rd, pe.bw, BW)
-    return BenchmarkSeries(amsk, emsk, mcap, BW, rdb, Xu)
 end
 """
     prior(pe::CrossSectionalFactorPrior, rd::ReturnsResult; strict::Bool = false,

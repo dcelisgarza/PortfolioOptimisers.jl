@@ -630,6 +630,10 @@ A set of factors carrying one benchmark-weighted zero-sum constraint, so exactly
 The replacement of one Factor Exposure, or one Descriptor score, by its residual after a weighted regression across the assets on the exposures of other factors. The residual is standardised again, so it carries none of the tilt of the targets. Its owner states the weights. These are the benchmark weights for a Factor Exposure, and the estimation mask or the regression weights of the block for a Descriptor score.
 *Avoid*: orthogonalisation, which is the same operation under another name. Also Detoning (§3.5), which removes principal components from a correlation matrix.
 
+**Benchmark Weight**
+The weight of an asset in the market that a Cross-Sectional Factor Prior measures its Factor Exposures and its zero-sum conditions against. It is the market capitalisation to a stated power, over the assets of the estimation universe. It states what the market holds, so a missing return does not change it: an active asset with a missing return keeps the membership of its last row with a return (#3191).
+*Avoid*: the regression weight of a pair, which is zero where the return is missing.
+
 **Factor Family Basis**
 The time-varying change of basis that imposes the zero-sum constraint of each Factor Family. It drops one member and rewrites the others. It is stored as the per-observation ratios of the kept members to the dropped one.
 *Avoid*: the reduced loadings, which are what the basis produces rather than the basis itself.

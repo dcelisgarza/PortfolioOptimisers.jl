@@ -1,7 +1,7 @@
 [testdata]
-git-tree-sha1 = "931bc423dcf6603f5ecc45f5496a384698e2773b"
+git-tree-sha1 = "0ed1b7676a5ebddf9e2c6fd997d2fd3d1eb8e906"
 lazy = true
 
     [[testdata.download]]
-    sha256 = "e49ce88ebbe6712f051d21c2b138524b2aa9303a6eef244d88ea1942ffcf9bbe"
-    url = "https://github.com/dcelisgarza/PortfolioOptimisers.jl/releases/download/data/test/testdata-931bc423dcf6603f5ecc45f5496a384698e2773b.tar.gz"
+    sha256 = "7866e2fdc62d1111e58683c42098dbd4469f14f46e74e28e5e5caaac85c76a04"
+    url = "https://github.com/dcelisgarza/PortfolioOptimisers.jl/releases/download/data/test/testdata-0ed1b7676a5ebddf9e2c6fd997d2fd3d1eb8e906.tar.gz"

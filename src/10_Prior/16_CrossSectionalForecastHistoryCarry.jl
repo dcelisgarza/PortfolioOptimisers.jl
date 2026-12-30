@@ -1195,13 +1195,14 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Returns the returns data that the Return Forecast of the carry fold of a Cross-Sectional Factor Prior scores its Descriptors over.
 
-The batch fit gives the forecast the returns data that the estimated members read: the returns with the benchmark weights on the panel, and under observed factors the returns net of them. The benchmark weights of a row read that row alone, so the function builds them over the rows that it is given. The timestamps of `win` stay on the data, because a forecast that cuts its folds at dates reads them.
+The batch fit gives the forecast the returns data that the estimated members read: the returns with the benchmark weights on the panel, and under observed factors the returns net of them. The benchmark weights of a row read that row and its membership in `members`, so the rows of `win` are enough to build them. The timestamps of `win` stay on the data, because a forecast that cuts its folds at dates reads them.
 
 # Arguments
 
   - `pe`: Cross-Sectional Factor Prior estimator.
   - `win`: Panel rows, with their returns, Asset Panel and Exogenous Series.
   - `der`: The derived series of the rows of `win`, `(; Xn, Xl)`, or `nothing` without an observed factor.
+  - `members`: The benchmark membership of the rows of `win`.
 
 # Returns
 
@@ -1214,9 +1215,11 @@ The batch fit gives the forecast the returns data that the estimated members rea
   - [`cross_sectional_benchmark_stage`](@ref)
 """
 function cross_sectional_forecast_window(pe::CrossSectionalFactorPrior, win::ReturnsResult,
-                                         der::Option{<:NamedTuple})
+                                         der::Option{<:NamedTuple},
+                                         members::AbstractMatrix{Bool})
     (; rdb) = cross_sectional_benchmark_stage(pe, win.X, nothing, win.pnl; ne = win.ne,
-                                              E = win.E, iv = win.iv, ivpa = win.ivpa)
+                                              E = win.E, iv = win.iv, ivpa = win.ivpa,
+                                              members = members)
     return if isnothing(der) && isnothing(win.ts)
         rdb
     else
@@ -1273,7 +1276,8 @@ function cross_sectional_carry_scores(pe::CrossSectionalFactorPrior,
     k = min(T, something(carry_lookback(ds.descriptors), T) + n - 1)
     r = (T - k + 1):T
     dk = isnothing(der) ? nothing : (; Xl = view(der.Xl, r, :))
-    rdk = cross_sectional_forecast_window(pe, k == T ? win : port_opt_view(win, r, :), dk)
+    rdk = cross_sectional_forecast_window(pe, k == T ? win : port_opt_view(win, r, :), dk,
+                                          view(rows.members, r, :))
     dc = descriptor_carry(ds, rdk, n)
     m = size(rows.Ms, 3)
     # The state also keeps the scores of the last `a` rows of the warm-up, which a member that
@@ -1532,7 +1536,7 @@ function cross_sectional_carry_forecast_returns(pe::CrossSectionalFactorPrior,
     if !cross_sectional_forecast_reads_panel(pe.rfe)
         return st.win
     end
-    return cross_sectional_forecast_window(pe, st.win, st.der)
+    return cross_sectional_forecast_window(pe, st.win, st.der, st.members)
 end
 
 public cross_sectional_complete_scatter
