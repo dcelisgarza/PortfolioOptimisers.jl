@@ -17,13 +17,17 @@ amplifies the noise. Two families of fixes help.
     Its weight `alpha` also takes [`ConditionNumberAlpha`](@ref), which keeps the most of
     those entries at which the condition number of the matrix meets a bound.
     [`SpectralDenoise`](@ref) sets them to zero, which leaves a nearly singular matrix, as
-    section 2 shows.
+    section 2 shows. [`NonlinearShrinkage`](@ref) has no threshold. It moves each eigenvalue by
+    an amount of its own.
   - Sparsification imposes a structure on the inverse. [`LoGo`](@ref) keeps only the entries
     that a network of the assets supports, and it builds the network from a similarity
     measure such as [`MaximumDistanceSimilarity`](@ref) or [`ExponentialSimilarity`](@ref).
+    [`GraphicalLassoCovariance`](@ref) needs no network. It puts a penalty on the entries of the
+    inverse, and the penalty sets the small ones to zero.
 
-You configure both through [`MatrixProcessing`](@ref), the `mp` field of
-[`PortfolioOptimisersCovariance`](@ref). A prior takes that estimator in its `ce` field.
+You configure a denoiser and `LoGo` through [`MatrixProcessing`](@ref), the `mp` field of
+[`PortfolioOptimisersCovariance`](@ref). The graphical lasso is a covariance estimator, so it goes
+in the `ce` field of that type. A prior takes the whole estimator in its own `ce` field.
 
 !!! tip "When to reach for this"
     Reach for denoising or sparsification when your window is short next to the number of
@@ -66,8 +70,8 @@ rd = prices_to_returns(X)
 ## 2. Covariance estimators
 
 We build one prior per covariance estimator and change only the `ce` field. The expected
-returns stay at the sample mean. We compare the sample covariance with three denoisers and two
-LoGo sparsifications.
+returns stay at the sample mean. We compare the sample covariance with four denoisers, two LoGo
+sparsifications and the graphical lasso.
 =#
 
 ces = ["Vanilla" => PortfolioOptimisersCovariance(),
@@ -89,7 +93,10 @@ ces = ["Vanilla" => PortfolioOptimisersCovariance(),
        "LoGo(ExpDist)" => PortfolioOptimisersCovariance(;
                                                         mp = MatrixProcessing(;
                                                                               custom = LoGo(;
-                                                                                            sim = ExponentialSimilarity())))]
+                                                                                            sim = ExponentialSimilarity()))),
+       "Nonlinear" => PortfolioOptimisersCovariance(;
+                                                    mp = MatrixProcessing(; dn = NonlinearShrinkage())),
+       "GraphicalLasso" => PortfolioOptimisersCovariance(; ce = GraphicalLassoCovariance())]
 
 prs = [k => prior(EmpiricalPrior(; ce = ce), rd) for (k, ce) in ces]
 
@@ -104,13 +111,47 @@ pretty_table(DataFrame(; :estimator => [k for (k, _) in prs],
              formatters = [mmtfmt], title = "Covariance conditioning by estimator")
 
 #=
+### The two nonlinear shrinkage formulas
+
+The default form of `NonlinearShrinkage` reads the weight of each observation, so it also fits an
+exponentially weighted covariance. `NonlinearShrinkage(; form = QuadraticInverseShrinkage())` reads
+one number, the effective number of observations. [`QuadraticInverseShrinkage`](@ref) is the better
+form when that number is less than about a fifth of the number of assets, as with a very fast decay.
+
+### The zeros of the graphical lasso
+
+A zero in the inverse covariance says that two assets have no correlation left once you know the
+returns of all the others. [`graphical_lasso`](@ref) returns that inverse in `theta`, beside the
+covariance and the strength of the penalty in `gamma`. The default strength is a fixed fraction of
+the largest one that matters. A [`CrossValidatedStrength`](@ref) picks the strength by the fit on
+held-out folds instead. We count the pairs that each strength sets to zero.
+=#
+
+gls = ["Default strength" => GraphicalLassoCovariance(),
+       "Cross-validated strength" =>
+           GraphicalLassoCovariance(; strength = CrossValidatedStrength())]
+fits = [graphical_lasso(gl, rd.X) for (_, gl) in gls]
+pairs_off = [(i, j) for j in axes(rd.X, 2) for i in 1:(j - 1)]
+
+pretty_table(DataFrame("Strength" => first.(gls), "gamma" => [f.gamma for f in fits],
+                       "Pairs" => length(pairs_off),
+                       "Zeros in the inverse" =>
+                           [count(((i, j),) -> iszero(f.theta[i, j]), pairs_off)
+                            for f in fits]);
+             formatters = [(v, i, j) -> v isa AbstractFloat ? round(v; sigdigits = 4) : v],
+             title = "Pairs of assets that the penalty sets to zero")
+
+#=
+The stronger penalty gives more zeros and a simpler model of the dependence. On this data the folds
+pick the weaker one.
+
 ## 3. Visualising the eigenspectrum
 
 [`plot_eigenspectrum`](@ref) draws the eigenvalues of a covariance matrix as bars, with the
 Marchenko-Pastur upper bound ``\lambda_+`` of that covariance, and the lower bound ``\lambda_-``
 when there are fewer assets than observations, as here. A bar above the upper line is larger
-than noise alone would give. The denoiser does not use this line. It fits its own threshold to
-the eigenvalues of the correlation matrix.
+than noise alone would give. `Denoise` does not use this line. It fits its own threshold to the
+eigenvalues of the correlation matrix.
 =#
 
 using StatsPlots
@@ -124,6 +165,8 @@ plot_eigenspectrum(prs[3].second, rd)
 plot_eigenspectrum(prs[4].second, rd)
 # The eigenvalues after LoGo sparsification with the maximum distance similarity.
 plot_eigenspectrum(prs[5].second, rd)
+# The eigenvalues after `NonlinearShrinkage`.
+plot_eigenspectrum(prs[7].second, rd)
 
 #=
 ## 4. Minimum-variance portfolios
@@ -201,6 +244,28 @@ pretty_table(DataFrame("Fold" => eachindex(scores[1].frobenius),
              title = "Forecast error of the covariance in each fold")
 
 @assert isapprox(scores[1].frobenius, scores[2].frobenius)
+
+#=
+The evaluation also scores the variance that the forecast gives a test portfolio. The default
+portfolio is the inverse-volatility one of each fold. `w` takes a portfolio of your own, or a vector
+of them, and a long-short portfolio works too. The evaluation divides the weights by the sum of their
+absolute values, so only their proportions count. We score a pair trade that is long one asset and
+short another, and the same trade at ten times the size.
+=#
+
+pair = [1.0; -1.0; zeros(size(rd.X, 2) - 2)]
+pair_scores = covariance_forecast_evaluation(Covariance(), rd, walk; w = [pair, 10 * pair])
+
+pretty_table(DataFrame("Fold" => axes(pair_scores.portfolio_qlike, 1),
+                       "Pair trade" => pair_scores.portfolio_qlike[:, 1],
+                       "Ten times the pair trade" => pair_scores.portfolio_qlike[:, 2]);
+             formatters = [(v, i, j) -> j == 1 ? v : round(v; sigdigits = 4)],
+             title = "QLIKE loss of the variance of a long-short portfolio in each fold")
+
+#=
+The two columns are equal. A lower loss is better, and only the difference between two forecasts of
+the same portfolio carries information.
+=#
 
 #src ## Findings (authoring dogfooding — stripped from rendered docs)
 #src - Rewritten as a focused covariance page (ADR 0014 ex08 split): expected-returns shrinkage
