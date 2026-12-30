@@ -508,3 +508,36 @@ line `same branch fix-robust-tail-support` was refused, because the amendment of
    it reads that of `stacked on`, and a branch that origin does not have fails the check. A pull
    request agrees with `same branch <target>` when it is `<target>`, or when its head branch is
    `<target>`.
+
+## Amendment (2026-12-30, the branch of the decision records)
+
+The maintainer ruled on 2026-12-29 that the decision records and the research notes leave `main`, so
+that `main` holds the library alone and the download of the package is smaller (#3216). The two
+folders were 1.5 MB of the 27.2 MB of the compressed tree at v0.84.0.
+
+1. **The branch.** The permanent branch `decisions-and-research` holds the whole tree of `main`, and
+   `docs/adr/` and `research/` beside it. `main` holds neither folder. This is the one exception to
+   item 1 of the amendment of 2026-12-14, *One long-lived branch*. The branch never merges into
+   `main`, and no work of the library lands on it.
+2. **It follows `main`.** `DecisionRecords.yml` merges `main` into the branch on each push to `main`.
+   `main` holds no file of the two folders, so the merge has no conflict. The relative links of an
+   ADR to the source keep their targets.
+3. **An ADR.** A new ADR or an amendment is a commit on this branch, pushed when the code is pushed.
+   The body of the pull request of the code names the commit, because one commit no longer holds the
+   decision and the code. The branch holds the drafts too: an ADR names its issue, and it is a draft
+   until the pull request of that issue merges. When the pull request closes without a merge, the ADR
+   is reverted.
+4. **The links.** `ADR NNNN` in the code, the tests and the glossary keeps its text. A link from
+   `main` to an ADR is the address of the file on the branch.
+5. **The checks.** `DecisionRecords.yml` runs `.github/adr_index.jl`, which reads the index and loads
+   no package, checks the links of the two folders to files, and refuses a change of any other file.
+   No other workflow names the branch, so a push to it runs no CI of the package.
+   `test/test_50_docs_sitemap.jl` refuses a file of the two folders on `main`. The ruleset
+   `.github/rulesets/protect-decisions-and-research.json` refuses a delete and a force-push.
+
+The rejected form is one issue with one comment for each ADR. A comment is too short for ADR 0045 and
+for the index, each number of an issue in a text writes to that issue, and `git grep` does not read
+a comment.
+
+`CLAUDE.md` § *Orientation* states where the records are, and the `land-work` skill § *A decision
+record* holds the steps.
