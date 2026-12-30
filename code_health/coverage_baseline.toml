@@ -467,6 +467,7 @@ commit = "391be5e"
 "src/17_Optimisation/07_FiniteAllocation/01_Base_FiniteAllocation.jl" = { lines = 177, misses = 0 }
 "src/17_Optimisation/07_FiniteAllocation/02_DiscreteFiniteAllocation.jl" = { lines = 110, misses = 0 }
 "src/17_Optimisation/07_FiniteAllocation/03_GreedyFiniteAllocation.jl" = { lines = 102, misses = 0 }
+"src/17_Optimisation/07_FiniteAllocation/04_WeightRedistribution.jl" = { lines = 185, misses = 0 }
 "src/17_Optimisation/08_RiskMeasureCompatibility.jl" = { lines = 23, misses = 8 }
 "src/17_Optimisation/09_OnlineOptimisation_a.jl" = { lines = 143, misses = 0 }
 "src/17_Optimisation/09_OnlineOptimisation_b.jl" = { lines = 38, misses = 0 }
@@ -492,6 +493,7 @@ commit = "391be5e"
 "src/17_Optimisation/13_Blend/02_BlendCandidates.jl" = { lines = 47, misses = 0 }
 "src/17_Optimisation/13_Blend/03_BlendPredictions.jl" = { lines = 107, misses = 0 }
 "src/17_Optimisation/14_LevelledWeightProgramme.jl" = { lines = 334, misses = 0 }
+"src/17_Optimisation/15_MovedWeightLevels.jl" = { lines = 70, misses = 0 }
 "src/18_ExpectedReturns/01_ExpectedReturns.jl" = { lines = 110, misses = 0 }
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { lines = 28, misses = 0 }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { lines = 215, misses = 0 }
