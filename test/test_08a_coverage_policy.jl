@@ -825,6 +825,11 @@ end
                   first(coskewness(Coskewness(; cvg = cvg), X[(end - 9):end, :])))
 end
 @testset "A policy prints only where it is set" begin
+    @test PortfolioOptimisers.show_fields(Covariance()) == (:me, :ce, :deviation, :w)
+    @test PortfolioOptimisers.show_fields(Covariance(; cvg = CoveragePolicy())) ==
+          (:me, :ce, :deviation, :w, :cvg)
+    @test PortfolioOptimisers.show_fields(Covariance(; ddof = 0)) ==
+          (:me, :ce, :deviation, :w, :ddof)
     @test PortfolioOptimisers.show_fields(Coskewness()) ==
           (:me, :mp, :deviation, :w, :cache)
     @test PortfolioOptimisers.show_fields(Cokurtosis()) ==
