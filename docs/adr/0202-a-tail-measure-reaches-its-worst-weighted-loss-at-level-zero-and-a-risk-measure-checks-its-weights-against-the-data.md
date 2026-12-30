@@ -316,3 +316,37 @@ for the tail views of Entropy Pooling.
   difference is then the one-sided one, for each tail and for a generic range. A form that only
   leaves out the sign test was rejected: below a zero weight the worst mean loss of the ball prices
   the rise of the short, so the difference mixes the two sides.
+
+## Amendment (2026-12-30) — from [#3150](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3150), [#3179](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3179), [#3181](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3181) and [#3182](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3182)
+
+1. **A level that equals the share of the finite losses is that share** (#3150). The share is a sum
+   of probabilities, so it can be a rounding below the level. `finite_loss_level` reads a difference
+   that is only the rounding of the sum as none, for `ERM`, `RRM` and `PRM`. The measure is then the
+   finite one and not `-Inf`.
+2. **The relativistic search measures its levels from the observation that reaches its bound first**
+   (#3179). Measured from the largest loss, the levels were the difference of two large numbers when
+   that loss has a very small probability. `BigFloat` had the same loss of digits, so this is no
+   rounding case that a wider type cures. A wider bracket was rejected, because the search then ends
+   at a point that holds no digit.
+3. **An infinite return with no mass has no term, and an infinite loss with a mass gives `Inf`**
+   (#3181), for each conditional tail measure and each ordered weights measure. The measure takes
+   its closed form, and it sums the terms with a mass only when that form is not finite. A finite
+   value keeps its bits, its time and its allocations. A `NaN` return keeps the measure at `NaN`.
+   A mass that is only rounding is none. The bound on the rounding is relative to the level, so a very
+   small level still holds the largest loss. At the level one the tail is the whole sample.
+4. **A robust tail measure carries its worst case as a plan** (#3182). `RobustTailPlan` holds one
+   mass for each observation and one transport for each asset, because the worst distribution of the
+   ball moves the sample. Its linear value is the measure at the weights and at most the measure at
+   each other portfolio, so its gradient is a subgradient with the Euler sum, also where two weights
+   tie. Item 5 states the exception. Assets that tie share the radius in proportion to their mean gross returns. Largest shorts
+   that tie take equal parts, because their move has no limit that sets another proportion. Two
+   other forms were rejected. A step of the finite difference that is smaller than the distance of
+   two weights does not exist at a tie. A one-sided difference gives a sum that depends on the order
+   of the assets.
+5. **`LongSideDerivative` and `has_infinite_short_risk` are gone.** The plan gives an asset of zero
+   weight the transport of the long side. At the levels zero and one, with two or more such assets
+   and a part of the radius left over, the plan holds the derivative of each asset alone. It is then
+   not one point of the ball, and its value can be above the measure at another portfolio. The
+   contribution of a zero weight is zero, so the sum still holds. This item replaces the form of the
+   bullet *At a zero weight the gradient is the derivative of the long side* of the amendment of
+   #2981. The derivative that the bullet states holds.
