@@ -225,7 +225,7 @@ StepwiseRegression
         assert_stepwise_regression(crit, target, included)
         assert_returns_source(x_src, ALL_RETURNS_SOURCES, :StepwiseRegression)
         fs = (crit, direction, target, choice, included, x_src)
-        return new{map(typeof, fs)...}(fs...)
+        return new{map(typeof, fs)...}(crit, direction, target, choice, included, x_src)
     end
     #! A criterion given as a symbol is checked and converted here, so a lens write of a
     #! symbol reaches the check and not the generic positional constructor of `@concrete`.

@@ -672,12 +672,19 @@ julia> CrossSectionalFactorPrior(; factors = ["mkt" => ConstantExposure()], lag 
         assert_carry_rule(carry, (; factors, pe, ve, rfe, ce, choice, families))
         assert_systematic_repair(srep, mp)
         assert_matrix_processing_posdef(mp)
-        # One tuple of the fields gives both the type parameters and the values.
+        # `fieldtypes` is inferred for each number of fields. `map(typeof, fs)` is not, for a tuple
+        # of 32 or more entries.
         fs = (factors, neutralise, families, unseen, cre, wa, pe, ve, ce, scomp, min_core,
               f_mp, mp, srep, bp, mcap, bw, lag, min_assets, rfe, lambda, c, ofit,
               leverage_one_mask, variance_leverage_one_mask, residual_fill, ufmask, lx,
-              mtx_sqrt, ex, choice, carry, cache)
-        return new{map(typeof, fs)..., typeof(x_src)}(fs..., x_src)
+              mtx_sqrt, ex, choice, carry, cache, x_src)
+        return new{fieldtypes(typeof(fs))...}(factors, neutralise, families, unseen, cre,
+                                              wa, pe, ve, ce, scomp, min_core, f_mp, mp,
+                                              srep, bp, mcap, bw, lag, min_assets, rfe,
+                                              lambda, c, ofit, leverage_one_mask,
+                                              variance_leverage_one_mask, residual_fill,
+                                              ufmask, lx, mtx_sqrt, ex, choice, carry,
+                                              cache, x_src)
     end
 end
 function CrossSectionalFactorPrior(; factors::Dict_VecPair,
