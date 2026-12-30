@@ -248,6 +248,7 @@ The slots that change:
 | Field | Now | Was |
 | --- | --- | --- |
 | `min_obs`, `regime_min_obs` of the exponentially weighted moments | `HalfLifeWarmup()`, with `factor = 1 / 2` for the regime | `nothing`, and a keyword `rounding` |
+| `regime_decay` of the two regime-adjusted moments (#3224) | `ScaledHalfLifeDecay()` | a number that the constructor computed from `decay` |
 | `max_k` of `OptimalNumberClusters` | `SquareRootClusterCeiling()` | `nothing` |
 | `scaler` of `GerberIQCovariance` | `PairMeanGerberIQScaler()` | `nothing` |
 | `so` of `OWAJuMP` | `OWAObjectiveScale()` | `nothing` |
