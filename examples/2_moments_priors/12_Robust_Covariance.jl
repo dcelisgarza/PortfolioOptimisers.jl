@@ -383,6 +383,30 @@ println("Condition number under DropExactFit: ", round(cond(dropped.sigma); sigd
 @assert isposdef(dropped.sigma)
 
 #=
+To find out what defeated the fit, take [`KeepExactFit`](@ref). It returns the exact fit with a
+warning, and the field `hyperplane` of the result holds an [`ExactFitHyperplane`](@ref). Each column of
+its `normal` is a combination of the assets that does not vary over the subset, and `offset` is the
+return of that combination. A row that is not on the hyperplane has the distance `Inf`. Use this rule to
+look at the data and not to feed an optimiser, because the covariance gives that combination no risk.
+=#
+
+kept_exact = fit(MinimumCovarianceDeterminant(; exact_fit = KeepExactFit()), Xs)
+plane = kept_exact.hyperplane
+stale = argmax(abs.(plane.normal[:, 1]))
+
+pretty_table(DataFrame("Asset in the combination" => rd.nx[stale],
+                       "Its weight" => abs(plane.normal[stale, 1]),
+                       "Offset" => abs(plane.offset[1]),
+                       "Days on the hyperplane" => count(isfinite, kept_exact.d2));
+             formatters = [numfmt], title = "The hyperplane of the exact fit")
+
+@assert stale == 5
+
+#=
+The field `exact_fit_test` decides when a subset counts as an exact fit. When two assets are almost
+copies of each other, the default can call a regular subset exact. [`DeviationRankTest`](@ref) loses fewer
+digits, so it keeps such a subset, and it costs a little more time.
+
 ### A start of the S search that collapses
 
 [`RockeRho`](@ref) gives weight zero to many rows, so on a short window a start of the search can
@@ -469,6 +493,49 @@ println("joint_fit = nothing raises a ", nameof(typeof(joint_error)))
 @assert joint[2].mu == pilot
 @assert joint[2].intensity < joint[1].intensity
 @assert all(isposdef(r.sigma) for r in joint)
+
+#=
+### Equal rows about a fixed centre
+
+A data feed that repeats its last row gives many equal rows. They all lie on one line through a fixed
+centre, and Tyler's estimator has no solution when one line holds too many of them. By default the fit
+does not look for such rows, and it can return a matrix that is almost singular. `share_test` makes it
+look. [`LineShareTest`](@ref) finds equal and opposite rows, and [`SubspaceShareTest`](@ref) finds every
+such case at a higher cost. Both raise a [`SingularFitError`](@ref), so a prior falls back.
+
+With a shrinkage there is still an answer. [`OracleIntensity`](@ref) computes the shrinkage from the data,
+and its field `fixed_fit` states what happens when that shrinkage is too small for such rows. The default
+raises, and [`TakePilotIntensity`](@ref) takes a larger one that works. We repeat one row 60 times in a
+sample of 10 assets, and fix the centre at zero.
+=#
+
+Xe = rd.X[:, 1:10]
+Xe[1:60, :] .= Xe[61:61, :]
+zero_centre = CustomValueExpectedReturns(; val = 0.0)
+
+unchecked = fit(TylerCovariance(; me = zero_centre), Xe)
+line_error = raises(() -> cov(TylerCovariance(; me = zero_centre,
+                                              share_test = LineShareTest()), Xe))
+function oracle_tyler(fixed_fit)
+    shr = TylerShrinkage(; form = PenalisedShrinkage(),
+                         intensity = OracleIntensity(; fixed_fit = fixed_fit))
+    return TylerCovariance(; me = zero_centre, shr = shr)
+end
+oracle_error = raises(() -> cov(oracle_tyler(nothing), Xe))
+pilot_fit = fit(oracle_tyler(TakePilotIntensity()), Xe)
+
+pretty_table(DataFrame("Fit" => ["No test", "LineShareTest", "Oracle intensity",
+                                 "Oracle intensity, TakePilotIntensity"],
+                       "Outcome" => ["returns", string(nameof(typeof(line_error))),
+                                     string(nameof(typeof(oracle_error))), "returns"],
+                       "Condition number" =>
+                           [cond(unchecked.sigma), missing, missing, cond(pilot_fit.sigma)]);
+             formatters = [numfmt],
+             title = "60 repeated rows in 252 observations of 10 assets")
+
+@assert line_error isa SingularFitError
+@assert oracle_error isa SingularFitError
+@assert cond(pilot_fit.sigma) < cond(unchecked.sigma)
 
 #=
 ## 9. The error of a fit that cannot answer

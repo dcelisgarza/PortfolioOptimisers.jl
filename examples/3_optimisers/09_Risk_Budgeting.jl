@@ -168,7 +168,7 @@ pretty_table(DataFrame(; :assets => rd.nx, Symbol("Log ERC risk") => rc_eq,
 #src   trade-off is intentional: RRB stays convex and composes with extra constraints,
 #src   whereas log-barrier/MIP RB adhere strictly. No formulation fix needed.
 #src - ERGO: `AssetRiskBudgeting` takes the formulation via `formulation` (Log/MixedInteger) but
-#src   `FactorRiskBudgeting` has no `formulation` field (fields are `re, rkb, sets, flag`). The
+#src   `FactorRiskBudgeting` has no `formulation` field (fields are `re, rkb, sets, off_factor`). The
 #src   asymmetry is surprising; a user who learns asset RB cannot transfer the `formulation` habit.
 #src - RESOLVED (this session): factor risk budgeting/contribution with a regression
 #src   *estimator* requires `rd` at `optimise` (it fits the regression from `rd.X`/`rd.F`),
@@ -203,6 +203,11 @@ fits the factor model as the optimiser builds the problem, so you pass the retur
 [`optimise`](@ref) even though the prior is already computed. Pass a [`Regression`](@ref)
 result as `re` instead and the data is not needed. If you leave `rd` out where it is needed,
 the error names what is missing.
+
+The field `off_factor` states what happens to the part of the weights with no exposure to any factor. The
+default, [`FreeOffFactor`](@ref), leaves it to the solver, and it can then carry risk. With
+[`HedgedOffFactor`](@ref) it carries no variance contribution, and with `nothing` the model has no such
+part.
 =#
 
 res_frb = optimise(frb, rdf)

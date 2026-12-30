@@ -515,6 +515,30 @@ others, build the fold's vector in a callable,
 `TimeDependent(ctx -> [dynamic(ctx), a_static_constraint])`. The static parts then stay in one
 place.
 
+### 7.7 A schedule inside a prior
+
+The fields of a prior take a schedule too, such as the views, the risk-free rate `rf`, the `tau` and the
+`sets` of a [`BlackLittermanPrior`](@ref). An opinion that you change every quarter is then one entry
+per fold. Here the view on Apple starts at 5 bps a day and falls to minus 5 bps on the last fold.
+The table prints the posterior mean of Apple on each fold, with the scheduled view and with the first
+view on every fold.
+=#
+view_levels = range(0.0005, -0.0005; length = n_wf)
+views = [LinearConstraintEstimator(; val = "AAPL == $v") for v in view_levels]
+function bl_backtest(v)
+    pe = BlackLittermanPrior(; sets = sets, views = v)
+    return cross_val_predict(MeanRisk(; opt = JuMPOptimiser(; pe = pe, slv = slv)), rd, wf)
+end
+aapl_mean(pred) = [p.res.pr.mu[findfirst(==("AAPL"), rd.nx)] for p in pred.pred]
+bpsfmt = (v, i, j) -> j == 1 ? v : "$(round(v * 1e4, digits=2)) bps"
+pretty_table(DataFrame(:fold => 1:n_wf, :view => view_levels,
+                       :posterior_schedule => aapl_mean(bl_backtest(TimeDependent(views))),
+                       :posterior_first_view => aapl_mean(bl_backtest(views[1])));
+             formatters = [bpsfmt])
+#=
+Outside a fold loop, `views` and `sets` have no static value to fall back on. Give the schedule a
+`default` when you also call `optimise` with that prior.
+
 ## 8. Summary
 
 | Form | How you write it | When the library checks it | Parallel folds | Use it for |

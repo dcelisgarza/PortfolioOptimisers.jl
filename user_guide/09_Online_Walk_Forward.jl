@@ -121,7 +121,14 @@ each fold where its entry changes, the loop fits the new entry again from every 
 trains on, and it updates the state at every other fold. An entry can be an [`Online`](@ref) too.
 A schedule that the update itself reads, such as the allocation set of an
 [`OnlinePortfolioSelection`](@ref), works in the same way. At a fold where its entry changes, the
-head starts again and runs over every row that the fold trains on under the new entry.
+head starts again and runs over every row that the fold trains on under the new entry. A schedule in
+the fallback `fb` of that head starts nothing again, and a fold whose own result fails fits the entry
+of that fold.
+
+An update can throw, for example on a row that a check refuses. The prior or the optimiser that you
+passed then keeps its values, so you can correct the row and call [`partial_fit!`](@ref) on it again.
+After an update that succeeds, go on with the estimator that it returns and not with the one that you
+passed.
 
 The update takes the two masks of the panel with the rows. The estimation mask can differ from the
 active mask, and the optimiser stores it when one of its estimators reads it. A panel that has
@@ -160,6 +167,26 @@ The cell prints `true`. The buffer capped at 100 rows gives every weight of the 
 walk-forward. You write the same estimator online that you write in batch. An estimator updates
 each part that has an update formula, and refits each other part from the rows it keeps.
 
+A [`PriorExpectedReturns`](@ref) in `me` takes the mean of a whole prior, and the outer prior fits that
+inner prior again each time it needs the mean. When the inner prior has an update formula, set
+`step_rule = FoldOnStep()` and each update adds the new rows to it instead. [`FoldOnStep`](@ref) keeps
+the rows twice, and it gives the same estimate up to rounding.
+=#
+
+function mean_prior(rule)
+    return EmpiricalPrior(;
+                          me = PriorExpectedReturns(; pe = EmpiricalPrior(),
+                                                    step_rule = rule))
+end
+X_first = randn(StableRNG(1), 200, 5) ./ 100
+X_new = randn(StableRNG(2), 20, 5) ./ 100
+online_mu = map((RefitOnRead(), FoldOnStep())) do rule
+    return prior(partial_fit!(partial_fit!(mean_prior(rule), X_first), X_new)).mu
+end
+
+online_mu[1] ≈ online_mu[2] ≈ prior(EmpiricalPrior(), [X_first; X_new]).mu
+
+#=
 ## 3. Where the online update is faster, and where it is not
 
 The update is faster where the batch fit itself runs row by row. With the default covariance of

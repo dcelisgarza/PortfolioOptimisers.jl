@@ -79,7 +79,7 @@ The library has many prior models, and this page uses four of them.
 
 An estimator whose name starts with `High` returns a [`HighOrderPrior`](@ref), and the others return a [`LowOrderPrior`](@ref).
 
-A factor model takes one of two regressions, [`StepwiseRegression`](@ref) or [`DimensionReductionRegression`](@ref). Each has several targets, and their docstrings describe them. We build eight prior estimators. The ones with a factor model use the stepwise regression by default, and the dimension reduction regression where the cell names it.
+A factor model takes one of three regressions, [`StepwiseRegression`](@ref), [`DimensionReductionRegression`](@ref) or [`TargetRegression`](@ref). Each has several targets, and their docstrings describe them. The end of this section shows the third. We build eight prior estimators. The ones with a factor model use the stepwise regression by default, and the dimension reduction regression where the cell names it.
 =#
 
 pes = [EmpiricalPrior(), FactorPrior(), FactorPrior(; re = DimensionReductionRegression()),
@@ -249,6 +249,44 @@ plot_cokurtosis(prs[4], rd)
 plot_cokurtosis(prs[7], rd)
 
 #=
+### A regression that selects the factors by a penalty
+
+A stepwise regression adds or removes one factor at a time and tests each move. [`TargetRegression`](@ref) makes one fit per asset on all the factors instead, and the regression target decides which factors stay. With a [`Lasso`](@ref) target, a penalty on the size of the loadings sets the small ones to exactly zero. Use it when you have many factors, or factors that are close to each other, and you want few of them per asset.
+
+The penalty acts on the units of the factors, so `ve = SimpleVariance()` gives every factor the same scale first. The default strength of the penalty comes from the data. A [`FixedStrength`](@ref) states your own. We print the loadings of the first five assets under the stepwise regression and under the lasso, and count the zeros over all the assets.
+=#
+
+lasso = Lasso(; ve = SimpleVariance())
+pr_lasso = prior(FactorPrior(; re = TargetRegression(; target = lasso)), rd)
+
+for (name, p) in
+    ("StepwiseRegression" => prs[2], "TargetRegression with Lasso" => pr_lasso)
+    pretty_table(DataFrame([rd.nx[1:5] p.rr.M[1:5, :]], ["Assets"; rd.nf]);
+                 formatters = [(v, i, j) -> v isa Number ? round(v; digits = 3) : v],
+                 title = "Loadings, $(name)",
+                 source_notes = "Zeros over all assets: $(count(iszero, p.rr.M)) of $(length(p.rr.M))")
+end
+
+#=
+On this data the lasso with its default strength keeps more loadings than the stepwise regression, and several of them are small. A larger strength drops more. The lasso also shrinks the loadings that it keeps, so its covariance states a little less variance for each asset than the returns show. When you want a softer selection, an [`ElasticNet`](@ref) target mixes this penalty with one on the squares of the loadings.
+
+[`strength_path`](@ref) shows the order in which the factors enter. It returns one fit at each strength where a factor joins or leaves, from the strength at which every loading is zero down to no penalty. We run it on the first asset, with the means removed because the function adds no intercept.
+=#
+
+using Statistics, StatsAPI
+
+F0 = rd.F .- mean(rd.F; dims = 1)
+x0 = rd.X[:, 1] .- mean(rd.X[:, 1])
+path = strength_path(lasso, F0, x0)
+pretty_table(DataFrame([[f.gamma for f in path] permutedims(reduce(hcat,
+                                                                   StatsAPI.coef.(path)))],
+                       ["Strength"; rd.nf]);
+             formatters = [(v, i, j) -> round(v; digits = 3)],
+             title = "Loadings of $(rd.nx[1]) as the penalty falls")
+
+#=
+`Lasso()` follows this path to its solution, so the solution is exact but for rounding. `Lasso(; alg = CoordinateDescent())` finds it by repeated passes over the factors, which can be faster when the factors have little correlation.
+
 ## 3. Comparing optimisations
 
 This section compares how the priors change the efficient frontier. The solver is Clarabel. The cell gives it seven configurations, each with a shorter step than the one before, and the optimiser tries them in order until one solves the problem.

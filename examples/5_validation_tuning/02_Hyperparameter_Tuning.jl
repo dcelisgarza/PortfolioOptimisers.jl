@@ -416,6 +416,64 @@ A kept prediction goes into the same functions as the output of [`cross_val_pred
 plot_cv_scores(r_mm[2], pred_kl)
 
 #=
+### 2.4 Is the best candidate good, or lucky?
+
+A search picks the best of many scores, and the best of many scores is high by luck alone. The more
+candidates you try, the higher it is. Two functions correct for the search, and both read the returns of
+every candidate, one column each.
+
+  - [`deflated_sharpe_ratio`](@ref) gives the probability that the true Sharpe ratio of the best
+    candidate is above zero. Groups of similar candidates count as fewer trials, and
+    [`number_effective_trials`](@ref) gives that count.
+  - [`multiple_testing_hurdle`](@ref) gives the value that the t-statistic of a candidate must exceed. A
+    [`DoubleBootstrap`](@ref) finds it by resampling the returns, from `p0`, the share of the candidates
+    that you believe to be good. `p0 = 0` states that none is.
+
+We tune the decay of an exponentially weighted covariance and the objective, eight candidates in all,
+on a walk-forward. The covariance gives no estimate before a minimum number of observations. The
+default `min_obs` is a [`HalfLifeWarmup`](@ref), which computes that number from the decay, so it
+follows each candidate. An integer in `min_obs` stays the same for all of them. The search keeps every
+prediction.
+=#
+
+ew_prior = EmpiricalPrior(;
+                          ce = PortfolioOptimisersCovariance(;
+                                                             ce = ExpWeightedCovariance(;
+                                                                                        min_obs = HalfLifeWarmup())))
+half_lives = [20, 40, 80, 160]
+p_ew = ["opt.pe.ce.ce.decay" => exp2.(-1 ./ half_lives),
+        "obj" => [MinimumRisk(), MaximumRatio()]]
+ew_res = search_cross_validation(MeanRisk(;
+                                          opt = JuMPOptimiser(; pe = ew_prior, slv = slv)),
+                                 GridSearchCrossValidation(p_ew; r = r,
+                                                           cv = IndexWalkForward(252, 126),
+                                                           n_best = 8,
+                                                           rank_prediction = true), rd)
+
+R = reduce(hcat, [p.mrd.X for p in ew_res.rank_predictions])
+n_trials = number_effective_trials(MatchedMaximumTrials(; rng = StableRNG(1)), R)
+best = argmax([mean(x) / std(x) for x in eachcol(R)])
+psr = probabilistic_sharpe_ratio(R[:, best])
+dsr = deflated_sharpe_ratio(R[:, best], R; n_trials = n_trials)
+hurdle = multiple_testing_hurdle(DoubleBootstrap(; p0 = 0, n_sim = 200, rng = StableRNG(2)),
+                                 R)
+
+pretty_table(DataFrame("Quantity" => ["Candidates", "Effective number of trials",
+                                      "Probability with no correction", "Deflated Sharpe ratio",
+                                      "Largest t-statistic", "Hurdle for 5% false discoveries"],
+                       "Value" =>
+                           round.([size(R, 2), n_trials, psr, dsr, maximum(hurdle.t_stats),
+                                   hurdle.hurdle]; digits = 3));
+             title = "The best candidate, corrected for the search")
+
+@assert dsr <= psr
+
+#=
+A deflated Sharpe ratio of 0.95 or more is the usual level to accept a strategy. A t-statistic below
+the hurdle is one that a search over candidates with no skill can give. Here the best candidate passes
+both. The correction lowers its probability, which stays above 0.95, and the largest t-statistic is above
+the hurdle.
+
 You can tune any estimator that cross-validation accepts. You can also tune a
 [`Pipeline`](@ref), and the pipelines example tunes an asset filter and a gap fill.
 =#

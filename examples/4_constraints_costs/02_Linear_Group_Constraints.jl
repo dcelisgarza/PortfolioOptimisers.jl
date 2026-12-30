@@ -55,7 +55,9 @@ rf = 4.2 / 100 / 252
 ## 2. Naming assets and groups
 
 A [`UniverseSets`](@ref) maps each name to its members. The `nx` key holds every asset. The
-other keys are the groups that the constraints refer to, which here are sectors.
+other keys are the groups that the constraints refer to, which here are sectors. A group cannot take the
+name of an asset, because a constraint on that name would have two meanings. The constructor throws an
+error for such a group.
 =#
 
 sets = UniverseSets(;
@@ -132,7 +134,8 @@ A [`LinearConstraintEstimator`](@ref) string combines group and asset names with
 numbers that multiply a name, and one of `==`, `<=` and `>=`. With them you can cap a sum,
 "these two sectors together at most 60%", or relate two groups, "healthcare at least twice
 staples". We cap the two sectors of the baseline at 60% together, and hold tech at or below
-financials. At least 40% of the book must then go to sectors that the baseline did not hold.
+financials. At least 40% of the book must then go to sectors that the baseline did not hold. A number can
+also be a fraction, as in `"tech <= 1//3"`.
 =#
 
 res_sum = optimise(MeanRisk(; obj = MaximumRatio(; rf = rf),
