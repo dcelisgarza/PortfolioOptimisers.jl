@@ -2,7 +2,7 @@
 The WPGMA, centroid and median linkages, and the cut in the cophenetic order (#2175, the decision
 of #2170, map #2162).
 
-Every stored case under `test/assets/Parity_<Member>_<Case>_<Output>.csv.gz` is an oracle output,
+Every stored case `Parity_<Member>_<Case>_<Output>.csv.gz` is an oracle output,
 made by `graph2162/lnk2175/oracle_gen.py` and `ties_gen.py` in the parity folder, with SciPy
 1.18.1 under the oracle at v1.13.0:
 

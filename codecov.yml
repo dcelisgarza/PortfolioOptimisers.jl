@@ -43,7 +43,6 @@ ignore:
   - "docs/"
   - "examples/"
   - "user_guide/"
-  - "research/"
   - "code_health/"
 
 comment:

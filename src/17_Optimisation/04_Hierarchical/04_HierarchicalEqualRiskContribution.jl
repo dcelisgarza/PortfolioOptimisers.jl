@@ -71,9 +71,9 @@ $(DocStringExtensions.FIELDS)
         opt::HierarchicalOptimiser = HierarchicalOptimiser(),
         cle::TD{<:HClE_HCl} = ClustersEstimator(),
         ri::TD{<:OptRM_VecOptRM} = Variance(),
-        ro::TD{<:OptRM_VecOptRM} = ri,
+        ro::TD{<:Counterpart_Option{<:OptRM_VecOptRM}} = ri,
         scai::TD_Option{<:AbstractScalariser} = nothing,
-        scao::TD_Option{<:AbstractScalariser} = scai,
+        scao::TD_Option{<:Counterpart_Option{<:AbstractScalariser}} = scai,
         ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(),
         fb::TDO_Option{<:OptE_Opt} = nothing
     ) -> HierarchicalEqualRiskContribution
@@ -221,6 +221,7 @@ HierarchicalEqualRiskContribution
 
 # Related
 
+  - [`SameAsCounterpart`](@ref)
   - [`optimise`](@ref)
   - [`HierarchicalEqualRiskContributionResult`](@ref)
   - [`AbstractClusteringOptimisationEstimator`](@ref)
@@ -253,7 +254,7 @@ HierarchicalEqualRiskContribution
     """
     @fprop ri
     """
-    $(field_dict[:ro])
+    $(field_dict[:ro]) $(val_dict[:counterpart_copy]) The counterpart is `ri`.
     """
     @fprop ro
     """
@@ -261,7 +262,7 @@ HierarchicalEqualRiskContribution
     """
     scai
     """
-    $(field_dict[:scao])
+    $(field_dict[:scao]) $(val_dict[:counterpart_copy]) The counterpart is `scai`.
     """
     scao
     """
@@ -275,9 +276,9 @@ HierarchicalEqualRiskContribution
     function HierarchicalEqualRiskContribution(opt::HierarchicalOptimiser,
                                                cle::TD{<:HClE_HCl},
                                                ri::TD{<:OptRM_VecOptRM},
-                                               ro::TD{<:OptRM_VecOptRM},
+                                               ro::TD{<:Counterpart_Option{<:OptRM_VecOptRM}},
                                                scai::TD_Option{<:AbstractScalariser},
-                                               scao::TD_Option{<:AbstractScalariser},
+                                               scao::TD_Option{<:Counterpart_Option{<:AbstractScalariser}},
                                                ex::FLoops.Transducers.Executor,
                                                fb::TDO_Option{<:OptE_Opt})
         assert_no_nearest_bind_optimiser_schedule(fb, :fb,
@@ -308,13 +309,16 @@ function HierarchicalEqualRiskContribution(;
                                            opt::HierarchicalOptimiser = HierarchicalOptimiser(),
                                            cle::TD{<:HClE_HCl} = ClustersEstimator(),
                                            ri::TD{<:OptRM_VecOptRM} = Variance(),
-                                           ro::TD{<:OptRM_VecOptRM} = ri,
+                                           ro::TD{<:Counterpart_Option{<:OptRM_VecOptRM}} = ri,
                                            scai::TD_Option{<:AbstractScalariser} = nothing,
-                                           scao::TD_Option{<:AbstractScalariser} = scai,
+                                           scao::TD_Option{<:Counterpart_Option{<:AbstractScalariser}} = scai,
                                            ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(),
                                            fb::TDO_Option{<:OptE_Opt} = nothing)::HierarchicalEqualRiskContribution
     return HierarchicalEqualRiskContribution(opt, cle, ri, ro, scai, scao, ex, fb)
 end
+# The outer measure and scalariser can follow the inner ones, see `counterpart`.
+counterpart(::Type{<:HierarchicalEqualRiskContribution}, ::Val{:ro}) = :ri
+counterpart(::Type{<:HierarchicalEqualRiskContribution}, ::Val{:scao}) = :scai
 function time_dependent_field_defaults(::HierarchicalEqualRiskContribution)::NamedTuple
     return herc_td_defaults()
 end
@@ -860,7 +864,7 @@ Compute the shares inside each cluster and the risk of each cluster that HERC al
 
  1. Resolve the inner measure `ri` against `pr` and `hec.opt.slv`, with [`resolve_ucs_measure`](@ref). An [`UncertaintySetVariance`](@ref) fits the estimator of its set on `rd`.
  2. Compute its unitary risks `riku`, with [`unitary_expected_risks`](@ref).
- 3. When `hec.ro` is the same object as `hec.ri`, take `ro = ri` and `roku = riku`, so the two read one fitted set. Otherwise resolve `ro` and compute `roku` the same way.
+ 3. Read the outer measure and the outer scalariser with [`slot_value`](@ref), because each one can hold [`SameAsCounterpart`](@ref). When the outer measure is the same object as `hec.ri`, take `ro = ri` and `roku = riku`, so the two read one fitted set. Otherwise resolve `ro` and compute `roku` the same way.
  4. For each cluster `cl`, under the executor `hec.ex`, write the shares of [`herc_intra_cluster_weights`](@ref) into `w[cl]`, and the risk of [`herc_cluster_risk`](@ref) into the cluster's entry of `rkcl`.
 
 # Arguments
@@ -887,8 +891,9 @@ function herc_risk(hec::HierarchicalEqualRiskContribution, pr::AbstractPriorResu
     X = pr.X
     ri = resolve_ucs_measure(hec.ri, pr, hec.opt.slv, rd)
     riku = unitary_expected_risks(ri, X, fees)
-    ro = hec.ri === hec.ro ? ri : resolve_ucs_measure(hec.ro, pr, hec.opt.slv, rd)
-    roku = hec.ri === hec.ro ? riku : unitary_expected_risks(ro, X, fees)
+    hro, scao = slot_value(hec, Val(:ro)), slot_value(hec, Val(:scao))
+    ro = hec.ri === hro ? ri : resolve_ucs_measure(hro, pr, hec.opt.slv, rd)
+    roku = hec.ri === hro ? riku : unitary_expected_risks(ro, X, fees)
     # A weight is a quotient of two risks, so it takes the type of the returns. A `Float32`
     # sample stays in `Float32`.
     T = eltype(X)
@@ -896,7 +901,7 @@ function herc_risk(hec::HierarchicalEqualRiskContribution, pr::AbstractPriorResu
     rkcl = Vector{T}(undef, length(cls))
     FLoops.@floop hec.ex for (i, cl) in pairs(cls)
         w[cl] = herc_intra_cluster_weights(hec.scai, ri, riku, cl)
-        rkcl[i] = herc_cluster_risk(hec.scao, ro, roku, cl, X, fees)
+        rkcl[i] = herc_cluster_risk(scao, ro, roku, cl, X, fees)
     end
     return w, rkcl, ri, ro, riku
 end
@@ -998,7 +1003,7 @@ function optimise_once(hec::HierarchicalEqualRiskContribution,
                                    strict = hec.opt.strict, datatype = T)
     w /= sum(w)
     wl = zero_weight_levels(w, herc_levels, hec.scai, ri, riku, clr, cls, rkcl,
-                            zero_cluster_risk_unit(hec.scao, ro))
+                            zero_cluster_risk_unit(slot_value(hec, Val(:scao)), ro))
     retcode, w, wl = finalise_levelled_weights(rwf, wb, w, wl, pr, rd, hec.opt.sets, fees,
                                                hec.opt.strict)
     return HierarchicalEqualRiskContributionResult(;
@@ -1009,7 +1014,8 @@ function optimise_once(hec::HierarchicalEqualRiskContribution,
                                                                            w = w, wl = wl,
                                                                            imsk = imsk),
                                                    clr = clr, ri = ri, ro = ro,
-                                                   scai = hec.scai, scao = hec.scao,
+                                                   scai = hec.scai,
+                                                   scao = slot_value(hec, Val(:scao)),
                                                    fb = nothing)
 end
 

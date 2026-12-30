@@ -580,7 +580,7 @@ $(DocStringExtensions.FIELDS)
         min_obs::Int_Warmup = HalfLifeWarmup(),
         hac_lags::Option{<:Integer} = nothing,
         regime_method::Option{<:AbstractRegimeAdjustedMethod} = FirstMomentRegimeAdjusted(),
-        regime_decay::Number      = exp2(-2 / decay_half_life(decay)),
+        regime_decay::Num_RegimeDecay = ScaledHalfLifeDecay(),
         regime_min_obs::Int_Warmup = HalfLifeWarmup(; factor = 1 / 2),
         regime_mult_bounds::Option{<:Tuple{Number, Number}} = (0.7, 1.6),
         min_val::Number           = 1e-12,
@@ -593,7 +593,7 @@ $(DocStringExtensions.FIELDS)
                                       regime_decay, regime_min_obs, regime_mult_bounds, min_val,
                                       centring, debias, cache)
 
-Keywords correspond to the struct's fields. The default `min_obs` is the half-life of `decay`, and the default `regime_min_obs` is one half of it. [`HalfLifeWarmup`](@ref) states the rule and its rounding.
+Keywords correspond to the struct's fields. The default `min_obs` is the half-life of `decay`, and the default `regime_min_obs` is one half of it. [`HalfLifeWarmup`](@ref) states the rule and its rounding. The half-life of the default `regime_decay` is also one half of the half-life of `decay`, by the rule [`ScaledHalfLifeDecay`](@ref).
 
 ## Validation
 
@@ -626,6 +626,7 @@ julia> ce.regime_min_obs(ce.decay)
   - [`FirstMomentRegimeAdjusted`](@ref)
   - [`RootMeanSquaredAdjusted`](@ref)
   - [`HalfLifeWarmup`](@ref)
+  - [`ScaledHalfLifeDecay`](@ref)
   - [`AbstractVarianceEstimator`](@ref)
   - [`partial_fit!`](@ref)
   - [`scenario_fill`](@ref)
@@ -685,7 +686,7 @@ julia> ce.regime_min_obs(ce.decay)
     function RegimeAdjustedExpWeightedVariance(decay::Number, min_obs::Int_Warmup,
                                                hac_lags::Option{<:Integer},
                                                regime_method::Option{<:AbstractRegimeAdjustedMethod},
-                                               regime_decay::Number,
+                                               regime_decay::Num_RegimeDecay,
                                                regime_min_obs::Int_Warmup,
                                                regime_mult_bounds::Option{<:Tuple{Number,
                                                                                   Number}},
@@ -693,7 +694,7 @@ julia> ce.regime_min_obs(ce.decay)
                                                debias::Option{<:AbstractRegimeDebias},
                                                cache::Option{<:AbstractPartialFitState})
         assert_unit_interval(decay, :decay)
-        assert_unit_interval(regime_decay, :regime_decay)
+        assert_unit_interval(resolve_value(regime_decay, decay)::Number, :regime_decay)
         assert_regime_debias(regime_method, debias, :RegimeAdjustedExpWeightedVariance)
         assert_warmup(min_obs, :min_obs, decay)
         assert_warmup(regime_min_obs, :regime_min_obs, decay)
@@ -729,8 +730,7 @@ function RegimeAdjustedExpWeightedVariance(; decay::Number = exp2(-inv(40.0)),
                                            min_obs::Int_Warmup = HalfLifeWarmup(),
                                            hac_lags::Option{<:Integer} = nothing,
                                            regime_method::Option{<:AbstractRegimeAdjustedMethod} = FirstMomentRegimeAdjusted(),
-                                           regime_decay::Number = exp2(-2 /
-                                                                       decay_half_life(decay)),
+                                           regime_decay::Num_RegimeDecay = ScaledHalfLifeDecay(),
                                            regime_min_obs::Int_Warmup = HalfLifeWarmup(;
                                                                                        factor = 1 /
                                                                                                 2),
@@ -899,7 +899,7 @@ Blends the regime state of the last step with the regime state of one new observ
 
   - `prev`: The regime state of the last step, or `nothing` before the first step.
   - `new`: The regime state of the new observation.
-  - `decay`: The decay of the regime state, the `regime_decay` of the estimator.
+  - `decay`: The decay of the regime state, the number that [`resolve_value`](@ref) gives for the `regime_decay` of the estimator.
 
 # Returns
 
@@ -1484,7 +1484,8 @@ function process_observation!(cache::RegimeAdjustedVarianceState,
 
     c = cache
     regime_state = get_regime_state(ce.regime_method, z2_valid, ce.min_val)
-    rs = blend_regime_state(c.regime_state, regime_state, ce.regime_decay)
+    rs = blend_regime_state(c.regime_state, regime_state,
+                            resolve_value(ce.regime_decay, ce.decay))
     return RegimeAdjustedVarianceState(c.variance, c.X2, c.z2, c.location, c.obs_count,
                                        c.old_obs_count, c.active, rs, c.n_regime_obs + 1,
                                        c.bias, c.hac, c.lag_records)

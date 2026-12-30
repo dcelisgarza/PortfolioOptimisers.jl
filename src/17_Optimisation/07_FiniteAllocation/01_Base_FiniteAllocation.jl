@@ -1324,7 +1324,7 @@ FiniteAllocationInput
     """
     cash
     """
-    Cash that the portfolio held before the trade. The money of a position before the trade is `prev_cash` times its previous weight, which `fees.tn.w` and `fees.lq.w` hold. The default is `cash`.
+    Cash that the portfolio held before the trade. The money of a position before the trade is `prev_cash` times its previous weight, which `fees.tn.w` and `fees.lq.w` hold. The default is a copy of `cash` that the constructor makes one time.
     """
     prev_cash
     """

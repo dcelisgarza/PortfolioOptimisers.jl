@@ -126,8 +126,8 @@ end
 
 #=
 The tracked text that the docs site and the repository publish: the library and its extensions,
-whose docstrings the site renders, the docs tree with its generators, ADRs and papers, the
-Literate sources and the README. The long paper `docs/paper/main.typ` is a Typst file, so the
+whose docstrings the site renders, the docs tree with its generators and papers, the Literate
+sources and the README. The long paper `docs/paper/main.typ` is a Typst file, so the
 walk reads `.typ` beside `.jl` and `.md` (R63 of #1817). The generated pages are untracked, so
 the walk skips them (ADR 0151).
 =#
@@ -674,8 +674,6 @@ end
         @test joinpath(REPO_ROOT, "docs", "paper", "main.typ") in files
         @test count(f -> startswith(relpath(f, REPO_ROOT), "src"), files) >= 300
         @test count(f -> startswith(relpath(f, REPO_ROOT), "examples"), files) >= 60
-        @test count(f -> startswith(relpath(f, REPO_ROOT), joinpath("docs", "adr")),
-                    files) >= 100
         linked = String[]
         for path in sort(files)
             for url in external_repository_links(read(path, String))

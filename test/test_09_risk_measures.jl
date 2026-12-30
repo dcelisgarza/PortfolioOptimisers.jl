@@ -1,7 +1,7 @@
 @testset "Risk measures" begin
     using PortfolioOptimisers, Test, DataFrames, TimeSeries, CSV, Clarabel, StatsBase,
           LinearAlgebra, Optim
-    rd = prices_to_returns(TimeArray(CSV.File(joinpath(@__DIR__, "./assets/SP500.csv.gz"));
+    rd = prices_to_returns(TimeArray(CSV.File(exampledata("SP500.csv.gz"));
                                      timestamp = :Date)[(end - 252):end])
     pr = prior(HighOrderPriorEstimator(; pe = EmpiricalPrior()), rd)
     w = fill(inv(size(rd.X, 2)), size(rd.X, 2))
@@ -139,7 +139,7 @@
                RelativePowerNormDrawdownatRisk(; w = wt)),
               (RelativePowerNormDrawdownatRisk(; alpha = 1 - 1e-6),
                RelativePowerNormDrawdownatRisk(; alpha = 1 - 1e-6, w = wt))]
-        df = CSV.read(joinpath(@__DIR__, "./assets/XatRisk.csv.gz"), DataFrame)
+        df = CSV.read(testdata("XatRisk.csv.gz"), DataFrame)
         for (i, r) in enumerate(rs)
             r1 = expected_risk(r[1], w, rd.X)
             r2 = expected_risk(r[2], w, rd.X)
@@ -631,8 +631,7 @@
         # The weighted method of each measure sorts with `sortperm` and walks the
         # cumulative weights, so it rests on no prefix. Under uniform weights the two
         # methods price the same quantity, and that equality is what pins each site.
-        rdl = prices_to_returns(TimeArray(CSV.File(joinpath(@__DIR__,
-                                                            "./assets/SP500.csv.gz"));
+        rdl = prices_to_returns(TimeArray(CSV.File(exampledata("SP500.csv.gz"));
                                           timestamp = :Date))
         xl = rdl.X * fill(inv(size(rdl.X, 2)), size(rdl.X, 2))
         Tl = length(xl)

@@ -27,7 +27,7 @@ end
 @testset "Uncertainty set" begin
     using PortfolioOptimisers, Test, DataFrames, CSV, TimeSeries, StableRNGs, Random,
           Clarabel, Statistics, LinearAlgebra, Distributions
-    rd = prices_to_returns(TimeArray(CSV.File(joinpath(@__DIR__, "./assets/SP500.csv.gz"));
+    rd = prices_to_returns(TimeArray(CSV.File(exampledata("SP500.csv.gz"));
                                      timestamp = :Date)[(end - 252):end])
     @testset "L1 Uncertainty sets" begin
         # Build returns whose sample mean and standard deviation are exactly known, so the
@@ -365,7 +365,7 @@ end
                                   bootstrap = MovingBootstrap(), seed = 987654321),
                ARCHUncertaintySet(; shape = BoxUncertaintySetAlgorithm(), rng = rng,
                                   bootstrap = CircularBootstrap(), seed = 987654321)]
-        df = CSV.read(joinpath(@__DIR__, "assets/BoxUncertaintySet.csv.gz"), DataFrame)
+        df = CSV.read(testdata("BoxUncertaintySet.csv.gz"), DataFrame)
         for (i, ue) in pairs(ues)
             mu_set1, sigma_set1 = ucs(ue, rd.X)
             mu1 = [mu_set1.lb; mu_set1.ub]
@@ -491,8 +491,7 @@ end
                                                                              radius = ChiSquaredKUncertaintyAlgorithm()),
                                   rng = rng, seed = 987654321,
                                   bootstrap = CircularBootstrap())]
-        df = CSV.read(joinpath(@__DIR__, "assets/EllipsoidalUncertaintySet.csv.gz"),
-                      DataFrame)
+        df = CSV.read(testdata("EllipsoidalUncertaintySet.csv.gz"), DataFrame)
         for (i, ue) in pairs(ues)
             mu_set1, sigma_set1 = ucs(ue, rd.X)
             mu1 = [vec(mu_set1.sigma); mu_set1.k]

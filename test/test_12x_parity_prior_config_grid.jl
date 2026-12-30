@@ -22,13 +22,46 @@ const GRID_FORECAST = ["FcFixed" => "Base", "FcFixedSharpe" => "Base", "FcEW" =>
                        "FcTargetRaw" => "Base", "FcCustom" => "Base",
                        "FcFamily" => "FamOne"]
 const GRID_FAMILY = ["FamOne", "FamStated", "FamTwo", "NeutFam", "FcFamily"]
+# The large panel stores its factor returns and `sigma` for these nine cases alone, to keep the
+# stored files small. The other large cases were measured to the same tolerances.
+const GRID_LARGE_SIGMA = ["Base", "Lag3", "ScoredBp05", "Target", "Blend", "Neutralised",
+                          "FamTwo", "Currency", "Macro"]
+const GRID_SCORED = ["ScoredBp1", "ScoredBp05", "ScoredBp0"]
+const GRID_BASIS = ["FamOne", "FamStated", "FamTwo"]
 
-# Compare one fit with the stored outputs of its case. The large panel stores its factor returns
-# and `sigma` for nine cases alone, to keep the stored files small; the other large cases were
-# measured to the same tolerances.
+# The outputs that one case stores. The checks below read this list and not the files, so a file
+# that is gone from the test data is an error, and not a check that does not run.
+function grid_outputs(fix::AbstractString, c::AbstractString)
+    out = ["Mu", "FactorMu"]
+    if c in first.(GRID_FORECAST)
+        return push!(out, "Alpha")
+    end
+    small = fix == "Small"
+    push!(out, "FactorCov", "Loadings", small ? "IdioVariances" : "IdioVarLatest")
+    if small || c in GRID_LARGE_SIGMA
+        push!(out, "Sigma", "FactorReturns")
+    end
+    if c in GRID_SCORED
+        push!(out, small ? "BenchmarkWeights" : "BenchmarkWeightsLatest")
+    end
+    if c in GRID_BASIS
+        push!(out, "BasisDropped")
+        if small || c == "FamTwo"
+            push!(out, "BasisRatios")
+        end
+        if small
+            push!(out, "BasisReducedLoadings", "BasisReducedMu", "BasisExpandedMu1",
+                  "BasisReducedCov", "BasisExpandedCov2", "BasisProjectInput",
+                  "BasisProject")
+        end
+    end
+    return out
+end
+
+# Compare one fit with the stored outputs of its case.
 function grid_check(pr, fix::AbstractString, c::AbstractString, rest)
     load(o) = parity_load("CrossSectionalFactorPrior", "Grid$(fix)$(c)", o)
-    has(o) = isfile(parity_asset("CrossSectionalFactorPrior", "Grid$(fix)$(c)", o))
+    has(o) = o in grid_outputs(fix, c)
     nm = "$(fix) $(c)"
     # Measured maxrel 5.5e-13 at most, on the large constrained families.
     @test parity_compare(pr.mu[rest], vec(load("Mu"))[rest]; name = "$(nm) mu").ok
@@ -116,6 +149,14 @@ function scenario_check(pr, amsk, nm::AbstractString)
     return nothing
 end
 
+@testset "The stated outputs of each case are the stored ones (#3218)" begin
+    head = "Parity_CrossSectionalFactorPrior_Grid"
+    stated = ["$(head)$(fix)$(c)_$(o).csv.gz" for fix in ("Small", "Large")
+              for c in [GRID_STRUCT; first.(GRID_FORECAST)] for o in grid_outputs(fix, c)]
+    @test allunique(stated)
+    @test sort(stated) == sort(filter(startswith(head), readdir(testdata())))
+end
+
 @testset "Parity: the prior away from its defaults (#1385)" begin
     @testset "$(fix)" for (fix, fx) in (("Small", parity_small_panel()),
                                         ("Large", parity_large_panel()))
@@ -201,7 +242,7 @@ end
             pr = fits[c]
             fcb = pr.rr.fcb
             load(o) = parity_load("CrossSectionalFactorPrior", "Grid$(fix)$(c)", o)
-            has(o) = isfile(parity_asset("CrossSectionalFactorPrior", "Grid$(fix)$(c)", o))
+            has(o) = o in grid_outputs(fix, c)
             # The factor return of row `t` was fitted on the exposures of row `t - 1`, so it is
             # written in the basis of that row, and the round trip through the reduced axis
             # is exact on those rows. Read against the basis of its own row, it is not: the

@@ -3,15 +3,14 @@ The online portfolio selection head, its family type, the Rule State and the fir
 set, as ADRs 0155-0160 and 0162 rule them (issue #1161 on map #1148).
 
 Parity is measured against the library's own prototype,
-`research/prototypes/09_online_portfolio_selection.jl`, step for step: the library's answer
-after rows `1:t-1` equals the prototype's `W[t, :]`, the row it holds during period `t`, and
-the Causal Pass takes one more update than the prototype's driver, the Next-Period Allocation.
+`test/online_portfolio_selection_prototype.jl`, step for step: the library's answer after rows
+`1:t-1` equals the prototype's `W[t, :]`, the row it holds during period `t`, and the Causal Pass
+takes one more update than the prototype's driver, the Next-Period Allocation.
 The prototype's module is named as the head is, so it is loaded into its own module here and
 the head is reached through the package.
 =#
 module OPSPrototype
-include(joinpath(@__DIR__, "..", "research", "prototypes",
-                 "09_online_portfolio_selection.jl"))
+include(joinpath(@__DIR__, "online_portfolio_selection_prototype.jl"))
 end
 
 @testset "Online portfolio selection: head, state, rules and the first set" begin

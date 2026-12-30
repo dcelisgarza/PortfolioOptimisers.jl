@@ -600,7 +600,8 @@ end
     @test pe.resolve_value(n -> 2n, 7) == 14
     @test pe.resolve_value(SquareRootClusterCeiling(), 50) == floor(Int, sqrt(50))
     # A check on the number of the slot checks nothing on a rule, which has no number yet.
-    for rule in (identity, SquareRootClusterCeiling(), HalfLifeWarmup())
+    for rule in
+        (identity, SquareRootClusterCeiling(), HalfLifeWarmup(), ScaledHalfLifeDecay())
         @test isnothing(pe.assert_gt0(rule, :x))
         @test isnothing(pe.assert_nonempty(rule, :x))
         @test isnothing(pe.assert_least_count(rule, 2, "x"))

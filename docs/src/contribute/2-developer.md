@@ -76,6 +76,8 @@ pkg> activate .
 pkg> test
 ```
 
+The first run downloads the reference data of the tests, an archive of about 15 MB that an install of the package does not download. A new or a changed file of reference data goes into that archive, and the section *Test Data* of `.github/instructions/julia-test-writing.instructions.md` gives the steps. In a pull request from a fork, say that the data changed: the maintainer uploads the archive.
+
 ## Working on a new issue
 
 We try to keep a linear history in this repo, so it is important to keep your branches up-to-date.
@@ -155,7 +157,7 @@ A review of each pull request is recorded by `code_health/review_stamp.sh`, as a
 
 The other rules of a change are these:
 
-- `main` is the only long-lived branch (GitHub Flow). A release is a tag on `main`.
+- `main` is the only long-lived branch (GitHub Flow). A release is a tag on `main`. The one exception is `decisions-and-research`, which holds the decision records in `docs/adr/` and the research notes in `research/`. It takes each change of `main`, and it never merges into `main`. The `land-work` skill gives the steps to add a record.
 - Name a branch for its feature, with a prefix that says what the branch does, for example `feat-concentration-limit`: `feat-` for a feature or an ergonomics change, `fix-` for the fix of a defect, `perf-` for a performance change, `docs-` for the docs alone, `tool-` for CI and tooling, `sweep-<map>-` for a batch of the sweep tickets of a child map, and `map-<map>-` for the branch of a map. A branch that holds research alone can take the prefix `research-`. It gets no push checks, and it does not merge into `main`.
 - A push to a branch of this repository with one of these prefixes runs the full CI, and the pull request shows those checks. A merge into `main` waits for them (ADR 0220). A branch with another name gets no push checks, so its pull request cannot merge.
 - A branch of a fork gets no push checks in this repository, so its pull request cannot merge. The maintainer pushes the branch of a fork to a branch here with one of these prefixes, and the pull request from that branch merges.
@@ -175,7 +177,7 @@ differently. **The size ratchet** counts the **code** lines in a file, where a d
 comment line and a blank line are not code. A file's ceiling there is the greater of 500 and the
 number the baseline records for it, so a file under 500 code lines is free to grow and a file over
 500 may fall and may not rise. See
-`docs/adr/0101-the-size-gate-counts-code-lines-and-binds-over-a-threshold.md`.
+[ADR 0101](https://github.com/dcelisgarza/PortfolioOptimisers.jl/blob/decisions-and-research/docs/adr/0101-the-size-gate-counts-code-lines-and-binds-over-a-threshold.md).
 
 When one turns red, the run names every offending file, the metric, the baseline number and the new
 one. The design picks the route, not the number. Take one of three routes.

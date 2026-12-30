@@ -3,7 +3,7 @@ Parity of the full runs of the Cross-Sectional Factor Prior (#1391, map #1375): 
 walk forward, attribute, the same run through a Pipeline, a hierarchical optimiser, and observed
 factors through the meta-optimisers.
 
-Every stored case under `test/assets/Parity_FullRun_<Case>_<Output>.csv.gz` is an oracle output:
+Every stored case `Parity_FullRun_<Case>_<Output>.csv.gz` is an oracle output:
 
   - `Both` and `UbBoth`: `parity_large_panel()`, a market factor and two passthrough styles at the
     oracle's defaults (as in `test_10d`), `MeanRisk` with the variance, `MaximumUtility(l = 4)`,

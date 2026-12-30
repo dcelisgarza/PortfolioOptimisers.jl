@@ -11,12 +11,16 @@ auto-discovered and executed in its own isolated worker module. Don't add
 setup (the common `using` core and `find_tol`) lives here once rather than being
 duplicated per file. Files still `using` their own rare/heavy deps (StatsPlots,
 GraphRecipes, Pajarito, HiGHS, SCS, Clustering, AverageShiftedHistograms, FLoops).
-See docs/adr/0003-parallelise-test-suite.md.
+See ADR 0003.
 =#
 const init_code = quote
     using Test, PortfolioOptimisers
     using Logging
     using CSV, TimeSeries, DataFrames, StableRNGs, StatsBase, LinearAlgebra
+
+    # `testdata(name)` and `exampledata(name)`, the paths of the files that the tests read. The
+    # path is absolute, because `test/run_files.jl` evaluates this block with no source file.
+    include(joinpath(pkgdir(PortfolioOptimisers), "test", "testdata.jl"))
 
     # Drop `@info` and `@warn` from the default logger, and keep `@error` and above.
     #

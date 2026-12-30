@@ -5,11 +5,9 @@
     using Random: randperm
     rng = StableRNG(123456789)
     rd = prices_to_returns(price_ingestion(PriceIngestion(),
-                                           TimeArray(CSV.File(joinpath(@__DIR__,
-                                                                       "./assets/SP500.csv.gz"));
+                                           TimeArray(CSV.File(exampledata("SP500.csv.gz"));
                                                      timestamp = :Date)[(end - 252):end];
-                                           F = TimeArray(CSV.File(joinpath(@__DIR__,
-                                                                           "./assets/Factors.csv.gz"));
+                                           F = TimeArray(CSV.File(exampledata("Factors.csv.gz"));
                                                          timestamp = :Date)[(end - 252):end]))
     ew = eweights(1:size(rd.X, 1), inv(size(rd.X, 1)); scale = true)
     fw = fweights(rand(rng, size(rd.X, 1)))
@@ -36,7 +34,7 @@
                ShrunkExpectedReturns(; shr = BodnarOkhrinParolya(),
                                      me = SimpleExpectedReturns(; w = ew)),
                EquilibriumExpectedReturns(), ExcessExpectedReturns(; rf = rf)]
-        df = CSV.read(joinpath(@__DIR__, "./assets/expected_returns.csv.gz"), DataFrame)
+        df = CSV.read(testdata("expected_returns.csv.gz"), DataFrame)
         for (i, me) in pairs(mes)
             mu = mean(me, rd.X)
             success = isapprox(vec(mu), df[!, i])
@@ -408,7 +406,7 @@
                                                                       inv(div(size(x, 2),
                                                                               5))),
                                   scaler = (x, y) -> (min(x, y), min(x, y)))]
-        df = CSV.read(joinpath(@__DIR__, "./assets/covariance.csv.gz"), DataFrame)
+        df = CSV.read(testdata("covariance.csv.gz"), DataFrame)
         for (i, ce) in pairs(ces)
             cei = PortfolioOptimisersCovariance(; ce = ce)
             sigma = cov(cei, rd.X'; dims = 2)
@@ -1403,7 +1401,7 @@
                StepwiseRegression(; crit = PValue(; alpha = 1e-15)),
                StepwiseRegression(; crit = PValue(; alpha = 1e-15),
                                   direction = BackwardElimination())]
-        df = CSV.read(joinpath(@__DIR__, "./assets/Regression.csv.gz"), DataFrame)
+        df = CSV.read(testdata("Regression.csv.gz"), DataFrame)
         for (i, re) in pairs(res)
             rr = regression(re, rd)
             if i == 15
@@ -1474,7 +1472,7 @@
     @testset "Coskewness" begin
         skes = [Coskewness(; deviation = FullDeviation()),
                 Coskewness(; deviation = DownsideDeviation())]
-        df = CSV.read(joinpath(@__DIR__, "./assets/coskewness.csv.gz"), DataFrame)
+        df = CSV.read(testdata("coskewness.csv.gz"), DataFrame)
         for (i, ske) in pairs(skes)
             sk, v = coskewness(ske, rd.X'; dims = 2)
             success = isapprox([vec(sk); vec(v)], df[!, i])
@@ -1503,7 +1501,7 @@
     @testset "Cokurtosis" begin
         ktes = [Cokurtosis(; deviation = FullDeviation()),
                 Cokurtosis(; deviation = DownsideDeviation())]
-        df = CSV.read(joinpath(@__DIR__, "./assets/cokurtosis.csv.gz"), DataFrame)
+        df = CSV.read(testdata("cokurtosis.csv.gz"), DataFrame)
         for (i, kte) in pairs(ktes)
             kt = cokurtosis(kte, rd.X'; dims = 2)
             success = isapprox(vec(kt), df[!, i])
@@ -1695,7 +1693,7 @@
                 DistanceDistance(; power = 1, transform = SimpleAbsoluteDistance()),
                 Distance(; power = 1, transform = LogDistance()),
                 DistanceDistance(; power = 1, transform = LogDistance())]
-        df = CSV.read(joinpath(@__DIR__, "./assets/distance1.csv.gz"), DataFrame)
+        df = CSV.read(testdata("distance1.csv.gz"), DataFrame)
         ce = PortfolioOptimisersCovariance()
         for (i, (de, deg)) in enumerate(zip(des, desg))
             d1 = distance(de, ce, rd.X'; dims = 2)
@@ -1763,7 +1761,7 @@
                LowerTailDependenceCovariance(),
                GerberCovariance(; me = CustomValueExpectedReturns()),
                SmythBrobyCovariance(), MutualInformationCovariance(; bins = 3)]
-        df = CSV.read(joinpath(@__DIR__, "./assets/CanonicalDistance.csv.gz"), DataFrame)
+        df = CSV.read(testdata("CanonicalDistance.csv.gz"), DataFrame)
         de = Distance(; transform = CanonicalDistance())
         deg = Distance(; power = 1, transform = CanonicalDistance())
         for (i, ce) in pairs(ces)
@@ -1822,8 +1820,7 @@
             @test isapprox(d6, d1)
         end
 
-        df = CSV.read(joinpath(@__DIR__, "./assets/CanonicalDistanceDistance.csv.gz"),
-                      DataFrame)
+        df = CSV.read(testdata("CanonicalDistanceDistance.csv.gz"), DataFrame)
         de = DistanceDistance(; transform = CanonicalDistance())
         deg = DistanceDistance(; power = 1, transform = CanonicalDistance())
         for (i, ce) in pairs(ces)
@@ -2897,11 +2894,9 @@ end
 @testset "Windowed estimator family" begin
     using Test, PortfolioOptimisers, DataFrames, TimeSeries, CSV, StatsBase, Statistics
     rd = prices_to_returns(price_ingestion(PriceIngestion(),
-                                           TimeArray(CSV.File(joinpath(@__DIR__,
-                                                                       "./assets/SP500.csv.gz"));
+                                           TimeArray(CSV.File(exampledata("SP500.csv.gz"));
                                                      timestamp = :Date)[(end - 252):end];
-                                           F = TimeArray(CSV.File(joinpath(@__DIR__,
-                                                                           "./assets/Factors.csv.gz"));
+                                           F = TimeArray(CSV.File(exampledata("Factors.csv.gz"));
                                                          timestamp = :Date)[(end - 252):end]))
     ew = eweights(1:size(rd.X, 1), inv(size(rd.X, 1)); scale = true)
     win = 1:50

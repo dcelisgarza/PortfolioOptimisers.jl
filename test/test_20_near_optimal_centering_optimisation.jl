@@ -55,8 +55,7 @@
     iv = TimeArray(ts, rand(StableRNG(123), 252, 20))
     ivpa = rand(StableRNG(123), 20)
     rd = prices_to_returns(price_ingestion(PriceIngestion(),
-                                           TimeArray(CSV.File(joinpath(@__DIR__,
-                                                                       "./assets/SP500.csv.gz"));
+                                           TimeArray(CSV.File(exampledata("SP500.csv.gz"));
                                                      timestamp = :Date)[(end - 252):end];
                                            iv = iv, ivpa = ivpa))
     slv = [Solver(; name = :clarabel1, solver = Clarabel.Optimizer,
@@ -94,8 +93,7 @@
     pr = prior(HighOrderPriorEstimator(), rd)
     rf = 4.2 / 100 / 252
     @testset "Unconstrained" begin
-        df = CSV.read(joinpath(@__DIR__, "./assets/NearOptimalCenteringFrontier1.csv.gz"),
-                      DataFrame)
+        df = CSV.read(testdata("NearOptimalCenteringFrontier1.csv.gz"), DataFrame)
         opt = JuMPOptimiser(; pe = pr, slv = slv)
         r = factory(StandardDeviation(), pr)
         res_min = optimise(MeanRisk(; r = r, opt = opt))
@@ -137,8 +135,7 @@
         end
         @test success
 
-        df = CSV.read(joinpath(@__DIR__, "./assets/NearOptimalCenteringFrontier2.csv.gz"),
-                      DataFrame)
+        df = CSV.read(testdata("NearOptimalCenteringFrontier2.csv.gz"), DataFrame)
         opt = JuMPOptimiser(; pe = pr, slv = slv,
                             ret = ArithmeticReturn(;
                                                    settings = JuMPReturnsSettings(;
@@ -198,13 +195,11 @@
     @testset "Constrained" begin
         ivpa = rand(StableRNG(123))
         rd = prices_to_returns(price_ingestion(PriceIngestion(),
-                                               TimeArray(CSV.File(joinpath(@__DIR__,
-                                                                           "./assets/SP500.csv.gz"));
+                                               TimeArray(CSV.File(exampledata("SP500.csv.gz"));
                                                          timestamp = :Date)[(end - 252):end];
                                                iv = iv, ivpa = ivpa))
         pr = prior(HighOrderPriorEstimator(), rd)
-        df = CSV.read(joinpath(@__DIR__, "./assets/NearOptimalCenteringFrontier3.csv.gz"),
-                      DataFrame)
+        df = CSV.read(testdata("NearOptimalCenteringFrontier3.csv.gz"), DataFrame)
         opt = JuMPOptimiser(; pe = pr, slv = reverse(slv))
         r = factory(StandardDeviation(), pr)
         res_min = optimise(MeanRisk(; r = r, opt = opt))
@@ -239,8 +234,7 @@
         end
         @test success
 
-        df = CSV.read(joinpath(@__DIR__, "./assets/NearOptimalCenteringFrontier4.csv.gz"),
-                      DataFrame)
+        df = CSV.read(testdata("NearOptimalCenteringFrontier4.csv.gz"), DataFrame)
         opt = JuMPOptimiser(; pe = pr, slv = reverse(slv),
                             ret = ArithmeticReturn(;
                                                    settings = JuMPReturnsSettings(;
@@ -277,9 +271,7 @@
     end
     @testset "Pareto Surface" begin
         opt = JuMPOptimiser(; pe = pr, slv = slv)
-        df = CSV.read(joinpath(@__DIR__,
-                               "./assets/NearOptimalCenteringParetoSurface1.csv.gz"),
-                      DataFrame)
+        df = CSV.read(testdata("NearOptimalCenteringParetoSurface1.csv.gz"), DataFrame)
         r1 = StandardDeviation(;
                                settings = RiskMeasureSettings(; scale = 2e2,
                                                               ub = Frontier(; N = 3)))
@@ -305,9 +297,7 @@
         min_risk_rt = expected_return(ArithmeticReturn(), res_min.w, pr)
         max_return_rt = expected_return(ArithmeticReturn(), res_max.w, pr)
 
-        df = CSV.read(joinpath(@__DIR__,
-                               "./assets/NearOptimalCenteringParetoSurface2.csv.gz"),
-                      DataFrame)
+        df = CSV.read(testdata("NearOptimalCenteringParetoSurface2.csv.gz"), DataFrame)
         opt = JuMPOptimiser(; pe = pr,
                             ret = ArithmeticReturn(;
                                                    settings = JuMPReturnsSettings(;
@@ -349,9 +339,7 @@
         max_return_rt = expected_return(ArithmeticReturn(), res_max.w, pr)
         drk1 = mean(diff(rk1_min))
         drt = mean(diff(min_risk_rt))
-        df = CSV.read(joinpath(@__DIR__,
-                               "./assets/NearOptimalCenteringParetoSurfaceRetRk.csv.gz"),
-                      DataFrame)
+        df = CSV.read(testdata("NearOptimalCenteringParetoSurfaceRetRk.csv.gz"), DataFrame)
         res3 = optimise(NearOptimalCentring(; obj = MaximumUtility(),
                                             r = StandardDeviation(;
                                                                   settings = RiskMeasureSettings(;
@@ -370,9 +358,7 @@
         end
         @test success
 
-        df = CSV.read(joinpath(@__DIR__,
-                               "./assets/NearOptimalCenteringParetoSurface3.csv.gz"),
-                      DataFrame)
+        df = CSV.read(testdata("NearOptimalCenteringParetoSurface3.csv.gz"), DataFrame)
         opt = JuMPOptimiser(; pe = pr, slv = slv, sca = MaximumScalariser())
         r1 = StandardDeviation(;
                                settings = RiskMeasureSettings(; scale = 2e2,

@@ -3,7 +3,8 @@ name: Ruleset
 # The settings of `main` live outside the tree, so a change to one leaves no diff. The live ruleset
 # asked for a current base, which ADR 0220 and ADR 0240 refuse, and each merge then made the other
 # pull requests run about three hours of CI again. This job compares the ruleset with
-# `.github/rulesets/protect-main.json`, which is the decision. No merge waits for it.
+# `.github/rulesets/protect-main.json`, which is the decision. No merge waits for it. Each other file
+# of that folder is the decision for the ruleset that its `name` gives.
 
 on:
   schedule:
@@ -23,7 +24,7 @@ permissions:
 
 jobs:
   ruleset:
-    name: The ruleset of main agrees with its file
+    name: Each ruleset agrees with its file
     if: github.repository == 'dcelisgarza/PortfolioOptimisers.jl'
     runs-on: ubuntu-latest
     steps:
@@ -34,7 +35,14 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          id="$(gh api "repos/$GH_REPO/rulesets" --jq '.[] | select(.name == "Protect Main") | .id')"
-          [ -n "$id" ] || { echo "::error::There is no ruleset Protect Main."; exit 1; }
-          gh api "repos/$GH_REPO/rulesets/$id" > live.json
-          python3 -I .github/ruleset_check.py .github/rulesets/protect-main.json < live.json
+          gh api "repos/$GH_REPO/rulesets" > rulesets.json
+          rc=0
+          for file in .github/rulesets/*.json; do
+            name="$(jq -r .name "$file")"
+            echo "$name"
+            id="$(jq -r --arg name "$name" '.[] | select(.name == $name) | .id' rulesets.json)"
+            [ -n "$id" ] || { echo "::error::There is no ruleset $name."; rc=1; continue; }
+            gh api "repos/$GH_REPO/rulesets/$id" > live.json
+            python3 -I .github/ruleset_check.py "$file" < live.json || rc=1
+          done
+          exit "$rc"

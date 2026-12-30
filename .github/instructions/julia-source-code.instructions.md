@@ -69,7 +69,7 @@ reaches.
   wrong old rule, is removed and is not kept behind a type. The maintainer ruled this on 2026-12-14
   (#2799, #2809).
 - **An ADR binds by the reason that it states.** When that reason is a definition and not
-  mathematics, correct the ADR in the fix, as `docs/adr/README.md` states. #1908 is the case:
+  mathematics, correct the ADR with the fix, as `docs/adr/README.md` states. #1908 is the case:
   `RateRadius` and `RateSignificance` read the count of their siblings, against an amendment of
   ADR 0138.
 - **Ask the maintainer only when the mathematics and the precedents leave two designs open.**
@@ -83,7 +83,7 @@ These three abstract hierarchies are the base of the library. A correct design k
   - An estimator faces the user. It holds algorithms, other estimators, or both, as fields.
   - An estimator is the entry point of a computation. Every high-level API function accepts an estimator.
   - An estimator can read data, such as a returns matrix, and give results or transformed data.
-  - **An estimator never holds a Result in a field.** The type bound of the field enforces the rule, not a check at run time. Put precomputed structure on the Result type. A Partial Fit State is the one exception: a Result that no consumer reads, held in a field bound to `Option{<:AbstractPartialFitState}`. That bound is the enforcement, and it still refuses every other Result ([ADR 0106](../../docs/adr/0106-a-partial-fit-state-is-the-one-result-an-estimator-holds.md)).
+  - **An estimator never holds a Result in a field.** The type bound of the field enforces the rule, not a check at run time. Put precomputed structure on the Result type. A Partial Fit State is the one exception: a Result that no consumer reads, held in a field bound to `Option{<:AbstractPartialFitState}`. That bound is the enforcement, and it still refuses every other Result ([ADR 0106](https://github.com/dcelisgarza/PortfolioOptimisers.jl/blob/decisions-and-research/docs/adr/0106-a-partial-fit-state-is-the-one-result-an-estimator-holds.md)).
   - Example: `Covariance`, `EmpiricalPrior`, `Denoise`.
 
 - **Algorithms** (`<: AbstractAlgorithm`):
@@ -274,7 +274,7 @@ end
   function foo(x::Option{<:VecNum} = nothing) ...
   ```
 
-  `nothing` spells a skipped procedure or a trivial default, never a data-less singleton type. [ADR 0222](../../docs/adr/0222-a-type-is-kept-by-default-and-nothing-spells-a-skipped-procedure.md) owns that rule, and the rule that keeps every other type by default.
+  `nothing` spells a skipped procedure or a trivial default, never a data-less singleton type. [ADR 0222](https://github.com/dcelisgarza/PortfolioOptimisers.jl/blob/decisions-and-research/docs/adr/0222-a-type-is-kept-by-default-and-nothing-spells-a-skipped-procedure.md) owns that rule, and the rule that keeps every other type by default.
 
 - **Absent data is `nothing`, not an empty object.** A slot that holds no data takes `nothing`, not a result or a carrier whose every field is `nothing`. A solve on a precomputed prior holds no returns data, so it passes `rd = nothing`, and its Resolved Constraint Block holds `rd = nothing` (#2823). A reader of the slot takes a method on `Nothing`, or the `Option` bound where it only passes the slot on. A reader of a field of the slot reads it through an accessor with a method on `Nothing`, such as `returns_matrix(rd)` or `returns_asset_names(rd)`, so it tests one value and not the slot and its field in one condition (#2888).
 
@@ -487,7 +487,7 @@ flag itself, as `n - corrected`. It keeps the name `corrected`, because it reads
 estimator whose batch path delegates. One field cannot carry two names.
 
 Each site writes the default of its keyword, and that default is the decision of the site.
-[ADR 0087](../../docs/adr/0087-one-written-bias-correction-default-not-the-upstream-one.md) fixes
+[ADR 0087](https://github.com/dcelisgarza/PortfolioOptimisers.jl/blob/decisions-and-research/docs/adr/0087-one-written-bias-correction-default-not-the-upstream-one.md) fixes
 `corrected = true`.
 
 ## A Returns Result drops no field that the mathematics lets it carry
@@ -504,13 +504,13 @@ that it was dropped.
   fits on, such as `x_src`, never rebuilds the `ReturnsResult`. Each reader holds its own `x_src`
   field and reads `benchmark_relative_returns(rd, x_src)`, a matrix, so `rd` keeps its raw `X`
   and `B`, and no reader subtracts twice. A reader that a change adds holds an `x_src` field too
-  ([ADR 0211](../../docs/adr/0211-each-reader-of-the-returns-states-its-own-source.md)).
+  ([ADR 0211](https://github.com/dcelisgarza/PortfolioOptimisers.jl/blob/decisions-and-research/docs/adr/0211-each-reader-of-the-returns-states-its-own-source.md)).
 - **Refuse by name where a field cannot travel.** A fold that holds numbers alone refuses `iv` with
   an error that names it. A silent drop is never correct.
 - **Refuse a source that needs a field the data does not carry.** `x_src = ExcessSource()` on
   returns with no `B` is an `ArgumentError`, not a pass-through.
 
-[ADR 0204](../../docs/adr/0204-a-returns-result-drops-no-field-that-the-mathematics-lets-it-carry.md)
+[ADR 0204](https://github.com/dcelisgarza/PortfolioOptimisers.jl/blob/decisions-and-research/docs/adr/0204-a-returns-result-drops-no-field-that-the-mathematics-lets-it-carry.md)
 owns the rule.
 
 ## Union Type Aliases and Dispatch Groups
@@ -522,7 +522,7 @@ const AbstractLowOrderPriorEstimator_Asset_AssetFactor = Union{AbstractLowOrderP
                                                               AbstractLowOrderPriorEstimator_AssetFactor}
 ```
 
-The alias saves a copy of each method definition. Where the members are all the subtypes of one abstract type, dispatch on that abstract type instead, as [ADR 0222](../../docs/adr/0222-a-type-is-kept-by-default-and-nothing-spells-a-skipped-procedure.md) § *An abstract type, not a `Union` of its members* states. A union alias is a **dispatch alias**, and its docstring states what the alias groups and why the group exists. [`julia-docstrings.instructions.md`](julia-docstrings.instructions.md) § *Section Structure for Aliases* states which sections that docstring carries, and it is the Authority for that rule.
+The alias saves a copy of each method definition. Where the members are all the subtypes of one abstract type, dispatch on that abstract type instead, as [ADR 0222](https://github.com/dcelisgarza/PortfolioOptimisers.jl/blob/decisions-and-research/docs/adr/0222-a-type-is-kept-by-default-and-nothing-spells-a-skipped-procedure.md) § *An abstract type, not a `Union` of its members* states. A union alias is a **dispatch alias**, and its docstring states what the alias groups and why the group exists. [`julia-docstrings.instructions.md`](julia-docstrings.instructions.md) § *Section Structure for Aliases* states which sections that docstring carries, and it is the Authority for that rule.
 
 ## Docstrings
 

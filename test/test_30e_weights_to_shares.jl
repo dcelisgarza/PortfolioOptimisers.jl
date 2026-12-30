@@ -55,8 +55,10 @@ struct NoFoldEx <: PortfolioOptimisers.FLoops.Transducers.Executor end
         fa = fieldnames(FiniteAllocationInput)
         tys = NamedTuple{fa}(Base.tail(fieldtypes(typed(FiniteAllocationInput, length(fa)).sig)))
         m = typed(WeightsToShares, length(fs) + 3)
+        # The cash before the trade also takes the rule that reads the cash of the step.
+        bound(f) = f === :prev_cash ? Union{tys[f], SameAsCounterpart} : tys[f]
         @test fieldtypes(m.sig)[3:(end - 2)] ==
-              Tuple(Union{tys[f], TimeDependent} for f in fs)
+              Tuple(Union{bound(f), TimeDependent} for f in fs)
         @test tys.cash === Number && tys.imsk === Union{Nothing, BitVector}
         @test_throws DomainError WeightsToShares(; cash = 0.0)
         @test_throws DomainError WeightsToShares(; prev_cash = -1.0)
@@ -70,6 +72,30 @@ struct NoFoldEx <: PortfolioOptimisers.FLoops.Transducers.Executor end
         @test po.time_dependent_field_defaults(WeightsToShares(;
                                                                cash = TimeDependent([1.0]))).prev_cash ==
               1e6
+    end
+
+    @testset "the cash before the trade follows the cash under the rule" begin
+        same = SameAsCounterpart()
+        fees = Fees(; tn = Turnover(; w = fill(0.25, N), val = 0.05))
+        opt = InverseVolatility()
+        shares(s) = fit(Pipeline(; steps = (PricesToReturns(), opt, s)), pr).ctx.allocation
+        rule = WeightsToShares(; cash = 1e4, prev_cash = same, fees = fees)
+        a, b = shares(rule), shares(WeightsToShares(; cash = 1e4, fees = fees))
+        @test (a.shares, a.cash) == (b.shares, b.cash)
+        # A rebuild with another cash moves both under the rule, and leaves a copy.
+        moved = po.rebuild_struct(rule, (; cash = 5e4))
+        a, b = shares(moved), shares(WeightsToShares(; cash = 5e4, fees = fees))
+        @test (a.shares, a.cash) == (b.shares, b.cash)
+        copied = po.rebuild_struct(WeightsToShares(; cash = 1e4, fees = fees),
+                                   (; cash = 5e4))
+        @test copied.prev_cash == 1e4
+        @test shares(copied).cash != a.cash
+        # The view of a universe step and a schedule of the cash keep the rule.
+        @test po.pipeline_step_view(rule, 1:N, nothing).prev_cash === same
+        td = WeightsToShares(; cash = TimeDependent([1e4, 2e4]; default = 3e4),
+                             prev_cash = same)
+        @test po.reset_time_dependent_step(td).prev_cash === same
+        @test_throws r"cash" WeightsToShares(; cash = same)
     end
 
     @testset "the allocation equals the allocation by hand" begin

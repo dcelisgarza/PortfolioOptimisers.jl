@@ -4,9 +4,9 @@ name: Closed branch
 # about three hours, and the runs of three merged branches held slots while 31 runs waited. The push
 # to `main` tests the tree of the merge, so the runs of the branch tell nothing more.
 #
-# `main` is the only long-lived branch (ADR 0240), so each other branch of this repository is the
-# branch of a pull request, also a map or a batch of the sweep. A newer push cancels the runs of an
-# old head too (ADR 0220).
+# `main` is the only long-lived branch that takes work, and `decisions-and-research` has no pull
+# request (ADR 0240). So each other branch of this repository is the branch of a pull request, also a
+# map or a batch of the sweep. A newer push cancels the runs of an old head too (ADR 0220).
 
 on:
   pull_request:
