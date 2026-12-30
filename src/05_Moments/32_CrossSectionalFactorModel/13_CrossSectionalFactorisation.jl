@@ -1232,10 +1232,9 @@ end
                               alg::AbstractCrossSectionalSolveAlgorithm, D::MatNum,
                               Q::MatNum) -> Nothing
     cross_sectional_shared_qr(h1::Nothing, dc::Nothing,
-                              alg::Union{UncheckedSolve, MinimumNormSolve,
-                                         PseudoInverseFallback, RankDeficiencyRefusal,
-                                         DependentColumnDrop}, D::MatNum,
-                              Q::MatNum) -> ScaledDesignQR
+                              alg::Union{UncheckedSolve, PseudoInverseFallback,
+                                         RankDeficiencyRefusal, DependentColumnDrop},
+                              D::MatNum, Q::MatNum) -> ScaledDesignQR
     cross_sectional_shared_qr(h1, dc, alg::AbstractCrossSectionalSolveAlgorithm, D::MatNum,
                               Q::MatNum) -> ScaledDesignQR
 
@@ -1274,9 +1273,9 @@ function cross_sectional_shared_qr(::Nothing, ::Nothing,
     return nothing
 end
 function cross_sectional_shared_qr(::Nothing, ::Nothing,
-                                   ::Union{UncheckedSolve, MinimumNormSolve,
-                                           PseudoInverseFallback, RankDeficiencyRefusal,
-                                           DependentColumnDrop}, D::MatNum, Q::MatNum)
+                                   ::Union{UncheckedSolve, PseudoInverseFallback,
+                                           RankDeficiencyRefusal, DependentColumnDrop},
+                                   D::MatNum, Q::MatNum)
     return cross_sectional_qr(D, nothing, Q)
 end
 function cross_sectional_shared_qr(::Any, ::Any, ::AbstractCrossSectionalSolveAlgorithm,

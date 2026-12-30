@@ -151,17 +151,16 @@ end
         for Zc in (Z, Zd), intercept in (false, true),
             alg in
             (PseudoInverseFallback(), DependentColumnDrop(), RankDeficiencyRefusal(),
-             UncheckedSolve(), MinimumNormSolve()),
+             UncheckedSolve()),
             mk in (a -> CrossSectionalLinearRegression(; solve = a, intercept = intercept),
                    a -> CrossSectionalTargetRegression(; solve = a, intercept = intercept),
                    a -> CrossSectionalTargetRegression(; target = GeneralisedLinearModel(),
                                                        solve = a, intercept = intercept))
 
-            # The target refuses `MinimumNormSolve`, and a rank-deficient design refuses under
-            # `RankDeficiencyRefusal`. Unchecked, the pivot of `GLM` drops the dependent
-            # column, and the fit of `GLM` counts the rank that the pivot keeps.
-            if (mk(PseudoInverseFallback()) isa CrossSectionalTargetRegression &&
-                alg isa MinimumNormSolve) || (Zc === Zd && alg isa RankDeficiencyRefusal)
+            # A rank-deficient design refuses under `RankDeficiencyRefusal`. Unchecked, the pivot
+            # of `GLM` drops the dependent column, and the fit of `GLM` counts the rank that the
+            # pivot keeps.
+            if Zc === Zd && alg isa RankDeficiencyRefusal
                 continue
             end
             cre = mk(alg)
@@ -505,8 +504,8 @@ end
         w = fill(1.0, 12)
         tgt = PO.factory(LinearModel(), PO.StatsBase.aweights(w))
         obs = (; A = A, y = y, D = A, t = 1, F = nothing)
-        for alg in (UncheckedSolve(), MinimumNormSolve(), PseudoInverseFallback(),
-                    DependentColumnDrop(), NormalEquationsSolve())
+        for alg in (UncheckedSolve(), PseudoInverseFallback(), DependentColumnDrop(),
+                    NormalEquationsSolve())
             @test PO.cross_sectional_solve(alg, A, y, 1) isa PO.CrossSectionalSolveResult
         end
         for alg in (UncheckedSolve(), PseudoInverseFallback(), DependentColumnDrop(),
@@ -530,7 +529,7 @@ end
 
     @testset "The units and the size of a cross-section do not move the rank (#3192)" begin
         solves = (PseudoInverseFallback(), RankDeficiencyRefusal(), UncheckedSolve(),
-                  MinimumNormSolve(), DependentColumnDrop(), NormalEquationsSolve())
+                  DependentColumnDrop(), NormalEquationsSolve())
         relerr(a, b) = maximum(abs.((a .- b) ./ b))
         # A design of full rank keeps its rank and its digits in every unit of a column, the
         # squares of whose norm leave the range of the type among them. The oracle is the
@@ -598,8 +597,7 @@ end
         g = (Db' * Db) \ (Db' * big.(yw))
         z = [1, -1, -1, 0]
         fb = [g[1], g[2], 0, g[3]] .- z .* (g[1] - g[2]) ./ 3
-        for alg in (PseudoInverseFallback(), UncheckedSolve(), MinimumNormSolve(),
-                    NormalEquationsSolve())
+        for alg in (PseudoInverseFallback(), UncheckedSolve(), NormalEquationsSolve())
             fit = PO.cross_sectional_solve(alg, D, yw, 1)
             @test fit.f ≈ fb rtol = 1e-9
             @test fit.edof == 57

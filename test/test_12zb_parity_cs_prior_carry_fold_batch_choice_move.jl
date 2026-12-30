@@ -178,12 +178,11 @@ end
             @test same(e2[1:size(e1, 1), :], e1)
             @test same(sb[2].pe.cache.W[1:size(e1, 1), :], sb[1].pe.cache.W)
         end
-        # The two solve rules that the loop above leaves out, and a Return Forecast that fits
-        # nothing, fold a move the same way.
-        for cfg in ((; style...,
-                     cre = CrossSectionalLinearRegression(; solve = MinimumNormSolve())),
-                    (; style..., cre = CrossSectionalLinearRegression(; solve = UncheckedSolve())),
-                    (; grid_config("FcCustom", rd)..., families = ["style" => nothing]))
+        # `UncheckedSolve()`, and a Return Forecast that fits nothing, fold a move the same
+        # way.
+        for cfg in
+            ((; style..., cre = CrossSectionalLinearRegression(; solve = UncheckedSolve())),
+             (; grid_config("FcCustom", rd)..., families = ["style" => nothing]))
             pe = CrossSectionalFactorPrior(; lambda = 1, cfg...)
             sb = stream(pe)
             @test [dropped(x.pr) for x in sb] == [["style1"], ["style2"], ["style2"]]

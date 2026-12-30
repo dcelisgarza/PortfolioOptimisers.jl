@@ -5,7 +5,7 @@ Abstract supertype for all cross-sectional solve algorithm types.
 
 A member decides what [`CrossSectionalLinearRegression`](@ref) and [`CrossSectionalTargetRegression`](@ref) do when the weighted design of an observation is rank deficient. The members differ in whether a rank test runs at all, and in what happens when it fails. The choice changes the answer, because Julia's `\\` answers a deficient design in three ways. A **square** design goes to an `LU` factorisation that throws `LinearAlgebra.SingularException` on an exactly zero pivot. A **non-square** one goes to a column-pivoted `QR` whose solve completes the orthogonal factorisation, so it returns the minimum-norm solution and agrees with a pseudo-inverse. A design that is only **nearly** dependent passes the rank test of every member and returns a badly conditioned answer that a pseudo-inverse would truncate.
 
-A member means the same thing under both estimators, so the two give the same factor returns for a least-squares target. [`CrossSectionalTargetRegression`](@ref) refuses [`MinimumNormSolve`](@ref), whose answer on a target is the answer of [`PseudoInverseFallback`](@ref).
+A member means the same thing under both estimators, so the two give the same factor returns for a least-squares target.
 
 All concrete and/or abstract types representing cross-sectional solve algorithms should be subtypes of `AbstractCrossSectionalSolveAlgorithm`.
 
@@ -77,7 +77,6 @@ MySolve()
   - [`PseudoInverseFallback`](@ref)
   - [`RankDeficiencyRefusal`](@ref)
   - [`UncheckedSolve`](@ref)
-  - [`MinimumNormSolve`](@ref)
   - [`DependentColumnDrop`](@ref)
   - [`NormalEquationsSolve`](@ref)
   - [`CrossSectionalLinearRegression`](@ref)
@@ -104,7 +103,6 @@ PseudoInverseFallback()
 
   - [`AbstractCrossSectionalSolveAlgorithm`](@ref)
   - [`RankDeficiencyRefusal`](@ref)
-  - [`MinimumNormSolve`](@ref)
   - [`DependentColumnDrop`](@ref)
   - [`CrossSectionalLinearRegression`](@ref)
   - [`CrossSectionalTargetRegression`](@ref)
@@ -137,7 +135,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Solves a square design with `\\` and no rank test, and every other design at the rank of its factorisation.
 
-A design that is not square takes the answer of [`PseudoInverseFallback`](@ref), so it agrees with [`MinimumNormSolve`](@ref) there. A square design reaches an `LU` factorisation, and an exactly singular one throws `LinearAlgebra.SingularException`. That is the one design on which the member fails.
+A design that is not square takes the answer of [`PseudoInverseFallback`](@ref). A square design reaches an `LU` factorisation, and an exactly singular one throws `LinearAlgebra.SingularException`. That is the one design on which the member fails.
 
 Under [`CrossSectionalTargetRegression`](@ref) the target sees the full design, and its own factorisation decides. `GLM` drops a collinear column by its own pivot and gives it a return of zero, and its pivot need not drop the column that the rank test of [`DependentColumnDrop`](@ref) drops. A factor set that is dependent to rounding alone can pass the pivot of `GLM` and fail its Cholesky factorisation, which throws `LinearAlgebra.PosDefException`. On the carry fold of a [`CrossSectionalFactorPrior`](@ref), a move solves an observation again when [`cross_sectional_rank`](@ref) finds it rank-deficient, so an observation that the pivot of `GLM` drops and the rank test keeps can keep the answer of the old basis.
 
@@ -159,32 +157,11 @@ struct UncheckedSolve <: AbstractCrossSectionalSolveAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Always pseudo-inverts, at the rank of the rank test.
-
-Every observation takes the least-squares solution of least norm, whatever its rank, so one rule gives the factor returns of an observation that lost a factor and of one that did not. It is the most expensive member, because it takes a singular value decomposition of every design of full rank. The decomposition reads the columns at unit norm and drops no direction, so the units of an exposure change no digit of the answer. It parts from [`UncheckedSolve`](@ref) on a square design alone, which `\\` sends to an `LU` factorisation.
-
-[`CrossSectionalTargetRegression`](@ref) refuses it. A target has no pseudo-inverse, and the projection of [`PseudoInverseFallback`](@ref) changes nothing on a design of full rank, so the member would be a second name for that one.
-
-# Examples
-
-```jldoctest
-julia> MinimumNormSolve()
-MinimumNormSolve()
-```
-
-# Related
-
-  - [`AbstractCrossSectionalSolveAlgorithm`](@ref)
-  - [`PseudoInverseFallback`](@ref)
-  - [`CrossSectionalLinearRegression`](@ref)
-"""
-struct MinimumNormSolve <: AbstractCrossSectionalSolveAlgorithm end
-"""
-$(DocStringExtensions.TYPEDEF)
-
 Solves the full-rank design directly, and drops the dependent columns of a rank-deficient one.
 
 The member reads the rank `r` of the weighted design with [`cross_sectional_rank`](@ref). When `r` falls short of the factor count, it keeps the `r` columns that [`cross_sectional_kept_columns`](@ref) names, solves on them, and gives every other factor a return of zero. A design of rank zero gives zero to every factor. The answer is a basic solution, not the answer of least norm. Its fitted values and its residuals are those of [`PseudoInverseFallback`](@ref), and its factor returns are not. The pivot prefers the column of larger weighted norm, so which factor takes zero depends on the scale of the exposures and on the basis of a Factor Family.
+
+Of two columns that tie, the later factor takes zero. A constant exposure beside every level of a category is dependent at every observation, and the last two levels of the pivot tie. The same level can then take zero at every observation. The default [`MaskedUnfittedReturn`](@ref) of a [`CrossSectionalFactorPrior`](@ref) reads each of those returns as a gap, so the level has no moment, and the assets that load on it leave the Investable Mask. Give the category a zero-sum condition through `families`, or take [`UnmaskedUnfittedReturn`](@ref), which reads the return of zero.
 
 The fit marks each dropped factor in the `dc` field of [`CrossSectionalRegression`](@ref). So the t-statistics of [`cross_sectional_regression_t_stats`](@ref) and the standard errors of a factor attribution give a dropped factor no estimation error, and read the kept factors on the columns that the fit solved, rather than the pseudo-inverse of the whole design.
 
@@ -783,7 +760,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - The rules of [`assert_cross_sectional_target_solve`](@ref): `solve` is not [`MinimumNormSolve`](@ref), and under [`PseudoInverseFallback`](@ref) and [`NormalEquationsSolve`](@ref), [`is_basis_invariant`](@ref) answers `true` for `target`.
+  - The rule of [`assert_cross_sectional_target_solve`](@ref): under [`PseudoInverseFallback`](@ref) and [`NormalEquationsSolve`](@ref), [`is_basis_invariant`](@ref) answers `true` for `target`.
 
 # Examples
 
@@ -845,7 +822,6 @@ function CrossSectionalTargetRegression(; target::AbstractRegressionTarget = Lin
     return CrossSectionalTargetRegression(target, solve, intercept, leverage, ex)
 end
 """
-    assert_cross_sectional_target_solve(alg::MinimumNormSolve, tgt::AbstractRegressionTarget)
     assert_cross_sectional_target_solve(alg::Union{PseudoInverseFallback, NormalEquationsSolve},
                                         tgt::AbstractRegressionTarget)
     assert_cross_sectional_target_solve(alg::AbstractCrossSectionalSolveAlgorithm,
@@ -857,9 +833,8 @@ Check that a [`CrossSectionalTargetRegression`](@ref) can solve a rank-deficient
 
 The method that Julia selects is the algorithm.
 
- 1. [`MinimumNormSolve`](@ref) is refused. On a target its answer is the answer of [`PseudoInverseFallback`](@ref).
- 2. [`PseudoInverseFallback`](@ref) is refused when [`is_basis_invariant`](@ref) answers `false` for `tgt`. Its projection keeps the linear predictor of the fit, so it is the answer of least norm only for a target that reads the design through the linear predictor alone. [`NormalEquationsSolve`](@ref) gives a design that fails its test to [`PseudoInverseFallback`](@ref), so the same rule refuses it.
- 3. Every other member passes.
+ 1. [`PseudoInverseFallback`](@ref) is refused when [`is_basis_invariant`](@ref) answers `false` for `tgt`. Its projection keeps the linear predictor of the fit, so it is the answer of least norm only for a target that reads the design through the linear predictor alone. [`NormalEquationsSolve`](@ref) gives a design that fails its test to [`PseudoInverseFallback`](@ref), so the same rule refuses it.
+ 2. Every other member passes.
 
 # Arguments
 
@@ -868,7 +843,6 @@ The method that Julia selects is the algorithm.
 
 # Validation
 
-  - `!isa(alg, MinimumNormSolve)`. Raises an `ArgumentError`.
   - Under [`PseudoInverseFallback`](@ref) and [`NormalEquationsSolve`](@ref), `is_basis_invariant(tgt)`. Raises an `ArgumentError` that names the member and the target.
 
 # Returns
@@ -881,9 +855,6 @@ The method that Julia selects is the algorithm.
   - [`cross_sectional_target_solve`](@ref)
   - [`is_basis_invariant`](@ref)
 """
-function assert_cross_sectional_target_solve(::MinimumNormSolve, ::AbstractRegressionTarget)
-    return throw(ArgumentError("MinimumNormSolve() has no meaning for a regression target: a target has no pseudo-inverse, and the answer of least norm of a target is the answer of PseudoInverseFallback(). Use PseudoInverseFallback()"))
-end
 function assert_cross_sectional_target_solve(alg::Union{PseudoInverseFallback,
                                                         NormalEquationsSolve},
                                              tgt::AbstractRegressionTarget)
@@ -1033,11 +1004,10 @@ The fifth argument is the [`ScaledDesignQR`](@ref) of `A` that [`cross_sectional
 # Algorithm
 
  1. [`UncheckedSolve`](@ref) returns `A \\ y` for a square `A`, with no rank test. A square `A` that `\\` solves has full rank. Every other `A` takes the answer of [`PseudoInverseFallback`](@ref).
- 2. [`MinimumNormSolve`](@ref) reads the rank off the [`ScaledDesignQR`](@ref) of `A`. At full rank it applies the pseudo-inverse of the scaled design, with no truncation, and divides each coefficient by the norm of its column. Otherwise it returns [`cross_sectional_minimum_norm`](@ref).
- 3. [`PseudoInverseFallback`](@ref) takes the [`ScaledDesignQR`](@ref) of `A` and reads [`cross_sectional_rank`](@ref) off it. It returns [`cross_sectional_full_solve`](@ref) through the same factorisation when the rank equals the factor count, and [`cross_sectional_minimum_norm`](@ref) through it otherwise.
- 4. [`RankDeficiencyRefusal`](@ref) takes the same factorisation, refuses a rank-deficient `A` with [`assert_cross_sectional_rank`](@ref), and returns [`cross_sectional_full_solve`](@ref) otherwise.
- 5. [`DependentColumnDrop`](@ref) takes the same factorisation and reads the rank off it. It returns [`cross_sectional_full_solve`](@ref) when the rank equals the factor count, and the answer of [`cross_sectional_column_drop`](@ref) on the same factorisation otherwise.
- 6. [`NormalEquationsSolve`](@ref) takes the pivoted Cholesky factorisation of the Gram matrix of `A` through [`cross_sectional_gram_factor`](@ref). It solves the normal equations through it with [`cross_sectional_normal_solve`](@ref) when the factorisation passes the test of the member, with a count of `size(A, 1) - size(A, 2)`. Otherwise it returns the answer of [`PseudoInverseFallback`](@ref), which reads `F` and `ws`. Its own solve reads no `QR`.
+ 2. [`PseudoInverseFallback`](@ref) takes the [`ScaledDesignQR`](@ref) of `A` and reads [`cross_sectional_rank`](@ref) off it. It returns [`cross_sectional_full_solve`](@ref) through the same factorisation when the rank equals the factor count, and [`cross_sectional_minimum_norm`](@ref) through it otherwise.
+ 3. [`RankDeficiencyRefusal`](@ref) takes the same factorisation, refuses a rank-deficient `A` with [`assert_cross_sectional_rank`](@ref), and returns [`cross_sectional_full_solve`](@ref) otherwise.
+ 4. [`DependentColumnDrop`](@ref) takes the same factorisation and reads the rank off it. It returns [`cross_sectional_full_solve`](@ref) when the rank equals the factor count, and the answer of [`cross_sectional_column_drop`](@ref) on the same factorisation otherwise.
+ 5. [`NormalEquationsSolve`](@ref) takes the pivoted Cholesky factorisation of the Gram matrix of `A` through [`cross_sectional_gram_factor`](@ref). It solves the normal equations through it with [`cross_sectional_normal_solve`](@ref) when the factorisation passes the test of the member, with a count of `size(A, 1) - size(A, 2)`. Otherwise it returns the answer of [`PseudoInverseFallback`](@ref), which reads `F` and `ws`. Its own solve reads no `QR`.
 
 # Arguments
 
@@ -1070,19 +1040,6 @@ function cross_sectional_solve(::UncheckedSolve, A::MatNum, y::VecNum, t::Intege
         return CrossSectionalSolveResult(A \ y, size(A, 1) - size(A, 2))
     end
     return cross_sectional_solve(PseudoInverseFallback(), A, y, t, F, ws)
-end
-function cross_sectional_solve(::MinimumNormSolve, A::MatNum, y::VecNum, ::Integer,
-                               F = nothing, ws::NamedTuple = (;))
-    F = cross_sectional_qr(A, F)
-    r = cross_sectional_rank(A; F = F)
-    f = if r == size(A, 2)
-        # The rank test decides, so the pseudo-inverse truncates nothing.
-        LinearAlgebra.pinv(A ./ transpose(F.norms); rtol = 0) * y ./ F.norms
-    else
-        c = cross_sectional_rotated_target(F, y, get(ws, :b, nothing))
-        cross_sectional_minimum_norm(F, r, c)
-    end
-    return CrossSectionalSolveResult(f, size(A, 1) - r)
 end
 function cross_sectional_solve(::PseudoInverseFallback, A::MatNum, y::VecNum, ::Integer,
                                F = nothing, ws::NamedTuple = (;))
@@ -1340,8 +1297,6 @@ The count is [`residual_count`](@ref) of the fitted target and the design that i
  4. [`NormalEquationsSolve`](@ref) tests `D` through [`cross_sectional_gram_factor`](@ref). It fits `tgt` to `A` and `y` when `D` passes, so the target factorises its own Gram matrix, and it takes the answer of [`PseudoInverseFallback`](@ref) otherwise.
 
 A member that takes a `QR` of `D` reads `F` of `obs` when the regression already took it. So every member but [`UncheckedSolve`](@ref) and [`NormalEquationsSolve`](@ref) fits a basis-invariant target at the rank and at the precision of `D`, which the fit of [`CrossSectionalLinearRegression`](@ref) reads too.
-
-The constructor of [`CrossSectionalTargetRegression`](@ref) refuses [`MinimumNormSolve`](@ref), so no method takes it.
 
 # Arguments
 
@@ -1975,8 +1930,8 @@ end
 
 export CrossSectionalRegression, CrossSectionalLinearRegression,
        CrossSectionalTargetRegression, PseudoInverseFallback, RankDeficiencyRefusal,
-       UncheckedSolve, MinimumNormSolve, DependentColumnDrop, NormalEquationsSolve,
-       ZeroUnseenMember, SolvedUnseenMember, cross_sectional_regression
+       UncheckedSolve, DependentColumnDrop, NormalEquationsSolve, ZeroUnseenMember,
+       SolvedUnseenMember, cross_sectional_regression
 # The `# Interfaces` section of the solve algorithm tells an implementer to count the rank of
 # its fit with `cross_sectional_rank` (#1900), so the helper is `public` too.
 public AbstractUnseenMemberRule, AbstractCrossSectionalSolveAlgorithm,
