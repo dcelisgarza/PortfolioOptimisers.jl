@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.6"
 julia_syntax = "1.0.2"
-commit = "b13564a78f"
+commit = "488ce274b8"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 144 }
@@ -504,7 +504,7 @@ commit = "b13564a78f"
 "src/18_ExpectedReturns/06_DoubleBootstrap.jl" = { code = 306 }
 "src/19_FactorAttribution/01_FactorAttribution_a.jl" = { code = 483 }
 "src/19_FactorAttribution/01_FactorAttribution_b.jl" = { code = 55 }
-"src/19_FactorAttribution/02_FactorAttributionRealised.jl" = { code = 498 }
+"src/19_FactorAttribution/02_FactorAttributionRealised.jl" = { code = 497 }
 "src/19_FactorAttribution/03_FactorAttributionRealisedMethods.jl" = { code = 376 }
 "src/20_AssetSelection.jl" = { code = 326 }
 "src/21_Pipeline/01_Base_Pipeline.jl" = { code = 263 }
