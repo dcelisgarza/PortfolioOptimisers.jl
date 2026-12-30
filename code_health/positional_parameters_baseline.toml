@@ -139,6 +139,7 @@ RiskTrackingRiskMeasure = { 3 = ["r"], 4 = ["tracking"] }
 RobustExpectedReturns = { 1 = ["ce"] }
 RollingLogReturn = { 5 = ["cache"] }
 ScaleCeiling = { 1 = ["head"] }
+ScaledDesignQR = { 1 = ["qr"] }
 ScheduledOnlineEstimator = { 1 = ["est"] }
 SchurComplementHierarchicalRiskParity = { 2 = ["ser"], 3 = ["params"] }
 SchurComplementHierarchicalRiskParityResult = { 3 = ["ser"] }

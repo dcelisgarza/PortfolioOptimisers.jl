@@ -1921,15 +1921,16 @@ struct BareTestRegression <: PortfolioOptimisers.AbstractCrossSectionalRegressio
             @test zero_design.eps == Xc
         end
         # The projection on its own keeps the linear predictor, and lands on the answer of
-        # the pseudo-inverse. At rank zero it returns its argument.
+        # the pseudo-inverse. At rank zero it is zero, as the fit that it reads is.
         D = Zd[:, :, 1] .* sqrt.(Wc[1, :])
-        r = PortfolioOptimisers.cross_sectional_rank(D)
+        F = PortfolioOptimisers.cross_sectional_qr(D, nothing)
+        r = PortfolioOptimisers.cross_sectional_rank(D; F = F)
         f = randn(StableRNG(1625), size(D, 2))
-        p = PortfolioOptimisers.cross_sectional_row_space(f, D, r)
+        p = PortfolioOptimisers.cross_sectional_row_space(f, F, r)
         @test D * p ≈ D * f
         @test p ≈ LinearAlgebra.pinv(D) * (D * f)
         @test norm(p) < norm(f)
-        @test PortfolioOptimisers.cross_sectional_row_space(f, D, 0) === f
+        @test all(iszero, PortfolioOptimisers.cross_sectional_row_space(f, F, 0))
     end
 
     @testset "The solve algorithm of a target (#1625)" begin

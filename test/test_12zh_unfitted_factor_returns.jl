@@ -94,9 +94,12 @@ end
                                              rtol = 1e-12),
                        ((p.f_pr.mu, q.mu), (p.f_pr.sigma, q.sigma)))
         end
-        for alg in (DependentColumnDrop(), PseudoInverseFallback())
-            pm = fit(csp(; alg = alg, factors = dlf, families = nothing, lambda = 1.0))
-            pu = fit(csp(; alg = alg, factors = dlf, families = nothing, lambda = 1.0,
+        # Beside the market, `DependentColumnDrop()` drops one level at every observation, so
+        # its case leaves the market out: it drops the level of Utilities after the delisting.
+        for (alg, fs) in
+            ((DependentColumnDrop(), dlf[2:3]), (PseudoInverseFallback(), dlf))
+            pm = fit(csp(; alg = alg, factors = fs, families = nothing, lambda = 1.0))
+            pu = fit(csp(; alg = alg, factors = fs, families = nothing, lambda = 1.0,
                          ufmask = UnmaskedUnfittedReturn()))
             f = pm.rr.csr.f
             uf = pm.rr.csr.uf
@@ -122,11 +125,31 @@ end
         @test all(isfinite, d[setdiff(eachindex(d), k)])
     end
 
+    @testset "A level that the drop takes at every observation has no moment (#3192)" begin
+        # The market is the sum of the levels, and the last two levels of the pivot tie. The
+        # later one goes at every observation, so the factor prior has no return of it. Its
+        # assets have no moment under the mask, and the return of zero under the other rule.
+        pan = po.port_opt_view(dl, :, setdiff(axes(dl.X, 2), 3))
+        base = (; alg = DependentColumnDrop(), factors = dlf, families = nothing)
+        pm = fit(csp(; base...), pan)
+        T = size(pm.rr.csr.f, 1)
+        gone = findall(==(T), vec(count(pm.rr.csr.dc; dims = 1)))
+        @test pm.rr.nf[gone] == ["industry=Software", "industry=Utilities"]
+        on = vec(any(!iszero, pm.rr.M[:, gone]; dims = 2))
+        @test count(on) == 19
+        @test isnan.(pm.mu) == on
+        pu = fit(csp(; base..., ufmask = UnmaskedUnfittedReturn()), pan)
+        @test all(isfinite, pu.mu)
+        # A zero-sum condition on the industries leaves the design at full rank.
+        pf = fit(csp(; base..., families = ["industry" => nothing]), pan)
+        @test all(isfinite, pf.mu)
+    end
+
     @testset "The matrix processing reads the gaps that the factor prior reads (#2467)" begin
         # Each route of the fit gives `f_mp` the factor returns with the gaps of the mark,
         # which `pe` reads. Before #2467, `f_mp` read the stated values.
         seen = SeenFactorSample(Ref(zeros(0, 0)))
-        pe = CrossSectionalFactorPrior(; factors = dlf, min_assets = 5, pe = GRID_PE,
+        pe = CrossSectionalFactorPrior(; factors = dlf[2:3], min_assets = 5, pe = GRID_PE,
                                        f_mp = MatrixProcessing(; custom = seen),
                                        cre = CrossSectionalLinearRegression(;
                                                                             solve = DependentColumnDrop()))

@@ -1,4 +1,49 @@
 """
+$(DocStringExtensions.TYPEDEF)
+
+Holds the column-pivoted `QR` of a weighted design whose columns are scaled to unit norm, with the norms.
+
+[`cross_sectional_regression`](@ref) takes it once for each observation. The rank test, the leverage check, the solve and the mark of the dropped columns all read it. A solve algorithm of a caller reads it as the fifth argument of [`cross_sectional_solve`](@ref), or as the field `F` of the observation of [`cross_sectional_target_solve`](@ref). The unit of an exposure multiplies the norm of its column alone, so the factorisation and its rank do not depend on the units.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\mathbf{D} &= \\mathbf{S} \\, \\mathrm{diag}(\\boldsymbol{s})\\,, &
+s_{k} &= \\lVert \\boldsymbol{d}_{k} \\rVert_{2}\\,, &
+\\mathbf{S} \\mathbf{\\Pi} &= \\mathbf{Q} \\mathbf{R}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\mathbf{D}``, ``\\boldsymbol{d}_{k}``: Weighted design of one observation, `eligible assets × factors`, and its column ``k``.
+  - ``\\mathbf{S}``: Design with columns of unit norm.
+  - ``\\boldsymbol{s}``: Norms of the columns. The norm of a zero column is stored as one, so its column of ``\\mathbf{S}`` is zero.
+  - ``\\mathbf{\\Pi}``, ``\\mathbf{Q}``, ``\\mathbf{R}``: Column permutation, orthonormal factor and triangular factor of the column-pivoted `QR` of ``\\mathbf{S}``.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Related
+
+  - [`cross_sectional_qr`](@ref)
+  - [`cross_sectional_rank`](@ref)
+  - [`cross_sectional_full_solve`](@ref)
+  - [`cross_sectional_minimum_norm`](@ref)
+"""
+@concrete struct ScaledDesignQR
+    """
+    `qr`: Column-pivoted `QR` of the design with columns of unit norm.
+    """
+    qr
+    """
+    `norms`: Norm of each column of the design, one for a zero column.
+    """
+    norms
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the mask of the eligible assets of one observation whose leverage in the weighted design is one.
@@ -9,8 +54,8 @@ The leverage of row ``i`` is the diagonal entry ``h_{i}`` of the projection onto
 
 ```math
 \\begin{align}
-\\mathbf{D} \\mathbf{\\Pi} &= \\mathbf{Q} \\mathbf{R}\\,, &
-\\mathbf{Q}_{1} &= \\mathbf{D} \\mathbf{\\Pi}_{1} \\mathbf{R}_{11}^{-1}\\,, \\\\
+\\mathbf{D} \\, \\mathrm{diag}(\\boldsymbol{s})^{-1} \\mathbf{\\Pi} &= \\mathbf{Q} \\mathbf{R}\\,, &
+\\mathbf{Q}_{1} &= \\mathbf{D} \\, \\mathrm{diag}(\\boldsymbol{s})^{-1} \\mathbf{\\Pi}_{1} \\mathbf{R}_{11}^{-1}\\,, \\\\
 h_{i} &= \\sum_{j = 1}^{r} \\left(Q_{1}\\right)_{ij}^{2} + \\mathbb{1}_{\\text{intercept}} \\frac{w_{i}}{\\sum_{k} w_{k}}\\,, &
 \\text{mark}_{i} &= 1 - h_{i} \\le \\sqrt{\\epsilon}\\,.
 \\end{align}
@@ -19,7 +64,8 @@ h_{i} &= \\sum_{j = 1}^{r} \\left(Q_{1}\\right)_{ij}^{2} + \\mathbb{1}_{\\text{i
 Where:
 
   - ``\\mathbf{D}``: Weighted design `sqrt.(w) .* A`.
-  - ``\\mathbf{\\Pi}``, ``\\mathbf{Q}``, ``\\mathbf{R}``: Column permutation, orthonormal factor and triangular factor of the column-pivoted `QR` of ``\\mathbf{D}``.
+  - ``\\boldsymbol{s}``: Norms of the columns of ``\\mathbf{D}``.
+  - ``\\mathbf{\\Pi}``, ``\\mathbf{Q}``, ``\\mathbf{R}``: Column permutation, orthonormal factor and triangular factor of [`ScaledDesignQR`](@ref).
   - ``r``: Numerical rank of the design, read as [`cross_sectional_rank`](@ref) reads it.
   - ``\\mathbf{\\Pi}_{1}``, ``\\mathbf{R}_{11}``, ``\\mathbf{Q}_{1}``: The first `r` columns of ``\\mathbf{\\Pi}``, the leading `r × r` block of ``\\mathbf{R}``, and the first `r` columns of ``\\mathbf{Q}``.
   - ``h_{i}``: Leverage of row ``i``.
@@ -45,7 +91,7 @@ The triangular solve for ``\\mathbf{Q}_{1}`` costs about a quarter of the flops 
   - `w::VecNum`: Cross-sectional weights of the eligible assets.
   - `intercept::Bool`: Whether the fit has an intercept.
   - `D::MatNum`: Weighted design `sqrt.(w) .* A`. A caller that weighted the design already passes it.
-  - `F`: Column-pivoted `QR` of `D`, or `nothing` to take it here. The regression passes the factorisation that its solve reads, so the design is factorised once.
+  - `F`: [`ScaledDesignQR`](@ref) of `D`, or `nothing` to take it here. The regression passes the factorisation that its solve reads, so the design is factorised once.
   - `G`: A buffer with the rows and at least the columns of `D` that receives the pivoted columns of the triangular solve, or `nothing` to gather them into a new matrix. The regression passes a buffer of its task.
 
 # Returns
@@ -62,7 +108,7 @@ function cross_sectional_leverage_one(A::MatNum, w::VecNum, intercept::Bool;
                                       D::MatNum = A .* sqrt.(w), F = nothing,
                                       G = nothing)::BitVector
     F = cross_sectional_qr(D, F)
-    r = cross_sectional_rank(D; R = F.R)
+    r = cross_sectional_rank(D; F = F)
     h = cross_sectional_leverage(D, F, r; G = G)
     if intercept && !isempty(w)
         h = h .+ w ./ sum(w)
@@ -72,14 +118,14 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Return the leverage of each row of a weighted design in the span of its columns, read off the column-pivoted `QR` of the design.
+Return the leverage of each row of a weighted design in the span of its columns, read off the [`ScaledDesignQR`](@ref) of the design.
 
 [`cross_sectional_leverage_one`](@ref) states the definition, the triangular solve and the guard on the condition number.
 
 # Arguments
 
   - `D::MatNum`: Weighted design of one observation, `eligible assets × factors`.
-  - `F`: Column-pivoted `QR` of `D`.
+  - `F::ScaledDesignQR`: Column-pivoted `QR` of the scaled `D`.
   - `r::Integer`: Numerical rank of `D`, read by [`cross_sectional_rank`](@ref).
   - `G`: A buffer for the pivoted columns, or `nothing`, as [`cross_sectional_leverage_one`](@ref) states.
 
@@ -93,18 +139,23 @@ Return the leverage of each row of a weighted design in the span of its columns,
   - [`cross_sectional_rank`](@ref)
   - [`cross_sectional_pivot_columns`](@ref)
 """
-function cross_sectional_leverage(D::MatNum, F, r::Integer; G = nothing)::VecNum
-    T = real(eltype(F.R))
+function cross_sectional_leverage(D::MatNum, F::ScaledDesignQR, r::Integer;
+                                  G = nothing)::VecNum
+    R = F.qr.factors
+    T = real(eltype(R))
     if iszero(r)
         return zeros(T, size(D, 1))
     end
-    R = F.R
     Q1 = if abs(R[1, 1]) <= abs(R[r, r]) / sqrt(sqrt(eps(T)))
-        # The gather is a copy of its own, so the division runs in place on it.
-        LinearAlgebra.rdiv!(cross_sectional_pivot_columns(G, D, view(F.p, 1:r)),
-                            LinearAlgebra.UpperTriangular(view(R, 1:r, 1:r)))
+        p = view(F.qr.p, 1:r)
+        # The columns of `D` hold their norms, so the triangle takes them. A scale of a column
+        # changes no digit of the division. The gather is a copy of its own, so the division
+        # runs in place on it.
+        R1 = view(R, 1:r, 1:r) .* transpose(view(F.norms, p))
+        LinearAlgebra.rdiv!(cross_sectional_pivot_columns(G, D, p),
+                            LinearAlgebra.UpperTriangular(R1))
     else
-        F.Q * Matrix{eltype(R)}(LinearAlgebra.I, size(D, 1), r)
+        F.qr.Q * Matrix{eltype(R)}(LinearAlgebra.I, size(D, 1), r)
     end
     return vec(sum(abs2, Q1; dims = 2))
 end
@@ -197,7 +248,7 @@ The method that Julia selects is the algorithm.
   - `t::Integer`: Row of the observation in `h1`.
   - `idx::AbstractVector`: Columns of the eligible assets in `h1`.
   - `D::MatNum`: Weighted design `sqrt.(w) .* A`.
-  - `F`: Column-pivoted `QR` of `D`, as [`cross_sectional_shared_qr`](@ref) returns it.
+  - `F`: [`ScaledDesignQR`](@ref) of `D`, as [`cross_sectional_shared_qr`](@ref) returns it.
   - `G`: A buffer for the pivoted columns, or `nothing`, as [`cross_sectional_leverage_one`](@ref) states.
 
 # Returns
@@ -632,41 +683,87 @@ function cross_sectional_least_squares(::AbstractRegressionTarget)::Bool
     return false
 end
 """
-    cross_sectional_qr(D::MatNum, F::Nothing) -> LinearAlgebra.QRPivoted
+    cross_sectional_qr(D::MatNum, F::Nothing) -> ScaledDesignQR
     cross_sectional_qr(D::MatNum, F) -> typeof(F)
-    cross_sectional_qr(D::MatNum, F::Nothing, Q::MatNum) -> LinearAlgebra.QRPivoted
+    cross_sectional_qr(D::MatNum, F::Nothing, Q::MatNum) -> ScaledDesignQR
 
-Return the column-pivoted `QR` of the weighted design `D`, or the factorisation `F` that the caller already took.
+Return the [`ScaledDesignQR`](@ref) of the weighted design `D`, or the factorisation `F` that the caller already took.
 
 The leverage check, the solve and the mark of the dropped columns of one observation read one factorisation. The first reader that runs takes it, and every later reader receives it.
 
-`LinearAlgebra.qr` copies `D` into a new matrix and factorises the copy in place. With a buffer `Q`, the method copies `D` into `Q` and factorises `Q` in place, which is the same computation, so a loop over observations factorises into one allocation.
+The method writes the scaled columns of `D` into a matrix and factorises that matrix in place. With a buffer `Q`, the matrix is the buffer. The computation is the same, so a loop over observations factorises into one allocation.
 
 # Arguments
 
   - `D::MatNum`: Weighted design of one observation, `eligible assets × factors`.
-  - `F`: Column-pivoted `QR` of `D`, or `nothing`.
+  - `F`: [`ScaledDesignQR`](@ref) of `D`, or `nothing`.
   - `Q::MatNum`: A buffer of the size and the element type of `D`, which receives the factors. The factorisation reads it until the caller writes it again.
 
 # Returns
 
-  - `F`: `LinearAlgebra.qr(D, LinearAlgebra.ColumnNorm())`, or the factorisation that the caller passed.
+  - `F::ScaledDesignQR`: The factorisation and the norms of the columns, or the factorisation that the caller passed.
 
 # Related
 
+  - [`ScaledDesignQR`](@ref)
   - [`cross_sectional_solve`](@ref)
   - [`cross_sectional_leverage_one`](@ref)
   - [`cross_sectional_regression`](@ref)
 """
 function cross_sectional_qr(D::MatNum, ::Nothing)
-    return LinearAlgebra.qr(D, LinearAlgebra.ColumnNorm())
+    # The square root of a norm leaves an integer or a `Rational` type.
+    return cross_sectional_qr(D, nothing, similar(D, typeof(sqrt(one(eltype(D)))), size(D)))
 end
 function cross_sectional_qr(::MatNum, F)
     return F
 end
 function cross_sectional_qr(D::MatNum, ::Nothing, Q::MatNum)
-    copyto!(Q, D)
-    return LinearAlgebra.qr!(Q, LinearAlgebra.ColumnNorm())
+    norms = Vector{real(eltype(Q))}(undef, size(D, 2))
+    for k in axes(D, 2)
+        q = view(Q, :, k)
+        q .= view(D, :, k)
+        norms[k] = cross_sectional_unit_column!(q)
+    end
+    return ScaledDesignQR(LinearAlgebra.qr!(Q, LinearAlgebra.ColumnNorm()), norms)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Divide one column of a weighted design by its norm in place, and return the norm.
+
+# Algorithm
+
+ 1. Take the sum of the squares of the column. When it is in the range of the type, its root is the norm, and the column takes one reciprocal. The two passes cost about a copy of the column.
+ 2. Otherwise the squares overflow or lose digits, so take the norm with `LinearAlgebra.norm`, which scales the entries, and divide each entry.
+ 3. A zero column stays zero, and its norm counts as one.
+
+# Arguments
+
+  - `q::VecNum`: A column of the design, overwritten.
+
+# Returns
+
+  - `s::Real`: The norm of the column, or one for a zero column.
+
+# Related
+
+  - [`cross_sectional_qr`](@ref)
+  - [`ScaledDesignQR`](@ref)
+"""
+function cross_sectional_unit_column!(q::VecNum)
+    T = real(eltype(q))
+    s2 = sum(abs2, q)
+    if floatmin(T) / eps(T) < s2 < typemax(T)
+        s = sqrt(s2)
+        q .*= inv(s)
+        return s
+    end
+    s = LinearAlgebra.norm(q)
+    if iszero(s)
+        return one(T)
+    end
+    q ./= s
+    return s
 end
 """
     cross_sectional_gram_factor(D::MatNum, gram = nothing) -> Option{<:LinearAlgebra.CholeskyPivoted}
@@ -797,31 +894,59 @@ function cross_sectional_normal_solve(C::LinearAlgebra.CholeskyPivoted{T},
     return copy(v)
 end
 """
-    cross_sectional_full_solve(F, A::MatNum, y::VecNum,
-                               b::Option{<:AbstractVector} = nothing) -> VecNum
-    cross_sectional_full_solve(F::LinearAlgebra.QRPivoted{T, <:StridedMatrix}, A::MatNum,
-                               y::AbstractVector{T}, b::Vector{T}) where {T <: LinearAlgebra.BlasFloat}
+    cross_sectional_rotated_target(F::ScaledDesignQR, y::VecNum, b) -> VecNum
+    cross_sectional_rotated_target(F::ScaledDesignQR{<:LinearAlgebra.QRPivoted{T}},
+                                   y::AbstractVector{T}, b::Vector{T}) where {T <: LinearAlgebra.BlasFloat}
         -> VecNum
 
-Return the least-squares answer of a weighted design of full rank, through the column-pivoted `QR` that the caller already took.
-
-`A \\ y` factorises a design that is not square through `LinearAlgebra.qr(A, LinearAlgebra.ColumnNorm())`, so the solve through `F` is the same computation with no second factorisation. A square design takes `A \\ y`, which factorises it by `LU`, so the answer is the one that `A \\ y` gives on every shape.
-
-`F \\ y` copies `y` into a new work vector and solves in place on it. With a work vector `b` of the element type of `F` and `y`, the solve takes the same steps in `b`, so the answer has the same bits and a loop over observations allocates the work vector once.
+Return the weighted target of one observation in the orthonormal basis of the column-pivoted `QR` of its design, ``\\mathbf{Q}^{\\intercal} \\boldsymbol{y}``.
 
 # Algorithm
 
 The method that Julia selects is the algorithm.
 
- 1. No work vector, or one whose element type differs from that of `F` or `y`: return `A \\ y` on a square design and `F \\ y` otherwise.
- 2. A work vector of the element type of a column-pivoted `QR` of BLAS type: on a square design return `A \\ y`. Otherwise zero the entries of `b` past `size(A, 1)` up to `size(A, 2)`, copy `y` into its first entries, solve in place with `LinearAlgebra.ldiv!`, and return the first `size(A, 2)` entries.
+ 1. No work vector, or one whose element type differs from that of `F` or `y`: return the product in a new vector.
+ 2. A work vector of the element type of a `QR` of BLAS type: copy `y` into its first entries, and apply the reflectors in place. The answer has the same bits, and a loop over observations allocates the work vector once.
 
 # Arguments
 
-  - `F`: Column-pivoted `QR` of `A`, as `LinearAlgebra.qr(A, LinearAlgebra.ColumnNorm())` returns it.
+  - `F::ScaledDesignQR`: Column-pivoted `QR` of the scaled design.
+  - `y::VecNum`: Weighted target of the observation.
+  - `b`: A work vector of at least the length of `y`, overwritten, or `nothing`.
+
+# Returns
+
+  - `c::VecNum`: The rotated target, of the length of `y`. Its first `r` entries are the target of a fit of rank `r`.
+
+# Related
+
+  - [`cross_sectional_full_solve`](@ref)
+  - [`cross_sectional_minimum_norm`](@ref)
+"""
+function cross_sectional_rotated_target(F::ScaledDesignQR, y::VecNum, ::Any)::VecNum
+    return F.qr.Q' * y
+end
+function cross_sectional_rotated_target(F::ScaledDesignQR{<:LinearAlgebra.QRPivoted{T}},
+                                        y::AbstractVector{T},
+                                        b::Vector{T})::VecNum where {T <:
+                                                                     LinearAlgebra.BlasFloat}
+    c = view(b, 1:length(y))
+    c .= y
+    return LinearAlgebra.lmul!(F.qr.Q', c)
+end
+"""
+    cross_sectional_full_solve(F::ScaledDesignQR, A::MatNum, y::VecNum, b = nothing) -> VecNum
+
+Return the least-squares answer of a weighted design of full rank, through the factorisation that the caller already took.
+
+The verb solves the triangle of the scaled design, and divides each coefficient by the norm of its column, which gives the answer in the units of the design. The method for `LinearAlgebra.QRPivoted` of `ldiv!` takes a rank test of its own, which counts the smaller dimension. The verb does not call it, so [`cross_sectional_rank`](@ref) is the one rank test of the fit. A square design takes `A \\ y`, which factorises it by `LU`.
+
+# Arguments
+
+  - `F::ScaledDesignQR`: Column-pivoted `QR` of the scaled `A`.
   - `A::MatNum`: Weighted design of one observation, `eligible assets × factors`, of full rank.
   - `y::VecNum`: Weighted target of the observation.
-  - `b`: A work vector of length at least `max(size(A)...)`, overwritten, or `nothing`.
+  - `b`: A work vector, as [`cross_sectional_rotated_target`](@ref) reads it, or `nothing`.
 
 # Returns
 
@@ -831,26 +956,242 @@ The method that Julia selects is the algorithm.
 
   - [`cross_sectional_solve`](@ref)
   - [`cross_sectional_rank`](@ref)
-  - [`cross_sectional_loop_buffers`](@ref)
+  - [`cross_sectional_rotated_target`](@ref)
+  - [`cross_sectional_minimum_norm`](@ref)
 """
-function cross_sectional_full_solve(F, A::MatNum, y::VecNum,
-                                    ::Option{<:AbstractVector} = nothing)::VecNum
-    return size(A, 1) == size(A, 2) ? A \ y : F \ y
-end
-function cross_sectional_full_solve(F::LinearAlgebra.QRPivoted{T, <:StridedMatrix},
-                                    A::MatNum, y::AbstractVector{T},
-                                    b::Vector{T})::VecNum where {T <:
-                                                                 LinearAlgebra.BlasFloat}
-    if size(A, 1) == size(A, 2)
+function cross_sectional_full_solve(F::ScaledDesignQR, A::MatNum, y::VecNum,
+                                    b = nothing)::VecNum
+    K = size(A, 2)
+    if size(A, 1) == K
         return A \ y
     end
-    m, n = size(F)
-    # The steps of `F \ y`: the rows of a wide design past `m` start at zero, `y` fills the
-    # first `m`, and `ldiv!` reads and writes only the first `max(m, n)`.
-    fill!(view(b, (m + 1):max(m, n)), zero(T))
-    copyto!(b, 1, y, 1, m)
-    LinearAlgebra.ldiv!(F, b)
-    return b[1:n]
+    R = LinearAlgebra.UpperTriangular(view(F.qr.factors, 1:K, 1:K))
+    c = LinearAlgebra.ldiv!(R, cross_sectional_rotated_target(F, y, b)[1:K])
+    f = similar(c)
+    f[F.qr.p] = c
+    f ./= F.norms
+    return f
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the column-pivoted `QR` of the transposed row factor of a rank-deficient weighted design.
+
+Its first `r` orthonormal columns span the row space of the design.
+
+The first `r` rows of the triangular factor hold the design without the rounding of its dependent columns. With the norms back in place, they are a factor of full row rank in the units of the caller. Every answer that reads this factor is then exact in the rank `r`, in any units.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\mathbf{D} &= \\mathbf{Q}_{1} \\mathbf{B}\\,, &
+\\mathbf{B} &= \\mathbf{R}_{1} \\mathbf{\\Pi}^{\\intercal} \\mathrm{diag}(\\boldsymbol{s})\\,, &
+\\mathbf{B}^{\\intercal} \\mathbf{\\Pi}_{B} &= \\mathbf{Q}_{B} \\mathbf{R}_{B}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\mathbf{Q}_{1}``, ``\\mathbf{R}_{1}``: First `r` columns of the orthonormal factor and first `r` rows of the triangular factor of [`ScaledDesignQR`](@ref). Its permutation is ``\\mathbf{\\Pi}``, and its norms are ``\\boldsymbol{s}``.
+  - ``\\mathbf{B}``: Row factor of the design ``\\mathbf{D}``, `r × factors`.
+  - ``\\mathbf{\\Pi}_{B}``, ``\\mathbf{Q}_{B}``, ``\\mathbf{R}_{B}``: Factors of the answer.
+
+# Arguments
+
+  - `F::ScaledDesignQR`: Column-pivoted `QR` of the scaled design.
+  - `r::Integer`: Rank of the design, read by [`cross_sectional_rank`](@ref), above zero.
+
+# Returns
+
+  - `G::LinearAlgebra.QRPivoted`: The factorisation of ``\\mathbf{B}^{\\intercal}``, `factors × r`.
+
+# Related
+
+  - [`cross_sectional_minimum_norm`](@ref)
+  - [`cross_sectional_coefficient_map`](@ref)
+"""
+function cross_sectional_row_factor(F::ScaledDesignQR, r::Integer)
+    R = F.qr.factors
+    Bt = zeros(eltype(R), length(F.norms), r)
+    # The factors hold the reflectors under the diagonal.
+    for (j, k) in pairs(F.qr.p), i in 1:min(j, r)
+        Bt[k, i] = R[i, j] * F.norms[k]
+    end
+    return LinearAlgebra.qr!(Bt, LinearAlgebra.ColumnNorm())
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the coefficients of least norm that give a rank-deficient weighted design the fitted values `c`.
+
+It is the answer of the pseudo-inverse of the design, truncated at the rank of the fit. It completes the orthogonal factorisation that the caller took, so no singular value decomposition of the design runs. The norm reads the units of the caller, as the pseudo-inverse of the design does.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\boldsymbol{f} &= \\mathbf{B}^{+} \\boldsymbol{c} = \\mathbf{Q}_{B} \\mathbf{R}_{B}^{-\\intercal} \\mathbf{\\Pi}_{B}^{\\intercal} \\boldsymbol{c}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\boldsymbol{f}``: Coefficients of least norm.
+  - ``\\mathbf{B}``, ``\\mathbf{\\Pi}_{B}``, ``\\mathbf{Q}_{B}``, ``\\mathbf{R}_{B}``: Row factor of the design and its factorisation, as [`cross_sectional_row_factor`](@ref) states them.
+  - ``\\boldsymbol{c}``: Fitted values in the basis ``\\mathbf{Q}_{1}``.
+
+# Arguments
+
+  - `F::ScaledDesignQR`: Column-pivoted `QR` of the scaled design.
+  - `r::Integer`: Rank of the design, read by [`cross_sectional_rank`](@ref).
+  - `c::VecNum`: Fitted values in the basis of the `QR`, of length at least `r`. The entries past `r` are not read.
+
+# Returns
+
+  - `f::VecNum`: The coefficients, one for each column. Every entry is zero at rank zero.
+
+# Related
+
+  - [`cross_sectional_row_factor`](@ref)
+  - [`cross_sectional_solve`](@ref)
+  - [`cross_sectional_row_space`](@ref)
+"""
+function cross_sectional_minimum_norm(F::ScaledDesignQR, r::Integer, c::VecNum)::VecNum
+    T = promote_type(eltype(F.norms), eltype(c))
+    f = zeros(T, length(F.norms))
+    if iszero(r)
+        return f
+    end
+    G = cross_sectional_row_factor(F, r)
+    f[1:r] = LinearAlgebra.UpperTriangular(G.R)' \ c[G.p]
+    return G.Q * f
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the map from the rotated target of a weighted design to its coefficients, and a basis of the null space of the design.
+
+The pseudo-inverse of the design at the rank of the fit is the map times ``\\mathbf{Q}_{1}^{\\intercal}``. The inverse of the Gram matrix is the map times its own transpose. A reader of the covariance of the coefficients takes both from the factorisation that the rank test reads. The factorisation reads columns of unit norm, so the unit of an exposure moves no digit of the answer on a design of full rank.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\mathbf{D}^{+} &= \\mathbf{M} \\mathbf{Q}_{1}^{\\intercal}\\,, &
+\\left(\\mathbf{D}^{\\intercal} \\mathbf{D}\\right)^{+} &= \\mathbf{M} \\mathbf{M}^{\\intercal}\\,, &
+\\mathbf{M} &= \\begin{cases} \\mathrm{diag}(\\boldsymbol{s})^{-1} \\mathbf{\\Pi} \\mathbf{R}^{-1} & \\text{if } r = K\\,,\\\\ \\mathbf{Q}_{B} \\mathbf{R}_{B}^{-\\intercal} \\mathbf{\\Pi}_{B}^{\\intercal} & \\text{otherwise}\\,.\\end{cases}
+\\end{align}
+```
+
+Where:
+
+  - ``\\mathbf{D}``: Weighted design of one observation, `eligible assets × factors`.
+  - ``\\mathbf{M}``: The map, `factors × r`.
+  - ``\\boldsymbol{s}``, ``\\mathbf{\\Pi}``, ``\\mathbf{R}``, ``\\mathbf{Q}_{1}``: Norms, permutation, triangular factor and first `r` orthonormal columns of [`ScaledDesignQR`](@ref).
+  - ``\\mathbf{\\Pi}_{B}``, ``\\mathbf{Q}_{B}``, ``\\mathbf{R}_{B}``: Factors of [`cross_sectional_row_factor`](@ref).
+  - ``r``: Rank of the design.
+  - $(math_dict[:K])
+
+# Arguments
+
+  - `F::ScaledDesignQR`: Column-pivoted `QR` of the scaled design.
+  - `r::Integer`: Rank of the design, read by [`cross_sectional_rank`](@ref).
+
+# Returns
+
+  - `(M, N)::Tuple`: `M::Matrix`, the map, `factors × r`, and `N::Matrix`, an orthonormal basis of the null space, `factors × (factors - r)`.
+
+# Related
+
+  - [`cross_sectional_inverse_diagonal!`](@ref)
+  - [`attribution_return_map`](@ref)
+  - [`cross_sectional_minimum_norm`](@ref)
+"""
+function cross_sectional_coefficient_map(F::ScaledDesignQR, r::Integer)
+    K = length(F.norms)
+    E = Matrix{eltype(F.norms)}(LinearAlgebra.I, K, K)
+    if iszero(r)
+        return E[:, 1:0], E
+    elseif r == K
+        R = LinearAlgebra.UpperTriangular(view(F.qr.factors, 1:K, 1:K))
+        M = similar(E)
+        M[F.qr.p, :] = LinearAlgebra.ldiv!(R, E)
+        M ./= F.norms
+        return M, M[:, 1:0]
+    end
+    G = cross_sectional_row_factor(F, r)
+    Q = G.Q * E
+    # The permutation of the row factor sorts the columns of the inverse of its triangle.
+    M = view(Q, :, 1:r) / LinearAlgebra.UpperTriangular(G.R)'
+    return M[:, invperm(G.p)], Q[:, (r + 1):K]
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the columns of a rank-deficient weighted design that [`DependentColumnDrop`](@ref) keeps, in their order on the factor axis.
+
+Of two columns that depend on each other, the function keeps the one of larger weighted norm, in the units of the caller. Columns of unit norm tie, so the function takes a second column-pivoted `QR`, of the triangular factor with the norms back in place. That factor holds one row for each factor of the design.
+
+A column that depends on the columns before it leaves a residual of rounding, whatever its norm. The function keeps the `r` columns whose residual is the largest share of their own norm.
+
+Two norms that agree to rounding tie there too, as the norms of two equal columns do. A weight that falls with the index of the column, in steps of the tolerance of [`cross_sectional_rank`](@ref), breaks the tie. The earlier factor then stays at every observation.
+
+[`cross_sectional_column_drop`](@ref) fits them, and [`cross_sectional_mark_dropped!`](@ref) marks the others, so the fit and its mark read one pivot.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\mathbf{R} \\mathbf{\\Pi}^{\\intercal} \\mathrm{diag}(\\boldsymbol{s}) \\mathrm{diag}(\\boldsymbol{\\omega}) \\tilde{\\mathbf{\\Pi}} &= \\tilde{\\mathbf{Q}} \\tilde{\\mathbf{R}}\\,, &
+\\rho_{i} &= \\frac{\\lvert \\tilde{R}_{ii} \\rvert}{\\lVert \\tilde{\\boldsymbol{r}}_{i} \\rVert_{2}}\\,, &
+\\omega_{k} &= \\frac{1}{1 + k \\max(n, K) \\epsilon}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\mathbf{R}``, ``\\mathbf{\\Pi}``, ``\\boldsymbol{s}``: Triangular factor, permutation and norms of [`ScaledDesignQR`](@ref).
+  - ``\\tilde{\\mathbf{\\Pi}}``, ``\\tilde{\\mathbf{Q}}``, ``\\tilde{\\mathbf{R}}``: Factors of the second `QR`, and ``\\tilde{\\boldsymbol{r}}_{i}`` is column ``i`` of ``\\tilde{\\mathbf{R}}``.
+  - ``\\omega_{k}``: Weight of column ``k``, with ``n`` the count of eligible assets and ``\\epsilon`` the machine epsilon of the norms.
+  - $(math_dict[:K])
+  - ``\\rho_{i}``: Share of the norm of pivot ``i`` that the pivots before it do not span. It is zero for a zero column.
+
+# Arguments
+
+  - `D::MatNum`: Weighted design of one observation, `eligible assets × factors`.
+  - `r::Integer`: Rank of `D`, read by [`cross_sectional_rank`](@ref).
+  - `F`: [`ScaledDesignQR`](@ref) of `D`. A caller that read the rank off a factorisation passes it, so the design is factorised once.
+
+# Returns
+
+  - `keep::Vector{Int}`: Indices of the kept columns, sorted.
+
+# Related
+
+  - [`cross_sectional_column_drop`](@ref)
+  - [`cross_sectional_mark_dropped!`](@ref)
+"""
+function cross_sectional_kept_columns(D::MatNum, r::Integer;
+                                      F = cross_sectional_qr(D, nothing))::Vector{Int}
+    if iszero(r)
+        return Int[]
+    end
+    p = F.qr.p
+    # The weight falls with the index in steps of the tolerance of the rank test, so of two
+    # columns whose norms agree to rounding the earlier one stays.
+    tie = maximum(size(D)) * eps(real(eltype(F.norms)))
+    G = LinearAlgebra.qr!(F.qr.R .* transpose(view(F.norms, p) .* inv.(1 .+ tie .* p)),
+                          LinearAlgebra.ColumnNorm())
+    R = G.R
+    # A zero column has a residual of zero over a norm of zero, and its share is zero.
+    share = [if iszero(R[i, i])
+                 zero(eltype(R))
+             else
+                 abs(R[i, i]) / LinearAlgebra.norm(view(R, 1:i, i))
+             end
+             for i in axes(R, 1)]
+    return sort!(p[G.p[partialsortperm(share, 1:r; rev = true)]])
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -863,7 +1204,7 @@ Refuse the weighted design of one observation when its rank falls short of its f
 
   - `D::MatNum`: Weighted design of one observation, `eligible assets × factors`.
   - `t::Integer`: Index of the observation, named by the refusal.
-  - `R::MatNum`: Triangular factor of the column-pivoted `QR` of `D`. A caller that solves through the factorisation passes it, so the design is factorised once.
+  - `F::ScaledDesignQR`: Column-pivoted `QR` of the scaled `D`. A caller that solves through the factorisation passes it, so the design is factorised once.
 
 # Validation
 
@@ -880,9 +1221,8 @@ Refuse the weighted design of one observation when its rank falls short of its f
   - [`cross_sectional_target_solve`](@ref)
 """
 function assert_cross_sectional_rank(D::MatNum, t::Integer;
-                                     R::MatNum = LinearAlgebra.qr(D,
-                                                                  LinearAlgebra.ColumnNorm()).R)::Nothing
-    r = cross_sectional_rank(D; R = R)
+                                     F::ScaledDesignQR = cross_sectional_qr(D, nothing))::Nothing
+    r = cross_sectional_rank(D; F = F)
     @argcheck(r == size(D, 2),
               ArgumentError("the weighted design of observation $t has rank $r over $(size(D, 2)) factors and $(size(D, 1)) eligible assets, so its weighted least squares has no unique solution. Use PseudoInverseFallback() to take the minimum-norm solution, DependentColumnDrop() to give the dependent factors a return of zero, UncheckedSolve() to take the answer unchecked, or widen the eligible cross-section"))
     return nothing
@@ -895,11 +1235,11 @@ end
                               alg::Union{UncheckedSolve, MinimumNormSolve,
                                          PseudoInverseFallback, RankDeficiencyRefusal,
                                          DependentColumnDrop}, D::MatNum,
-                              Q::MatNum) -> LinearAlgebra.QRPivoted
+                              Q::MatNum) -> ScaledDesignQR
     cross_sectional_shared_qr(h1, dc, alg::AbstractCrossSectionalSolveAlgorithm, D::MatNum,
-                              Q::MatNum) -> LinearAlgebra.QRPivoted
+                              Q::MatNum) -> ScaledDesignQR
 
-Return the column-pivoted `QR` that every reader of one observation shares, or `nothing` when no reader of the regression needs it.
+Return the [`ScaledDesignQR`](@ref) that every reader of one observation shares, or `nothing` when no reader of the regression needs it.
 
 The leverage check writes `h1`, and the mark of the dropped columns of [`DependentColumnDrop`](@ref) writes `dc`. Both read a `QR` of the weighted design, so the regression takes it once and hands it to the solve as well. With neither mask, the regression takes it for a member of the library whose solve reads a `QR`, so that it factorises into the buffer of its task. [`NormalEquationsSolve`](@ref) reads none, and a member of a caller ignores it, so both receive `nothing`.
 
@@ -920,7 +1260,7 @@ The method that Julia selects is the algorithm.
 
 # Returns
 
-  - `F::Option{<:LinearAlgebra.QRPivoted}`: The factorisation, or `nothing`.
+  - `F::Option{<:ScaledDesignQR}`: The factorisation, or `nothing`.
 
 # Related
 
@@ -943,3 +1283,7 @@ function cross_sectional_shared_qr(::Any, ::Any, ::AbstractCrossSectionalSolveAl
                                    D::MatNum, Q::MatNum)
     return cross_sectional_qr(D, nothing, Q)
 end
+
+# The regression gives the factorisation of an observation to a solve algorithm of a caller, so
+# the type is `public`.
+public ScaledDesignQR
