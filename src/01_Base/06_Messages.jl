@@ -376,7 +376,8 @@ function missing_group_assets_msg(group, missing_assets, nx, key)
            did_you_mean(string(first(missing_assets)), nx)
 end
 """
-    misaligned_axis_msg(declared, names, axis, key, sym) -> String
+    misaligned_axis_msg(declared::AbstractVector, names::AbstractVector, axis, key, sym)
+        -> String
 
 Build the error text for a universe, declared under `key`, that does not agree with the axis `sym` of the data that the library uses it with. The function compares `declared` with `names`.
 
@@ -408,7 +409,8 @@ The message reports three kinds of disagreement differently, because they have d
   - [`unknown_variable_msg`](@ref)
   - [`missing_group_assets_msg`](@ref)
 """
-function misaligned_axis_msg(declared, names, axis, key, sym)
+function misaligned_axis_msg(declared::AbstractVector, names::AbstractVector, axis, key,
+                             sym)
     detail = if length(declared) != length(names)
         "$(length(declared)) $(axis)s are declared, but the data has $(length(names))"
     else

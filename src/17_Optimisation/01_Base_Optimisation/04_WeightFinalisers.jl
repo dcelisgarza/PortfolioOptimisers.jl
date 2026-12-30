@@ -930,7 +930,8 @@ function level_weight_bounds(wb::WeightBounds, w::VecNum, c::VecNum)
     lb = isnothing(wb.lb) ? absent_weight_bound(typemin, T) : wb.lb
     ub = isnothing(wb.ub) ? absent_weight_bound(typemax, T) : wb.ub
     lo = clamp.(zero(w), lb, ub)
-    return lo, ifelse.(c .> zero(eltype(c)), zero(w) .+ ub, lo)
+    # `lo` has the promoted type of `w` and the two bounds, and `hi` takes the same type.
+    return lo, ifelse.(c .> zero(eltype(c)), zero(lo) .+ ub, lo)
 end
 """
     level_budget_tolerance(wb::WeightBounds, w::VecNum) -> Number
@@ -978,7 +979,7 @@ end
 
 Gives the weights that the loop of an [`IterativeWeightFinaliser`](@ref) approaches, when it stops with no answer.
 
-The loop scales the weights, so a weight of zero stays at its lower bound. When the positive weights hold the budget only at their upper bounds, the loop approaches those bounds. A rounding unit then breaks a bound or leaves no free weight. The Euclidean projection is no substitute there, because it gives a part of the budget to a weight of zero.
+The loop scales the weights, so a weight of zero stays zero under a lower bound of zero. When the positive weights hold the budget only at their upper bounds, the loop approaches those bounds. A rounding unit then breaks a bound or leaves no free weight. The Euclidean projection is no substitute there, because it gives a part of the budget to a weight of zero.
 
 # Algorithm
 

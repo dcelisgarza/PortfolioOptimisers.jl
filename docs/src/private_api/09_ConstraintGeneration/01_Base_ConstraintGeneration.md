@@ -20,6 +20,8 @@ names_vector
 same_form
 open_length
 open_lists
+viewed_lists
+joined_list_type
 assert_names_not_reserved
 assert_axis_names_free
 assert_unique_entry_groups

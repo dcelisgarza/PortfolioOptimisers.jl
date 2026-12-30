@@ -497,6 +497,26 @@ end
             end
         end
         @test -1 in sides && 1 in sides
+        # The return code reads the same rounding. Twenty-five caps of `1.0f0 / 25` sum to less
+        # than one by more than the tolerance of a `Float64` book.
+        for n in (25, 31), T in (Float64, Float32), L in (0.0, 0.0f0), wf in (iwf, ewf)
+            u = [fill(1.0f0 / n, n); 1.0f0]
+            w0 = [range(1, 2; length = n); 0.0]
+            wb = WeightBounds(; lb = L, ub = u)
+            rc, w = PO.finalise_weight_bounds(wf, wb, T.(w0 ./ sum(w0)))
+            @test isa(rc, OptimisationSuccess)
+            @test isconcretetype(eltype(w))
+            @test w ≈ u .* (1:(n + 1) .<= n) rtol = 1e-6
+            @test iszero(w[end])
+        end
+        short = [fill(1.0f0 / 25, 25); 0.0f0]
+        @test 1 - sum(Float64, short) > PO.weights_bound_tolerance(Float64)
+        # A larger miss of the budget is a failure in each type.
+        wb = WeightBounds(; lb = 0.0f0, ub = 1.0f0)
+        @test PO.weights_meet_bounds(wb, Float64.(short), 1.0)
+        @test !PO.weights_meet_bounds(wb, (1 - 1e-5) .* Float64.(short), 1.0)
+        @test !PO.weights_meet_bounds(WeightBounds(; lb = 0.0, ub = 1.0), Float64.(short),
+                                      1.0)
         # A budget that is not one, and a book of rational numbers.
         w = PO.opt_weight_bounds(iwf, WeightBounds(; lb = 0.0, ub = 3 .* caps), 3 .* book)
         @test w ≈ 3 .* caps .* (1:7 .< 7) rtol = 1e-14

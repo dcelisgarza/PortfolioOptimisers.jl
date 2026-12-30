@@ -648,17 +648,17 @@ end
 """
     open_length(::Type{T}) -> Type
 
-Give the type of a dictionary value, with no fixed length for a tuple.
+Give the type of a list of a dictionary, with no length for a tuple.
 
-The type of a tuple holds its length, and the type of a [`UniverseSets`](@ref) holds the value type of its dictionary. With a fixed length, each cluster size gives an optimiser of another type, and Julia compiles the whole problem again for it.
+The type of a tuple holds its length, and the type of a [`UniverseSets`](@ref) holds the value type of its dictionary. With a length in that type, each cluster size gives an optimiser of another type, and Julia compiles the whole problem again for it. The type join of two tuples of different lengths still holds the shorter length.
 
 # Arguments
 
-  - `T`: The type of the lists of the dictionary.
+  - `T`: The type of a list, or the type of the lists of a dictionary.
 
 # Returns
 
-  - `T::Type`: `Tuple{Vararg{E}}` for a tuple of a fixed length whose entries have the type `E`, and `T` otherwise.
+  - `T::Type`: `Tuple{Vararg{E}}` for a tuple whose entries have the element type `E`, and `T` otherwise.
 
 # Related
 
@@ -668,15 +668,15 @@ The type of a tuple holds its length, and the type of a [`UniverseSets`](@ref) h
 function open_length(::Type{T}) where {T}
     return T
 end
-function open_length(::Type{<:Tuple{E, Vararg{E, N}}}) where {E, N}
-    return Tuple{Vararg{E}}
+function open_length(::Type{T}) where {T <: Tuple}
+    return Tuple{Vararg{eltype(T)}}
 end
 """
     open_lists(dict::AbstractDict) -> AbstractDict
 
 Give a dictionary of lists whose value type holds no length of a tuple.
 
-A dictionary whose lists are all tuples of one length has that length in its type. The function then copies the entries into a dictionary with the value type of [`open_length`](@ref). The lists stay the same objects. Each other dictionary comes back as itself.
+The value type of a dictionary whose lists are all tuples holds the length of the shortest one. The function then copies the entries into a dictionary with the value type of [`open_length`](@ref). The lists stay the same objects. Each other dictionary comes back as itself.
 
 # Arguments
 
@@ -694,8 +694,66 @@ A dictionary whose lists are all tuples of one length has that length in its typ
 function open_lists(dict::AbstractDict)
     return dict
 end
-function open_lists(dict::AbstractDict{K, V}) where {K, E, N, V <: Tuple{E, Vararg{E, N}}}
-    return merge!(empty(dict, K, open_length(V)), dict)
+function open_lists(dict::AbstractDict{K, V}) where {K, V <: Tuple}
+    O = open_length(V)
+    return O === V ? dict : merge!(empty(dict, K, O), dict)
+end
+"""
+    viewed_lists(f, dict::AbstractDict{<:Any, <:AbstractVector}, ks) -> AbstractVector
+    viewed_lists(f, dict::AbstractDict, ks) -> Vector{Any}
+
+Give the lists `f(k)` for the keys `ks` of a dictionary.
+
+When each list of `dict` is a vector, Julia infers the type of the views. In a dictionary that can hold a tuple, the function collects the lists as `Any`. The type of a tuple holds its length, and Julia compiles a typed collection again for each length. For 400 names, that compilation takes about 0.8 s.
+
+# Arguments
+
+  - `f`: The function that gives the list of a key.
+  - `dict`: The dictionary of a [`UniverseSets`](@ref). Its value type selects the method.
+  - `ks`: The keys.
+
+# Returns
+
+  - `vs::AbstractVector`: The lists, in the order of `ks`.
+
+# Related
+
+  - [`joined_list_type`](@ref)
+  - [`port_opt_view`](@ref)
+"""
+function viewed_lists(f, ::AbstractDict{<:Any, <:AbstractVector}, ks)
+    return [f(k) for k in ks]
+end
+function viewed_lists(f, ::AbstractDict, ks)
+    return Any[f(k) for k in ks]
+end
+"""
+    joined_list_type(vs::AbstractVector) -> Type
+    joined_list_type(vs::Vector{Any}) -> Type
+
+Give the value type of a dictionary that holds the lists of [`viewed_lists`](@ref).
+
+It is the type join of the lists, with no length of a tuple, see [`open_length`](@ref). A typed collection has the join as its element type.
+
+# Arguments
+
+  - `vs`: The lists.
+
+# Returns
+
+  - `T::Type`: The value type.
+
+# Related
+
+  - [`viewed_lists`](@ref)
+  - [`open_length`](@ref)
+  - [`port_opt_view`](@ref)
+"""
+function joined_list_type(vs::AbstractVector)
+    return eltype(vs)
+end
+function joined_list_type(vs::Vector{Any})
+    return mapreduce(open_length ∘ typeof, typejoin, vs)
 end
 """
     assert_names_not_reserved(names, key::AbstractString, ks::NamedTuple) -> Nothing

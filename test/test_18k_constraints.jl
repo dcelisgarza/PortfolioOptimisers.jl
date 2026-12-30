@@ -3357,6 +3357,19 @@ end
                                                                                                                      0.3]),
                                                                                                           [1,
                                                                                                            3])
+    # A matrix of numbers keeps the row of a removed sub-group, and the message states it.
+    M = Matrix{Float64}(asset_sets_matrix("nx_grp", sets))
+    mopt = MeanRisk(; r = ConditionalValueatRisk(),
+                    opt = JuMPOptimiser(; slv = hslv, sets = sets, smtx = M, slt = vec3))
+    @test_throws r"keeps the row of a removed sub-group" optimise(PO.port_opt_view(mopt,
+                                                                                   [1, 3],
+                                                                                   X),
+                                                                  ReturnsResult(;
+                                                                                nx = nx[[1,
+                                                                                         3]],
+                                                                                X = X[:,
+                                                                                      [1,
+                                                                                       3]]))
     lc = LinearConstraint(; ineq = PartialLinearConstraint(; A = [1.0 1.0 1.0], B = [1.0]))
     @test_throws r"state it as a LinearConstraintEstimator whose `key` lists the sub-groups" JuMPOptimiser(;
                                                                                                            slv = hslv,

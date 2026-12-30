@@ -1852,11 +1852,27 @@ end
     @test valtype(PO.port_opt_view(flat, [1, 2]).dict) === Tuple{Vararg{String}}
     @test typeof(flat) === typeof(PO.port_opt_view(flat, [1, 2]))
     @test flat.dict["nx"] === ("A", "B", "C")
-    for d in (Dict("nx" => ["A"]), Dict("nx" => ("A",), "G" => ("A", "B")))
+    # The type join of tuples of different lengths holds the shortest length.
+    uneq = UniverseSets(;
+                        dict = Dict("nx" => ("A", "B", "C"), "nx_s" => ("x", "y", "z"),
+                                    "ux_s" => ("x", "y", "z"), "G" => ("A", "B")))
+    @test valtype(uneq.dict) === Tuple{Vararg{String}}
+    for i in ([1], [1, 2], [1, 2, 3])
+        @test typeof(PO.port_opt_view(uneq, i)) === typeof(uneq)
+    end
+    # A dictionary with an open value type, or with a vector, comes back as itself.
+    for d in (Dict("nx" => ["A"]), uneq.dict, Dict{String, Any}("nx" => ("A",)))
         @test PO.open_lists(d) === d
     end
-    @test PO.open_length(Vector{String}) === Vector{String}
-    @test PO.open_length(Tuple{}) === Tuple{}
+    for (T, O) in (Vector{String} => Vector{String}, Tuple{} => Tuple{}, Any => Any,
+                   Tuple{String, SubString{String}} => Tuple{Vararg{AbstractString}},
+                   Tuple{String, Vararg{String}} => Tuple{Vararg{String}})
+        @test PO.open_length(T) === O
+    end
+    # No collection of the view has the type of a tuple, which holds a length.
+    @test isa(PO.viewed_lists(identity, uneq.dict, [("A",), ("B",)]), Vector{Any})
+    vecs = Dict("nx" => ["A", "B"])
+    @test isa(PO.viewed_lists(k -> vecs[k], vecs, ["nx"]), Vector{Vector{String}})
     # Names resolve to the same rows.
     lc(s, eqn; key = nothing) = linear_constraints(LinearConstraintEstimator(; val = eqn,
                                                                              key = key), s;
