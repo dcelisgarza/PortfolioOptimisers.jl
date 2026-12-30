@@ -45,7 +45,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Moves the target weight of each masked asset to the unmasked assets of its side, in proportion to their target weights.
 
-The rule keeps the ratios of the target weights of the held unmasked assets of each side. An unmasked asset is held when its absolute weight is larger than `rtol` times the largest absolute weight of the unmasked assets of its side. An asset that is not held gets no weight. A side that has no held unmasked asset keeps the weight of its masked assets as a zero weight, as `nothing` does.
+The rule keeps the ratios of the target weights of the held unmasked assets of each side. An unmasked asset is held when its absolute weight is larger than `rtol` times the largest absolute weight of the unmasked assets of its side. An asset that is not held gets no weight. A side that has no held unmasked asset keeps the weight of its masked assets as a zero weight, as `nothing` does. A book with [`WeightLevels`](@ref) also states the ratios of the assets of such a side, and [`redistribute_levelled_weights`](@ref) reads them.
 
 # Mathematical definition
 
@@ -129,7 +129,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Moves the target weight of each masked asset to the unmasked assets of its side, in equal parts.
 
-Each held unmasked asset of the side gets the same part. An unmasked asset that is not held gets no part, because the optimisation did not hold it. A solver leaves such an asset at a weight near zero, not at zero. An unmasked asset is held when its absolute weight is larger than `rtol` times the largest absolute weight of the unmasked assets of its side. A side that has no held unmasked asset keeps the weight of its masked assets as a zero weight, as `nothing` does.
+Each held unmasked asset of the side gets the same part. An unmasked asset that is not held gets no part, because the optimisation did not hold it. A solver leaves such an asset at a weight near zero, not at zero. An unmasked asset is held when its absolute weight is larger than `rtol` times the largest absolute weight of the unmasked assets of its side. A side that has no held unmasked asset keeps the weight of its masked assets as a zero weight, as `nothing` does. A book with [`WeightLevels`](@ref) also states the ratios of the assets of such a side, and [`redistribute_levelled_weights`](@ref) reads them.
 
 On a long-only book, Clarabel at its default tolerances leaves such a weight mostly under `1e-4` times the largest weight, the default `rtol`. A long-short book with a ratio objective can leave up to `5e-3` times the largest weight. A larger `rtol` reads that weight as not held. An optimum can also hold an asset at `1e-3` times the largest weight, and that `rtol` then gives the asset no part.
 
@@ -406,7 +406,7 @@ end
 
 Give the target weights after a rule moves the weight of the masked assets.
 
-The method on `nothing` sets the weight of each masked asset to zero, and changes no other weight. The method on a rule calls the rule, and checks the vector that it returns. [`prepare_finite_allocation`](@ref) calls this method with the mask of the Unpriced Assets, and only when the prices hold a `NaN`. The allocation then reads an Unpriced Asset as an asset with a zero target weight, so it does not spend its weight.
+The method on `nothing` sets the weight of each masked asset to zero, and changes no other weight. The method on a rule calls the rule, and checks the vector that it returns. [`prepare_finite_allocation`](@ref) calls it through [`redistribute_levelled_weights`](@ref) with the mask of the Unpriced Assets, and only when the prices hold a `NaN`. The allocation then reads an Unpriced Asset as an asset with a zero target weight, so it does not spend its weight.
 
 The method on `nothing` returns a vector of `eltype(w)`. The target weights are continuous.
 
@@ -428,7 +428,7 @@ The method on `nothing` returns a vector of `eltype(w)`. The target weights are 
 
   - [`AbstractWeightRedistributionAlgorithm`](@ref)
   - [`RedistributionAlg_Func`](@ref)
-  - [`prepare_finite_allocation`](@ref)
+  - [`redistribute_levelled_weights`](@ref)
 """
 function redistribute_weights(::Nothing, w::VecNum, msk::AbstractVector{Bool})
     wt = zeros(eltype(w), length(w))
@@ -442,6 +442,254 @@ function redistribute_weights(wr::RedistributionAlg_Func, w::VecNum,
     @argcheck(length(wt) == length(w) && all(iszero, view(wt, msk)),
               ArgumentError("the rule `wr` must return a weight vector of length $(length(w)) with a zero at every masked asset $(findall(msk))"))
     return wt
+end
+"""
+    redistribute_levelled_weights(wr::Option{<:RedistributionAlg_Func}, w::VecNum,
+                                  wl::Nothing, msk::AbstractVector{Bool}) -> Tuple
+    redistribute_levelled_weights(wr::Option{<:RedistributionAlg_Func}, w::VecNum,
+                                  wl::WeightLevels, msk::AbstractVector{Bool}) -> Tuple
+
+Give the target weights and the levels of a book after a rule moves the weight of the masked assets.
+
+A book with an asset of zero risk can hold that asset alone. When the mask marks it, no other asset of its side holds a weight, and a rule that reads the weights finds no receiver. The [`WeightLevels`](@ref) state the ratios of the other assets. The answer is then the limit of the rule as each risk of zero goes to zero.
+
+# Algorithm
+
+ 1. With no levels, return the answer of [`redistribute_weights`](@ref) and `nothing`.
+ 2. Give each held asset its weight at the level zero. The sign of a coefficient then gives the side of its asset, and a coefficient of zero is on the long side.
+ 3. Move the masked mass of each side with [`redistribute_side_levels`](@ref).
+ 4. Give each masked asset a true zero. Each asset of the level zero has its coefficient as its weight, and each other asset has a weight of zero.
+
+# Arguments
+
+  - `wr`: A rule of [`AbstractWeightRedistributionAlgorithm`](@ref), a plain function with its signature, or `nothing`.
+  - `w::VecNum`: Target portfolio weights over the full universe.
+  - `wl`: The levels of `w`, or `nothing`.
+  - `msk::AbstractVector{Bool}`: Mask of the assets whose weight moves, in the order of `w`.
+
+# Returns
+
+  - `(wt, wl)`: The new target weights, and their levels or `nothing`.
+
+# Related
+
+  - [`redistribute_weights`](@ref)
+  - [`redistribute_side_levels`](@ref)
+  - [`prepare_finite_allocation`](@ref)
+  - [`blend_member_weights`](@ref)
+"""
+function redistribute_levelled_weights(wr::Option{<:RedistributionAlg_Func}, w::VecNum,
+                                       ::Nothing, msk::AbstractVector{Bool})
+    return redistribute_weights(wr, w, msk), nothing
+end
+function redistribute_levelled_weights(wr::Option{<:RedistributionAlg_Func}, w::VecNum,
+                                       wl::WeightLevels, msk::AbstractVector{Bool})
+    zw = iszero.(w)
+    wl = WeightLevels(ifelse.(zw, wl.c, w), ifelse.(zw, wl.k, 0))
+    long = wl.c .>= zero(eltype(wl.c))
+    wl = redistribute_side_levels(wr, w, wl, msk, long, true)
+    wl = redistribute_side_levels(wr, w, wl, msk, .!long, false)
+    c, k = ifelse.(msk, zero(eltype(wl.c)), wl.c), ifelse.(msk, 0, wl.k)
+    return ifelse.(iszero.(k), c, zero(eltype(c))), stated_weight_levels(WeightLevels(c, k))
+end
+"""
+    redistribute_side_levels(wr::ProportionalRedistribution, w::VecNum, wl::WeightLevels,
+                             msk::AbstractVector{Bool}, side::AbstractVector{Bool},
+                             long::Bool)
+    redistribute_side_levels(wr::EvenRedistribution, w::VecNum, wl::WeightLevels,
+                             msk::AbstractVector{Bool}, side::AbstractVector{Bool},
+                             long::Bool)
+    redistribute_side_levels(wr::AssetRedistribution, w::VecNum, wl::WeightLevels,
+                             msk::AbstractVector{Bool}, side::AbstractVector{Bool},
+                             long::Bool)
+    redistribute_side_levels(wr::SideRedistribution, w::VecNum, wl::WeightLevels,
+                             msk::AbstractVector{Bool}, side::AbstractVector{Bool},
+                             long::Bool)
+    redistribute_side_levels(wr, w::VecNum, wl::WeightLevels, msk::AbstractVector{Bool},
+                             side::AbstractVector{Bool}, long::Bool)
+
+Give the mass of the masked assets of one side to the other assets of the side, for a book with [`WeightLevels`](@ref).
+
+A weight of one level is much larger than each weight of a higher level. The lowest level of the masked assets then holds their whole mass, and the lowest level of the receivers holds their whole weight.
+
+# Mathematical definition
+
+A [`ProportionalRedistribution`](@ref) scales its receivers.
+
+```math
+\\begin{align}
+f &= \\begin{cases}
+1 & q < m\\,, \\\\
+\\dfrac{s + d}{s} & q = m\\,, \\\\
+\\dfrac{d}{s} & q > m\\,,
+\\end{cases} \\qquad
+\\left(c'_{i},\\, k'_{i}\\right) = \\left(f c_{i},\\, k_{i} - \\max(q - m,\\, 0)\\right)\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``c_{i}``, ``k_{i}``: The coefficient and the level of asset ``i``.
+  - ``m``, ``d``: The lowest level of the masked assets of the side, and the sum of their coefficients at that level.
+  - ``q``, ``s``: The lowest level of the other assets of the side, and the sum of the coefficients that the rule reads as held there, see [`level_receivers`](@ref).
+  - ``f``: The factor of each receiver ``i``.
+
+# Algorithm
+
+The method that Julia selects moves the mass. It changes nothing when the side has no receiver.
+
+  - A [`ProportionalRedistribution`](@ref) gives the mass to the assets of [`level_receivers`](@ref). With `rtol = 0` it reads each weight as held, so it also scales the assets of the higher levels.
+  - An [`EvenRedistribution`](@ref) gives an equal part to each of these assets with [`share_level_mass`](@ref). With `rtol = 0` each asset with a coefficient takes a part.
+  - An [`AssetRedistribution`](@ref) gives an equal part to each asset of the side that `idx` names.
+  - A [`SideRedistribution`](@ref) uses the rule of the side.
+  - `nothing` moves no mass, and the limit of a rule of your own is not known. The answer of [`redistribute_weights`](@ref) then gives each weight. An asset of a level above zero keeps its coefficient unless the rule gives it a weight.
+
+# Arguments
+
+  - `wr`: The rule, or `nothing`.
+  - `w::VecNum`: Target portfolio weights over the full universe.
+  - `wl::WeightLevels`: The levels, where a held asset has its weight at the level zero.
+  - `msk::AbstractVector{Bool}`: Mask of the assets whose weight moves.
+  - `side::AbstractVector{Bool}`: Mask of the assets of the side.
+  - `long::Bool`: `true` for the long side.
+
+# Returns
+
+  - `wl::WeightLevels`: The new levels. The method does not change the masked assets.
+
+# Related
+
+  - [`redistribute_levelled_weights`](@ref)
+  - [`redistribute_side_mass!`](@ref)
+"""
+function redistribute_side_levels(wr::Option{<:RedistributionAlg_Func}, w::VecNum,
+                                  wl::WeightLevels, msk::AbstractVector{Bool},
+                                  side::AbstractVector{Bool}, ::Bool)
+    (; c, k) = wl
+    wt = redistribute_weights(wr, w, msk)
+    small = iszero.(wt) .& (k .> 0)
+    r = side .& .!msk .& .!small
+    return WeightLevels(ifelse.(r, wt, c), ifelse.(r, 0, k))
+end
+function redistribute_side_levels(wr::ProportionalRedistribution, ::VecNum,
+                                  wl::WeightLevels, msk::AbstractVector{Bool},
+                                  side::AbstractVector{Bool}, ::Bool)
+    (; c, k) = wl
+    cut, r = side .& msk .& .!iszero.(c), side .& .!msk .& .!iszero.(c)
+    q = level_receivers(wl, r, wr.rtol)
+    if !any(cut) || !any(q)
+        return wl
+    end
+    m, n = minimum(view(k, cut)), minimum(view(k, q))
+    if n < m
+        return wl
+    end
+    d, s = sum(view(c, cut .& (k .== m))), sum(view(c, q))
+    f = n == m ? (s + d) / s : d / s
+    r = iszero(wr.rtol) ? r : q
+    return WeightLevels(ifelse.(r, c .* f, c), ifelse.(r, k .- (n - m), k))
+end
+function redistribute_side_levels(wr::EvenRedistribution, ::VecNum, wl::WeightLevels,
+                                  msk::AbstractVector{Bool}, side::AbstractVector{Bool},
+                                  ::Bool)
+    r = side .& .!msk .& .!iszero.(wl.c)
+    return share_level_mass(wl, side .& msk,
+                            iszero(wr.rtol) ? r : level_receivers(wl, r, wr.rtol))
+end
+function redistribute_side_levels(wr::AssetRedistribution, ::VecNum, wl::WeightLevels,
+                                  msk::AbstractVector{Bool}, side::AbstractVector{Bool},
+                                  ::Bool)
+    r = falses(length(msk))
+    foreach(i -> r[i] = side[i] && !msk[i], wr.idx)
+    return share_level_mass(wl, side .& msk, r)
+end
+function redistribute_side_levels(wr::SideRedistribution, w::VecNum, wl::WeightLevels,
+                                  msk::AbstractVector{Bool}, side::AbstractVector{Bool},
+                                  long::Bool)
+    return redistribute_side_levels(long ? wr.l : wr.s, w, wl, msk, side, long)
+end
+"""
+    level_receivers(wl::WeightLevels, r::AbstractVector{Bool}, rtol::Real) -> BitVector
+
+Mask of the assets of `r` at the lowest level that a rule reads as held.
+
+[`held_receivers`](@ref) compares the coefficients of the level with `rtol`, as it compares the weights of a book.
+
+# Arguments
+
+  - `wl::WeightLevels`: The coefficients and the levels.
+  - `r::AbstractVector{Bool}`: Mask of the assets with a coefficient that can take a weight.
+  - `rtol::Real`: The relative tolerance of a held weight.
+
+# Returns
+
+  - `q::BitVector`: The mask. It is empty when `r` is empty.
+
+# Related
+
+  - [`redistribute_side_levels`](@ref)
+  - [`held_receivers`](@ref)
+"""
+function level_receivers(wl::WeightLevels, r::AbstractVector{Bool}, rtol::Real)
+    m = minimum(view(wl.k, r); init = typemax(eltype(wl.k)))
+    return held_receivers(r .& (wl.k .== m), wl.c, rtol)
+end
+"""
+    share_level_mass(wl::WeightLevels, cut::AbstractVector{Bool}, r::AbstractVector{Bool})
+        -> WeightLevels
+
+Give the mass of the assets `cut` to the assets `r` in equal parts.
+
+A weight of one level is much larger than each weight of a higher level, so the lowest level of `cut` holds the whole mass. The function does not change the coefficients of `cut`, which the caller sets to zero.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+m &= \\min_{i \\in \\mathcal{C}} k_{i}\\,, \\qquad s = \\dfrac{1}{\\lvert \\mathcal{R} \\rvert} \\sum_{i \\in \\mathcal{C} : k_{i} = m} c_{i}\\,, \\\\
+\\left(c'_{i},\\, k'_{i}\\right) &= \\begin{cases}
+\\left(c_{i},\\, k_{i}\\right) & k_{i} < m\\,, \\\\
+\\left(c_{i} + s,\\, m\\right) & k_{i} = m\\,, \\\\
+\\left(s,\\, m\\right) & k_{i} > m\\,,
+\\end{cases} \\qquad i \\in \\mathcal{R}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\mathcal{C}``, ``\\mathcal{R}``: The assets of `cut` and of `r`.
+  - ``c_{i}``, ``k_{i}``: The coefficient and the level of asset ``i``. A true zero counts as an asset of a level above ``m``.
+  - ``m``: The lowest level of the mass.
+  - ``s``: The part of each receiver.
+
+# Arguments
+
+  - `wl`: The levels, with one sign at the coefficients of `cut`.
+  - `cut`: The mask of the assets whose mass moves. An asset with a coefficient of zero has no mass.
+  - `r`: The mask of the receivers.
+
+# Returns
+
+  - `wl::WeightLevels`: The new levels, or `wl` itself when `cut` holds no mass or `r` is empty.
+
+# Related
+
+  - [`redistribute_side_levels`](@ref)
+  - [`equal_part_receivers`](@ref)
+  - [`moved_weight_levels`](@ref)
+"""
+function share_level_mass(wl::WeightLevels, cut::AbstractVector{Bool},
+                          r::AbstractVector{Bool})
+    (; c, k) = wl
+    cut = cut .& .!iszero.(c)
+    if !any(cut) || !any(r)
+        return wl
+    end
+    m = minimum(view(k, cut))
+    s = sum(view(c, cut .& (k .== m))) / count(r)
+    takes = r .& (iszero.(c) .| (k .>= m))
+    return WeightLevels(ifelse.(takes, ifelse.(k .== m, c .+ s, s), c),
+                        ifelse.(takes, m, k))
 end
 """
     held_receivers(r::AbstractVector{Bool}, w::VecNum, rtol::Real) -> BitVector

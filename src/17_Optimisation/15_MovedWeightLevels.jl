@@ -28,13 +28,13 @@ end
 """
     keeps_limit_book(w0::VecNum, w::VecNum, inside::AbstractVector{Bool}) -> Bool
 
-Tells whether the levels of a book give its Euclidean projection at a small risk.
+Tells whether the levels of a book give the answer of a finaliser that moves the held weights in equal parts, at a small risk.
 
 The [`WeightLevels`](@ref) hold no change of a weight of level zero. The budget gives the sum of these changes, and it gives the change of one held weight alone. When the book holds two weights or more, the split of the sum depends on the head that made the book. A cluster tree and an inverse volatility split it in two different ways. The split has no effect when each held weight can move both ways.
 
 # Algorithm
 
- 1. Return `false` when the finaliser changed the book at a risk of zero. The shift of the projection is then larger than each small weight, so each zero that stays is a true zero.
+ 1. Return `false` when the finaliser changed the book at a risk of zero. The move is then larger than each small weight, so each zero that stays is a true zero.
  2. Return `true` for a book of one held weight.
  3. Otherwise return `true` when each held weight is inside its bounds, as `inside` states.
 
@@ -42,7 +42,7 @@ The [`WeightLevels`](@ref) hold no change of a weight of level zero. The budget 
 
   - `w0`: The limit book, before the bounds.
   - `w`: The final book.
-  - `inside`: The mask of the weights that can move both ways.
+  - `inside`: The mask of the weights that have the room to move as the finaliser asks.
 
 # Returns
 
@@ -148,7 +148,7 @@ end
 
 Tells whether the Euclidean projection minimises the objective of a [`JuMPWeightFinaliser`](@ref) with no slot.
 
-It does under a [`EuclideanProjection`](@ref), and under an [`AbsoluteWeightDeviation`](@ref) with each norm of the library. The projection moves each free weight by one shift, and a weight that its bound stops moves by less, or moves because its bound forces it. No other feasible book has a smaller norm of the deviation. Under an [`L2Norm`](@ref), a [`SquaredL2Norm`](@ref) and an [`LpNorm`](@ref) of a finite order it is the one minimiser. Under an [`L1Norm`](@ref) and an [`LInfNorm`](@ref) it is one of the minimisers.
+It does under a [`EuclideanProjection`](@ref), and under an [`AbsoluteWeightDeviation`](@ref) with each norm of the library. The projection moves each free weight by one shift. A weight that its bound stops moves by less, and a weight outside its bound moves because the bound forces it. No other feasible book has a smaller norm of the deviation. Under an [`L2Norm`](@ref), a [`SquaredL2Norm`](@ref) and an [`LpNorm`](@ref) of a finite order it is the one minimiser. Under an [`L1Norm`](@ref) and an [`LInfNorm`](@ref) it is one of the minimisers.
 
 # Arguments
 
@@ -212,7 +212,7 @@ The method that Julia selects gives the answer.
 # Related
 
   - [`moved_weight_levels`](@ref)
-  - [`share_small_mass`](@ref)
+  - [`share_level_mass`](@ref)
 """
 function equal_part_receivers(::Any, ::AbstractVector{Bool}, ::VecNum, ::Bool)::Nothing
     return nothing
@@ -235,61 +235,6 @@ function equal_part_receivers(wr::SideRedistribution, m::AbstractVector{Bool}, c
                               long::Bool)
     return equal_part_receivers(long ? wr.l : wr.s, m, c, long)
 end
-"""
-    share_small_mass(wl::WeightLevels, cut::AbstractVector{Bool}, r::AbstractVector{Bool})
-        -> WeightLevels
-
-Gives the mass of the small weights `cut` to the assets `r` in equal parts.
-
-The lowest level of `cut` holds the whole mass in the limit. The function does not change the coefficients of `cut`, which the caller sets to zero.
-
-# Mathematical definition
-
-```math
-\\begin{align}
-m &= \\min_{i \\in \\mathcal{C}} k_{i}\\,, \\qquad s = \\dfrac{1}{\\lvert \\mathcal{R} \\rvert} \\sum_{i \\in \\mathcal{C} : k_{i} = m} c_{i}\\,, \\\\
-\\left(c'_{i},\\, k'_{i}\\right) &= \\begin{cases}
-\\left(c_{i},\\, k_{i}\\right) & k_{i} < m\\,, \\\\
-\\left(c_{i} + s,\\, m\\right) & k_{i} = m\\,, \\\\
-\\left(s,\\, m\\right) & k_{i} > m\\,,
-\\end{cases} \\qquad i \\in \\mathcal{R}\\,.
-\\end{align}
-```
-
-Where:
-
-  - ``\\mathcal{C}``, ``\\mathcal{R}``: The assets of `cut` and of `r`.
-  - ``c_{i}``, ``k_{i}``: The coefficient and the level of asset ``i``. A true zero counts as an asset of a level above ``m``.
-  - ``m``: The lowest level of the mass.
-  - ``s``: The part of each receiver.
-
-# Arguments
-
-  - `wl`: The levels, with one sign at the coefficients of `cut`.
-  - `cut`: The mask of the small weights whose mass moves.
-  - `r`: The mask of the receivers.
-
-# Returns
-
-  - `wl::WeightLevels`: The new levels, or `wl` itself when `cut` or `r` is empty.
-
-# Related
-
-  - [`equal_part_receivers`](@ref)
-  - [`moved_weight_levels`](@ref)
-"""
-function share_small_mass(wl::WeightLevels, cut::AbstractVector{Bool},
-                          r::AbstractVector{Bool})
-    (; c, k) = wl
-    if !any(cut) || !any(r)
-        return wl
-    end
-    m = minimum(view(k, cut))
-    s = sum(view(c, cut .& (k .== m))) / count(r)
-    takes = r .& (iszero.(c) .| (k .>= m))
-    return WeightLevels(ifelse.(takes, ifelse.(k .== m, c .+ s, s), c),
-                        ifelse.(takes, m, k))
-end
 function moved_weight_levels(::EuclideanWeightFinaliser, wb::WeightBounds, w0::VecNum,
                              w::VecNum, wl::WeightLevels)
     return euclidean_weight_levels(wb, w0, w, wl)
@@ -309,25 +254,26 @@ function moved_weight_levels(wf::JuMPWeightFinaliser, wb::WeightBounds, w0::VecN
 end
 function moved_weight_levels(wf::ThresholdWeightFinaliser, wb::WeightBounds, w0::VecNum,
                              w::VecNum, wl::WeightLevels)
-    (; c, k) = wl
-    held, small = .!iszero.(w), iszero.(w) .& (k .> 0) .& (c .> zero(eltype(c)))
+    if any(x -> x < zero(x), wl.c)
+        return nothing
+    end
+    held, small = .!iszero.(w), iszero.(w) .& (wl.k .> 0) .& .!iszero.(wl.c)
     below, above = small_risk_room(wb, w)
     # The finaliser keeps a weight that is under its threshold by less than this tolerance.
     t = finaliser_threshold_values(wf.lt, w, :lt)
     tail = small .& above .& (t .<= weights_bound_tolerance(eltype(w)))
-    r = equal_part_receivers(wf.wr, held .| tail, c, true)
-    if isnothing(r) || any(x -> x < zero(x), c)
+    r = equal_part_receivers(wf.wr, held .| tail, wl.c, true)
+    if isnothing(r)
         return nothing
     end
     # A book that sends its mass to cash moves no small weight. In any other book each held
     # weight must have room to fall, and an equal part also asks for its exact change.
-    idx = eachindex(w, held)
-    falls = w == w0 && all(i -> below[i] || !held[i], idx)
-    known = !any(r) || isone(count(held)) || all(i -> above[i] || !held[i], idx)
-    if !(leaves_cash(wf.wr, true) || falls && known)
+    if !leaves_cash(wf.wr, true) &&
+       (any(i -> held[i] && !below[i], eachindex(held, below)) ||
+        !keeps_limit_book(w0, w, above .| !any(r)))
         return nothing
     end
-    wl = share_small_mass(wl, small .& .!tail, r)
+    wl = share_level_mass(wl, small .& .!tail, r)
     return stated_weight_levels(WeightLevels(ifelse.(tail, wl.c, w),
                                              ifelse.(tail, wl.k, 0)))
 end

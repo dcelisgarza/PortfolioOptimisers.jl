@@ -244,11 +244,9 @@ PortfolioOptimisers.schur_repair_flag(::StatedSchur2985, flag::Bool, ::Number) =
         @test blend([rwr]; mws = RealisedWeights()).w ≈ even atol = atol
         # Names in another order, and an asset that the call does not hold.
         lv = WL([0.5, 0.25, 0.7, 0.1], [0, 1, 1, 2])
-        pl = PO.placed_weight_levels(lv, ["d", "z", "b", "a"], ["a", "b", "c", "d"],
-                                     [0.0, 0.0, 0.0, 0.9])
+        pl = PO.placed_weight_levels(lv, [4, nothing, 2, 1], [0.0, 0.0, 0.0, 0.9])
         @test pl.c == [0.1, 0.7, 0, 0.9] && pl.k == [2, 1, 0, 0]
-        @test PO.placed_weight_levels(lv, nothing, nx, zeros(4)) === lv
-        @test isnothing(PO.placed_weight_levels(nothing, nx, nx, zeros(N)))
+        @test isnothing(PO.placed_weight_levels(nothing, 1:N, zeros(N)))
     end
 
     @testset "SubsetResampling" begin

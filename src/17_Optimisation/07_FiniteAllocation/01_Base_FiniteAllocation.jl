@@ -477,7 +477,8 @@ $(DocStringExtensions.FIELDS)
         fees::Option{<:Fees} = nothing,
         imsk::Option{<:BitVector} = nothing,
         ca::CollateralAlg_Func = ProceedsCollateral(),
-        wr::Option{<:RedistributionAlg_Func} = nothing
+        wr::Option{<:RedistributionAlg_Func} = nothing,
+        wl::Option{<:WeightLevels} = nothing
     ) -> FiniteAllocationInput
 
 Keywords correspond to the struct's fields.
@@ -500,6 +501,7 @@ Reads from a fitted optimisation every value that an allocation can take from it
   - `w` from `res.w`, which every optimisation result carries on the full universe, through [`allocation_target_weights`](@ref). A frontier holds one vector for each point, and the constructor refuses it with an `ArgumentError` that names the remedy.
   - `fees` through [`extract_fees`](@ref), from the `fees` property when the result has one.
   - `imsk` through [`result_investable_mask`](@ref), which gives `nothing` when the optimisation did not reduce its universe.
+  - `wl` through [`weight_levels`](@ref), when the caller states no `w`. A stated `w` has no levels.
   - `horizon` through [`allocation_horizon`](@ref), the number of observations of the result's prior. An equal weighted optimisation without a prior gives none. The constructor then needs a stated horizon, but only when the input also has a fee.
 
 ## Validation
@@ -515,6 +517,7 @@ Reads from a fitted optimisation every value that an allocation can take from it
   - The mask of a marked `fees` is equal to a stated `imsk`, else an `ArgumentError`.
   - `imsk`, stated or read from the fee, has `length(imsk) == length(w)`, else a `DimensionMismatch`, and `any(imsk)`, else an [`IsEmptyError`](@ref).
   - An [`AssetRedistribution`](@ref) in `wr`, or in a side of a [`SideRedistribution`](@ref), names only positions of `w`, else a `DomainError`. [`assert_redistribution_rule`](@ref) does the check.
+  - `wl` holds one coefficient for each entry of `w`, else a `DimensionMismatch`.
 
 ## View parameters
 
@@ -524,7 +527,7 @@ Reads from a fitted optimisation every value that an allocation can take from it
   - `prices`: Sliced to the selected assets.
   - `fees`: Lifted onto the axis of `w`, sliced to the selected assets in each term, and reduced again at the view of `imsk`.
   - `imsk`: Sliced to the selected assets.
-  - `wr`: Set to `nothing`, because the weights of the view hold its answer.
+  - `wr` and `wl`: Set to `nothing`, because the weights of the view hold the answer of the rule.
   - `cash`, `prev_cash`, `horizon` and `ca`: Kept. They belong to the account, and not to an asset.
 
 # Examples
@@ -540,7 +543,8 @@ FiniteAllocationInput
        fees ┼ nothing
        imsk ┼ nothing
          ca ┼ ProceedsCollateral()
-         wr ┴ nothing
+         wr ┼ nothing
+         wl ┴ nothing
 ```
 
 # Related
@@ -599,11 +603,16 @@ FiniteAllocationInput
     Rule for the target weight of an Unpriced Asset, an asset whose price is `NaN`. `nothing` reads the weight as a zero weight, so the allocation does not spend it, and its money stays in the `cash` of the result. A rule of [`AbstractWeightRedistributionAlgorithm`](@ref), or a plain function with its signature, moves the weight to priced assets of the same side.
     """
     wr
+    """
+    [`WeightLevels`](@ref) of `w`, or `nothing`. A book with an asset of zero risk can hold that asset alone. When it is an Unpriced Asset, the rule in `wr` reads the ratios of the other assets from the levels.
+    """
+    wl
     function FiniteAllocationInput(w::VecNum, prices::VecNum, cash::Number,
                                    prev_cash::Number, horizon::Option{<:Number},
                                    fees::Option{<:Fees}, imsk::Option{<:BitVector},
                                    ca::CollateralAlg_Func,
-                                   wr::Option{<:RedistributionAlg_Func})
+                                   wr::Option{<:RedistributionAlg_Func},
+                                   wl::Option{<:WeightLevels})
         @argcheck(!isempty(w), IsEmptyError("w cannot be empty"))
         @argcheck(!isempty(prices), IsEmptyError("prices cannot be empty"))
         @argcheck(length(w) == length(prices),
@@ -638,16 +647,11 @@ FiniteAllocationInput
         end
         fees = investable_fees_view(fees, imsk, length(w))
         assert_redistribution_rule(wr, length(w))
+        @argcheck(isnothing(wl) || length(wl.c) == length(wl.k) == length(w),
+                  DimensionMismatch("the levels wl must hold one coefficient for each of the $(length(w)) entries of w"))
         return new{typeof(w), typeof(prices), typeof(cash), typeof(prev_cash),
-                   typeof(horizon), typeof(fees), typeof(imsk), typeof(ca), typeof(wr)}(w,
-                                                                                        prices,
-                                                                                        cash,
-                                                                                        prev_cash,
-                                                                                        horizon,
-                                                                                        fees,
-                                                                                        imsk,
-                                                                                        ca,
-                                                                                        wr)
+                   typeof(horizon), typeof(fees), typeof(imsk), typeof(ca), typeof(wr),
+                   typeof(wl)}(w, prices, cash, prev_cash, horizon, fees, imsk, ca, wr, wl)
     end
 end
 function FiniteAllocationInput(; w::VecNum, prices::VecNum, cash::Number = 1e6,
@@ -656,8 +660,10 @@ function FiniteAllocationInput(; w::VecNum, prices::VecNum, cash::Number = 1e6,
                                fees::Option{<:Fees} = nothing,
                                imsk::Option{<:BitVector} = nothing,
                                ca::CollateralAlg_Func = ProceedsCollateral(),
-                               wr::Option{<:RedistributionAlg_Func} = nothing)::FiniteAllocationInput
-    return FiniteAllocationInput(w, prices, cash, prev_cash, horizon, fees, imsk, ca, wr)
+                               wr::Option{<:RedistributionAlg_Func} = nothing,
+                               wl::Option{<:WeightLevels} = nothing)::FiniteAllocationInput
+    return FiniteAllocationInput(w, prices, cash, prev_cash, horizon, fees, imsk, ca, wr,
+                                 wl)
 end
 function FiniteAllocationInput(res::AbstractNonFiniteAllocationOptimisationResult;
                                prices::VecNum, cash::Number = 1e6, prev_cash::Number = cash,
@@ -673,7 +679,7 @@ function FiniteAllocationInput(res::AbstractNonFiniteAllocationOptimisationResul
                                  prices, cash, prev_cash, allocation_horizon(res, horizon),
                                  extract_fees(res, fees),
                                  isnothing(imsk) ? result_investable_mask(res) : imsk, ca,
-                                 wr)
+                                 wr, isnothing(w) ? weight_levels(res) : nothing)
 end
 """
     port_opt_view(fai::FiniteAllocationInput, i, args...)
@@ -686,7 +692,7 @@ The view keeps the cash and the collateral rule `ca`, because they belong to the
 
 # Algorithm
 
- 1. When an asset has a `NaN` price, give the weights to [`redistribute_weights`](@ref) with the rule `fai.wr`. The rule reads the whole book, so the positions and the sides that it states are those of the book.
+ 1. When an asset has a `NaN` price, give the weights to [`redistribute_levelled_weights`](@ref) with the rule `fai.wr` and the levels `fai.wl`. The rule reads the whole book, so the positions and the sides that it states are those of the book.
  2. Put the fee on the axis of `w` with [`lift_fees`](@ref). An exit is then at its own asset, and every other entry of `lq` and `flq` is zero. View it at `i` with the [`port_opt_view`](@ref) of a [`Fees`](@ref).
  3. View the weights and the prices at `i`, and take the entries `i` of `imsk`.
  4. Build the input. Its constructor reduces the fee at the mask of the view, as it does for a stated fee.
@@ -729,13 +735,14 @@ function port_opt_view(fai::FiniteAllocationInput, i, args...)::FiniteAllocation
     w = fai.w
     umsk = isnan.(fai.prices)
     if any(umsk)
-        w = redistribute_weights(fai.wr, w, umsk)
+        w = redistribute_levelled_weights(fai.wr, w, fai.wl, umsk)[1]
     end
     imsk = fai.imsk
     return rebuild_struct(fai,
                           (; w = view(w, i), prices = view(fai.prices, i),
                            fees = port_opt_view(lift_fees(fai.fees), i),
-                           imsk = isnothing(imsk) ? nothing : imsk[i], wr = nothing))
+                           imsk = isnothing(imsk) ? nothing : imsk[i], wr = nothing,
+                           wl = nothing))
 end
 # The docstring of `returns_data_entry_message` states this method.
 function returns_data_entry_message(::AbstractFiniteAllocationOptimisationEstimator,
@@ -913,7 +920,7 @@ Both allocators call this method first, so they read one definition of an Unpric
 # Algorithm
 
  1. Compute `umsk`, the mask of the `NaN` prices.
- 2. If `umsk` marks an asset, replace `w` with [`redistribute_weights`](@ref) of `fai.wr`.
+ 2. If `umsk` marks an asset, replace `w` with the answer of [`redistribute_levelled_weights`](@ref) for the rule `fai.wr` and the levels `fai.wl`.
  3. Split `w` into its two sides with [`setup_alloc_optim`](@ref). An Unpriced Asset now has a zero weight, so it is on the long side, and the method removes it from `lidx`.
  4. Split the fee into the charge of each side with [`allocation_side_fees`](@ref), which charges the Unpriced Assets as a constant of the long side.
 
@@ -943,7 +950,7 @@ function prepare_finite_allocation(fai::FiniteAllocationInput)
     w = fai.w
     umsk = isnan.(fai.prices)
     if any(umsk)
-        w = redistribute_weights(fai.wr, w, umsk)
+        w = redistribute_levelled_weights(fai.wr, w, fai.wl, umsk)[1]
     end
     lbgt, sbgt, lidx, sidx = setup_alloc_optim(w)
     lidx = lidx .& .!umsk

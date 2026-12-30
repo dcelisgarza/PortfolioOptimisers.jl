@@ -10,5 +10,4 @@ keeps_limit_book
 euclidean_weight_levels
 gives_euclidean_projection
 equal_part_receivers
-share_small_mass
 ```
