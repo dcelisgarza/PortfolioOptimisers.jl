@@ -537,19 +537,20 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Folds one observation into a [`CovarianceState`](@ref) with coverage counts, and writes the new state into `mu`, `M` and `counts`.
 
-The targets are the arrays of `state` in a fold in place, and other arrays in [`spare_covariance_step`](@ref), which leaves `state` as it was. The two folds are equal to the last bit. The function writes the pairs of the valid assets alone. When an asset is not valid, other arrays must hold the entries of `state` at the call.
+The targets are the arrays of `state` in a fold in place, and other arrays in [`spare_covariance_step`](@ref), which leaves `state` as it was. The two folds are equal to the last bit. A fold in place writes the pairs of the valid assets alone, because every other pair stays. A fold into other arrays writes every pair, so these arrays can hold any numbers at the call.
 
 # Algorithm
 
  1. Fold the observation into the squares over the shared observations with [`coverage_shared_step!`](@ref), from the counts, the centres and the accumulator of `state`.
- 2. Fold the observation into the pairs with [`coverage_pair_step!`](@ref). When each asset is valid, the indices are a range, and the loops over them run on many entries at once.
- 3. Update the records of each asset with [`coverage_step!`](@ref), and add one to the observation count.
+ 2. When each asset is valid or the fold is in place, fold the observation into the pairs with [`coverage_pair_step!`](@ref). When each asset is valid, the indices are a range, and the loops over them run on many entries at once.
+ 3. Otherwise, fold the observation into other arrays with [`coverage_pair_spare_step!`](@ref), which also takes the pairs that stay.
+ 4. Update the records of each asset with [`coverage_step!`](@ref), and add one to the observation count.
 
 # Arguments
 
   - `mu`: The array that takes the new mean.
   - `M`: The array that takes the new accumulator.
-  - `counts`: The [`CoverageCounts`](@ref) that takes the new counts and centres. Its `active`, `stale` and `shared` hold the values of `state` at the call.
+  - `counts`: The [`CoverageCounts`](@ref) that takes the new counts and centres. Its `active` and `stale` hold the values of `state` at the call.
   - `state`: The state before the observation, after the fold-time rule of [`fold_inactive!`](@ref).
   - `x`: One observation, with one entry for each asset.
   - `valid`: The valid assets of the observation.
@@ -569,11 +570,13 @@ function coverage_covariance_step!(mu::VecNum, M::MatNum, counts::CoverageCounts
                                    state::CovarianceState, x::VecNum,
                                    valid::AbstractVector{<:Bool},
                                    amsk::Option{<:AbstractVector{<:Bool}})
-    coverage_shared_step!(counts.shared, state.M, state.cvg, x, valid)
+    coverage_shared_step!(counts.shared, state, x, valid)
     if all(valid)
         coverage_pair_step!(mu, M, counts, state, x, eachindex(valid))
-    else
+    elseif M === state.M
         coverage_pair_step!(mu, M, counts, state, x, findall(valid))
+    else
+        coverage_pair_spare_step!(mu, M, counts, state, x, valid)
     end
     coverage_step!(counts, valid, amsk)
     return CovarianceState(state.n + 1, mu, M, counts)
@@ -619,10 +622,7 @@ function coverage_pair_step!(mu::VecNum, M::MatNum, counts::CoverageCounts,
                              idx::AbstractVector{<:Integer})::Nothing
     nu, centre = counts.nu, counts.centre
     M0, nu0, centre0 = state.M, state.cvg.nu, state.cvg.centre
-    N = length(x)
-    @argcheck(all(A -> size(A) == (N, N), (M, nu, centre, M0, nu0, centre0)) &&
-              length(mu) == N,
-              DimensionMismatch("each matrix of the pairs must have one row and one column for each of the $N entries of the observation."))
+    assert_pair_sizes((M, nu, centre, M0, nu0, centre0), mu, length(x))
     # The observation can be a row of a matrix, whose entries are far from each other.
     y = x[idx]
     @inbounds for b in eachindex(idx)
@@ -665,9 +665,212 @@ function coverage_pair_step!(mu::VecNum, M::MatNum, counts::CoverageCounts,
     return nothing
 end
 """
-    coverage_shared_step!(V::Nothing, M::MatNum, counts::CoverageCounts, x::VecNum,
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Folds one observation with a gap into other arrays than those of the state, in one pass over each array.
+
+A pair of two valid assets takes the step of [`coverage_pair_step!`](@ref), with the same operations in the same order. The two folds are thus equal to the last bit. Every other pair takes the entry of `state`. The loops go down whole columns and select between the two. They need no index of the valid assets, and run on many entries at once.
+
+# Algorithm
+
+ 1. For each valid asset, fold the counts and the centres of its column. For every other asset, copy the two columns.
+ 2. For each asset, copy the column of the accumulator. For a valid asset, fold the diagonal, write the mean to `mu`, and fold the accumulator above the diagonal. That step reads the centres of the row of the asset from step 1.
+ 3. Copy the folded entries of the upper triangle of the accumulator to the lower one, so that it stays exactly symmetric.
+
+# Arguments
+
+  - `mu`: The array that takes the new mean.
+  - `M`: The array that takes the new accumulator.
+  - `counts`: The [`CoverageCounts`](@ref) that takes the new counts and centres.
+  - `state`: The state before the observation. It shares no array with the targets.
+  - `x`: One observation, with one entry for each asset.
+  - `valid`: The valid assets of the observation.
+
+# Validation
+
+  - Each matrix has one row and one column for each entry of `x`. A `DimensionMismatch` is thrown otherwise, before a loop reads an entry under `@inbounds`.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`coverage_covariance_step!`](@ref)
+  - [`coverage_pair_step!`](@ref)
+  - [`spare_covariance_step`](@ref)
+"""
+function coverage_pair_spare_step!(mu::VecNum, M::MatNum, counts::CoverageCounts,
+                                   state::CovarianceState, x::VecNum,
+                                   valid::AbstractVector{<:Bool})::Nothing
+    nu, centre = counts.nu, counts.centre
+    M0, nu0, centre0 = state.M, state.cvg.nu, state.cvg.centre
+    assert_pair_sizes((M, nu, centre, M0, nu0, centre0), mu, length(x))
+    # A loop over the bits of a `BitVector` does not run on many entries at once.
+    y, v = collect(x), Vector{Bool}(valid)
+    copyto!(mu, state.mu)
+    for j in eachindex(v)
+        if v[j]
+            coverage_centre_column!(centre, nu, centre0, nu0, y, v, j)
+        else
+            copy_column!(nu, nu0, j)
+            copy_column!(centre, centre0, j)
+        end
+    end
+    row = similar(centre, length(v))
+    for j in eachindex(v)
+        copy_column!(M, M0, j)
+        if v[j]
+            d = y[j] - centre0[j, j]
+            c = centre0[j, j] + d / nu[j, j]
+            M[j, j] += d * (y[j] - c)
+            mu[j] = c
+            coverage_product_column!(M, centre, centre0, row, y, v, j)
+        end
+    end
+    idx = findall(v)
+    @inbounds for b in eachindex(idx), a in 1:(b - 1)
+        M[idx[b], idx[a]] = M[idx[a], idx[b]]
+    end
+    return nothing
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Refuses the matrices of the pairs when one of them, or the mean, does not have the size of the observation.
+
+The loops over the pairs read and write under `@inbounds`, so each fold calls this function before them.
+
+# Arguments
+
+  - `As`: The matrices to check.
+  - `mu`: The array of the means.
+  - `N`: The number of assets of the observation.
+
+# Validation
+
+  - Each matrix has `N` rows and `N` columns, and `mu` has `N` entries. A `DimensionMismatch` is thrown otherwise.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`coverage_pair_step!`](@ref)
+  - [`coverage_pair_spare_step!`](@ref)
+  - [`coverage_shared_spare_step!`](@ref)
+"""
+function assert_pair_sizes(As::Tuple, mu::VecNum, N::Integer)::Nothing
+    @argcheck(all(A -> size(A) == (N, N), As) && length(mu) == N,
+              DimensionMismatch("each matrix of the pairs must have one row and one column for each of the $N entries of the observation."))
+    return nothing
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Copies one column of a matrix into another matrix of the same size.
+
+The copy goes by position and makes no view. The cost of a view counts where a column holds few assets.
+
+# Arguments
+
+  - `A`: The matrix that takes the column.
+  - `A0`: The matrix that holds the column.
+  - `j`: The column.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`coverage_pair_spare_step!`](@ref)
+  - [`coverage_shared_spare_step!`](@ref)
+"""
+function copy_column!(A::MatNum, A0::MatNum, j::Integer)::Nothing
+    i = (j - 1) * size(A0, 1) + 1
+    copyto!(A, i, A0, i, size(A0, 1))
+    return nothing
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Writes one column of the counts and of the centres after an observation with a gap.
+
+The entry of a valid asset takes the step of the recursion. Every other entry takes the old value. The caller checks the sizes.
+
+# Arguments
+
+  - `centre`: The matrix that takes the new centres.
+  - `nu`: The matrix that takes the new counts.
+  - `centre0`: The centres before the observation.
+  - `nu0`: The counts before the observation.
+  - `y`: One observation, with one entry for each asset.
+  - `v`: Whether each asset is valid.
+  - `j`: The column, which belongs to a valid asset.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`coverage_pair_spare_step!`](@ref)
+  - [`coverage_product_column!`](@ref)
+"""
+function coverage_centre_column!(centre::MatNum, nu::MatNum, centre0::MatNum, nu0::MatNum,
+                                 y::VecNum, v::Vector{Bool}, j::Integer)::Nothing
+    @inbounds @simd for i in eachindex(v)
+        m = nu0[i, j]
+        c = centre0[i, j]
+        centre[i, j] = ifelse(v[i], c + (y[i] - c) / (m + 1), c)
+        nu[i, j] = m + v[i]
+    end
+    return nothing
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Folds one observation with a gap into the accumulator above the diagonal of one column.
+
+The column holds its old entries at the call. The entry of a valid asset adds its product, and every other entry stays. The caller checks the sizes.
+
+# Arguments
+
+  - `M`: The accumulator, which the function writes in place.
+  - `centre`: The centres after the observation. The function reads the row of the asset `j`.
+  - `centre0`: The centres before the observation.
+  - `row`: A buffer with one entry for each asset.
+  - `y`: One observation, with one entry for each asset.
+  - `v`: Whether each asset is valid.
+  - `j`: The column, which belongs to a valid asset.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`coverage_pair_spare_step!`](@ref)
+  - [`coverage_centre_column!`](@ref)
+"""
+function coverage_product_column!(M::MatNum, centre::MatNum, centre0::MatNum, row::VecNum,
+                                  y::VecNum, v::Vector{Bool}, j::Integer)::Nothing
+    # The row of the matrix is not contiguous, so it goes into a vector before the fast loop.
+    @inbounds for i in 1:(j - 1)
+        row[i] = centre[j, i]
+    end
+    @inbounds @simd for i in 1:(j - 1)
+        s = M[i, j]
+        M[i, j] = ifelse(v[i], s + (y[i] - centre0[i, j]) * (y[j] - row[i]), s)
+    end
+    return nothing
+end
+"""
+    coverage_shared_step!(V::Nothing, state::CovarianceState, x::VecNum,
                           valid::AbstractVector{<:Bool}) -> Nothing
-    coverage_shared_step!(V::Base.RefValue, M::MatNum, counts::CoverageCounts, x::VecNum,
+    coverage_shared_step!(V::Base.RefValue, state::CovarianceState, x::VecNum,
                           valid::AbstractVector{<:Bool}) -> Nothing
 
 Folds one observation into the squares of each asset over the observations that it shares with each other asset.
@@ -678,14 +881,13 @@ The available-case fold calls it before it moves the centres, the counts and the
 
 # Algorithm
 
- 1. Make the matrix with [`shared_row_split!`](@ref) at the first observation that splits the assets. Return where the assets still have one history.
- 2. For each pair of valid assets, take the deviation of the first asset from its mean over the pair. Multiply it by the deviation from the moved mean, and add the product.
+ 1. Take the squares of `state`. Where it has none, make the matrix with [`shared_row_split!`](@ref) at the first observation that splits the assets. Return where the assets still have one history.
+ 2. For each pair of valid assets, take the deviation of the first asset from its mean over the pair. Multiply it by the deviation from the moved mean, and add the product. In a fold into another matrix, every other pair takes the entry of `state` in the same loop.
 
 # Arguments
 
-  - `V`: The squares of [`shared_row_squares`](@ref). The method writes them in place.
-  - `M`: The co-moment accumulator before the observation.
-  - `counts`: The counts and the centres of the pairs before the observation.
+  - `V`: The `Ref` that takes the new squares. It is the `Ref` of `state` in a fold in place. Another `Ref` holds a matrix where the one of `state` does, and the matrix can hold any numbers at the call.
+  - `state`: The state before the observation, with the squares of [`shared_row_squares`](@ref).
   - `x`: One observation, with one entry for each asset.
   - `valid`: The valid assets of the observation.
 
@@ -699,21 +901,106 @@ The available-case fold calls it before it moves the centres, the counts and the
   - [`shared_row_split!`](@ref)
   - [`partial_fit!`](@ref)
 """
-function coverage_shared_step!(::Nothing, ::MatNum, ::CoverageCounts, ::VecNum,
+function coverage_shared_step!(::Nothing, ::CovarianceState, ::VecNum,
                                ::AbstractVector{<:Bool})
     return nothing
 end
-function coverage_shared_step!(V::Base.RefValue, M::MatNum, counts::CoverageCounts,
-                               x::VecNum, valid::AbstractVector{<:Bool})
-    A = shared_row_split!(V, M, valid)
+function coverage_shared_step!(V::Base.RefValue, state::CovarianceState, x::VecNum,
+                               valid::AbstractVector{<:Bool})
+    A = shared_row_split!(V, state.M, valid)
     if isnothing(A)
         return nothing
     end
-    nu, centre = counts.nu, counts.centre
+    # At the split `state` has no squares, and the new matrix holds the old entries.
+    A0 = something(state.cvg.shared[], A)
+    if A !== A0
+        return coverage_shared_spare_step!(A, A0, state, x, valid)
+    end
+    nu, centre = state.cvg.nu, state.cvg.centre
     idx = findall(valid)
     for j in idx, i in idx
         d = x[i] - centre[i, j]
         A[i, j] += d * (x[i] - (centre[i, j] + d / (nu[i, j] + 1)))
+    end
+    return nothing
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Folds one observation into the squares over the shared observations, and writes them into another matrix.
+
+It is the fold of [`coverage_shared_step!`](@ref) for a target that is not the matrix of the state. Each column of a valid asset goes through [`coverage_square_column!`](@ref), and every other column is copied.
+
+# Arguments
+
+  - `A`: The matrix that takes the new squares. It can hold any numbers at the call.
+  - `A0`: The squares before the observation.
+  - `state`: The state before the observation.
+  - `x`: One observation, with one entry for each asset.
+  - `valid`: The valid assets of the observation.
+
+# Validation
+
+  - Each matrix has one row and one column for each entry of `x`. [`assert_pair_sizes`](@ref) throws a `DimensionMismatch` otherwise.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`coverage_shared_step!`](@ref)
+  - [`coverage_square_column!`](@ref)
+  - [`copy_column!`](@ref)
+  - [`assert_pair_sizes`](@ref)
+"""
+function coverage_shared_spare_step!(A::MatNum, A0::MatNum, state::CovarianceState,
+                                     x::VecNum, valid::AbstractVector{<:Bool})::Nothing
+    nu, centre = state.cvg.nu, state.cvg.centre
+    assert_pair_sizes((A, A0, nu, centre), state.mu, length(x))
+    y, v = collect(x), Vector{Bool}(valid)
+    for j in eachindex(v)
+        if v[j]
+            coverage_square_column!(A, A0, nu, centre, y, v, j)
+        else
+            copy_column!(A, A0, j)
+        end
+    end
+    return nothing
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Writes one column of the squares over the shared observations after an observation.
+
+The entry of a valid asset adds its square about the centre of the pair. Every other entry takes the old value. The caller checks the sizes.
+
+# Arguments
+
+  - `A`: The matrix that takes the new squares.
+  - `A0`: The squares before the observation.
+  - `nu`: The counts of the pairs before the observation.
+  - `centre`: The centres of the pairs before the observation.
+  - `y`: One observation, with one entry for each asset.
+  - `v`: Whether each asset is valid.
+  - `j`: The column, which belongs to a valid asset.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`coverage_shared_spare_step!`](@ref)
+  - [`coverage_centre_column!`](@ref)
+"""
+function coverage_square_column!(A::MatNum, A0::MatNum, nu::MatNum, centre::MatNum,
+                                 y::VecNum, v::Vector{Bool}, j::Integer)::Nothing
+    @inbounds @simd for i in eachindex(v)
+        a = A0[i, j]
+        c = centre[i, j]
+        d = y[i] - c
+        A[i, j] = ifelse(v[i], a + d * (y[i] - (c + d / (nu[i, j] + 1))), a)
     end
     return nothing
 end
@@ -909,8 +1196,8 @@ The function changes no array of `state`, and the result equals the one of [`par
 The policy selects the method.
 
  1. With no policy, take the arrays of `old` with [`spare_array`](@ref), and fold with [`covariance_step!`](@ref).
- 2. With a [`CoveragePolicy`](@ref) and each asset valid, the fold writes each entry of the pairs. Take the arrays of the pairs in the same way, and fold with [`coverage_covariance_step!`](@ref). The records of each asset, and the squares over the shared observations, go through [`spare_value`](@ref), which copies them.
- 3. With a [`CoveragePolicy`](@ref) and an asset that is not valid, the entries of that asset stay. Copy the state with [`spare_state`](@ref), and fold the copy in place.
+ 2. With a [`CoveragePolicy`](@ref), take the arrays of the pairs in the same way, and fold with [`coverage_covariance_step!`](@ref). The fold reads each old array and writes each new one in one pass, with a gap in the observation or with none. The records of each asset go through [`spare_value`](@ref), which copies them.
+ 3. When an asset became inactive at this observation, the rule of [`fold_inactive!`](@ref) writes into the state before the fold. Copy the state with [`spare_state`](@ref), and fold the copy in place.
 
 # Arguments
 
@@ -945,8 +1232,8 @@ function spare_covariance_step(cvg::CoveragePolicy, state::CovarianceState, old,
     @argcheck(length(x) == length(state.mu),
               DimensionMismatch("the observation must have one entry per asset, but the state describes $(length(state.mu)) assets and `x` has $(length(x)) entries."))
     now = state.cvg
-    valid, _ = coverage_valid(x, amsk, now)
-    if !all(valid)
+    valid, ni = coverage_valid(x, amsk, now)
+    if any(ni)
         return partial_fit!(spare_state(state, old), x, cvg, amsk)
     end
     spare = spare_as(typeof(now), spare_field(old, :cvg))
@@ -954,10 +1241,40 @@ function spare_covariance_step(cvg::CoveragePolicy, state::CovarianceState, old,
                             spare_array(now.centre, spare_field(spare, :centre)),
                             spare_value(now.active, spare_field(spare, :active)),
                             spare_value(now.stale, spare_field(spare, :stale)),
-                            spare_value(now.shared, spare_field(spare, :shared)))
+                            spare_squares(now.shared, spare_field(spare, :shared)))
     mu = spare_array(state.mu, spare_field(old, :mu))
     M = spare_array(state.M, spare_field(old, :M))
     return coverage_covariance_step!(mu, M, counts, state, x, valid, amsk)
+end
+"""
+    spare_squares(V::Nothing, spare) -> Nothing
+    spare_squares(V::Base.RefValue, spare) -> Base.RefValue
+
+Gives a `Ref` that takes the new squares over the shared observations, with the matrix of an earlier state where it has one.
+
+The entries of that matrix take no copy, because [`coverage_shared_step!`](@ref) writes each one. [`spare_value`](@ref) copies them.
+
+# Arguments
+
+  - `V`: The squares of [`shared_row_squares`](@ref), or `nothing` under a rule that keeps none.
+  - `spare`: The same field of the Spare State, or `nothing`.
+
+# Returns
+
+  - `W`: A `Ref` of the type of `V`. It holds a matrix of any numbers where `V` holds one, and `nothing` where `V` does. The method on `nothing` returns `nothing`.
+
+# Related
+
+  - [`spare_covariance_step`](@ref)
+  - [`spare_array`](@ref)
+  - [`coverage_shared_step!`](@ref)
+"""
+function spare_squares(::Nothing, ::Any)
+    return nothing
+end
+function spare_squares(V::T, spare) where {T <: Base.RefValue}
+    A = V[]
+    return T(isnothing(A) ? nothing : spare_array(A, spare_field(spare_as(T, spare), :x)))
 end
 """
     Statistics.cov(

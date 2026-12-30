@@ -1,5 +1,5 @@
 ```@meta
-Description = "Exp weighted expected returns, private API of PortfolioOptimisers.jl: Int_Warmup, ExpWeightedExpectedReturnsState, half_life_count, assert_warmup, …"
+Description = "Exp weighted expected returns, private API of PortfolioOptimisers.jl: Int_Warmup, Num_RegimeDecay, ExpWeightedExpectedReturnsState, half_life_count, …"
 ```
 
 # Exp weighted expected returns: private API
@@ -8,6 +8,7 @@ Description = "Exp weighted expected returns, private API of PortfolioOptimisers
 
 ```@docs
 Int_Warmup
+Num_RegimeDecay
 ExpWeightedExpectedReturnsState
 ```
 

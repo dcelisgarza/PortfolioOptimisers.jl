@@ -983,6 +983,14 @@ definition = "level_weights"
 misses = 1
 rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
 
+# Targeted coverage run of #3222: the `function` line of this method reads 0 while its body runs at
+# each counted fold. No other line of the file misses.
+[[coverage_exemption]]
+path = "src/05_Moments/03_Covariance_b.jl"
+definition = "assert_pair_sizes"
+misses = 1
+rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
+
 # Two constants of one shape, one row each. The `const` line of each holds the `map` closure that
 # builds the union, and the count of 1 is the synthetic zero that the line draws.
 [[coverage_exemption]]

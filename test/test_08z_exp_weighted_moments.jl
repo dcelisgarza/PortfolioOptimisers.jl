@@ -38,6 +38,8 @@ include(joinpath(@__DIR__, "parity_harness.jl"))
 ew_warmup(e) = PortfolioOptimisers.resolve_value(e.min_obs, e.decay)
 ew_warmup(e::RegimeAdjustedExpWeightedCovariance) = PortfolioOptimisers.warmup_count(e)
 ew_regime_warmup(e) = PortfolioOptimisers.resolve_value(e.regime_min_obs, e.decay)
+# The decay of the regime state, whether its slot holds a number or a rule.
+ew_regime_decay(e) = PortfolioOptimisers.resolve_value(e.regime_decay, e.decay)
 
 # The oracle's answers on the fixture below, at `half_life = 10`.
 const EW_MU_MIN1 = [0.001292041816555475, 0.002114893063360849, 0.0033233997239623943,
@@ -491,7 +493,7 @@ end
     # The defaults the half-life states are the ones the constructors held before #1355.
     @test ew_warmup(ExpWeightedCovariance()) == 40
     @test ew_regime_warmup(RegimeAdjustedExpWeightedVariance()) == 20
-    @test RegimeAdjustedExpWeightedCovariance().regime_decay == exp2(-inv(40.0))^2
+    @test ew_regime_decay(RegimeAdjustedExpWeightedCovariance()) == exp2(-inv(40.0))^2
     @test ew_warmup(RegimeAdjustedExpWeightedCovariance(; decay = 0.9, cor_decay = 0.99)) ==
           round(Int, PortfolioOptimisers.decay_half_life(0.99))
     @test PortfolioOptimisers.decay_half_life(0.5) == 1
@@ -529,7 +531,20 @@ end
             @test ew_regime_warmup(E(; decay = d5, regime_min_obs = nr)) == 2
             @test ew_regime_warmup(E(; decay = d5, regime_min_obs = 4)) == 4
             @test_throws DomainError E(; decay = d5, regime_min_obs = d -> -1)
+            # The decay of the regime state: a rule by default, a number as it is, and the
+            # constructor checks the number that a rule returns.
+            @test E(; decay = d5).regime_decay === ScaledHalfLifeDecay()
+            @test E(; decay = d5, regime_decay = 0.97).regime_decay === 0.97
+            same = E(; decay = d5, regime_decay = ScaledHalfLifeDecay(; factor = 1))
+            @test ew_regime_decay(same) ≈ d5
+            @test ew_regime_decay(E(; decay = d5, regime_decay = sqrt)) === sqrt(d5)
+            @test refuses(() -> E(; regime_decay = d -> 1.0), :regime_decay)
+            @test_throws DomainError E(; regime_decay = d -> -d)
+            @test_throws TypeError E(; regime_decay = d -> nothing)
+            @test_throws TypeError E(; regime_decay = nothing)
         end
+        @test_throws DomainError ScaledHalfLifeDecay(; factor = 0)
+        @test_throws DomainError ScaledHalfLifeDecay(; factor = Inf)
         # The covariance with two decays passes both to its rule.
         two(d) = 1
         two(d, c) = 2
@@ -558,6 +573,16 @@ end
             @test PortfolioOptimisers.half_life_count(up, T(hl)) ===
                   max(1, ceil(Int, T(hl)))
         end
+        # The decay of the regime state: the formula of the constructors before #3224, to the bit
+        # and in the number type of the decay.
+        for T in (Float32, Float64, BigFloat),
+            hl in (0.3, 1.0, 2.5, 7.0, 39.5, 40.0, 162.5, 5000.0)
+
+            d = T(exp2(-inv(hl)))
+            r = ScaledHalfLifeDecay()(d)
+            @test isequal(r, exp2(-2 / h(d))) && isa(r, T)
+        end
+        @test all(d -> ScaledHalfLifeDecay()(d) === exp2(-2 / h(d)), 0.001:0.001:0.999)
     end
     # An estimator whose decay changes takes the warm-up of the new decay, and the default gives
     # the moments of the stated count.
@@ -587,11 +612,20 @@ end
             @test ew_warmup(E()) == 40 && ew_warmup(rule) == 8 && ew_warmup(held) == 40
             @test isfinite(f(rule, Xg)[end]) && isnan(f(held, Xg)[end])
         end
-        for E in (RegimeAdjustedExpWeightedVariance, RegimeAdjustedExpWeightedCovariance)
+        for (f, E) in ((var, RegimeAdjustedExpWeightedVariance),
+                       (cov, RegimeAdjustedExpWeightedCovariance))
             rule = PortfolioOptimisers.Accessors.set(E(), lens, d)
             @test ew_regime_warmup(E()) == 20 && ew_regime_warmup(rule) == 4
-            # `regime_decay` is a number that the constructor computes, so it stays.
-            @test rule.regime_decay == E().regime_decay
+            # The decay of the regime state follows `decay` too (#3224), so the candidate gives
+            # the moment of an estimator that holds its decay from the start.
+            old = exp2(-2 / PortfolioOptimisers.decay_half_life(E().decay))
+            @test ew_regime_decay(E()) === old
+            @test ew_regime_decay(rule) === ew_regime_decay(E(; decay = d)) < old
+            @test isequal(f(rule, Xg), f(E(; decay = d), Xg))
+            # A stated number stays. The constructor stored this one before #3224.
+            held = PortfolioOptimisers.Accessors.set(E(; regime_decay = old), lens, d)
+            @test held.regime_decay === old
+            @test !isequal(f(held, Xg), f(rule, Xg))
         end
         # The two decays of the covariance: the slower one gives the count.
         ra = PortfolioOptimisers.Accessors.set(RegimeAdjustedExpWeightedCovariance(),
