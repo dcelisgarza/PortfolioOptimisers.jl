@@ -592,9 +592,7 @@ A taxonomy reaches the Asset Panel through [`panel_input`](@ref), which reads on
 
 A key that matches none of the seven prefixes is a plain group. It expands by name on any axis, so a factor group and a group on the Non-Investable Axis need no code of their own.
 
-!!! warning
-
-    The `key` field of an estimator, such as [`LinearConstraintEstimator`](@ref) or [`ThresholdEstimator`](@ref), can name a group as the list that the names resolve against. The nodes of a [`DependencySpace`](@ref) are such a list too. The constructor does not check the names of such a list against the keys of `dict`. With `"nodes" => ["P", "Q"]` and `"P" => ["Q"]`, a threshold on `P` reads the entry `P`, and a linear constraint on `P` reads `Q`. Give no group the name of an entry of such a list.
+The `key` field of an estimator, such as [`LinearConstraintEstimator`](@ref) or [`ThresholdEstimator`](@ref), can name a group as the list that the names resolve against. The constructor does not check the names of such a list against the keys of `dict`. An entry of the list wins over a group of the same name, in each input. With `"ux_sector" => ["Tech", "Fin"]`, `"Tech" => ["AAPL", "MSFT"]` and `key = "ux_sector"`, a threshold and a linear constraint on `Tech` both read the sector.
 
 # Fields
 

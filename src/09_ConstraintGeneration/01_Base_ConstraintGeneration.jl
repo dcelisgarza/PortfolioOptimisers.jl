@@ -201,6 +201,131 @@ Alias for the values that a row of a linear constraint can be re-based through. 
 """
 const RowBasis = Union{AbstractLoadingsRegressionResult, ConstraintBasis}
 """
+    constraint_row_length(rr, nx::VecStr) -> Int
+
+Return the length of an assembled constraint row.
+
+Without a re-basis, the length is the size of the universe that the names resolve against. With a re-basis, it is the number of assets that the loadings project onto. The assembly of the row applies the projection and gives an ordinary asset-space row.
+
+# Algorithm
+
+The method that Julia selects is the algorithm, and the re-basis selects it.
+
+ 1. When `rr` is `nothing`, return the length of `nx`, the universe the names resolve against.
+ 2. When `rr` is a [`RowBasis`](@ref), return the number of rows of `rr.M`, which is the number of assets the basis projects onto.
+
+# Arguments
+
+  - `rr`: Loadings to re-base through, or `nothing` for an ordinary asset-space row.
+  - `nx`: The universe the names resolve against.
+
+# Returns
+
+  - `N::Int`: The number of entries one assembled row has.
+
+# Related
+
+  - [`get_linear_constraints`](@ref)
+  - [`constraint_row_term`](@ref)
+"""
+function constraint_row_length(::Nothing, nx::VecStr)::Int
+    return length(nx)
+end
+function constraint_row_length(rr::RowBasis, ::VecStr)::Int
+    return size(rr.M, 1)
+end
+"""
+    constraint_row_term(::Nothing, Ai, c)
+    constraint_row_term(rr::RowBasis, Ai, c)
+
+Return the contribution of one matched variable to a constraint row.
+
+Without a re-basis, the contribution is the indicator `Ai` times the coefficient `c`. With a re-basis, it is the sum of the columns of the loadings that `Ai` selects, times `c`. The function sums the columns and does not take only the first match. A duplicated name in a factor universe thus contributes every column with that name, as a duplicated asset name does on the asset path.
+
+The function reads `rr.M` and never `rr.L`. The columns of `M` are the named original factors, and a constraint must use names that a user can write in an equation. Risk decomposition reads `L` instead.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\boldsymbol{a}^\\intercal \\boldsymbol{w}_f &= \\boldsymbol{a}^\\intercal \\mathbf{M}^\\intercal \\boldsymbol{w}_a = (\\mathbf{M} \\boldsymbol{a})^\\intercal \\boldsymbol{w}_a\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\boldsymbol{a}``: A constraint row written in factor names.
+  - ``\\boldsymbol{w}_f``: The factor weights that row is written against.
+  - ``\\boldsymbol{w}_a``: The asset weights the optimiser holds.
+  - ``\\mathbf{M}``: The factor loadings, one column per named factor and one row per asset.
+
+The identity lets a row written in factor names bind the asset weights with no change of variables. The re-based row is an ordinary asset-space row over ``\\boldsymbol{w}_a``.
+
+# Algorithm
+
+The method that Julia selects is the algorithm, and the re-basis selects it.
+
+ 1. When `rr` is `nothing`, return `Ai` times `c`, one entry per name of the universe.
+ 2. When `rr` is a [`RowBasis`](@ref), sum the columns of `rr.M` that `Ai` selects, multiply the sum by `c`, and return it. The value has one entry per asset, whatever names the row uses.
+
+# Arguments
+
+  - `rr`: Loadings to re-base through, or `nothing` for an ordinary asset-space row.
+  - `Ai`: The indicator of the matched name over the universe the names resolve against.
+  - `c`: The coefficient the matched name carries.
+
+# Returns
+
+  - The contribution of this term to the row, of the length [`constraint_row_length`](@ref) gives.
+
+# Related
+
+  - [`get_linear_constraints`](@ref)
+  - [`ExposureConstraintEstimator`](@ref)
+  - [`constraint_row_length`](@ref)
+"""
+function constraint_row_term(::Nothing, Ai, c)
+    return Ai * c
+end
+function constraint_row_term(rr::RowBasis, Ai, c)
+    return vec(sum(view(rr.M, :, Ai); dims = 2)) * c
+end
+"""
+    add_constraint_row_term!(At::VecNum, Sa::VecNum, nt::VecInt, term::VecNum) -> Nothing
+
+Add one term to a constraint row, with the two values that show whether an entry is round-off.
+
+[`zero_round_off_sum`](@ref) reads the two values after the last term, and sets an entry whose terms cancel to zero. A row holds many zeros in each term, so the function skips them.
+
+# Arguments
+
+  - `At`: The row, the sum of the terms.
+  - `Sa`: The sum of the absolute values of the terms of each entry.
+  - `nt`: The number of nonzero terms of each entry.
+  - `term`: The term, one entry for each entry of the row.
+
+# Returns
+
+  - `nothing`: The function changes `At`, `Sa` and `nt` in place.
+
+# Related
+
+  - [`constraint_row_term`](@ref)
+  - [`zero_round_off_sum`](@ref)
+  - [`get_linear_constraints`](@ref)
+  - [`get_black_litterman_views`](@ref)
+"""
+function add_constraint_row_term!(At::VecNum, Sa::VecNum, nt::VecInt, term::VecNum)::Nothing
+    for (i, x) in pairs(term)
+        if !iszero(x)
+            At[i] += x
+            Sa[i] += abs(x)
+            nt[i] += 1
+        end
+    end
+    return nothing
+end
+"""
     const ComparisonOperator = Union{typeof(==), typeof(<=), typeof(>=)}
 
 Union of the comparison operators that a constraint accepts.
@@ -284,7 +409,7 @@ end
 
 Resolve one name against an axis. An entry of the axis resolves to itself, a key of `sdict` resolves to its members, and an unknown name gives `nothing`.
 
-Weight bounds, fees and the other inputs of [`estimator_to_val`](@ref) use this order, asset first and then group. A linear constraint and a view read the dictionary first, in [`replace_group_by_assets`](@ref). The two orders agree on each axis that a [`UniverseSets`](@ref) declares, because [`assert_sets_names`](@ref) refuses a group with the name of an asset.
+Each input that states names uses this order, the list first and then the dictionary. Weight bounds, fees and the other inputs of [`estimator_to_val`](@ref) read it here. A linear constraint and a Black-Litterman view read it in [`replace_group_by_assets`](@ref). The order decides only for the list that a stated `key` names, such as the `key` of a [`LinearConstraintEstimator`](@ref). A constraint on a [`DependencySpace`](@ref) with no `key` reads the dictionary first. On each axis that a [`UniverseSets`](@ref) declares, [`assert_sets_names`](@ref) refuses a group with the name of an entry.
 
 The caller diagnoses `nothing`, because each caller suggests names from a different pool. The member vector is a copy. `sdict` is the dictionary of the [`UniverseSets`](@ref) of the caller. The removal of duplicates must not change it, because folds and optimisers reuse it as configuration.
 
@@ -399,7 +524,7 @@ end
 
 Assert that each name of a [`UniverseSets`](@ref) has one meaning.
 
-A weight bound reads the axis first, and a linear constraint or a view reads the dictionary first. A name that an asset and a group share means the asset in the first case and the group in the second. The meaning can also change between folds, when the asset leaves the universe.
+An input reads the axis first and the dictionary second, see [`resolve_axis_name`](@ref). A name that an asset and a group share means the asset while the asset is in the universe. It means the group after the asset leaves, so the meaning changes between two folds. A `prior(...)` reference of an entropy pooling view reads the dictionary alone, so it means the group in each fold.
 
 # Algorithm
 
@@ -522,7 +647,7 @@ function assert_axis_names_free(dict::AbstractDict, names, key::AbstractString):
     for nm in names
         @argcheck(!haskey(dict, nm) ||
                   (length(dict[nm]) == 1 && isequal(only(dict[nm]), nm)),
-                  ArgumentError("`$nm` is a name on the axis `$key` of the UniverseSets, and it is also a key of `dict`. One name would then have two meanings: a weight bound would read the entry of the axis, and a linear constraint or a view would read the list under the key. Give the group another name, for example `$(nm)_group`. If `$nm` is the label of a Factor Family, rename the family."))
+                  ArgumentError("`$nm` is a name on the axis `$key` of the UniverseSets, and it is also a key of `dict`. One name would then have two meanings: a constraint reads the entry of the axis, and it reads the list under the key after that entry leaves the axis. Give the group another name, for example `$(nm)_group`. If `$nm` is the label of a Factor Family, rename the family."))
     end
     return nothing
 end

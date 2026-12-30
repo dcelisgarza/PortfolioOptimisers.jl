@@ -138,6 +138,13 @@ end
     spaced = ds_rd(ExogenousGraph(; edges = [("A", "The Bank", 1.0)]))
     bank = UniverseSets(; dict = Dict("nx" => DS_NX, "bank" => ["The Bank"]))
     @test ds_row(ds_ece("bank <= 0.3"), spaced; sets = bank) == [1, 0, 0, 0]
+    # A name that is a node and a group is the node under a `key` that lists it, and the group
+    # with no `key` (#3151).
+    both = UniverseSets(; dict = Dict("nx" => DS_NX, "S" => ["T"], "nodes" => ["T", "S"]))
+    s, t = (ds_row(ds_ece(nm * " <= 0.3"), DS_RD) for nm in ("S", "T"))
+    @test s != t
+    @test ds_row(ds_ece("S <= 0.3"; key = "nodes"), DS_RD; sets = both, strict = true) == s
+    @test ds_row(ds_ece("S <= 0.3"), DS_RD; sets = both, strict = true) == t
     # An asset that is not a node adds nothing.
     other = UniverseSets(; dict = Dict("nx" => ["A", "zz"]))
     @test ds_row(ds_ece("S <= 0.3"), DS_RD; sets = other) == [1, 0]

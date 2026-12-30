@@ -1659,3 +1659,55 @@ end
           0//1
     @test PO.zero_round_off_sum(1//10^12, 1//1, 3) === 1//10^12
 end
+
+@testset "An entry of the list under the key wins over a group of its name (#3151)" begin
+    PO = PortfolioOptimisers
+    lc(v, s; kw...) = linear_constraints(LinearConstraintEstimator(; val = v,
+                                                                   key = "ux_sector"), s;
+                                         strict = true, kw...)
+    base = Dict("nx" => ["A", "B", "C"], "nx_sector" => ["Tech", "Tech", "Fin"],
+                "ux_sector" => ["Tech", "Fin"], "all" => ["Tech", "Fin"])
+    # No clash, a group of assets, and a group that names the other entry of the list.
+    for group in (nothing, ["A", "B"], ["Fin"])
+        dict = isnothing(group) ? base : merge(base, Dict("Tech" => group))
+        s = UniverseSets(; dict = dict)
+        @test lc("Tech + Fin <= 1", s).ineq.A == [1 1]
+        @test lc("Tech + 2*Fin <= 2", s).ineq.A == [1 2]
+        # A group whose name is no entry of the list still expands.
+        @test lc("all - Tech <= 1", s).ineq.A == [0 1]
+        @test lc("all <= 1", s; group_mean = true).ineq.A == [0.5 0.5]
+        # A cap on the weight of a sector, over the label of each asset.
+        cap = LinearConstraintEstimator(; val = "Tech <= 0.3", key = "nx_sector")
+        @test linear_constraints(cap, s; strict = true).ineq.A == [1 1 0]
+        # The threshold reads the same entry.
+        thr = ThresholdEstimator(; val = "Tech" => 0.05, key = "ux_sector")
+        @test threshold_constraints(thr, s; strict = true).val == [0.05, 0]
+        # The key can be the argument or the field.
+        for blv in (black_litterman_views("Tech == 0.05", s, "ux_sector"; strict = true),
+                    black_litterman_views(LinearConstraintEstimator(; val = "Tech == 0.05",
+                                                                    key = "ux_sector"), s;
+                                          strict = true))
+            @test blv.P == [1 0]
+            @test blv.Q == [0.05]
+        end
+        # With no key, the row is over the assets, and the group expands.
+        if group == ["A", "B"]
+            @test linear_constraints("Tech <= 0.3", s; strict = true).ineq.A == [1 1 0]
+            @test black_litterman_views("Tech == 0.05", s; strict = true).P == [0.5 0.5 0]
+        end
+    end
+    # A row over the names of a re-basis: the list of a stated key comes first, and with no key
+    # the group does.
+    s = UniverseSets(;
+                     dict = Dict("nx" => ["A", "B"], "f1" => ["f2"], "f12" => ["f1", "f2"]))
+    rr = PO.ConstraintBasis(; M = [1.0 2.0; 3.0 4.0], nx = ["f1", "f2"], key = "nf",
+                            axis = "factor")
+    @test linear_constraints("f1 <= 0.1", s, "nf"; rr = rr).ineq.A == [1 3]
+    @test linear_constraints("f1 <= 0.1", s; rr = rr).ineq.A == [2 4]
+    @test linear_constraints("f12 <= 0.1", s; rr = rr).ineq.A == [3 7]
+    # The expansion on its own reads the asset universe, or the list of the caller.
+    res = parse_equation("f1 <= 0.1")
+    @test replace_group_by_assets(res, s).vars == ["f2"]
+    @test replace_group_by_assets(res, s; nx = ["f1", "f2"]) === res
+    @test only(replace_group_by_assets([res], s; nx = ["f1"])) === res
+end

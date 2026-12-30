@@ -769,7 +769,7 @@ function rebase_linear_constraints(lce::LinearConstraintEstimator, sets::Univers
                                    group_mean::Bool = false)::Option{<:LinearConstraint}
     basis = declared_basis(basis, sets, lce.key)
     # The view over every asset drops the Non-Investable Axis and keeps the rest.
-    return linear_constraints(lce.val, port_opt_view(sets, :); datatype = datatype,
+    return linear_constraints(lce.val, port_opt_view(sets, :), lce.key; datatype = datatype,
                               strict = strict, group_mean = group_mean, rr = basis)
 end
 function rebase_linear_constraints(lce::LinearConstraint, ::UniverseSets, basis::RowBasis,
