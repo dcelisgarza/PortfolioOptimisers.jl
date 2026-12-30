@@ -1796,12 +1796,147 @@ end
     @test db.nx === ("f2", "f3", "f1")
     @test db.M == PO.declared_basis(basis, v, "nodes").M == [2 0 1; 4 0 3]
     @test linear_constraints("f1 + f3 <= 0.1", t, "nodes"; rr = db).ineq.A == [1 3]
-    # An axis and a partition have one entry for each column of the data.
-    for (k, val) in
-        ("nx" => ("A", "B"), "nx_s" => ("s1", "s2"), "nf" => ("f1",), "ncf" => ("f1",),
-         "ni" => ("Z",))
-        dict = merge(Dict{String, Any}("nx" => ["A", "B"]), Dict(k => val))
-        @test_throws ArgumentError("the list under the key `$k` of the UniverseSets has one entry for each asset or factor, so it must be a vector. Got\ntypeof(dict[$k]) => $(typeof(val))\nWrite `collect(...)` around it. A plain group can be a vector or a tuple.") UniverseSets(;
-                                                                                                                                                                                                                                                                                      dict = dict)
+end
+
+@testset "An axis and a partition are vectors or tuples (#3170)" begin
+    PO = PortfolioOptimisers
+    mk(f; extra...) = UniverseSets(;
+                                   dict = Dict{String, Any}("nx" => f(["A", "B", "C", "D"]),
+                                                            "nx_s" =>
+                                                                f(["s1", "s2", "s3", "s1"]),
+                                                            "ux_s" => f(["s3", "s1", "s2"]),
+                                                            "nx_r" =>
+                                                                f([1.0, 3.0, 2.0, 1.0]),
+                                                            "nf" => f(["F1", "F2"]),
+                                                            "nf_t" => f(["t", "u"]),
+                                                            "uf_t" => f(["u", "t"]),
+                                                            "ncf" => f(["K1", "K2"]),
+                                                            "ni" => f(["Z"]),
+                                                            "G" => f(["B", "D", "Z"]),
+                                                            (String(k) => v
+                                                             for (k, v) in extra)...))
+    v, t = mk(identity), mk(Tuple)
+    @test t.dict["nx"] === ("A", "B", "C", "D")
+    text(f, args...) =
+        try
+            f(args...)
+            ""
+        catch e
+            sprint(showerror, e)
+        end
+    # The view of a tuple is a tuple, and the view of a vector is a view of it.
+    @testset "The view at $i" for i in ([1, 3], [3, 1], 2:4, [2], Int[],
+                                        BitVector([1, 0, 1, 1]))
+        a, b = PO.port_opt_view(v, i), PO.port_opt_view(t, i)
+        @test keys(a.dict) == keys(b.dict)
+        @test !haskey(b.dict, "ni")
+        for k in keys(b.dict)
+            @test isa(b.dict[k], Tuple)
+            @test isa(a.dict[k], AbstractVector)
+            @test collect(b.dict[k]) == a.dict[k]
+        end
+        @test parent(a.dict["nx"]) === v.dict["nx"]
+        @test asset_sets_matrix("nx_s", a) == asset_sets_matrix("nx_s", b)
+    end
+    # A view of a view, and mixed forms.
+    @test PO.port_opt_view(PO.port_opt_view(t, 2:4), [1, 3]).dict["nx"] === ("B", "D")
+    mix = PO.port_opt_view(UniverseSets(;
+                                        dict = Dict("nx" => ["A", "B", "C"],
+                                                    "nx_s" => ("x", "y", "x"),
+                                                    "ux_s" => ["y", "x"])), [1, 3])
+    @test mix.dict["nx"] == ["A", "C"] && mix.dict["nx_s"] === ("x", "x")
+    @test mix.dict["ux_s"] == ["x"]
+    # The type of a view holds no length, so the clusters share one compiled problem.
+    flat = UniverseSets(; dict = Dict("nx" => ("A", "B", "C"), "nx_s" => ("x", "y", "x")))
+    @test typeof(PO.port_opt_view(flat, [1, 2])) === typeof(PO.port_opt_view(flat, [1]))
+    @test valtype(PO.port_opt_view(flat, [1, 2]).dict) === Tuple{Vararg{String}}
+    @test typeof(flat) === typeof(PO.port_opt_view(flat, [1, 2]))
+    @test flat.dict["nx"] === ("A", "B", "C")
+    for d in (Dict("nx" => ["A"]), Dict("nx" => ("A",), "G" => ("A", "B")))
+        @test PO.open_lists(d) === d
+    end
+    @test PO.open_length(Vector{String}) === Vector{String}
+    @test PO.open_length(Tuple{}) === Tuple{}
+    # Names resolve to the same rows.
+    lc(s, eqn; key = nothing) = linear_constraints(LinearConstraintEstimator(; val = eqn,
+                                                                             key = key), s;
+                                                   strict = true).ineq
+    for (eqn, key) in
+        (("A + 2*G <= 0.3", nothing), ("F1 - F2 <= 0.3", "nf"), ("K2 <= 0.3", "ncf"),
+         ("s3 <= 0.3", "ux_s"))
+        a, b = lc(v, eqn; key = key), lc(t, eqn; key = key)
+        @test a.A == b.A && a.B == b.B
+    end
+    # A name on the Non-Investable Axis drops with no message, and an unknown one is refused.
+    @test PO.estimator_to_val(["Z" => 9.0, "A" => 2.0, "G" => 3.0], t; strict = true) ==
+          PO.estimator_to_val(["Z" => 9.0, "A" => 2.0, "G" => 3.0], v; strict = true) ==
+          [2, 3, 0, 3]
+    @test PO.estimator_to_val(["Z" => 9.0], t, nothing, "ni"; strict = true) == [9]
+    bad = ["Q" => 1.0]
+    @test text(s -> PO.estimator_to_val(bad, s; strict = true), t) ==
+          text(s -> PO.estimator_to_val(bad, s; strict = true), v) !=
+          ""
+    @test PO.counterpart_axis_names(t, "nx") == ["Z"]
+    blv = [black_litterman_views(LinearConstraintEstimator(; val = "G - A == 0.1"), s;
+                                 strict = true) for s in (v, t)]
+    @test blv[1].P == blv[2].P && blv[1].Q == blv[2].Q
+    @test PO.risk_budget_constraints(Dict("F1" => 0.25), t, nothing, "nf").val ==
+          PO.risk_budget_constraints(Dict("F1" => 0.25), v, nothing, "nf").val
+    @test PO.factor_universe(t, "nf", 2, "a test", "F") === ("F1", "F2")
+    @test text(PO.factor_universe, t, "nf", 3, "a test", "F") ==
+          text(PO.factor_universe, v, "nf", 3, "a test", "F") !=
+          ""
+    # The membership matrix and the Panel Fields.
+    for e in ("nx_s", AssetSetsMatrixEstimator(; group = "nx_s", on = ["G"]))
+        @test asset_sets_matrix(e, t) == asset_sets_matrix(e, v)
+    end
+    for key in ("nx_s", "nx_r", "nx_r" => CategoricalPanelInput)
+        a, b = panel_input(v, key), panel_input(t, key)
+        @test typeof(a) == typeof(b) && a.name == b.name && a.vals == b.vals
+    end
+    @test text(panel_input, mk(Tuple; nx_m = (1, "a", 2, "b")), "nx_m") ==
+          text(panel_input, mk(identity; nx_m = [1, "a", 2, "b"]), "nx_m") !=
+          ""
+    # The mask of a fit.
+    msk = BitVector([1, 0, 1, 0])
+    @test PO.non_investable_names(t.dict["nx"], msk) == ["B", "D"]
+    for s in (v, t)
+        @test PO.investable_universe_names(s, msk) == ["B", "D"]
+    end
+    # The order of the returns data.
+    data(nx, nf) = ReturnsResult(; nx = nx, X = zeros(3, 4), nf = nf, F = zeros(3, 2))
+    est(s) = EqualWeighted(; sets = s)
+    rd = data(["A", "B", "C", "D"], ["F1", "F2"])
+    for s in (v, t)
+        @test isnothing(PO.assert_universe_axis_order(est(s), rd))
+    end
+    for bd in
+        (data(["A", "C", "B", "D"], ["F1", "F2"]), data(["A", "B", "C", "E"], ["F1", "F2"]),
+         data(["A", "B", "C", "D"], ["F2", "F1"]))
+        @test text(PO.assert_universe_axis_order, est(t), bd) ==
+              text(PO.assert_universe_axis_order, est(v), bd) !=
+              ""
+    end
+    # A universe that names the factors under the asset key.
+    facs(f) = est(UniverseSets(; dict = Dict("nx" => f(["F1", "F2"]))))
+    @test text(PO.assert_universe_axis_order, facs(Tuple), rd) ==
+          text(PO.assert_universe_axis_order, facs(identity), rd) !=
+          ""
+    # The labels of the report, and an axis that a fit writes again.
+    @test PO.exposure_labels(t, "nx_s", ["D", "Q", "B"]) ==
+          PO.exposure_labels(v, "nx_s", ["D", "Q", "B"]) ==
+          ["s1", "(none)", "s2"]
+    @test isnothing(PO.cross_sectional_sets_write!(copy(t.dict), "ncf", ["K1", "K2"]))
+    @test_throws ArgumentError PO.cross_sectional_sets_write!(copy(t.dict), "ncf",
+                                                              ["K2", "K1"])
+    # The constructor applies each of its rules to a tuple.
+    for kw in ((; A = ["B"]), (; F1 = ["A"]), (; nx_q = ["a"]), (; ux_s = ["s1", "s2"]),
+               (; ni = ["Z", "Z"]), (; ni = ["A"]), (; nx_s = ["nx", "s2", "s3", "s1"]),
+               (; uf_t = ["t", "t"]), (; nf_q = ["a"]), (; ncf_q = ["a"]))
+        a = text(() -> mk(identity; kw...))
+        b = text(() -> mk(Tuple; map(Tuple, kw)...))
+        @test !isempty(b)
+        # The message prints the list in its own form.
+        @test first(split(a, r"[\[(\n]")) == first(split(b, r"[\[(\n]"))
     end
 end

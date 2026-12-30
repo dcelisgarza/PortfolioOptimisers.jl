@@ -470,6 +470,32 @@ function resolve_axis_name(name, nx::Union{AbstractVector, Tuple}, sdict::Abstra
     return isnothing(members) ? nothing : unique(members)
 end
 """
+    group_members(name, nx::Union{AbstractVector, Tuple}, sdict::AbstractDict)
+        -> Option{Union{AbstractVector, Tuple}}
+
+Give the members of the group that `name` states in a row, or `nothing` when `name` is not a group there.
+
+The order is that of [`resolve_axis_name`](@ref), the list first and then the dictionary. This function returns the list of the caller, with each entry that it repeats.
+
+# Arguments
+
+  - `name`: The name.
+  - `nx`: The names of the columns of the row.
+  - `sdict`: The [`UniverseSets`](@ref) dictionary.
+
+# Returns
+
+  - `members`: The list under `name`, or `nothing` when `nx` holds `name` or when `sdict` does not.
+
+# Related
+
+  - [`resolve_axis_name`](@ref)
+  - [`replace_group_by_assets`](@ref)
+"""
+function group_members(name, nx::Union{AbstractVector, Tuple}, sdict::AbstractDict)
+    return name in nx ? nothing : get(sdict, name, nothing)
+end
+"""
     SETS_KEY_DEFAULTS
 
 The default value of each key field of a [`UniverseSets`](@ref), in the order of the fields.
@@ -528,10 +554,9 @@ An input reads the axis first and the dictionary second, see [`resolve_axis_name
 
 # Algorithm
 
- 1. Check that each axis and each partition is a vector with [`assert_positional_lists`](@ref).
- 2. For each key of `dict` that names an axis, a partition or a unique-entry group, check its entries with [`assert_names_not_reserved`](@ref).
- 3. For each axis that `dict` declares, check its names with [`assert_axis_names_free`](@ref).
- 4. Check the unique-entry groups of each axis with [`assert_unique_entry_groups`](@ref).
+ 1. For each key of `dict` that names an axis, a partition or a unique-entry group, check its entries with [`assert_names_not_reserved`](@ref).
+ 2. For each axis that `dict` declares, check its names with [`assert_axis_names_free`](@ref).
+ 3. Check the unique-entry groups of each axis with [`assert_unique_entry_groups`](@ref).
 
 # Arguments
 
@@ -540,7 +565,7 @@ An input reads the axis first and the dictionary second, see [`resolve_axis_name
 
 # Validation
 
-  - The rules of [`assert_positional_lists`](@ref), [`assert_names_not_reserved`](@ref), [`assert_axis_names_free`](@ref) and [`assert_unique_entry_groups`](@ref).
+  - The rules of [`assert_names_not_reserved`](@ref), [`assert_axis_names_free`](@ref) and [`assert_unique_entry_groups`](@ref).
 
 # Returns
 
@@ -553,57 +578,124 @@ An input reads the axis first and the dictionary second, see [`resolve_axis_name
   - [`replace_group_by_assets`](@ref)
 """
 function assert_sets_names(dict::AbstractDict, ks::NamedTuple)::Nothing
-    assert_positional_lists(dict, ks)
     # `nikey` has no partition, so it matches a key exactly and not by prefix.
     prefixes = Base.front(values(ks))
     holds_names(k) = k == ks.nikey || any(p -> startswith(k, p), prefixes)
     for k in Iterators.filter(holds_names, keys(dict))
-        assert_names_not_reserved(dict[k], k, ks)
+        assert_names_not_reserved(names_vector(dict[k]), k, ks)
     end
     for k in Iterators.filter(in(keys(dict)), (ks.xkey, ks.tfkey, ks.cfkey, ks.nikey))
-        assert_axis_names_free(dict, dict[k], k)
+        assert_axis_names_free(dict, names_vector(dict[k]), k)
     end
     assert_unique_entry_groups(dict, ks)
     return nothing
 end
 """
-    assert_positional_lists(dict::AbstractDict, ks::NamedTuple) -> Nothing
+    names_vector(names::AbstractVector) -> AbstractVector
+    names_vector(names::Tuple) -> Vector
 
-Refuse a tuple as an axis or as a partition of an axis.
+Give a list of a [`UniverseSets`](@ref) as a vector, for a calculation that needs an array.
 
-Such a list has one entry for each asset or for each factor, in the order of the columns of the returns data. The data hold the names in a vector, and a view cuts each such list by the index of the assets that remain. A group is a set of names with no position, so it can be a vector or a tuple.
-
-# Algorithm
-
- 1. Find each key of `dict` that starts with `xkey`, `tfkey` or `cfkey`, and the key `nikey`.
- 2. Refuse a list under such a key that is not a vector.
+A list can be a vector or a tuple, and the sets keep the form of the user. A reader that indexes, compares or broadcasts the list reads it through this function. A vector comes back as itself, with no copy. A tuple gives a new vector, which the reader does not write into the sets.
 
 # Arguments
 
-  - `dict`: The dictionary of the [`UniverseSets`](@ref).
-  - `ks`: The seven key fields, as a named tuple.
-
-# Validation
-
-  - Each list of step 1 is an `AbstractVector`. Raises an `ArgumentError`.
+  - `names`: The list.
 
 # Returns
 
-  - `nothing`.
+  - `names::AbstractVector`: The entries of the list, in their order.
 
 # Related
 
+  - [`same_form`](@ref)
   - [`UniverseSets`](@ref)
-  - [`assert_sets_names`](@ref)
 """
-function assert_positional_lists(dict::AbstractDict, ks::NamedTuple)::Nothing
-    prefixes = (ks.xkey, ks.tfkey, ks.cfkey)
-    for (k, v) in dict
-        @argcheck(isa(v, AbstractVector) ||
-                  k != ks.nikey && !any(p -> startswith(k, p), prefixes),
-                  ArgumentError("the list under the key `$k` of the UniverseSets has one entry for each asset or factor, so it must be a vector. Got\ntypeof(dict[$k]) => $(typeof(v))\nWrite `collect(...)` around it. A plain group can be a vector or a tuple."))
-    end
-    return nothing
+function names_vector(names::AbstractVector)
+    return names
+end
+function names_vector(names::Tuple)
+    return collect(names)
+end
+"""
+    same_form(names::AbstractVector, cut::AbstractVector) -> AbstractVector
+    same_form(names::Tuple, cut::AbstractVector) -> Tuple
+
+Give the entries `cut` of the list `names` in the form of `names`.
+
+[`port_opt_view`](@ref) cuts each list of a [`UniverseSets`](@ref) that has one entry for each asset. The view of a vector stays a vector, and the view of a tuple stays a tuple.
+
+# Arguments
+
+  - `names`: The list of the user.
+  - `cut`: The entries that remain.
+
+# Returns
+
+  - `cut`: The entries that remain, as a vector or as a tuple.
+
+# Related
+
+  - [`names_vector`](@ref)
+  - [`port_opt_view`](@ref)
+"""
+function same_form(::AbstractVector, cut::AbstractVector)
+    return cut
+end
+function same_form(::Tuple, cut::AbstractVector)
+    return Tuple(cut)
+end
+"""
+    open_length(::Type{T}) -> Type
+
+Give the type of a dictionary value, with no fixed length for a tuple.
+
+The type of a tuple holds its length, and the type of a [`UniverseSets`](@ref) holds the value type of its dictionary. With a fixed length, each cluster size gives an optimiser of another type, and Julia compiles the whole problem again for it.
+
+# Arguments
+
+  - `T`: The type of the lists of the dictionary.
+
+# Returns
+
+  - `T::Type`: `Tuple{Vararg{E}}` for a tuple of a fixed length whose entries have the type `E`, and `T` otherwise.
+
+# Related
+
+  - [`open_lists`](@ref)
+  - [`port_opt_view`](@ref)
+"""
+function open_length(::Type{T}) where {T}
+    return T
+end
+function open_length(::Type{<:Tuple{E, Vararg{E, N}}}) where {E, N}
+    return Tuple{Vararg{E}}
+end
+"""
+    open_lists(dict::AbstractDict) -> AbstractDict
+
+Give a dictionary of lists whose value type holds no length of a tuple.
+
+A dictionary whose lists are all tuples of one length has that length in its type. The function then copies the entries into a dictionary with the value type of [`open_length`](@ref). The lists stay the same objects. Each other dictionary comes back as itself.
+
+# Arguments
+
+  - `dict`: The dictionary of a [`UniverseSets`](@ref).
+
+# Returns
+
+  - `dict::AbstractDict`: The dictionary, or the copy with the open value type.
+
+# Related
+
+  - [`open_length`](@ref)
+  - [`UniverseSets`](@ref)
+"""
+function open_lists(dict::AbstractDict)
+    return dict
+end
+function open_lists(dict::AbstractDict{K, V}) where {K, E, N, V <: Tuple{E, Vararg{E, N}}}
+    return merge!(empty(dict, K, open_length(V)), dict)
 end
 """
     assert_names_not_reserved(names, key::AbstractString, ks::NamedTuple) -> Nothing
@@ -742,7 +834,7 @@ function assert_unique_entry_groups(dict::AbstractDict, ks::NamedTuple)::Nothing
     prefixes = (ks.xkey => ks.uxkey, ks.tfkey => ks.utfkey, ks.cfkey => ks.ucfkey)
     for (p, u) in prefixes, k in Iterators.filter(startswith(u), keys(dict))
         part = p * chopprefix(k, u)
-        group, entries = dict[k], unique(dict[part])
+        group, entries = names_vector(dict[k]), unique(names_vector(dict[part]))
         # `entries` holds no entry twice, so with equal lengths the group holds none twice.
         @argcheck(length(group) == length(entries) && isempty(setdiff(entries, group)),
                   ArgumentError("the unique-entry group `$k` does not list each entry of its partition `$part` once. It lacks an entry, repeats one, or names one that the partition does not have. Got\ndict[$k] => $group\nunique(dict[$part]) => $entries\nWrite the entries of `unique(dict[\"$part\"])`, in any order, or give a plain group a name that does not start with `$u`."))
@@ -779,11 +871,11 @@ function assert_non_investable_axis(dict::AbstractDict, xkey::AbstractString,
     if !haskey(dict, nikey)
         return nothing
     end
-    ni = dict[nikey]
+    ni = names_vector(dict[nikey])
     @argcheck(allunique(ni),
               ArgumentError("the non-investable axis `$nikey` names an asset twice. A departure happens once, so a repeated name would price one forced exit more than once: deduplicate `dict[$nikey]`."))
     # `isdisjoint` over two untyped values leads JET into `Transducers` (issue #1341).
-    both = intersect(ni, dict[xkey])
+    both = intersect(ni, names_vector(dict[xkey]))
     @argcheck(isempty(both),
               ArgumentError("$(length(both)) name(s) are on both the asset universe `$xkey` and the non-investable axis `$nikey`. An asset is investable or it is not, and a name on both would be priced twice, once as a holding and once as a forced exit: remove it from whichever axis it does not belong to."))
     return nothing
@@ -822,7 +914,7 @@ function assert_positional_values(val::VecNum, dict::AbstractDict,
     return nothing
 end
 """
-    axis_name_indices(members, nx::Union{AbstractVector, Tuple}, on_missing) -> Vector
+    axis_name_indices(members, nx::AbstractVector, on_missing) -> Vector
 
 Map resolved member names to indices on an axis, drop the members that are not on the axis, and report them once through `on_missing`.
 
@@ -872,7 +964,7 @@ julia> missed
   - [`resolve_axis_name`](@ref)
   - [`missing_group_assets_msg`](@ref)
 """
-function axis_name_indices(members, nx::Union{AbstractVector, Tuple}, on_missing)
+function axis_name_indices(members, nx::AbstractVector, on_missing)
     idx = [findfirst(x -> isequal(x, m), nx) for m in members]
     missing_members = members[isnothing.(idx)]
     filter!(!isnothing, idx)

@@ -176,7 +176,7 @@ function constraint_space_basis(space::DependencySpace, sets::UniverseSets, ::An
                                 rd::ReturnsResult)
     gs, gname = consumer_graphs(space, rd, space.ng, space.dir)
     nodes = space_nodes(rd, space.ng)
-    nx = sets.dict[sets.xkey]
+    nx = names_vector(sets.dict[sets.xkey])
     R0, Rd, Ri = snapshot_reach(space.reach, space.dir, gs, nx, nodes, 0, trues(length(nx)))
     return ConstraintBasis(permutedims(R0 .+ Rd .+ Ri), nodes, "node", gname), nothing
 end

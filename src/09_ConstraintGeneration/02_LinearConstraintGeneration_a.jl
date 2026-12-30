@@ -629,7 +629,7 @@ This form is for a view, and it runs no check. It keeps the seven keys of `sets`
   - If a key in `dict` starts with the same value as `cfkey`, `haskey(dict, cfkey)` and `length(dict[k]) == length(dict[cfkey])`.
   - If a key in `dict` starts with the same value as `ucfkey`, there must be a corresponding key in `dict` where the `ucfkey` prefix is replaced by the `cfkey` prefix, and its length must equal `length(dict[cfkey])`.
   - If `dict` carries `nikey`, its entries are unique, and none of them is also in `dict[xkey]`. An asset is investable or it is not, and a name on both axes is priced twice, once as a holding and once as a forced exit.
-  - The list under `nikey`, and each list under a key that starts with `xkey`, `tfkey` or `cfkey`, is a vector. It has one entry for each column of the data. Each other list, a group, can be a vector or a tuple, and it keeps its form.
+  - Each list can be a vector or a tuple, and it keeps its form. The view of a tuple is a tuple. When the lists are all tuples of one length, [`open_lists`](@ref) copies them into a dictionary whose type does not hold that length.
   - No key of `dict` is a name on an axis that `dict` declares. A group that holds only the entry of its own name, `"A" => ["A"]`, is valid. [`assert_sets_names`](@ref) holds the rule and its reason.
   - A key that starts with `uxkey`, `utfkey` or `ucfkey` lists each entry of its partition once, in any order. [`assert_unique_entry_groups`](@ref) holds the rule and its reason.
   - The values of the seven key fields are reserved, also when `dict` does not hold them. No asset, factor or label of a partition is equal to one of them. With `nikey = "gone"`, the name `"gone"` is refused and the name `"ni"` is valid.
@@ -774,7 +774,7 @@ function UniverseSets(; xkey::AbstractString = SETS_KEY_DEFAULTS.xkey,
                       ucfkey::AbstractString = SETS_KEY_DEFAULTS.ucfkey,
                       nikey::AbstractString = SETS_KEY_DEFAULTS.nikey,
                       dict::AbstractDict{<:AbstractString, <:Any})::UniverseSets
-    return UniverseSets(xkey, uxkey, tfkey, utfkey, cfkey, ucfkey, nikey, dict)
+    return UniverseSets(xkey, uxkey, tfkey, utfkey, cfkey, ucfkey, nikey, open_lists(dict))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -786,11 +786,11 @@ The view slices the asset axis and no other. An asset index has no meaning on a 
 # Algorithm
 
  1. Read `xkey` and `uxkey` from `sets`. Steps 2 to 5 make the entries of the view.
- 2. For an entry of `sets.dict` whose key starts with `xkey`, take `view(v, i)`, the group restricted to the selected assets.
- 3. For an entry whose key starts with `uxkey`, take the `xkey`-prefixed partition it names, restricted to `i`. Keep the entries of the group that occur in it, in the order of the group, with [`partition_groups`](@ref).
+ 2. For an entry of `sets.dict` whose key starts with `xkey`, take the entries of the selected assets. A vector gives a view of it, and a tuple gives a tuple, through [`same_form`](@ref).
+ 3. For an entry whose key starts with `uxkey`, take the `xkey`-prefixed partition it names, restricted to `i`. Keep the entries of the group that occur in it, in the order of the group, with [`partition_groups`](@ref). The list keeps its form.
  4. Skip the entry whose key equals `nikey`. Only the entry of a fit writes the Non-Investable Axis, so a view never carries one. Otherwise a cluster of a nested optimisation inherits the departures of its parent and charges each of them again, once per cluster. The match is exact and not by prefix, so the view keeps a plain group such as `"nikkei225"`, whose name starts with the default `"ni"`.
  5. Keep every other entry unchanged. The `tfkey`-, `utfkey`-, `cfkey`- and `ucfkey`-prefixed entries and every plain group come back bit-identical.
- 6. Put the entries into `dict`, an empty dictionary of the kind of `sets.dict`. Its value type is the type join of the entries. A view keeps its index type, so the step copies no group. A `sets.dict` whose values are views also takes a view of another index type.
+ 6. Put the entries into `dict`, an empty dictionary of the kind of `sets.dict`. Its value type is the type join of the entries, which [`open_length`](@ref) frees from the length of a tuple. A view keeps its index type, so the step copies no group. A `sets.dict` whose values are views also takes a view of another index type.
  7. Return the [`UniverseSets`](@ref) built from `dict` and the seven unchanged key prefixes. The constructor of a view runs no check, because a view cannot break a rule that `sets` meets.
 
 # Arguments
@@ -816,18 +816,19 @@ function port_opt_view(sets::UniverseSets, i, args...)::UniverseSets
     # The constructor refuses a `nikey` that starts with `xkey` or `uxkey`, so the filter
     # skips the same entry that a check after the two prefixes skips.
     ks = [k for k in keys(sets.dict) if k != nikey]
+    cut(k) = view(names_vector(sets.dict[k]), i)
     vs = [if startswith(k, xkey)
-              view(sets.dict[k], i)
+              same_form(sets.dict[k], cut(k))
           elseif startswith(k, uxkey)
               part = xkey * chopprefix(k, uxkey)
-              partition_groups(sets, part, view(sets.dict[part], i))
+              same_form(sets.dict[k], partition_groups(sets, part, cut(part)))
           else
               sets.dict[k]
           end
           for k in ks]
     # The value type is the type join of the values. The old one cannot hold a view whose
     # index type differs, and a `convert` to it copies each view.
-    dict = empty(sets.dict, keytype(sets.dict), eltype(vs))
+    dict = empty(sets.dict, keytype(sets.dict), open_length(eltype(vs)))
     for (k, v) in zip(ks, vs)
         dict[k] = v
     end
@@ -913,7 +914,7 @@ function non_investable_sets(sets::UniverseSets, ni::VecStr)::UniverseSets
 end
 """
     non_investable_names(nx::Nothing, imsk::BitVector) -> VecStr
-    non_investable_names(nx::VecStr, imsk::BitVector) -> VecStr
+    non_investable_names(nx::VecStr_TupStr, imsk::BitVector) -> VecStr
     non_investable_names(rd::ReturnsResult, imsk::BitVector) -> VecStr
 
 Read the names the Investable Mask leaves out, in the order the complement of the mask visits them.
@@ -942,8 +943,8 @@ Returns data `rd` give the names `rd.nx`. No returns data (`nothing`) and return
 function non_investable_names(::Nothing, ::BitVector)::VecStr
     return String[]
 end
-function non_investable_names(nx::VecStr, imsk::BitVector)::VecStr
-    return nx[.!imsk]
+function non_investable_names(nx::VecStr_TupStr, imsk::BitVector)::VecStr
+    return names_vector(nx)[.!imsk]
 end
 function non_investable_names(rd::ReturnsResult, imsk::BitVector)::VecStr
     return non_investable_names(rd.nx, imsk)
@@ -1240,7 +1241,7 @@ function counterpart_axis_names(sets::UniverseSets, nxkey::AbstractString)::VecS
     else
         return String[]
     end
-    return get(sets.dict, key, String[])
+    return names_vector(get(sets.dict, key, String[]))
 end
 """
     shed_departed_members(members::Union{AbstractVector, Tuple}, other::VecStr,
@@ -1306,7 +1307,7 @@ function shed_departed_members(members1::Union{AbstractVector, Tuple},
     end
 end
 """
-    name_to_val!(nx::VecStr_TupStr, sdict::AbstractDict, key::Any, val::Number,
+    name_to_val!(nx::VecStr, sdict::AbstractDict, key::Any, val::Number,
                  arr::VecNum, strict::Bool, nxkey::AbstractString,
                  other::VecStr = String[])
 
@@ -1356,8 +1357,8 @@ The two asset axes are counterparts of each other, and the relation is symmetric
   - [`unknown_variable_msg`](@ref)
   - [`missing_group_assets_msg`](@ref)
 """
-function name_to_val!(nx::VecStr_TupStr, sdict::AbstractDict, key::Any, val::Number,
-                      arr::VecNum, strict::Bool, nxkey::AbstractString,
+function name_to_val!(nx::VecStr, sdict::AbstractDict, key::Any, val::Number, arr::VecNum,
+                      strict::Bool, nxkey::AbstractString,
                       other::VecStr = String[])::Nothing
     members = resolve_axis_name(key, nx, sdict)
     if isnothing(members)
@@ -1447,7 +1448,7 @@ function estimator_to_val(dict::MultiEstValType, sets::UniverseSets,
                           datatype::DataType = Float64, strict::Bool = false)
     val = ifelse(isnothing(val), zero(datatype), val)
     nxkey = ifelse(isnothing(key), sets.xkey, key)
-    nx = sets.dict[nxkey]
+    nx = names_vector(sets.dict[nxkey])
     other = counterpart_axis_names(sets, nxkey)
     # An integer fill value cannot hold a fractional value of the map, so it takes the type
     # that the values of the map promote it to. Any other fill value keeps its own type,
@@ -1469,7 +1470,7 @@ function estimator_to_val(dict::PairStrNum, sets::UniverseSets,
                           datatype::DataType = Float64, strict::Bool = false)
     val = ifelse(isnothing(val), zero(datatype), val)
     nxkey = ifelse(isnothing(key), sets.xkey, key)
-    nx = sets.dict[nxkey]
+    nx = names_vector(sets.dict[nxkey])
     T = typeof(val) <: Integer ? promote_type(typeof(val), typeof(last(dict))) : typeof(val)
     arr = fill(convert(T, val), length(nx))
     key, val = dict

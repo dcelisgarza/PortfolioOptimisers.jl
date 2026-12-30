@@ -3364,3 +3364,102 @@ end
                                                                                                            sgmtx = ones(2,
                                                                                                                         6))
 end
+
+# Each reader of an axis or of a partition gives the answer of the vector form, and a cluster of
+# a meta-optimiser views a tuple as a tuple.
+@testset "The sets of an optimisation hold tuples (#3170)" begin
+    PO = PortfolioOptimisers
+    slv = [Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                  settings = "verbose" => false,
+                  check_sol = (; allow_local = true, allow_almost = true))]
+    hslv = Solver(; name = :highs, solver = HiGHS.Optimizer,
+                  settings = "log_to_console" => false,
+                  check_sol = (; allow_local = true, allow_almost = true))
+    nx = ["a", "b", "c", "d", "e", "f"]
+    nf = ["m", "n"]
+    F = 0.01 .* randn(StableRNG(7), 90, 2) .+ 0.001
+    X = F * [1.0 0.8 0.5 0.2 0.9 0.1; 0.1 0.4 0.6 0.9 0.2 1.0] .+
+        0.005 .* randn(StableRNG(8), 90, 6)
+    rd = ReturnsResult(; nx = nx, X = X, nf = nf, F = F)
+    mk(f) = UniverseSets(;
+                         dict = Dict("nx" => f(nx), "nf" => f(nf),
+                                     "nx_g" => f(["x", "x", "y", "y", "z", "z"]),
+                                     "ux_g" => f(["z", "x", "y"]), "P" => f(["a", "d"])))
+    v, t = mk(identity), mk(Tuple)
+    same(f; rtol = 1e-10) = isapprox(f(v), f(t); rtol = rtol)
+    lce(val; kw...) = LinearConstraintEstimator(; val = val, kw...)
+
+    @testset "Priors" begin
+        ep(s) = EntropyPoolingPrior(; sets = s,
+                                    mu_views = lce(["a == 1.1*prior(a)", "P >= prior(P)"]),
+                                    var_views = ValueatRiskView(;
+                                                                views = lce("b == prior(b)"),
+                                                                alpha = 0.05),
+                                    sigma_views = lce("c == 1.1*prior(c)"),
+                                    rho_views = lce("(a, b) == 0.9*prior(a, b)"))
+        cv(s) = EntropyPoolingPrior(; sets = s,
+                                    cov_views = lce("(a, c) == 0.9*prior(a, c)"))
+        for e in (ep, cv)
+            @test same(s -> prior(e(s), rd).w)
+        end
+        @test same(s -> prior(BlackLittermanPrior(; sets = s,
+                                                  views = lce(["P == 0.002",
+                                                               "a - b == 0.0001"])), rd).mu)
+        for B in (FactorBlackLittermanPrior, BayesianBlackLittermanPrior)
+            @test same(s -> prior(B(; sets = s, views = lce("m == 0.002")), rd).mu)
+        end
+        # A column with no price leaves the universe, and its name goes to the ledger.
+        Xn = copy(X)
+        Xn[:, 2] .= NaN
+        rn = ReturnsResult(; nx = nx, X = Xn, nf = nf, F = F)
+        gap(s) = EntropyPoolingPrior(; sets = s,
+                                     mu_views = lce(["P == 1.1*prior(P)", "b == 0.01"]))
+        @test same(s -> prior(gap(s), rn).w)
+    end
+    @testset "Optimisations" begin
+        smtx = AssetSetsMatrixEstimator(; group = "nx_g")
+        jopt(s; kw...) = JuMPOptimiser(; slv = slv, sets = s, kw...)
+        rows(s) = jopt(s; lcse = lce(["P <= 0.3", "c >= 0.05"]),
+                       wb = WeightBoundsEstimator(; lb = ["b" => 0.02], ub = ["P" => 0.25]))
+        mr(s) = MeanRisk(; opt = rows(s))
+        @test same(s -> optimise(mr(s), rd).w; rtol = 1e-7)
+        # The view of a cluster, and a mask of one asset.
+        i = [1, 3, 4]
+        rdi = ReturnsResult(; nx = nx[i], X = X[:, i], nf = nf, F = F)
+        @test same(s -> optimise(PO.port_opt_view(mr(s), i, X), rdi).w; rtol = 1e-7)
+        Xn = copy(X)
+        Xn[:, 5] .= NaN
+        @test same(s -> optimise(mr(s), ReturnsResult(; nx = nx, X = Xn)).w; rtol = 1e-7)
+        # A row in the names of the factors.
+        fc(s) = jopt(s;
+                     lcse = ExposureConstraintEstimator(; space = FactorSpace(),
+                                                        lce = lce("m <= 0.6")),
+                     pe = FactorPrior())
+        @test same(s -> optimise(MeanRisk(; opt = fc(s)), rd).w; rtol = 1e-7)
+        frb(s) = FactorRiskBudgeting(; sets = s,
+                                     rkb = RiskBudgetEstimator(; val = "m" => 0.7))
+        @test same(s -> optimise(RiskBudgeting(; opt = jopt(s; pe = FactorPrior()),
+                                               rba = frb(s)), rd).w; rtol = 1e-6)
+        # The meta-optimisers view the sets for each cluster and each subset.
+        nco(s) = NestedClustered(; opti = MeanRisk(; opt = jopt(s; lcse = lce("P <= 0.6"))),
+                                 opto = EqualWeighted())
+        @test same(s -> optimise(nco(s), rd).w; rtol = 1e-7)
+        # Counts and thresholds over the unique-entry group.
+        thr = ThresholdEstimator(; val = [0.5, 0.6, 0.7], key = "ux_g")
+        cards(s) = MeanRisk(; r = ConditionalValueatRisk(),
+                            opt = JuMPOptimiser(; slv = hslv, sets = s, smtx = smtx,
+                                                slt = thr, sgmtx = smtx,
+                                                sgcarde = lce("x + y <= 1"; key = "ux_g")))
+        @test same(s -> optimise(cards(s), rd).w; rtol = 1e-7)
+        @test same(s -> optimise(PO.port_opt_view(cards(s), i, X), rdi).w; rtol = 1e-7)
+    end
+    @testset "An online step" begin
+        step(s) = foldl((o, r) -> partial_fit!(o, r),
+                        [ReturnsResult(; nx = nx, X = X[k, :]) for k in (1:60, 61:90)];
+                        init = MeanRisk(;
+                                        opt = JuMPOptimiser(; slv = slv, sets = s,
+                                                            pe = EmpiricalPrior(),
+                                                            lcse = lce("P <= 0.3"))))
+        @test same(s -> optimise(step(s)).w; rtol = 1e-7)
+    end
+end

@@ -610,7 +610,9 @@ function surviving_pair_positions(res::ParsingResult, sets::UniverseSets, other:
             continue
         end
         known &= all(x -> x in nx || x in other, Iterators.flatten((ga, gb)))
-        push!(marks, n.match => [a in other || b in other for (a, b) in zip(ga, gb)])
+        push!(marks,
+              n.match => map((a, b) -> a in other || b in other, names_vector(ga),
+                             names_vector(gb)))
     end
     if !known || !any(any ∘ last, marks)
         return nothing
@@ -794,7 +796,7 @@ The two lines are different operations. The first repeats the coefficient on eve
 
  1. Copy `res.vars` and `res.coef` into `variables_new` and `coeffs_new`, and open the empty accumulators `variables_tmp`, `coeffs_tmp` and `idx_rm`.
  2. For each variable name of `res.vars`, test whether it holds `prior(...)`, with [`holds_prior`](@ref), and match a name that does not against the correlation pattern `(a, b)`. A name that holds the correlation pattern and something else raises. The result selects one of steps 3 to 5.
- 3. A name matching neither pattern, with `rho_flag` false, is a plain name. Leave it where it stands when `nx` holds it, or when `sets.dict` does not hold it, because it is then the name of one column. The list comes first and the dictionary second, as in [`resolve_axis_name`](@ref). A group name sheds its departed members with [`shed_departed_members`](@ref), then expands to what survived, each member carrying the coefficient the mathematics above gives over the surviving count, and the index of the group joins `idx_rm`. A group that shed every member keeps its first member, so the row names a departed asset, and [`get_linear_constraints`](@ref) drops that row in silence. A group that holds no member expands to nothing, and its index joins `idx_rm` all the same.
+ 3. A name matching neither pattern, with `rho_flag` false, is a plain name. Leave it where it stands when `nx` holds it, or when `sets.dict` does not hold it, because it is then the name of one column. The list comes first and the dictionary second, as [`group_members`](@ref) reads it. A group name sheds its departed members with [`shed_departed_members`](@ref), then expands to what survived, each member carrying the coefficient the mathematics above gives over the surviving count, and the index of the group joins `idx_rm`. A group that shed every member keeps its first member, so the row names a departed asset, and [`get_linear_constraints`](@ref) drops that row in silence. A group that holds no member expands to nothing, and its index joins `idx_rm` all the same.
  4. A name matching the correlation pattern expands to one entry naming the two member lists, and that entry carries the coefficient of the view unchanged. A correlation view is one row over a pair of universes, so no coefficient is spread over members. [`pair_group_term`](@ref) writes the entry. Every pair of groups of the view sheds the positions that departed in any of them. Each row thus still reads its own reference. [`surviving_pair_positions`](@ref) states the rule.
  5. A name that holds `prior(...)` expands through [`expand_prior_term`](@ref), and each term that it gives carries the coefficient of the name. A reference sheds and expands as steps 3 and 4 do, and wraps each member, or the two member lists, in `prior(...)`. A function of references stays one entry, and each group inside it becomes the sum of its members.
  6. Return `res` unchanged when nothing was struck, so an equation written in asset names costs no allocation.
@@ -857,7 +859,7 @@ ParsingResult
 
 # Related
 
-  - [`resolve_axis_name`](@ref)
+  - [`group_members`](@ref)
   - [`UniverseSets`](@ref)
   - [`ParsingResult`](@ref)
   - [`parse_equation`](@ref)
@@ -895,8 +897,7 @@ function replace_group_by_assets(res::ParsingResult, sets::UniverseSets,
         if !holds_prior(v)
             n = match(pair_names_pattern, v)
             if isnothing(n) && !rho_flag
-                # The list first, then the dictionary, as `resolve_axis_name` reads a name.
-                asset = v in nx ? nothing : get(sets.dict, v, nothing)
+                asset = group_members(v, nx, sets.dict)
                 if isnothing(asset)
                     continue
                 end
@@ -986,7 +987,8 @@ The method that Julia selects is the algorithm, and the re-basis selects it.
 function constraint_row_universe(::Option{<:AbstractLoadingsRegressionResult},
                                  sets::UniverseSets, key::Option{<:AbstractString})
     k = something(key, sets.xkey)
-    return k, sets.dict[k], universe_axis(sets, k), counterpart_axis_names(sets, k)
+    return k, names_vector(sets.dict[k]), universe_axis(sets, k),
+           counterpart_axis_names(sets, k)
 end
 function constraint_row_universe(rr::ConstraintBasis, ::UniverseSets,
                                  ::Option{<:AbstractString})
@@ -1547,7 +1549,11 @@ function linear_constraints(eqn::EqnType, sets::UniverseSets,
                             rr::Option{<:RowBasis} = nothing)::Option{<:LinearConstraint}
     lcs = parse_equation(eqn; ops1 = ops1, ops2 = ops2, datatype = datatype)
     # Only a stated `key` puts its list before the groups of `sets`.
-    nx = isnothing(key) ? sets.dict[sets.xkey] : constraint_row_universe(rr, sets, key)[2]
+    nx = if isnothing(key)
+        names_vector(sets.dict[sets.xkey])
+    else
+        constraint_row_universe(rr, sets, key)[2]
+    end
     lcs = replace_group_by_assets(lcs, sets, group_mean; nx = nx)
     return get_linear_constraints(lcs, sets, key; datatype = datatype, strict = strict,
                                   rr = rr)
