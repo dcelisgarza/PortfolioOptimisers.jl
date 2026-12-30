@@ -567,6 +567,69 @@ end
     @test_throws DimensionMismatch PO.variance_series(ewv, X0; amsk = trues(T, N + 1))
 end
 
+@testset "A keyword `nothing` states no mask, so the mask of the panel stays" begin
+    amsk = trues(T, N)
+    amsk[1:25, 1] .= false
+    amsk[30:34, 2] .= false
+    emsk = copy(amsk)
+    emsk[40:50, 3] .= false
+    emsk[10:20, 4] .= false
+    pnl = make_panel(amsk, emsk)
+    cvg = CoveragePolicy()
+    regime = RegimeAdjustedExpWeightedCovariance()
+    composite(ce) = PortfolioOptimisersCovariance(; ce = ce)
+    marginals = (var, std, PO.variance_series)
+    matrices = (cov, cor, marginals..., PO.forecast_location)
+    price = PriceLevelExpectedReturns()
+    # The keywords under which the answer is the one of the panel alone, by family.
+    active = ((; amsk = nothing),)
+    both = (active..., (; emsk = nothing), (; amsk = nothing, emsk = nothing))
+    cases = [(ExpWeightedExpectedReturns(), (mean,), active),
+             (SimpleExpectedReturns(; cvg = cvg), (mean,), active),
+             (SimpleExpectedReturns(), (mean,), active), (price, (mean,), active),
+             (ExpWeightedVariance(), marginals, active),
+             (SimpleVariance(; cvg = cvg), marginals, active),
+             (RegimeAdjustedExpWeightedVariance(), marginals, both),
+             (ExpWeightedCovariance(), matrices, active),
+             (Covariance(; cvg = cvg), matrices, active), (Covariance(), matrices, active),
+             (regime, matrices, both),
+             (composite(Covariance(; cvg = cvg)), matrices, active),
+             (composite(regime), matrices, both),
+             (Coskewness(; cvg = cvg), (coskewness,), active),
+             (Cokurtosis(; cvg = cvg), (cokurtosis,), active)]
+    for (est, verbs, kws) in cases, f in verbs, (X, dims) in
+                                                ((X0, 1), (permutedims(X0), 2))
+
+        own = f(est, X, pnl; dims = dims)
+        # The masks change the answer, so an equal answer shows that the fit read them.
+        @test !isequal(own, f(est, X; dims = dims))
+        for kw in kws
+            @test isequal(f(est, X, pnl; dims = dims, kw...), own)
+        end
+    end
+
+    # The estimation mask on its own changes the answer of a regime-adjusted estimator.
+    @test !isequal(cov(regime, X0, pnl), cov(regime, X0, make_panel(amsk)))
+    # A stated mask takes the place of the mask of the panel, and the other one stays.
+    other = trues(T, N)
+    other[5:15, 3] .= false
+    for est in (ExpWeightedCovariance(), Covariance(; cvg = cvg))
+        @test isequal(cov(est, X0, pnl; amsk = other), cov(est, X0; amsk = other))
+    end
+    @test isequal(cov(regime, X0, pnl; amsk = other, emsk = nothing),
+                  cov(regime, X0; amsk = other, emsk = emsk))
+    @test isequal(cov(regime, X0, pnl; amsk = nothing, emsk = other),
+                  cov(regime, X0; amsk = amsk, emsk = other))
+    # A prior passes the keyword on to its members.
+    pe = EmpiricalPrior(; ce = composite(regime), me = ExpWeightedExpectedReturns())
+    pr = prior(pe, X0, nothing, pnl)
+    prn = prior(pe, X0, nothing, pnl; amsk = nothing, emsk = nothing)
+    @test isequal(prn.mu, pr.mu) && isequal(prn.sigma, pr.sigma)
+    # The choice costs the inference of the verb nothing.
+    @test @inferred(cov(regime, X0, pnl)) isa Matrix{Float64}
+    @test @inferred(cov(ExpWeightedCovariance(), X0, pnl)) isa Matrix{Float64}
+end
+
 @testset "The docstrings of 33_CoverageUniverse.jl against numbers" begin
     # `coverage_mask` against its set definition: finite at every row of `X`, and `true` at
     # every row of the active mask, whose row count may differ from the row count of `X`.

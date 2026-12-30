@@ -107,7 +107,6 @@ NormalUncertaintySet = { 1 = ["pe"], 2 = ["shape"] }
 OWAJuMP = { 5 = ["obj"] }
 Online = { 1 = ["est"], 2 = ["max_history"] }
 OnlinePortfolioSelection = { 8 = ["fb"], 11 = ["cache"] }
-OpinionPoolingPrior = { 2 = ["data_pe"] }
 OptimEntropyPooling = { 5 = ["alg"] }
 OptimalNumberClusters = { 2 = ["k"] }
 OrderedWeightsArray = { 4 = ["formulation"] }

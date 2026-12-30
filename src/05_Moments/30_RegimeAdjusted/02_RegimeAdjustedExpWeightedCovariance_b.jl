@@ -1876,13 +1876,12 @@ This estimator is mask-aware, so it overrides the reduce-and-expand root of the 
 # Related
 
   - [`RegimeAdjustedExpWeightedCovariance`](@ref)
-  - [`panel_moment_masks`](@ref)
+  - [`universe_mask_moment`](@ref)
   - [`Statistics.cov(ce::AbstractCovarianceEstimator, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)`](@ref)
 """
 function Statistics.cov(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum,
                         pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
-    amsk, emsk = dims_oriented(dims, panel_moment_masks(pnl)...)
-    return Statistics.cov(ce, X; dims = dims, emsk = emsk, amsk = amsk, kwargs...)
+    return universe_mask_moment(Statistics.cov, ce, X, pnl; dims = dims, kwargs...)
 end
 """
     Statistics.cor(
@@ -1916,8 +1915,7 @@ This is the covariance of the same call, rescaled to a unit diagonal, and it rea
 """
 function Statistics.cor(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum,
                         pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
-    amsk, emsk = dims_oriented(dims, panel_moment_masks(pnl)...)
-    return Statistics.cor(ce, X; dims = dims, emsk = emsk, amsk = amsk, kwargs...)
+    return universe_mask_moment(Statistics.cor, ce, X, pnl; dims = dims, kwargs...)
 end
 """
     Statistics.var(
@@ -1951,8 +1949,7 @@ This is the diagonal of the covariance of the same call, and it reads the panel'
 """
 function Statistics.var(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum,
                         pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
-    amsk, emsk = dims_oriented(dims, panel_moment_masks(pnl)...)
-    return Statistics.var(ce, X; dims = dims, emsk = emsk, amsk = amsk, kwargs...)
+    return universe_mask_moment(Statistics.var, ce, X, pnl; dims = dims, kwargs...)
 end
 """
     Statistics.std(
@@ -1986,8 +1983,7 @@ This is the square root of the diagonal of the covariance of the same call, and 
 """
 function Statistics.std(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum,
                         pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
-    amsk, emsk = dims_oriented(dims, panel_moment_masks(pnl)...)
-    return Statistics.std(ce, X; dims = dims, emsk = emsk, amsk = amsk, kwargs...)
+    return universe_mask_moment(Statistics.std, ce, X, pnl; dims = dims, kwargs...)
 end
 
 """
@@ -2082,8 +2078,7 @@ This is the diagonal of the covariance of the same call, read after each observa
 """
 function variance_series(ce::RegimeAdjustedExpWeightedCovariance, X::MatNum,
                          pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
-    amsk, emsk = dims_oriented(dims, panel_moment_masks(pnl)...)
-    return variance_series(ce, X; dims = dims, emsk = emsk, amsk = amsk, kwargs...)
+    return universe_mask_moment(variance_series, ce, X, pnl; dims = dims, kwargs...)
 end
 
 # Folds in every configuration; only its merge refuses (see [`supports_partial_fit`](@ref)).

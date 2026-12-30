@@ -919,7 +919,7 @@ end
     pin_prior_choice(est::Union{Nothing, AbstractEstimator}, X, F, w = nothing,
                      pnl = nothing; kwargs...)
     pin_prior_choice(re::AbstractTimeSeriesRegressionEstimator, X::MatNum, F::MatNum,
-                     w::Option{<:ObsWeights} = nothing, pnl = nothing; kwargs...)
+                     w::Option{<:PinWeights} = nothing, pnl = nothing; kwargs...)
     pin_prior_choice(pe::CrossSectionalFactorPrior, X::MatNum, F, w = nothing,
                      pnl::Option{<:AssetPanel} = nothing; kwargs...)
     pin_prior_choice(pe::EmpiricalPrior, X::MatNum, F, w = nothing,
@@ -929,17 +929,17 @@ end
     pin_prior_choice(me::WindowedExpectedReturns, X::MatNum, F, w = nothing,
                      pnl::Option{<:AssetPanel} = nothing; kwargs...)
     pin_prior_choice(pe::Union{FactorPrior, FactorBlackLittermanPrior}, X::MatNum,
-                     F::MatNum, w::Option{<:ObsWeights} = nothing,
+                     F::MatNum, w::Option{<:PinWeights} = nothing,
                      pnl::Option{<:AssetPanel} = nothing; kwargs...)
     pin_prior_choice(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
-                     w::Option{<:ObsWeights} = nothing,
+                     w::Option{<:PinWeights} = nothing,
                      pnl::Option{<:AssetPanel} = nothing; kwargs...)
     pin_prior_choice(pe::Union{HighOrderPriorEstimator, HighOrderFactorPriorEstimator,
                                BlackLittermanPrior, BayesianBlackLittermanPrior,
                                EntropyPoolingPrior, MeucciEntropyPoolingPrior}, X, F,
                      w = nothing, pnl = nothing; kwargs...)
     pin_prior_choice(pe::OpinionPoolingPrior, X::MatNum, F::Option{<:MatNum},
-                     w::Option{<:ObsWeights} = nothing,
+                     w::Option{<:PinWeights} = nothing,
                      pnl::Option{<:AssetPanel} = nothing; kwargs...)
 
 Applies the Choice Rule of each fit in the tree of a prior, after an online step that fits the prior again over its stored rows, and in the batch fit of an entropy-pooling prior.
@@ -948,7 +948,7 @@ A [`StepwiseRegression`](@ref) or a [`DimensionReductionRegression`](@ref) under
 
 A [`CrossSectionalFactorPrior`](@ref) under a [`PinnedChoice`](@ref) keeps the dropped member of each Factor Family in the same way. The method writes the member into `families`. Such a prior can sit inside each prior below, and inside the expected returns of an [`EmpiricalPrior`](@ref), through a [`PriorExpectedReturns`](@ref).
 
-An [`OpinionPoolingPrior`](@ref) does not give each prior the same rows. Its batch fit gives `data_pe` the returns of the buffer, gives each prior of `pes` the returns of `data_pe`, and refits `pe` on those returns under the pooled weights. The method gives each prior the rows and the weights that the batch fit gives it, so the choice that it pins is the choice of the batch fit over the same rows.
+An [`OpinionPoolingPrior`](@ref) does not give each prior the same rows. Its batch fit gives `data_pe` the returns of the buffer, gives each prior of `pes` the returns of `data_pe`, and refits `pe` on those returns under the pooled weights. When `data_pe` drops observations, the factor returns, the panel and the keywords drop them too. The method gives each prior the rows and the weights that the batch fit gives it, so the choice that it pins is the choice of the batch fit over the same rows.
 
 The method runs `data_pe` and the opinions only when a prior of `pes` or `pe` holds a choice that the fit can pin. [`pending_choice`](@ref) answers that from the rows of the buffer. An asset that is constant so far, or that has a gap in the buffer, can keep a choice open for many steps. Such a step runs no fit.
 
@@ -972,11 +972,11 @@ The method that Julia selects is the algorithm.
      1. Return `pe` when `X` holds fewer than two rows, or when [`pending_choice`](@ref) of `pe` is `false`.
      2. Apply this function to `pe.data_pe` over `X` under `w`.
      3. Ask [`pending_choice`](@ref) of each prior of `pe.pes` and of `pe.pe` over `X` and `pe.data_pe`. When each answer is `false`, return `pe`.
-     4. Read the returns `X1` of `pe.data_pe` over `X`, `pnl` and `kwargs`, or take `X` when `pe.data_pe` is `nothing`. Apply this function to each prior of `pe.pes` over `X1` under `w`.
-     5. When [`pending_choice`](@ref) of `pe.pe` over `X1` is `true`, apply this function to `pe.pe` over `X1` under the pooled weights. [`opinion_pooling_weights`](@ref) gives them from the opinions over `X1`, `pnl` and `kwargs`. When [`choice_reads_weights`](@ref) of `pe.pe` is `false`, pool no opinion and give no weights.
+     4. Read the returns and the weights of `pe.data_pe` over `X`, `pnl` and `kwargs` with [`pool_scenarios`](@ref), and make the sample of the pool with [`pool_sample`](@ref). Apply this function to each prior of `pe.pes` over that sample, under the weights that [`opinion_pin_weights`](@ref) gives.
+     5. When [`pending_choice`](@ref) of `pe.pe` over the sample is `true`, apply this function to `pe.pe` over the sample under the pooled weights. [`opinion_pooling_weights`](@ref) gives them from the opinions over the same sample. When [`choice_reads_weights`](@ref) of `pe.pe` is `false`, pool no opinion and give no weights.
      6. Rebuild `pe` with the answers.
 
-When `w` is not `nothing`, the method reads `factory(pe.data_pe, w)` and `factory(pe, w)`, as a batch fit of `factory(pe, w)` does.
+When `w` is not `nothing`, the method reads the pool that [`prior_probability_factory`](@ref) makes under `w`, as the batch fit does.
 
 # Arguments
 
@@ -1004,6 +1004,8 @@ When `w` is not `nothing`, the method reads `factory(pe.data_pe, w)` and `factor
   - [`choice_reads_weights`](@ref)
   - [`pending_choice`](@ref)
   - [`embedded_pin_weights`](@ref)
+  - [`pool_sample`](@ref)
+  - [`opinion_pin_weights`](@ref)
   - [`pin_buffer_choice`](@ref)
   - [`fold_prior_step`](@ref)
   - [`PinnedChoice`](@ref)
@@ -1014,7 +1016,7 @@ function pin_prior_choice(est::Union{Nothing, AbstractEstimator}, ::Any, ::Any,
     return est
 end
 function pin_prior_choice(re::AbstractTimeSeriesRegressionEstimator, X::MatNum, F::MatNum,
-                          w::Option{<:ObsWeights} = nothing, ::Any = nothing; kwargs...)
+                          w::Option{<:PinWeights} = nothing, ::Any = nothing; kwargs...)
     # The regression reads every row of `F`. Under a Scenario Cap, `w` weighs the
     # scenarios alone, and the rows that the cap removed take a zero weight, as the batch
     # fit gives them through `prior_probability_factory` (ADR 0209). A regression that
@@ -1030,13 +1032,13 @@ function pin_prior_choice(re::AbstractTimeSeriesRegressionEstimator, X::MatNum, 
     end
 end
 function pin_prior_choice(pe::Union{FactorPrior, FactorBlackLittermanPrior}, X::MatNum,
-                          F::MatNum, w::Option{<:ObsWeights} = nothing,
+                          F::MatNum, w::Option{<:PinWeights} = nothing,
                           pnl::Option{<:AssetPanel} = nothing; kwargs...)
     re = pin_prior_choice(pe.re, X, F, w, pnl; kwargs...)
     return re === pe.re ? pe : rebuild_struct(pe, (; re = re))
 end
 function pin_prior_choice(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
-                          w::Option{<:ObsWeights} = nothing,
+                          w::Option{<:PinWeights} = nothing,
                           pnl::Option{<:AssetPanel} = nothing; kwargs...)
     re = pin_prior_choice(pe.re, X, F, w, pnl; kwargs...)
     # The batch fit gives the asset prior no factor returns.
@@ -1076,7 +1078,7 @@ function pin_prior_choice(pe::Union{HighOrderPriorEstimator, HighOrderFactorPrio
     return inner === pe.pe ? pe : rebuild_struct(pe, (; pe = inner))
 end
 function pin_prior_choice(pe::OpinionPoolingPrior, X::MatNum, F::Option{<:MatNum},
-                          w::Option{<:ObsWeights} = nothing,
+                          w::Option{<:PinWeights} = nothing,
                           pnl::Option{<:AssetPanel} = nothing; kwargs...)
     if size(X, 1) < 2 || !pending_choice(pe)
         return pe
@@ -1089,21 +1091,27 @@ function pin_prior_choice(pe::OpinionPoolingPrior, X::MatNum, F::Option{<:MatNum
     if !any(p -> pending_choice(p, X, pe1s), pe.pes) && !pending_choice(pe.pe, X, pe1s)
         return pe
     end
-    pool = isnothing(w) ? pe : factory(pe, w)
-    X1 = isnothing(pool.data_pe) ? X : prior(pool.data_pe, X, F, pnl; kwargs...).X
-    pes = [pin_prior_choice(p, X1, F, w, pnl; kwargs...) for p in pe.pes]
+    # `w` weighs the scenarios of the pool, and `data_pe` can read more rows than those.
+    pool = isnothing(w) ? pe : prior_probability_factory(pe, w, X, F, pnl; kwargs...)
+    X1, w1 = pool_scenarios(pool.data_pe, X, F, pnl; kwargs...)
+    # The opinions and `pe` read the rows of `data_pe`, as in the batch fit.
+    Xp, Fp, pnlp, kw = pool_sample(X1, X, F, pnl; kwargs...)
+    # Each opinion pins its choice under the probabilities from which it starts, and keeps its
+    # own `w`.
+    wo = opinion_pin_weights(reweighting_prior(scenario_source(pe.data_pe)), w, w1)
+    pes = [pin_prior_choice(p, Xp, Fp, wo, pnlp; kw...) for p in pe.pes]
     pe = rebuild_struct(pe, (; pes = pes))
-    # `X1` is the matrix that `pe` reads, so no prior stands between them.
-    if !pending_choice(pe.pe, X1, ())
+    # `Xp` is the matrix that `pe` reads, so no prior stands between them.
+    if !pending_choice(pe.pe, Xp, ())
         return pe
     end
     wp = if choice_reads_weights(pe.pe)
-        pool = isnothing(w) ? pe : factory(pe, w)
-        first(opinion_pooling_weights(pool, X1, F, pnl; kwargs...))
+        pool = isnothing(w) ? pe : prior_probability_factory(pe, w, X, F, pnl; kwargs...)
+        first(opinion_pooling_weights(pool, Xp, Fp, pnlp, w1; kw...))
     else
         nothing
     end
-    return rebuild_struct(pe, (; pe = pin_prior_choice(pe.pe, X1, F, wp, pnl; kwargs...)))
+    return rebuild_struct(pe, (; pe = pin_prior_choice(pe.pe, Xp, Fp, wp, pnlp; kw...)))
 end
 """
     choice_reads_weights(est) -> false

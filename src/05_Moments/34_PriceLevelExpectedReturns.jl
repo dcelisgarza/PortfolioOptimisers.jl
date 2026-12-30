@@ -1300,7 +1300,7 @@ A folding statistic reads the active mask, so this method replaces the reduce-an
 # Algorithm
 
  1. For a windowed statistic, reduce `X` to the Coverage Universe of the panel, compute the expected return there, and expand it with `NaN` to the whole universe. The reduction reads `amsk` in the place of the active mask of the panel when the caller gives one.
- 2. For a folding statistic, take `amsk` when the caller gives one. Otherwise read the active mask of the panel with [`panel_moment_masks`](@ref), and orient it as `X` is oriented.
+ 2. For a folding statistic, choose the mask with [`active_mask_moment`](@ref). It takes `amsk` when the caller gives one. Otherwise it takes the active mask of the panel, oriented as `X` is oriented.
  3. Compute the expected return of `X` under that mask.
 
 # Arguments
@@ -1319,7 +1319,7 @@ A folding statistic reads the active mask, so this method replaces the reduce-an
 # Related
 
   - [`PriceLevelExpectedReturns`](@ref)
-  - [`panel_moment_masks`](@ref)
+  - [`active_mask_moment`](@ref)
   - [`Statistics.mean(me::AbstractExpectedReturnsEstimator, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)`](@ref)
 """
 function Statistics.mean(me::PriceLevelExpectedReturns, X::MatNum,
@@ -1329,16 +1329,8 @@ function Statistics.mean(me::PriceLevelExpectedReturns, X::MatNum,
         cmsk, Xc = coverage_reduction(X, pnl; dims = dims, amsk = amsk)
         return expand_moment(Statistics.mean(me, Xc; dims = dims, kwargs...), cmsk, dims)
     end
-    # A panel's masks are `observations × assets` whatever `dims` says, and the mask-aware
-    # verb reads a mask shaped as `X` is, so a transposed sample takes a transposed mask. A
-    # mask the caller gives as a keyword is shaped as `X` already, and it takes the place of
-    # the panel's (see [`coverage_mask_source`](@ref)).
-    amsk = if isnothing(amsk)
-        first(dims_oriented(dims, panel_moment_masks(pnl)...))
-    else
-        amsk
-    end
-    return Statistics.mean(me, X; dims = dims, amsk = amsk, kwargs...)
+    return active_mask_moment(Statistics.mean, me, X, pnl; dims = dims, amsk = amsk,
+                              kwargs...)
 end
 """
     Statistics.mean(me::PriceLevelExpectedReturns; kwargs...)

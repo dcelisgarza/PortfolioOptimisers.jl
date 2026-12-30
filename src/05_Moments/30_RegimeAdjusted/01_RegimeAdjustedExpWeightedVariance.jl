@@ -2246,6 +2246,44 @@ function Base.copy(x::RegimeAdjustedVarianceState)
                                        deepcopy(x.hac), deepcopy(x.lag_records))
 end
 """
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Fit a mask-aware moment estimator that reads the active mask and the estimation mask over the whole window of an Asset Panel.
+
+This is [`active_mask_moment`](@ref) for the regime-adjusted estimators, which also read the estimation mask. [`stated_mask`](@ref) chooses each mask on its own, so a caller can state one mask and leave the other one to the panel.
+
+# Arguments
+
+  - `f`: The matrix method of the verb.
+  - `est`: The mask-aware estimator.
+  - $(arg_dict[:X])
+  - $(arg_dict[:pnl_moment])
+  - $(arg_dict[:dims])
+  - $(arg_dict[:cvg_active_mask])
+  - `emsk`: The estimation mask of `X`, of the shape of `X`, or `nothing`. When it is not `nothing`, it takes the place of the estimation mask of `pnl`.
+  - `kwargs...`: The other keywords of the call, passed to `f`.
+
+# Returns
+
+  - `val`: The moment on the full asset universe, as `f` gives it.
+
+# Related
+
+  - [`active_mask_moment`](@ref)
+  - [`stated_mask`](@ref)
+  - [`panel_moment_masks`](@ref)
+"""
+function universe_mask_moment(f::F, est, X::MatNum, pnl::Option{<:AssetPanel};
+                              dims::Int = 1,
+                              amsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                              emsk::Option{<:AbstractMatrix{<:Bool}} = nothing,
+                              kwargs...) where {F}
+    own_amsk, own_emsk = panel_moment_masks(pnl)
+    amsk = stated_mask(amsk, own_amsk, dims)
+    emsk = stated_mask(emsk, own_emsk, dims)
+    return f(est, X; dims = dims, emsk = emsk, amsk = amsk, kwargs...)
+end
+"""
     Statistics.var(ce::RegimeAdjustedExpWeightedVariance, X::MatNum,
                    pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...) -> MatNum
     Statistics.std(ce::RegimeAdjustedExpWeightedVariance, X::MatNum,
@@ -2261,7 +2299,7 @@ The panel is the third positional argument. The method unpacks it onto the `amsk
 
 # Algorithm
 
- 1. Read the two masks with [`panel_moment_masks`](@ref).
+ 1. Choose the two masks with [`universe_mask_moment`](@ref). A keyword `amsk` or `emsk` that is not `nothing` takes the place of the mask of the panel.
  2. Delegate to the two-argument method with them on its keywords.
 
 # Arguments
@@ -2279,23 +2317,20 @@ The panel is the third positional argument. The method unpacks it onto the `amsk
 # Related
 
   - [`RegimeAdjustedExpWeightedVariance`](@ref)
-  - [`panel_moment_masks`](@ref)
+  - [`universe_mask_moment`](@ref)
   - [`coverage_reduction`](@ref)
 """
 function Statistics.var(ce::RegimeAdjustedExpWeightedVariance, X::MatNum,
                         pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
-    amsk, emsk = dims_oriented(dims, panel_moment_masks(pnl)...)
-    return Statistics.var(ce, X; dims = dims, emsk = emsk, amsk = amsk, kwargs...)
+    return universe_mask_moment(Statistics.var, ce, X, pnl; dims = dims, kwargs...)
 end
 function Statistics.std(ce::RegimeAdjustedExpWeightedVariance, X::MatNum,
                         pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
-    amsk, emsk = dims_oriented(dims, panel_moment_masks(pnl)...)
-    return Statistics.std(ce, X; dims = dims, emsk = emsk, amsk = amsk, kwargs...)
+    return universe_mask_moment(Statistics.std, ce, X, pnl; dims = dims, kwargs...)
 end
 function variance_series(ce::RegimeAdjustedExpWeightedVariance, X::MatNum,
                          pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
-    amsk, emsk = dims_oriented(dims, panel_moment_masks(pnl)...)
-    return variance_series(ce, X; dims = dims, emsk = emsk, amsk = amsk, kwargs...)
+    return universe_mask_moment(variance_series, ce, X, pnl; dims = dims, kwargs...)
 end
 
 # `forecast_location` documents every method. The pass of the batch fit writes the location.

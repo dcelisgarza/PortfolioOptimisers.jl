@@ -378,8 +378,7 @@ end
 function forecast_location(ce::Union{ExpWeightedCovariance,
                                      RegimeAdjustedExpWeightedCovariance}, X::MatNum,
                            pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
-    amsk, _ = dims_oriented(dims, panel_moment_masks(pnl)...)
-    return forecast_location(ce, X; dims = dims, amsk = amsk, kwargs...)
+    return active_mask_moment(forecast_location, ce, X, pnl; dims = dims, kwargs...)
 end
 function forecast_location(ce::Union{PortfolioOptimisersCovariance, CorrelationCovariance,
                                      GeodesicShrinkageCovariance, ThresholdedCovariance,
