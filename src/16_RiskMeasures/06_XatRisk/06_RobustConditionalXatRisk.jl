@@ -235,11 +235,9 @@ The method is exact. Each step of [`convex_line_minimum`](@ref) ends at the mini
 """
 function robust_tail_risk(r::AbstractRiskMeasure, y::VecNum, w::VecNum, M::MatNum,
                           s::Number)
-    T = promote_type(eltype(y), eltype(w), eltype(M), typeof(r.alpha), typeof(r.l),
-                     typeof(r.r))
-    n = length(y)
     ow = checked_observation_weights(r.w, y)
-    p = isnothing(ow) ? fill(inv(convert(T, n)), n) : convert.(T, ow ./ sum(ow))
+    p = robust_tail_probabilities(r, ow, y, w, M)
+    T = eltype(p)
     if any(x -> s * x < -1, M)
         # The projection onto the support moves each row to `max.(A, 0)`, and the series by
         # the weights times the distance of each entry, `-min.(A, 0)`.
@@ -249,6 +247,35 @@ function robust_tail_risk(r::AbstractRiskMeasure, y::VecNum, w::VecNum, M::MatNu
                                  zero(T), r.r - dbar, p)
     end
     return robust_tail_value(r, y, w, M, s, one(T), r.r, p)
+end
+"""
+    robust_tail_probabilities(r::AbstractRiskMeasure, ow, y::VecNum, w::VecNum, M::MatNum) -> Vector
+
+Return the probabilities of the observations of a robust tail programme, in the number type of its value.
+
+# Arguments
+
+  - `r`: The robust measure, read for the types of `alpha`, `l` and `r`.
+  - `ow`: The checked observation weights, or `nothing` for none.
+  - `y::VecNum`: Series that the rows read, ``T \\times 1``.
+  - `w::VecNum`: Portfolio weights, ``N \\times 1``.
+  - `M::MatNum`: Matrix of the transport cost, ``T \\times N``.
+
+# Returns
+
+  - `p::Vector`: The observation weights over their sum, or ``1 / T`` for each observation.
+
+# Related
+
+  - [`robust_tail_risk`](@ref)
+  - [`robust_tail_plan`](@ref)
+"""
+function robust_tail_probabilities(r::AbstractRiskMeasure, ow, y::VecNum, w::VecNum,
+                                   M::MatNum)
+    T = promote_type(eltype(y), eltype(w), eltype(M), typeof(r.alpha), typeof(r.l),
+                     typeof(r.r))
+    n = length(y)
+    return isnothing(ow) ? fill(inv(convert(T, n)), n) : convert.(T, ow ./ sum(ow))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -288,7 +315,7 @@ function robust_tail_value(r::AbstractRiskMeasure, y::VecNum, w::VecNum, M::MatN
     if iszero(r.alpha)
         return robust_worst_case_value(r.l, y, w, M, s, c, radius, p)
     end
-    return robust_tail_minimum(robust_tail_dual(r, y, w, M, s, c, radius, p))
+    return first(robust_tail_minimum(robust_tail_dual(r, y, w, M, s, c, radius, p)))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -459,7 +486,7 @@ The tolerance is about `1.5e-8` for `Float64` and about `3.5e-4` for `Float32`. 
 
   - [`weights_bound_tolerance`](@ref)
   - [`robust_worst_case_value`](@ref)
-  - [`has_infinite_short_risk`](@ref)
+  - [`robust_worst_case_plan`](@ref)
 """
 function holds_short(w::VecNum)::Bool
     tol = weights_bound_tolerance(eltype(w))
@@ -584,7 +611,7 @@ This is steps 4 to 6 of the `# Algorithm` of [`robust_tail_risk`](@ref). The bra
 
 # Returns
 
-  - `rk::Number`: The minimum of the dual.
+  - `(rk, lo, s_lo, hi, s_hi)`: The minimum of the dual, and two multipliers with a slope each, whose lines of support meet at the minimum. [`robust_tail_dual_plan`](@ref) reads the plan of the ball at them. The two are one point when the slope there is zero, or when the minimiser is ``\\lambda_{0}``.
 
 # Related
 
@@ -598,13 +625,13 @@ function robust_tail_minimum(d::RobustTailDual)
     hi = max(lo, c2 * maximum(d.w))
     g_lo, s_lo = d(lo)
     if s_lo >= 0
-        return g_lo
+        return g_lo, lo, s_lo, lo, s_lo
     end
     # Past `hi` the slope is the radius, which is not negative, so a slope of zero there
     # makes `hi` a minimiser.
     g_hi, s_hi = d(hi)
     if iszero(s_hi)
-        return g_hi
+        return g_hi, hi, s_hi, hi, s_hi
     end
     return convex_line_minimum(d, lo, g_lo, s_lo, hi, g_hi, s_hi,
                                robust_tail_piece_bound(length(d.y), length(d.w)))
@@ -670,7 +697,7 @@ The loop also ends when the crossing point is not strictly inside the bracket. T
 
 # Returns
 
-  - `val::Number`: The minimum of `f` over the bracket.
+  - `(val, lo, s_lo, hi, s_hi)`: The minimum of `f` over the bracket, and the ends of the last bracket with their slopes. Their lines of support meet at the minimum. Both ends are the minimiser when its slope is zero.
 
 # Related
 
@@ -689,7 +716,9 @@ function convex_line_minimum(f, lo::Number, g_lo::Number, s_lo::Number, hi::Numb
         m = g_lo + s_lo * (x - lo)
         gx, sx = f(x)
         best = min(best, gx)
-        if gx - m <= 8 * eps(typeof(gx)) * max(abs(gx), abs(m)) || iszero(sx)
+        if iszero(sx)
+            return best, x, sx, x, sx
+        elseif gx - m <= 8 * eps(typeof(gx)) * max(abs(gx), abs(m))
             break
         elseif i == max_iters
             @warn("The cutting plane took $max_iters steps and did not end, so the function has more pieces than the bound states, and the value can be above its minimum.",
@@ -700,7 +729,337 @@ function convex_line_minimum(f, lo::Number, g_lo::Number, s_lo::Number, hi::Numb
             hi, g_hi, s_hi = x, gx, sx
         end
     end
-    return best
+    return best, lo, s_lo, hi, s_hi
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+The worst case of a distributionally robust tail measure at fixed weights, as a linear function.
+
+The worst distribution of the ball moves the sample, and one probability for each observation does not state it. The plan also holds the move of each asset. [`robust_tail_plan`](@ref) builds it, and [`worst_case_distribution`](@ref) returns it for the measures of this family. Held fixed, it gives a subgradient of the measure.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\rho(\\boldsymbol{w}) &= \\underset{(\\boldsymbol{m},\\, \\boldsymbol{\\kappa}) \\in \\mathcal{P}}{\\max}\\; -\\boldsymbol{m}^{\\intercal} \\boldsymbol{y}(\\boldsymbol{w}) + \\boldsymbol{\\kappa}^{\\intercal} \\boldsymbol{w}\\,.
+\\end{align}
+```
+
+The measure is the largest of functions that are each homogeneous of degree one. The product of ``\\boldsymbol{w}`` and the gradient of the function at the maximiser is then ``\\rho(\\boldsymbol{w})``. This holds where two weights tie too, and the measure then has more than one maximiser and no gradient.
+
+Assets with one weight take the radius in proportion to their mean gross returns. Two weights that differ by less than the rounding of the search are two steps of the order, or one. The product with ``\\boldsymbol{w}`` is the value in both cases.
+
+Where:
+
+  - ``\\rho(\\boldsymbol{w})``: Value of the robust tail programme.
+  - ``\\boldsymbol{y}(\\boldsymbol{w})``: Series that the rows read, ``T \\times 1``.
+  - ``\\boldsymbol{m}``: Masses of the observations, ``T \\times 1``. An observation has its probability, and `l` times its probability in the tail.
+  - ``\\boldsymbol{\\kappa}``: Transport of the assets, ``N \\times 1``. It is the radius that each asset takes on its way down, times the slope of the loss. A short asset moves up, and its entry is negative.
+  - ``\\mathcal{P}``: The masses and the transports of the distributions in the ball.
+  - $(math_dict[:w_port])
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Related
+
+  - [`robust_tail_plan`](@ref)
+  - [`worst_case_distribution`](@ref)
+  - [`linearised_risk`](@ref)
+"""
+@concrete struct RobustTailPlan
+    """
+    Masses ``\\boldsymbol{m}`` of the observations of the series.
+    """
+    masses
+    """
+    Transport ``\\boldsymbol{\\kappa}`` of the assets.
+    """
+    transport
+end
+"""
+    robust_tail_plan(r::AbstractRiskMeasure, y::VecNum, w::VecNum, M::MatNum, s::Number)
+        -> Option{RobustTailPlan}
+    robust_tail_plan(r::AbstractRiskMeasure, y::VecNum, w::VecNum, M::MatNum, s::Number,
+                     c::Number, radius::Number, p::VecNum) -> Option{RobustTailPlan}
+
+Compute the [`RobustTailPlan`](@ref) that reaches the value of [`robust_tail_risk`](@ref) at the weights `w`.
+
+The second method takes a sample inside the support of the ball, as [`robust_tail_value`](@ref) does.
+
+# Algorithm
+
+ 1. On a sample outside the support, take the projected sample and its radius, as [`robust_tail_risk`](@ref) does. The series of the projection is ``\\boldsymbol{y} - \\min(\\mathbf{A}, 0) \\boldsymbol{w}``, so its plan on the sample has the transport ``\\boldsymbol{\\kappa} + \\min(\\mathbf{A}, 0)^{\\intercal} \\boldsymbol{m}``.
+ 2. At the level one, the masses are ``(1 + l) \\boldsymbol{p}``, and the transport is ``1 + l`` times [`robust_mean_transport`](@ref).
+ 3. At the level zero, return [`robust_worst_case_plan`](@ref).
+ 4. At each other level, return [`robust_tail_dual_plan`](@ref) of the dual.
+
+# Arguments
+
+  - `r`: The robust measure, read for `alpha`, `l`, `r` and `w`.
+  - `y::VecNum`: Series that the rows read, ``T \\times 1``.
+  - `w::VecNum`: Portfolio weights, ``N \\times 1``.
+  - `M::MatNum`: Matrix of the transport cost, ``T \\times N``.
+  - `s::Number`: Sign of `M` in the ambiguity matrix, one for the loss tail and minus one for the gain tail of a range.
+  - `c::Number`: Constant of the ambiguity matrix, one or zero.
+  - `radius::Number`: The radius of the ball about the sample.
+  - `p::VecNum`: Probabilities of the observations, ``T \\times 1``.
+
+# Validation
+
+  - [`robust_tail_support_distance`](@ref) raises a [`SingularFitError`](@ref) when the radius `r.r` is below the mean distance of the sample to the support.
+
+# Returns
+
+  - `plan::Option{RobustTailPlan}`: The plan, or `nothing` when the value is infinite.
+
+# Related
+
+  - [`robust_tail_risk`](@ref)
+  - [`RobustTailPlan`](@ref)
+  - [`robust_mean_transport`](@ref)
+  - [`robust_worst_case_plan`](@ref)
+  - [`robust_tail_dual_plan`](@ref)
+"""
+function robust_tail_plan(r::AbstractRiskMeasure, y::VecNum, w::VecNum, M::MatNum,
+                          s::Number)
+    ow = checked_observation_weights(r.w, y)
+    p = robust_tail_probabilities(r, ow, y, w, M)
+    T = eltype(p)
+    if !any(x -> s * x < -1, M)
+        return robust_tail_plan(r, y, w, M, s, one(T), r.r, p)
+    end
+    A = one(T) .+ s .* M
+    dbar = robust_tail_support_distance(r.r, A, ow)
+    below = min.(A, zero(T))
+    plan = robust_tail_plan(r, y - below * w, w, max.(A, zero(T)), one(T), zero(T),
+                            r.r - dbar, p)
+    return if isnothing(plan)
+        nothing
+    else
+        RobustTailPlan(plan.masses, plan.transport + transpose(below) * plan.masses)
+    end
+end
+function robust_tail_plan(r::AbstractRiskMeasure, y::VecNum, w::VecNum, M::MatNum,
+                          s::Number, c::Number, radius::Number, p::VecNum)
+    if isone(r.alpha)
+        a = one(r.l) + r.l
+        return RobustTailPlan(a .* p,
+                              a .* robust_mean_transport(w, ambiguity_moment(M, s, c, p),
+                                                         radius))
+    end
+    if iszero(r.alpha)
+        return robust_worst_case_plan(r.l, y, w, M, s, c, radius, p)
+    end
+    return robust_tail_dual_plan(robust_tail_dual(r, y, w, M, s, c, radius, p))
+end
+"""
+    ambiguity_moment(M::MatNum, s::Number, c::Number, u::VecNum) -> VecNum
+
+Return the sum of the rows of the ambiguity matrix ``c \\mathbf{1} \\mathbf{1}^{\\intercal} + s \\mathbf{M}`` with the weights `u`, one entry for each asset.
+
+# Arguments
+
+  - `M::MatNum`: Matrix of the transport cost, ``T \\times N``.
+  - `s::Number`: Sign of `M` in the ambiguity matrix.
+  - `c::Number`: Constant of the ambiguity matrix, one or zero.
+  - `u::VecNum`: Weights of the observations, ``T \\times 1``.
+
+# Returns
+
+  - `a::VecNum`: The weighted sum of the rows, ``N \\times 1``.
+
+# Related
+
+  - [`robust_tail_plan`](@ref)
+"""
+function ambiguity_moment(M::MatNum, s::Number, c::Number, u::VecNum)
+    return c * sum(u) .+ s .* (transpose(M) * u)
+end
+"""
+    robust_mean_transport(w::VecNum, abar::VecNum, radius::Number) -> VecNum
+
+Return the radius that each asset takes in the worst mean loss of [`robust_mean_loss`](@ref).
+
+The ball spends its radius on the largest weights first. Assets with one weight are one step of that order, and they share its radius in proportion to their mean gross returns. No share is above the mean gross return of its asset, because the radius of the step is at most their sum.
+
+# Algorithm
+
+ 1. Go through the weights from the largest to the smallest, one group of equal weights at a time. Stop when no radius is left, or at a weight that is not above the size of the largest short. With no short, that size is zero.
+ 2. The group takes the smaller of the radius that is left and of the sum of its entries of `abar`. It shares that amount in proportion to them.
+ 3. The largest shorts take the rest of the radius on their way up, in equal parts, with a negative sign. A move up has no limit, so nothing sets another proportion.
+ 4. With no short, the rest gains nothing at a zero weight. An asset of zero weight takes the smaller of the rest and of its entry of `abar`. That is the derivative of the worst mean loss on the long side. Its product with the weight is zero.
+
+# Arguments
+
+  - `w::VecNum`: Portfolio weights, ``N \\times 1``.
+  - `abar::VecNum`: The mean row of the ambiguity matrix, ``N \\times 1``.
+  - `radius::Number`: The radius of the ball about the sample.
+
+# Returns
+
+  - `k::VecNum`: The radius of each asset, ``N \\times 1``. Its product with `w` is the part of the worst mean loss that the ball adds.
+
+# Related
+
+  - [`robust_mean_loss`](@ref)
+  - [`robust_tail_plan`](@ref)
+"""
+function robust_mean_transport(w::VecNum, abar::VecNum, radius::Number)
+    T = eltype(abar)
+    short = max(zero(T), -minimum(w))
+    left = convert(T, radius)
+    k = zeros(T, length(w))
+    order = sortperm(w; rev = true)
+    i = firstindex(order)
+    while i <= lastindex(order) && w[order[i]] > short && left > zero(T)
+        j = searchsortedlast(view(w, order), w[order[i]]; rev = true)
+        group = view(order, i:j)
+        total = sum(view(abar, group))
+        take = min(left, total)
+        if total > zero(T)
+            k[group] .= (take / total) .* view(abar, group)
+        end
+        left -= take
+        i = j + 1
+    end
+    if short > zero(T)
+        lift_largest_shorts!(k, w, left)
+    else
+        flat = findall(iszero, w)
+        k[flat] .= min.(left, view(abar, flat))
+    end
+    return k
+end
+"""
+    lift_largest_shorts!(k::VecNum, w::VecNum, amount::Number) -> VecNum
+
+Give the largest shorts the transport `amount` on their way up, in equal parts.
+
+A move up is a negative entry of the transport, so its product with a negative weight is a loss.
+
+# Arguments
+
+  - `k::VecNum`: The transport of the assets, ``N \\times 1``. The function changes it in place.
+  - `w::VecNum`: Portfolio weights, ``N \\times 1``, with a short position.
+  - `amount::Number`: The transport to share.
+
+# Returns
+
+  - `k::VecNum`: The transport of the assets.
+
+# Related
+
+  - [`robust_mean_transport`](@ref)
+  - [`robust_tail_dual_plan`](@ref)
+"""
+function lift_largest_shorts!(k::VecNum, w::VecNum, amount::Number)
+    largest = minimum(w)
+    share = amount / count(==(largest), w)
+    for i in eachindex(k, w)
+        if w[i] == largest
+            k[i] -= share
+        end
+    end
+    return k
+end
+"""
+    robust_worst_case_plan(l::Number, y::VecNum, w::VecNum, M::MatNum, s::Number, c::Number,
+                           radius::Number, p::VecNum) -> Option{RobustTailPlan}
+
+Return the [`RobustTailPlan`](@ref) of the value of [`robust_worst_case_value`](@ref), at the significance level zero.
+
+The masses are the probabilities plus `l` times the distribution of [`worst_loss_distribution`](@ref) at the corner of the support. The corner adds the row of the ambiguity matrix at that observation, times `l`, to the transport of [`robust_mean_transport`](@ref). With no radius the tail reads the sample, and the transport is zero.
+
+A solver leaves a weight at its bound of zero only to its tolerance. The function reads a weight below zero as zero when [`holds_short`](@ref) states that the portfolio holds no short position.
+
+# Arguments
+
+The arguments are those of [`robust_worst_case_value`](@ref).
+
+# Returns
+
+  - `plan::Option{RobustTailPlan}`: The plan, or `nothing` for a short position with a positive radius, where the value is infinite.
+
+# Related
+
+  - [`robust_worst_case_value`](@ref)
+  - [`robust_tail_plan`](@ref)
+"""
+function robust_worst_case_plan(l::Number, y::VecNum, w::VecNum, M::MatNum, s::Number,
+                                c::Number, radius::Number, p::VecNum)
+    if iszero(radius)
+        return RobustTailPlan(p .+ l .* worst_loss_distribution(y, p), zero.(w .* first(p)))
+    end
+    if holds_short(w)
+        return nothing
+    end
+    v = max.(w, zero(eltype(w)))
+    q = worst_loss_distribution(y .- (c * sum(v) .+ s .* (M * v)), p)
+    return RobustTailPlan(p .+ l .* q,
+                          robust_mean_transport(v, ambiguity_moment(M, s, c, p), radius) .+
+                          l .* ambiguity_moment(M, s, c, q))
+end
+"""
+    robust_tail_dual_plan(d::RobustTailDual) -> RobustTailPlan
+    robust_tail_dual_plan(d::RobustTailDual, lambda::Number) -> RobustTailPlan
+
+Return the [`RobustTailPlan`](@ref) at the minimum of the dual `d`, or the plan that the dual reads at the multiplier `lambda`.
+
+At a multiplier, each asset whose piece ``c_{i} w_{j}`` is above ``\\lambda`` moves down by its whole gross return, and each other asset stays. That plan spends the radius of the ball less the slope of the dual.
+
+# Algorithm
+
+The first method:
+
+ 1. Take the two multipliers of [`robust_tail_minimum`](@ref), whose lines of support meet at the minimum, and their plans.
+ 2. When they are two points, one plan spends more than the radius and the other less. Return the mixture of the two that spends the radius. Its value is the minimum. Assets whose weights tie at the minimiser are in one plan and not in the other. Each of them thus takes the same share of its gross return.
+ 3. When they are one point, return its plan. At ``\\lambda_{0} > 0`` the plan can leave a part of the radius, which is the slope there. The largest shorts take it on their way up in equal parts, each unit with the slope ``c_{2}`` of the tail.
+
+# Arguments
+
+  - `d::RobustTailDual`: The dual of the programme.
+  - `lambda::Number`: The multiplier.
+
+# Returns
+
+  - `plan::RobustTailPlan`: The plan.
+
+# Related
+
+  - [`robust_tail_plan`](@ref)
+  - [`robust_tail_minimum`](@ref)
+  - [`RobustTailDual`](@ref)
+"""
+function robust_tail_dual_plan(d::RobustTailDual)
+    _, lo, s_lo, hi, s_hi = robust_tail_minimum(d)
+    a = robust_tail_dual_plan(d, lo)
+    if lo == hi
+        if lo > zero(lo) && s_lo > zero(s_lo)
+            lift_largest_shorts!(a.transport, d.w, (one(d.alpha) + d.l / d.alpha) * s_lo)
+        end
+        return a
+    end
+    b = robust_tail_dual_plan(d, hi)
+    t = s_hi / (s_hi - s_lo)
+    return RobustTailPlan(t .* a.masses .+ (1 - t) .* b.masses,
+                          t .* a.transport .+ (1 - t) .* b.transport)
+end
+function robust_tail_dual_plan(d::RobustTailDual, lambda::Number)
+    d(lambda)
+    (; alpha, l, w, M, s, c, p, V, perm) = d
+    tail = zero(p)
+    left = convert(eltype(p), alpha)
+    for t in perm
+        tail[t] = min(p[t], left)
+        left -= tail[t]
+    end
+    c2 = one(alpha) + l / alpha
+    return RobustTailPlan(p .+ (l / alpha) .* tail,
+                          view(V, :, 3) .* ambiguity_moment(M, s, c, p .- tail) .+
+                          c2 .* view(V, :, 4) .* ambiguity_moment(M, s, c, tail))
 end
 function (r::DistributionallyRobustConditionalValueatRisk)(w::VecNum, X::MatNum,
                                                            fees::Option{<:Fees} = nothing)
@@ -724,6 +1083,10 @@ function risk_input_kind(::Union{DistributionallyRobustConditionalValueatRisk,
                                  DistributionallyRobustConditionalValueatRiskRange,
                                  DistributionallyRobustConditionalDrawdownatRisk})
     return WeightsReturnsFeesInput()
+end
+function worst_case_risk(::DistributionallyRobustConditionalDrawdownatRisk, x::VecNum,
+                         q::VecNum)
+    return zero_safe_neg(worst_case_dot(q, absolute_drawdown_vec(x)))
 end
 function supports_precomputed_returns(::Union{DistributionallyRobustConditionalValueatRisk,
                                               DistributionallyRobustConditionalValueatRiskRange,

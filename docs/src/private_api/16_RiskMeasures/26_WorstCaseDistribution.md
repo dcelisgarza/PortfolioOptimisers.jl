@@ -14,8 +14,6 @@ finite_loss_value
 finite_loss_distribution
 element_worst_case_distributions
 worst_case_distribution
-has_infinite_short_risk
-LongSideDerivative
 worst_case_pair
 worst_case_risk
 worst_case_dot

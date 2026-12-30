@@ -300,7 +300,7 @@ The entropic, relativistic and power norm measures find their value from the roo
 
 The method on a return series is the one that a measure implements. Each measure of the three families reads its distribution with [`ERM_worst_case`](@ref), [`RRM_worst_case`](@ref) or [`PRM_worst_case`](@ref), on the series that its functor reads. A range measure returns the pair of the distributions of its loss tail and its gain tail, through [`worst_case_pair`](@ref).
 
-A composite that wraps other measures returns a tuple of their distributions. These composites are a vector of measures, [`RiskRatio`](@ref), [`NonOptimisationRiskRatio`](@ref), [`MeanReturnRiskRatio`](@ref), [`RiskTrackingRiskMeasure`](@ref) and [`GenericValueatRiskRange`](@ref). The tuple of the dependent tracking measure also holds the risk of the benchmark, which does not move with the weights. A tail of a [`GenericValueatRiskRange`](@ref) whose value is not a root has `nothing` in the tuple. [`linearised_risk`](@ref) applies the formula of the composite to the linearised values of the measures that it wraps.
+A composite that wraps other measures returns a tuple of their distributions. These composites are a vector of measures, [`RiskRatio`](@ref), [`NonOptimisationRiskRatio`](@ref), [`MeanReturnRiskRatio`](@ref), [`RiskTrackingRiskMeasure`](@ref) and [`GenericValueatRiskRange`](@ref). The tuple of the dependent tracking measure also holds the risk of the benchmark, which does not move with the weights. A tail of a [`GenericValueatRiskRange`](@ref) whose value is not a root has `nothing` in the tuple. When a tail reads the weights, the gain side of the tuple is the one of its [`GainTail`](@ref). [`linearised_risk`](@ref) applies the formula of the composite to the linearised values of the measures that it wraps.
 
 # Mathematical definition
 
@@ -327,12 +327,14 @@ Where:
 
 The measures of the three families are coherent. Proposition 4.1 of [artzner1999](@cite) states that a coherent measure is the largest expected loss over a set of probability measures. That is the second line. Proposition 5 of [delbaen2000](@cite) applies when the maximiser is unique. It states that the derivative of a coherent measure in a direction is then the expected loss of that direction under the maximiser. The chain rule through ``\\boldsymbol{y}`` and ``\\boldsymbol{x}`` then gives the third line, where ``\\boldsymbol{y}`` is differentiable. When the maximiser is not unique, the measure of ``\\boldsymbol{y}`` has no gradient. Theorem 17 of [delbaen2000](@cite) states that each maximiser then gives a subgradient.
 
+A distributionally robust tail measure is the largest expected loss over a ball that also moves the sample. One probability for each observation does not state its worst case. [`RobustTailPlan`](@ref) states it.
+
 # Algorithm
 
 The method on the weights does these steps:
 
  1. Check the slots of `r` with [`assert_resolved_slots`](@ref) and [`assert_calibrated_slots`](@ref), as [`expected_risk`](@ref) does.
- 2. Read the kind of `r` with [`risk_input_kind`](@ref). For a kind other than [`NetReturnsInput`](@ref), return `nothing`, or a [`LongSideDerivative`](@ref) as the `# Returns` section states.
+ 2. Read the kind of `r` with [`risk_input_kind`](@ref). For a kind other than [`NetReturnsInput`](@ref), return `nothing`. A distributionally robust tail measure reads the weights, and its method returns the plan of [`robust_tail_plan`](@ref) and does no other step.
  3. Compute the net returns `x` of `w` with [`calc_net_returns`](@ref).
  4. Return the method of `r` on `x`.
 
@@ -356,14 +358,15 @@ A composite replaces these steps with its own method on the weights, which calls
   - `(q_loss, q_gain)`: The distributions of the two tails of a range measure.
   - `Tuple`: The distributions of the measures that a composite wraps.
   - `Vector`: The distribution of each element of a vector of measures.
-  - `LongSideDerivative()`: For a measure of [`has_infinite_short_risk`](@ref), on weights with no short position.
-  - `nothing`: For each other measure whose value is not a root.
+  - `plan::RobustTailPlan`: The worst case of a distributionally robust tail measure, or of the gain tail of one, as a [`RobustTailPlan`](@ref). A range adds the plans of its two tails.
+  - `nothing`: For each other measure whose value is not a root, and for a distributionally robust tail measure whose value is infinite.
 
 # Related
 
   - [`worst_case_risk`](@ref)
   - [`linearised_risk`](@ref)
   - [`element_worst_case_distributions`](@ref)
+  - [`robust_tail_plan`](@ref)
   - [`ERM_worst_case`](@ref)
   - [`RRM_worst_case`](@ref)
   - [`PRM_worst_case`](@ref)
@@ -390,80 +393,37 @@ function worst_case_distribution(::NetReturnsInput, r::AbstractBaseRiskMeasure, 
                                  X::MatNum, fees::Option{<:Fees})
     return worst_case_distribution(r, calc_net_returns(w, X, fees))
 end
-function worst_case_distribution(::WeightsReturnsFeesInput, r::AbstractBaseRiskMeasure,
-                                 w::VecNum, ::MatNum, ::Option{<:Fees})
-    return has_infinite_short_risk(r) && !holds_short(w) ? LongSideDerivative() : nothing
+# A distributionally robust tail measure carries the plan of its ball, which states the masses
+# of the series and the transport of the assets. The gain tail reads the negated series, so its
+# masses on the net returns are negative.
+function worst_case_distribution(::WeightsReturnsFeesInput,
+                                 r::DistributionallyRobustConditionalValueatRisk, w::VecNum,
+                                 X::MatNum, fees::Option{<:Fees})
+    return robust_tail_plan(r, calc_net_returns(w, X, fees), w, X, one(eltype(X)))
 end
-"""
-    has_infinite_short_risk(r::AbstractBaseRiskMeasure) -> Bool
-
-Return whether the value of the risk measure `r` can be infinite for a portfolio with a short position.
-
-A distributionally robust tail measure is one at the significance level zero, when its radius is above zero. A range is one when one of its tails is. Each other measure answers `false`. [`worst_case_distribution`](@ref) reads the answer, because such a measure has a derivative at a zero weight on the long side alone.
-
-The answer reads the radius of the measure, and not the radius that is left after the projection of a sample outside the support. When the radius equals the distance of the sample to the support, a short position has a finite value and the answer is still `true`. The gradient at a zero weight is then the derivative of the long side at a kink, and not the chord across it.
-
-# Arguments
-
-  - $(arg_dict[:r])
-
-# Returns
-
-  - `flag::Bool`: Whether a short position can have an infinite value.
-
-# Related
-
-  - [`LongSideDerivative`](@ref)
-  - [`robust_worst_case_value`](@ref)
-  - [`holds_short`](@ref)
-"""
-has_infinite_short_risk(::AbstractBaseRiskMeasure)::Bool = false
-function has_infinite_short_risk(r::Union{DistributionallyRobustConditionalValueatRisk,
-                                          DistributionallyRobustConditionalDrawdownatRisk})::Bool
-    return iszero(r.alpha) && !iszero(r.r)
+function worst_case_distribution(::WeightsReturnsFeesInput,
+                                 r::DistributionallyRobustConditionalDrawdownatRisk,
+                                 w::VecNum, X::MatNum, fees::Option{<:Fees})
+    return robust_tail_plan(r, absolute_drawdown_vec(calc_net_returns(w, X, fees)), w,
+                            absolute_drawdown_arr(X), one(eltype(X)))
 end
-function has_infinite_short_risk(r::Union{DistributionallyRobustConditionalValueatRiskRange,
-                                          GenericValueatRiskRange})::Bool
+function worst_case_distribution(::WeightsReturnsFeesInput,
+                                 r::GainTail{<:DistributionallyRobustConditionalValueatRisk},
+                                 w::VecNum, X::MatNum, fees::Option{<:Fees})
+    plan = robust_tail_plan(r.r, -calc_net_returns(w, X, fees), w, X, -one(eltype(X)))
+    return isnothing(plan) ? nothing : RobustTailPlan(-plan.masses, plan.transport)
+end
+function worst_case_distribution(kind::WeightsReturnsFeesInput,
+                                 r::DistributionallyRobustConditionalValueatRiskRange,
+                                 w::VecNum, X::MatNum, fees::Option{<:Fees})
     (; loss, gain) = range_tails(r)
-    return has_infinite_short_risk(loss) || has_infinite_short_risk(gain)
+    a = worst_case_distribution(kind, loss, w, X, fees)
+    b = worst_case_distribution(kind, GainTail(gain), w, X, fees)
+    if isnothing(a) || isnothing(b)
+        return nothing
+    end
+    return RobustTailPlan(a.masses + b.masses, a.transport + b.transport)
 end
-has_infinite_short_risk(r::GainTail)::Bool = has_infinite_short_risk(r.r)
-"""
-$(DocStringExtensions.TYPEDEF)
-
-Marks a measure whose finite difference takes the side of the long positions at a zero weight.
-
-[`worst_case_distribution`](@ref) returns it for a measure of [`has_infinite_short_risk`](@ref) on a portfolio with no short position. A step of the finite difference below a zero weight makes a short position, and the value there is infinite. [`linearised_risk`](@ref) takes the marker and continues the measure below zero, so that the two-sided finite difference is the derivative from the long side.
-
-# Mathematical definition
-
-```math
-\\begin{align}
-\\tilde{R}(\\boldsymbol{w}) &= \\begin{cases}
-R(\\boldsymbol{w}) & \\boldsymbol{w} \\geq \\boldsymbol{0}\\,, \\\\
-2 R(\\boldsymbol{w}_{+}) - R(\\lvert \\boldsymbol{w} \\rvert) & \\text{otherwise}\\,.
-\\end{cases}
-\\end{align}
-```
-
-Where:
-
-  - $(math_dict[:Rtilde_wcd])
-  - $(math_dict[:R_w])
-  - $(math_dict[:w_port])
-  - ``\\boldsymbol{w}_{+}``: The weights with each negative entry at zero, ``N \\times 1``.
-  - ``\\lvert \\boldsymbol{w} \\rvert``: The absolute values of the weights, ``N \\times 1``.
-
-At a zero weight and a step ``\\delta``, the two-sided difference of ``\\tilde{R}`` is the one-sided difference ``(R(\\boldsymbol{w} + \\delta \\boldsymbol{e}_{i}) - R(\\boldsymbol{w})) / \\delta``.
-
-# Related
-
-  - [`has_infinite_short_risk`](@ref)
-  - [`worst_case_distribution`](@ref)
-  - [`linearised_risk`](@ref)
-  - [`finite_difference_gradient`](@ref)
-"""
-struct LongSideDerivative end
 """
     worst_case_pair(q_loss::VecNum, q_gain::VecNum) -> Tuple
     worst_case_pair(q_loss::Option{<:VecNum}, q_gain::Option{<:VecNum}) -> Nothing
@@ -571,7 +531,7 @@ end
 """
     linearised_risk(q::Nothing, r::AbstractBaseRiskMeasure, w::VecNum, X::MatNum,
                     fees::Option{<:Fees}; kwargs...)
-    linearised_risk(q::LongSideDerivative, r::AbstractBaseRiskMeasure, w::VecNum, X::MatNum,
+    linearised_risk(q::RobustTailPlan, r::AbstractBaseRiskMeasure, w::VecNum, X::MatNum,
                     fees::Option{<:Fees}; kwargs...)
     linearised_risk(q, r::AbstractBaseRiskMeasure, w::VecNum, X::MatNum,
                     fees::Option{<:Fees}; kwargs...)
@@ -582,7 +542,7 @@ end
 
 Evaluate the risk of `r` at `w`, or its expected loss under the fixed Worst-Case Distribution `q`, for a finite difference.
 
-Without a distribution, the function returns [`expected_risk`](@ref). With one, it returns [`worst_case_risk`](@ref) of the net returns at `w`. Both have the same gradient at the weights that gave `q`, but the second differences no root search. With a [`LongSideDerivative`](@ref), it returns the continuation that the marker states.
+Without a distribution, the function returns [`expected_risk`](@ref). With one, it returns [`worst_case_risk`](@ref) of the net returns at `w`. Both have the same gradient at the weights that gave `q`, but the second differences no root search. With a [`RobustTailPlan`](@ref), it adds the product of the transport of the plan and the weights to that expected loss.
 
 A composite, whose `q` is a tuple from [`worst_case_distribution`](@ref), applies its own formula to the linearised values of the measures that it wraps, as its [`expected_risk`](@ref) method does to their values. A side of a composite that can hold a vector takes the scalariser `sca` of the composite as its first argument. A vector of measures scalarises them with `sca`, and a single measure ignores it. The tracking measure with independent variables reads the series of [`difference_risk`](@ref) through [`difference_linearised_risk`](@ref).
 
@@ -629,7 +589,7 @@ The first line is linear in ``\\boldsymbol{y}``, so its finite difference is exa
 # Arguments
 
   - $(arg_dict[:sca])
-  - `q`: Worst-Case Distribution or [`LongSideDerivative`](@ref) from [`worst_case_distribution`](@ref), or `nothing`.
+  - `q`: Worst-Case Distribution or [`RobustTailPlan`](@ref) from [`worst_case_distribution`](@ref), or `nothing`.
   - `qs`: Worst-Case Distribution of each measure of `rs`, or `nothing` for a measure without one.
   - $(arg_dict[:r])
   - `rs`: Vector of risk measures.
@@ -656,13 +616,10 @@ function linearised_risk(q, r::AbstractBaseRiskMeasure, w::VecNum, X::MatNum,
                          fees::Option{<:Fees}; kwargs...)
     return worst_case_risk(r, calc_net_returns(w, X, fees), q)
 end
-function linearised_risk(::LongSideDerivative, r::AbstractBaseRiskMeasure, w::VecNum,
+function linearised_risk(q::RobustTailPlan, r::AbstractBaseRiskMeasure, w::VecNum,
                          X::MatNum, fees::Option{<:Fees}; kwargs...)
-    if all(x -> x >= zero(x), w)
-        return expected_risk(r, w, X, fees; kwargs...)
-    end
-    return 2 * expected_risk(r, max.(w, zero(eltype(w))), X, fees; kwargs...) -
-           expected_risk(r, abs.(w), X, fees; kwargs...)
+    return LinearAlgebra.dot(q.transport, w) +
+           worst_case_risk(r, calc_net_returns(w, X, fees), q.masses)
 end
 # A composite carries the distributions of the measures that it wraps, in a tuple, and applies
 # its own formula to their linearised values, as its `expected_risk` method does to their
@@ -733,6 +690,22 @@ end
 # each tail, and a tail whose value is not a root keeps its own value through its `nothing`.
 function worst_case_distribution(r::GenericValueatRiskRange, x::VecNum)
     return (worst_case_distribution(r.loss, x), worst_case_distribution(r.gain, -x))
+end
+# A generic range with a tail that reads the weights gives each tail its own linearised value.
+function worst_case_distribution(::WeightsReturnsFeesInput, r::GenericValueatRiskRange,
+                                 w::VecNum, X::MatNum, fees::Option{<:Fees})
+    return (worst_case_distribution(r.loss, w, X, fees),
+            worst_case_distribution(GainTail(r.gain), w, X, fees))
+end
+function linearised_risk(q::Tuple, r::GenericValueatRiskRange, w::VecNum, X::MatNum,
+                         fees::Option{<:Fees},
+                         ::WeightsReturnsFeesInput = risk_input_kind(r); kwargs...)
+    return linearised_risk(q[1], r.loss, w, X, fees; kwargs...) +
+           linearised_risk(q[2], GainTail(r.gain), w, X, fees; kwargs...)
+end
+function linearised_risk(q::Tuple, r::GenericValueatRiskRange, w::VecNum, X::MatNum,
+                         fees::Option{<:Fees}, ::NetReturnsInput; kwargs...)
+    return worst_case_risk(r, calc_net_returns(w, X, fees), q)
 end
 function worst_case_risk(r::GenericValueatRiskRange, x::VecNum, q::Tuple)
     return tail_worst_case_risk(q[1], r.loss, x) + tail_worst_case_risk(q[2], r.gain, -x)
