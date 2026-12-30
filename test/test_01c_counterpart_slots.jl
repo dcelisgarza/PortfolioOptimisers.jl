@@ -73,14 +73,16 @@ using PortfolioOptimisers, Accessors, Clarabel, JuMP, Statistics, Test
         @test_throws r"\bp\b" PowerNormValueatRisk(; p = same)
         @test_throws DomainError PowerNormValueatRiskRange(; p_a = 1.0)
         @test_throws DomainError PowerNormValueatRiskRange(; p_a = same, p_b = 0.5)
-        r = ConditionalValueatRiskRange(; alpha = 0.1, beta = same)
-        PO.slot_value(r, Val(:beta))
-        @test iszero(@allocated PO.slot_value(r, Val(:beta)))
+        # The local names `r` and `PO` hide their types, so a function that names the module
+        # measures the read alone.
+        slot_bytes(q) = @allocated PortfolioOptimisers.slot_value(q, Val(:beta))
+        slot_bytes(ConditionalValueatRiskRange(; alpha = 0.1, beta = same))
+        @test iszero(slot_bytes(ConditionalValueatRiskRange(; alpha = 0.1, beta = same)))
     end
     @testset "Range measures in a model" begin
         slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
                      settings = Dict("verbose" => false))
-        solve(r) = optimise(MeanRisk(; r = r, opt = JuMPOptimiser(; pr = pr, slv = slv))).w
+        solve(r) = optimise(MeanRisk(; r = r, opt = JuMPOptimiser(; pe = pr, slv = slv))).w
         for R in (ConditionalValueatRiskRange,
                   (; kwargs...) -> ValueatRiskRange(; formulation = DistributionValueatRisk(),
                                                     kwargs...))
@@ -126,7 +128,8 @@ using PortfolioOptimisers, Accessors, Clarabel, JuMP, Statistics, Test
             @test all(p -> getfield(high, first(p)) === same, pairs)
             @test numbers(high) === fields(clamped(K(; start..., stated..., n7 = 1.0)))
         end
-        moved = Accessors.@set PartialGerberIQ(; dcn = same, ddp = same, ddn = same).dcp = 1.2
+        moved = set(PartialGerberIQ(; dcn = same, ddp = same, ddn = same),
+                    PropertyLens(:dcp), 1.2)
         new = PartialGerberIQ(; dcp = 1.2)
         @test numbers(moved) === fields(new)
         @test cov(GerberIQCovariance(; template = moved), X) ==
@@ -172,7 +175,7 @@ using PortfolioOptimisers, Accessors, Clarabel, JuMP, Statistics, Test
         @test_throws TypeError SCovariance(; q = same)
     end
     @testset "Hierarchical equal risk contribution" begin
-        opt = HierarchicalOptimiser(; pr = pr)
+        opt = HierarchicalOptimiser(; pe = pr)
         herc(; kw...) = HierarchicalEqualRiskContribution(; opt = opt, kw...)
         weights(o) = optimise(o).w
         cvar = ConditionalValueatRisk(; alpha = 0.1)
@@ -189,11 +192,12 @@ using PortfolioOptimisers, Accessors, Clarabel, JuMP, Statistics, Test
         # The scalariser of the clusters, which the result records.
         two = [Variance(), cvar]
         est = herc(; ri = two, ro = same, scao = same)
-        moved = Accessors.@set est.scai = MaxScalariser()
+        moved = Accessors.@set est.scai = MaximumScalariser()
         res = optimise(moved)
-        ref = optimise(herc(; ri = two, scai = MaxScalariser(), scao = MaxScalariser()))
+        ref = optimise(herc(; ri = two, scai = MaximumScalariser(),
+                            scao = MaximumScalariser()))
         @test res.w == ref.w
-        @test res.scao === MaxScalariser()
+        @test res.scao === MaximumScalariser()
         @test isnothing(optimise(est).scao)
         # The view of the assets keeps the rule.
         v = PO.port_opt_view(est, 1:3, X)
@@ -206,7 +210,8 @@ using PortfolioOptimisers, Accessors, Clarabel, JuMP, Statistics, Test
                                             GridSearchCrossValidation(grid;
                                                                       cv = KFold(;
                                                                                  n_folds = 3),
-                                                                      r = Variance()), rd)
+                                                                      r = ConditionalValueatRisk()),
+                                            rd)
         sym = search(HierarchicalEqualRiskContribution(; ro = same))
         copied = search(HierarchicalEqualRiskContribution())
         byhand = search_cross_validation(HierarchicalEqualRiskContribution(),
@@ -214,7 +219,8 @@ using PortfolioOptimisers, Accessors, Clarabel, JuMP, Statistics, Test
                                                                     "ro" => [cvar]];
                                                                    cv = KFold(;
                                                                               n_folds = 3),
-                                                                   r = Variance()), rd)
+                                                                   r = ConditionalValueatRisk()),
+                                         rd)
         @test sym.test_scores[:, 1] == copied.test_scores[:, 1]
         @test sym.test_scores[:, 2] == byhand.test_scores[:, 1]
         @test sym.test_scores[:, 2] != copied.test_scores[:, 2]
