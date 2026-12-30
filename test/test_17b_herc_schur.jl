@@ -74,8 +74,7 @@ end
 @testset "HierarchicalEqualRiskContribution scalarisers" begin
     sces = [SumScalariser(), MaximumScalariser(), LogSumExpScalariser(; gamma = 1e-3),
             LogSumExpScalariser(; gamma = 1e2), MinimumScalariser()]
-    df = CSV.read(joinpath(@__DIR__, "./assets/HierarchicalEqualRiskContribution2.csv.gz"),
-                  DataFrame)
+    df = CSV.read(testdata("HierarchicalEqualRiskContribution2.csv.gz"), DataFrame)
     for (i, sca) in pairs(sces)
         res = optimise(HierarchicalEqualRiskContribution(;
                                                          ri = [ConditionalValueatRisk(),

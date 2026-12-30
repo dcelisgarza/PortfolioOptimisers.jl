@@ -11,7 +11,7 @@ passthrough fields and a momentum with a warm-up. The oracle keeps the state of 
 undivided, which `debias = nothing` reads, and it restarts an asset that turns inactive. The
 cases were made again when it came to restart (#2134).
 
-Every stored case under `test/assets/Parity_<Unit>_<Case>_<Output>.csv.gz` is the oracle output of
+Every stored case `Parity_<Unit>_<Case>_<Output>.csv.gz` is the oracle output of
 one row of the case tables below:
 
   - `DescriptorScores_Small<Case>_Scores<k>`: the scores of Descriptor `k` on the small panel.

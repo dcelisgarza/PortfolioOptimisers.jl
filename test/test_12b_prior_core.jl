@@ -3,7 +3,7 @@ using LinearAlgebra, FLoops, SparseArrays, StableRNGs
 
 @testset "Empirical Prior" begin
     pes = [EmpiricalPrior(), EmpiricalPrior(; horizon = 252)]
-    df = CSV.read(joinpath(@__DIR__, "./assets/EmpiricalPrior.csv.gz"), DataFrame)
+    df = CSV.read(testdata("EmpiricalPrior.csv.gz"), DataFrame)
     for (i, pe) in enumerate(pes)
         pr = prior(pe, rd)
 
@@ -100,7 +100,7 @@ states it, and these are the numbers behind the statement. Sweep ticket #533.
 end
 
 @testset "Factor Prior" begin
-    df = CSV.read(joinpath(@__DIR__, "./assets/FactorPrior1.csv.gz"), DataFrame)
+    df = CSV.read(testdata("FactorPrior1.csv.gz"), DataFrame)
     pr = prior(FactorPrior(; rsd = false), rd)
 
     mut = reshape(df[1:20, 1], size(pr.mu))
@@ -131,7 +131,7 @@ end
     end
     @test success
 
-    df = CSV.read(joinpath(@__DIR__, "./assets/FactorPrior2.csv.gz"), DataFrame)
+    df = CSV.read(testdata("FactorPrior2.csv.gz"), DataFrame)
     pr = prior(FactorPrior(; rsd = true), rd)
 
     mut = reshape(df[1:20, 1], size(pr.mu))
@@ -559,7 +559,7 @@ end
 end
 
 @testset "High Order Factor Prior" begin
-    df = CSV.read(joinpath(@__DIR__, "./assets/HighOrderFactorPrior.csv.gz"), DataFrame)
+    df = CSV.read(testdata("HighOrderFactorPrior.csv.gz"), DataFrame)
     pr0 = prior(FactorPrior(), rd)
     pr = prior(HighOrderFactorPriorEstimator(), rd)
     @test isapprox(pr.X, pr0.X)
@@ -610,7 +610,7 @@ end
 end
 
 @testset "Vanilla and Bayesian Black Litterman" begin
-    df = CSV.read(joinpath(@__DIR__, "./assets/BlackLitterman.csv.gz"), DataFrame)
+    df = CSV.read(testdata("BlackLitterman.csv.gz"), DataFrame)
     pes = [BlackLittermanPrior(; sets = sets, tau = 1 / size(rd.X, 1),
                                views = LinearConstraintEstimator(;
                                                                  val = ["AAPL == 0.00002",
@@ -758,7 +758,7 @@ end
 end
 
 @testset "Factor Black Litterman" begin
-    df = CSV.read(joinpath(@__DIR__, "./assets/FactorBlackLitterman1.csv.gz"), DataFrame)
+    df = CSV.read(testdata("FactorBlackLitterman1.csv.gz"), DataFrame)
     pe = FactorBlackLittermanPrior(; pe = EmpiricalPrior(;), rsd = false, sets = xfsets,
                                    tau = 1 / size(rd.X, 1),
                                    views = LinearConstraintEstimator(;
@@ -786,7 +786,7 @@ end
     end
     @test success
 
-    df = CSV.read(joinpath(@__DIR__, "./assets/FactorBlackLitterman2.csv.gz"), DataFrame)
+    df = CSV.read(testdata("FactorBlackLitterman2.csv.gz"), DataFrame)
     pe = FactorBlackLittermanPrior(; pe = EmpiricalPrior(;), sets = xfsets, l = 2,
                                    tau = 1 / size(rd.X, 1),
                                    views = LinearConstraintEstimator(;
@@ -903,7 +903,7 @@ end
 end
 
 @testset "Augmented Black Litterman" begin
-    df = CSV.read(joinpath(@__DIR__, "./assets/AugmentedBlackLitterman.csv.gz"), DataFrame)
+    df = CSV.read(testdata("AugmentedBlackLitterman.csv.gz"), DataFrame)
     pes = [AugmentedBlackLittermanPrior(; sets = afsets, tau = 1 / size(rd.X, 1),
                                         a_views = LinearConstraintEstimator(;
                                                                             val = Union{String,

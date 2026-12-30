@@ -2,14 +2,11 @@
     using PortfolioOptimisers, CSV, Test, TimeSeries, Clarabel, DataFrames, StableRNGs,
           Pajarito, HiGHS, JuMP, Clustering, NearestCorrelationMatrix
     rd = prices_to_returns(price_ingestion(PriceIngestion(),
-                                           TimeArray(CSV.File(joinpath(@__DIR__,
-                                                                       "./assets/SP500.csv.gz"));
+                                           TimeArray(CSV.File(exampledata("SP500.csv.gz"));
                                                      timestamp = :Date)[(end - 252):end];
-                                           F = TimeArray(CSV.File(joinpath(@__DIR__,
-                                                                           "./assets/Factors.csv.gz"));
+                                           F = TimeArray(CSV.File(exampledata("Factors.csv.gz"));
                                                          timestamp = :Date)[(end - 252):end],
-                                           B = TimeArray(CSV.File(joinpath(@__DIR__,
-                                                                           "./assets/SP500_idx.csv.gz"));
+                                           B = TimeArray(CSV.File(exampledata("SP500_idx.csv.gz"));
                                                          timestamp = :Date)[(end - 252):end]))
     slv = [Solver(; name = :clarabel1, solver = Clarabel.Optimizer,
                   check_sol = (; allow_local = true, allow_almost = true),
@@ -82,7 +79,7 @@
 
     opt = SubsetResampling(; subset_size = 0.95, n_subsets = 20, pe = pr, opt = mr)
     res = optimise(opt, rd)
-    df = CSV.read(joinpath(@__DIR__, "./assets/SubsetResamplingFrontier.csv.gz"), DataFrame)
+    df = CSV.read(testdata("SubsetResamplingFrontier.csv.gz"), DataFrame)
     success = isapprox(Matrix(df), reduce(hcat, res.w); rtol = 1e-6)
     if !success
         find_tol(Matrix(df), reduce(hcat, res.w))

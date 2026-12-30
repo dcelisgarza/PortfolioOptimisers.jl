@@ -2,11 +2,9 @@
     using Test, PortfolioOptimisers, DataFrames, CSV, TimeSeries, Clarabel, StatsBase,
           LinearAlgebra
     rd = prices_to_returns(price_ingestion(PriceIngestion(),
-                                           TimeArray(CSV.File(joinpath(@__DIR__,
-                                                                       "./assets/SP500.csv.gz"));
+                                           TimeArray(CSV.File(exampledata("SP500.csv.gz"));
                                                      timestamp = :Date)[(end - 252):end];
-                                           F = TimeArray(CSV.File(joinpath(@__DIR__,
-                                                                           "./assets/Factors.csv.gz"));
+                                           F = TimeArray(CSV.File(exampledata("Factors.csv.gz"));
                                                          timestamp = :Date)[(end - 252):end]))
     slv = [Solver(; name = :clarabel1, solver = Clarabel.Optimizer,
                   check_sol = (; allow_local = true, allow_almost = true),
@@ -51,8 +49,7 @@
             RegularisedPenalisedRelaxedRiskBudgeting(),
             RegularisedPenalisedRelaxedRiskBudgeting(; pen = 50)]
     @testset "Asset Risk Budgeting" begin
-        df = CSV.read(joinpath(@__DIR__, "./assets/RelaxedAssetRiskBudgeting1.csv.gz"),
-                      DataFrame)
+        df = CSV.read(testdata("RelaxedAssetRiskBudgeting1.csv.gz"), DataFrame)
         r = factory(StandardDeviation(), pr, slv)
         for (i, alg) in enumerate(algs)
             opt = JuMPOptimiser(; pe = pr, slv = slv)
@@ -89,8 +86,7 @@
             @test success
         end
 
-        df = CSV.read(joinpath(@__DIR__, "./assets/RelaxedAssetRiskBudgeting2.csv.gz"),
-                      DataFrame)
+        df = CSV.read(testdata("RelaxedAssetRiskBudgeting2.csv.gz"), DataFrame)
         for (i, alg) in enumerate(algs)
             opt = JuMPOptimiser(; pe = pr, slv = slv)
             rb = RelaxedRiskBudgeting(; opt = opt,
@@ -140,8 +136,7 @@
     end
     @testset "Factor Risk Budgeting" begin
         r = factory(StandardDeviation(), pr, slv)
-        df = CSV.read(joinpath(@__DIR__, "./assets/RelaxedFactorRiskBudgeting1.csv.gz"),
-                      DataFrame)
+        df = CSV.read(testdata("RelaxedFactorRiskBudgeting1.csv.gz"), DataFrame)
         opt = JuMPOptimiser(; pe = pr, slv = slv,
                             sbgt = BudgetRange(; lb = 0, ub = nothing), bgt = 1,
                             wb = WeightBounds(; lb = nothing, ub = nothing))
@@ -172,8 +167,7 @@
             end
             @test success
         end
-        df = CSV.read(joinpath(@__DIR__, "./assets/RelaxedFactorRiskBudgeting2.csv.gz"),
-                      DataFrame)
+        df = CSV.read(testdata("RelaxedFactorRiskBudgeting2.csv.gz"), DataFrame)
         for (i, alg) in enumerate(algs)
             rb = RelaxedRiskBudgeting(; opt = opt, relaxation = alg,
                                       rba = FactorRiskBudgeting(; re = rr,

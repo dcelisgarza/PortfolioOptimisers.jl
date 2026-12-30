@@ -18,12 +18,12 @@ functions of the true loadings, so a fitted exposure correlates with the truth r
 it. The one exception is the industry block, which a one-hot exposure recovers exactly.
 
 THE FOUR STORED CASES ARE THE ORACLE'S OWN OUTPUT.
-`assets/CrossSectionalFactorPriorFactorReturns.csv.gz` and
-`assets/CrossSectionalFactorPriorFamilyFactorReturns.csv.gz` hold the factor returns the oracle's
+`CrossSectionalFactorPriorFactorReturns.csv.gz` and
+`CrossSectionalFactorPriorFamilyFactorReturns.csv.gz` hold the factor returns the oracle's
 own prior produced, driven on the panel `csfp_oracle_case` rebuilds, with the
 same four factors, the same lag, the same two capitalisation powers and the same factor prior.
-`assets/CrossSectionalFactorPriorForecastMu.csv.gz` and
-`assets/CrossSectionalFactorPriorFamilyForecastMu.csv.gz` hold the expected returns the same prior
+`CrossSectionalFactorPriorForecastMu.csv.gz` and
+`CrossSectionalFactorPriorFamilyForecastMu.csv.gz` hold the expected returns the same prior
 produced on the same panel, with its fixed-weighted forecast over `signal`, a shrinkage of one and a
 confidence of one. The forecast itself agrees BIT FOR BIT, the factor mean to 1.1e-18 and the
 expected returns to 1.6e-17, in both the plain and the constrained-family case. The
@@ -1580,8 +1580,7 @@ end
     for (nm, fams) in (("", nothing), ("Family", ["industry" => nothing]))
         pr = prior(CrossSectionalFactorPrior(; lambda = 1, factors = factors,
                                              families = fams), rd)
-        E = Matrix(CSV.read(joinpath(@__DIR__,
-                                     "assets/CrossSectionalFactorPrior$(nm)FactorReturns.csv.gz"),
+        E = Matrix(CSV.read(testdata("CrossSectionalFactorPrior$(nm)FactorReturns.csv.gz"),
                             DataFrame))
         @test size(pr.f_pr.X) == size(E)
         @test all(isfinite, E)
@@ -1700,8 +1699,7 @@ end
         pr = prior(CrossSectionalFactorPrior(; factors = factors, families = fams,
                                              pe = EmpiricalPrior(), rfe = rfe, lambda = 1.0,
                                              c = 1.0), rd)
-        E = vec(Matrix(CSV.read(joinpath(@__DIR__,
-                                         "assets/CrossSectionalFactorPrior$(nm)ForecastMu.csv.gz"),
+        E = vec(Matrix(CSV.read(testdata("CrossSectionalFactorPrior$(nm)ForecastMu.csv.gz"),
                                 DataFrame)))
         @test length(E) == length(pr.mu)
         @test all(isfinite, E)

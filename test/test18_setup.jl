@@ -60,11 +60,9 @@ ts = Date.(["2021-12-29", "2021-12-30", "2021-12-31", "2022-01-03", "2022-01-04"
 iv = TimeArray(ts, rand(StableRNG(123), 252, 20))
 ivpa = rand(StableRNG(123), 20)
 rd = prices_to_returns(price_ingestion(PriceIngestion(),
-                                       TimeArray(CSV.File(joinpath(@__DIR__,
-                                                                   "./assets/SP500.csv.gz"));
+                                       TimeArray(CSV.File(exampledata("SP500.csv.gz"));
                                                  timestamp = :Date)[(end - 252):end];
-                                       B = TimeArray(CSV.File(joinpath(@__DIR__,
-                                                                       "./assets/SP500_idx.csv.gz"));
+                                       B = TimeArray(CSV.File(exampledata("SP500_idx.csv.gz"));
                                                      timestamp = :Date)[(end - 252):end],
                                        iv = iv, ivpa = ivpa))
 slv = [Solver(; name = :clarabel1, solver = Clarabel.Optimizer,
@@ -278,8 +276,7 @@ ucs1 = sigma_ucs(NormalUncertaintySet(; pe = EmpiricalPrior(), rng = StableRNG(9
 ucs2 = sigma_ucs(NormalUncertaintySet(; pe = EmpiricalPrior(), rng = StableRNG(987654321),
                                       shape = EllipsoidalUncertaintySetAlgorithm()), rd.X)
 rf = 4.2 / 100 / 252
-rd2 = prices_to_returns(TimeArray(CSV.File(joinpath(@__DIR__, "./assets/SP500.csv.gz"));
-                                  timestamp = :Date)[(end - 50):end])
+rd2 = prices_to_returns(TimeArray(CSV.File(exampledata("SP500.csv.gz")); timestamp = :Date)[(end - 50):end])
 pr2 = prior(HighOrderPriorEstimator(), rd2)
 
 objs = [MinimumRisk(), MaximumUtility(), MaximumRatio(; rf = rf)]
@@ -319,7 +316,7 @@ rs = [StandardDeviation(), Variance(), UncertaintySetVariance(; ucs = ucs1),
       LowOrderMoment(; moment = EvenMoment(; deviation = DownsideDeviation()))]
 tr = WeightsTracking(; w = w0)
 
-# Julia 1.12.7 moved the numerics of this family, and the reference weights under `assets/`
+# Julia 1.12.7 moved the numerics of this family, and the reference weights of the test data
 # were generated on 1.12.6 or earlier. Proved by running one commit on one machine under both
 # versions, changing nothing else:
 #
@@ -362,7 +359,7 @@ function mr_ratio(r, w)
 end
 
 function mr_block1(idx)
-    df = CSV.read(joinpath(@__DIR__, "./assets/MeanRisk1.csv.gz"), DataFrame)
+    df = CSV.read(testdata("MeanRisk1.csv.gz"), DataFrame)
     i = (first(idx) - 1) * 6 + 1
     for r in rs[idx], obj in objs, ret in rets
         if i == 174
@@ -519,7 +516,7 @@ function mr_block1(idx)
 end
 
 function mr_block2(idx)
-    df = CSV.read(joinpath(@__DIR__, "./assets/MeanRiskDT.csv.gz"), DataFrame)
+    df = CSV.read(testdata("MeanRiskDT.csv.gz"), DataFrame)
     opt = JuMPOptimiser(; pe = pr, slv = slv)
     i = first(idx)
     for r in rs[idx]
@@ -671,7 +668,7 @@ function mr_block2(idx)
 end
 
 function mr_block3(idx)
-    df = CSV.read(joinpath(@__DIR__, "./assets/MeanRiskIT.csv.gz"), DataFrame)
+    df = CSV.read(testdata("MeanRiskIT.csv.gz"), DataFrame)
     opt = JuMPOptimiser(; pe = pr, slv = slv)
     i = first(idx)
     for r in rs[idx]
@@ -718,7 +715,7 @@ end
 
 function mr_block4()
     r = BrownianDistanceVariance()
-    df = CSV.read(joinpath(@__DIR__, "./assets/MeanRiskBDV.csv.gz"), DataFrame)
+    df = CSV.read(testdata("MeanRiskBDV.csv.gz"), DataFrame)
     i = 1
     for obj in objs, ret in rets
         opt = JuMPOptimiser(; pe = pr2, slv = slv, ret = ret)
@@ -751,8 +748,7 @@ function mr_block5(cases = 1:6)
                                            settings = MaximisationRiskMeasureSettings(;
                                                                                       scale = 2)),
                              kt = Kurtosis(; settings = RiskMeasureSettings(; scale = 3)))
-    df = CSV.read(joinpath(@__DIR__, "./assets/MeanRiskVarianceSkewKurtosis.csv.gz"),
-                  DataFrame)
+    df = CSV.read(testdata("MeanRiskVarianceSkewKurtosis.csv.gz"), DataFrame)
     i = 1
     for obj in objs, ret in rets
         if i == 6 || !(i in cases)

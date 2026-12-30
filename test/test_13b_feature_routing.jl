@@ -22,11 +22,9 @@ include(joinpath(@__DIR__, "asset_panel_fixture.jl"))
 const PO = PortfolioOptimisers
 @testset "Feature matrix routing" begin
     rd0 = prices_to_returns(price_ingestion(PriceIngestion(),
-                                            TimeArray(CSV.File(joinpath(@__DIR__,
-                                                                        "./assets/SP500.csv.gz"));
+                                            TimeArray(CSV.File(exampledata("SP500.csv.gz"));
                                                       timestamp = :Date)[(end - 252):end];
-                                            F = TimeArray(CSV.File(joinpath(@__DIR__,
-                                                                            "./assets/Factors.csv.gz"));
+                                            F = TimeArray(CSV.File(exampledata("Factors.csv.gz"));
                                                           timestamp = :Date)[(end - 252):end]))
     na = size(rd0.X, 2)
     rng = StableRNG(20260728)

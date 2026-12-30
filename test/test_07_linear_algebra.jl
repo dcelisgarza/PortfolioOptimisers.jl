@@ -99,7 +99,7 @@ end
 
         @test posdef(nothing, sigma2) === sigma2
     end
-    rd = prices_to_returns(TimeArray(CSV.File(joinpath(@__DIR__, "./assets/SP500.csv.gz"));
+    rd = prices_to_returns(TimeArray(CSV.File(exampledata("SP500.csv.gz"));
                                      timestamp = :Date)[(end - 252):end])
     pr = prior(EmpiricalPrior(), rd)
     T, N = size(rd.X)
@@ -107,7 +107,7 @@ end
     @testset "Denoise algorithms" begin
         dns = [nothing, Denoise(; noise = FixedDenoise()),
                Denoise(; noise = ShrunkDenoise()), Denoise(; noise = SpectralDenoise())]
-        df = CSV.read(joinpath(@__DIR__, "./assets/Denoise.csv.gz"), DataFrame)
+        df = CSV.read(testdata("Denoise.csv.gz"), DataFrame)
         for (i, dn) in pairs(dns)
             sigma1 = copy(pr.sigma)
             denoise!(dn, sigma1, q)
@@ -126,7 +126,7 @@ end
     end
     @testset "Detone" begin
         dts = [nothing, Detone(), Detone(; n = 3)]
-        df = CSV.read(joinpath(@__DIR__, "./assets/Detone.csv.gz"), DataFrame)
+        df = CSV.read(testdata("Detone.csv.gz"), DataFrame)
         for (i, dt) in pairs(dts)
             sigma1 = copy(pr.sigma)
             detone!(dt, sigma1)
@@ -285,8 +285,7 @@ end
         @test k50 <= minimum(a -> kappa(shrunk2663(c0, c1, a)), 0:0.05:1) + 1e-8
         # A window whose condition number is least inside `(0, 1)`: 36.8 at zero, 28.4 near
         # 0.87 and 28.9 at one. The weights that meet the bound 28.5 are one interval inside.
-        full = prices_to_returns(TimeArray(CSV.File(joinpath(@__DIR__,
-                                                             "./assets/SP500.csv.gz"));
+        full = prices_to_returns(TimeArray(CSV.File(exampledata("SP500.csv.gz"));
                                            timestamp = :Date))
         Xw = full.X[2000:2251, :]
         @test all(isfinite, Xw)

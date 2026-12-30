@@ -289,11 +289,9 @@ end
     r = Variance()
     # `FactorRiskContribution` needs factor data, so it gets its own fixture.
     rd_f = prices_to_returns(price_ingestion(PriceIngestion(),
-                                             TimeArray(CSV.File(joinpath(@__DIR__,
-                                                                         "./assets/SP500.csv.gz"));
+                                             TimeArray(CSV.File(exampledata("SP500.csv.gz"));
                                                        timestamp = :Date)[(end - 252):end];
-                                             F = TimeArray(CSV.File(joinpath(@__DIR__,
-                                                                             "./assets/Factors.csv.gz"));
+                                             F = TimeArray(CSV.File(exampledata("Factors.csv.gz"));
                                                            timestamp = :Date)[(end - 252):end]))
     pr_f = prior(EmpiricalPrior(), rd_f)
     mu1f = pr_f.mu .* 0.6
