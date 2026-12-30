@@ -1,5 +1,4 @@
-# The public/private classification of a documented binding (ADR 0128 § Decision,
-# `docs/adr/0128-the-docs-split-into-mirrored-public-and-private-api-trees-and-a-census-gates-placement.md`).
+# The public/private classification of a documented binding (ADR 0128 § Decision).
 #
 # The source declares what is public — `export` and `public` in `src/` and `ext/` — and the
 # docs must only ever derive that boundary, never restate it. A name `PortfolioOptimisers`

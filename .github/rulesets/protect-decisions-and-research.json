@@ -1,0 +1,21 @@
+{
+  "conditions": {
+    "ref_name": {
+      "exclude": [],
+      "include": [
+        "refs/heads/decisions-and-research"
+      ]
+    }
+  },
+  "enforcement": "active",
+  "name": "Protect Decisions And Research",
+  "rules": [
+    {
+      "type": "deletion"
+    },
+    {
+      "type": "non_fast_forward"
+    }
+  ],
+  "target": "branch"
+}
