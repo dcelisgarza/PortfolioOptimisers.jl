@@ -200,7 +200,7 @@ ChangeToScale
         assert_panel_terms(scale, :scale)
         assert_descriptor_lag(lag)
         fs = (field, scale, lag, gt0, cache)
-        return new{map(typeof, fs)...}(fs...)
+        return new{map(typeof, fs)...}(field, scale, lag, gt0, cache)
     end
 end
 function ChangeToScale(; field::AbstractString, scale::AbstractString, lag::Integer,
@@ -296,7 +296,7 @@ ChangeInIntensity
         assert_panel_terms(scale, :scale)
         assert_descriptor_lag(lag)
         fs = (field, scale, lag, gt0, cache)
-        return new{map(typeof, fs)...}(fs...)
+        return new{map(typeof, fs)...}(field, scale, lag, gt0, cache)
     end
 end
 function ChangeInIntensity(; field::AbstractString, scale::AbstractString, lag::Integer,

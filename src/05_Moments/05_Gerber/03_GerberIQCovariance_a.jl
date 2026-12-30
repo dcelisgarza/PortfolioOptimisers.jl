@@ -2308,7 +2308,8 @@ GerberIQCovariance
         gerber_iq_assert_c_d(c, template)
         template = clamp_gerber_iq_n(template, stat)
         fs = (ve, me, pdm, c, decay, oc, scaler, template, stat, ex, cache)
-        return new{map(typeof, fs)...}(fs...)
+        return new{map(typeof, fs)...}(ve, me, pdm, c, decay, oc, scaler, template, stat,
+                                       ex, cache)
     end
 end
 function GerberIQCovariance(; ve::StatsBase.CovarianceEstimator = SimpleVariance(),

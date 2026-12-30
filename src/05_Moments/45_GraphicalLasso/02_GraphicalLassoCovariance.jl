@@ -509,7 +509,8 @@ julia> count(iszero, graphical_lasso(ce, X).theta)
                   DomainError(gap_tol, "gap_tol must not be negative"))
         @argcheck(max_iters >= 1, DomainError(max_iters, "max_iters must be at least 1"))
         fs = (ce, pdm, strength, scaler, penalty, alg, gap_tol, max_iters, cache)
-        return new{map(typeof, fs)...}(fs...)
+        return new{map(typeof, fs)...}(ce, pdm, strength, scaler, penalty, alg, gap_tol,
+                                       max_iters, cache)
     end
 end
 function GraphicalLassoCovariance(; ce::StatsBase.CovarianceEstimator = Covariance(),

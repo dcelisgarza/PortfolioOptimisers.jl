@@ -299,7 +299,8 @@ true
                       DomainError(intercept_col, "intercept_col must be at least 1"))
         end
         fs = (theta, strength, alg, gap_tol, sdiv, ve, w, intercept_col)
-        return new{map(typeof, fs)...}(fs...)
+        return new{map(typeof, fs)...}(theta, strength, alg, gap_tol, sdiv, ve, w,
+                                       intercept_col)
     end
 end
 function ElasticNet(; theta::Real = 0.99,
