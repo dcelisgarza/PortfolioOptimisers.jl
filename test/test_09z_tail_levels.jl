@@ -295,3 +295,85 @@ struct OpenLevelFormulation <: PortfolioOptimisers.AbstractValueatRiskFormulatio
         end
     end
 end
+
+# Issue #3181. The closed forms multiplied an infinite return by a mass of zero, or added two
+# infinities of opposite sign, and gave NaN.
+@testset "An infinite return with no mass in a tail has no term" begin
+    PO = PortfolioOptimisers
+    cvar(a, w = nothing) = ConditionalValueatRisk(; alpha = a, w = w)
+    owac(a, w = nothing) = OrderedWeightsArray(;
+                                               owa = OrderedWeightsArrayConditionalValueatRisk(;
+                                                                                               alpha = a),
+                                               w = w)
+    rng(a, b, w = nothing) = ConditionalValueatRiskRange(; alpha = a, beta = b, w = w)
+    owar(a, b, w = nothing) = OrderedWeightsArrayRange(;
+                                                       owa_lo = OrderedWeightsArrayConditionalValueatRisk(;
+                                                                                                          alpha = a),
+                                                       owa_hi = reverse ∘
+                                                                OrderedWeightsArrayConditionalValueatRisk(;
+                                                                                                          alpha = b),
+                                                       w = w)
+    w1 = pweights(ones(5))
+    w0 = pweights([0.0, 1, 1, 1, 1])
+    two = [-Inf, -Inf, 0.01, 0.02, 0.03]
+    top = [-0.02, 0.01, 0.03, 0.02, Inf]
+    low = [-Inf, -0.03, 0.01, 0.02, 0.03]
+    near(a, b) = a == b || isapprox(a, b; atol = 1e-15)
+    for f in (cvar, owac), w in (nothing, w1)
+        # Two losses of +Inf in the tail, and one.
+        @test f(0.2, w)(two) == f(0.3, w)(two) == Inf
+        @test f(0.2, w)(low) == f(0.4, w)(low) == Inf
+        # The tail of level 0.8 holds the four finite returns, and a larger one holds the gain.
+        @test near(f(0.8, w)(top), -0.01)
+        @test near(f(0.7, w)(top), -0.025 / 3.5)
+        @test f(0.9, w)(top) == f(1, w)(top) == -Inf
+        # An infinite loss outweighs an infinite gain.
+        @test f(1, w)([two[2:end]; Inf]) == Inf
+        # A NaN return has no place in the order.
+        @test isnan(f(1, w)([two[2:end]; NaN]))
+    end
+    # An infinite loss of zero weight has no probability.
+    for f in (cvar, owac)
+        @test near(f(0.4, w0)(low), 0.015) && near(f(0, w0)(low), 0.03)
+        @test near(f(1, pweights([1.0, 1, 1, 1, 0]))(top), -0.01)
+    end
+    @test OrderedWeightsArray(; owa = [-1.0, 0, 0, 0, 0])(top) == 0.02
+    # A mass that the rounding of the sum leaves is none. The seven smallest returns hold the
+    # level 0.7 of ten, and `0.7 * 10` or the sum of their weights can miss seven.
+    for T in 3:40, k in 1:(T - 1)
+        x = [0.001 .* (1:k); fill(Inf, T - k)]
+        m = -0.001 * (k + 1) / 2
+        for f in (cvar, owac), w in (nothing, pweights(fill(0.1, T)))
+            @test isapprox(f(k / T, w)(x), m; atol = 1e-12)
+        end
+    end
+    # A loss of +Inf keeps the smallest positive weight.
+    @test cvar(0.2, pweights([1e-20, 1, 1, 1, 1]))(low) == Inf
+    # The gain tail of a range follows the same rule on its own side.
+    for f in (rng, owar), w in (nothing, w1)
+        @test f(0.2, 0.2, w)(two) == f(0.2, 0.2, w)(top) == f(0.8, 0.4, w)(low) == Inf
+        # Both tails hold the whole sample, so each return has the coefficient zero.
+        @test iszero(f(1, 1, w)(two)) && iszero(f(1, 1, w)(top))
+        # The best return enters the gain tail alone, and the level zero reads one entry.
+        @test f(0, 0.2, w)(top) == f(0.2, 0, w)(top) == f(0, 0, w)(low) == Inf
+    end
+    @test near(rng(0.4, 0.2, w0)(low), 0.045) && near(owar(0.4, 0.2, w0)(low), 0.045)
+    # The drawdown kernel, on a series with two entries of -Inf.
+    x = [0.01, -0.02, -Inf, -0.01, 0.01]
+    for w in (nothing, w1),
+        R in (ConditionalDrawdownatRisk, RelativeConditionalDrawdownatRisk)
+
+        @test R(; alpha = 0.4, w = w)([0.01, -0.02, 0.0, 0.01, -Inf]) == Inf
+    end
+    @test ConditionalDrawdownatRisk(; alpha = 0.2)(x) == Inf
+    @test ConditionalDrawdownatRisk(; alpha = 0.2, w = w1)(x) == Inf
+    @test isapprox(ConditionalDrawdownatRisk(; alpha = 1, w = pweights([1.0, 1, 0, 0, 0]))(x),
+                   0.01; atol = 1e-15)
+    # The other weight builders with a zero weight at the infinite return.
+    tg = OrderedWeightsArrayTailGini(; alpha = 0.4)
+    @test isfinite(OrderedWeightsArray(; owa = tg)(top))
+    @test isfinite(OrderedWeightsArray(; owa = tg, w = pweights([2.0, 1, 1, 1, 1]))(top))
+    @test OrderedWeightsArray(; owa = owa_gmd, w = pweights([2.0, 1, 1, 1, 1]))(top) == Inf
+    lm = OrderedWeightsArray(; owa = LinearMoment(; k = 2), w = pweights([2.0, 1, 1, 1, 1]))
+    @test lm(top) == Inf
+end

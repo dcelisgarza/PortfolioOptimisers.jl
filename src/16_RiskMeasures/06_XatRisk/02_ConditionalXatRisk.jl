@@ -41,7 +41,7 @@ For a continuous distribution the measure equals ``-\\mathbb{E}[x \\mid x \\leq 
 
 # Algorithm
 
-The functor has one method for each kind of `w`.
+The functor has one method for each kind of `w`. Both return [`conditional_tail_loss!`](@ref) of the returns.
 
 Without observation weights:
 
@@ -59,6 +59,8 @@ With observation weights:
  3. Set `alpha` to `sw * r.alpha`, and find `idx`, the first position at which `cum_w` exceeds `alpha`. When none does, as at level one, `idx` is the last position.
  4. If `idx` is one, return minus the smallest return.
  5. Otherwise, return minus the weighted sum of the `idx - 1` smallest returns plus the boundary return times `alpha - cum_w[idx - 1]`, divided by `alpha`.
+
+A return with no part in the tail has no term, also when it is infinite. When the value above is not finite, the functor returns [`infinite_tail_loss`](@ref). It is ``+\\infty`` when a return of ``-\\infty`` has a part in the tail.
 
 # Fields
 
@@ -537,41 +539,10 @@ function calibration_slots(x::DistributionallyRobustConditionalValueatRisk)
     return (; alpha = x.alpha, l = x.l, r = x.r)
 end
 function (r::ConditionalValueatRisk{<:Any, <:Any, Nothing})(x::VecNum)
-    if iszero(r.alpha)
-        return worst_positive_weight_loss(x, nothing)
-    end
-    x = copy(x)
-    aT = r.alpha * length(x)
-    idx = min(floor(Int, aT) + 1, length(x))
-    partialsort!(x, 1:idx)
-    var = zero_safe_neg(x[idx])
-    sum_var = zero(eltype(x))
-    for i in 1:(idx - 1)
-        sum_var += x[i] + var
-    end
-    return var - sum_var / aT
+    return conditional_tail_loss!(copy(x), r.alpha, nothing)
 end
 function (r::ConditionalValueatRisk{<:Any, <:Any, <:ObsWeights})(x::VecNum)
-    w = checked_observation_weights(r.w, x)
-    if iszero(r.alpha)
-        return worst_positive_weight_loss(x, w)
-    end
-    sw = sum(w)
-    order = sortperm(x)
-    sorted_x = view(x, order)
-    sorted_w = view(w, order)
-    cum_w = cumsum(sorted_w)
-    alpha = sw * r.alpha
-    # No entry of `cum_w` exceeds level one, so the last position takes it.
-    idx = min(searchsortedlast(cum_w, alpha)::Int + 1, length(x))
-    return if idx == 1
-        zero_safe_neg(sorted_x[1])
-    else
-        k = idx - 1
-        ord = view(order, 1:k)
-        zero_safe_neg((LinearAlgebra.dot(view(x, ord), view(w, ord)) +
-                       sorted_x[idx] * (alpha - cum_w[k])) / alpha)
-    end
+    return conditional_tail_loss!(x, r.alpha, checked_observation_weights(r.w, x))
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -614,6 +585,8 @@ With observation weights:
  1. Sort `x` with `sortperm`, giving `order`, and compute `loss` from the ascending returns.
  2. Reverse `order`, and compute `gain` from the descending returns with the same weights. The method reverses the permutation and never a view, because a view writes through into `x` and into the stored weights.
  3. Return `loss - gain`.
+
+When `loss` or `gain` is not finite, the method returns [`infinite_tail_range`](@ref) in place of the sum.
 
 At level zero, each tail of the method without weights is [`worst_positive_weight_loss`](@ref) of its series. The method with weights reads `loss` from the same function, and `gain` from [`best_positive_weight_loss`](@ref), because it subtracts `gain`.
 
@@ -1049,60 +1022,39 @@ function range_tails(r::DistributionallyRobustConditionalValueatRiskRange)
                                                                    formulation = r.formulation))
 end
 function (r::ConditionalValueatRiskRange{<:Any, <:Any, <:Any, Nothing})(x::VecNum)
-    x = copy(x)
-    loss = conditional_tail_loss!(x, slot_value(r, Val(:alpha)), nothing)
+    y = copy(x)
+    loss = conditional_tail_loss!(y, slot_value(r, Val(:alpha)), nothing)
     # Negate the copy and sort it ascending, rather than sort it with `rev = true`. The two
     # orders give the same values bit for bit, because negation is exact. The reverse
     # ordering leads JET, over an abstract `x`, into a `StepRange` of an unknown index type,
     # and from there into `Dates` (issue #1341).
-    x .= .-x
-    return loss + conditional_tail_loss!(x, slot_value(r, Val(:beta)), nothing)
+    y .= .-y
+    v = loss + conditional_tail_loss!(y, slot_value(r, Val(:beta)), nothing)
+    return isfinite(v) ? v : infinite_tail_range(x, r, nothing)
 end
 function (r::ConditionalValueatRiskRange{<:Any, <:Any, <:Any, <:ObsWeights})(x::VecNum)
     w = checked_observation_weights(r.w, x)
-    sw = sum(w)
     order = sortperm(x)
-    sorted_x = view(x, order)
-    sorted_w = view(w, order)
-    cum_w = cumsum(sorted_w)
-    alpha = sw * slot_value(r, Val(:alpha))
-    # No entry of `cum_w` exceeds level one, so the last position takes it.
-    idx = min(searchsortedlast(cum_w, alpha)::Int + 1, length(x))
-    loss = if iszero(slot_value(r, Val(:alpha)))
+    alpha = slot_value(r, Val(:alpha))
+    loss = if iszero(alpha)
         worst_positive_weight_loss(x, w)
-    elseif idx == 1
-        zero_safe_neg(sorted_x[1])
     else
-        k = idx - 1
-        ord = view(order, 1:k)
-        zero_safe_neg((LinearAlgebra.dot(view(x, ord), view(w, ord)) +
-                       sorted_x[idx] * (alpha - cum_w[k])) / alpha)
+        ordered_tail_loss(x, w, order, alpha)
     end
-
-    # Reverse the **permutation**, never the views. `sorted_x` and `sorted_w` are views, so
-    # `reverse!` on them writes through into the caller's `x` and into `r.w` —
-    # `get_observation_weights` hands back the stored weights object itself, so the measure
-    # would permute its own configuration. `order` was just allocated by `sortperm`, so it is
-    # ours to mutate, and the element sequence read below is identical.
+    # Reverse the **permutation**, never a view of the data. `reverse!` on a view writes through
+    # into the caller's `x` or into `r.w`, because `get_observation_weights` hands back the
+    # stored weights object itself. `order` was just allocated by `sortperm`, so it is ours to
+    # mutate.
     reverse!(order)
-    sorted_x = view(x, order)
-    sorted_w = view(w, order)
-    cum_w = cumsum(sorted_w)
-    beta = sw * slot_value(r, Val(:beta))
-    # No entry of `cum_w` exceeds level one, so the last position takes it.
-    idx = min(searchsortedlast(cum_w, beta)::Int + 1, length(x))
+    beta = slot_value(r, Val(:beta))
     # `gain` is subtracted, so at level zero it is minus the best return.
-    gain = if iszero(slot_value(r, Val(:beta)))
+    gain = if iszero(beta)
         best_positive_weight_loss(x, w)
-    elseif idx == 1
-        zero_safe_neg(sorted_x[1])
     else
-        k = idx - 1
-        ord = view(order, 1:k)
-        zero_safe_neg((LinearAlgebra.dot(view(x, ord), view(w, ord)) +
-                       sorted_x[idx] * (beta - cum_w[k])) / beta)
+        ordered_tail_loss(x, w, order, beta)
     end
-    return loss - gain
+    v = loss - gain
+    return isfinite(v) ? v : infinite_tail_range(x, r, w)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1476,7 +1428,7 @@ end
 
 Reduces a return or drawdown series to its conditional tail loss at level `alpha`.
 
-[`ConditionalDrawdownatRisk`](@ref) and [`RelativeConditionalDrawdownatRisk`](@ref) call it on the drawdown series of [`absolute_drawdown_vec`](@ref) and [`relative_drawdown_vec`](@ref), and the value is then the Conditional Drawdown-at-Risk. The method of [`ConditionalValueatRiskRange`](@ref) without weights calls it on the returns and on the negated returns. The unweighted method reorders `x` in place, so a caller passes a vector it computed for the call. The weighted method does not modify `x`.
+[`ConditionalValueatRisk`](@ref) calls it on the returns. [`ConditionalDrawdownatRisk`](@ref) and [`RelativeConditionalDrawdownatRisk`](@ref) call it on the drawdown series of [`absolute_drawdown_vec`](@ref) and [`relative_drawdown_vec`](@ref), and the value is then the Conditional Drawdown-at-Risk. The method of [`ConditionalValueatRiskRange`](@ref) without weights calls it on the returns and on the negated returns. The unweighted method reorders `x` in place, so a caller passes a vector it computed for the call. The weighted method does not modify `x`.
 
 # Mathematical definition
 
@@ -1509,14 +1461,15 @@ The third argument selects the method.
  2. Partially sort `x` in place, so that its `idx` smallest entries come first, in ascending order.
  3. Set `var` to minus the entry at `idx`, the empirical quantile.
  4. Sum `x[i] + var` over the `idx - 1` entries before it, giving `sum_var`.
- 5. Return `var - sum_var / aT`.
+ 5. Return `var - sum_var / aT` when it is finite, and [`infinite_tail_loss`](@ref) otherwise.
 
 A weights vector `w`:
 
  1. Sort `x` with `sortperm`, giving `order`, and accumulate the sorted weights, giving `cum_w`.
  2. Set `alpha` to `sum(w) * alpha`, and find `idx`, the first position at which `cum_w` exceeds it. When none does, as at level one, `idx` is the last position.
  3. If `idx` is one, return minus the smallest entry.
- 4. Otherwise, return minus the weighted sum of the `idx - 1` smallest entries plus the boundary entry times `alpha - cum_w[idx - 1]`, divided by `alpha`.
+ 4. Otherwise, take minus the weighted sum of the `idx - 1` smallest entries plus the boundary entry times `alpha - cum_w[idx - 1]`, divided by `alpha`.
+ 5. Return that value when it is finite, and [`infinite_tail_loss`](@ref) otherwise.
 
 # Arguments
 
@@ -1530,6 +1483,8 @@ A weights vector `w`:
 
 # Related
 
+  - [`infinite_tail_loss`](@ref)
+  - [`ConditionalValueatRisk`](@ref)
   - [`ConditionalDrawdownatRisk`](@ref)
   - [`RelativeConditionalDrawdownatRisk`](@ref)
   - [`absolute_drawdown_vec`](@ref)
@@ -1549,28 +1504,232 @@ function conditional_tail_loss!(x::VecNum, alpha::Real, ::Nothing)
     for i in 1:(idx - 1)
         sum_var += x[i] + var
     end
-    return var - sum_var / aT
+    v = var - sum_var / aT
+    return isfinite(v) ? v : infinite_tail_loss(x, alpha, nothing)
 end
 function conditional_tail_loss!(x::VecNum, alpha::Real, w::VecNum)
     if iszero(alpha)
         return worst_positive_weight_loss(x, w)
     end
-    sw = sum(w)
-    order = sortperm(x)
-    sorted_x = view(x, order)
-    sorted_w = view(w, order)
-    cum_w = cumsum(sorted_w)
-    alpha = sw * alpha
+    v = ordered_tail_loss(x, w, sortperm(x), alpha)
+    return isfinite(v) ? v : infinite_tail_loss(x, alpha, w)
+end
+"""
+    ordered_tail_loss(x::VecNum, w::VecNum, order::AbstractVector{<:Integer}, alpha::Real)
+        -> Number
+
+Return minus the weighted mean of the first entries of `x` in the order `order`, up to the level `alpha` above zero.
+
+With the ascending order it is the closed form of the conditional tail loss. With the descending order it is minus the mean of the largest returns, the gain tail of a [`ConditionalValueatRiskRange`](@ref). [`conditional_tail_loss!`](@ref) states the steps.
+
+# Arguments
+
+  - `x`: Return or drawdown series.
+  - `w`: Observation weights, one for each entry of `x`.
+  - `order`: The indices of `x`, in the order that the tail takes the entries.
+  - `alpha`: Significance level, `0 < alpha <= 1`.
+
+# Returns
+
+  - `Number`: The closed form. It is `NaN` when it multiplies an infinite entry by a mass of zero, or adds two infinities of opposite sign.
+
+# Related
+
+  - [`conditional_tail_loss!`](@ref)
+  - [`infinite_tail_loss`](@ref)
+"""
+function ordered_tail_loss(x::VecNum, w::VecNum, order::AbstractVector{<:Integer},
+                           alpha::Real)
+    cum_w = cumsum(view(w, order))
+    a = sum(w) * alpha
     # No entry of `cum_w` exceeds level one, so the last position takes it.
-    idx = min(searchsortedlast(cum_w, alpha)::Int + 1, length(x))
-    return if idx == 1
-        zero_safe_neg(sorted_x[1])
-    else
-        k = idx - 1
-        ord = view(order, 1:k)
-        zero_safe_neg((LinearAlgebra.dot(view(x, ord), view(w, ord)) +
-                       sorted_x[idx] * (alpha - cum_w[k])) / alpha)
+    idx = min(searchsortedlast(cum_w, a)::Int + 1, length(x))
+    if idx == 1
+        return zero_safe_neg(x[order[1]])
     end
+    k = idx - 1
+    ord = view(order, 1:k)
+    return zero_safe_neg((LinearAlgebra.dot(view(x, ord), view(w, ord)) +
+                          x[order[idx]] * (a - cum_w[k])) / a)
+end
+"""
+    infinite_tail_loss(x::VecNum, alpha::Number, w::Option{<:VecNum}) -> Number
+
+Return the conditional tail loss of a series whose closed form is not finite.
+
+The closed form of [`conditional_tail_loss!`](@ref) multiplies the entry at the end of the tail by the mass that is left. When that mass is zero and the entry is infinite, the product is `NaN`. The function gives an entry with no mass no term, so the measure is the one of the entries that the tail holds.
+
+# Algorithm
+
+ 1. Take the losses and the probabilities of the observations of positive weight with [`positive_weight_losses`](@ref).
+ 2. Take the probability of each loss in the tail with [`tail_probabilities`](@ref).
+ 3. Return the sum of the products with [`infinite_term_sum`](@ref). It is ``+\\infty`` when a loss of ``+\\infty`` has a mass, and ``-\\infty`` when only a loss of ``-\\infty`` does.
+
+# Arguments
+
+  - `x`: Return or drawdown series, in any order when `w` is `nothing`. The function does not change it.
+  - `alpha`: Significance level, `0 <= alpha <= 1`.
+  - `w`: Observation weights, or `nothing` for equal weights.
+
+# Returns
+
+  - `Number`: The conditional tail loss. It is `NaN` when an observation of positive weight is `NaN`.
+
+# Related
+
+  - [`conditional_tail_loss!`](@ref)
+  - [`infinite_tail_range`](@ref)
+  - [`tail_probabilities`](@ref)
+  - [`infinite_term_sum`](@ref)
+"""
+function infinite_tail_loss(x::VecNum, alpha::Number, w::Option{<:VecNum})
+    L, pr = positive_weight_losses(x, w)
+    return infinite_term_sum(tail_probabilities(L, pr, alpha), L)
+end
+"""
+    infinite_tail_range(x::VecNum, r::ConditionalValueatRiskRange, w::Option{<:VecNum})
+        -> Number
+
+Return the value of a [`ConditionalValueatRiskRange`](@ref) that the sum of its two tails does not give as a finite number.
+
+A return that enters both tails has the difference of its two tail probabilities as its coefficient. Two infinite tails of opposite sign add to `NaN`. The range is a sum over the returns with these coefficients. An infinite return with the coefficient zero has no term in it.
+
+# Algorithm
+
+ 1. Take the losses and the probabilities of the observations of positive weight with [`positive_weight_losses`](@ref).
+ 2. Subtract the [`tail_probabilities`](@ref) of the gains at `beta` from those of the losses at `alpha`. Set a difference that is only rounding to zero with [`zero_round_off_masses`](@ref).
+ 3. Return the sum of the products of the differences and the losses with [`infinite_term_sum`](@ref).
+
+# Arguments
+
+  - `x`: Return series. The function does not change it.
+  - `r`: The range, read for `alpha` and `beta`.
+  - `w`: Observation weights, or `nothing` for equal weights.
+
+# Returns
+
+  - `Number`: The value of the range. It is `NaN` when an observation of positive weight is `NaN`.
+
+# Related
+
+  - [`infinite_tail_loss`](@ref)
+  - [`tail_probabilities`](@ref)
+  - [`zero_round_off_masses`](@ref)
+  - [`infinite_term_sum`](@ref)
+"""
+function infinite_tail_range(x::VecNum, r::ConditionalValueatRiskRange, w::Option{<:VecNum})
+    L, pr = positive_weight_losses(x, w)
+    q = tail_probabilities(L, pr, slot_value(r, Val(:alpha))) -
+        tail_probabilities(-L, pr, slot_value(r, Val(:beta)))
+    return infinite_term_sum(zero_round_off_masses(q, pr), L)
+end
+"""
+    tail_probabilities(L::VecNum, pr::VecNum, alpha::Number) -> VecNum
+
+Return the probability of each loss in the tail of the largest losses of total probability `alpha`.
+
+It is the distribution under which the expected loss is the [`ConditionalValueatRisk`](@ref). The largest losses take their probability divided by `alpha`, and the loss at the end of the tail takes the rest. A rest that is only rounding is no mass: it is at most [`budget_rounding`](@ref) of the number of the losses.
+
+# Arguments
+
+  - `L`: Losses of the observations with positive weight, from [`positive_weight_losses`](@ref).
+  - `pr`: Probabilities of the same observations.
+  - `alpha`: Significance level, `0 <= alpha <= 1`. At zero, the function returns the [`worst_loss_distribution`](@ref).
+
+# Returns
+
+  - `q::VecNum`: The tail probabilities, one entry for each entry of `L`.
+
+# Related
+
+  - [`infinite_tail_loss`](@ref)
+  - [`infinite_tail_range`](@ref)
+  - [`worst_loss_distribution`](@ref)
+  - [`budget_rounding`](@ref)
+"""
+function tail_probabilities(L::VecNum, pr::VecNum, alpha::Number)
+    if iszero(alpha)
+        return worst_loss_distribution(-L, pr)
+    end
+    left = alpha * one(eltype(pr))
+    lim = budget_rounding(length(pr), alpha, pr)
+    q = zeros(typeof(left), length(pr))
+    # The ascending order of the negated losses, for the reason that the range functor states.
+    for i in sortperm(-L)
+        if left <= lim
+            break
+        end
+        take = min(pr[i], left)
+        q[i] = take / alpha
+        left -= take
+    end
+    return q
+end
+"""
+    zero_round_off_masses(q::VecNum, pr::VecNum) -> VecNum
+
+Set to zero each mass of `q` that is only the rounding of the sums behind it.
+
+A mass is the difference of two cumulative sums, so it carries a rounding of the order of the sums. The function reads a mass as rounding when it is at most [`budget_rounding`](@ref) of the sum of the absolute masses. An observation whose own probability is that small keeps its mass, because its mass is not a rounding.
+
+# Arguments
+
+  - `q`: Masses of the observations, with any sign.
+  - `pr`: Probabilities or weights of the same observations, all positive.
+
+# Returns
+
+  - `q::VecNum`: A new vector of the masses.
+
+# Related
+
+  - [`infinite_term_sum`](@ref)
+  - [`budget_rounding`](@ref)
+"""
+function zero_round_off_masses(q::VecNum, pr::VecNum)
+    u = budget_rounding(length(q), q, pr)
+    lim = u * sum(abs, q)
+    low = u * sum(pr)
+    return [ifelse(abs(q[i]) <= lim && pr[i] > low, zero(q[i]), q[i])
+            for i in eachindex(q, pr)]
+end
+"""
+    infinite_term_sum(q::VecNum, L::VecNum) -> Number
+
+Return the sum of the products of the masses `q` and the losses `L`, when a loss can be infinite.
+
+An entry with the mass zero has no term. A term of ``+\\infty`` is an infinite loss with a mass, and it makes the sum ``+\\infty`` whatever the other terms are, because no gain offsets it.
+
+# Arguments
+
+  - `q`: Masses of the observations. A tail gives a positive mass to a loss. The weights of an [`OrderedWeightsArray`](@ref) take the returns in place of the losses.
+  - `L`: Losses of the same observations, or returns.
+
+# Returns
+
+  - `Number`: The sum. It is `NaN` when an entry of `L` is `NaN`, whatever its mass is, because the order of the entries is then not known.
+
+# Related
+
+  - [`infinite_tail_loss`](@ref)
+  - [`infinite_tail_range`](@ref)
+  - [`owa_risk`](@ref)
+"""
+function infinite_term_sum(q::VecNum, L::VecNum)
+    v = zero(eltype(q)) * zero(eltype(L))
+    if any(isnan, L)
+        return oftype(v, NaN)
+    end
+    worst = false
+    for (m, y) in zip(q, L)
+        if iszero(m)
+            continue
+        end
+        a = m * y
+        worst |= a == Inf
+        v += a
+    end
+    return worst ? oftype(v, Inf) : v
 end
 function (r::ConditionalDrawdownatRisk)(x::VecNum)
     return conditional_tail_loss!(absolute_drawdown_vec(x), r.alpha,
