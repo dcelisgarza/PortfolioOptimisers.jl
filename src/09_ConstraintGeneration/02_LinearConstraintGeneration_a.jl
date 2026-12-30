@@ -1372,8 +1372,8 @@ function name_to_val!(nx::VecStr, sdict::AbstractDict, key::Any, val::Number, ar
         # A missing key may be a mistyped asset *or* a mistyped group/set name, so widen the
         # suggestion pool beyond the raw universe to include the group/set keys.
         return strict_diagnostic(unknown_variable_msg(key, nx, nxkey;
-                                                      candidates = vcat(collect(nx),
-                                                                        collect(keys(sdict)))),
+                                                      candidates = [nx;
+                                                                    collect(keys(sdict))]),
                                  strict; id = @log_id(key, nxkey),
                                  consequence = "term dropped")
     end

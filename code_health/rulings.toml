@@ -1221,6 +1221,20 @@ message = "BoundsError: attempt to access Tuple{Int64, Any, Any} at index [4]: g
 count = 1
 rationale = "a-form-its-package-recommends"
 
+# `issetequal(declared, names)`, the documented form of Base for two lists with the same entries, in
+# `misaligned_axis_msg`. Base makes a `Set` of `names`. The declared names are now read through
+# `names_vector` and are a vector, and the names of the data still have an unknown type, so JET follows
+# `Set(::Any)` into the method that Transducers adds for its `Eduction`. The names of the data are a
+# vector of strings, so the running code never calls that method. With `Any` for the two lists, as
+# before #3170, JET did not follow the call. Measured on 2026-12-30 with Julia 1.13.6, JET 0.13.7 and
+# Transducers 0.4.85: no report when the two lists are a vector.
+[[dismissal]]
+file = "src/01_Base/06_Messages.jl"
+kind = "BuiltinErrorReport"
+message = "FieldError: type Transducers.Eduction has no field `outer`, available fields: `rf`, `coll`: getfield"
+count = 1
+rationale = "a-form-its-package-recommends"
+
 # `all(isfinite, val)` and `count(!isfinite, val)`, the documented forms of Base for a predicate
 # over a collection, in the method of `assert_finite` for an array. `Base.mapreduce_impl` reads its
 # elements into the local `ai` inside a `@simd` loop, and JET reads that local as maybe undefined.
