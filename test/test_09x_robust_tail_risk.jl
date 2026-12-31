@@ -153,6 +153,28 @@ const _clr2781 = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
         @test first(v) == 0.0625
     end
 
+    @testset "A step of the rounding at the bound gives no warning" begin
+        # The search is at its minimum after `robust_tail_piece_bound(1, 1)` steps. The crossing
+        # of the last bracket is outside it for the first two rows. For the last two it is
+        # inside a bracket of one or two rounding steps, at the value (#3259).
+        for (a, l, rad, y) in
+            ((1e-4, 1e-6, 0.02, 0.12), (1e-3, 0.01, 0.02, 0.03), (1e-4, 1e-6, 1e-3, 0.14),
+             (1e-4, 0.01, 1e-3, 0.14))
+            r = DistributionallyRobustConditionalValueatRisk(; alpha = a, l = l, r = rad)
+            X = fill(y, 1, 1)
+            v = @test_logs min_level = Base.CoreLogging.Warn r([1.0], X)
+            @test isapprox(v, r(big.([1.0]), big.(X)); atol = 1e-16)
+        end
+        # A search that has not ended still warns when the bound is one step too small.
+        h(x) = (max(-x, 0.25x - 0.5, x - 2), x < 0.4 ? -1.0 : x < 2 ? 0.25 : 1.0)
+        @test_logs min_level = Base.CoreLogging.Warn PO.convex_line_minimum(h, -4.0, 4.0,
+                                                                            -1.0, 4.0, 2.0,
+                                                                            1.0, 3)
+        v = @test_logs (:warn, r"did not end") PO.convex_line_minimum(h, -4.0, 4.0, -1.0,
+                                                                      4.0, 2.0, 1.0, 1)
+        @test first(v) > -0.4
+    end
+
     @testset "The value in another precision" begin
         X = 0.02 .* randn(StableRNG(27812), 25, 4) .+ 0.001
         w = [0.4, 0.3, 0.2, 0.1]
