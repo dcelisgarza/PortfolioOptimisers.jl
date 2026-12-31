@@ -3558,6 +3558,11 @@ end
         # A wholly-`NaN` array takes the same escape. Under the old `all(isinf, arr)` guard
         # it re-offered the same rejected candidate and the loop never ended.
         @test PortfolioOptimisers.valid_k_clusters(res8, fill(NaN, 7)) == 1
+        # A cut with no score is not a candidate. `argmax` returned the first `NaN` (#3253).
+        @test PortfolioOptimisers.valid_k_clusters(res8, [NaN, 9.0, 1.0, 2.0]) == 2
+        @test PortfolioOptimisers.valid_k_clusters(res8, [0.0, 9.0, 1.0, NaN]) == 2
+        # The tree rejects `3`, so the next score wins and not the `NaN`.
+        @test PortfolioOptimisers.valid_k_clusters(res8, [NaN, 9.0, 10.0, NaN]) == 2
 
         # The index of the score array is the count the tree is cut at, so the second-order
         # difference selects the LEFT end of its triple. This series peaks at `c = 3`, which
@@ -4849,6 +4854,70 @@ end
     @test_throws MethodError _V(4)
     @test_throws MethodError V(nothing, collect(1:99))
     @test_throws MethodError V(NetworkEstimator())
+end
+@testset "A count with no score is not a candidate (#3253)" begin
+    using Test, PortfolioOptimisers, StableRNGs, Clustering, Statistics
+    po = PortfolioOptimisers
+    onc_of = po.optimal_number_clusters
+
+    # The position of the largest score, the first of a tie, and the length with no finite one.
+    @test po.best_scored_count([NaN, 9.0, 1.0, 2.0]) == 2
+    @test po.best_scored_count([-Inf, 9.0, 9.0, NaN]) == 2
+    @test po.best_scored_count([NaN, -Inf, NaN]) == 3
+    @test po.best_scored_count([NaN, -Inf, -2.0]) == 3
+
+    # A cluster of two assets has one pairwise distance, and one value has no variance. The
+    # dispersion of a cut with such a cluster is `NaN`, and so is each score that reads it. In
+    # each sample a `NaN` stood beside a finite score, and it took the count from the finite
+    # maximum.
+    function sample_returns(seed)
+        rng = StableRNG(seed)
+        Z = randn(rng, 250, 5)
+        return reduce(hcat, [Z[:, mod1(i, 5)] .+ 0.9 .* randn(rng, 250) for i in 1:25])
+    end
+    for measure in (VarianceValue(), StandardDeviationValue()), seed in 1:5
+        k = SecondOrderDifference(; measure = measure)
+        clr = clusterise(ClustersEstimator(;
+                                           onc = OptimalNumberClusters(; max_k = 8, k = k)),
+                         sample_returns(seed))
+        W = [if c == 1
+                 -Inf
+             else
+                 po.cut_dispersion(measure, clr.D, po.cut_dendrogram(clr.res, c))
+             end
+             for c in 1:10]
+        gaps = W[1:8] .+ W[3:10] .- 2 .* W[2:9]
+        scored = findall(isfinite, gaps)
+        @test any(isnan, gaps) && !isempty(scored)
+        @test clr.k == scored[argmax(gaps[scored])]
+        @test clr.k != argmax(gaps)
+    end
+
+    # The two methods of a flat partition, with a measure that gives no score at one count.
+    alg = KMeansAlgorithm(; rng = StableRNG(1), seed = 1)
+    D = clusterise(ClustersEstimator(), sample_returns(1)).D
+    runs = [po.get_k_clusters_from_alg(alg, D, c) for c in 1:7]
+    undefined_at(value) = v -> mean(v) == value ? NaN : mean(v)
+    costs = [mean(r.costs) for r in runs]
+    # The `NaN` at the count 7 reaches the score of 5 alone, the last one. Under `central` the
+    # same score names 5 too, from the counts 4 to 6.
+    for (central, c) in ((false, 7), (true, 6))
+        W = [costs[1:(c - 1)]; NaN]
+        if !central
+            W[1] = -Inf
+        end
+        gaps = W[1:(c - 2)] .+ W[3:c] .- 2 .* W[2:(c - 1)]
+        @test isnan(gaps[end]) && all(!isnan, gaps[1:(end - 1)])
+        onc = OptimalNumberClusters(; max_k = 5,
+                                    k = SecondOrderDifference(;
+                                                              measure = undefined_at(costs[c]),
+                                                              central = central))
+        @test onc_of(onc, alg, D)[2] == argmax(gaps[1:(end - 1)]) + central
+    end
+    scores = [mean(silhouettes(runs[c], D)) for c in 2:5]
+    onc = OptimalNumberClusters(; max_k = 5,
+                                k = SilhouetteScore(; measure = undefined_at(scores[1])))
+    @test onc_of(onc, alg, D)[2] == argmax(scores[2:end]) + 2
 end
 @testset "A rule in `max_k` and the centre count of `SecondOrderDifference` (#2239)" begin
     using PortfolioOptimisers, Test, StableRNGs

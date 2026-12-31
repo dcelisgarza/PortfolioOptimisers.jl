@@ -197,10 +197,10 @@ commit = "b0bd54d7d67"
 "src/06_Distance/07_BlendDistance.jl" = { long_sentence = 16, so_opener = 8, private_word = 1, summary_link = 2, summary_long = 1, unknown_section = 1, words = 2954 }
 "src/07_JuMPModelOptimisation.jl" = { long_sentence = 1, so_opener = 2, words = 1236 }
 "src/08_Phylogeny/01_Base_Phylogeny.jl" = { long_sentence = 9, modal = 1, so_opener = 15, rationale = 3, private_word = 1, unknown_section = 21, words = 5756 }
-"src/08_Phylogeny/02_Clusters.jl" = { long_sentence = 7, modal = 2, so_opener = 5, summary_long = 2, unknown_section = 6, words = 4559 }
-"src/08_Phylogeny/03_Hierarchical_a.jl" = { long_sentence = 19, long_paragraph = 2, modal = 5, so_opener = 1, unknown_section = 4, words = 4364 }
+"src/08_Phylogeny/02_Clusters.jl" = { long_sentence = 7, modal = 2, so_opener = 5, summary_long = 2, unknown_section = 6, words = 4675 }
+"src/08_Phylogeny/03_Hierarchical_a.jl" = { long_sentence = 18, long_paragraph = 2, modal = 5, so_opener = 1, unknown_section = 4, words = 4401 }
 "src/08_Phylogeny/03_Hierarchical_b.jl" = { long_sentence = 18, long_paragraph = 1, so_opener = 2, words = 2757 }
-"src/08_Phylogeny/04_NonHierarchicalClustering.jl" = { long_sentence = 3, modal = 2, unknown_section = 2, words = 1279 }
+"src/08_Phylogeny/04_NonHierarchicalClustering.jl" = { long_sentence = 3, modal = 2, unknown_section = 2, words = 1287 }
 "src/08_Phylogeny/06_DBHT/02_PMFG.jl" = { modal = 1, so_opener = 2, unknown_section = 4, words = 1274 }
 "src/08_Phylogeny/06_DBHT/03_GraphTraversal.jl" = { long_sentence = 2, words = 922 }
 "src/08_Phylogeny/06_DBHT/04_CliqueHierarchy.jl" = { long_sentence = 2, so_opener = 1, words = 1948 }
