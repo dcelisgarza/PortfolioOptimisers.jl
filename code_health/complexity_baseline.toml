@@ -5,7 +5,7 @@
 julia = "1.13.6"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "938fc352de"
+commit = "75265b1d92"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { cyc = 7, cog = 6, arg = 5, macros = [] }
@@ -305,13 +305,14 @@ commit = "938fc352de"
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/01_EntropyPoolingAlgorithms.jl" = { cyc = 2, cog = 1, arg = 6, macros = [] }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/02_EntropyPoolingMeanViews.jl" = { cyc = 10, cog = 12, arg = 8, macros = [] }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/03_EntropyPoolingViewTypes.jl" = { cyc = 3, cog = 2, arg = 7, macros = [] }
-"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/04_EntropyPoolingSolvers.jl" = { cyc = 12, cog = 16, arg = 8, macros = [] }
+"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/04_EntropyPoolingSolvers.jl" = { cyc = 12, cog = 15, arg = 8, macros = [] }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/05_EntropyPoolingMomentViews.jl" = { cyc = 10, cog = 12, arg = 7, macros = [] }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/06_EntropyPoolingTailViewSolve.jl" = { cyc = 8, cog = 7, arg = 8, macros = [] }
-"src/10_Prior/06_EntropyPooling/02_MeucciEntropyPoolingPrior.jl" = { cyc = 19, cog = 23, arg = 18, macros = ["@forward_properties", "@propagatable"] }
+"src/10_Prior/06_EntropyPooling/02_MeucciEntropyPoolingPrior.jl" = { cyc = 19, cog = 23, arg = 19, macros = ["@forward_properties", "@propagatable"] }
 "src/10_Prior/06_EntropyPooling/03_EntropyPoolingPrior_a.jl" = { cyc = 8, cog = 13, arg = 16, macros = [] }
 "src/10_Prior/06_EntropyPooling/03_EntropyPoolingPrior_b.jl" = { cyc = 6, cog = 6, arg = 16, macros = [] }
 "src/10_Prior/06_EntropyPooling/03_EntropyPoolingPrior_c.jl" = { cyc = 19, cog = 23, arg = 18, macros = ["@forward_properties", "@propagatable"] }
+"src/10_Prior/06_EntropyPooling/04_ConditionalValueatRiskViewSearch.jl" = { cyc = 7, cog = 12, arg = 5, macros = [] }
 "src/10_Prior/07_OpinionPoolingPrior.jl" = { cyc = 5, cog = 8, arg = 9, macros = ["@propagatable"] }
 "src/10_Prior/08_HighOrderFactorPriorEstimator.jl" = { cyc = 29, cog = 48, arg = 7, macros = ["@forward_properties", "@propagatable"] }
 "src/10_Prior/09_AssetPanelEstimators.jl" = { cyc = 5, cog = 7, arg = 8, macros = ["@propagatable"] }

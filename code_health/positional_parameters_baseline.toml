@@ -5,7 +5,6 @@
 # fails when a row changes, and names the methods that read the struct (#2695).
 
 [struct]
-"PortfolioOptimisersCovarianceEstimationExt.FittedCentreShrinkage" = { 1 = ["ce"] }
 ARCHUncertaintySet = { 1 = ["pe"], 4 = ["shape"] }
 ArithmeticReturn = { 2 = ["ucs"], 3 = ["mu"] }
 AssetPanel = { 1 = ["pf"], 2 = ["amsk"], 3 = ["emsk"] }
@@ -108,7 +107,6 @@ NormalUncertaintySet = { 1 = ["pe"], 2 = ["shape"] }
 OWAJuMP = { 5 = ["obj"] }
 Online = { 1 = ["est"], 2 = ["max_history"] }
 OnlinePortfolioSelection = { 8 = ["fb"], 11 = ["cache"] }
-OptimEntropyPooling = { 5 = ["alg"] }
 OptimalNumberClusters = { 2 = ["k"] }
 OrderedWeightsArray = { 4 = ["formulation"] }
 OrderedWeightsArrayRange = { 5 = ["formulation"] }
@@ -120,6 +118,7 @@ Pipeline = { 3 = ["cache"] }
 PipelineContext = { 3 = ["prior"], 4 = ["phylogeny"], 5 = ["uncertainty"], 6 = ["constraints"] }
 PipelineStep = { 1 = ["est"] }
 PortfolioOptimisersCovariance = { 1 = ["ce"], 2 = ["mp"], 3 = ["cache"] }
+"PortfolioOptimisersCovarianceEstimationExt.FittedCentreShrinkage" = { 1 = ["ce"] }
 PositionConstraint = { 2 = ["pos"] }
 PredictionResult = { 1 = ["rd"], 2 = ["hw"] }
 PredictionReturnsResult = { 2 = ["X"] }

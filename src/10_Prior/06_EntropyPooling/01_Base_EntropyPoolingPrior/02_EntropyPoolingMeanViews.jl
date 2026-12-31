@@ -9,27 +9,29 @@ Every view that is linear in the posterior probabilities goes into `epc` as a bl
 
 # Mathematical definition
 
-The function divides the block by the Frobenius norm of its left-hand side. This does not change the rows that the block states:
+The function divides each row by the norm of its left-hand side. This does not change what the row states:
 
 ```math
 \\begin{align}
-\\tilde{\\mathbf{A}} &= \\dfrac{\\mathbf{A}}{\\lVert \\mathbf{A} \\rVert_{F}}\\,, \\\\
-\\tilde{\\boldsymbol{B}} &= \\dfrac{\\boldsymbol{B}}{\\lVert \\mathbf{A} \\rVert_{F}}\\,.
+\\tilde{\\boldsymbol{a}}_{i} &= \\dfrac{\\boldsymbol{a}_{i}}{\\lVert \\boldsymbol{a}_{i} \\rVert_{2}}\\,, \\\\
+\\tilde{B}_{i} &= \\dfrac{B_{i}}{\\lVert \\boldsymbol{a}_{i} \\rVert_{2}}\\,.
 \\end{align}
 ```
+
+The inner solve stops on one tolerance for every row. With a norm of its own, the row of a bond has the same weight as the row of a stock.
 
 Where:
 
   - $(math_dict[:A])
   - $(math_dict[:B])
   - $(math_dict[:ep_post_probs])
-  - ``\\lVert \\mathbf{A} \\rVert_{F}``: Frobenius norm of the left-hand side block.
+  - ``\\boldsymbol{a}_{i}``, ``B_{i}``: Row ``i`` of ``\\mathbf{A}`` and entry ``i`` of ``\\boldsymbol{B}``.
 
 # Algorithm
 
  1. Leave out each row of `lhs` that is zero in every scenario, and its entry of `rhs`. No posterior moves the left-hand side of such a row. When no row remains, return with no change of `epc`.
- 2. Read the Frobenius norm of `lhs` into `sc`. It is positive, because no row is zero.
- 3. Divide `lhs` and `rhs` by `sc`. The result is the normalised block.
+ 2. Calculate the norm of each row of `lhs` into `sc`. Each one is positive, because no row is zero.
+ 3. Divide each row of `lhs` and its entry of `rhs` by its norm. The result is the normalised block.
  4. Store the pair under `key` when `epc` holds no such key.
  5. Otherwise, stack the normalised `lhs` under the block that `epc` holds, and append `rhs` to the right-hand side of that block.
 
@@ -63,9 +65,12 @@ function add_ep_constraint!(epc::AbstractDict, lhs::MatNum, rhs::VecNum, key::Sy
         end
         return add_ep_constraint!(epc, lhs[keep, :], rhs[keep], key)
     end
-    sc = LinearAlgebra.norm(lhs)
-    lhs /= sc
-    rhs /= sc
+    #! Each row has a norm of its own. The inner solve stops on one tolerance for every row, so
+    #! one norm for the block left the row of a small asset with no weight: the variance view
+    #! of a bond beside a stock of 1000 times its volatility missed by 24 %. See issue #3269.
+    sc = LinearAlgebra.norm.(eachrow(lhs))
+    lhs = lhs ./ sc
+    rhs = rhs ./ sc
     epc[key] = if !haskey(epc, key)
         (lhs, rhs)
     else
