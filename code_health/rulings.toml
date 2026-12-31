@@ -974,15 +974,6 @@ definition = "investable_ucs_reduction"
 misses = 1
 rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
 
-# Run 52425656949 (v0.82.3): the `function` line of the `EntropicWeightFinaliser` method reads 0
-# while the three lines of its body run 10, 43 and 12 times, by each head that finalises a book
-# with an asset of zero risk. The line had no counter before v0.82.3.
-[[coverage_exemption]]
-path = "src/17_Optimisation/11_ProjectionWeightFinalisers.jl"
-definition = "level_weights"
-misses = 1
-rationale = "a-signature-line-counter-on-a-method-whose-body-is-reached"
-
 # Targeted coverage run of #3222: the `function` line of this method reads 0 while its body runs at
 # each counted fold. No other line of the file misses.
 [[coverage_exemption]]

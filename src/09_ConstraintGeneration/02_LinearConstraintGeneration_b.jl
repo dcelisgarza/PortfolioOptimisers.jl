@@ -610,7 +610,9 @@ function surviving_pair_positions(res::ParsingResult, sets::UniverseSets, other:
             continue
         end
         known &= all(x -> x in nx || x in other, Iterators.flatten((ga, gb)))
-        push!(marks, n.match => map((a, b) -> a in other || b in other, ga, gb))
+        push!(marks,
+              n.match => map((a, b) -> a in other || b in other, names_vector(ga),
+                             names_vector(gb)))
     end
     if !known || !any(any ∘ last, marks)
         return nothing
@@ -765,6 +767,7 @@ end
 """
     replace_group_by_assets(res::PR_VecPR, sets::UniverseSets, group_mean::Bool = false,
                             ep_flag::Bool = false, rho_flag::Bool = false;
+                            nx::VecStr_TupStr = sets.dict[sets.xkey],
                             ledger::Option{<:AbstractVector} = nothing)
 
 Expand group or special variable references in a [`ParsingResult`](@ref) to their corresponding asset names.
@@ -793,7 +796,7 @@ The two lines are different operations. The first repeats the coefficient on eve
 
  1. Copy `res.vars` and `res.coef` into `variables_new` and `coeffs_new`, and open the empty accumulators `variables_tmp`, `coeffs_tmp` and `idx_rm`.
  2. For each variable name of `res.vars`, test whether it holds `prior(...)`, with [`holds_prior`](@ref), and match a name that does not against the correlation pattern `(a, b)`. A name that holds the correlation pattern and something else raises. The result selects one of steps 3 to 5.
- 3. A name matching neither pattern, with `rho_flag` false, is a plain name. Look it up in `sets.dict`, and leave it where it stands when the dictionary does not hold it, because a name that is not a group is already the name of one column. A group name sheds its departed members with [`shed_departed_members`](@ref), then expands to what survived, each member carrying the coefficient the mathematics above gives over the surviving count, and the index of the group joins `idx_rm`. A group that shed every member keeps its first member, so the row names a departed asset, and [`get_linear_constraints`](@ref) drops that row in silence. A group that holds no member expands to nothing, and its index joins `idx_rm` all the same.
+ 3. A name matching neither pattern, with `rho_flag` false, is a plain name. Leave it where it stands when `nx` holds it, or when `sets.dict` does not hold it, because it is then the name of one column. The list comes first and the dictionary second, as [`group_members`](@ref) reads it. A group name sheds its departed members with [`shed_departed_members`](@ref), then expands to what survived, each member carrying the coefficient the mathematics above gives over the surviving count, and the index of the group joins `idx_rm`. A group that shed every member keeps its first member, so the row names a departed asset, and [`get_linear_constraints`](@ref) drops that row in silence. A group that holds no member expands to nothing, and its index joins `idx_rm` all the same.
  4. A name matching the correlation pattern expands to one entry naming the two member lists, and that entry carries the coefficient of the view unchanged. A correlation view is one row over a pair of universes, so no coefficient is spread over members. [`pair_group_term`](@ref) writes the entry. Every pair of groups of the view sheds the positions that departed in any of them. Each row thus still reads its own reference. [`surviving_pair_positions`](@ref) states the rule.
  5. A name that holds `prior(...)` expands through [`expand_prior_term`](@ref), and each term that it gives carries the coefficient of the name. A reference sheds and expands as steps 3 and 4 do, and wraps each member, or the two member lists, in `prior(...)`. A function of references stays one entry, and each group inside it becomes the sum of its members.
  6. Return `res` unchanged when nothing was struck, so an equation written in asset names costs no allocation.
@@ -807,6 +810,7 @@ The two lines are different operations. The first repeats the coefficient on eve
   - `group_mean`: Selects which of the two expansions above runs. `false` takes the first, which constrains the sum over the group. `true` takes the second, the Black-Litterman-style expansion, which constrains the mean.
   - `ep_flag`: If `true`, the function expands `prior(...)` expressions, for entropy pooling.
   - `rho_flag`: If `true`, the function expands correlation views `(A, B)`, for entropy pooling.
+  - `nx`: The names of the columns of the row. A plain name of `res` that is in this list is the name of a column, also when a group has the same name. A caller whose rows resolve against another list than the asset universe gives that list.
   - $(arg_dict[:ledger]) A shed group is recorded into it through [`record_group_shed!`](@ref).
 
 # Validation
@@ -855,6 +859,7 @@ ParsingResult
 
 # Related
 
+  - [`group_members`](@ref)
   - [`UniverseSets`](@ref)
   - [`ParsingResult`](@ref)
   - [`parse_equation`](@ref)
@@ -870,6 +875,7 @@ ParsingResult
 function replace_group_by_assets(res::ParsingResult, sets::UniverseSets,
                                  group_mean::Bool = false, ep_flag::Bool = false,
                                  rho_flag::Bool = false;
+                                 nx::VecStr_TupStr = sets.dict[sets.xkey],
                                  ledger::Option{<:AbstractVector} = nothing)::ParsingResult
     @argcheck(!(group_mean && (rho_flag || ep_flag)),
               ArgumentError("group_mean can only be true if ep_flag and rho_flag are false. Got\ngroup_mean => $(group_mean)\nep_flag => $(ep_flag)\nrho_flag => $(rho_flag)."))
@@ -891,7 +897,7 @@ function replace_group_by_assets(res::ParsingResult, sets::UniverseSets,
         if !holds_prior(v)
             n = match(pair_names_pattern, v)
             if isnothing(n) && !rho_flag
-                asset = get(sets.dict, v, nothing)
+                asset = group_members(v, nx, sets.dict)
                 if isnothing(asset)
                     continue
                 end
@@ -981,136 +987,12 @@ The method that Julia selects is the algorithm, and the re-basis selects it.
 function constraint_row_universe(::Option{<:AbstractLoadingsRegressionResult},
                                  sets::UniverseSets, key::Option{<:AbstractString})
     k = something(key, sets.xkey)
-    return k, sets.dict[k], universe_axis(sets, k), counterpart_axis_names(sets, k)
+    return k, names_vector(sets.dict[k]), universe_axis(sets, k),
+           counterpart_axis_names(sets, k)
 end
 function constraint_row_universe(rr::ConstraintBasis, ::UniverseSets,
                                  ::Option{<:AbstractString})
     return rr.key, rr.nx, rr.axis, String[]
-end
-"""
-    constraint_row_length(rr, nx::VecStr) -> Int
-
-Return the length of an assembled constraint row.
-
-Without a re-basis, the length is the size of the universe that the names resolve against. With a re-basis, it is the number of assets that the loadings project onto, because the assembly of the row applies the projection and gives an ordinary asset-space row.
-
-# Algorithm
-
-The method that Julia selects is the algorithm, and the re-basis selects it.
-
- 1. When `rr` is `nothing`, return the length of `nx`, the universe the names resolve against.
- 2. When `rr` is a [`RowBasis`](@ref), return the number of rows of `rr.M`, which is the number of assets the basis projects onto.
-
-# Arguments
-
-  - `rr`: Loadings to re-base through, or `nothing` for an ordinary asset-space row.
-  - `nx`: The universe the names resolve against.
-
-# Returns
-
-  - `N::Int`: The number of entries one assembled row has.
-
-# Related
-
-  - [`get_linear_constraints`](@ref)
-  - [`constraint_row_term`](@ref)
-"""
-function constraint_row_length(::Nothing, nx::VecStr)::Int
-    return length(nx)
-end
-function constraint_row_length(rr::RowBasis, ::VecStr)::Int
-    return size(rr.M, 1)
-end
-"""
-    constraint_row_term(::Nothing, Ai, c)
-    constraint_row_term(rr::RowBasis, Ai, c)
-
-Return the contribution of one matched variable to a constraint row.
-
-Without a re-basis, the contribution is the indicator `Ai` times the coefficient `c`. With a re-basis, it is the sum of the columns of the loadings that `Ai` selects, times `c`. The function sums the columns and does not take only the first match, so a duplicated name in a factor universe contributes every column with that name, as a duplicated asset name does on the asset path.
-
-The function reads `rr.M` and never `rr.L`. The columns of `M` are the named original factors, and a constraint must use names that a user can write in an equation. Risk decomposition reads `L` instead.
-
-# Mathematical definition
-
-```math
-\\begin{align}
-\\boldsymbol{a}^\\intercal \\boldsymbol{w}_f &= \\boldsymbol{a}^\\intercal \\mathbf{M}^\\intercal \\boldsymbol{w}_a = (\\mathbf{M} \\boldsymbol{a})^\\intercal \\boldsymbol{w}_a\\,.
-\\end{align}
-```
-
-Where:
-
-  - ``\\boldsymbol{a}``: A constraint row written in factor names.
-  - ``\\boldsymbol{w}_f``: The factor weights that row is written against.
-  - ``\\boldsymbol{w}_a``: The asset weights the optimiser holds.
-  - ``\\mathbf{M}``: The factor loadings, one column per named factor and one row per asset.
-
-The identity lets a row written in factor names bind the asset weights with no change of variables. The re-based row is an ordinary asset-space row over ``\\boldsymbol{w}_a``.
-
-# Algorithm
-
-The method that Julia selects is the algorithm, and the re-basis selects it.
-
- 1. When `rr` is `nothing`, return `Ai` times `c`, one entry per name of the universe.
- 2. When `rr` is a [`RowBasis`](@ref), sum the columns of `rr.M` that `Ai` selects, multiply the sum by `c`, and return it. The value has one entry per asset, whatever names the row uses.
-
-# Arguments
-
-  - `rr`: Loadings to re-base through, or `nothing` for an ordinary asset-space row.
-  - `Ai`: The indicator of the matched name over the universe the names resolve against.
-  - `c`: The coefficient the matched name carries.
-
-# Returns
-
-  - The contribution of this term to the row, of the length [`constraint_row_length`](@ref) gives.
-
-# Related
-
-  - [`get_linear_constraints`](@ref)
-  - [`ExposureConstraintEstimator`](@ref)
-  - [`constraint_row_length`](@ref)
-"""
-function constraint_row_term(::Nothing, Ai, c)
-    return Ai * c
-end
-function constraint_row_term(rr::RowBasis, Ai, c)
-    return vec(sum(view(rr.M, :, Ai); dims = 2)) * c
-end
-"""
-    add_constraint_row_term!(At::VecNum, Sa::VecNum, nt::VecInt, term::VecNum) -> Nothing
-
-Add one term to a constraint row, with the two values that show whether an entry is round-off.
-
-[`zero_round_off_sum`](@ref) reads the two values after the last term, and sets an entry whose terms cancel to zero. A row holds many zeros in each term, so the function skips them.
-
-# Arguments
-
-  - `At`: The row, the sum of the terms.
-  - `Sa`: The sum of the absolute values of the terms of each entry.
-  - `nt`: The number of nonzero terms of each entry.
-  - `term`: The term, one entry for each entry of the row.
-
-# Returns
-
-  - `nothing`: The function changes `At`, `Sa` and `nt` in place.
-
-# Related
-
-  - [`constraint_row_term`](@ref)
-  - [`zero_round_off_sum`](@ref)
-  - [`get_linear_constraints`](@ref)
-  - [`get_black_litterman_views`](@ref)
-"""
-function add_constraint_row_term!(At::VecNum, Sa::VecNum, nt::VecInt, term::VecNum)::Nothing
-    for (i, x) in pairs(term)
-        if !iszero(x)
-            At[i] += x
-            Sa[i] += abs(x)
-            nt[i] += 1
-        end
-    end
-    return nothing
 end
 """
     report_unresolved_names(names::VecStr, row::AbstractString, universe::Tuple,
@@ -1251,13 +1133,14 @@ function get_linear_constraints(lcs::PR_VecPR, sets::UniverseSets,
     At = Vector{datatype}(undef, N)
     Sa = similar(At)
     nt = Vector{Int}(undef, N)
+    Ai = BitVector(undef, length(nx))
     for lc in lcs
         fill!(At, zero(eltype(At)))
         fill!(Sa, zero(eltype(Sa)))
         fill!(nt, 0)
         dropped = false
         for (v, c) in zip(lc.vars, lc.coef)
-            Ai = (nx .== v)
+            Ai .= nx .== v
             if !any(isone, Ai)
                 # A view is a **row**: `a + c == 0.05` fitted without `c` asserts
                 # `a == 0.05`, which is a different and stronger claim than the caller
@@ -1609,7 +1492,7 @@ The function parses one or more equations, given as strings, as expressions or a
 This method is the whole pipeline, and each step names the stage that owns it.
 
  1. Parse `eqn` with [`parse_equation`](@ref), giving `lcs`, one [`ParsingResult`](@ref) per equation. Each result carries the equation in canonical form.
- 2. Expand every group name of `lcs` into its members with [`replace_group_by_assets`](@ref), giving results written in names of the universe. `group_mean` selects which of the two expansions runs.
+ 2. Expand every group name of `lcs` into its members with [`replace_group_by_assets`](@ref), giving results written in names of the universe. When the caller states a `key`, a name of its list is not a group name here, also when `sets.dict` holds a group of that name. The list is the universe of [`constraint_row_universe`](@ref), which is the names of `rr` for a [`ConstraintBasis`](@ref). `group_mean` selects which of the two expansions runs.
  3. Assemble the coefficient matrices and the right-hand sides from `lcs` with [`get_linear_constraints`](@ref), which resolves each name against the universe `key` names and separates the equality rows from the inequality rows.
  4. Return what [`get_linear_constraints`](@ref) gives, which is a [`LinearConstraint`](@ref), or `nothing` when no row survived.
 
@@ -1665,7 +1548,13 @@ function linear_constraints(eqn::EqnType, sets::UniverseSets,
                             group_mean::Bool = false,
                             rr::Option{<:RowBasis} = nothing)::Option{<:LinearConstraint}
     lcs = parse_equation(eqn; ops1 = ops1, ops2 = ops2, datatype = datatype)
-    lcs = replace_group_by_assets(lcs, sets, group_mean)
+    # Only a stated `key` puts its list before the groups of `sets`.
+    nx = if isnothing(key)
+        names_vector(sets.dict[sets.xkey])
+    else
+        constraint_row_universe(rr, sets, key)[2]
+    end
+    lcs = replace_group_by_assets(lcs, sets, group_mean; nx = nx)
     return get_linear_constraints(lcs, sets, key; datatype = datatype, strict = strict,
                                   rr = rr)
 end

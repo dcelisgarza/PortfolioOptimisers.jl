@@ -212,13 +212,14 @@ function get_black_litterman_views(lcs::PR_VecPR, sets::UniverseSets,
     At = Vector{datatype}(undef, length(nx))
     Sa = similar(At)
     nt = Vector{Int}(undef, length(nx))
+    Ai = BitVector(undef, length(nx))
     for (i, lc) in enumerate(lcs)
         fill!(At, zero(eltype(At)))
         fill!(Sa, zero(eltype(Sa)))
         fill!(nt, 0)
         dropped = false
         for (v, c) in zip(lc.vars, lc.coef)
-            Ai = (nx .== v)
+            Ai .= nx .== v
             if !any(isone, Ai)
                 # A view is a **row**: `a + c == 0.05` fitted without `c` asserts
                 # `a == 0.05`, which is a different and stronger claim than the caller
@@ -281,7 +282,7 @@ The two routes give the same pair. When a caller passes back the [`BlackLitterma
  1. When `views` is `nothing` or a [`BlackLittermanViews`](@ref), return it unchanged. The caller assembled the pair over its own universe, and this function cannot check it. The method ignores `sets`, `key`, `datatype`, `strict` and `ledger`.
  2. When `views` is a [`LinearConstraintEstimator`](@ref), select the key: `views.key` when it is not `nothing`, and the `key` argument otherwise. Do step 3 on `views.val` with that key.
  3. When `views` is an `EqnType`, parse it with [`parse_equation`](@ref) under the `==` operator alone. The result is the parsed views `lcs`. A Black-Litterman view is an equality, so the function accepts no inequality operator.
- 4. Replace each group name in `lcs` by its member assets with [`replace_group_by_assets`](@ref), under `sets`. That function removes the departed members of a group *before* it divides the coefficient of the group, so the coefficient is divided among the members that remain.
+ 4. Replace each group name in `lcs` by its member assets with [`replace_group_by_assets`](@ref), under `sets`. A name of the list under the key of step 2 is not a group name, also when `sets.dict` holds a group of that name. That function removes the departed members of a group *before* it divides the coefficient of the group, so the coefficient is divided among the members that remain.
  5. Assemble the pair from `lcs` with [`get_black_litterman_views`](@ref), under the key of step 2, and return its result.
 
 # Arguments
@@ -344,7 +345,9 @@ function black_litterman_views(eqn::EqnType, sets::UniverseSets,
                                datatype::DataType = Float64, strict::Bool = false,
                                ledger::Option{<:AbstractVector} = nothing)
     lcs = parse_equation(eqn; ops1 = ("==",), ops2 = (:call, :(==)), datatype = datatype)
-    lcs = replace_group_by_assets(lcs, sets, true; ledger = ledger)
+    lcs = replace_group_by_assets(lcs, sets, true;
+                                  nx = constraint_row_universe(nothing, sets, key)[2],
+                                  ledger = ledger)
     return get_black_litterman_views(lcs, sets, key; datatype = datatype, strict = strict,
                                      ledger = ledger)
 end

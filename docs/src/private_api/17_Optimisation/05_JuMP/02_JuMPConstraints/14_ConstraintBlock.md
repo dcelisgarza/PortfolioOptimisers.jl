@@ -1,5 +1,5 @@
 ```@meta
-Description = "Constraint Block, private API of PortfolioOptimisers.jl: constraint_block_td_defaults, constraint_block, constraint_block_slots, shared_pair_view, …"
+Description = "Constraint Block, private API of PortfolioOptimisers.jl: constraint_block_td_defaults, constraint_block, constraint_block_slots, reader_frames, …"
 ```
 
 # [Constraint Block: private API](@id private-api-constraint-block)
@@ -8,7 +8,6 @@ Description = "Constraint Block, private API of PortfolioOptimisers.jl: constrai
 constraint_block_td_defaults
 constraint_block
 constraint_block_slots
-shared_pair_view
 reader_frames(cbe::ConstraintBlock, path::AbstractString, refit::Bool)
 AbstractResolved
 VecRcb

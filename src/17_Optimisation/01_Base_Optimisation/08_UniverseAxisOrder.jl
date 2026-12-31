@@ -124,7 +124,7 @@ function assert_universe_axis_order(sets::UniverseSets, ax::UniverseAxes)
         if isnothing(names) || !haskey(sets.dict, key)
             continue
         end
-        declared = sets.dict[key]
+        declared = names_vector(sets.dict[key])
         if declared === names
             continue
         end

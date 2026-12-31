@@ -233,6 +233,10 @@ end
         @test occursin("Gross exposure: 1.6.", t.caption)
         c = only(rp_exposure(e, "nx_cur").blocks)
         @test Set(c.df.group) == Set(["usd", "eur"])
+        # Each list of the sets can be a tuple (#3170).
+        tup = UniverseSets(; dict = Dict(k => Tuple(v) for (k, v) in RP_SETS.dict))
+        et = portfolio_report(p; sets = tup, taxonomy = ["nx_sector"]).entries[1]
+        @test isequal(only(rp_exposure(et, "nx_sector").blocks).df, t.df)
         @test c.df.net[c.df.group .== "usd"][1] ≈ 0.3 &&
               c.df.short[c.df.group .== "usd"][1] ≈ -0.3
         # An asset that the universe does not name counts in `(none)`.

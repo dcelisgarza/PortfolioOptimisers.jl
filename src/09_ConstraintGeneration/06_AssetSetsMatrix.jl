@@ -267,7 +267,7 @@ When `sets.dict` holds the unique-entry group of the column, such as `"ux_sector
 
 # Algorithm
 
- 1. Read the taxonomy column `all_sets` from `sets.dict[smtx]`, through [`taxonomy_column`](@ref).
+ 1. Read the taxonomy column `all_sets` from `sets.dict[smtx]`, through [`taxonomy_column`](@ref) and [`names_vector`](@ref).
  2. Check that `all_sets` has the length of the asset universe.
  3. Take `unique_sets`, the distinct group values, from [`partition_groups`](@ref). They have the order of the unique-entry group of `smtx`, or the order of first appearance when `sets.dict` holds no such group. Each value defines one group. The order of `unique_sets` is the order of the groups in the result.
  4. For each group `val` of `unique_sets`, write the indicator `all_sets .== val` into column `i` of a `BitMatrix` `A`. `A` is an `assets × groups` matrix.
@@ -317,7 +317,7 @@ julia> asset_sets_matrix("nx_sector", sets)
   - [`partition_groups`](@ref)
 """
 function asset_sets_matrix(smtx::AbstractString, sets::UniverseSets)
-    all_sets = taxonomy_column(sets, smtx, "asset_sets_matrix")
+    all_sets = names_vector(taxonomy_column(sets, smtx, "asset_sets_matrix"))
     @argcheck(length(sets.dict[sets.xkey]) == length(all_sets),
               AssertionError("lengths of sets.dict[sets.xkey] and `all_sets` must be equal:\nlength(sets.dict[sets.xkey]) => length(sets.dict[$(sets.xkey)]) => $(length(sets.dict[sets.xkey]))\nlength(all_sets) => length(sets.dict[$smtx]) => $(length(all_sets))"))
     unique_sets = partition_groups(sets, smtx, all_sets)
@@ -475,7 +475,7 @@ julia> PortfolioOptimisers.asset_name_mask("G", sets, false)
 """
 function asset_name_mask(on::Union{AbstractString, VecStr}, sets::UniverseSets,
                          strict::Bool)::BitVector
-    nx = sets.dict[sets.xkey]
+    nx = names_vector(sets.dict[sets.xkey])
     other = counterpart_axis_names(sets, sets.xkey)
     msk = falses(length(nx))
     # `vcat` gives a one-name vector for a string, so one loop reads both forms.
@@ -575,7 +575,7 @@ The result is static, because a taxonomy has no observation axis. When [`asset_p
 
 The scalar form takes four steps:
 
- 1. Read the values of the key from `sets.dict`, through [`taxonomy_column`](@ref).
+ 1. Read the values of the key from `sets.dict`, through [`taxonomy_column`](@ref) and [`names_vector`](@ref).
  2. Choose the input type. A `Pair` gives the forced type. Otherwise [`panel_input_kind`](@ref) chooses it from the values.
  3. Name the field with [`panel_input_name`](@ref), unless `name` overrides it.
  4. Build the input with [`panel_input_build`](@ref).
@@ -637,7 +637,7 @@ function panel_input(sets::UniverseSets, key::AbstractString;
                      name::Option{<:AbstractString} = nothing,
                      levels::Option{<:VecStr} = nothing,
                      fill::Option{<:AbstractPanelFillAlgorithm} = nothing)
-    vals = taxonomy_column(sets, key, "a `panel_input` bridge")
+    vals = names_vector(taxonomy_column(sets, key, "a `panel_input` bridge"))
     return panel_input_build(panel_input_kind(vals, key), sets, key, vals, name, levels,
                              fill)
 end
@@ -646,7 +646,7 @@ function panel_input(sets::UniverseSets, key::Pair;
                      levels::Option{<:VecStr} = nothing,
                      fill::Option{<:AbstractPanelFillAlgorithm} = nothing)
     k = first(key)
-    vals = taxonomy_column(sets, k, "a `panel_input` bridge")
+    vals = names_vector(taxonomy_column(sets, k, "a `panel_input` bridge"))
     return panel_input_build(last(key), sets, k, vals, name, levels, fill)
 end
 function panel_input(sets::UniverseSets, keys::AbstractVector)

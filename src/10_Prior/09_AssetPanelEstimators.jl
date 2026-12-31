@@ -1100,7 +1100,7 @@ function graph_names(ape::WalkProfilePanel)
     return ape.ng
 end
 """
-    walk_positions(nodes::VecStr, nx::VecStr) -> Vector{Int}
+    walk_positions(nodes::VecStr_TupStr, nx::VecStr_TupStr) -> Vector{Int}
 
 Return the position of the node of each asset in a graph, or `0` for an asset that is not a node.
 
@@ -1117,7 +1117,7 @@ Return the position of the node of each asset in a graph, or `0` for an asset th
 
   - [`WalkProfilePanel`](@ref)
 """
-function walk_positions(nodes::VecStr, nx::VecStr)
+function walk_positions(nodes::VecStr_TupStr, nx::VecStr_TupStr)
     pos = Dict(n => k for (k, n) in enumerate(nodes))
     return [get(pos, s, 0) for s in nx]
 end

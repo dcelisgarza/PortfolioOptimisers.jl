@@ -3075,20 +3075,20 @@ using Accessors: Accessors
                                                       "nx_sector" => sector,
                                                       "ux_sector" => ux))
             @test asset_sets_matrix("nx_sector", s) == rows(sector, ux)
-            # A key names a vector, so a tuple group orders the rows and is no key.
-            isa(ux, Tuple) || numbers_agree(s)
+            numbers_agree(s)
             # `[2, 4, 3]` drops a sector, `2:6` changes the first use, and the rest are the whole
             # universe, one asset and none. A view of a view keeps the order too.
             for i in ([2, 4, 3], 2:6, [6, 5, 4], :, [5], Int[])
                 v = PO.port_opt_view(s, i)
                 left = [g for g in ux if g in sector[i]]
-                @test v.dict["ux_sector"] == left
-                @test v.dict["ux_sector"] isa Vector{String}
+                # A view keeps the form of the group: a vector or a tuple (#3170).
+                @test v.dict["ux_sector"] == (isa(ux, Tuple) ? Tuple(left) : left)
                 @test asset_sets_matrix("nx_sector", v) == rows(sector[i], left)
                 isempty(left) || numbers_agree(v)
             end
+            left = [g for g in ux if g in ("Energy", "Tech")]
             @test PO.port_opt_view(PO.port_opt_view(s, 2:6), [2, 4]).dict["ux_sector"] ==
-                  [g for g in ux if g in ("Energy", "Tech")]
+                  (isa(ux, Tuple) ? Tuple(left) : left)
         end
         # The group of the whole axis is the partition itself.
         s = UniverseSets(; dict = Dict("nx" => ["A", "B"], "ux" => ["B", "A"]))
