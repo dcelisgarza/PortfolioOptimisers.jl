@@ -4,7 +4,7 @@
 
 Pool the scorable pairs of an evaluation into three vectors.
 
-Every statistic of this file reads the pairs of a forecast and its forward target, not the cross-sections that hold them. This function pools the pairs once, and the verbs that follow read vectors. A pair enters where both the forecast and the target are finite, which is the cross-section that [`forecast_cross_section!`](@ref) marks. The pairs follow the order of `dates`, and the pairs of one date follow the order of the assets.
+Every statistic of this file reads the pairs of a forecast and its forward target, not the cross-sections that hold them. This function pools the pairs once, and the verbs that follow read vectors. A pair enters where both the forecast and the target are finite. The pairs follow the order of `dates`, and the pairs of one date follow the order of the assets.
 
 The weight of a pair stays beside the pair and does not scale it, because the readings use it differently. [`forecast_calibration_slope`](@ref) reads the weights, and [`forecast_calibration_curve`](@ref) and the pooled moments read every pair alike. A pair whose weight is not finite gets a weight of zero, so it enters the curve and the moments and takes no part in the slope.
 

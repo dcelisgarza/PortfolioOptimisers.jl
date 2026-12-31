@@ -102,7 +102,10 @@ ELEVEN CONVENTIONS SHAPE THE PROBES.
     `ForecastSummaryResult` was put through the oracle's own five
     summary methods over `IC_ALPHA` and over the gapped variant, and `FS_REF` and
     `FS_REF_GAP` are what it answered, to every digit -- the coefficients, both books,
-    the calibration, the coverage and the quantile spread alike. Beside those literals
+    the calibration, the coverage and the quantile spread alike. Its books and its spread
+    of the gapped variant are the one part that is not pinned: the oracle takes an asset out
+    of them when its target is missing, and ours read the forecast alone (#3250), so a hand
+    computation pins those columns. Beside the literals
     sits a second set of probes asserting that each column IS the level-2 verb it reads,
     which is what a summary that computes nothing of its own owes: a literal that matches
     proves the number, and the identity proves the number came from the verb rather than
@@ -2086,7 +2089,7 @@ end
         p = forecast_portfolio(fe; book = :zscore)
         k = 1
         t = fe.idx[k]
-        v = [isfinite(fe.alpha[t, i]) && isfinite(fe.y[t, i]) for i in 1:(fx.N)]
+        v = [isfinite(fe.alpha[t, i]) for i in 1:(fx.N)]
         a = [v[i] ? fe.alpha[t, i] : 0.0 for i in 1:(fx.N)]
         c = [v[i] ? a[i] - sum(a) / count(v) : 0.0 for i in 1:(fx.N)]
         @test view(p.w, k, :) ≈ 2 * c / sum(abs, c)
@@ -2098,7 +2101,7 @@ end
         # because it reads the level. That is the whole difference between the two kinds.
         alpha = copy(Matrix(fe.alpha))
         t = fe.idx[1]
-        v = [isfinite(alpha[t, j]) && isfinite(fe.y[t, j]) for j in 1:(fx.N)]
+        v = [isfinite(alpha[t, j]) for j in 1:(fx.N)]
         i = argmax([v[j] ? alpha[t, j] : -Inf for j in 1:(fx.N)])
         alpha[t, i] += 1e3 * (abs(alpha[t, i]) + 1)
         blown = forecast_evaluation(alpha, fe.y; step = fe.step, min_count = fe.min_count)
@@ -2122,8 +2125,8 @@ end
         @test wa[3, :] == wo[3, :]
         @test all(k -> isapprox(sum(wa[k, :]), 0; atol = 1e-12), 1:3)
         @test all(k -> sum(abs, wa[k, :]) ≈ 2, 1:3)
-        @test wa == PO.forecast_portfolio_weights(at, yt, 1:3, :rank, :average)
-        @test wo == PO.forecast_portfolio_weights(at, yt, 1:3, :rank, :ordinal)
+        @test wa == PO.forecast_portfolio_weights(at, 1:3, :rank, :average)
+        @test wo == PO.forecast_portfolio_weights(at, 1:3, :rank, :ordinal)
     end
 
     @testset "The portfolio return is the contraction of the weights with the target" begin
@@ -2164,9 +2167,141 @@ end
         @test_throws "book must be :rank or :zscore, got :equal" forecast_portfolio(fe;
                                                                                     book = :equal)
         @test_throws PO.ConflictingArgumentError PO.forecast_portfolio_weights(fe.alpha,
-                                                                               fe.y, fe.idx,
+                                                                               fe.idx,
                                                                                :inverse_vol,
                                                                                :average)
+    end
+end
+
+# The target of a date is the return after it, so no weight and no tail can depend on which
+# targets are missing (#3250).
+@testset "The book and the tails read the forecast alone (#3250)" begin
+    PO = PortfolioOptimisers
+
+    @testset "A missing target moves no weight of a constant forecast, and makes no trade" begin
+        alpha = repeat([0.4 0.1 -0.1 -0.4], 8)
+        y = repeat([0.01 0.02 0.03 0.04], 8)
+        y[4, 4] = NaN
+        fe = forecast_evaluation(alpha, y)
+        for (kind, w) in
+            ((:rank, [0.75, 0.25, -0.25, -0.75]), (:zscore, [0.8, 0.2, -0.2, -0.8]))
+            p = forecast_portfolio(fe; book = kind)
+            @test all(k -> isapprox(p.w[k, :], w; rtol = 1e-14), 1:8)
+            @test all(iszero, p.turnover[2:end])
+            @test iszero(p.mean_turnover)
+            # The held asset with no target adds zero to the return.
+            @test p.ret[4] ≈ sum(w[1:3] .* y[4, 1:3]) rtol = 1e-13
+            @test p.ret[5] ≈ sum(w .* y[5, :]) rtol = 1e-13
+        end
+        # The summary and the window tables read the same book.
+        s = forecast_evaluation_summary(fe; mt = OverlapMeanTest())
+        @test iszero(s.rank_mean_turnover) && iszero(s.zscore_mean_turnover)
+        @test s.rank_ann_return == forecast_portfolio(fe).summary.ann_return
+        X = vcat([NaN NaN NaN NaN], y)
+        fx = forecast_evaluation(vcat(alpha, alpha[1:1, :]),
+                                 PO.forward_mean_returns(X, 1, 1))
+        h = forecast_holding_period(fx, X; n_periods = 2, mt = OverlapMeanTest())
+        @test h.idx == 1:7
+        @test h.rank_ann_return[1] ≈ mean(forecast_portfolio(fx).ret[1:7]) rtol = 1e-13
+        @test h.rank_ann_return[1] ≈
+              (6 * sum([0.75, 0.25, -0.25, -0.75] .* y[1, :]) +
+               sum([0.75, 0.25, -0.25] .* y[4, 1:3])) / 7 rtol = 1e-13
+    end
+
+    @testset "No set of missing targets changes a weight, with and without a universe mask" begin
+        for trial in 1:50
+            rng = StableRNG(3250 + trial)
+            nt, na = rand(rng, 6:15), rand(rng, 4:9)
+            alpha = randn(rng, nt, na)
+            alpha[rand(rng, nt, na) .< 0.1] .= NaN
+            alpha[1, :] .= randn(rng, na)
+            alpha[4, :] .= NaN
+            y = randn(rng, nt, na)
+            gap = copy(y)
+            gap[3:end, :] = ifelse.(rand(rng, nt - 2, na) .< 0.3, NaN, gap[3:end, :])
+            gap[5, :] .= NaN
+            umsk = rand(rng, nt, na) .< 0.9
+            for um in (trues(nt, na), umsk), kind in (:rank, :zscore)
+                full = forecast_evaluation(alpha, y; umsk = um, min_count = 2)
+                part = PO.rebuild_struct(full, (; y = gap))
+                a = forecast_portfolio(full; book = kind)
+                b = forecast_portfolio(part; book = kind)
+                @test isequal(a.w, b.w)
+                # An asset off the universe is in no book.
+                @test all(k -> um[full.idx[k[1]], k[2]] ||
+                               iszero(b.w[k]) ||
+                               k[1] > 1 && !any(isfinite, full.alpha[full.idx[k[1]], :]),
+                          CartesianIndices(b.w))
+                # The return sums the targets of the held assets, with zero for a missing one.
+                ref = map(enumerate(part.idx)) do (k, t)
+                    v = isfinite.(part.alpha[t, :]) .& isfinite.(gap[t, :])
+                    return if count(v) >= 2
+                        sum(b.w[k, i] * gap[t, i] for i in 1:na if v[i])
+                    else
+                        NaN
+                    end
+                end
+                @test isequal(isnan.(b.ret), isnan.(ref))
+                ok = isfinite.(ref)
+                @test isapprox(b.ret[ok], ref[ok]; rtol = 1e-12, atol = 1e-13)
+            end
+        end
+    end
+
+    @testset "A date with forecasts and no target gets the book of its forecasts" begin
+        alpha = [1.0 2.0 3.0; 3.0 2.0 1.0; NaN NaN NaN; 1.0 2.0 3.0]
+        y = [0.01 0.02 0.03; NaN NaN NaN; 0.01 0.02 0.03; 0.01 0.02 0.03]
+        for kind in (:rank, :zscore)
+            p = forecast_portfolio(forecast_evaluation(alpha, y); book = kind)
+            @test p.w[2, :] ≈ [1, 0, -1]
+            @test isnan(p.ret[2]) && isnan(p.turnover[2])
+            # The date with no forecast carries that book, and the next trade leaves it.
+            @test p.w[3, :] == p.w[2, :]
+            @test isnan(p.ret[3])
+            @test p.turnover[4] ≈ 4
+        end
+    end
+
+    @testset "`min_count` counts the scored pairs, and not the held assets" begin
+        alpha = [1.0 2.0 3.0 4.0; 1.0 2.0 3.0 4.0]
+        y = [0.01 0.02 0.03 0.04; 0.01 0.02 NaN NaN]
+        p = forecast_portfolio(forecast_evaluation(alpha, y; min_count = 3))
+        @test p.w[2, :] == p.w[1, :]
+        @test isfinite(p.ret[1]) && isnan(p.ret[2])
+        q = forecast_quantile_spread(forecast_evaluation(alpha, y; min_count = 3);
+                                     quantiles = (0.5,))
+        @test isfinite(q.spread[1, 1]) && isnan(q.spread[2, 1])
+        @test isfinite(forecast_portfolio(forecast_evaluation(alpha, y; min_count = 2)).ret[2])
+    end
+
+    @testset "The forecasts cut the tails, and each mean reads the observed targets" begin
+        alpha = repeat([1.0 2.0 3.0 4.0 5.0], 4)
+        y = repeat([0.01 0.02 0.03 0.05 0.09], 4)
+        # One target of the top tail, then the whole top tail, then the whole bottom tail.
+        y[2, 5] = NaN
+        y[3, 4:5] .= NaN
+        y[4, 1:2] .= NaN
+        q = forecast_quantile_spread(forecast_evaluation(alpha, y); quantiles = (0.25,))
+        @test q.spread[1, 1] ≈ (0.05 + 0.09) / 2 - (0.01 + 0.02) / 2
+        # The cut of the four scored assets would put the middle asset in a tail.
+        @test q.spread[2, 1] ≈ 0.05 - (0.01 + 0.02) / 2
+        @test isnan(q.spread[3, 1])
+        @test isnan(q.spread[4, 1])
+        @test q.ann_return[1] ≈ (q.spread[1, 1] + q.spread[2, 1]) / 2
+        @test q.hit_rate == [1.0]
+    end
+
+    @testset "The book has the element type that the forecast and the target promote to" begin
+        a = [1 2 3 5; 4 3 2 1; 1 3 2 4]
+        y = 0.01 .* [1.0 2.0 3.0 4.0; 2.0 1.0 4.0 3.0; 1.0 2.0 3.0 4.0]
+        ref = forecast_portfolio(forecast_evaluation(float.(a), y); book = :zscore)
+        for ai in (Float32.(a), a)
+            p = forecast_portfolio(forecast_evaluation(ai, y); book = :zscore)
+            @test eltype(p.w) == eltype(p.ret) == Float64
+            @test p.w == ref.w
+        end
+        @test eltype(PO.forecast_portfolio_weights(Float32.(a), 1:3, :rank, :average)) ==
+              Float32
     end
 end
 
@@ -2420,9 +2555,10 @@ end
         q = forecast_quantile_spread(fe; quantiles = (0.2,))
         k = 1
         t = fe.idx[k]
-        v = [isfinite(fe.alpha[t, i]) && isfinite(fe.y[t, i]) for i in 1:(fx.N)]
+        v = [isfinite(fe.alpha[t, i]) for i in 1:(fx.N)]
         av = [fe.alpha[t, i] for i in 1:(fx.N) if v[i]]
         yv = [fe.y[t, i] for i in 1:(fx.N) if v[i]]
+        @test all(isfinite, yv)
         lo = quantile(av, 0.2)
         hi = quantile(av, 0.8)
         top = [yv[i] for i in eachindex(av) if av[i] >= hi]
@@ -2434,9 +2570,10 @@ end
         q = forecast_quantile_spread(fe; quantiles = (0.5,))
         k = 1
         t = fe.idx[k]
-        v = [isfinite(fe.alpha[t, i]) && isfinite(fe.y[t, i]) for i in 1:(fx.N)]
+        v = [isfinite(fe.alpha[t, i]) for i in 1:(fx.N)]
         av = [fe.alpha[t, i] for i in 1:(fx.N) if v[i]]
         yv = [fe.y[t, i] for i in 1:(fx.N) if v[i]]
+        @test all(isfinite, yv)
         m = quantile(av, 0.5)
         top = [yv[i] for i in eachindex(av) if av[i] >= m]
         bot = [yv[i] for i in eachindex(av) if av[i] <= m]
@@ -3844,7 +3981,7 @@ const FS_SPREAD = (:spread_ann_return, :spread_ann_volatility, :spread_sharpe,
                              rtol = 1e-14, name = "summary").ok
     end
 
-    @testset "A gapped panel moves the coverage block, and the oracle agrees" begin
+    @testset "A gapped panel moves the coverage block, and the oracle agrees on every statistic of pairs" begin
         # Two gaps thin two of the three cross-sections, so the coverage columns stop
         # reading the whole universe and the count columns say how far they fell. This is
         # the fixture that separates `mean_coverage` from `min_coverage`, which a full
@@ -3855,10 +3992,33 @@ const FS_SPREAD = (:spread_ann_return, :spread_ann_volatility, :spread_sharpe,
                                                                                      1);
                                                              min_count = 2);
                                          quantiles = (0.25,), mt = OverlapMeanTest())
-        @test parity_compare([[getfield(fs, f) for f in FS_CORE];
-                              [getfield(fs, f)[1] for f in FS_SPREAD]],
-                             [getfield(FS_REF_GAP, f) for f in (FS_CORE..., FS_SPREAD...)];
-                             rtol = 1e-14, name = "summary gap").ok
+        pairs = filter(f -> !startswith(String(f), r"rank|zscore"), FS_CORE)
+        @test length(pairs) == 20
+        @test parity_compare([getfield(fs, f) for f in pairs],
+                             [getfield(FS_REF_GAP, f) for f in pairs]; rtol = 1e-14,
+                             name = "summary gap").ok
+        # The oracle takes an asset out of the book and of the tails when its target is
+        # missing. Ours reads the forecast alone (#3250), so the books and the spread are
+        # computed by hand here. The forecasts are `[1, 2, 4, 8]`, `[2, 3, 5, NaN]` and
+        # `[1, NaN, 2, 3]`, and the targets `[2, 3, 5, NaN]`, `[1, NaN, 2, 3]` and
+        # `[3, 1, 2, 6]`.
+        wr = [-0.75 -0.25 0.25 0.75; -1 0 1 0; -1 0 0 1]
+        wz = [-11/18 -7/18 1/18 17/18; -0.8 -0.2 1 0; -1 0 0 1]
+        y0 = [2 3 5 0; 1 0 2 3; 3 1 2 6]
+        for (w, b) in ((wr, :rank), (wz, :zscore))
+            r = [sum(w[k, :] .* y0[k, :]) for k in 1:3]
+            tn = [sum(abs, w[k, :] .- w[k - 1, :]) for k in 2:3]
+            @test parity_compare([getfield(fs, Symbol(b, :_, f))
+                                  for f in
+                                      (:ann_return, :ann_volatility, :sharpe, :hit_rate,
+                                       :mean_turnover)],
+                                 [mean(r), std(r), mean(r) / std(r), count(>(0), r) / 3,
+                                  mean(tn)]; rtol = 1e-13, name = "summary gap $b").ok
+        end
+        # The top tail of the first date is the asset with no target.
+        @test parity_compare([getfield(fs, f)[1] for f in FS_SPREAD],
+                             [2, sqrt(2), sqrt(2), 1]; rtol = 1e-13,
+                             name = "summary gap spread").ok
         @test parity_compare([fs.mean_coverage, fs.min_coverage, fs.mean_n_scored],
                              [sum(IC_REF_GAP_COVERAGE) / 3, minimum(IC_REF_GAP_COVERAGE),
                               sum(IC_REF_GAP_COVERAGE .* 4) / 3]; rtol = 1e-14,
@@ -4425,12 +4585,16 @@ end
     @testset "The book hit rate counts against the dates that traded" begin
         rk = forecast_portfolio(thin; book = :rank)
         @test count(isfinite, rk.ret) == 2
-        @test fs.rank_hit_rate ≈ 1.0
-        @test fs.zscore_hit_rate ≈ 1.0
+        # The asset of the largest weight has no target at the first date, so both books
+        # lose there. One of the two dates that scored is positive, and not one of three.
+        @test fs.rank_hit_rate ≈ 1 / 2
+        @test fs.zscore_hit_rate ≈ 1 / 2
     end
 
     @testset "The one denominator is the two kernels' shared convention" begin
-        @test fs.spearman_hit_rate == fs.rank_hit_rate
+        rr = forecast_portfolio(thin; book = :rank).ret
+        @test isfinite.(rr) == isfinite.(forecast_ic(thin)[:, 1])
+        @test fs.rank_hit_rate == count(>(0), rr) / count(isfinite, forecast_ic(thin)[:, 1])
         @test fs.spearman_hit_rate ==
               PO.exposure_ic_factor_summary(forecast_ic(thin), 1; mt = OverlapMeanTest()).hit_rate
         @test fs.rank_hit_rate ==
@@ -5029,7 +5193,7 @@ end
             kind in (:rank, :zscore), tr in (:average, :ordinal)
 
             a = fill(v, 1, na)
-            wf = PO.forecast_portfolio_weights(a, a, [1], kind, tr)
+            wf = PO.forecast_portfolio_weights(a, [1], kind, tr)
             @test if kind === :rank && tr === :ordinal && na > 1
                 isapprox(sum(abs, wf), 2)
             else
@@ -5037,8 +5201,7 @@ end
             end
         end
         @test all(iszero,
-                  PO.forecast_portfolio_weights(fill(0.1, 1, 3), fill(0.0, 1, 3), [1],
-                                                :zscore, :average))
+                  PO.forecast_portfolio_weights(fill(0.1, 1, 3), [1], :zscore, :average))
     end
 
     @testset "A constant series has a zero volatility and no ratio" begin
