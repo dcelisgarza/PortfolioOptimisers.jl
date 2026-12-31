@@ -1172,13 +1172,13 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Create a [`LowOrderMoment`](@ref) whose observation weights and `mu` come from the measure, or from the prior result `pr` where the measure states none.
 
-A measure whose `mu` is `nothing` takes `pr.mu`, so after this method its Moment Target is the expected portfolio return of the prior, net of the mean fee per period. Before it, the target is the mean of the data that the functor reads. The two agree when `pr.mu` is the observation mean of `pr.X` under the same weights.
+A measure whose `mu` is `nothing` takes `pr.mu`, or its one-period image when `pr` states a `horizon`, because the returns that the target centres describe one period. So after this method its Moment Target is the expected portfolio return of the prior, net of the mean fee per period. Before it, the target is the mean of the data that the functor reads. The two agree when `pr.mu` is the observation mean of `pr.X` under the same weights.
 
 # Algorithm
 
  1. Resolve a **Deferred Quantity** in `mu` with [`resolve_deferred_quantities`](@ref), giving `r`.
  2. Select `w`, the weights of `r` or else `pr.w`, with [`nothing_scalar_array_selector`](@ref).
- 3. Select `mu`, the target of `r` or else `pr.mu`, with [`nothing_scalar_array_selector`](@ref).
+ 3. Select `mu`, the target of `r` or else the mean of `pr` over one period, from [`one_period_mean`](@ref).
  4. Pass `w` to `r.moment` with [`factory`](@ref), giving `moment`.
  5. Build a new `LowOrderMoment` from `r.settings`, `w`, `mu` and `moment`.
 
@@ -1188,11 +1188,12 @@ A measure whose `mu` is `nothing` takes `pr.mu`, so after this method its Moment
   - [`AbstractPriorResult`](@ref)
   - [`factory`](@ref)
   - [`nothing_scalar_array_selector`](@ref)
+  - [`one_period_mean`](@ref)
 """
 function factory(r::LowOrderMoment, pr::AbstractPriorResult, args...; kwargs...)
     r = resolve_deferred_quantities(r, pr)
     w = nothing_scalar_array_selector(r.w, pr.w)
-    mu = nothing_scalar_array_selector(r.mu, pr.mu)
+    mu = isnothing(r.mu) ? one_period_mean(pr) : r.mu
     alg = factory(r.moment, w)
     return LowOrderMoment(; settings = r.settings, moment = alg, w = w, mu = mu)
 end
@@ -1242,13 +1243,13 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Create a [`HighOrderMoment`](@ref) whose observation weights and `mu` come from the measure, or from the prior result `pr` where the measure states none.
 
-A measure whose `mu` is `nothing` takes `pr.mu`, so after this method its Moment Target is the expected portfolio return of the prior, net of the mean fee per period.
+A measure whose `mu` is `nothing` takes `pr.mu`, or its one-period image when `pr` states a `horizon`, because the returns that the target centres describe one period. So after this method its Moment Target is the expected portfolio return of the prior, net of the mean fee per period.
 
 # Algorithm
 
  1. Resolve a **Deferred Quantity** in `mu` with [`resolve_deferred_quantities`](@ref), giving `r`.
  2. Select `w`, the weights of `r` or else `pr.w`, with [`nothing_scalar_array_selector`](@ref).
- 3. Select `mu`, the target of `r` or else `pr.mu`, with [`nothing_scalar_array_selector`](@ref).
+ 3. Select `mu`, the target of `r` or else the mean of `pr` over one period, from [`one_period_mean`](@ref).
  4. Rebuild `r` with `w` and `mu`, with [`rebuild_struct`](@ref). It calls the keyword constructor, which passes `w` to `ve` with [`factory`](@ref). `r.settings`, `r.moment` and `r.ve` do not change.
 
 # Related
@@ -1257,12 +1258,13 @@ A measure whose `mu` is `nothing` takes `pr.mu`, so after this method its Moment
   - [`AbstractPriorResult`](@ref)
   - [`factory`](@ref)
   - [`nothing_scalar_array_selector`](@ref)
+  - [`one_period_mean`](@ref)
   - [`rebuild_struct`](@ref)
 """
 function factory(r::HighOrderMoment, pr::AbstractPriorResult, args...; kwargs...)
     r = resolve_deferred_quantities(r, pr)
     w = nothing_scalar_array_selector(r.w, pr.w)
-    mu = nothing_scalar_array_selector(r.mu, pr.mu)
+    mu = isnothing(r.mu) ? one_period_mean(pr) : r.mu
     return rebuild_struct(r, (; w = w, mu = mu))
 end
 """

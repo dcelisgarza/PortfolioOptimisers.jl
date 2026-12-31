@@ -407,7 +407,8 @@ function compounded_residual(esigma::VecNum, mu::VecNum, sigma::MatNum, horizon:
     e = convert(promote_type(eltype(esigma), eltype(mu), eltype(sigma)), horizon)
     return map(mu, LinearAlgebra.diag(sigma), esigma) do m, s, d
         g = (one(m) + m)^2
-        return g^e * (expm1(e * log1p(s / g)) - expm1(e * log1p((s - d) / g)))
+        return exp(2 * e * log1p(m)) *
+               (expm1(e * log1p(s / g)) - expm1(e * log1p((s - d) / g)))
     end
 end
 function compounded_residual(esigma::MatNum, mu::VecNum, sigma::MatNum, horizon::Number)

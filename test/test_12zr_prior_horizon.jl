@@ -11,7 +11,7 @@ opt-in `ScaledHorizonLift` multiplies the intercept and the residual block by `h
 the exact rule against the closed form of independent periods, which this file writes out itself,
 and against simulated paths. They check that a prior with no horizon keeps its bits.
 =#
-using PortfolioOptimisers, LinearAlgebra, StableRNGs, Statistics, Random, Test
+using PortfolioOptimisers, LinearAlgebra, StableRNGs, Statistics, Random, Test, Clarabel
 include(joinpath(@__DIR__, "test06c_setup.jl"))
 const PO = PortfolioOptimisers
 const PHT, PHK, PHN = 1500, 3, 8
@@ -266,14 +266,57 @@ end
         q = prior(ph_fp(h; rsd = rsd), PHX, PHF)
         @test isapprox(pr.sigma, q.sigma; rtol = 1e-8)
     end
+    # One factor and no residual block give a covariance of rank one. An integer horizon keeps
+    # it positive semidefinite, so it has a square root, as it has with no horizon. A power of
+    # the rounded product of the gross returns gave an eigenvalue below the tolerance of the
+    # square root from 252 periods on.
+    for h in (nothing, 21, 252, 2520)
+        pr = prior(ph_fp(h; mp = mp, rsd = false), PHX, PHF[:, 1:1])
+        @test all(isfinite, pr.mu)
+        @test isapprox(transpose(pr.chol) * pr.chol, pr.sigma; rtol = 1e-8)
+    end
+    # The rounding error of a compounded covariance does not grow with the horizon.
+    rng = StableRNG(6)
+    for N in (2, 3, 8), h in (2, 252, 25_200)
+        worst = minimum(1:200) do _
+            L = 0.01 .* randn(rng, N, 1)
+            mu = 0.001 .* randn(rng, N)
+            v = eigvals(Symmetric(PO.compounded_covariance(mu, mu, L * L', h)))
+            return v[1] / v[end]
+        end
+        @test worst > -N * eps()
+    end
 end
 
-@testset "A horizon that overflows the covariance gives the `NaN` estimate" begin
-    # The gross return to the power of the horizon is above `floatmax`, so the moments of the
-    # factors at the horizon are not finite, and the lift gives no estimate.
+@testset "A horizon outside the range of the numbers gives the `NaN` estimate" begin
+    # The gross return to the power of the horizon is above `floatmax`. The empirical prior
+    # gave `Inf` with no message, and a factor prior gave `NaN` in `chol` beside it.
     h = 10^7
-    pr = prior(ph_fp(h), PHX, PHF)
+    for (f, F) in ((ph_emp, nothing), (ph_fp, PHF), (ph_bbl, PHF), (ph_fbl, PHF))
+        pr = @test_logs (:warn, r"over 10000000 periods is outside the range of `Float64`") match_mode = :any prior(f(h),
+                                                                                                                    PHX,
+                                                                                                                    F)
+        @test all(isnan, pr.mu) && all(isnan, pr.sigma) && pr.horizon == h
+    end
+    # The online step gives the answer of the batch.
+    pe = PO.partial_fit!(ph_emp(h), PHX)
+    pr = prior(pe)
     @test all(isnan, pr.mu) && all(isnan, pr.sigma) && pr.horizon == h
+    # The factor moments are finite here, and the moments of an asset with a loading of three
+    # are not.
+    f = PHF[:, 1:1]
+    x = f * [3.0 2.0 1.0] .+ 0.001 .* randn(StableRNG(3), PHT, 3)
+    h = 500_000
+    @test all(isfinite, prior(ph_emp(h), f).sigma)
+    pr = prior(ph_fp(h), x, f)
+    @test all(isnan, pr.mu) && all(isnan, pr.sigma) && pr.horizon == h
+    # A covariance of zero turns the overflow into `NaN`, and the check sees it.
+    @test_throws PO.SingularFitError PO.horizon_moments([1.0, 0.0], [0.0 0.0; 0.0 1e-4],
+                                                        700)
+    @test_throws PO.SingularFitError PO.compounded_moments([1.0], fill(0.0, 1, 1), 900)
+    # An asset with no moment is not an overflow.
+    mu, sigma = PO.horizon_moments([NaN, 1e-4], [1e-4 1e-5; 1e-5 1e-4], 21)
+    @test isnan(mu[1]) && isfinite(mu[2]) && isfinite(sigma[2, 2])
 end
 
 @testset "A compounded covariance with no square root gives the `NaN` estimate" begin
@@ -286,6 +329,14 @@ end
     @test all(isnan, pr.mu) && all(isnan, pr.sigma) && pr.horizon == 0.5
     q = prior(ph_fp(0.5; rsd = false), x, f)
     @test all(isfinite, q.mu) && all(isfinite, q.sigma) && q.horizon == 0.5
+    # The Bayesian posterior takes the same power, and its `mp` repairs it too.
+    sets = UniverseSets(; dict = Dict("nx" => ph_nx, "nf" => ["F1"]))
+    bbl(pdm) = prior(BayesianBlackLittermanPrior(; pe = ph_fp(0.5; rsd = false),
+                                                 mp = MatrixProcessing(; pdm = pdm),
+                                                 sets = sets, views = ph_view(0.5)), x, f)
+    low(p) = eigmin(Symmetric(p.sigma)) / eigmax(Symmetric(p.sigma))
+    @test low(bbl(nothing)) < -PHN * eps()
+    @test low(bbl(PositiveDefinite())) > -PHN * eps()
 end
 
 @testset "The augmented prior refuses two horizons" begin
@@ -311,8 +362,9 @@ end
 end
 
 @testset "Moments that do not compound are refused" begin
-    @test_throws DomainError PO.compounded_mean([0.01, -1.0], 5)
-    @test_throws DomainError PO.compounded_covariance([0.0], [0.0], fill(-1.5, 1, 1), 5)
+    @test_throws PO.SingularFitError PO.compounded_mean([0.01, -1.0], 5)
+    @test_throws PO.SingularFitError PO.compounded_covariance([0.0], [0.0],
+                                                              fill(-1.5, 1, 1), 5)
     # A `NaN` moment stays `NaN`.
     m, s = PO.compounded_moments([0.01, NaN], [1e-4 NaN; NaN NaN], 5)
     @test isfinite(m[1]) && isnan(m[2]) && isfinite(s[1]) && isnan(s[2, 2])
@@ -323,11 +375,61 @@ end
     p32 = prior(ph_fp(21), Float32.(PHX), Float32.(PHF))
     @test eltype(p32.mu) == Float32 && eltype(p32.sigma) == Float32
     @test isapprox(p32.sigma, prior(ph_fp(21), PHX, PHF).sigma; rtol = 1e-2)
-    # The lift refuses an asset moment that does not compound, and the prior passes the error
-    # on. It gives no `NaN` estimate for it. The mean of the first asset is near -1.5.
+    # The lift refuses an asset moment that does not compound, and the prior gives the `NaN`
+    # estimate. The mean of the first asset is near -1.5.
     X = copy(PHX)
     X[:, 1] .-= 1.5
-    @test_throws DomainError prior(ph_fp(21), X, PHF)
+    pr = @test_logs (:warn, r"loss of the whole investment") match_mode = :any prior(ph_fp(21),
+                                                                                     X, PHF)
+    @test all(isnan, pr.mu) && pr.horizon == 21
+    # A view over the horizon can state such a loss of a factor. A factor prior over these
+    # moments gives the `NaN` estimate, and a solve runs its fallback chain.
+    loss = LinearConstraintEstimator(; val = ["F1 == -3"])
+    bl = BlackLittermanPrior(; pe = ph_emp(21), views = loss, views_conf = [1 - 1e-6],
+                             sets = UniverseSets(; dict = Dict("nx" => ph_nf)))
+    @test prior(bl, PHF).mu[1] < -1
+    @test all(isnan, prior(FactorPrior(; pe = bl), PHX, PHF).mu)
+    bbl = BayesianBlackLittermanPrior(; pe = ph_fp(21), sets = ph_sets, views = loss,
+                                      views_conf = [1 - 1e-6])
+    @test_throws PO.SingularFitError prior(bbl, PHX, PHF)
+    rd = ReturnsResult(; nx = ph_nx, X = PHX, nf = ph_nf, F = PHF)
+    for pe in (FactorPrior(; pe = bl), bbl)
+        res = optimise(InverseVolatility(; pe = pe, fb = EqualWeighted()), rd)
+        @test res.w ≈ fill(1 / PHN, PHN)
+    end
+end
+
+@testset "The target of a moment measure describes one period" begin
+    # The returns that the target centres describe one period. The mean over the horizon put
+    # each return below the target, so the measure priced the target and not the dispersion.
+    w = fill(1 / PHN, PHN)
+    pr0 = prior(ph_emp(nothing), PHX)
+    for r in (LowOrderMoment(), LowOrderMoment(; moment = MeanAbsoluteDeviation()),
+              HighOrderMoment())
+        q = PO.factory(r, pr0)
+        @test q.mu === pr0.mu
+        for h in (21, 252)
+            p = PO.factory(r, prior(ph_emp(h), PHX))
+            @test isapprox(expected_risk(p, w, PHX), expected_risk(q, w, PHX); rtol = 1e-2)
+        end
+        # A stated target stays, over any prior.
+        @test PO.factory(PO.rebuild_struct(r, (; mu = 0.0)), prior(ph_emp(21), PHX)).mu ==
+              0.0
+    end
+    @test PO.one_period_mean(pr0) === pr0.mu
+    pr = prior(ph_emp(21), PHX)
+    @test PO.one_period_mean(pr) == PO.one_period_moments(pr)[1]
+    # The model of a solve centres on the same target.
+    slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                 check_sol = (; allow_local = true, allow_almost = true),
+                 settings = Dict("verbose" => false))
+    rd = ReturnsResult(; nx = ph_nx, X = PHX)
+    risk(h) = begin
+        opt = JuMPOptimiser(; pe = ph_emp(h), slv = slv)
+        x = optimise(MeanRisk(; r = LowOrderMoment(), opt = opt), rd).w
+        return expected_risk(PO.factory(LowOrderMoment(), pr0), x, PHX)
+    end
+    @test isapprox(risk(252), risk(nothing); rtol = 1e-3)
 end
 
 @testset "An estimate that prices no asset states its horizon" begin
@@ -495,6 +597,12 @@ end
             @test isapprox(sc.sigma[i, i], M * sc.f_pr.sigma * M' + Ds; rtol = 1e-8)
         end
     end
+    # A factor mean that does not compound to one period gives the `NaN` estimate.
+    low = CustomValueExpectedReturns(; val = -2.0)
+    bad = prior(CrossSectionalFactorPrior(; factors = fs,
+                                          pe = EmpiricalPrior(; me = low, horizon = 21)),
+                pan)
+    @test all(isnan, bad.mu) && bad.horizon == 21
 end
 
 @testset "The uncertainty of the mean grows with the horizon" begin

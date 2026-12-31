@@ -708,11 +708,11 @@ Under [`ScaledHorizonLift`](@ref), the function applies the two equations to the
  2. Take the ready factors of `f_mu` and `f_sigma` with [`ready_factor_mask`](@ref). Project the factor mean through the loadings to get `posterior_mu`. When a factor is not ready, take the product with [`support_product`](@ref), which reads the factor moments on the support of the loadings alone.
  3. Project the factor covariance through the loadings to get `posterior_sigma`, the systematic block, in the same way.
  4. Process `posterior_sigma` in place with [`sample_matrix_processing!`](@ref), under `mp`, `posterior_X` and `T`. The matrix is assembled from the factor moments, so the denoising step reads the count of the factor covariance, and not the number of rows of `posterior_X`.
- 5. Take the square root of `f_sigma` under `mtx_sqrt` with [`factor_covariance_root`](@ref), and multiply it by the loadings to get `posterior_csigma`. When a factor is not ready, take the square root of the block of the ready factors. Write it into the same block of a zero matrix. This reads the `f_sigma` that the caller passed, which step 4 does not change. An indefinite `f_sigma` has no square root. When the square root raises a [`SingularFitError`](@ref), warn with [`warn_no_asset_prior`](@ref) under `name` and `id`, and return `nothing`. The function takes the square root before steps 2 to 4, so it returns before their work.
+ 5. Take the square root of `f_sigma` under `mtx_sqrt` with [`factor_covariance_root`](@ref), and multiply it by the loadings to get `posterior_csigma`. When a factor is not ready, take the square root of the block of the ready factors. Write it into the same block of a zero matrix. This reads the `f_sigma` that the caller passed, which step 4 does not change. An indefinite `f_sigma` has no square root. When the square root or the factor moments of step 1 raise a [`SingularFitError`](@ref), warn with [`warn_no_asset_prior`](@ref) under `name` and `id`, and return `nothing`. The function takes the square root before steps 2 to 4, so it returns before their work.
  6. When `rsd` is `true`, take the reconstruction error `err = X - posterior_X`. Measure `esigma`, the column variances of `err`, with `ve`, through [`library_covariance_estimator`](@ref). Read the counts of those variances with [`variance_count`](@ref), and combine them with the `edof` of `rr` through [`residual_variance_counts`](@ref) to get `edof` and `ediv`. When this step raises a [`SingularFitError`](@ref), warn with [`warn_no_asset_prior`](@ref) under `name` and `id`, and return `nothing`. Rethrow every other error. Let `err_sigma` be the diagonal matrix of the variances that [`lift_residual`](@ref) gives. When `rsd` is `false`, `esigma` and `ediv` are `nothing`, and `edof` is the `edof` of `rr`.
  7. Under `rsd`, add `err_sigma` to `posterior_sigma`, and re-condition the sum with [`posdef!`](@ref) under the estimator that [`matrix_processing_posdef`](@ref) gives for `mp`. This is the only explicit [`posdef!`](@ref) call of the function. For a [`MatrixProcessing`](@ref) that estimator is `mp.pdm`, and it also acts on `posterior_sigma` inside step 4 when `:pdm` is a member of `mp.order`.
  8. Under `rsd`, append the columns of `sqrt.(err_sigma)` to `posterior_csigma`, so the factor also holds the block that step 7 added to the covariance.
- 9. Take the moments to the horizon with [`compounded_lift`](@ref), under the exponent of [`horizon_exponent`](@ref). When the compounded covariance has no square root, warn and return `nothing`, as in step 5. When `horizon` is `nothing`, this step changes nothing.
+ 9. Take the moments to the horizon with [`compounded_lift`](@ref), under the exponent of [`horizon_exponent`](@ref). When the asset moments do not compound, or the compounded covariance has no square root, warn and return `nothing`, as in step 5. When `horizon` is `nothing`, this step changes nothing.
 10. Reshape `posterior_csigma` to `length(posterior_mu)` columns and transpose it into `chol`. Return `mu`, `sigma`, `chol`, `esigma`, `edof` and `ediv`.
 
 # Arguments
@@ -736,7 +736,7 @@ Under [`ScaledHorizonLift`](@ref), the function applies the two equations to the
 # Validation
 
   - The rules of [`ready_factor_mask`](@ref) on `f_mu` and `f_sigma`.
-  - With a `horizon`, the rules of [`compounded_covariance`](@ref) under [`CompoundedHorizonLift`](@ref).
+  - With a `horizon`, moments that break a rule of [`compounded_covariance`](@ref) under [`CompoundedHorizonLift`](@ref) are not refused. The function returns `nothing` with a warning that names the cause.
   - Each asset of `rr` loads on ready factors alone, as [`determined_asset_mask`](@ref) states, or its moments are `NaN`. [`factor_determined_view`](@ref) keeps these assets. The function does not check it.
   - Residual variances that cannot fit the values of the window are not refused. They raise a [`SingularFitError`](@ref), and the function returns `nothing` with a warning that names the cause.
   - A factor covariance with no square root under `mtx_sqrt` is not refused either. [`matrix_square_root`](@ref) raises a [`SingularFitError`](@ref), and the function returns `nothing` with a warning that names the smallest eigenvalue.
@@ -770,13 +770,13 @@ function factor_lift(mp::AbstractMatrixProcessingEstimator,
     # The regression states its intercepts and its residuals over one period, so factor
     # moments at a horizon meet them at one period, or meet them times the horizon (#3249).
     b = lift_residual(horizon_lift, horizon, rr.b)
-    f_mu, f_sigma = compounded_moments(f_mu, f_sigma,
-                                       one_period_exponent(horizon_lift, horizon))
-    rdy = ready_factor_mask(f_mu, f_sigma)
-    # A factor covariance with no square root, such as an indefinite one, gives no lift, and
-    # the prior gives the `NaN` estimate, as for its residual variances (#2739).
-    Cf = try
-        factor_covariance_root(mtx_sqrt, f_sigma, rdy)
+    # Factor moments that do not compound to one period, or a factor covariance with no
+    # square root, such as an indefinite one, give no lift, and the prior gives the `NaN`
+    # estimate, as for its residual variances (#2739).
+    (f_mu, f_sigma), rdy, Cf = try
+        fm = compounded_moments(f_mu, f_sigma, one_period_exponent(horizon_lift, horizon))
+        fr = ready_factor_mask(fm...)
+        fm, fr, factor_covariance_root(mtx_sqrt, fm[2], fr)
     catch e
         if !(isa(e, SingularFitError))
             rethrow()

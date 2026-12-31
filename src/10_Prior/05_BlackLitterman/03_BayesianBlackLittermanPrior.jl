@@ -445,7 +445,7 @@ The estimator checks the width of ``\\mathbf{P}``. A precomputed [`BlackLitterma
  8. Solve `sigma_hat` against the sum of the two precision-weighted means. The result is `mu_hat`, the posterior factor mean ``\\bar{\\boldsymbol{\\Pi}}_f`` of the factors that step 7 keeps.
  9. Invert `sigma_hat` for the posterior factor covariance ``\\bar{\\mathbf{\\Sigma}}_f``. Build the posterior asset covariance `posterior_sigma` from it, the loadings and the covariance of the reduced prior, in the form with no inverse of `prior_sigma`. Build the posterior asset mean from the loadings and `mu_hat`, and add `rr.b`. When `prior_result` has a `horizon`, do this step over the period that `pe.horizon_lift` states, with the parts that [`lift_part`](@ref) picks.
 10. Process `posterior_sigma` in place with [`sample_matrix_processing!`](@ref), under `pe.mp`, `posterior_X` and the count of the covariance of the prior from [`moment_observation_count`](@ref). This step comes after the mean of step 9, so `pe.mp` does not change the mean.
-11. Take the two moments to the horizon of `prior_result` with [`compounded_mean`](@ref) and [`compounded_covariance`](@ref), and add `pe.rf` to the mean with [`apply_rf`](@ref). This is the one site that adds the rate.
+11. Take the two moments to the horizon of `prior_result` with [`repaired_compounded_moments`](@ref), which repairs the covariance under `pe.mp`, and add `pe.rf` to the mean with [`apply_rf`](@ref). This is the one site that adds the rate.
 12. Put the constant factors back into the pair of steps 8 and 9 with [`restore_constant_factors`](@ref), with the mean of step 7 and a zero variance. Process the covariance in place under `pe.f_mp`, the columns of `F` at the ready factors and the count of the factor covariance. Write the posterior factor pair back onto the whole factor axis with [`expand_moment`](@ref), with `NaN` at each factor that is not ready.
 13. Forward the factor block with [`forward_prior`](@ref). Replace `mu` and `sigma` with the posterior factor pair, and drop `chol`. Do not expand the block, because the reduction did not change the factor axis.
 14. Announce the departures once with [`announce_bl_departures`](@ref). [`investable_universe_names`](@ref) gives their names.
@@ -468,6 +468,7 @@ The estimator checks the width of ``\\mathbf{P}``. A precomputed [`BlackLitterma
   - If `pe.views` is a [`LinearConstraintEstimator`](@ref), `haskey(pe.sets.dict, pe.sets.tfkey)` and `length(pe.sets.dict[pe.sets.tfkey]) == size(F, 2)`, both through [`factor_universe`](@ref).
   - The prior result of `pe.pe` must carry a regression result when it prices an asset, through [`assert_prior_regression`](@ref).
   - That regression result must state no re-based Factor Family, through [`has_family_rebasis`](@ref). A re-basis makes `f_pr.sigma` singular, and steps 7 and 8 invert it.
+  - With a `horizon`, the rules of [`compounded_covariance`](@ref) on the prior moments and on the posterior. A view over the horizon can move a mean to a loss of the whole investment. The [`SingularFitError`](@ref) reaches the caller, and a solve of [`optimise`](@ref) runs its fallback chain.
 
 # Returns
 
@@ -656,9 +657,10 @@ function bbl_posterior(pe::BayesianBlackLittermanPrior, prior_result::AbstractPr
     sample_matrix_processing!(pe.mp, posterior_sigma, posterior_X,
                               moment_observation_count(prior_result, 2);
                               nx = asset_names_at(nx, imsk), kwargs...)
-    kh = horizon_exponent(hl, horizon)
-    posterior_sigma = compounded_covariance(posterior_mu, posterior_mu, posterior_sigma, kh)
-    posterior_mu = compounded_mean(posterior_mu, kh)
+    posterior_mu, posterior_sigma = repaired_compounded_moments(horizon_exponent(hl,
+                                                                                 horizon),
+                                                                pe.mp, posterior_mu,
+                                                                posterior_sigma)
     # `pe.rf` is applied here and only here (see [`apply_rf`](@ref)): once, on the asset
     # expected returns this estimator returns. The wrapped prior's moments are used as they
     # stand, so a rate that prior applied internally is left alone.

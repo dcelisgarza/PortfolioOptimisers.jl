@@ -39,7 +39,7 @@ The equality holds for `mu`, `sigma`, `X` and `eoc`, with and without a horizon,
  2. Resolve the fill limit against the coverage floor of the members with [`resolve_fill_limit`](@ref), as the batch method does, giving `fill_limit`.
  3. Drop the carried rows of a Shared Series gap with [`shared_series_buffer`](@ref), and read the rows that remain with [`sample_buffer`](@ref), giving `X`. Under the horizon method, take `log1p` of the rows, giving `Xl`.
  4. Read `mu` and `sigma` through [`read_member`](@ref), which refits a member that did not fold over `X`, or over `Xl` under the horizon method. The mean comes from [`mean_with_count`](@ref), with the count `T_mu` that its fit states. A member that it refits also takes the panel of [`buffer_asset_panel`](@ref) and the keywords of [`sample_buffer_fit_kwargs`](@ref). These give the implied volatilities with `ivpa`, the Exogenous Series and the timestamps, when the buffer records them. The batch verb gives the same data to both members. A covariance that it refits is the [`library_covariance_estimator`](@ref) of `pe.ce`, as in the batch verb. An [`ImpliedVolatility`](@ref) has no fold, so it is such a member. Refuse a window that covers no asset with [`assert_carry_covers_an_asset`](@ref), where the batch prior refuses it. The check reads the coverage record of `state`.
- 5. Under the horizon method, convert `mu` and `sigma` with [`horizon_moments`](@ref).
+ 5. Under the horizon method, convert `mu` and `sigma` with [`horizon_moments`](@ref). When a moment is outside the range of its element type, warn and return the `NaN` estimate, as the batch fit does.
  6. Cut the carried rows to `pe.max_scenarios` with [`scenario_window`](@ref), and copy them into a new matrix `Xs`, because the next fold writes into the storage of the buffer.
  7. Fill `Xs` with [`scenario_fill`](@ref), and build a [`LowOrderPrior`](@ref) whose `eoc` [`scenario_moment_counts`](@ref) reads from `T_mu` and the rows before the cut, the log-returns under a horizon.
  8. Record the observations of the buffer that step 3 dropped with [`shared_series_record`](@ref), and return the prior.
@@ -150,11 +150,12 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any, <:Any,
     shared = isa(pb.ce, AbstractCovarianceEstimator) ? (; strict = strict) : (;)
     # A robust member that cannot fit the values of the rows gives the `NaN` estimate, as the
     # batch fit does (#2647).
-    (mu, T_mu), sigma = try
-        read_member(mean_with_count, pb.me, Xl, pnl; kw..., kwargs...),
-        read_member(Statistics.cov, pb.ce, Xl, pnl;
-                    batch = library_covariance_estimator(pb.ce), shared = shared, kw...,
-                    kwargs...)
+    (mu, sigma), T_mu = try
+        mu_log, T_log = read_member(mean_with_count, pb.me, Xl, pnl; kw..., kwargs...)
+        sigma_log = read_member(Statistics.cov, pb.ce, Xl, pnl;
+                                batch = library_covariance_estimator(pb.ce),
+                                shared = shared, kw..., kwargs...)
+        horizon_moments(mu_log, sigma_log, pe.horizon), T_log
     catch err
         if !(isa(err, SingularFitError))
             rethrow()
@@ -165,7 +166,6 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any, <:Any,
         return shared_series_record(pr, state.buf)
     end
     assert_carry_covers_an_asset(pb.me, mu, pb.ce, sigma, state.cmsk)
-    mu, sigma = horizon_moments(mu, sigma, pe.horizon)
     Xs = Matrix(scenario_window(pe.max_scenarios, X))
     pr = LowOrderPrior(;
                        X = scenario_fill(Xs, mu, sigma, strict, fill_limit, state.named;

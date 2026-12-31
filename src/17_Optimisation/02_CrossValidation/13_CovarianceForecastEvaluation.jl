@@ -501,11 +501,10 @@ function prior_forecast_location(pe::FactorPrior, pr::AbstractPriorResult, ::Mat
     end
     c = prior_forecast_location(pe.pe, f_pr, F, nothing, nothing;
                                 robust_fit_keywords(robust_fits)...)
-    k = one_period_exponent(pe.horizon_lift, pr.horizon)
     return if c === f_pr.mu
         pr.mu
     else
-        factor_shifted_mean(k, pr.horizon, pr.mu, pr.rr.M, f_pr.mu, c)
+        factor_shifted_mean(pe.horizon_lift, pr.horizon, pr.mu, pr.rr.M, f_pr.mu, c)
     end
 end
 function prior_forecast_location(pe::Union{HighOrderPriorEstimator,

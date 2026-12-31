@@ -1,5 +1,5 @@
 ```@meta
-Description = "Empirical Prior, private API of PortfolioOptimisers.jl: show_fields, horizon_moments, compounded_mean, assert_compoundable_mean, compounded_covariance, …"
+Description = "Empirical Prior, private API of PortfolioOptimisers.jl: show_fields, horizon_moments, assert_finite_horizon, compounded_mean, assert_compoundable_mean, …"
 ```
 
 # Empirical Prior: private API
@@ -7,12 +7,15 @@ Description = "Empirical Prior, private API of PortfolioOptimisers.jl: show_fiel
 ```@docs
 PortfolioOptimisers.show_fields(pe::EmpiricalPrior)
 PortfolioOptimisers.horizon_moments
+PortfolioOptimisers.assert_finite_horizon
 PortfolioOptimisers.compounded_mean
 PortfolioOptimisers.assert_compoundable_mean
 PortfolioOptimisers.compounded_covariance
 PortfolioOptimisers.compounded_lift
+PortfolioOptimisers.repaired_compounded_moments
 PortfolioOptimisers.compounded_moments
 PortfolioOptimisers.one_period_moments
+PortfolioOptimisers.one_period_mean
 PortfolioOptimisers.one_period_prior
 PortfolioOptimisers.shifted_mean
 PortfolioOptimisers.factor_shifted_mean

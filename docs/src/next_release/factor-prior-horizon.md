@@ -16,4 +16,8 @@ Description = "A factor prior whose factor prior has a horizon gives asset momen
 
 **Entropy pooling and the calibration rules read one period.** The scenarios of a prior with a horizon describe one period. A `prior(...)` reference of an entropy pooling view, and each moment that a stage holds, now read the one-period image of the moments. Before, they read the moments over the horizon, so the solve raised, or moved the posterior by a large factor. A number in a view keeps its meaning. `RadialTailDecay` and the radius rules of a robust measure read the same image.
 
+**The target of a moment measure describes one period.** A `LowOrderMoment` and a `HighOrderMoment` with no `mu` take the mean of the prior as the target of the scenarios. Over a prior with a horizon, they now take its one-period image. Before, a mean over 252 periods stood beside returns of one period, so almost every return was below the target.
+
+**A horizon that has no value gives the `NaN` estimate.** Over a very long horizon a moment can be larger than the largest number of its type. `EmpiricalPrior` gave `Inf` with no message, and now it warns and prices no asset, so a solve runs its fallback chain. A view that moves a mean over the horizon to a loss of the whole investment does the same in a factor prior.
+
 **A factor attribution of a prior with a horizon describes one period.** Compounding is not additive, so the parts of a variance over `h` periods have no sum. `factor_attribution(w, pr)` takes the moments of `pr` to one period, and `ppy` scales the answer as before. The share of the residual no longer goes to zero with the horizon.

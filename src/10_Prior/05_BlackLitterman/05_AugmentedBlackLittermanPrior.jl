@@ -547,8 +547,7 @@ function joint_constant_view_update(pe::AugmentedBlackLittermanPrior,
     f_mu = mu[(N + 1):end]
     f_blp, new_f_mu = constant_view_update(f_mv, f_blp, f_mu, pe.f_constant, pe.sets,
                                            :tfkey; msk = f_msk, strict = strict)
-    k = one_period_exponent(pe.horizon_lift, horizon)
-    a_mu = factor_shifted_mean(k, horizon, view(mu, 1:N), M, f_mu, new_f_mu)
+    a_mu = factor_shifted_mean(pe.horizon_lift, horizon, view(mu, 1:N), M, f_mu, new_f_mu)
     a_blp, a_mu = constant_view_update(a_mv, a_blp, a_mu, pe.a_constant, pe.sets;
                                        msk = a_msk, strict = strict)
     return a_blp, f_blp, vcat(a_mu, new_f_mu)
@@ -581,6 +580,7 @@ When `pe.tau` is `nothing`, the blending parameter is `1/T`, where `T` is the sm
   - If `pe.a_views` is a [`LinearConstraintEstimator`](@ref), `length(pe.sets.dict[pe.sets.xkey]) == size(X, 2)`.
   - If `pe.f_views` is a [`LinearConstraintEstimator`](@ref), `haskey(pe.sets.dict, pe.sets.tfkey)` and `length(pe.sets.dict[pe.sets.tfkey]) == size(F, 2)`, both through [`factor_universe`](@ref).
   - `pe.a_pe` and `pe.f_pe` state the same `horizon`. Raises an `ArgumentError` otherwise, because the joint covariance of two horizons describes neither.
+  - With a `horizon`, the rules of [`compounded_covariance`](@ref) on the prior moments. The [`SingularFitError`](@ref) reaches the caller, and a solve of [`optimise`](@ref) runs its fallback chain.
 
 `pe.w` has no named check. When `pe.l` is set, a `pe.w` with a length other than `size(X, 2)` raises a bare `DimensionMismatch` from the product in [`equilibrium_mu`](@ref). When `pe.l` is `nothing`, no step reads `pe.w`.
 
