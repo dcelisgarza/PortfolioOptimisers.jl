@@ -78,7 +78,7 @@ function set_threshold_constraints!(model::JuMP.Model, sp::AbstractMIPSpace,
     # gives a position the number of another one, with no error.
     @argcheck(all(t -> isnothing(t) || isa(t.val, Number) || length(t.val) == length(wx),
                   (lt, st)),
-              DimensionMismatch("a threshold has one number, or one number for each of the $(length(wx)) positions that it limits. A position is an asset, or a row of the selection matrix for a sub-group threshold"))
+              DimensionMismatch("a threshold has one number, or one number for each of the $(length(wx)) positions that it limits. A position is an asset, or a row of the selection matrix for a sub-group threshold. A cluster or a fold can remove a sub-group, and a `Threshold` states no names: state the numbers as a ThresholdEstimator whose `key` lists the sub-groups, such as `key = \"ux_sector\"`, and state the selection matrix as an AssetSetsMatrixEstimator. A selection matrix that is a matrix of numbers keeps the row of a removed sub-group"))
     sc = get_constraint_scale(model)
     g = held(ind)
     il = findall(!, ind.sht)

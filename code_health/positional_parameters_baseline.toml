@@ -57,6 +57,7 @@ FeatureDistance = { 2 = ["collapse"], 4 = ["ape"] }
 FollowTheLeader = { 2 = ["opt"] }
 FourthMoment = { 1 = ["deviation"] }
 FractionOf = { 2 = ["rounding"] }
+GainTail = { 1 = ["r"] }
 GeneralCovariance = { 1 = ["ce"], 3 = ["cache"] }
 GenericValueatRiskRange = { 2 = ["loss"], 3 = ["gain"] }
 GeodesicShrinkageCovariance = { 5 = ["cache"] }

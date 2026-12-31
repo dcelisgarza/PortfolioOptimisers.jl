@@ -12,9 +12,6 @@ VecLcE_Lc
 LcE_Lc_VecLcE_Lc
 get_linear_constraints(lcs::PR_VecPR, sets::UniverseSets, key::Option{<:AbstractString} = nothing; datatype::DataType = Float64, strict::Bool = false, rr::Option{<:RowBasis} = nothing)
 constraint_row_universe
-constraint_row_length
-constraint_row_term
-add_constraint_row_term!
 report_unresolved_names
 pair_names_pattern
 surviving_pair_positions

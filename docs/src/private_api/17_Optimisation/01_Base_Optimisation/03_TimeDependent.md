@@ -28,6 +28,7 @@ assert_schedule_slot_fold_count
 time_dependent_entries
 schedule_reads_previous_weights
 schedule_tree_fields
+map_schedule_values
 time_dependent_reset_value
 assert_time_dependent_optimiser
 assert_time_dependent_fold_count(::OptE_Opt, ::Integer, ::Bool = true)

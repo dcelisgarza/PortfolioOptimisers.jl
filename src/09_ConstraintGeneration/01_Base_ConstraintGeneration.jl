@@ -131,7 +131,7 @@ $(DocStringExtensions.FIELDS)
 
     ConstraintBasis(;
         M::MatNum,
-        nx::VecStr,
+        nx::VecStr_TupStr,
         axis::AbstractString,
         key::AbstractString
     ) -> ConstraintBasis
@@ -177,14 +177,14 @@ PortfolioOptimisers.ConstraintBasis
     $(field_dict[:cb_key])
     """
     key
-    function ConstraintBasis(M::MatNum, nx::VecStr, axis::AbstractString,
+    function ConstraintBasis(M::MatNum, nx::VecStr_TupStr, axis::AbstractString,
                              key::AbstractString)
         @argcheck(size(M, 2) == length(nx),
                   DimensionMismatch("a change of basis holds one column of M for each of its names, and size(M, 2) ($(size(M, 2))) is not length(nx) ($(length(nx)))"))
         return new{typeof(M), typeof(nx), typeof(axis), typeof(key)}(M, nx, axis, key)
     end
 end
-function ConstraintBasis(; M::MatNum, nx::VecStr, axis::AbstractString,
+function ConstraintBasis(; M::MatNum, nx::VecStr_TupStr, axis::AbstractString,
                          key::AbstractString)::ConstraintBasis
     return ConstraintBasis(M, nx, axis, key)
 end
@@ -200,6 +200,131 @@ Alias for the values that a row of a linear constraint can be re-based through. 
   - [`get_linear_constraints`](@ref)
 """
 const RowBasis = Union{AbstractLoadingsRegressionResult, ConstraintBasis}
+"""
+    constraint_row_length(rr, nx::VecStr_TupStr) -> Int
+
+Return the length of an assembled constraint row.
+
+Without a re-basis, the length is the size of the universe that the names resolve against. With a re-basis, it is the number of assets that the loadings project onto. The assembly of the row applies the projection and gives an ordinary asset-space row.
+
+# Algorithm
+
+The method that Julia selects is the algorithm, and the re-basis selects it.
+
+ 1. When `rr` is `nothing`, return the length of `nx`, the universe the names resolve against.
+ 2. When `rr` is a [`RowBasis`](@ref), return the number of rows of `rr.M`, which is the number of assets the basis projects onto.
+
+# Arguments
+
+  - `rr`: Loadings to re-base through, or `nothing` for an ordinary asset-space row.
+  - `nx`: The universe the names resolve against.
+
+# Returns
+
+  - `N::Int`: The number of entries one assembled row has.
+
+# Related
+
+  - [`get_linear_constraints`](@ref)
+  - [`constraint_row_term`](@ref)
+"""
+function constraint_row_length(::Nothing, nx::VecStr_TupStr)::Int
+    return length(nx)
+end
+function constraint_row_length(rr::RowBasis, ::VecStr_TupStr)::Int
+    return size(rr.M, 1)
+end
+"""
+    constraint_row_term(::Nothing, Ai, c)
+    constraint_row_term(rr::RowBasis, Ai, c)
+
+Return the contribution of one matched variable to a constraint row.
+
+Without a re-basis, the contribution is the indicator `Ai` times the coefficient `c`. With a re-basis, it is the sum of the columns of the loadings that `Ai` selects, times `c`. The function sums the columns and does not take only the first match. A duplicated name in a factor universe thus contributes every column with that name, as a duplicated asset name does on the asset path.
+
+The function reads `rr.M` and never `rr.L`. The columns of `M` are the named original factors, and a constraint must use names that a user can write in an equation. Risk decomposition reads `L` instead.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\boldsymbol{a}^\\intercal \\boldsymbol{w}_f &= \\boldsymbol{a}^\\intercal \\mathbf{M}^\\intercal \\boldsymbol{w}_a = (\\mathbf{M} \\boldsymbol{a})^\\intercal \\boldsymbol{w}_a\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\boldsymbol{a}``: A constraint row written in factor names.
+  - ``\\boldsymbol{w}_f``: The factor weights that row is written against.
+  - ``\\boldsymbol{w}_a``: The asset weights the optimiser holds.
+  - ``\\mathbf{M}``: The factor loadings, one column per named factor and one row per asset.
+
+The identity lets a row written in factor names bind the asset weights with no change of variables. The re-based row is an ordinary asset-space row over ``\\boldsymbol{w}_a``.
+
+# Algorithm
+
+The method that Julia selects is the algorithm, and the re-basis selects it.
+
+ 1. When `rr` is `nothing`, return `Ai` times `c`, one entry per name of the universe.
+ 2. When `rr` is a [`RowBasis`](@ref), sum the columns of `rr.M` that `Ai` selects, multiply the sum by `c`, and return it. The value has one entry per asset, whatever names the row uses.
+
+# Arguments
+
+  - `rr`: Loadings to re-base through, or `nothing` for an ordinary asset-space row.
+  - `Ai`: The indicator of the matched name over the universe the names resolve against.
+  - `c`: The coefficient the matched name carries.
+
+# Returns
+
+  - The contribution of this term to the row, of the length [`constraint_row_length`](@ref) gives.
+
+# Related
+
+  - [`get_linear_constraints`](@ref)
+  - [`ExposureConstraintEstimator`](@ref)
+  - [`constraint_row_length`](@ref)
+"""
+function constraint_row_term(::Nothing, Ai, c)
+    return Ai * c
+end
+function constraint_row_term(rr::RowBasis, Ai, c)
+    return vec(sum(view(rr.M, :, Ai); dims = 2)) * c
+end
+"""
+    add_constraint_row_term!(At::VecNum, Sa::VecNum, nt::VecInt, term::VecNum) -> Nothing
+
+Add one term to a constraint row, with the two values that show whether an entry is round-off.
+
+[`zero_round_off_sum`](@ref) reads the two values after the last term, and sets an entry whose terms cancel to zero. A row holds many zeros in each term, so the function skips them.
+
+# Arguments
+
+  - `At`: The row, the sum of the terms.
+  - `Sa`: The sum of the absolute values of the terms of each entry.
+  - `nt`: The number of nonzero terms of each entry.
+  - `term`: The term, one entry for each entry of the row.
+
+# Returns
+
+  - `nothing`: The function changes `At`, `Sa` and `nt` in place.
+
+# Related
+
+  - [`constraint_row_term`](@ref)
+  - [`zero_round_off_sum`](@ref)
+  - [`get_linear_constraints`](@ref)
+  - [`get_black_litterman_views`](@ref)
+"""
+function add_constraint_row_term!(At::VecNum, Sa::VecNum, nt::VecInt, term::VecNum)::Nothing
+    for (i, x) in pairs(term)
+        if !iszero(x)
+            At[i] += x
+            Sa[i] += abs(x)
+            nt[i] += 1
+        end
+    end
+    return nothing
+end
 """
     const ComparisonOperator = Union{typeof(==), typeof(<=), typeof(>=)}
 
@@ -280,11 +405,11 @@ function comparison_sign_ineq_flag(op::AbstractString)::Tuple{Int, Bool}
     end
 end
 """
-    resolve_axis_name(name, nx::AbstractVector, sdict::AbstractDict) -> Option{Vector}
+    resolve_axis_name(name, nx::Union{AbstractVector, Tuple}, sdict::AbstractDict) -> Option{Vector}
 
 Resolve one name against an axis. An entry of the axis resolves to itself, a key of `sdict` resolves to its members, and an unknown name gives `nothing`.
 
-Weight bounds, fees and the other inputs of [`estimator_to_val`](@ref) use this order, asset first and then group. A linear constraint and a view read the dictionary first, in [`replace_group_by_assets`](@ref). The two orders agree on each axis that a [`UniverseSets`](@ref) declares, because [`assert_sets_names`](@ref) refuses a group with the name of an asset.
+Each input that states names uses this order, the list first and then the dictionary. Weight bounds, fees and the other inputs of [`estimator_to_val`](@ref) read it here. A linear constraint and a Black-Litterman view read it in [`replace_group_by_assets`](@ref). The order decides only for the list that a stated `key` names, such as the `key` of a [`LinearConstraintEstimator`](@ref). A constraint on a [`DependencySpace`](@ref) with no `key` reads the dictionary first. On each axis that a [`UniverseSets`](@ref) declares, [`assert_sets_names`](@ref) refuses a group with the name of an entry.
 
 The caller diagnoses `nothing`, because each caller suggests names from a different pool. The member vector is a copy. `sdict` is the dictionary of the [`UniverseSets`](@ref) of the caller. The removal of duplicates must not change it, because folds and optimisers reuse it as configuration.
 
@@ -337,12 +462,38 @@ true
   - [`assert_sets_names`](@ref)
   - [`UniverseSets`](@ref)
 """
-function resolve_axis_name(name, nx::AbstractVector, sdict::AbstractDict)
+function resolve_axis_name(name, nx::Union{AbstractVector, Tuple}, sdict::AbstractDict)
     if name in nx
         return [name]
     end
     members = get(sdict, name, nothing)
     return isnothing(members) ? nothing : unique(members)
+end
+"""
+    group_members(name, nx::Union{AbstractVector, Tuple}, sdict::AbstractDict)
+        -> Option{Union{AbstractVector, Tuple}}
+
+Give the members of the group that `name` states in a row, or `nothing` when `name` is not a group there.
+
+The order is that of [`resolve_axis_name`](@ref), the list first and then the dictionary. This function returns the list of the caller, with each entry that it repeats.
+
+# Arguments
+
+  - `name`: The name.
+  - `nx`: The names of the columns of the row.
+  - `sdict`: The [`UniverseSets`](@ref) dictionary.
+
+# Returns
+
+  - `members`: The list under `name`, or `nothing` when `nx` holds `name` or when `sdict` does not.
+
+# Related
+
+  - [`resolve_axis_name`](@ref)
+  - [`replace_group_by_assets`](@ref)
+"""
+function group_members(name, nx::Union{AbstractVector, Tuple}, sdict::AbstractDict)
+    return name in nx ? nothing : get(sdict, name, nothing)
 end
 """
     SETS_KEY_DEFAULTS
@@ -399,7 +550,7 @@ end
 
 Assert that each name of a [`UniverseSets`](@ref) has one meaning.
 
-A weight bound reads the axis first, and a linear constraint or a view reads the dictionary first. A name that an asset and a group share means the asset in the first case and the group in the second. The meaning can also change between folds, when the asset leaves the universe.
+An input reads the axis first and the dictionary second, see [`resolve_axis_name`](@ref). A name that an asset and a group share means the asset while the asset is in the universe. It means the group after the asset leaves, so the meaning changes between two folds. A `prior(...)` reference of an entropy pooling view reads the dictionary alone, so it means the group in each fold.
 
 # Algorithm
 
@@ -431,13 +582,178 @@ function assert_sets_names(dict::AbstractDict, ks::NamedTuple)::Nothing
     prefixes = Base.front(values(ks))
     holds_names(k) = k == ks.nikey || any(p -> startswith(k, p), prefixes)
     for k in Iterators.filter(holds_names, keys(dict))
-        assert_names_not_reserved(dict[k], k, ks)
+        assert_names_not_reserved(names_vector(dict[k]), k, ks)
     end
     for k in Iterators.filter(in(keys(dict)), (ks.xkey, ks.tfkey, ks.cfkey, ks.nikey))
-        assert_axis_names_free(dict, dict[k], k)
+        assert_axis_names_free(dict, names_vector(dict[k]), k)
     end
     assert_unique_entry_groups(dict, ks)
     return nothing
+end
+"""
+    names_vector(names::AbstractVector) -> AbstractVector
+    names_vector(names::Tuple) -> Vector
+
+Give a list of a [`UniverseSets`](@ref) as a vector, for a calculation that needs an array.
+
+A list can be a vector or a tuple, and the sets keep the form of the user. A reader that indexes, compares or broadcasts the list reads it through this function. A vector comes back as itself, with no copy. A tuple gives a new vector, which the reader does not write into the sets.
+
+# Arguments
+
+  - `names`: The list.
+
+# Returns
+
+  - `names::AbstractVector`: The entries of the list, in their order.
+
+# Related
+
+  - [`same_form`](@ref)
+  - [`UniverseSets`](@ref)
+"""
+function names_vector(names::AbstractVector)
+    return names
+end
+function names_vector(names::Tuple)
+    return collect(names)
+end
+"""
+    same_form(names::AbstractVector, cut::AbstractVector) -> AbstractVector
+    same_form(names::Tuple, cut::AbstractVector) -> Tuple
+
+Give the entries `cut` of the list `names` in the form of `names`.
+
+[`port_opt_view`](@ref) cuts each list of a [`UniverseSets`](@ref) that has one entry for each asset. The view of a vector stays a vector, and the view of a tuple stays a tuple.
+
+# Arguments
+
+  - `names`: The list of the user.
+  - `cut`: The entries that remain.
+
+# Returns
+
+  - `cut`: The entries that remain, as a vector or as a tuple.
+
+# Related
+
+  - [`names_vector`](@ref)
+  - [`port_opt_view`](@ref)
+"""
+function same_form(::AbstractVector, cut::AbstractVector)
+    return cut
+end
+function same_form(::Tuple, cut::AbstractVector)
+    return Tuple(cut)
+end
+"""
+    open_length(::Type{T}) -> Type
+
+Give the type of a list of a dictionary, with no length for a tuple.
+
+The type of a tuple holds its length, and the type of a [`UniverseSets`](@ref) holds the value type of its dictionary. With a length in that type, each cluster size gives an optimiser of another type, and Julia compiles the whole problem again for it. The type join of two tuples of different lengths still holds the shorter length.
+
+# Arguments
+
+  - `T`: The type of a list, or the type of the lists of a dictionary.
+
+# Returns
+
+  - `T::Type`: `Tuple{Vararg{E}}` for a tuple whose entries have the element type `E`, and `T` otherwise.
+
+# Related
+
+  - [`open_lists`](@ref)
+  - [`port_opt_view`](@ref)
+"""
+function open_length(::Type{T}) where {T}
+    return T
+end
+function open_length(::Type{T}) where {T <: Tuple}
+    return Tuple{Vararg{eltype(T)}}
+end
+"""
+    open_lists(dict::AbstractDict) -> AbstractDict
+
+Give a dictionary of lists whose value type holds no length of a tuple.
+
+The value type of a dictionary whose lists are all tuples holds the length of the shortest one. The function then copies the entries into a dictionary with the value type of [`open_length`](@ref). The lists stay the same objects. Each other dictionary comes back as itself.
+
+# Arguments
+
+  - `dict`: The dictionary of a [`UniverseSets`](@ref).
+
+# Returns
+
+  - `dict::AbstractDict`: The dictionary, or the copy with the open value type.
+
+# Related
+
+  - [`open_length`](@ref)
+  - [`UniverseSets`](@ref)
+"""
+function open_lists(dict::AbstractDict)
+    return dict
+end
+function open_lists(dict::AbstractDict{K, V}) where {K, V <: Tuple}
+    O = open_length(V)
+    return O === V ? dict : merge!(empty(dict, K, O), dict)
+end
+"""
+    viewed_lists(f, dict::AbstractDict{<:Any, <:AbstractVector}, ks) -> AbstractVector
+    viewed_lists(f, dict::AbstractDict, ks) -> Vector{Any}
+
+Give the lists `f(k)` for the keys `ks` of a dictionary.
+
+When each list of `dict` is a vector, Julia infers the type of the views. In a dictionary that can hold a tuple, the function collects the lists as `Any`. The type of a tuple holds its length, and Julia compiles a typed collection again for each length. For 400 names, that compilation takes about 0.8 s.
+
+# Arguments
+
+  - `f`: The function that gives the list of a key.
+  - `dict`: The dictionary of a [`UniverseSets`](@ref). Its value type selects the method.
+  - `ks`: The keys.
+
+# Returns
+
+  - `vs::AbstractVector`: The lists, in the order of `ks`.
+
+# Related
+
+  - [`joined_list_type`](@ref)
+  - [`port_opt_view`](@ref)
+"""
+function viewed_lists(f, ::AbstractDict{<:Any, <:AbstractVector}, ks)
+    return [f(k) for k in ks]
+end
+function viewed_lists(f, ::AbstractDict, ks)
+    return Any[f(k) for k in ks]
+end
+"""
+    joined_list_type(vs::AbstractVector) -> Type
+    joined_list_type(vs::Vector{Any}) -> Type
+
+Give the value type of a dictionary that holds the lists of [`viewed_lists`](@ref).
+
+It is the type join of the lists, with no length of a tuple, see [`open_length`](@ref). A typed collection has the join as its element type.
+
+# Arguments
+
+  - `vs`: The lists.
+
+# Returns
+
+  - `T::Type`: The value type.
+
+# Related
+
+  - [`viewed_lists`](@ref)
+  - [`open_length`](@ref)
+  - [`port_opt_view`](@ref)
+"""
+function joined_list_type(vs::AbstractVector)
+    return eltype(vs)
+end
+function joined_list_type(vs::Vector{Any})
+    return mapreduce(open_length ∘ typeof, typejoin, vs)
 end
 """
     assert_names_not_reserved(names, key::AbstractString, ks::NamedTuple) -> Nothing
@@ -522,7 +838,7 @@ function assert_axis_names_free(dict::AbstractDict, names, key::AbstractString):
     for nm in names
         @argcheck(!haskey(dict, nm) ||
                   (length(dict[nm]) == 1 && isequal(only(dict[nm]), nm)),
-                  ArgumentError("`$nm` is a name on the axis `$key` of the UniverseSets, and it is also a key of `dict`. One name would then have two meanings: a weight bound would read the entry of the axis, and a linear constraint or a view would read the list under the key. Give the group another name, for example `$(nm)_group`. If `$nm` is the label of a Factor Family, rename the family."))
+                  ArgumentError("`$nm` is a name on the axis `$key` of the UniverseSets, and it is also a key of `dict`. One name would then have two meanings: a constraint reads the entry of the axis, and it reads the list under the key after that entry leaves the axis. Give the group another name, for example `$(nm)_group`. If `$nm` is the label of a Factor Family, rename the family."))
     end
     return nothing
 end
@@ -576,7 +892,7 @@ function assert_unique_entry_groups(dict::AbstractDict, ks::NamedTuple)::Nothing
     prefixes = (ks.xkey => ks.uxkey, ks.tfkey => ks.utfkey, ks.cfkey => ks.ucfkey)
     for (p, u) in prefixes, k in Iterators.filter(startswith(u), keys(dict))
         part = p * chopprefix(k, u)
-        group, entries = dict[k], unique(dict[part])
+        group, entries = names_vector(dict[k]), unique(names_vector(dict[part]))
         # `entries` holds no entry twice, so with equal lengths the group holds none twice.
         @argcheck(length(group) == length(entries) && isempty(setdiff(entries, group)),
                   ArgumentError("the unique-entry group `$k` does not list each entry of its partition `$part` once. It lacks an entry, repeats one, or names one that the partition does not have. Got\ndict[$k] => $group\nunique(dict[$part]) => $entries\nWrite the entries of `unique(dict[\"$part\"])`, in any order, or give a plain group a name that does not start with `$u`."))
@@ -613,13 +929,46 @@ function assert_non_investable_axis(dict::AbstractDict, xkey::AbstractString,
     if !haskey(dict, nikey)
         return nothing
     end
-    ni = dict[nikey]
+    ni = names_vector(dict[nikey])
     @argcheck(allunique(ni),
               ArgumentError("the non-investable axis `$nikey` names an asset twice. A departure happens once, so a repeated name would price one forced exit more than once: deduplicate `dict[$nikey]`."))
     # `isdisjoint` over two untyped values leads JET into `Transducers` (issue #1341).
-    both = intersect(ni, dict[xkey])
+    both = intersect(ni, names_vector(dict[xkey]))
     @argcheck(isempty(both),
               ArgumentError("$(length(both)) name(s) are on both the asset universe `$xkey` and the non-investable axis `$nikey`. An asset is investable or it is not, and a name on both would be priced twice, once as a holding and once as a forced exit: remove it from whichever axis it does not belong to."))
+    return nothing
+end
+"""
+    assert_positional_values(val::VecNum, dict::AbstractDict, key::AbstractString) -> Nothing
+
+Assert that a vector of numbers has one number for each entry of the list under `key`.
+
+Such a vector states no names, so it follows no change of the list. A cluster or a fold can hold fewer entries, and the message then tells the caller to state each number with its name.
+
+# Arguments
+
+  - `val`: The numbers, in the order of the list.
+  - `dict`: The [`UniverseSets`](@ref) dictionary.
+  - `key`: The key of the list.
+
+# Validation
+
+  - `length(val) == length(dict[key])`. Raises a `DimensionMismatch`.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`estimator_to_val`](@ref)
+  - [`subgroup_values_view`](@ref)
+"""
+function assert_positional_values(val::VecNum, dict::AbstractDict,
+                                  key::AbstractString)::Nothing
+    N = length(dict[key])
+    @argcheck(length(val) == N,
+              DimensionMismatch("a vector states one number for each of the $N entries under the key `$key` of the UniverseSets, in their order, and it has $(length(val)). State each number with its name, as `[\"<entry>\" => <number>, …]`, and the numbers follow the list when a cluster or a fold removes entries."))
     return nothing
 end
 """
