@@ -1164,7 +1164,7 @@ The fit and the call with no data of the carry fold reach it through [`cross_sec
 
 # Returns
 
-  - `pr::LowOrderPrior`: The prior on the full asset universe, as [`prior`](@ref) states it. It is the `NaN` estimate when the factor prior determines no asset, or when no asset is investable at the latest observation. It is also the `NaN` estimate when a block of the lift has no square root, or when a moment has no value over one period or over the horizon, as [`compounded_covariance`](@ref) states.
+  - `pr::LowOrderPrior`: The prior on the full asset universe, as [`prior`](@ref) states it. It is the `NaN` estimate when the factor prior determines no asset, or when no asset is investable at the latest observation. It is also the `NaN` estimate when a block of the lift has no square root. A moment with no value over one period or over the horizon gives it too, as [`compounded_covariance`](@ref) states.
 
 # Related
 

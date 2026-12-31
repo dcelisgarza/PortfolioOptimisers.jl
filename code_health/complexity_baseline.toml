@@ -347,7 +347,7 @@ commit = "97aac5ac8a"
 "src/15_Tracking.jl" = { cyc = 4, cog = 5, arg = 3, macros = ["@propagatable"] }
 "src/16_RiskMeasures/01_Base_RiskMeasures.jl" = { cyc = 6, cog = 12, arg = 7, macros = [] }
 "src/16_RiskMeasures/02_Variance.jl" = { cyc = 3, cog = 3, arg = 6, macros = ["@propagatable"] }
-"src/16_RiskMeasures/03_MomentRiskMeasures.jl" = { cyc = 3, cog = 2, arg = 5, macros = ["@propagatable"] }
+"src/16_RiskMeasures/03_MomentRiskMeasures.jl" = { cyc = 3, cog = 3, arg = 5, macros = ["@propagatable"] }
 "src/16_RiskMeasures/04_Kurtosis.jl" = { cyc = 3, cog = 2, arg = 5, macros = [] }
 "src/16_RiskMeasures/05_NegativeSkewness.jl" = { cyc = 4, cog = 6, arg = 7, macros = [] }
 "src/16_RiskMeasures/06_XatRisk/01_XatRisk.jl" = { cyc = 5, cog = 4, arg = 6, macros = ["@propagatable"] }

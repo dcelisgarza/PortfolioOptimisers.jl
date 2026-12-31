@@ -1172,7 +1172,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Create a [`LowOrderMoment`](@ref) whose observation weights and `mu` come from the measure, or from the prior result `pr` where the measure states none.
 
-A measure whose `mu` is `nothing` takes `pr.mu`, or its one-period image when `pr` states a `horizon`, because the returns that the target centres describe one period. So after this method its Moment Target is the expected portfolio return of the prior, net of the mean fee per period. Before it, the target is the mean of the data that the functor reads. The two agree when `pr.mu` is the observation mean of `pr.X` under the same weights.
+A measure whose `mu` is `nothing` takes `pr.mu`, or its one-period image when `pr` states a `horizon`. The returns that the target centres describe one period. After this method the Moment Target is the expected portfolio return of the prior, net of the mean fee per period. Before it, the target is the mean of the data that the functor reads. The two agree when `pr.mu` is the observation mean of `pr.X` under the same weights.
 
 # Algorithm
 
@@ -1243,7 +1243,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Create a [`HighOrderMoment`](@ref) whose observation weights and `mu` come from the measure, or from the prior result `pr` where the measure states none.
 
-A measure whose `mu` is `nothing` takes `pr.mu`, or its one-period image when `pr` states a `horizon`, because the returns that the target centres describe one period. So after this method its Moment Target is the expected portfolio return of the prior, net of the mean fee per period.
+A measure whose `mu` is `nothing` takes `pr.mu`, or its one-period image when `pr` states a `horizon`. The returns that the target centres describe one period. After this method the Moment Target is the expected portfolio return of the prior, net of the mean fee per period.
 
 # Algorithm
 

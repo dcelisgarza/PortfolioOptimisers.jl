@@ -633,7 +633,7 @@ end
 
 Check that each mean of `mu` compounds, which needs a mean gross return above zero.
 
-The views of a prior over a horizon can move a mean to a loss of the whole investment, and the cause is then a value of the window. So the error is the one that a prior and a solve catch: a [`FactorPrior`](@ref) gives the `NaN` estimate, and a solve of [`optimise`](@ref) runs its fallback chain.
+The views of a prior over a horizon can move a mean to a loss of the whole investment. The cause is then a value of the window. A prior and a solve catch this error. A [`FactorPrior`](@ref) gives the `NaN` estimate, and a solve of [`optimise`](@ref) runs its fallback chain.
 
 # Arguments
 
@@ -683,7 +683,7 @@ Where:
 
 The second form does not subtract two numbers of near size, so a small covariance keeps its digits. For an integer ``k`` the map keeps a positive semidefinite matrix positive semidefinite. It is a sum of elementwise products of such matrices.
 
-The function writes ``g_{ij}^{k}`` as the product of the power of each asset, ``(1 + \\mu_{a, i})^{k} (1 + \\mu_{b, j})^{k}``. A power multiplies the rounding error of its base by ``k``. In this form that error scales a whole row and the matching column, so it moves no eigenvalue below zero. The power of the rounded product ``g_{ij}`` has an error of its own at each entry, and it made a covariance of low rank indefinite at a long horizon.
+The function writes ``g_{ij}^{k}`` as the product of the power of each asset, ``(1 + \\mu_{a, i})^{k} (1 + \\mu_{b, j})^{k}``. A power multiplies the rounding error of its base by ``k``. In this form that error scales a whole row and the matching column, so it moves no eigenvalue below zero. The power of the rounded product ``g_{ij}`` has an error of its own at each entry. It made a covariance of low rank indefinite at a long horizon.
 
 # Arguments
 
@@ -787,7 +787,7 @@ end
 
 Gives the one-period image of the asset mean of a prior result.
 
-It is the first answer of [`one_period_moments`](@ref), for a reader that puts the mean alone beside the scenarios, such as the Moment Target of a [`LowOrderMoment`](@ref).
+It is the first answer of [`one_period_moments`](@ref). A reader that puts the mean alone beside the scenarios takes it, such as the Moment Target of a [`LowOrderMoment`](@ref).
 
 # Arguments
 
