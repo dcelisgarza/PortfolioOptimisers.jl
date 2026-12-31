@@ -791,3 +791,67 @@ undeclared type (the 2026-08-17 amendment above), and the census at the end of
 ships and asserts that each declares. What the census cannot catch is a declaration that is present
 and wrong, which is what this amendment corrects; that failure mode needs a per-type assertion, and
 the file now carries one for `OpinionPoolingPrior`.
+
+## Amendment (2026-12-31): the lift knows the horizon of the factor moments (#3249)
+
+`EmpiricalPrior(; horizon = h)` states moments of the returns compounded over `h` periods. A factor
+prior read them as if they described one period. Its intercept and its residual variance stayed over
+one period, so the variance of an asset was 0.30 of the correct one at `h = 252`, and its mean was
+off by up to 0.15, on a sample whose residual holds two thirds of the variance.
+
+1. **Two rules, one family.** `AbstractHorizonLift` holds `CompoundedHorizonLift`, the default, and
+   `ScaledHorizonLift`. Each factor prior holds the rule in the field `horizon_lift`. The maintainer
+   ruled the two types and the default on 2026-12-30.
+2. **The exact form compounds after the lift.** The rule takes the factor moments to one period,
+   lifts them there with the intercept and the residual block, and compounds the asset moments:
+   `1 + mu_h = (1 + mu)^h` and `S_h = (S + g g')^h - g_h g_h'`, entry by entry. The two identities
+   need only that the periods are independent with the same moments, and no law of the returns. The
+   image of one period is the same map with the exponent `1 / h`, so the round trip is exact.
+3. **The first-order form is opt-in.** `ScaledHorizonLift` multiplies the intercept and the residual
+   block by `h`. At `h = 252` its variance is 0.78 of the exact one.
+4. **A prior result states its horizon.** `LowOrderPrior` has the last field `horizon`, and a result
+   with a factor block refuses a block with another horizon. The scenarios `X` and the loadings block
+   `rr` always describe one period. Each wrapping prior forwards `horizon`.
+5. **A factor prior with no horizon does not change**: the methods for `nothing` return their
+   argument, and the moments are the same bits.
+6. **Each reader of the scenarios or of the loadings block works over one period.** `one_period_moments`
+   gives the image. The calibration of a
+   `CrossSectionalFactorPrior`, the residual cokurtosis of a `HighOrderFactorPriorEstimator` and
+   `factor_attribution` take the one-period image of the factor moments. A variance over `h` periods
+   has no additive split, so an attribution over `h` periods has no sum. The default target of a
+   `LowOrderMoment`, a `HighOrderMoment` and a `ThirdCentralMoment` is the one-period mean. A prior
+   estimator in the `mu` slot of one of them, or of a `MedianAbsoluteDeviation`, gives its one-period
+   mean too, through `resolve_target_slot`. The parametric Value-at-Risk keeps the mean over the
+   horizon, because its covariance has the same horizon. A prior result type of a user states the
+   property `horizon`, as it states `w` and `eoc`. A reader raises when the property is absent, so a
+   horizon is never lost with no error.
+7. **A Black-Litterman view stays at the horizon, and an entropy pooling view stays at one period.** The
+   first updates the moments of the prior, and the second reweights its scenarios. Neither number
+   changes its meaning. The moments that an entropy pooling view reads beside the scenarios, a
+   `prior(...)` reference or a value that a stage holds, are now the one-period image. Before, a
+   reference to a mean over 252 periods could not be met by scenarios of one period. #3265 gives the
+   Black-Litterman views the same meaning, with the horizon as an opt-in type.
+8. **Moments that have no value over the horizon raise a `SingularFitError`.** The cause is a mean at
+   or below -1, a second moment that is not above zero, or a moment outside the range of its element
+   type. `EmpiricalPrior`, `FactorPrior`, `FactorBlackLittermanPrior` and `CrossSectionalFactorPrior`
+   catch it and give the `NaN` estimate. `BayesianBlackLittermanPrior`, `AugmentedBlackLittermanPrior`
+   and a moment measure pass it to the caller. A solve catches it in each case, and its fallback chain
+   runs. An asset that a `CrossSectionalFactorPrior` does not price, such as one in the warm-up of its
+   variance, takes no part in the refusal: its entries with no value are `NaN`, and the other assets
+   keep their moments. The maintainer ruled on 2026-12-31 that the `NaN` estimate of the whole prior
+   stays the default for a priced asset, and that #3277 adds a type that makes a gap of that asset
+   alone.
+9. **The compounded covariance takes the power of each asset, `(1 + mu_i)^h (1 + mu_j)^h`,** and not
+   of the rounded product. The rounding error of the power is then a congruence, which
+   moves no eigenvalue below zero, so at an integer horizon a covariance of low rank keeps its square
+   root under `EigenFallbackSquareRoot`, with no tolerance of its own. An exponent that is not an
+   integer can give an indefinite matrix, which the repair of `mp` takes. The plain Cholesky factor
+   needs a positive definite matrix at each exponent.
+
+The rule is a field of the factor prior and not a property of `horizon` in `EmpiricalPrior`, because
+the empirical prior has no loadings and does not lift. One rule for each prior also lets a comparison
+hold two rules over one factor prior.
+
+The maintainer ruled the field, the period of an entropy pooling view and the period of an attribution
+on 2026-12-31. The horizon of the result, the refusal of two horizons in one augmented prior and the
+period of the cross-sectional calibration follow from correctness.

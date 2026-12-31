@@ -86,3 +86,17 @@ the coupling decision.
 - New public fields on two estimators (`NormalUncertaintySet.pdm`; `ARCHUncertaintySet.me`, `.ce`).
   The docstring doctest trees for both types gain the corresponding lines; the doctest suite is the
   regression net.
+
+## Amendment (2026-12-31): a set reads the horizon of its prior result (#3249)
+
+The sampling error of a mean over `h` periods is the error of the one-period mean through the
+compounding, so its covariance is `J S J / T`, where `J` holds the slopes `h (1 + mu)^(h - 1)`. The
+covariance over the horizon, divided by `T`, grows with `h`, and the error grows with `h^2`. The mean
+half of `NormalUncertaintySet` takes the first form, `ARCHUncertaintySet` compounds the two
+statistics of each draw, and `OrthogonalUncertaintySet` takes the residual block over the horizon.
+The configuration stays on the set. The horizon is a fact of the prior result, as the counts of the
+moments are.
+
+The covariance half of `NormalUncertaintySet` keeps the Wishart law of the covariance over the
+horizon. It leaves out the error of the mean in that covariance, which its docstring states. The
+maintainer ruled on 2026-12-31 that #3266 decides that half.
