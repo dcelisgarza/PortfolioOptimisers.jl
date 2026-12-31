@@ -199,3 +199,37 @@ constructor does all the validation. A view only takes names off the asset axis,
 partition by one index, so it cannot break a rule that its source meets. It runs once for each
 fold and each cluster. The keyword constructor, the positional constructor, a lens write and
 `rebuild_struct` run each check.
+
+## Amendment (2026-12-30, #3151, #3170, #3180)
+
+**An entry of the list under a stated `key` wins over a group of the same name.** The amendment of
+2026-12-25 left out a list that only a consumer reads as an axis. A threshold read such a list first,
+and a linear constraint and a Black-Litterman view read the dictionary first. The maintainer ruled
+that the list comes first in each of them when the caller states a `key`. With no `key`, a name reads
+as before. So a row over a `DependencySpace` with no `key` still reads a group before a node, and one
+that states a `key` reads the declared node first. `"Tech <= 0.3"` with `key = "nx_sector"` now caps
+the assets of the sector `Tech` beside a plain group `Tech`. The amendment of 2026-12-25 rejected one
+order for both readers in place of a check of the axes. That check stays: on an axis, no order gives
+one name one meaning over the folds.
+
+**Each list of the dictionary can be a vector or a tuple**: a group, an axis and a partition. The
+maintainer ruled it for the axes and the partitions on 2026-12-30, with the rule of #2200: the
+library keeps the form of the caller. A view of a tuple is a tuple. Each reader
+of an axis or of a partition reads the list through `names_vector`, which gives a vector back as
+itself and a tuple as a new vector, so one calculation serves both forms. The names that a
+fit writes under `nikey` stay a vector, because the library makes that list.
+
+**The type of the sets holds no length of a tuple.** The type join of two tuples of different lengths
+still holds the shorter length, so `open_length` opens the type of each list before the join. When the
+lists are all tuples, `open_lists` copies the entries, which stay the same objects, into a dictionary
+with the value type `Tuple{Vararg{String}}`. With a length in the type, each cluster size would
+compile the whole problem again. For the same reason the view of a dictionary that can hold a tuple
+collects its lists as `Any` (`viewed_lists`). A typed collection took 0.8 s of compilation for each
+new length near 400 names, and this one takes 0.02 s. A dictionary of vectors keeps the typed
+collection. A refusal of a tuple as an axis was built first, and the ruling replaced it.
+
+**A vector of numbers over a unique-entry group follows a view.** A view drops the entries of `ux_*`
+that no remaining asset has. A `ThresholdEstimator` in a sub-group slot of a `ConstraintBlock` now
+drops the numbers of the same entries. A `Threshold` and a precomputed `LinearConstraint` hold no
+names, so they stay as they are, and their error asks for the form that states names. A selection
+matrix of numbers keeps the row of a removed sub-group, and the error states that too.

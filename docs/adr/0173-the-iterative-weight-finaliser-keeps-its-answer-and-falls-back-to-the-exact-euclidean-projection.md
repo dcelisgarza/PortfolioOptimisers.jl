@@ -267,3 +267,19 @@ that the member excludes. `moved_weight_levels` now has a method for each of the
 
 A slot, a `GramProjection`, a plain function and a rule of a user keep `nothing`. Their answer at a
 small risk has no closed form that the library knows.
+
+## Amendment (2026-12-30): caps that hold the budget up to rounding (#3177)
+
+The fallback of the decision, the Euclidean projection, is not the limit of the loop when the
+positive weights hold the budget only at their caps. The loop scales its weights, so a zero stays
+zero under a floor of zero, and the other weights approach their caps. Six caps of `1 / 6` sum to `0.9999999999999999`, so the loop
+ended with a cap that a rounding unit breaks, and the projection gave `0.0583` to a weight of zero.
+`capped_loop_weights` now gives the caps of the positive weights and the floors of the zeros when
+their sum is the budget up to `budget_rounding`. Each other loop with no answer keeps the projection.
+`weights_meet_bounds` reads the budget up to the same bound when it is above its own tolerance.
+Without that, weights at caps in `Float32` miss a budget in `Float64` by the rounding of `Float32`,
+and the return code of a right answer was a failure.
+
+`active_level_book` compares the same sums with the budget to find the active level, and it reads
+them up to the same bound. Before, a book whose caps hold the budget put its small weights at the
+active level. It then lost its Weight Levels, and a mix read its zeros as true zeros.

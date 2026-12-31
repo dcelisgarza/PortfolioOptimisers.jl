@@ -94,3 +94,15 @@ the position moved also at a non-integer `αT`.
   target to `α`. A mass of exactly `α` now reads the largest loss under the target, and a mass
   above `α` reads the smallest loss at or above it. Both bracket the target, as the note of
   `ep_var_views!` already stated, so the rows of the view do not change.
+
+## Amendment (2026-12-30, #3188): an equality view is two bounds at an observed loss
+
+A value at risk view of entropy pooling is a statement about the tail mass. The value at risk is `v`
+when the mass of the losses above `v` is at most `alpha` and the mass of the losses at or above `v`
+is more than `alpha`. The equality view wrote the second mass as exactly `alpha`. The two bounds
+are that one row only when no observation is at `v`, and `prior(A)` is always the loss of one
+observation. A linear row cannot exclude its own limit, so the second bound accepts a mass of `alpha`,
+as the row of a lower bound does.
+`ep_var_views!` now writes both bounds when an observation of positive prior weight is at the
+target, and the one equality row otherwise. The test is an exact comparison of `|c|` times the loss
+with the right side of the row, as in the row of an inequality (#3137), so no tolerance enters.
