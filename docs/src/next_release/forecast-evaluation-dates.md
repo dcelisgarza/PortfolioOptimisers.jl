@@ -8,7 +8,7 @@ Description = "The book and the dates of a return forecast evaluation read the f
 
 | Figure | Now |
 | --- | --- |
-| `w` and `turnover` of [`forecast_portfolio`](@ref) | They do not depend on the targets. A forecast that never changes makes no trade. |
+| `w` and `turnover` of [`forecast_portfolio`](@ref) | No weight depends on the targets. A forecast that never changes makes no trade. The turnover stays `NaN` at a date with no return. |
 | `ret` of [`forecast_portfolio`](@ref) | A held asset with no target adds zero, as a held asset with a missing return does in the net returns of a portfolio. |
 | `spread` of [`forecast_quantile_spread`](@ref) | The forecasts alone choose the two tails. Each mean reads the targets that exist. A tail with no target gives `NaN`. |
 | A date with forecasts and no target | It gets the book of its forecasts. Before, it kept the book of the date before it. Its return stays `NaN`. |

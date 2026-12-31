@@ -102,10 +102,9 @@ ELEVEN CONVENTIONS SHAPE THE PROBES.
     `ForecastSummaryResult` was put through the oracle's own five
     summary methods over `IC_ALPHA` and over the gapped variant, and `FS_REF` and
     `FS_REF_GAP` are what it answered, to every digit -- the coefficients, both books,
-    the calibration, the coverage and the quantile spread alike. Its books and its spread
-    of the gapped variant are the one part that is not pinned: the oracle takes an asset out
-    of them when its target is missing, and ours read the forecast alone (#3250), so a hand
-    computation pins those columns. Beside the literals
+    the calibration, the coverage and the quantile spread alike. The book and the spread
+    columns of `FS_REF_GAP` come from the scored pairs, and the book and the tails read the
+    forecast alone (#3250), so a hand computation pins those columns. Beside the literals
     sits a second set of probes asserting that each column IS the level-2 verb it reads,
     which is what a summary that computes nothing of its own owes: a literal that matches
     proves the number, and the identity proves the number came from the verb rather than
@@ -260,6 +259,7 @@ end
         yo = [isodd(t) ? NaN : 0.01 for t in 1:5, _ in 1:2]
         @test_throws PO.IsEmptyError PO.forecast_evaluation_dates(a, yo, 2)
         @test_throws "have a stride of 2" forecast_evaluation(a, yo; step = 2)
+        @test_throws "a smaller step reaches it" forecast_evaluation(a, yo; step = 2)
         @test PO.forecast_evaluation_dates(a, yo, 1) == [1, 2, 3, 4]
         @test_throws PO.IsEmptyError PO.forecast_evaluation_dates(fill(NaN, 5, 2), yo, 1)
     end
@@ -4032,7 +4032,7 @@ const FS_SPREAD = (:spread_ann_return, :spread_ann_volatility, :spread_sharpe,
                              rtol = 1e-14, name = "summary").ok
     end
 
-    @testset "A gapped panel moves the coverage block, and the oracle agrees on every statistic of pairs" begin
+    @testset "A gapped panel moves the coverage block, and the literals hold for every statistic of pairs" begin
         # Two gaps thin two of the three cross-sections, so the coverage columns stop
         # reading the whole universe and the count columns say how far they fell. This is
         # the fixture that separates `mean_coverage` from `min_coverage`, which a full
@@ -4048,9 +4048,9 @@ const FS_SPREAD = (:spread_ann_return, :spread_ann_volatility, :spread_sharpe,
         @test parity_compare([getfield(fs, f) for f in pairs],
                              [getfield(FS_REF_GAP, f) for f in pairs]; rtol = 1e-14,
                              name = "summary gap").ok
-        # The oracle takes an asset out of the book and of the tails when its target is
-        # missing. Ours reads the forecast alone (#3250), so the books and the spread are
-        # computed by hand here. The forecasts are `[1, 2, 4, 8]`, `[2, 3, 5, NaN]` and
+        # The book and the tails read the forecast alone (#3250), and the literals of those
+        # columns come from the scored pairs, so the books and the spread are computed by
+        # hand here. The forecasts are `[1, 2, 4, 8]`, `[2, 3, 5, NaN]` and
         # `[1, NaN, 2, 3]`, and the targets `[2, 3, 5, NaN]`, `[1, NaN, 2, 3]` and
         # `[3, 1, 2, 6]`.
         wr = [-0.75 -0.25 0.25 0.75; -1 0 1 0; -1 0 0 1]

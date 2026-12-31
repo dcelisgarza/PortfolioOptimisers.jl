@@ -253,7 +253,7 @@ Where:
 
 # Validation
 
-  - At least one evaluation date is scorable. Raises an [`IsEmptyError`](@ref).
+  - At least one evaluation date is scorable. Raises an [`IsEmptyError`](@ref). With a stride above one, each scorable observation can lie between two dates, and no statistic of the evaluation then has a value.
 
 # Returns
 
@@ -288,7 +288,7 @@ function forecast_evaluation_dates(alpha::MatNum, y::MatNum, step::Integer)::Vec
     hi = something(findlast(is_scorable, 1:T), 0)
     dates = collect(lo:step:hi)
     @argcheck(any(is_scorable, dates),
-              IsEmptyError("an evaluation needs one evaluation date at which some asset carries both a finite forecast and a finite target, and no date does. The dates start at the first observation with a finite forecast and have a stride of $(step)"))
+              IsEmptyError("an evaluation needs one evaluation date at which some asset carries both a finite forecast and a finite target, and no date does. The dates start at the first observation with a finite forecast and have a stride of $(step). A pair can lie between two dates of a stride above one, and a smaller step reaches it"))
     return dates
 end
 """

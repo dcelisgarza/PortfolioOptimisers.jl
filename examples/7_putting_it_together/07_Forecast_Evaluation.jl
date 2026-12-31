@@ -686,9 +686,9 @@ plot_forecast_rolling_ic(fe_signal, csfm; title = "Signal composite: rolling IC"
 #src ## Findings (authoring dogfooding — stripped from rendered docs)
 #src
 #src 1. TWO MEMBERS RARELY SHARE AN EVALUATION GRID, AND THE SUMMARY REFUSES THEM WHEN THEY DO
-#src    NOT. Measured on this page's fixture: the signal composite is scorable from block row 1
+#src    NOT. Measured on this page's fixture: the signal composite has a forecast from block row 1
 #src    and carries 87 evaluation dates, while the trait regression's refit warms up and starts
-#src    at row 66 with 74. `forecast_summary_assert_comparable` reds on `idx`, which is
+#src    at row 46 with 78. `forecast_summary_assert_comparable` reds on `idx`, which is
 #src    correct and is the reason §2 aligns. This was the first place in the library where a
 #src    caller had to drop from the Estimator layer to the bare one to do an ordinary thing;
 #src    #1073 shipped `forecast_evaluation_align` and the summary's `align = true`, and §2 now
