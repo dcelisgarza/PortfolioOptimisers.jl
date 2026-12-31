@@ -1323,9 +1323,9 @@ end
 
 Solve for the coefficients of a rank-deficient weighted design, and correct each answer whose fitted values lost digits.
 
-A solve through the combination of [`cross_sectional_dependence`](@ref) loses the ratio of its largest entry to its smallest one in digits. Columns in units many orders of magnitude apart that almost depend on each other make that ratio large. The triangular factor reads columns of unit norm, so the residual of the fitted values against it shows the loss. The solve of the residual has a loss of the same relative size, so its sum with the first answer has a smaller error.
+A solve through the two matrices of [`cross_sectional_dependence`](@ref) loses digits of the fitted values when the kept columns almost depend on each other. Units many orders of magnitude apart make the loss larger. The triangular factor reads columns of unit norm, so the residual of the fitted values against it shows the loss. The solve of the residual has a loss of the same relative size, so its sum with the first answer has a smaller error.
 
-The function corrects an answer only while its residual is above the rounding of the residual itself. An ordinary design never reaches that bound, and its answer keeps each bit. A correction is an answer of least norm too, so the sum stays in the row space of the design.
+The function corrects an answer only while its residual is above the rounding of the residual itself. The residual of a well-conditioned design is usually under that bound, and the answer then keeps each bit. A correction is an answer of least norm too, so the sum stays in the row space of the design. It gives back digits of the fitted values. The condition number of the design still limits the digits of the coefficients.
 
 # Mathematical definition
 
@@ -1406,7 +1406,7 @@ Return the coefficients of least norm that give a rank-deficient weighted design
 
 It is the answer of the pseudo-inverse of the design, truncated at the rank of the fit. It reads the factorisation that the caller took, so no singular value decomposition of the design runs. The norm reads the units of the caller, as the pseudo-inverse of the design does. The solve takes the Cholesky factorisation, or the factorisation of [`cross_sectional_combination_qr`](@ref) when the combination has large entries.
 
-When columns in units many orders of magnitude apart almost depend on each other, the solve can lose digits of the fitted values. [`cross_sectional_refine`](@ref) corrects them. [`DependentColumnDrop`](@ref) can keep more digits on such a design.
+When the kept columns almost depend on each other, the solve can lose digits of the fitted values. [`cross_sectional_refine`](@ref) corrects them. [`DependentColumnDrop`](@ref) can keep more digits on such a design.
 
 # Mathematical definition
 
@@ -1527,19 +1527,18 @@ function cross_sectional_coefficient_map(F::ScaledDesignQR, r::Integer)
     end
     keep, rest, J, X = cross_sectional_dependence(F, r)
     V = cross_sectional_combination_qr(X)
-    if isnothing(V)
+    M0, N = if isnothing(V)
         # The two blocks of rows are the unit vectors of the kept columns and of the others.
         B = E[:, keep] + E[:, rest] * X'
         C = LinearAlgebra.cholesky!(LinearAlgebra.Hermitian(LinearAlgebra.I + X * X'))
         U = LinearAlgebra.cholesky!(LinearAlgebra.Hermitian(LinearAlgebra.I + X' * X)).U
-        M, N = B * (C \ J), (E[:, rest] - E[:, keep] * X) / U
+        B * (C \ J), (E[:, rest] - E[:, keep] * X) / U
     else
         B = similar(E)
         B[[keep; rest], :] = V.Q * E
-        M = view(B, :, 1:r) * (LinearAlgebra.UpperTriangular(V.R)' \ J)
-        N = B[:, (r + 1):K]
+        view(B, :, 1:r) * (LinearAlgebra.UpperTriangular(V.R)' \ J), B[:, (r + 1):K]
     end
-    return cross_sectional_refine(C -> M * C, F, r, view(E, 1:r, 1:r)), N
+    return cross_sectional_refine(v -> M0 * v, F, r, view(E, 1:r, 1:r)), N
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

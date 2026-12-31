@@ -835,6 +835,33 @@ end
             fm = PO.cross_sectional_coefficient_map(F, r)[1] * (F.qr.Q' * y)[1:r]
             @test norm(big.(Dk) * fm - fitted) < tol * norm(y)
         end
+        # The loss needs no units. Two columns repeat, and the six others have the condition number
+        # `kappa`. Without the correction the fitted values miss by 10 to 26 times the target in
+        # `Float64`, and by 0.7 % to 1.6 % of it in `Float32`.
+        for (Tv, seeds, kappa, tol) in
+            ((Float64, (4, 8, 15), 1e10, 1e-4), (Float32, (8, 30, 35), 1e4, 2e-3)),
+            seed in seeds
+
+            rng = StableRNG(seed)
+            basis(n) = Matrix(qr(randn(rng, n, 6)).Q)
+            B = basis(60) *
+                Diagonal(10.0 .^ range(0, -log10(kappa); length = 6)) *
+                basis(6)'
+            Dk = Tv.(B[:, [1:6; 1; 2]])
+            y = randn(rng, Tv, 60)
+            F = PO.cross_sectional_qr(Dk, nothing)
+            r = PO.cross_sectional_rank(Dk; F = F)
+            @test r == 6
+            Q = Matrix(qr(big.(Dk[:, 1:6])).Q)
+            fitted = Q * (Q' * big.(y))
+            f = PO.cross_sectional_solve(PseudoInverseFallback(), Dk, y, 1).f
+            @test norm(big.(Dk) * f - fitted) < tol * norm(y)
+            fm = first(@inferred(PO.cross_sectional_coefficient_map(F, r))) *
+                 (F.qr.Q' * y)[1:r]
+            @test norm(big.(Dk) * fm - fitted) < tol * norm(y)
+            # The two copies of a column share its return, as the answer of least norm gives it.
+            @test f[1:2] ≈ f[7:8] rtol = tol
+        end
         # An ordinary design runs no correction, so its answer keeps each bit.
         rng = StableRNG(3275)
         G = Float64.(rand(rng, 1:4, 40) .== (1:4)')
