@@ -877,6 +877,13 @@ end
         @test calls[] == 1 && f == M * c
         # An answer that is not finite returns as it is.
         @test all(isnan, PO.cross_sectional_refine(v -> fill(NaN, 6), F, 5, c))
+        # A correction that does not halve the residual is not kept, and the loop ends.
+        calls[] = 0
+        f = PO.cross_sectional_refine(F, 5, c) do v
+            calls[] += 1
+            return M * v ./ 10
+        end
+        @test calls[] == 2 && f == M * c ./ 10
     end
 
     @testset "A target of another element type takes the QR of the combination (#3192)" begin
