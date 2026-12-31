@@ -806,6 +806,52 @@ end
         end
     end
 
+    @testset "A fit that lost digits in the combination gets them back (#3275)" begin
+        # Three columns in large units almost depend on the first one, and small columns hold
+        # their differences. Without the correction the fitted values miss by 11 % to 74 %.
+        function nested_design(Tv, seed)
+            rng = StableRNG(seed)
+            L, g, h = Tv == Float64 ? (1e18, -7, -9) : (1e8, -2.7, -3.5)
+            a, z1, z2, z3, w, y = (randn(rng, Tv, 40) for _ in 1:6)
+            near(z) = L * 10^(-2 * rand(rng)) .* (a .+ 10^(g - rand(rng)) .* z)
+            Dk = hcat(L .* a, near(z1), near(z2), near(z3), z1, 10 .* z2, 100 .* z3,
+                      z1 .+ 10^(h - rand(rng)) .* w)
+            return Tv.(Dk), y
+        end
+        for (Tv, seeds, tol) in
+            ((Float64, (2, 9, 34, 113, 145), 1e-4), (Float32, (2, 9, 32, 36), 1e-2)),
+            seed in seeds
+
+            Dk, y = nested_design(Tv, seed)
+            F = PO.cross_sectional_qr(Dk, nothing)
+            r = PO.cross_sectional_rank(Dk; F = F)
+            @test r == 5
+            # The oracle is the projection onto the columns of the first pivots, in 256 bits.
+            Q = Matrix(qr(big.(Dk[:, F.qr.p[1:r]]) ./ big.(transpose(F.norms[F.qr.p[1:r]]))).Q)
+            fitted = Q * (Q' * big.(y))
+            f = PO.cross_sectional_solve(PseudoInverseFallback(), Dk, y, 1).f
+            @test eltype(f) == Tv
+            @test norm(big.(Dk) * f - fitted) < tol * norm(y)
+            fm = PO.cross_sectional_coefficient_map(F, r)[1] * (F.qr.Q' * y)[1:r]
+            @test norm(big.(Dk) * fm - fitted) < tol * norm(y)
+        end
+        # An ordinary design runs no correction, so its answer keeps each bit.
+        rng = StableRNG(3275)
+        G = Float64.(rand(rng, 1:4, 40) .== (1:4)')
+        Dk = hcat(ones(40), G, 1e6 .* randn(rng, 40))
+        F = PO.cross_sectional_qr(Dk, nothing)
+        c = (F.qr.Q' * randn(rng, 40))[1:5]
+        M = PO.cross_sectional_coefficient_map(F, 5)[1]
+        calls = Ref(0)
+        f = PO.cross_sectional_refine(F, 5, c) do v
+            calls[] += 1
+            return M * v
+        end
+        @test calls[] == 1 && f == M * c
+        # An answer that is not finite returns as it is.
+        @test all(isnan, PO.cross_sectional_refine(v -> fill(NaN, 6), F, 5, c))
+    end
+
     @testset "A target of another element type takes the QR of the combination (#3192)" begin
         # `LinearAlgebra` has no product of the factor `Q` of a `Float64` matrix and a vector of
         # `BigFloat`. The products of the design are exact, so its rank is two in both types.

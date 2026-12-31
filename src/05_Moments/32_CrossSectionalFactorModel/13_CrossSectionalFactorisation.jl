@@ -1319,13 +1319,94 @@ function cross_sectional_combination_qr(X::MatNum, ::Type{T} = eltype(X)) where 
     return LinearAlgebra.qr!([E; X'])
 end
 """
+    cross_sectional_refine(least_norm, F::ScaledDesignQR, r::Integer, C::AbstractVecOrMat) -> AbstractVecOrMat
+
+Solve for the coefficients of a rank-deficient weighted design, and correct each answer whose fitted values lost digits.
+
+A solve through the combination of [`cross_sectional_dependence`](@ref) loses the ratio of its largest entry to its smallest one in digits. Columns in units many orders of magnitude apart that almost depend on each other make that ratio large. The triangular factor reads columns of unit norm, so the residual of the fitted values against it shows the loss. The solve of the residual has a loss of the same relative size, so its sum with the first answer has a smaller error.
+
+The function corrects an answer only while its residual is above the rounding of the residual itself. An ordinary design never reaches that bound, and its answer keeps each bit. A correction is an answer of least norm too, so the sum stays in the row space of the design.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\boldsymbol{e}_{i} &= \\boldsymbol{c} - \\mathbf{R}_{r} \\, \\mathrm{diag}(\\boldsymbol{s}) \\boldsymbol{f}_{i}\\,, &
+\\boldsymbol{f}_{i + 1} &= \\boldsymbol{f}_{i} + g(\\boldsymbol{e}_{i})\\,, \\\\
+\\beta_{i} &= K \\epsilon \\left(\\lVert \\boldsymbol{c} \\rVert_{2} + \\left\\lVert \\lvert \\mathbf{R}_{r} \\rvert \\, \\lvert \\mathrm{diag}(\\boldsymbol{s}) \\boldsymbol{f}_{i} \\rvert \\right\\rVert_{2}\\right)\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\boldsymbol{c}``: Fitted values in the basis of the `QR`, one column of `C`.
+  - ``\\boldsymbol{f}_{i}``: Coefficients after ``i`` corrections. ``\\boldsymbol{f}_{0} = g(\\boldsymbol{c})``.
+  - ``g``: The solve `least_norm`.
+  - ``\\boldsymbol{e}_{i}``: Residual of the fitted values.
+  - ``\\beta_{i}``: Bound of the rounding of ``\\boldsymbol{e}_{i}``.
+  - ``\\mathbf{R}_{r}``: First `r` rows of the triangular factor of [`ScaledDesignQR`](@ref), with its columns in the order of the factors.
+  - ``\\boldsymbol{s}``: Norms of the columns of the design.
+  - ``\\epsilon``: Machine epsilon of the element type of the design.
+  - $(math_dict[:K])
+
+# Algorithm
+
+ 1. Solve for the coefficients of each column of `C`, and take the residuals.
+ 2. Return the coefficients when no residual is above its bound ``\\beta_{i}``.
+ 3. Solve for the residuals, and add the answer to the coefficients of each column of step 2.
+ 4. Keep the sum of a column when it at least halves the residual of that column. Repeat from step 2 while one column keeps its sum. Each repeat halves a residual, so the loop ends.
+
+# Arguments
+
+  - `least_norm`: Function that maps fitted values to the coefficients of least norm. It takes a vector or a matrix of the size of `C`.
+  - `F::ScaledDesignQR`: Column-pivoted `QR` of the scaled design.
+  - `r::Integer`: Rank of the design, read by [`cross_sectional_rank`](@ref), above zero.
+  - `C::AbstractVecOrMat`: Fitted values in the basis of the `QR`, with `r` rows.
+
+# Returns
+
+  - `f::AbstractVecOrMat`: The coefficients, one row for each factor.
+
+# Related
+
+  - [`cross_sectional_minimum_norm`](@ref)
+  - [`cross_sectional_coefficient_map`](@ref)
+  - [`cross_sectional_dependence`](@ref)
+"""
+function cross_sectional_refine(least_norm, F::ScaledDesignQR, r::Integer,
+                                C::AbstractVecOrMat)::AbstractVecOrMat
+    R = F.qr.R[1:r, invperm(F.qr.p)]
+    size_of(A) = sqrt.(sum(abs2, A; dims = 1))
+    tol = length(F.norms) * eps(real(eltype(R)))
+    f = least_norm(C)
+    u = F.norms .* f
+    e = C - R * u
+    while true
+        bad = size_of(e) .> tol .* (size_of(C) .+ size_of(abs.(R) * abs.(u)))
+        # A `NaN` is above no bound, so an answer that is not finite returns as it is.
+        if !(any(bad))
+            return f
+        end
+        g = f + least_norm(e)
+        u = F.norms .* g
+        h = C - R * u
+        better = bad .& (2 .* size_of(h) .< size_of(e))
+        if !(any(better))
+            return f
+        end
+        f = ifelse.(better, g, f)
+        e = ifelse.(better, h, e)
+        u = F.norms .* f
+    end
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the coefficients of least norm that give a rank-deficient weighted design the fitted values `c`.
 
 It is the answer of the pseudo-inverse of the design, truncated at the rank of the fit. It reads the factorisation that the caller took, so no singular value decomposition of the design runs. The norm reads the units of the caller, as the pseudo-inverse of the design does. The solve takes the Cholesky factorisation, or the factorisation of [`cross_sectional_combination_qr`](@ref) when the combination has large entries.
 
-When columns in units many orders of magnitude apart almost depend on each other, the fitted values can lose every digit. [`DependentColumnDrop`](@ref) keeps them.
+When columns in units many orders of magnitude apart almost depend on each other, the solve can lose digits of the fitted values. [`cross_sectional_refine`](@ref) corrects them. [`DependentColumnDrop`](@ref) can keep more digits on such a design.
 
 # Mathematical definition
 
@@ -1354,6 +1435,7 @@ Where:
 
 # Related
 
+  - [`cross_sectional_refine`](@ref)
   - [`cross_sectional_dependence`](@ref)
   - [`cross_sectional_solve`](@ref)
   - [`cross_sectional_row_space`](@ref)
@@ -1365,17 +1447,24 @@ function cross_sectional_minimum_norm(F::ScaledDesignQR, r::Integer, c::VecNum):
         return f
     end
     keep, rest, J, X = cross_sectional_dependence(F, r)
-    b = J * view(c, 1:r)
     V = cross_sectional_combination_qr(X, T)
     if isnothing(V)
-        fb = LinearAlgebra.cholesky!(LinearAlgebra.Hermitian(LinearAlgebra.I + X * X')) \ b
-        f[keep] = fb
-        f[rest] = X' * fb
-    else
-        f[1:r] = LinearAlgebra.UpperTriangular(V.R)' \ b
-        f[[keep; rest]] = V.Q * f
+        A = LinearAlgebra.cholesky!(LinearAlgebra.Hermitian(LinearAlgebra.I + X * X'))
+        return cross_sectional_refine(F, r, view(c, 1:r)) do v
+            g = similar(f)
+            fb = A \ (J * v)
+            g[keep] = fb
+            g[rest] = X' * fb
+            return g
+        end
     end
-    return f
+    U = LinearAlgebra.UpperTriangular(V.R)'
+    return cross_sectional_refine(F, r, view(c, 1:r)) do v
+        g = zero(f)
+        g[1:r] = U \ (J * v)
+        g[[keep; rest]] = V.Q * g
+        return g
+    end
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1383,6 +1472,8 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 Return the map from the rotated target of a weighted design to its coefficients, and a basis of the null space of the design.
 
 The pseudo-inverse of the design at the rank of the fit is the map times ``\\mathbf{Q}_{1}^{\\intercal}``. The inverse of the Gram matrix is the map times its own transpose. A reader of the covariance of the coefficients takes both from the factorisation that the rank test reads. The factorisation reads columns of unit norm, so the unit of an exposure moves no digit of the answer on a design of full rank. When the combination has large entries, both matrices come from [`cross_sectional_combination_qr`](@ref). The basis of the null space is then another orthonormal basis of the same space.
+
+On a design that is not of full rank, [`cross_sectional_refine`](@ref) corrects each column of the map whose fitted values lost digits.
 
 # Mathematical definition
 
@@ -1418,6 +1509,7 @@ Where:
 # Related
 
   - [`cross_sectional_inverse_diagonal!`](@ref)
+  - [`cross_sectional_refine`](@ref)
   - [`attribution_return_map`](@ref)
   - [`cross_sectional_minimum_norm`](@ref)
 """
@@ -1440,11 +1532,14 @@ function cross_sectional_coefficient_map(F::ScaledDesignQR, r::Integer)
         B = E[:, keep] + E[:, rest] * X'
         C = LinearAlgebra.cholesky!(LinearAlgebra.Hermitian(LinearAlgebra.I + X * X'))
         U = LinearAlgebra.cholesky!(LinearAlgebra.Hermitian(LinearAlgebra.I + X' * X)).U
-        return B * (C \ J), (E[:, rest] - E[:, keep] * X) / U
+        M, N = B * (C \ J), (E[:, rest] - E[:, keep] * X) / U
+    else
+        B = similar(E)
+        B[[keep; rest], :] = V.Q * E
+        M = view(B, :, 1:r) * (LinearAlgebra.UpperTriangular(V.R)' \ J)
+        N = B[:, (r + 1):K]
     end
-    B = similar(E)
-    B[[keep; rest], :] = V.Q * E
-    return view(B, :, 1:r) * (LinearAlgebra.UpperTriangular(V.R)' \ J), B[:, (r + 1):K]
+    return cross_sectional_refine(C -> M * C, F, r, view(E, 1:r, 1:r)), N
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
