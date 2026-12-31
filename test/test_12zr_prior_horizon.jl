@@ -255,6 +255,27 @@ end
     end
 end
 
+@testset "A horizon needs no repair of the covariance" begin
+    # `M * S * M'` is symmetric to rounding alone, and no repair hides it here. The square
+    # root of the compounded covariance refused it, so each horizon gave the `NaN` estimate.
+    mp = MatrixProcessing(; pdm = nothing)
+    for rsd in (true, false), h in (21, 252)
+        pr = prior(ph_fp(h; mp = mp, rsd = rsd), PHX, PHF)
+        @test all(isfinite, pr.mu) && issymmetric(pr.sigma)
+        @test isapprox(transpose(pr.chol) * pr.chol, pr.sigma; rtol = 1e-8)
+        q = prior(ph_fp(h; rsd = rsd), PHX, PHF)
+        @test isapprox(pr.sigma, q.sigma; rtol = 1e-8)
+    end
+end
+
+@testset "A horizon that overflows the covariance gives the `NaN` estimate" begin
+    # The gross return to the power of the horizon is above `floatmax`, so the moments of the
+    # factors at the horizon are not finite, and the lift gives no estimate.
+    h = 10^7
+    pr = prior(ph_fp(h), PHX, PHF)
+    @test all(isnan, pr.mu) && all(isnan, pr.sigma) && pr.horizon == h
+end
+
 @testset "The augmented prior refuses two horizons" begin
     pe = AugmentedBlackLittermanPrior(; a_pe = ph_emp(21), f_pe = ph_emp(5), sets = ph_sets,
                                       a_views = ph_aview(21), f_views = ph_view(5))
@@ -403,6 +424,16 @@ end
             (1 .+ M * ((1 .+ fc) .^ (1 / h) .- 1) .+ pr.rr.b) .^ h .- 1
         end
         @test isapprox(c, want; rtol = 1e-8)
+    end
+    # A factor prior with no location of its own states its mean, so the location of the
+    # assets is their mean.
+    for h in (nothing, 21)
+        bl = BlackLittermanPrior(; pe = EmpiricalPrior(; me = me, horizon = h),
+                                 sets = UniverseSets(; dict = Dict("nx" => ph_nf)),
+                                 views = ph_view(h))
+        pe = FactorPrior(; pe = bl)
+        pr = prior(pe, PHX, PHF)
+        @test PO.prior_forecast_location(pe, pr, rd) === pr.mu
     end
 end
 

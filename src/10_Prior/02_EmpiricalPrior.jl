@@ -902,9 +902,10 @@ Takes the lifted asset moments of a factor prior to the horizon, with the square
 For `k = nothing`, return `mu`, `sigma` and `csigma`. Otherwise:
 
  1. Compound `sigma` to `k` periods with [`compounded_covariance`](@ref).
- 2. Repair the result with [`posdef!`](@ref) under the estimator that [`matrix_processing_posdef`](@ref) gives for `mp`. The repair acts only on a covariance that is not positive semidefinite, which an exponent that is not an integer can give.
- 3. Take the square root of the repaired covariance under `mtx_sqrt` with [`matrix_square_root`](@ref). Compounding is not linear, so `csigma` gives no square root of the compounded covariance.
- 4. Compound `mu` with [`compounded_mean`](@ref).
+ 2. Take the symmetric part of the result. A lifted covariance ``\\mathbf{M} \\mathbf{\\Sigma}_f \\mathbf{M}^\\intercal`` is symmetric to rounding alone, and [`matrix_square_root`](@ref) refuses an asymmetric matrix.
+ 3. Repair the result with [`posdef!`](@ref) under the estimator that [`matrix_processing_posdef`](@ref) gives for `mp`. The repair acts only on a covariance that is not positive semidefinite, which an exponent that is not an integer can give.
+ 4. Take the square root of the repaired covariance under `mtx_sqrt` with [`matrix_square_root`](@ref). Compounding is not linear, so `csigma` gives no square root of the compounded covariance.
+ 5. Compound `mu` with [`compounded_mean`](@ref).
 
 # Arguments
 
@@ -937,6 +938,9 @@ function compounded_lift(k::Number, mp::Option{<:AbstractMatrixProcessingEstimat
                          mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm}, mu::VecNum,
                          sigma::MatNum, ::MatNum)
     sigma_k = compounded_covariance(mu, mu, sigma, k)
+    # The lifted covariance is symmetric to rounding alone, and a square root refuses any
+    # difference. A repair under `mp` can be absent.
+    sigma_k = (sigma_k + transpose(sigma_k)) / 2
     posdef!(matrix_processing_posdef(mp), sigma_k)
     return compounded_mean(mu, k), sigma_k, matrix_square_root(mtx_sqrt, sigma_k)
 end
