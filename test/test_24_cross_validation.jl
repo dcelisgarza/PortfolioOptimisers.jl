@@ -71,9 +71,11 @@
         @test n_folds == 4
         @test n_test_folds == 3
         cv = CombinatorialCrossValidation(n_folds, n_test_folds, 23, 11)
-        @test PortfolioOptimisers.average_train_size(cv, rd) == 252
         res = split(cv, rd)
         (; train_idx, test_idx, path_ids) = res
+        # The purge and the embargo take 171 of the 1008 rows that the four splits train on.
+        @test PortfolioOptimisers.average_train_size(cv, rd) == 209.25
+        @test sum(length, train_idx) == 4 * 209.25
         @test length(train_idx) == length(test_idx) == n_splits(cv)
         @test train_idx ==
               [[791, 792, 793, 794, 795, 796, 797, 798, 799, 800, 801, 802, 803, 804, 805,
@@ -2204,6 +2206,74 @@
                 @test rows == 1:T
             end
         end
+    end
+    @testset "The counts of a combinatorial scheme agree with its splits (#3252)" begin
+        po = PortfolioOptimisers
+        data(T) = ReturnsResult(; nx = ["A"], X = zeros(T, 1))
+        scheme(n, k, p, e) = CombinatorialCrossValidation(; n_folds = n, n_test_folds = k,
+                                                          purged_size = p, embargo_size = e)
+        # The mean of the training sets, with an uneven last fold too. The last two rows have
+        # a training fold whose two purges overlap.
+        for (T, n, k, p, e, m) in ((252, 10, 2, 0, 0, 201.6), (252, 10, 2, 10, 5, 161.6),
+                                   (1000, 10, 2, 21, 21, 699.2), (101, 6, 4, 7, 1, nothing),
+                                   (101, 7, 2, 6, 5, nothing), (63, 6, 3, 4, 3, nothing))
+            cv, rdT = scheme(n, k, p, e), data(T)
+            sizes = length.(split(cv, rdT).train_idx)
+            @test isapprox(po.average_train_size(cv, rdT), sum(sizes) / length(sizes);
+                           rtol = 1e-12)
+            isnothing(m) || @test isapprox(po.average_train_size(cv, rdT), m; rtol = 1e-12)
+            @test po.average_train_size(T, n, k) == T / n * (n - k)
+        end
+        # Two narrow counts: their products do not fit in an `Int8`.
+        @test po.average_train_size(252, Int8(20), Int8(9); purged_size = Int8(5)) ==
+              po.average_train_size(252, 20, 9; purged_size = 5)
+
+        # With more test folds than training folds, a split can hold only training folds
+        # between two test folds. The purge emptied 21 of 45 and 3 of 15 training sets.
+        for (n, k, p, e) in ((10, 8, 10, 5), (6, 4, 15, 12))
+            err = try
+                split(scheme(n, k, p, e), data(252))
+            catch caught
+                caught
+            end
+            @test isa(err, DomainError)
+            @test occursin("purged_size ($p) and embargo_size ($e)", sprint(showerror, err))
+            @test !po.calibrates_out_of_fold(scheme(n, k, p, e), data(252))
+        end
+        # The largest purge that leaves one row in each fold: folds of 25 rows lose 24, and
+        # the split trains on two folds.
+        res = split(scheme(10, 8, 10, 4), data(252))
+        @test minimum(length, res.train_idx) == 2
+        @test po.calibrates_out_of_fold(scheme(10, 8, 10, 4), data(252))
+        # With as many training folds as test folds, a training fold is free on one side.
+        @test !any(isempty, split(scheme(10, 5, 10, 5), data(252)).train_idx)
+
+        # The search gave `(3, 3)` for the first three, which the constructor refuses, and
+        # `(7, 2)` for the fourth, which `split` refuses: six rows do not fill seven folds.
+        for (args, pair) in
+            (((252, 200, 1), (3, 2)), ((252, 20, 2), (5, 4)), ((252, 10, 3), (9, 8)),
+             ((6, 5, 7), (6, 2)))
+            @test optimal_number_folds(args...) == pair
+            cv = scheme(pair..., 0, 0)
+            @test !any(isempty, split(cv, data(args[1])).train_idx)
+        end
+        @test optimal_number_folds(252, 160, 7) == (8, 2)
+        @test optimal_number_folds(1000, 800, 10) == (11, 2)
+        @test optimal_number_folds(2, 1, 1) == (0, 0)
+
+        # The search reads the training size after the purge, and returns a pair that `split`
+        # accepts. With no purge, `(5, 4)` trains on 50 rows; with it, on 8.
+        pair = optimal_number_folds(252, 50, 4; purged_size = 20, embargo_size = 5)
+        @test optimal_number_folds(252, 50, 4) == (5, 4)
+        @test pair != (5, 4)
+        cv = scheme(pair..., 20, 5)
+        @test !any(isempty, split(cv, data(252)).train_idx)
+        @test abs(po.average_train_size(cv, data(252)) - 50) <
+              abs(po.average_train_size(scheme(5, 4, 20, 5), data(252)) - 50)
+        # A purge larger than the sample leaves no pair.
+        @test optimal_number_folds(252, 50, 4; purged_size = big(10)^30) == (0, 0)
+        @test_throws DomainError optimal_number_folds(252, 50, 4; purged_size = -1)
+        @test_throws DomainError optimal_number_folds(252, 50, 4; embargo_size = -1)
     end
     @testset "Combinatorial puts every trailing row in the last fold" begin
         # When `mod(T, n_folds) >= div(T, n_folds)`, the fold index of a trailing row

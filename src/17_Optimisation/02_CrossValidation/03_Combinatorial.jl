@@ -11,7 +11,8 @@ The observations are cut into `n_folds` consecutive folds, and every combination
 \\begin{align}
 S(n,\\, k) &= \\binom{n}{k} = \\frac{n!}{k!\\,(n-k)!}\\,, \\\\
 \\varphi(n,\\, k) &= \\frac{k}{n} \\binom{n}{k} = \\frac{(n-1)!}{(k-1)!\\,(n-k)!}\\,, \\\\
-\\bar{T}(n,\\, k) &= \\frac{T}{n} (n - k)\\,.
+\\bar{T}(n,\\, k) &= (n - k) \\left(\\frac{T}{n} - \\frac{k\\,d}{n} + \\frac{k (k - 1)}{n (n - 1)} \\max\\left(0,\\, d - s\\right)\\right)\\,, \\\\
+d &= 2 p + e\\,, \\quad s = \\left\\lfloor \\frac{T}{n} \\right\\rfloor\\,.
 \\end{align}
 ```
 
@@ -19,7 +20,11 @@ Where:
 
   - ``S(n,\\, k)``: Number of splits, one per combination of test folds.
   - ``\\varphi(n,\\, k)``: Number of recombined test paths.
-  - ``\\bar{T}(n,\\, k)``: Average number of training observations per split, before purging and embargoing.
+  - ``\\bar{T}(n,\\, k)``: Average number of training observations per split, after purging and embargoing.
+  - ``d``: Number of rows that a training fold loses between two test folds, when it is long enough.
+  - ``s``: Number of rows of the smallest fold.
+  - ``p``: Purge, `purged_size`.
+  - ``e``: Embargo, `embargo_size`.
   - ``n``: Number of folds, `n_folds`.
   - ``k``: Number of test folds per split, `n_test_folds`.
   - $(math_dict[:T])
@@ -63,7 +68,7 @@ The default holds out `2` of `10` folds for testing. This gives `binomial(10, 2)
   - `n_test_folds < n_folds`, so that every split keeps a training fold.
   - `purged_size` and `embargo_size` must be non-empty, finite, and non-negative.
   - `binomial(n_folds, n_test_folds) <= max_comb`. `max_comb` is a constructor argument, not a field, so it bounds the split count at construction and is not carried on the estimator.
-  - [`Base.split`](@ref) additionally checks `purged_size + embargo_size < div(T, n_folds)`, because a gap as wide as the smallest fold would empty a training fold.
+  - [`Base.split`](@ref) additionally checks `purged_size + embargo_size < div(T, n_folds)`, because a gap as wide as the smallest fold would empty a training fold. With `n_test_folds > n_folds - n_test_folds` it checks `2 * purged_size + embargo_size < div(T, n_folds)`. Every training fold of a split can then have a test fold on each side.
 
 # Examples
 
@@ -256,6 +261,38 @@ end
 function n_splits(ccv::CombinatorialCrossValidation, ::Option{<:Prices_RR} = nothing)
     return n_splits(ccv.n_folds, ccv.n_test_folds)
 end
+"""
+    training_fold_purge(n_folds::Integer, n_test_folds::Integer, purged_size::Integer,
+                        embargo_size::Integer)
+
+Give the number of rows that the smallest fold must exceed for the purge and the embargo of a scheme.
+
+A training fold after a test fold loses the purge and the embargo. A training fold between two test folds also loses the purge at its end. With more test folds than training folds, a split can hold only training folds of the second kind, and its training set is empty when they lose every row. The number holds the purge two times there, and one time otherwise.
+
+[`Base.split`](@ref) and [`optimal_number_folds`](@ref) refuse a purge with it, and [`calibrates_out_of_fold`](@ref) answers with it.
+
+# Arguments
+
+  - `n_folds`: Total number of folds.
+  - `n_test_folds`: Number of test folds per combination.
+  - `purged_size`: The purge, in rows, from [`size_in_rows`](@ref).
+  - `embargo_size`: The embargo, in rows, from [`size_in_rows`](@ref).
+
+# Returns
+
+  - `d::Integer`: The number of rows.
+
+# Related
+
+  - [`CombinatorialCrossValidation`](@ref)
+  - [`average_train_size`](@ref)
+  - [`size_in_rows`](@ref)
+"""
+function training_fold_purge(n_folds::Integer, n_test_folds::Integer, purged_size::Integer,
+                             embargo_size::Integer)
+    sides = n_test_folds > n_folds - n_test_folds ? 2 : 1
+    return sides * purged_size + embargo_size
+end
 function calibrates_out_of_fold(ccv::CombinatorialCrossValidation, rd::ReturnsResult)::Bool
     T = cv_nobs(rd)
     n_folds, n_test_folds, purged_size, embargo_size = size_in_rows.((ccv.n_folds,
@@ -263,10 +300,8 @@ function calibrates_out_of_fold(ccv::CombinatorialCrossValidation, rd::ReturnsRe
                                                                       ccv.purged_size,
                                                                       ccv.embargo_size), T)
     s = div(T, n_folds)
-    # A training fold between two test folds loses the purge on both sides. With more test folds
-    # than training folds, a split can have no other training fold.
-    sides = n_test_folds > n_folds - n_test_folds ? 2 : 1
-    return s >= 2 && sides * purged_size < s - embargo_size
+    return s >= 2 &&
+           training_fold_purge(n_folds, n_test_folds, purged_size, embargo_size) < s
 end
 """
     n_test_paths(n_folds, n_test_folds)
@@ -302,19 +337,29 @@ function n_test_paths(ccv::CombinatorialCrossValidation)
     return div(n_splits(ccv) * ccv.n_test_folds, ccv.n_folds)
 end
 """
-    average_train_size(T, n_folds, n_test_folds)
+    average_train_size(T::Integer, n_folds::Integer, n_test_folds::Integer;
+                       purged_size::Integer = 0, embargo_size::Integer = 0)
     average_train_size(ccv::CombinatorialCrossValidation, rd::Prices_RR)
 
 Compute the average training set size for combinatorial cross-validation.
 
-The count is `T / n_folds * (n_folds - n_test_folds)`, taken before purging and embargoing, so the training set of a split with a non-zero `purged_size` or `embargo_size` is smaller than this.
+The value is the exact mean of the lengths of the training sets of [`Base.split`](@ref), the ``\\bar{T}(n,\\, k)`` of [`CombinatorialCrossValidation`](@ref). It leaves out the rows that the purge and the embargo take. It holds for each pair of sizes that [`Base.split`](@ref) accepts.
+
+# Algorithm
+
+ 1. Take the rows that a training fold loses between two test folds, `2 * purged_size + embargo_size`, and call them `d`.
+ 2. Take the mean number of rows that a training fold loses, `n_test_folds * d / n_folds`, and call it `lost`.
+ 3. When `d` is larger than the smallest fold, the two purges of a training fold between two test folds overlap. Take the overlap away from `lost`.
+ 4. Take `lost` from the mean fold size `T / n_folds`, and multiply by the number of training folds.
 
 # Arguments
 
   - `T`: Total number of observations.
   - `n_folds`: Total number of folds.
   - `n_test_folds`: Number of test folds per combination.
-  - `ccv`: [`CombinatorialCrossValidation`](@ref) configuration, which supplies `n_folds` and `n_test_folds`.
+  - `purged_size`: Number of rows of the purge.
+  - `embargo_size`: Number of rows of the embargo.
+  - `ccv`: [`CombinatorialCrossValidation`](@ref) configuration, which supplies the two counts and the two sizes.
   - `rd`: Returns-level or price-level data, which supplies `T` through [`cv_nobs`](@ref) ([`Prices_RR`](@ref)).
 
 # Returns
@@ -326,15 +371,26 @@ The count is `T / n_folds * (n_folds - n_test_folds)`, taken before purging and 
   - [`CombinatorialCrossValidation`](@ref)
   - [`n_test_paths`](@ref)
   - [`optimal_number_folds`](@ref)
+  - [`training_fold_purge`](@ref)
   - [`cv_nobs`](@ref)
 """
-function average_train_size(T::Integer, n_folds::Integer, n_test_folds::Integer)
-    return T / n_folds * (n_folds - n_test_folds)
+function average_train_size(T::Integer, n_folds::Integer, n_test_folds::Integer;
+                            purged_size::Integer = 0, embargo_size::Integer = 0)
+    # The products of two narrow counts wrap, so they take a type at least as wide as `Int`.
+    n, k, _ = promote(n_folds, n_test_folds, 0)
+    p, e = size_in_rows.((purged_size, embargo_size), Int(T))
+    d = 2 * p + e
+    s = div(Int(T), n)
+    lost = k * d / n
+    if d > s
+        lost -= k * (k - 1) * (d - s) / (n * (n - 1))
+    end
+    return (T / n - lost) * (n - k)
 end
 function average_train_size(ccv::CombinatorialCrossValidation, rd::Prices_RR)
-    T = cv_nobs(rd)
-    (; n_folds, n_test_folds) = ccv
-    return average_train_size(T, n_folds, n_test_folds)
+    (; n_folds, n_test_folds, purged_size, embargo_size) = ccv
+    return average_train_size(cv_nobs(rd), n_folds, n_test_folds; purged_size = purged_size,
+                              embargo_size = embargo_size)
 end
 """
     test_set_index(ccv)
@@ -469,6 +525,7 @@ combinatorial cross-validation with optional purging and embargoing.
 # Validation
 
   - `purged_size + embargo_size < div(T, n_folds)`, where `T` is the number of observations. A gap as wide as the smallest fold would empty a training fold.
+  - With `n_test_folds > n_folds - n_test_folds`, `2 * purged_size + embargo_size < div(T, n_folds)`. A split can then hold only training folds between two test folds, and such a fold loses the purge on both sides. [`training_fold_purge`](@ref) gives the two rules.
 
 # Returns
 
@@ -491,12 +548,15 @@ combinatorial cross-validation with optional purging and embargoing.
 """
 function Base.split(ccv::CombinatorialCrossValidation, rd::Prices_RR)
     T = cv_nobs(rd)
-    n_folds, purged_size, embargo_size = size_in_rows.((ccv.n_folds, ccv.purged_size,
-                                                        ccv.embargo_size), T)
+    n_folds, n_test_folds, purged_size, embargo_size = size_in_rows.((ccv.n_folds,
+                                                                      ccv.n_test_folds,
+                                                                      ccv.purged_size,
+                                                                      ccv.embargo_size), T)
     min_fold_size = div(T, n_folds)
-    @argcheck(purged_size < min_fold_size - embargo_size,
+    lost = training_fold_purge(n_folds, n_test_folds, purged_size, embargo_size)
+    @argcheck(lost < min_fold_size,
               DomainError((ccv.purged_size, ccv.embargo_size),
-                          "purged_size + embargo_size ($(ccv.purged_size) + $(ccv.embargo_size)) must be less than the minimum fold size ($min_fold_size)"))
+                          "the purge and the embargo leave no row in a training fold. The smallest fold holds $min_fold_size row(s), and a training fold can lose $lost or more to purged_size ($(ccv.purged_size)) and embargo_size ($(ccv.embargo_size)). When n_test_folds ($(ccv.n_test_folds)) is more than half of n_folds ($(ccv.n_folds)), every training fold of a split can lie between two test folds. Such a fold loses purged_size on both sides, and the training set of the split is then empty."))
     num_splits = convert(typeof(T), n_splits(ccv))
     fold_idx_num = min.(div.(0:(T - 1), min_fold_size), n_folds - 1) .+ 1
     test_set_idx = test_set_index(ccv)
@@ -539,7 +599,8 @@ function Base.split(ccv::CombinatorialCrossValidation, rd::Prices_RR)
 end
 """
     optimal_number_folds(T::Integer, target_train_size::Integer,
-                         target_n_test_paths::Integer; train_size_w::Number = 1,
+                         target_n_test_paths::Integer; purged_size::Integer = 0,
+                         embargo_size::Integer = 0, train_size_w::Number = 1,
                          n_test_paths_w::Number = 1, max_val::Number = 1e5) -> Tuple{Int, Int}
 
 Find the optimal `(n_folds, n_test_folds)` pair for combinatorial cross-validation by minimising a weighted cost that balances the average training size against the number of test paths.
@@ -560,7 +621,7 @@ Where:
   - ``w_{\\text{ntp}}``: Weight on the test-paths component.
   - ``w_{\\text{tr}}``: Weight on the training-size component.
   - ``P(n,k)``: Number of test paths for ``n`` folds and ``k`` test folds.
-  - ``\\bar{T}(n,k)``: Average training size for ``n`` folds and ``k`` test folds.
+  - ``\\bar{T}(n,k)``: Average training size for ``n`` folds and ``k`` test folds, after the purge and the embargo, from [`average_train_size`](@ref).
   - ``P^*``: Target number of test paths (`target_n_test_paths`).
   - ``T^*``: Target training size (`target_train_size`).
 
@@ -569,9 +630,15 @@ Where:
   - `T`: Total number of observations in the dataset.
   - `target_train_size`: Desired average number of observations in each training set.
   - `target_n_test_paths`: Desired number of recombined test paths.
+  - `purged_size`: Number of rows of the purge of the scheme (default `0`).
+  - `embargo_size`: Number of rows of the embargo of the scheme (default `0`).
   - `train_size_w`: Weight applied to the training-size component of the cost (default `1`).
   - `n_test_paths_w`: Weight applied to the test-paths component of the cost (default `1`).
   - `max_val`: Pruning threshold (default `1e5`). Within one `n_folds`, let `m` be the first `n_test_folds` whose cost exceeds `max_val`. The search then skips every `n_test_folds` in `(m, n_folds - m)` and resumes at the mirror value `n_folds - m`, because `binomial(n, k) == binomial(n, n - k)` makes the two ends of the range the cheap ones and the middle the expensive one.
+
+# Validation
+
+  - `purged_size` and `embargo_size` must be finite and non-negative.
 
 # Returns
 
@@ -579,7 +646,8 @@ Where:
 
 # Details
 
-  - The search walks `n_folds` from `3` to `T + 1` and `n_test_folds` from `2` to `n_folds`.
+  - The search walks `n_folds` from `3` to `T` and `n_test_folds` from `2` to `n_folds - 1`, so each split keeps a training fold.
+  - A pair that [`Base.split`](@ref) refuses for its purge and its embargo has an infinite cost.
   - A candidate whose split count overflows `Int` is treated as infinitely expensive rather than raising. Such a configuration is unusable: [`CombinatorialCrossValidation`](@ref) refuses it through `max_comb` long before the count reaches that size. Raising `max_val` widens the search into that region, so the guard is what keeps a large `max_val` from failing.
 
 # Related
@@ -587,13 +655,24 @@ Where:
   - [`CombinatorialCrossValidation`](@ref)
   - [`n_test_paths`](@ref)
   - [`average_train_size`](@ref)
+  - [`training_fold_purge`](@ref)
 """
 function optimal_number_folds(T::Integer, target_train_size::Integer,
-                              target_n_test_paths::Integer; train_size_w::Number = 1,
+                              target_n_test_paths::Integer; purged_size::Integer = 0,
+                              embargo_size::Integer = 0, train_size_w::Number = 1,
                               n_test_paths_w::Number = 1, max_val::Number = 1e5)
+    assert_nonempty_nonneg_finite_val(purged_size, :purged_size)
+    assert_nonempty_nonneg_finite_val(embargo_size, :embargo_size)
+    rows = Int(T)
+    p, e = size_in_rows.((purged_size, embargo_size), rows)
     # A difference from a count of an unsigned type wraps.
     target_paths = Int(target_n_test_paths)
     function _cost(x::Integer, y::Integer)
+        # `split` refuses the pair. A larger `y` is refused too, so the pruning on the first
+        # cost above `max_val` skips no pair that `split` accepts.
+        if training_fold_purge(x, y, p, e) >= div(rows, x)
+            return Inf
+        end
         # `binomial` raises rather than saturating, and a configuration whose split count
         # cannot be represented is unusable anyway, so it costs infinity instead of
         # failing the search. Only a `max_val` large enough to defeat the mirror pruning
@@ -604,22 +683,20 @@ function optimal_number_folds(T::Integer, target_train_size::Integer,
             if !(isa(err, OverflowError))
                 rethrow()
             end
-            nothing
-        end
-        if isnothing(ntp)
             return Inf
         end
         return n_test_paths_w * abs(ntp - target_paths) / target_paths +
-               train_size_w * abs(average_train_size(T, x, y) - target_train_size) /
-               target_train_size
+               train_size_w *
+               abs(average_train_size(rows, x, y; purged_size = p, embargo_size = e) -
+                   target_train_size) / target_train_size
     end
     min_cost = typemax(promote_type(typeof(train_size_w), typeof(n_test_paths_w),
                                     typeof(max_val)))
     n_folds_opt = 0
     n_test_folds_opt = 0
-    for n_folds in 3:(Int(T) + 1)
+    for n_folds in 3:rows
         i = nothing
-        for n_test_folds in 2:n_folds
+        for n_test_folds in 2:(n_folds - 1)
             if !(isnothing(i) || n_folds - n_test_folds <= i)
                 continue
             end

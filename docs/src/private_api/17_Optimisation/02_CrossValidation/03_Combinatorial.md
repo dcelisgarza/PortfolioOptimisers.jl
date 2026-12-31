@@ -11,5 +11,6 @@ binary_train_test_sets(ccv::CombinatorialCrossValidation)
 get_path_ids(ccv::CombinatorialCrossValidation)
 n_test_paths
 average_train_size
+training_fold_purge
 recombined_paths
 ```
