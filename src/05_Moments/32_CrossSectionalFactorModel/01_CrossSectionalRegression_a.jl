@@ -5,7 +5,7 @@ Abstract supertype for all cross-sectional solve algorithm types.
 
 A member decides what [`CrossSectionalLinearRegression`](@ref) and [`CrossSectionalTargetRegression`](@ref) do when the weighted design of an observation is rank deficient. The members differ in whether a rank test runs at all, and in what happens when it fails. The choice changes the answer, because Julia's `\\` answers a deficient design in three ways. A **square** design goes to an `LU` factorisation that throws `LinearAlgebra.SingularException` on an exactly zero pivot. A **non-square** one goes to a column-pivoted `QR` whose solve completes the orthogonal factorisation, so it returns the minimum-norm solution and agrees with a pseudo-inverse. A design that is only **nearly** dependent passes the rank test of every member and returns a badly conditioned answer that a pseudo-inverse would truncate.
 
-A member means the same thing under both estimators, so the two give the same factor returns for a least-squares target. [`CrossSectionalTargetRegression`](@ref) refuses [`MinimumNormSolve`](@ref), whose answer on a target is the answer of [`PseudoInverseFallback`](@ref).
+A member means the same thing under both estimators, so the two give the same factor returns for a least-squares target.
 
 All concrete and/or abstract types representing cross-sectional solve algorithms should be subtypes of `AbstractCrossSectionalSolveAlgorithm`.
 
@@ -15,7 +15,7 @@ In order to implement a new concrete type that works seamlessly with the library
 
 A new member gets no mask of dropped columns, because the regression keeps `dc` at `nothing` for every member except [`DependentColumnDrop`](@ref). So a new member that drops a column gives it no mark, and the regression diagnostics and the factor attribution read the pseudo-inverse of the full design of each observation for it.
 
-Each verb returns the factor returns and the residual count of the fit that it makes, because only the fit knows the parameters that it spent. A least-squares fit is a projection onto the span of the design, so it spends the rank of the design, and not its number of columns. Read that rank with [`cross_sectional_rank`](@ref), the rank test of every member of the library, so that the count of a new member agrees with theirs and with the t-statistics of [`cross_sectional_regression_t_stats`](@ref). A penalised fit spends fewer, and [`residual_count`](@ref) reads its count. The regression writes the count of each observation into `edof` of [`CrossSectionalRegression`](@ref).
+Each verb returns the factor returns and the residual count of the fit that it makes, because only the fit knows the parameters that it spent. A least-squares fit is a projection onto the span of the design, so it spends the rank of the design, and not its number of columns. Read that rank with [`cross_sectional_rank`](@ref), the rank test of every member of the library, which does not depend on the units of an exposure. The count of a new member then agrees with theirs and with the t-statistics of [`cross_sectional_regression_t_stats`](@ref). A penalised fit spends fewer, and [`residual_count`](@ref) reads its count. The regression writes the count of each observation into `edof` of [`CrossSectionalRegression`](@ref).
 
 ## `cross_sectional_solve`
 
@@ -27,7 +27,7 @@ Each verb returns the factor returns and the residual count of the fit that it m
   - `A`: Weighted design of one observation, `eligible assets × factors`.
   - `y`: Weighted target of one observation, of length `eligible assets`.
   - `t`: Index of the observation, for the message of a refusal.
-  - `F`: Column-pivoted `QR` of `A` that the regression took, or `nothing`.
+  - `F`: [`ScaledDesignQR`](@ref) of `A` that the regression took, or `nothing`. Its rank is `cross_sectional_rank(A; F = F)`.
   - `ws`: Workspace of the task, as [`cross_sectional_solve`](@ref) states it.
 
 ### Returns
@@ -42,7 +42,7 @@ Each verb returns the factor returns and the residual count of the fit that it m
 
   - `alg`: The concrete subtype instance.
   - `tgt`: Regression target of the observation, which carries its weights. Fit it with `StatsAPI.fit(tgt, A, y)`.
-  - `obs`: The observation, `(; A, y, D, t, F)`: the exposures `A` and the returns `y` of the eligible assets, the weighted design `D` for a rank test, the index `t` of the observation, and the column-pivoted `QR` `F` of `D` that the regression already took, or `nothing`.
+  - `obs`: The observation, `(; A, y, D, t, F)`: the exposures `A` and the returns `y` of the eligible assets, the weighted design `D` for a rank test, the index `t` of the observation, and the [`ScaledDesignQR`](@ref) `F` of `D` that the regression already took, or `nothing`.
 
 ### Returns
 
@@ -77,7 +77,6 @@ MySolve()
   - [`PseudoInverseFallback`](@ref)
   - [`RankDeficiencyRefusal`](@ref)
   - [`UncheckedSolve`](@ref)
-  - [`MinimumNormSolve`](@ref)
   - [`DependentColumnDrop`](@ref)
   - [`NormalEquationsSolve`](@ref)
   - [`CrossSectionalLinearRegression`](@ref)
@@ -89,7 +88,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Solves the full-rank design directly and pseudo-inverts a rank-deficient one.
 
-This is the default of [`CrossSectionalLinearRegression`](@ref) and of [`CrossSectionalTargetRegression`](@ref). It never throws on a dependent factor set. A square design that `\\` would refuse reaches the pseudo-inverse instead, and a non-square one reaches the same minimum-norm answer through either route. The rank test costs a second factorisation of every design that passes it.
+This is the default of [`CrossSectionalLinearRegression`](@ref) and of [`CrossSectionalTargetRegression`](@ref). It never throws on a dependent factor set. A rank-deficient design takes the answer of the pseudo-inverse truncated at the rank that [`cross_sectional_rank`](@ref) reads. That is the answer of least norm, and the norm reads the factor returns in the units of the caller. The rank does not depend on those units, so an exposure in dollars beside a constant keeps the design at full rank. The rank test reads the factorisation that the solve reads, so it costs no second one, except on a square design.
 
 A target has no pseudo-inverse, so on a rank-deficient design it fits the columns that [`DependentColumnDrop`](@ref) keeps, and the answer is projected onto the row space of the weighted design. Every coefficient vector that differs from the fit by a vector of the null space gives the same linear predictor, and the projection is the one of least norm among them. For a least-squares target it is the answer of [`CrossSectionalLinearRegression`](@ref). The projection reads the fit through the linear predictor alone, which is what [`is_basis_invariant`](@ref) states of a target, so the constructor refuses a target that answers `false`.
 
@@ -104,7 +103,6 @@ PseudoInverseFallback()
 
   - [`AbstractCrossSectionalSolveAlgorithm`](@ref)
   - [`RankDeficiencyRefusal`](@ref)
-  - [`MinimumNormSolve`](@ref)
   - [`DependentColumnDrop`](@ref)
   - [`CrossSectionalLinearRegression`](@ref)
   - [`CrossSectionalTargetRegression`](@ref)
@@ -135,9 +133,9 @@ struct RankDeficiencyRefusal <: AbstractCrossSectionalSolveAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Runs no rank test and takes whatever `\\` returns.
+Solves a square design with `\\` and no rank test, and every other design at the rank of its factorisation.
 
-It is the cheapest member, because it factorises the design once instead of twice. A rank-deficient **non-square** design reaches a column-pivoted `QR` whose solve returns the minimum-norm answer, so it agrees with [`MinimumNormSolve`](@ref) there. An exactly singular **square** design reaches an `LU` factorisation instead and throws `LinearAlgebra.SingularException`. That is the one design on which the member fails.
+A design that is not square takes the answer of [`PseudoInverseFallback`](@ref). A square design reaches an `LU` factorisation, and an exactly singular one throws `LinearAlgebra.SingularException`. That is the one design on which the member fails.
 
 Under [`CrossSectionalTargetRegression`](@ref) the target sees the full design, and its own factorisation decides. `GLM` drops a collinear column by its own pivot and gives it a return of zero, and its pivot need not drop the column that the rank test of [`DependentColumnDrop`](@ref) drops. A factor set that is dependent to rounding alone can pass the pivot of `GLM` and fail its Cholesky factorisation, which throws `LinearAlgebra.PosDefException`. On the carry fold of a [`CrossSectionalFactorPrior`](@ref), a move solves an observation again when [`cross_sectional_rank`](@ref) finds it rank-deficient, so an observation that the pivot of `GLM` drops and the rank test keeps can keep the answer of the old basis.
 
@@ -159,32 +157,15 @@ struct UncheckedSolve <: AbstractCrossSectionalSolveAlgorithm end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Always pseudo-inverts, so it runs no rank test and takes no threshold.
-
-Every observation takes the minimum-norm least-squares solution, whatever its rank, so one rule gives the factor returns of an observation that lost a factor and of one that did not. It is the most expensive member, because it takes a singular value decomposition of every design. It parts from [`UncheckedSolve`](@ref) on a square design, which `\\` sends to an `LU` factorisation, and on a design that is only nearly dependent, where the pseudo-inverse truncates a singular value that `\\` keeps.
-
-[`CrossSectionalTargetRegression`](@ref) refuses it. A target has no pseudo-inverse, and the projection of [`PseudoInverseFallback`](@ref) changes nothing on a design of full rank, so the member would be a second name for that one.
-
-# Examples
-
-```jldoctest
-julia> MinimumNormSolve()
-MinimumNormSolve()
-```
-
-# Related
-
-  - [`AbstractCrossSectionalSolveAlgorithm`](@ref)
-  - [`PseudoInverseFallback`](@ref)
-  - [`CrossSectionalLinearRegression`](@ref)
-"""
-struct MinimumNormSolve <: AbstractCrossSectionalSolveAlgorithm end
-"""
-$(DocStringExtensions.TYPEDEF)
-
 Solves the full-rank design directly, and drops the dependent columns of a rank-deficient one.
 
-The member reads the rank `r` of the weighted design with [`cross_sectional_rank`](@ref). When `r` falls short of the factor count, it keeps the columns that the first `r` pivots of the column-pivoted `QR` of the design name, solves on them, and gives every other factor a return of zero. A design of rank zero gives zero to every factor. The answer is a basic solution, not the answer of least norm. Its fitted values and its residuals are those of [`PseudoInverseFallback`](@ref), and its factor returns are not. The pivot prefers the column of larger weighted norm, so which factor takes zero depends on the scale of the exposures and on the basis of a Factor Family.
+The member reads the rank `r` of the weighted design with [`cross_sectional_rank`](@ref). When `r` falls short of the factor count, it keeps the `r` columns that [`cross_sectional_kept_columns`](@ref) names, solves on them, and gives every other factor a return of zero. A design of rank zero gives zero to every factor. The answer is a basic solution, not the answer of least norm. Its fitted values and its residuals are those of [`PseudoInverseFallback`](@ref), and its factor returns are not. The pivot prefers the column of larger weighted norm, so which factor takes zero depends on the scale of the exposures and on the basis of a Factor Family.
+
+A column whose part outside the kept ones is close to rounding takes zero in every unit, when another column can take its place. Of two columns that tie, the later factor takes zero. The factor prior of a [`CrossSectionalFactorPrior`](@ref) reads this zero as an observation, not as a gap. A factor that no asset of positive weight loads on stays a gap.
+
+A constant exposure beside every level of a category depends on the levels in the same way at every observation. The mean of the fitted returns, and a covariance that is linear in the products of the factor returns, then equal those of [`PseudoInverseFallback`](@ref), whichever factor takes zero.
+
+A regime-adjusted covariance is then proportional to the one of [`PseudoInverseFallback`](@ref). Under the default [`PortfolioTarget`](@ref), its regime multiplier depends on the basis of the factor returns, and thus on the dropped factor. Set `regime_target = MahalanobisTarget()` in the covariance of `pe` for a multiplier that does not depend on the dropped factor. It is one number when the fit drops the same factor at every observation. The dropped member of a Factor Family does not change it either. When the dropped factor changes with time, the multiplier can still differ.
 
 The fit marks each dropped factor in the `dc` field of [`CrossSectionalRegression`](@ref). So the t-statistics of [`cross_sectional_regression_t_stats`](@ref) and the standard errors of a factor attribution give a dropped factor no estimation error, and read the kept factors on the columns that the fit solved, rather than the pseudo-inverse of the whole design.
 
@@ -208,7 +189,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Solves the normal equations of a well-conditioned design, and gives every other design to [`PseudoInverseFallback`](@ref).
 
-The member forms the Gram matrix ``\\mathbf{D}^{\\intercal} \\mathbf{D}`` of the weighted design and factorises it by a Cholesky factorisation with pivots. That costs about half of the column-pivoted `QR` that the other members take. The Gram matrix squares the condition number of the design, so the answer loses about twice the digits that the `QR` loses. The triangular factor of the factorisation has the condition number of the design, and [`cross_sectional_gram_conditioned`](@ref) estimates it in the 1-norm. When the factorisation has full rank and that estimate is at most ``\\epsilon^{-1/4}``, about ``8 \\times 10^{3}`` in `Float64`, the member solves the normal equations, and it counts every column, as the rank test of [`cross_sectional_rank`](@ref) does on such a design. Otherwise it takes the answer and the count of [`PseudoInverseFallback`](@ref), so it never answers a nearly dependent design with the normal equations. The ratio of the pivots is not the test, because it can be far below the condition number of the design.
+The member forms the Gram matrix ``\\mathbf{D}^{\\intercal} \\mathbf{D}`` of the weighted design and factorises it by a Cholesky factorisation with pivots. That costs about half of the column-pivoted `QR` that the other members take. The Gram matrix squares the condition number of the design, so the answer loses about twice the digits that the `QR` loses. The triangular factor of the factorisation has the condition number of the design, and [`cross_sectional_gram_conditioned`](@ref) estimates it in the 1-norm. When the factorisation has full rank and that estimate is at most ``\\epsilon^{-1/4}``, about ``8 \\times 10^{3}`` in `Float64`, the member solves the normal equations, and it counts every column, as the rank test of [`cross_sectional_rank`](@ref) does on such a design. The Gram matrix reads the exposures in the units of the caller, so exposures of very different units fail the test. Otherwise it takes the answer and the count of [`PseudoInverseFallback`](@ref), so it never answers a nearly dependent design with the normal equations. The ratio of the pivots is not the test, because it can be far below the condition number of the design.
 
 !!! warning
 
@@ -385,7 +366,7 @@ A factor whose column [`DependentColumnDrop`](@ref) dropped at an observation ta
 
 An Empty Factor has no nonzero exposure at a pair of positive weight, so the fit cannot estimate it at any observation and gives it a return of zero. `lv` records which factors the fit estimated. A refit of a [`CrossSectionalFactorPrior`](@ref) under new scenario weights reads it, so it fits the factor prior on the same factors as the fit.
 
-An Unfitted Factor Return is a return that the fit of an observation states with no data: the return of a factor that no pair of positive weight loads on there, of an Unseen Member, or of a column that [`DependentColumnDrop`](@ref) dropped. `uf` marks these pairs of observation and factor. A [`CrossSectionalFactorPrior`](@ref) writes it with [`cross_sectional_unfitted`](@ref), and its Unfitted Return Mask reads it.
+An Unfitted Factor Return is a return that the fit of an observation states with no data: the return of a factor that no pair of positive weight loads on there, or of an Unseen Member. `uf` marks these pairs of observation and factor. A factor that [`DependentColumnDrop`](@ref) dropped as a combination of other factors has data, so `dc` marks it and `uf` does not. A [`CrossSectionalFactorPrior`](@ref) writes it with [`cross_sectional_unfitted`](@ref), and its Unfitted Return Mask reads it.
 
 # Fields
 
@@ -486,7 +467,7 @@ CrossSectionalRegression
     """
     lv
     """
-    Unfitted-return mask `observations × factors`, or `nothing`. An entry is true where the fit stated the return of the factor at the observation with no data: no pair of positive weight loads on the factor there, the factor is an Unseen Member, or [`DependentColumnDrop`](@ref) dropped every column that the return reads. A [`CrossSectionalFactorPrior`](@ref) writes it with [`cross_sectional_unfitted`](@ref). `nothing` states no record, as a result of [`cross_sectional_regression`](@ref), a result that a caller builds by hand, and a result that a carry fold joins from its steps do.
+    Unfitted-return mask `observations × factors`, or `nothing`. An entry is true where the fit stated the return of the factor at the observation with no data: no pair of positive weight loads on the factor there, or the factor is an Unseen Member. A [`CrossSectionalFactorPrior`](@ref) writes it with [`cross_sectional_unfitted`](@ref). `nothing` states no record, as a result of [`cross_sectional_regression`](@ref), a result that a caller builds by hand, and a result that a carry fold joins from its steps do.
     """
     uf
     function CrossSectionalRegression(f::MatNum, eps::MatNum, n::AbstractVector{<:Integer},
@@ -783,7 +764,7 @@ Keywords correspond to the struct's fields.
 
 ## Validation
 
-  - The rules of [`assert_cross_sectional_target_solve`](@ref): `solve` is not [`MinimumNormSolve`](@ref), and under [`PseudoInverseFallback`](@ref) and [`NormalEquationsSolve`](@ref), [`is_basis_invariant`](@ref) answers `true` for `target`.
+  - The rule of [`assert_cross_sectional_target_solve`](@ref): under [`PseudoInverseFallback`](@ref) and [`NormalEquationsSolve`](@ref), [`is_basis_invariant`](@ref) answers `true` for `target`.
 
 # Examples
 
@@ -845,7 +826,6 @@ function CrossSectionalTargetRegression(; target::AbstractRegressionTarget = Lin
     return CrossSectionalTargetRegression(target, solve, intercept, leverage, ex)
 end
 """
-    assert_cross_sectional_target_solve(alg::MinimumNormSolve, tgt::AbstractRegressionTarget)
     assert_cross_sectional_target_solve(alg::Union{PseudoInverseFallback, NormalEquationsSolve},
                                         tgt::AbstractRegressionTarget)
     assert_cross_sectional_target_solve(alg::AbstractCrossSectionalSolveAlgorithm,
@@ -857,9 +837,8 @@ Check that a [`CrossSectionalTargetRegression`](@ref) can solve a rank-deficient
 
 The method that Julia selects is the algorithm.
 
- 1. [`MinimumNormSolve`](@ref) is refused. On a target its answer is the answer of [`PseudoInverseFallback`](@ref).
- 2. [`PseudoInverseFallback`](@ref) is refused when [`is_basis_invariant`](@ref) answers `false` for `tgt`. Its projection keeps the linear predictor of the fit, so it is the answer of least norm only for a target that reads the design through the linear predictor alone. [`NormalEquationsSolve`](@ref) gives a design that fails its test to [`PseudoInverseFallback`](@ref), so the same rule refuses it.
- 3. Every other member passes.
+ 1. [`PseudoInverseFallback`](@ref) is refused when [`is_basis_invariant`](@ref) answers `false` for `tgt`. Its projection keeps the linear predictor of the fit, so it is the answer of least norm only for a target that reads the design through the linear predictor alone. [`NormalEquationsSolve`](@ref) gives a design that fails its test to [`PseudoInverseFallback`](@ref), so the same rule refuses it.
+ 2. Every other member passes.
 
 # Arguments
 
@@ -868,7 +847,6 @@ The method that Julia selects is the algorithm.
 
 # Validation
 
-  - `!isa(alg, MinimumNormSolve)`. Raises an `ArgumentError`.
   - Under [`PseudoInverseFallback`](@ref) and [`NormalEquationsSolve`](@ref), `is_basis_invariant(tgt)`. Raises an `ArgumentError` that names the member and the target.
 
 # Returns
@@ -881,9 +859,6 @@ The method that Julia selects is the algorithm.
   - [`cross_sectional_target_solve`](@ref)
   - [`is_basis_invariant`](@ref)
 """
-function assert_cross_sectional_target_solve(::MinimumNormSolve, ::AbstractRegressionTarget)
-    return throw(ArgumentError("MinimumNormSolve() has no meaning for a regression target: a target has no pseudo-inverse, and the answer of least norm of a target is the answer of PseudoInverseFallback(). Use PseudoInverseFallback()"))
-end
 function assert_cross_sectional_target_solve(alg::Union{PseudoInverseFallback,
                                                         NormalEquationsSolve},
                                              tgt::AbstractRegressionTarget)
@@ -896,39 +871,66 @@ function assert_cross_sectional_target_solve(::AbstractCrossSectionalSolveAlgori
     return nothing
 end
 """
-    cross_sectional_rank(A::MatNum; R::MatNum = LinearAlgebra.qr(A, LinearAlgebra.ColumnNorm()).R) -> Int
+    cross_sectional_rank(A::MatNum; F = cross_sectional_qr(A, nothing)) -> Int
 
-Return the numerical rank of `A`, read off the diagonal of a column-pivoted `QR`.
+Return the numerical rank of the weighted design `A`, read off the column-pivoted `QR` of its columns at unit norm.
 
-The test is written out rather than delegated to `LinearAlgebra.rank(::QRPivoted)`, which needs Julia 1.12 while this package supports 1.11. A caller that already factorised `A` passes the triangular factor `R` of its factorisation, as [`UncheckedSolve`](@ref) does, so it factorises the design once.
+The unit of an exposure multiplies its column alone, so the scaling removes it from the test. An exposure in dollars beside a constant, or beside a rate, keeps the rank that the same exposure has in any other unit. A column that depends on the others in exact arithmetic leaves a residual of rounding. The residual grows with the number of assets, so the tolerance counts the larger dimension.
 
-# Algorithm
+A caller that already factorised `A` passes its [`ScaledDesignQR`](@ref) as `F`, so it factorises the design once.
 
- 1. Take the triangular factor `R` of the column-pivoted `LinearAlgebra.qr` of `A`, unless the caller passes it.
- 2. Return `0` when `R` has no row or no column, because the factorisation has no pivot to read. The magnitudes of the diagonal of its `R` are non-increasing, so they rank the columns by how much each adds to the span.
- 3. Count the leading diagonal entries above `min(size(A)...) * eps(real(eltype(R))) * abs(R[1, 1])`, giving the numerical rank. The tolerance is the one `LinearAlgebra.rank` applies to a pivoted `QR`.
+# Mathematical definition
+
+```math
+\\begin{align}
+r &= \\#\\left\\{ i \\,:\\, \\lvert R_{ii} \\rvert > \\tau \\right\\}\\,, &
+\\tau &= \\max(n, K) \\, \\epsilon \\, \\lvert R_{11} \\rvert\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``r``: Numerical rank.
+  - ``\\mathbf{R}``: Triangular factor of [`ScaledDesignQR`](@ref). The magnitudes of its diagonal do not increase.
+  - ``\\tau``: Tolerance.
+  - ``n``: Number of eligible assets, the rows of the design.
+  - $(math_dict[:K])
+  - ``\\epsilon``: Machine epsilon of the element type of ``\\mathbf{R}``.
 
 # Arguments
 
   - `A::MatNum`: Weighted design of one observation, `eligible assets × factors`.
-  - `R::MatNum`: Triangular factor of the column-pivoted `QR` of `A`.
+  - `F::ScaledDesignQR`: Column-pivoted `QR` of the scaled `A`.
 
 # Returns
 
-  - `r::Int`: Numerical rank of `A`.
+  - `r::Int`: Numerical rank of `A`. It is `0` when `A` has no row or no column.
+
+# Examples
+
+```jldoctest
+julia> A = [1.0 2.0; 1.0 3.0; 1.0 5.0];
+
+julia> PortfolioOptimisers.cross_sectional_rank(A .* [1.0 1.0e18])
+2
+
+julia> PortfolioOptimisers.cross_sectional_rank([A sum(A; dims = 2)])
+2
+```
 
 # Related
 
+  - [`ScaledDesignQR`](@ref)
   - [`AbstractCrossSectionalSolveAlgorithm`](@ref)
   - [`cross_sectional_solve`](@ref)
 """
-function cross_sectional_rank(A::MatNum;
-                              R::MatNum = LinearAlgebra.qr(A, LinearAlgebra.ColumnNorm()).R)::Int
+function cross_sectional_rank(A::MatNum; F = cross_sectional_qr(A, nothing))::Int
+    R = F.qr.factors
     m = minimum(size(R))
     if iszero(m)
         return 0
     end
-    tol = m * eps(real(eltype(R))) * abs(R[1, 1])
+    tol = cross_sectional_rank_tolerance(F)
     return something(findfirst(i -> abs(R[i, i]) <= tol, 1:m), m + 1) - 1
 end
 """
@@ -1001,16 +1003,15 @@ Solve the weighted design `A` against the weighted target `y` through the branch
 
 Every answer is a least-squares fit, so its fitted values are the projection of `y` onto the span of the columns that it solves. The projection spends the rank `r` of those columns, read by [`cross_sectional_rank`](@ref), and the count is `size(A, 1) - r`. The t-statistics of [`cross_sectional_regression_t_stats`](@ref) read the same rank.
 
-The fifth argument is the column-pivoted `QR` of `A` that [`cross_sectional_regression`](@ref) took, or `nothing`. A member of the library that reads a `QR` reads `F`, so the fit factorises the design once. The sixth argument is the workspace of the task, a `NamedTuple` whose optional fields a member reads with `get`: the work vector `b` of a solve through `F`, which [`cross_sectional_full_solve`](@ref) solves in, and the Gram matrix `gram` and the right side `v` of the normal equations, which [`cross_sectional_gram_factor`](@ref) and [`cross_sectional_normal_solve`](@ref) fill. Each gives the bits of the allocating form. Every member takes the six arguments in one method, with `F = nothing` and `ws = (;)` as defaults, and a member that reads neither ignores them.
+The fifth argument is the [`ScaledDesignQR`](@ref) of `A` that [`cross_sectional_regression`](@ref) took, or `nothing`. A member of the library that reads a `QR` reads `F`, so the fit factorises the design once. The sixth argument is the workspace of the task, a `NamedTuple` whose optional fields a member reads with `get`: the work vector `b` of a solve through `F`, which [`cross_sectional_rotated_target`](@ref) fills, and the Gram matrix `gram` and the right side `v` of the normal equations, which [`cross_sectional_gram_factor`](@ref) and [`cross_sectional_normal_solve`](@ref) fill. Each gives the bits of the allocating form. Every member takes the six arguments in one method, with `F = nothing` and `ws = (;)` as defaults, and a member that reads neither ignores them.
 
 # Algorithm
 
- 1. [`UncheckedSolve`](@ref) returns `A \\ y`, with no rank test. A square `A` that `\\` solves has full rank. On every other `A`, `\\` solves through the column-pivoted `QR` of `A`, so the method takes that factorisation, solves through it, and reads the rank off it, with one factorisation of the design.
- 2. [`MinimumNormSolve`](@ref) returns `LinearAlgebra.pinv(A) * y`, and counts the rank that [`cross_sectional_rank`](@ref) reads.
- 3. [`PseudoInverseFallback`](@ref) takes the column-pivoted `QR` of `A` and reads [`cross_sectional_rank`](@ref) off it. It returns [`cross_sectional_full_solve`](@ref), the answer of `A \\ y` through the same factorisation, when the rank equals the factor count, and `LinearAlgebra.pinv(A) * y` otherwise.
- 4. [`RankDeficiencyRefusal`](@ref) takes the same factorisation, refuses a rank-deficient `A` with [`assert_cross_sectional_rank`](@ref), and returns [`cross_sectional_full_solve`](@ref) otherwise.
- 5. [`DependentColumnDrop`](@ref) takes the same factorisation and reads the rank off it. It returns [`cross_sectional_full_solve`](@ref) when the rank equals the factor count, and the answer of [`cross_sectional_column_drop`](@ref) on the pivot of the factorisation otherwise.
- 6. [`NormalEquationsSolve`](@ref) takes the pivoted Cholesky factorisation of the Gram matrix of `A` through [`cross_sectional_gram_factor`](@ref). It solves the normal equations through it with [`cross_sectional_normal_solve`](@ref) when the factorisation passes the test of the member, with a count of `size(A, 1) - size(A, 2)`. Otherwise it returns the answer of [`PseudoInverseFallback`](@ref), which reads `F` and `ws`. Its own solve reads no `QR`.
+ 1. [`UncheckedSolve`](@ref) returns `A \\ y` for a square `A`, with no rank test. A square `A` that `\\` solves has full rank. Every other `A` takes the answer of [`PseudoInverseFallback`](@ref).
+ 2. [`PseudoInverseFallback`](@ref) takes the [`ScaledDesignQR`](@ref) of `A` and reads [`cross_sectional_rank`](@ref) off it. It returns [`cross_sectional_full_solve`](@ref) through the same factorisation when the rank equals the factor count, and [`cross_sectional_minimum_norm`](@ref) through it otherwise.
+ 3. [`RankDeficiencyRefusal`](@ref) takes the same factorisation, refuses a rank-deficient `A` with [`assert_cross_sectional_rank`](@ref), and returns [`cross_sectional_full_solve`](@ref) otherwise.
+ 4. [`DependentColumnDrop`](@ref) takes the same factorisation and reads the rank off it. It returns [`cross_sectional_full_solve`](@ref) when the rank equals the factor count, and the answer of [`cross_sectional_column_drop`](@ref) on the same factorisation otherwise.
+ 5. [`NormalEquationsSolve`](@ref) takes the pivoted Cholesky factorisation of the Gram matrix of `A` through [`cross_sectional_gram_factor`](@ref). It solves the normal equations through it with [`cross_sectional_normal_solve`](@ref) when the factorisation passes the test of the member, with a count of `size(A, 1) - size(A, 2)`. Otherwise it returns the answer of [`PseudoInverseFallback`](@ref), which reads `F` and `ws`. Its own solve reads no `QR`.
 
 # Arguments
 
@@ -1018,7 +1019,7 @@ The fifth argument is the column-pivoted `QR` of `A` that [`cross_sectional_regr
   - `A::MatNum`: Weighted design of one observation, `eligible assets × factors`.
   - `y::VecNum`: Weighted target of one observation, of length `eligible assets`.
   - `t::Integer`: Index of the observation, named by the refusal of [`RankDeficiencyRefusal`](@ref).
-  - `F`: Column-pivoted `QR` of `A`, as `LinearAlgebra.qr(A, LinearAlgebra.ColumnNorm())` returns it, or `nothing` to take it here.
+  - `F`: [`ScaledDesignQR`](@ref) of `A`, or `nothing` to take it here.
   - `ws::NamedTuple`: Workspace, `(; b, gram, v)` or any part of it, overwritten. `(;)` allocates every buffer.
 
 # Validation
@@ -1037,45 +1038,42 @@ The fifth argument is the column-pivoted `QR` of `A` that [`cross_sectional_regr
   - [`cross_sectional_target_solve`](@ref)
   - [`cross_sectional_regression`](@ref)
 """
-function cross_sectional_solve(::UncheckedSolve, A::MatNum, y::VecNum, ::Integer,
+function cross_sectional_solve(::UncheckedSolve, A::MatNum, y::VecNum, t::Integer,
                                F = nothing, ws::NamedTuple = (;))
     if size(A, 1) == size(A, 2)
         return CrossSectionalSolveResult(A \ y, size(A, 1) - size(A, 2))
     end
-    F = cross_sectional_qr(A, F)
-    f = cross_sectional_full_solve(F, A, y, get(ws, :b, nothing))
-    return CrossSectionalSolveResult(f, size(A, 1) - cross_sectional_rank(A; R = F.R))
-end
-function cross_sectional_solve(::MinimumNormSolve, A::MatNum, y::VecNum, ::Integer,
-                               F = nothing, ::NamedTuple = (;))
-    r = cross_sectional_rank(A; R = cross_sectional_qr(A, F).R)
-    return CrossSectionalSolveResult(LinearAlgebra.pinv(A) * y, size(A, 1) - r)
+    return cross_sectional_solve(PseudoInverseFallback(), A, y, t, F, ws)
 end
 function cross_sectional_solve(::PseudoInverseFallback, A::MatNum, y::VecNum, ::Integer,
                                F = nothing, ws::NamedTuple = (;))
     F = cross_sectional_qr(A, F)
-    r = cross_sectional_rank(A; R = F.R)
+    r = cross_sectional_rank(A; F = F)
+    b = get(ws, :b, nothing)
     f = if r == size(A, 2)
-        cross_sectional_full_solve(F, A, y, get(ws, :b, nothing))
+        cross_sectional_full_solve(F, A, y, b)
     else
-        LinearAlgebra.pinv(A) * y
+        cross_sectional_minimum_norm(F, r, cross_sectional_rotated_target(F, y, b))
     end
     return CrossSectionalSolveResult(f, size(A, 1) - r)
 end
 function cross_sectional_solve(::RankDeficiencyRefusal, A::MatNum, y::VecNum, t::Integer,
                                F = nothing, ws::NamedTuple = (;))
     F = cross_sectional_qr(A, F)
-    assert_cross_sectional_rank(A, t; R = F.R)
+    assert_cross_sectional_rank(A, t; F = F)
     f = cross_sectional_full_solve(F, A, y, get(ws, :b, nothing))
     return CrossSectionalSolveResult(f, size(A, 1) - size(A, 2))
 end
 function cross_sectional_solve(::DependentColumnDrop, A::MatNum, y::VecNum, ::Integer,
                                F = nothing, ws::NamedTuple = (;))
     F = cross_sectional_qr(A, F)
-    r = cross_sectional_rank(A; R = F.R)
+    r = cross_sectional_rank(A; F = F)
     if r < size(A, 2)
-        fit_cols = keep -> CrossSectionalSolveResult(A[:, keep] \ y, size(A, 1) - r)
-        return cross_sectional_column_drop(fit_cols, A, y, r; F = F)
+        return cross_sectional_column_drop(A, y, r; F = F) do keep
+            B = A[:, keep]
+            fk = cross_sectional_full_solve(cross_sectional_qr(B, nothing), B, y)
+            return CrossSectionalSolveResult(fk, size(B, 1) - r)
+        end
     end
     f = cross_sectional_full_solve(F, A, y, get(ws, :b, nothing))
     return CrossSectionalSolveResult(f, size(A, 1) - r)
@@ -1099,7 +1097,7 @@ Return the factor returns and the residual count of a rank-deficient observation
 # Algorithm
 
  1. Return zero for every factor when `r` is zero. The fit spends no parameter, so its residual count is `size(D, 1)`.
- 2. Keep the columns that the first `r` pivots of the column-pivoted `QR` `F` of `D` name, in their order on the factor axis, with [`cross_sectional_kept_columns`](@ref).
+ 2. Keep the `r` columns that [`cross_sectional_kept_columns`](@ref) names from the factorisation `F` of `D`, in their order on the factor axis.
  3. Fit the kept columns with `fit_cols`, and give every other factor a return of zero. The residual count is the count of that fit.
 
 # Arguments
@@ -1108,7 +1106,7 @@ Return the factor returns and the residual count of a rank-deficient observation
   - `D::MatNum`: Weighted design of one observation, `eligible assets × factors`.
   - `y::VecNum`: Target of the observation. Its type and the type of `D` give the type of the zero answer of rank zero.
   - `r::Integer`: Rank of `D`, read by [`cross_sectional_rank`](@ref), below `size(D, 2)`.
-  - `F`: Column-pivoted `QR` of `D`, as `LinearAlgebra.qr(D, LinearAlgebra.ColumnNorm())` returns it. A caller that read the rank off a factorisation passes it, so the design is factorised once.
+  - `F`: [`ScaledDesignQR`](@ref) of `D`. A caller that read the rank off a factorisation passes it, so the design is factorised once.
 
 # Returns
 
@@ -1122,45 +1120,16 @@ Return the factor returns and the residual count of a rank-deficient observation
   - [`cross_sectional_target_solve`](@ref)
 """
 function cross_sectional_column_drop(fit_cols, D::MatNum, y::VecNum, r::Integer;
-                                     F = LinearAlgebra.qr(D, LinearAlgebra.ColumnNorm()))::CrossSectionalSolveResult
+                                     F = cross_sectional_qr(D, nothing))::CrossSectionalSolveResult
     if iszero(r)
         return CrossSectionalSolveResult(zeros(promote_type(eltype(D), eltype(y)),
                                                size(D, 2)), size(D, 1))
     end
-    keep = cross_sectional_kept_columns(D, r; F = F)
+    keep = cross_sectional_kept_columns(F, r)
     c = fit_cols(keep)
     f = zeros(eltype(c.f), size(D, 2))
     f[keep] = c.f
     return CrossSectionalSolveResult(f, c.edof)
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Return the columns of a rank-deficient weighted design that [`DependentColumnDrop`](@ref) keeps, in their order on the factor axis.
-
-They are the columns that the first `r` pivots of the column-pivoted `QR` of `D` name. [`cross_sectional_column_drop`](@ref) fits them, and [`cross_sectional_mark_dropped!`](@ref) marks the others, so the fit and its mark read one pivot.
-
-# Arguments
-
-  - `D::MatNum`: Weighted design of one observation, `eligible assets × factors`.
-  - `r::Integer`: Rank of `D`, read by [`cross_sectional_rank`](@ref).
-  - `F`: Column-pivoted `QR` of `D`, as `LinearAlgebra.qr(D, LinearAlgebra.ColumnNorm())` returns it. A caller that read the rank off a factorisation passes it, so the design is factorised once.
-
-# Returns
-
-  - `keep::Vector{Int}`: Indices of the kept columns, sorted.
-
-# Related
-
-  - [`cross_sectional_column_drop`](@ref)
-  - [`cross_sectional_mark_dropped!`](@ref)
-"""
-function cross_sectional_kept_columns(D::MatNum, r::Integer;
-                                      F = LinearAlgebra.qr(D, LinearAlgebra.ColumnNorm()))::Vector{Int}
-    if iszero(r)
-        return Int[]
-    end
-    return sort!(F.p[1:r])
 end
 """
     cross_sectional_drop_mask(alg::AbstractCrossSectionalSolveAlgorithm, T::Integer,
@@ -1239,7 +1208,7 @@ The weighted design is the one that the solve reads, so the rank and the pivot a
   - `w::VecNum`: Cross-sectional weights of the eligible assets.
   - `t::Integer`: Row of the observation in `dc`.
   - `D::MatNum`: Weighted design `sqrt.(w) .* A`. A caller that weighted the design already passes it.
-  - `F`: Column-pivoted `QR` of `D`, or `nothing` to take it here, through [`cross_sectional_qr`](@ref).
+  - `F`: [`ScaledDesignQR`](@ref) of `D`, or `nothing` to take it here, through [`cross_sectional_qr`](@ref).
 
 # Returns
 
@@ -1259,10 +1228,10 @@ function cross_sectional_mark_dropped!(dc::AbstractMatrix{Bool}, A::MatNum, w::V
                                        t::Integer; D::MatNum = A .* sqrt.(w),
                                        F = nothing)::Nothing
     F = cross_sectional_qr(D, F)
-    r = cross_sectional_rank(D; R = F.R)
+    r = cross_sectional_rank(D; F = F)
     if r < size(D, 2)
         dc[t, :] .= true
-        dc[t, cross_sectional_kept_columns(D, r; F = F)] .= false
+        dc[t, cross_sectional_kept_columns(F, r)] .= false
     end
     return nothing
 end
@@ -1277,7 +1246,8 @@ Two coefficient vectors whose difference lies in the null space of the design gi
 
 ```math
 \\begin{align}
-\\boldsymbol{f}^{\\star} &= \\left(\\mathbf{I} - \\mathbf{N} \\mathbf{N}^{\\intercal}\\right) \\boldsymbol{f}\\,.
+\\boldsymbol{f}^{\\star} &= \\mathbf{D}^{+} \\mathbf{D} \\boldsymbol{f}\\,, &
+\\mathbf{D} &= \\mathbf{Q}_{1} \\mathbf{R}_{1} \\mathbf{\\Pi}^{\\intercal} \\mathrm{diag}(\\boldsymbol{s})\\,.
 \\end{align}
 ```
 
@@ -1285,29 +1255,28 @@ Where:
 
   - ``\\boldsymbol{f}^{\\star}``: Projected coefficient vector.
   - ``\\boldsymbol{f}``: Coefficient vector of the fit on the kept columns.
-  - ``\\mathbf{N}``: Right singular vectors of the weighted design past its rank `r`, an orthonormal basis of its null space.
+  - ``\\mathbf{D}``: Weighted design at its rank. [`cross_sectional_minimum_norm`](@ref) applies its pseudo-inverse to the fitted values in the basis ``\\mathbf{Q}_{1}``.
+  - ``\\mathbf{Q}_{1}``, ``\\mathbf{R}_{1}``, ``\\mathbf{\\Pi}``, ``\\boldsymbol{s}``: First `r` orthonormal columns, first `r` rows of the triangular factor, permutation and norms of [`ScaledDesignQR`](@ref).
 
 # Arguments
 
-  - `f::VecNum`: Coefficient vector, of length `size(D, 2)`.
-  - `D::MatNum`: Weighted design of one observation, `eligible assets × factors`.
-  - `r::Integer`: Rank of `D`, read by [`cross_sectional_rank`](@ref).
+  - `f::VecNum`: Coefficient vector, one entry for each column of the design.
+  - `F::ScaledDesignQR`: Column-pivoted `QR` of the scaled design.
+  - `r::Integer`: Rank of the design, read by [`cross_sectional_rank`](@ref).
 
 # Returns
 
-  - `f::VecNum`: The projected coefficient vector. `f` itself when `r` is zero, because the fit gave zero to every factor.
+  - `f::VecNum`: The projected coefficient vector. It is zero when `r` is zero, because the fit gave zero to every factor.
 
 # Related
 
   - [`PseudoInverseFallback`](@ref)
+  - [`cross_sectional_minimum_norm`](@ref)
   - [`cross_sectional_target_solve`](@ref)
 """
-function cross_sectional_row_space(f::VecNum, D::MatNum, r::Integer)::VecNum
-    if iszero(r)
-        return f
-    end
-    N = view(LinearAlgebra.svd(D; full = true).V, :, (r + 1):size(D, 2))
-    return f - N * (N' * f)
+function cross_sectional_row_space(f::VecNum, F, r::Integer)::VecNum
+    c = view(F.qr.R, 1:r, :) * (F.norms .* f)[F.qr.p]
+    return cross_sectional_minimum_norm(F, r, c)
 end
 """
     cross_sectional_target_solve(alg::UncheckedSolve, tgt::AbstractRegressionTarget,
@@ -1327,13 +1296,11 @@ The count is [`residual_count`](@ref) of the fitted target and the design that i
 # Algorithm
 
  1. [`UncheckedSolve`](@ref) fits `tgt` to `A` and `y`, with no rank test.
- 2. [`RankDeficiencyRefusal`](@ref) takes the column-pivoted `QR` of `D`, refuses a rank-deficient `D` with [`assert_cross_sectional_rank`](@ref), and fits `tgt` to `A` and `y` through [`cross_sectional_target_coef`](@ref) on the same factorisation otherwise.
- 3. [`DependentColumnDrop`](@ref) and [`PseudoInverseFallback`](@ref) take the column-pivoted `QR` of `D`, and read its rank `r` off it with [`cross_sectional_rank`](@ref). Every later step reads the same factorisation. When `r` equals the factor count, they fit `tgt` to `A` and `y` through [`cross_sectional_target_coef`](@ref). Otherwise they fit `tgt` the same way to the columns of `A` that [`cross_sectional_column_drop`](@ref) keeps, and [`PseudoInverseFallback`](@ref) projects the answer onto the row space of `D` with [`cross_sectional_row_space`](@ref).
+ 2. [`RankDeficiencyRefusal`](@ref) takes the [`ScaledDesignQR`](@ref) of `D`, refuses a rank-deficient `D` with [`assert_cross_sectional_rank`](@ref), and fits `tgt` to `A` and `y` through [`cross_sectional_target_coef`](@ref) on the same factorisation otherwise.
+ 3. [`DependentColumnDrop`](@ref) and [`PseudoInverseFallback`](@ref) take the [`ScaledDesignQR`](@ref) of `D`, and read its rank `r` off it with [`cross_sectional_rank`](@ref). Every later step reads the same factorisation. When `r` equals the factor count, they fit `tgt` to `A` and `y` through [`cross_sectional_target_coef`](@ref). Otherwise they fit `tgt` the same way to the columns of `A` that [`cross_sectional_column_drop`](@ref) keeps, and [`PseudoInverseFallback`](@ref) projects the answer onto the row space of `D` with [`cross_sectional_row_space`](@ref).
  4. [`NormalEquationsSolve`](@ref) tests `D` through [`cross_sectional_gram_factor`](@ref). It fits `tgt` to `A` and `y` when `D` passes, so the target factorises its own Gram matrix, and it takes the answer of [`PseudoInverseFallback`](@ref) otherwise.
 
 A member that takes a `QR` of `D` reads `F` of `obs` when the regression already took it. So every member but [`UncheckedSolve`](@ref) and [`NormalEquationsSolve`](@ref) fits a basis-invariant target at the rank and at the precision of `D`, which the fit of [`CrossSectionalLinearRegression`](@ref) reads too.
-
-The constructor of [`CrossSectionalTargetRegression`](@ref) refuses [`MinimumNormSolve`](@ref), so no method takes it.
 
 # Arguments
 
@@ -1347,7 +1314,7 @@ The constructor of [`CrossSectionalTargetRegression`](@ref) refuses [`MinimumNor
       + `y::VecNum`: Returns of the eligible assets, already demeaned when an intercept is fitted.
       + `D::MatNum`: Weighted design `sqrt.(w) .* A`, which the rank test reads.
       + `t::Integer`: Index of the observation, named by the refusal of [`RankDeficiencyRefusal`](@ref).
-      + `F`: Column-pivoted `QR` of `D` that the regression took for its leverage check, or `nothing`. A tuple with no `F` reads as `nothing`.
+      + `F`: [`ScaledDesignQR`](@ref) of `D` that the regression took for its leverage check, or `nothing`. A tuple with no `F` reads as `nothing`.
 
 # Validation
 
@@ -1373,7 +1340,7 @@ end
 function cross_sectional_target_solve(::RankDeficiencyRefusal,
                                       tgt::AbstractRegressionTarget, obs::NamedTuple)
     F = cross_sectional_qr(obs.D, get(obs, :F, nothing))
-    assert_cross_sectional_rank(obs.D, obs.t; R = F.R)
+    assert_cross_sectional_rank(obs.D, obs.t; F = F)
     return cross_sectional_target_coef(tgt, obs.A, obs.y, obs.D; F = F)
 end
 function cross_sectional_target_solve(::NormalEquationsSolve, tgt::AbstractRegressionTarget,
@@ -1389,7 +1356,7 @@ function cross_sectional_target_solve(alg::Union{DependentColumnDrop,
                                       tgt::AbstractRegressionTarget, obs::NamedTuple)
     (; A, y, D) = obs
     F = cross_sectional_qr(D, get(obs, :F, nothing))
-    r = cross_sectional_rank(D; R = F.R)
+    r = cross_sectional_rank(D; F = F)
     if r == size(A, 2)
         return cross_sectional_target_coef(tgt, A, y, D; F = F)
     end
@@ -1398,7 +1365,7 @@ function cross_sectional_target_solve(alg::Union{DependentColumnDrop,
                                       y, r; F = F)
     # The projection keeps the fitted values, so it keeps the residual count.
     return if isa(alg, PseudoInverseFallback)
-        CrossSectionalSolveResult(cross_sectional_row_space(fit.f, D, r), fit.edof)
+        CrossSectionalSolveResult(cross_sectional_row_space(fit.f, F, r), fit.edof)
     else
         fit
     end
@@ -1408,22 +1375,22 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the coefficients and the residual count of a target fitted to a weighted design of full rank, at the precision of the design rather than of its Gram matrix.
 
-`GLM` factorises the Gram matrix ``\\mathbf{D}^{\\intercal} \\mathbf{D}`` of the weighted design, which squares its condition number. So a factor set whose design has a condition number above about ``10^{8}`` loses its precision in `GLM`, or `GLM` drops a column by its own pivot. [`cross_sectional_rank`](@ref) keeps every column up to a condition number of about ``1 / (K \\epsilon)``, where ``\\epsilon`` is the machine epsilon of the design. That is about ``10^{15}`` in `Float64` for up to eight factors. A target that [`is_basis_invariant`](@ref) states gives the same coefficients on any basis of the span of the design, mapped back. So the verb fits such a target to the design whose weighted Gram matrix is the identity, and maps the answer back. The solve then reads the triangular factor of `D`, as the solve of [`CrossSectionalLinearRegression`](@ref) does, and a least-squares target gives its factor returns to rounding. A target that is not invariant fits `A` itself, because a change of basis changes its answer.
+`GLM` factorises the Gram matrix ``\\mathbf{D}^{\\intercal} \\mathbf{D}`` of the weighted design, which squares its condition number. So a factor set whose design has a condition number above about ``10^{8}`` loses its precision in `GLM`, or `GLM` drops a column by its own pivot. [`cross_sectional_rank`](@ref) keeps every column up to a condition number of about ``1 / (n \\epsilon)``. The condition number is that of the columns at unit norm. ``n`` is the count of eligible assets, and ``\\epsilon`` is the machine epsilon of the design. That is about ``10^{13}`` in `Float64` for 500 assets. A target that [`is_basis_invariant`](@ref) states gives the same coefficients on any basis of the span of the design, mapped back. So the verb fits such a target to the design whose weighted Gram matrix is the identity, and maps the answer back. The solve then reads the triangular factor of `D`, as the solve of [`CrossSectionalLinearRegression`](@ref) does, and a least-squares target gives its factor returns to rounding. A target that is not invariant fits `A` itself, because a change of basis changes its answer.
 
 # Mathematical definition
 
 ```math
 \\begin{align}
-\\mathbf{D} \\mathbf{\\Pi} &= \\mathbf{Q} \\mathbf{R}\\,, &
-\\mathbf{M} &= \\mathbf{\\Pi} \\mathbf{R}^{-1}\\,, &
+\\mathbf{D} \\, \\mathrm{diag}(\\boldsymbol{s})^{-1} \\mathbf{\\Pi} &= \\mathbf{Q} \\mathbf{R}\\,, &
+\\mathbf{M} &= \\mathrm{diag}(\\boldsymbol{s})^{-1} \\mathbf{\\Pi} \\mathbf{R}^{-1}\\,, &
 \\boldsymbol{f} &= \\mathbf{M} \\, \\hat{\\boldsymbol{c}}\\,.
 \\end{align}
 ```
 
 Where:
 
-  - ``\\mathbf{\\Pi}``, ``\\mathbf{Q}``, ``\\mathbf{R}``: Column permutation, orthonormal factor and triangular factor of the column-pivoted `QR` of `D`.
-  - ``\\mathbf{M}``: Change of basis. The weighted Gram matrix of ``\\mathbf{A} \\mathbf{M}`` is ``\\mathbf{Q}^{\\intercal} \\mathbf{Q} = \\mathbf{I}``.
+  - ``\\mathbf{\\Pi}``, ``\\mathbf{Q}``, ``\\mathbf{R}``, ``\\boldsymbol{s}``: Column permutation, orthonormal factor, triangular factor and column norms of the [`ScaledDesignQR`](@ref) of `D`.
+  - ``\\mathbf{M}``: Change of basis, which [`cross_sectional_coefficient_map`](@ref) returns. The weighted Gram matrix of ``\\mathbf{A} \\mathbf{M}`` is ``\\mathbf{Q}^{\\intercal} \\mathbf{Q} = \\mathbf{I}``.
   - ``\\hat{\\boldsymbol{c}}``: Coefficients of the target fitted to ``\\mathbf{A} \\mathbf{M}``.
   - ``\\boldsymbol{f}``: Coefficients on the columns of `A`.
 
@@ -1435,7 +1402,7 @@ The residual count is [`residual_count`](@ref) of the fit and the design that it
   - `A::MatNum`: Exposures of the eligible assets, `eligible assets × factors`, of full rank.
   - `y::VecNum`: Returns of the eligible assets.
   - `D::MatNum`: Weighted design `sqrt.(w) .* A`.
-  - `F`: Column-pivoted `QR` of `D`, or `nothing` to take it here. A caller that read the rank off a factorisation passes it, so the design is factorised once.
+  - `F`: [`ScaledDesignQR`](@ref) of `D`, or `nothing` to take it here. A caller that read the rank off a factorisation passes it, so the design is factorised once.
 
 # Returns
 
@@ -1456,8 +1423,7 @@ function cross_sectional_target_coef(tgt::AbstractRegressionTarget, A::MatNum, y
         return CrossSectionalSolveResult(StatsAPI.coef(m), residual_count(m, A))
     end
     # A target that is not basis invariant never reads the factorisation, so it is taken here.
-    F = cross_sectional_qr(D, F)
-    M = F.P / LinearAlgebra.UpperTriangular(F.R)
+    M, _ = cross_sectional_coefficient_map(cross_sectional_qr(D, F), size(D, 2))
     AM = A * M
     m = StatsAPI.fit(tgt, AM, y)
     return CrossSectionalSolveResult(M * StatsAPI.coef(m), residual_count(m, AM))
@@ -1557,7 +1523,7 @@ Return the factor returns and the residual count of one observation, through the
   - `w::VecNum`: Cross-sectional weights of the eligible assets.
   - `t::Integer`: Index of the observation.
   - `D::MatNum`: Weighted design `sqrt.(w) .* A`. A caller that weighted the design already passes it.
-  - `F`: Column-pivoted `QR` of `D` that the caller already took, or `nothing`. The solve reads it when its member reads a `QR`.
+  - `F`: [`ScaledDesignQR`](@ref) of `D` that the caller already took, or `nothing`. The solve reads it when its member reads a `QR`.
   - `ws::NamedTuple`: Workspace of the solve, as [`cross_sectional_solve`](@ref) reads it, or `(;)`. The target regression does not read it.
 
 # Validation
@@ -1787,8 +1753,8 @@ A refusal names an observation by its row of `X`. The verb fits [`cross_sectiona
 
  1. Take the eligibility mask through [`cross_sectional_design_mask`](@ref).
  2. For each observation `t`, gather the eligible assets, their weights `w`, their exposures `A` and their returns `y` into buffers of the task, and record their count in `n`. The observations are independent problems, and `cre.ex` runs them through [`cross_sectional_foreach`](@ref), which gives each task its buffers once. Each writes its own row, so every executor gives the same result.
- 3. When `cre.intercept` is `true`, take the weighted means `ybar` and `xbar` of `y` and of `A`, and subtract them. An observation with no eligible asset takes zero for both.
- 4. Scale `A` by `sqrt.(w)`, giving the weighted design. When `cre.leverage` is `true` or the solve algorithm is [`DependentColumnDrop`](@ref), take its column-pivoted `QR` once. When `cre.leverage` is `true`, mark the eligible assets of leverage one in the row `t` of `h1`, through [`cross_sectional_leverage_one`](@ref) on that factorisation. Otherwise `h1` is `nothing`.
+ 3. When `cre.intercept` is `true`, take the weighted means `ybar` and `xbar` of `y` and of `A`, and subtract them. [`cross_sectional_centre!`](@ref) writes a zero column for a factor that the intercept spans. An observation with no eligible asset takes zero for both means.
+ 4. Scale `A` by `sqrt.(w)`, giving the weighted design. When `cre.leverage` is `true` or the solve algorithm is [`DependentColumnDrop`](@ref), take its [`ScaledDesignQR`](@ref) once. When `cre.leverage` is `true`, mark the eligible assets of leverage one in the row `t` of `h1`, through [`cross_sectional_leverage_one`](@ref) on that factorisation. Otherwise `h1` is `nothing`.
  5. Take the factor returns and the residual count of the observation through [`cross_sectional_coefficients`](@ref), on the same factorisation, and write the factor returns into the row `t` of `f`. An observation with no eligible asset takes zero factor returns under [`CrossSectionalLinearRegression`](@ref), except under [`RankDeficiencyRefusal`](@ref), whose rank test reads an empty design as rank zero and refuses it by name.
  6. When `cre.intercept` is `true`, write `ybar - dot(f[t, :], xbar)` into the entry `t` of `b`. Under [`DependentColumnDrop`](@ref), mark the dropped columns of the observation in the row `t` of `dc`, through [`cross_sectional_mark_dropped!`](@ref).
  7. Write the residual count into the entry `t` of `edof`, less one for the intercept when `cre.intercept` is `true` and the observation has an eligible asset. `edof` takes the working type of `f`, because a penalised fit counts a real number of parameters, and the integer count of a least-squares fit is exact in that type.
@@ -1940,9 +1906,7 @@ function cross_sectional_block_regression(cre::Union{CrossSectionalLinearRegress
             yc = view(buf.yc, 1:n[t])
             yc .= y .- ybar
             y = yc
-            Ac = view(buf.Ac, 1:n[t], :)
-            Ac .= A .- transpose(xbar)
-            A = Ac
+            A = cross_sectional_centre!(view(buf.Ac, 1:n[t], :), A, xbar)
         end
         D = view(buf.D, 1:n[t], :)
         D .= A .* sqrt.(w)
@@ -1968,8 +1932,8 @@ end
 
 export CrossSectionalRegression, CrossSectionalLinearRegression,
        CrossSectionalTargetRegression, PseudoInverseFallback, RankDeficiencyRefusal,
-       UncheckedSolve, MinimumNormSolve, DependentColumnDrop, NormalEquationsSolve,
-       ZeroUnseenMember, SolvedUnseenMember, cross_sectional_regression
+       UncheckedSolve, DependentColumnDrop, NormalEquationsSolve, ZeroUnseenMember,
+       SolvedUnseenMember, cross_sectional_regression
 # The `# Interfaces` section of the solve algorithm tells an implementer to count the rank of
 # its fit with `cross_sectional_rank` (#1900), so the helper is `public` too.
 public AbstractUnseenMemberRule, AbstractCrossSectionalSolveAlgorithm,

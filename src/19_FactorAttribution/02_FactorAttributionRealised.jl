@@ -1273,6 +1273,8 @@ The function returns the map and not the covariance. When two directions of the 
 
 The verb reads the weighted design ``\\mathbf{D}_{t}`` of the pairs of positive weight rather than its Gram matrix, and takes its rank with [`cross_sectional_rank`](@ref), the rank test of the fit. A Gram matrix formed in floating point squares the condition number, so on a design whose condition number exceeds about ``10^{8}`` its rank test would drop a direction that the fit kept, and truncate the sandwich of a factor that the fit estimated.
 
+The verb takes the pseudo-inverse through the map of [`cross_sectional_coefficient_map`](@ref), which reads the columns of the design at unit norm. On a design of full rank, the units of an exposure scale the row of its factor and change no digit of it. On a design of lower rank, the map gives the answer of least norm in the units of the caller, as the fit does.
+
 # Mathematical definition
 
 ```math
@@ -1283,7 +1285,7 @@ The verb reads the weighted design ``\\mathbf{D}_{t}`` of the pairs of positive 
 \\end{align}
 ```
 
-``\\mathbf{B}_{t}`` here holds the columns of the estimated factors alone. ``\\mathbf{D}_{t}^{+}`` is the pseudo-inverse of ``\\mathbf{D}_{t}`` over its first ``r_{t}`` singular directions, where ``r_{t}`` is the rank that [`cross_sectional_rank`](@ref) reads. It equals ``\\mathbf{G}_{t}^{+} \\mathbf{D}_{t}^{\\intercal}``, so the two forms agree, and it is ``\\mathbf{G}_{t}^{-1} \\mathbf{D}_{t}^{\\intercal}`` on a design of full rank.
+``\\mathbf{B}_{t}`` here holds the columns of the estimated factors alone. ``\\mathbf{D}_{t}^{+}`` is the pseudo-inverse of ``\\mathbf{D}_{t}`` at the rank ``r_{t}`` that [`cross_sectional_rank`](@ref) reads. It equals ``\\mathbf{G}_{t}^{+} \\mathbf{D}_{t}^{\\intercal}``, so the two forms agree, and it is ``\\mathbf{G}_{t}^{-1} \\mathbf{D}_{t}^{\\intercal}`` on a design of full rank.
 
 Where:
 
@@ -1312,22 +1314,21 @@ Where:
   - [`attribution_standard_errors`](@ref)
   - [`attribution_error_pass`](@ref)
   - [`cross_sectional_rank`](@ref)
+  - [`cross_sectional_coefficient_map`](@ref)
   - [`PseudoInverseFallback`](@ref)
 """
 function attribution_return_map(Bt::MatNum, q::VecNum, keep::AbstractVector{<:Integer})
     idx = findall(x -> x > zero(x), q)
     sq = sqrt.(view(q, idx))
     D = sq .* view(Bt, idx, keep)
-    r = cross_sectional_rank(D)
+    F = cross_sectional_qr(D, nothing)
+    r = cross_sectional_rank(D; F = F)
     if iszero(r)
         return zeros(eltype(D), length(keep), 0), Int[]
     end
-    # `svd` promotes a type that LAPACK does not take, such as `Float16`, and `svd!` does not.
-    F = LinearAlgebra.svd(D)
-    Dp = view(F.V, :, 1:r) *
-         LinearAlgebra.Diagonal(inv.(view(F.S, 1:r))) *
-         transpose(view(F.U, :, 1:r))
-    return Dp * LinearAlgebra.Diagonal(sq), idx
+    M, _ = cross_sectional_coefficient_map(F, r)
+    Q1 = F.qr.Q * Matrix{eltype(M)}(LinearAlgebra.I, length(idx), r)
+    return M * transpose(sq .* Q1), idx
 end
 """
     attribution_changed_map(Pt::Nothing, L::MatNum, keep::AbstractVector{<:Integer})

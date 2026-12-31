@@ -600,7 +600,7 @@ function cross_sectional_rebase_state(pe::CrossSectionalFactorPrior,
     # The mark reads the design in the new basis, as the fit of every observation reads it.
     d = axes(f, 1)
     uf = cross_sectional_unfitted(pe.unseen, factor_basis_slice(fcb, d), st.Ms[:, :, d],
-                                  st.W, dc)
+                                  st.W)
     cb = cross_sectional_observed_block(st.obs, 1:Tf, r,
                                         buffer_fit_count(st.buf) - size(st.Ms, 3))
     fo = cross_sectional_fold_factor_returns(unfitted_factor_returns(pe.ufmask, uf, f),
@@ -758,14 +758,13 @@ end
     cross_sectional_alive_folds(cre::Union{CrossSectionalLinearRegression,
                                            CrossSectionalTargetRegression}) -> Bool
     cross_sectional_alive_folds(alg::AbstractCrossSectionalSolveAlgorithm) -> Bool
-    cross_sectional_alive_folds(alg::Union{PseudoInverseFallback, MinimumNormSolve,
-                                           DependentColumnDrop}) -> Bool
+    cross_sectional_alive_folds(alg::Union{PseudoInverseFallback, DependentColumnDrop}) -> Bool
 
 Answers whether a step of the carry fold of a Cross-Sectional Factor Prior folds a factor that comes alive, under the regression estimator `cre`, or under its solve algorithm `alg`.
 
 A factor that comes alive at a step was empty at every fitted observation: its exposure was zero at every pair of positive weight. So the batch fit regresses each fitted observation over a design with a zero column, where the step fitted it without that column. The fold keeps the answer of the step when the zero column does not change it.
 
-  - Under [`PseudoInverseFallback`](@ref) the design with the zero column is rank-deficient, and the solve takes its answer of least norm. A zero column adds nothing to the norm or to the fit, so that answer equals the answer without the column to rounding, and gives the column a return of zero. [`MinimumNormSolve`](@ref) takes the same answer. A [`CrossSectionalTargetRegression`](@ref) under [`PseudoInverseFallback`](@ref) projects its answer onto the row space of the weighted design, which holds a zero at the zero column, so it gives the same answer.
+  - Under [`PseudoInverseFallback`](@ref) the design with the zero column is rank-deficient, and the solve takes its answer of least norm. A zero column adds nothing to the norm or to the fit, so that answer equals the answer without the column to rounding, and gives the column a return of zero. A [`CrossSectionalTargetRegression`](@ref) under [`PseudoInverseFallback`](@ref) projects its answer onto the row space of the weighted design, which holds a zero at the zero column, so it gives the same answer.
   - [`DependentColumnDrop`](@ref) drops the zero column by the pivot of its rank test, and gives it a return of zero. It fits the columns that remain, in their order, which are the columns of the step.
   - [`RankDeficiencyRefusal`](@ref) refuses the design with the zero column. [`UncheckedSolve`](@ref) throws on such a design when it is square, and hands it to the target of a [`CrossSectionalTargetRegression`](@ref) unchecked. So the batch fit can refuse, or answer otherwise, where the fold would keep the answer. Every other estimator and algorithm is not known to keep the answer. The function answers `false` for them, and the step fits every carried observation again, as the batch fit does.
 
@@ -773,7 +772,7 @@ A factor that comes alive at a step was empty at every fitted observation: its e
 
 The method that Julia selects is the algorithm.
 
- 1. A [`CrossSectionalLinearRegression`](@ref) or a [`CrossSectionalTargetRegression`](@ref) answers for its solve algorithm `cre.solve`: `true` under [`PseudoInverseFallback`](@ref), [`MinimumNormSolve`](@ref) and [`DependentColumnDrop`](@ref), and `false` under every other algorithm.
+ 1. A [`CrossSectionalLinearRegression`](@ref) or a [`CrossSectionalTargetRegression`](@ref) answers for its solve algorithm `cre.solve`: `true` under [`PseudoInverseFallback`](@ref) and [`DependentColumnDrop`](@ref), and `false` under every other algorithm.
  2. Every other estimator answers `false`.
 
 # Arguments
@@ -801,8 +800,7 @@ end
 function cross_sectional_alive_folds(::AbstractCrossSectionalSolveAlgorithm)::Bool
     return false
 end
-function cross_sectional_alive_folds(::Union{PseudoInverseFallback, MinimumNormSolve,
-                                             DependentColumnDrop})::Bool
+function cross_sectional_alive_folds(::Union{PseudoInverseFallback, DependentColumnDrop})::Bool
     return true
 end
 """

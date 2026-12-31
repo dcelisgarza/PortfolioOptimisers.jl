@@ -654,23 +654,10 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
         n = "Diag$(fix)$(c)"
         B = csfm.Ms
         K = size(B, 2)
-        # The oracle's benchmark weight needs a finite return. Its observed-factor path reads
-        # the returns net of the observed factor, `X_t - z_(t-1) m_t`, which the stored case
-        # builds for it, and that return is `NaN` at the first active observation of a listing,
-        # where `z_(t-1)` is absent. So the oracle's weight is zero on two cells where ours is
-        # the capitalisation weight of an asset whose base-currency return is finite. The
-        # stored `BenchmarkWeightChanges` holds those cells, and every benchmark-weighted
-        # output of this case reads the oracle's weights through the verb's array form, which
-        # measures the kernel alone.
+        # A missing return takes no asset out of the benchmark, on either side. The observed-factor
+        # path of the oracle reads the returns net of the observed factor, which are `NaN` at the
+        # first active observation of a listing, and its benchmark holds the listing there too.
         bw = csfm.bw
-        if c == "Macro"
-            ch = load(n, "BenchmarkWeightChanges")
-            @test size(ch, 1) == 2 && all(iszero, ch[:, 3])
-            bw = copy(bw)
-            for r in eachrow(ch)
-                bw[Int(r[1]), Int(r[2])] = r[3]
-            end
-        end
         C = load(n, "Correlation")
         S = load(n, "Stability")
         D = load(n, "Dispersion")
@@ -710,9 +697,9 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
 
             ic = exposure_ic(csfm; horizon = h, rank = rank, ties = :ordinal).X
             # A linear coefficient near zero carries the round-off of the fit's returns.
-            # Measured maxrel 1.4e-12 on the large panel, and maxscaled 7.4e-16.
+            # Measured maxrel 1.8e-12 on the large panel, and maxscaled 7.4e-16.
             @test pc(ic, o[:, ((j - 1) * K + 1):(j * K)], "$(n) ic $(h) $(rank)";
-                     rtol = 1.5e-12)
+                     rtol = 1e-11)
             s = exposure_ic_summary(csfm; horizon = h, rank = rank, ties = :ordinal)
             q = Q[:, (8 * (h == 3) + 4 * (j - 1) + 1):(8 * (h == 3) + 4 * j)]
             @test pc(s.mean_ic, q[:, 1], "$(n) mean ic $(h) $(rank)")
@@ -731,13 +718,13 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
         if c in fam
             # The rank coefficient on the reduced axis is bit-equal on the three panels. The
             # linear one carries the round-off of the fit's returns, as on the raw axis:
-            # measured maxrel 1.1e-12 on the large panel, and maxscaled 2.3e-15.
+            # measured maxrel 2.3e-12 on the large panel, and maxscaled 7.9e-16.
             o = load(n, "ICRed")
             Kr = size(o, 2) ÷ 2
             @test pc(exposure_ic(csfm; ties = :ordinal, reduced = true).X, o[:, 1:Kr],
                      "$(n) reduced rank ic")
             @test pc(exposure_ic(csfm; rank = false, reduced = true).X, o[:, (Kr + 1):end],
-                     "$(n) reduced linear ic"; rtol = 1.5e-12)
+                     "$(n) reduced linear ic"; rtol = 1e-11)
         end
     end
 
@@ -798,11 +785,6 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
                 @test pc(fs.mean_vif, mvif, "$(n) mean vif $(thr)")
             end
             keep[:, 5:7] .= false
-        end
-        if c == "Macro"
-            # The stability reads the benchmark weights of the fit, which differ on two cells
-            # (see the exposure group).
-            keep[:, 9] .= false
         end
         for (off, fs) in ((0, factor_model_summary(csfm; ppy = 252)),
                           (9, factor_model_summary(csfm; ppy = 252, threshold = 1.5, step = 5)))
