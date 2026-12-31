@@ -67,7 +67,7 @@ Find the values at risk of the searched views, and return the posterior of the e
 
 [`ep_cvar_views_solve!`](@ref) states the two conditions that a view sets. Each method solves the first condition with [`entropy_pooling`](@ref) at a candidate, and searches for the candidates that meet the second one.
 
-Entropy pooling asks for the posterior of the smallest divergence. A set of views that each raise the conditional value at risk is convex, so it has one solution. A view that lowers it can have more than one, because each scenario can be its value at risk. The Newton search goes from each solution to those at the losses beside it, and it compares the solutions of `starts` starts. The two other searches return the first solution.
+Entropy pooling asks for the posterior of the smallest divergence. A set of views that each raise the conditional value at risk is convex, so it has one solution. A view that lowers it can have more than one, because each scenario can be its value at risk. The Newton search goes from each solution to those at the losses beside it, and it compares the solutions of `starts` starts. It compares them by the value that each solve minimised, from [`ep_newton_objective`](@ref), which is the divergence when the stage holds no fixed row. The two other searches return the first solution.
 
 No step of the comparison is a proof. A measurement used 1490 random sets of two or three views, with targets from 0.7 to 1.3 times the prior value. In 4 sets one start gave a larger divergence than 20 starts, by at most 20 %. In 1 set three starts did, by 0.3 %. Views that move the prior far can have solutions that three starts do not find.
 
@@ -104,7 +104,7 @@ With a [`ConditionalValueatRiskNewtonEntropyPooling`](@ref), for one view or mor
  1. Solve `epc` with no searched view. The result is the base posterior. Read the value at risk and the conditional value at risk of each asset under the base.
  2. Search with [`ep_newton_search`](@ref) from the first candidates of [`ep_newton_start`](@ref). While a start gives no solution, take the next one from [`ep_newton_restart`](@ref).
  3. Return the solution when no view lowers its conditional value at risk, because it is then the only one. Otherwise, go from it to those at the losses beside it, with [`ep_newton_descent`](@ref).
- 4. Do the same from the next starts until the search took `starts` of them, and return the posterior of the smallest divergence.
+ 4. Do the same from the next starts until the search took `starts` of them, and return the posterior of the smallest value.
  5. Raise an error when `max_iters` solves gave no solution.
 
 With a [`ConditionalValueatRiskEntropyPooling`](@ref), for one view:
@@ -177,7 +177,8 @@ function ep_cvar_search!(d_opt::ConditionalValueatRiskEntropyPooling,
     z = min(max(zero(eltype(B)), lo[1]), hi)
     eta = try
         f0 = func(z)[2]
-        ab = ifelse(f0 > zero(f0), (z, hi), (lo[1], z))
+        #! The residual is `Float64` for `Float32` returns, and `Roots` needs one type.
+        ab = oftype.(f0, ifelse(f0 > zero(f0), (z, hi), (lo[1], z)))
         Roots.find_zero(x -> x == z ? f0 : func(x)[2], ab, d_opt.args...; d_opt.kwargs...)
     catch e
         throw(ErrorException("CVaR entropy pooling optimisation failed. Relax the view, increase alpha, use different solver parameters, use VaR views instead, or use a different prior.\n$(e)"))
@@ -837,6 +838,52 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
+Return the value that the entropy pooling solve of one point minimised.
+
+It is the divergence of the posterior from the prior, plus the penalty of the fixed rows of the earlier stages. The search compares its solutions by this value. Two of them can miss the fixed rows by different amounts, and the divergence alone then chooses the one that misses them by more.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+v &= \\sum_{t=1}^{T} p_{t} \\ln \\frac{p_{t}}{q_{t}} + s_{c2} \\left\\lVert \\mathbf{A}_{f} \\boldsymbol{p} - \\boldsymbol{B}_{f} \\right\\rVert_{1}\\,.
+\\end{align}
+```
+
+Where:
+
+  - $(math_dict[:ep_prior_probs])
+  - $(math_dict[:ep_post_probs])
+  - $(math_dict[:T])
+  - $(math_dict[:ep_sc2])
+  - ``\\mathbf{A}_{f}``, ``\\boldsymbol{B}_{f}``: Two sides of the `:feq` rows.
+  - ``v``: Value of the point.
+
+# Arguments
+
+  - `pb`: Data of the search.
+  - `pt`: Candidate with its posterior.
+
+# Returns
+
+  - `val::Number`: Value of the point.
+
+# Related
+
+  - [`ep_newton_descent`](@ref)
+  - [`ep_cvar_search!`](@ref)
+"""
+function ep_newton_objective(pb::ValueatRiskNewtonProblem, pt::ValueatRiskNewtonPoint)
+    kld = StatsBase.kldivergence(pt.probs, pb.q)
+    if !haskey(pb.epc, :feq)
+        return kld
+    end
+    lhs, rhs = pb.epc[:feq]
+    return kld + pb.opt.slack_pen * sum(abs, lhs * pt.probs .- rhs)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
 Return the losses of one asset beside its value at risk.
 
 # Arguments
@@ -858,33 +905,35 @@ function ep_neighbour_losses(pb::ValueatRiskNewtonProblem, pt::ValueatRiskNewton
     (; cvv, q, tol) = pb
     losses = sort!(unique(-x for (x, qt) in zip(view(cvv.X, :, i), q) if qt > zero(qt)))
     k = count(<(pt.vars[i]), losses) + 1
-    near = losses[max(1, k - cvv.d_opt.neighbours):min(end, k + cvv.d_opt.neighbours)]
+    #! `typemax(Int)` neighbours are every loss, and `k + typemax(Int)` is below zero.
+    n = min(cvv.d_opt.neighbours, length(losses))
+    near = losses[max(1, k - n):min(end, k + n)]
     return filter!(l -> l < cvv.B[i] && abs(l - pt.etas[i]) > tol, near)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Go from one solution of the search to those at the losses beside it, while the divergence gets smaller.
+Go from one solution of the search to those at the losses beside it, while the value of [`ep_newton_objective`](@ref) gets smaller.
 
 [`ep_cvar_search!`](@ref) states why a view that lowers its conditional value at risk can have more than one solution. A view that raises it has one, so this function does not move it.
 
 # Algorithm
 
  1. Find the views that lower their conditional value at risk, with [`ep_lowering_views`](@ref).
- 2. For each of them, and for each loss of [`ep_neighbour_losses`](@ref), solve with the candidate of the view at that loss. The candidates of the views that raise their value can only make this divergence larger. When it is not smaller than that of `pt`, go to the next loss after this one solve.
- 3. Otherwise, search from that point with [`ep_newton_search`](@ref). When the solution has a smaller divergence by more than `tol`, start again from it.
- 4. Return `pt` when no loss gives a smaller divergence, or when `budget` solves are used.
+ 2. For each of them, and for each loss of [`ep_neighbour_losses`](@ref), solve with the candidate of the view at that loss. The candidates of the views that raise their value can only make this value larger. When it is not smaller than that of `pt`, go to the next loss after this one solve.
+ 3. Otherwise, search from that point with [`ep_newton_search`](@ref). When the solution has a smaller value by more than `tol`, start again from it.
+ 4. Return `pt` when no loss gives a smaller value, or when `budget` solves are used.
 
 # Arguments
 
   - `pb`: Data of the search.
   - `pt`: Solution of the search.
-  - `start_iters`: Largest number of entropy pooling solves from one point.
+  - `start_iters`: Largest number of entropy pooling solves of one search, from one loss.
   - `budget`: Largest number of entropy pooling solves.
 
 # Returns
 
-  - `pt::ValueatRiskNewtonPoint`: Solution of the smallest divergence.
+  - `pt::ValueatRiskNewtonPoint`: Solution of the smallest value.
   - `n::Integer`: Number of solves used.
 
 # Related
@@ -893,19 +942,23 @@ Go from one solution of the search to those at the losses beside it, while the d
 """
 function ep_newton_descent(pb::ValueatRiskNewtonProblem, pt::ValueatRiskNewtonPoint,
                            start_iters::Integer, budget::Integer)
-    kld, n = StatsBase.kldivergence(pt.probs, pb.q), 0
+    val, n = ep_newton_objective(pb, pt), 0
     for i in ep_lowering_views(pb, pt), eta in ep_neighbour_losses(pb, pt, i)
         if n >= budget
             break
         end
-        new = ep_newton_point(pb, ifelse.(eachindex(pt.etas) .== i, eta, pt.etas))
+        #! A `Float32` loss takes the `Float64` type of the candidates. An abstract element type
+        #! of the two raised in the solve.
+        new = ep_newton_point(pb,
+                              ifelse.(eachindex(pt.etas) .== i, oftype(pt.etas[i], eta),
+                                      pt.etas))
         n += 1
-        if isnothing(new) || StatsBase.kldivergence(new.probs, pb.q) >= kld
+        if isnothing(new) || ep_newton_objective(pb, new) >= val
             continue
         end
         new, k = ep_newton_search(pb, new, min(start_iters, budget - n))
         n += k
-        if !isnothing(new) && StatsBase.kldivergence(new.probs, pb.q) < kld - pb.tol
+        if !isnothing(new) && ep_newton_objective(pb, new) < val - pb.tol
             new, k = ep_newton_descent(pb, new, start_iters, budget - n)
             return new, n + k
         end
@@ -935,8 +988,7 @@ function ep_cvar_search!(d_opt::ConditionalValueatRiskNewtonEntropyPooling,
                 end
                 pt, k = ep_newton_descent(pb, pt, start_iters, max_iters - n)
                 n += k
-                best = argmin(b -> StatsBase.kldivergence(b.probs, pb.q),
-                              (@something(best, pt), pt))
+                best = argmin(b -> ep_newton_objective(pb, b), (@something(best, pt), pt))
             end
             etas = ep_newton_restart(pb, j)
         end
@@ -968,19 +1020,43 @@ function ep_view_miss(cvv::ConditionalValueatRiskViewSearch, pw::ScenarioProbabi
     return maximum(abs, cvars .- cvv.B)
 end
 """
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the largest miss that the inner solve of a search leaves in a view, in units of the worst loss of the asset.
+
+The solve meets each row, and the sum of the probabilities over ``\\sqrt{T}``, to about ``\\sqrt{\\varepsilon}``. The view reads the probabilities over their sum, so it can miss by about ``\\sqrt{T \\varepsilon}``. The solve runs in the type of ``\\sqrt{T}``, also for `Float32` returns, so ``\\varepsilon`` is the machine epsilon of `Float64`.
+
+# Arguments
+
+  - `X`: Returns of the searched views, observations by views.
+
+# Returns
+
+  - `tol::Number`: Largest miss of a view.
+
+# Related
+
+  - [`ep_search_tolerance`](@ref)
+  - [`entropy_pooling`](@ref)
+"""
+function ep_inner_tolerance(X::MatNum)
+    root = sqrt(size(X, 1))
+    return root * sqrt(eps(typeof(root)))
+end
+"""
     ep_search_tolerance(d_opt, X::MatNum)
 
 Return the largest miss that a search leaves when it works, in units of the worst loss of the asset.
 
-[`InfeasibleViewRefusal`](@ref) and [`TargetLineFallback`](@ref) use it for a `tol` of `nothing`. The inner solve meets each row, and the sum of the probabilities over ``\\sqrt{T}``, to about ``\\sqrt{\\varepsilon}``. A view can thus miss by about ``\\sqrt{T \\varepsilon}`` when the search itself is exact.
+[`InfeasibleViewRefusal`](@ref) and [`TargetLineFallback`](@ref) use it for a `tol` of `nothing`. It is the miss that the search leaves plus that of its inner solve, from [`ep_inner_tolerance`](@ref).
 
 # Arguments
 
-  - `d_opt`: Search of the views.
+  - `d_opt`: Search of the views. The search itself leaves:
 
-      + `::ConditionalValueatRiskNewtonEntropyPooling`: ``\\sqrt{T}`` times its `tol`, or times ``\\sqrt{\\varepsilon}`` when that is larger.
-      + `::ConditionalValueatRiskEntropyPooling`: ``\\sqrt{T \\varepsilon}``.
-      + `::OptimEntropyPooling`: ``\\sqrt[3]{\\varepsilon}``, about `6e-6` for `Float64`, which is the smallest step of its numerical gradient.
+      + `::ConditionalValueatRiskNewtonEntropyPooling`: Its `tol`, or ``\\sqrt{\\varepsilon}`` of the returns when that is `nothing`.
+      + `::ConditionalValueatRiskEntropyPooling`: Nothing that a view shows, because the root is exact to the rounding of its type.
+      + `::OptimEntropyPooling`: ``\\sqrt[3]{\\varepsilon}`` of `Float64`, about `6e-6`, which is the smallest step of its numerical gradient. Its variable is `Float64` for `Float32` returns too.
 
   - `X`: Returns of the searched views, observations by views.
 
@@ -994,14 +1070,14 @@ Return the largest miss that a search leaves when it works, in units of the wors
   - [`ep_cvar_posterior!`](@ref)
 """
 function ep_search_tolerance(d_opt::ConditionalValueatRiskNewtonEntropyPooling, X::MatNum)
-    tol = sqrt(eps(eltype(X)))
-    return sqrt(size(X, 1)) * max(tol, @something(d_opt.tol, tol))
+    return @something(d_opt.tol, sqrt(eps(eltype(X)))) + ep_inner_tolerance(X)
 end
 function ep_search_tolerance(::ConditionalValueatRiskEntropyPooling, X::MatNum)
-    return sqrt(size(X, 1) * eps(eltype(X)))
+    return ep_inner_tolerance(X)
 end
 function ep_search_tolerance(::OptimEntropyPooling, X::MatNum)
-    return cbrt(eps(eltype(X)))
+    tol = ep_inner_tolerance(X)
+    return cbrt(eps(typeof(tol))) + tol
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

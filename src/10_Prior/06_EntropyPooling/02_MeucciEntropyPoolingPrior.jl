@@ -29,7 +29,7 @@ A `prior(...)` reference in a skewness or kurtosis view reads the sample statist
 
 !!! note "How closely a conditional value at risk view holds"
 
-    The estimator reads the posterior of the search, and compares each searched view with its target. The default [`InfeasibleViewRefusal`](@ref) raises an error when a view misses its target by more than its `tol`. The unit is the worst loss of the asset. [`ep_search_tolerance`](@ref) gives the default: the default search on 1000 scenarios can miss by at most `4.8e-7`, and it missed by at most `9e-8` in every measured case. So no view is missed by more than `tol` with no error.
+    The estimator reads the posterior of the search, and compares each searched view with its target. The default [`InfeasibleViewRefusal`](@ref) raises an error when a view misses its target by more than its `tol`. The unit is the worst loss of the asset. [`ep_search_tolerance`](@ref) gives the default: the default search on 1000 scenarios can miss by at most `4.9e-7`, and it missed by at most `9e-8` in every measured case. So no view is missed by more than `tol` with no error.
 
     The size does not depend on the unit of the returns, because the search divides the returns of each asset by its worst loss.
 
@@ -753,10 +753,10 @@ function ep_cvar_views_setup(cvar_views::CVV_VecCVV, pr::AbstractPriorResult,
     end
     keep = .!edge
     #! The search works in units of the worst loss of each asset. A change of the unit of the
-    #! returns then changes nothing in it: not a stopping rule, not the step of a numerical
-    #! gradient, which `Optim` keeps above `cbrt(eps)`, and not the one norm that divides the
-    #! rows of a block, which left the row of a bond beside a stock without weight. The worst
-    #! loss is above zero, because a target of zero or more is below it here. See issue #3269.
+    #! returns then changes nothing in it: not a stopping rule, and not the step of a numerical
+    #! gradient, which `Optim` keeps above `cbrt(eps)`. The rows of the search have no norm, so
+    #! without this unit the row of a bond beside a stock has no weight. The worst loss is
+    #! above zero, because a target of zero or more is below it here. See issue #3269.
     scale, names = min_X[keep], names_vector(sets.dict[sets.xkey])[cols[keep]]
     X = view(X0, :, cols[keep]) ./ transpose(scale)
     B, alphas = B[keep] ./ scale, alphas[keep]

@@ -378,6 +378,158 @@ function ep_view_prior(imsk, pr::AbstractPriorResult, w::VecNum)
     return forward_prior(vpr; X = X)
 end
 """
+$(DocStringExtensions.TYPEDEF)
+
+Hold the dual of one entropy pooling problem.
+
+[`entropy_pooling`](@ref) gives it to `Optim`. This type is an implementation detail and is not intended for direct use. [`ep_dual_problem`](@ref) makes it.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Related
+
+  - [`ep_dual_problem`](@ref)
+  - [`ep_relax_rounded_rows`](@ref)
+  - [`ep_dual_posterior`](@ref)
+"""
+@concrete struct EntropyPoolingDual
+    """
+    `A`: Left-hand side of every row, rows by observations.
+    """
+    A
+    """
+    `B`: Right-hand side of every row.
+    """
+    B
+    """
+    `wb`: Lower and upper bound of each dual variable, one row for each.
+    """
+    wb
+    """
+    `unit`: Machine epsilon of the numbers of each row, before their conversion to the type of `A`.
+    """
+    unit
+    """
+    `x0`: Start of the dual variables.
+    """
+    x0
+    """
+    `q`: Prior probabilities, in the element type of `x0`.
+    """
+    q
+    """
+    `limit`: Largest divergence of a posterior, `-log(q[t])` at the smallest positive entry of `q`.
+    """
+    limit
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Assemble the dual of the entropy pooling problem from the rows of `epc`.
+
+# Algorithm
+
+ 1. Start `A` and `B` with the row that holds the sum of the posterior at one, with both sides divided by ``\\sqrt{T}``.
+ 2. Stack the block of every key of `epc` onto `A` and `B`, in the sorted order of the keys. Set the box `wb` of the dual variables of that block from the key. The box is free for `:eq` and `:cvar_eq`, non-negative for `:ineq` and `:cvar_ineq`, and ``[-s_{c2},\\, s_{c2}]`` for `:feq`, where ``s_{c2}`` is `slack_pen`. Leave out a `:feq` block when `slack_pen` is zero. That box holds its dual variables at zero, and the fixed rows then have no weight.
+ 3. Read the machine epsilon of the numbers of each block into `unit`. The conversion of a `Float32` row to a wider type keeps the rounding of `Float32`.
+ 4. Start every dual variable at ``1/\\sqrt{T}``, clamped into its own box. With no clamp, a `slack_pen` below ``1/\\sqrt{T}`` puts the start outside the box.
+ 5. Convert `w` to the element type of the start, and calculate `limit`, the largest divergence of a posterior.
+
+# Arguments
+
+  - `w`: Prior probabilities, one for each observation.
+  - `epc`: Dictionary of entropy pooling constraints, which maps each key to an `(lhs, rhs)` pair.
+  - `slack_pen`: Half-width of the box of the dual variables of the `:feq` rows.
+
+# Validation
+
+  - Every key of `epc` is one of `:eq`, `:ineq`, `:cvar_eq`, `:cvar_ineq` and `:feq`. Any other key raises a `KeyError`.
+
+# Returns
+
+  - `dual::EntropyPoolingDual`: The dual.
+
+# Related
+
+  - [`entropy_pooling`](@ref)
+  - [`ep_refuse_unattainable_rows`](@ref)
+  - [`ep_dual_minimiser`](@ref)
+"""
+function ep_dual_problem(w::VecNum, epc::AbstractDict, slack_pen::Number)
+    T = length(w)
+    factor = inv(sqrt(T))
+    #! A block has the type of a value of `epc` (#1979).
+    blocks = Tuple{MatNum, VecNum}[(fill(factor, 1, T), [factor])]
+    wbs = AbstractMatrix[[typemin(eltype(w)) typemax(eltype(w))]]
+    unit = [eps(one(factor))]
+    #! The keys of `epc` are `Symbol`s, which hash by their address, so the order of the
+    #! `Dict` moves between two processes. The blocks stack in the sorted order of their keys,
+    #! so one view set gives one problem in every process.
+    for key in sort!(collect(keys(epc)))
+        val = epc[key]
+        s = length(val[2])
+        #! A `:feq` dual variable is boxed by `slack_pen`, so `slack_pen == 0` pins it to zero and the
+        #! fix carries no weight. That is what a primal penalty of weight `slack_pen` means, and
+        #! it is what the JuMP route gives. `Optim` cannot start inside a box of zero
+        #! width, so the block is left out rather than boxed to a point.
+        if key == :feq && iszero(slack_pen)
+            continue
+        end
+        push!(blocks, val)
+        lo, hi = if key == :eq || key == :cvar_eq
+            typemin(eltype(w)), typemax(eltype(w))
+        elseif key == :ineq || key == :cvar_ineq
+            zero(eltype(w)), typemax(eltype(w))
+        elseif key == :feq
+            -slack_pen, slack_pen
+        else
+            throw(KeyError("Unknown key $(key) in epc."))
+        end
+        push!(wbs, repeat([lo hi], s))
+        append!(unit, fill(maximum(v -> eps(typeof(float(zero(eltype(v))))), val), s))
+    end
+    A, B, wb = reduce(vcat, first.(blocks)), reduce(vcat, last.(blocks)), reduce(vcat, wbs)
+    #! `wb` bounds a `:feq` dual variable by `slack_pen`, and the constructor admits any
+    #! `slack_pen >= 0`. An unclamped start of `factor` therefore sits outside the box whenever
+    #! `slack_pen < 1/sqrt(T)`, and `Optim` raises an opaque `ArgumentError` instead of solving.
+    #! The box is halved before the clamp because `Optim` also refuses a start that sits
+    #! *on* a boundary. Halving leaves the infinite bounds and the `:ineq` zero untouched.
+    x0 = clamp.(fill(factor, size(A, 1)), view(wb, :, 1) / 2, view(wb, :, 2) / 2)
+    #! The probabilities take the element type of the dual variables, which is `Float64` or
+    #! wider. In `Float32`, the rounding of the gradient is above the stopping rule of `Optim`,
+    #! so the solve did not end. See issue #3269.
+    q = convert(AbstractVector{eltype(x0)}, w)
+    limit = -log(minimum(qt for qt in q if qt > zero(qt)))
+    return EntropyPoolingDual(A, B, wb, unit, x0, q, limit)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the largest number of each row of the entropy pooling dual, over the observations of positive prior probability.
+
+The rounding of a row is a multiple of this number.
+
+# Arguments
+
+  - `dual`: Problem from [`ep_dual_problem`](@ref).
+
+# Returns
+
+  - `entry::Vector`: Sum of ``\\lvert B_{i} \\rvert`` and ``\\max_{t} \\lvert A_{i,\\,t} \\rvert`` for each row ``i``.
+
+# Related
+
+  - [`ep_refuse_unattainable_rows`](@ref)
+  - [`ep_relax_rounded_rows`](@ref)
+"""
+function ep_dual_row_sizes(dual::EntropyPoolingDual)
+    (; A, B, q) = dual
+    support = view(A, :, q .> zero(eltype(q)))
+    return abs.(B) .+ vec(maximum(abs, support; dims = 2))
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Raise an error when a value of the entropy pooling dual proves that no posterior meets the rows.
@@ -410,8 +562,8 @@ Where:
 
 # Algorithm
 
- 1. Return when `x` is not in the box `wb`, because the first inequality needs it. A line search can step out of the box. Return also when `val` is not finite, because an overflow proves nothing.
- 2. Find the relaxed rows, which have a finite lower bound below zero in `wb`.
+ 1. Return when `x` is not in the box of `dual`, because the first inequality needs it. A line search can step out of the box. Return also when `val` is not finite, because an overflow proves nothing.
+ 2. Find the relaxed rows, which have a finite lower bound below zero.
  3. Calculate the upper bound over the observations of positive weight.
  4. Raise an error when `val` is above the upper bound by more than its rounding error.
 
@@ -419,10 +571,7 @@ Where:
 
   - `val`: Value of the dual at `x`.
   - `x`: Lagrange multipliers of the rows.
-  - `A`: Left-hand side of every row.
-  - `B`: Right-hand side of every row.
-  - `wb`: Lower and upper bound of each multiplier.
-  - `w`: Prior probabilities, one for each observation.
+  - `dual`: Problem from [`ep_dual_problem`](@ref).
 
 # Validation
 
@@ -435,27 +584,89 @@ Where:
 # Related
 
   - [`entropy_pooling`](@ref)
+  - [`ep_dual_row_sizes`](@ref)
+  - [`ep_relax_rounded_rows`](@ref)
   - [`ep_diagnose_views`](@ref)
 """
-function ep_refuse_unattainable_rows(val::Number, x::VecNum, A::MatNum, B::VecNum,
-                                     wb::MatNum, w::VecNum)
+function ep_refuse_unattainable_rows(val::Number, x::VecNum, dual::EntropyPoolingDual)
+    (; A, B, wb, q) = dual
     lo, hi = view(wb, :, 1), view(wb, :, 2)
     if !isfinite(val) || !all(lo .<= x .<= hi)
         return nothing
     end
     xf = ifelse.(isfinite.(lo) .& (lo .< zero(eltype(lo))), x, zero(eltype(x)))
     soft = transpose(A) * xf .- LinearAlgebra.dot(xf, B)
-    bound = maximum(-log(w[t]) + soft[t] for t in eachindex(w) if w[t] > zero(w[t]))
+    bound = maximum(-log(q[t]) + soft[t] for t in eachindex(q) if q[t] > zero(q[t]))
+    if val <= bound
+        return nothing
+    end
     #! The multipliers of rows that are almost feasible go to 1e10 and more, and the value is
     #! the difference of products of that size. The slack is the rounding error of those
-    #! products. One of `sqrt(eps)` was above every value, and a solve ran for minutes. See
-    #! issue #3269.
-    slack = length(w) *
-            eps(eltype(w)) *
-            (one(val) + sum(abs(xi * bi) for (xi, bi) in zip(x, B)))
+    #! products, in the type of the calculation. One of `sqrt(eps)` was above every value, and
+    #! a solve ran for minutes. One in the type of `Float32` weights gave no proof of a
+    #! contradiction of 1e-7, and a posterior came back that missed its rows. See issue #3269.
+    slack = length(q) *
+            eps(eltype(q)) *
+            (one(val) + LinearAlgebra.dot(abs.(x), ep_dual_row_sizes(dual)))
     @argcheck(val <= bound + slack,
               ErrorException("Entropy pooling optimisation failed. No posterior meets every view: the divergence from the prior would be at least $(val), and that of any posterior is at most $(bound). Relax the views, or use a different prior. The `diagnose` field of the prior names the views that contradict each other."))
     return nothing
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the dual of the entropy pooling problem whose rows hold to the rounding of their numbers.
+
+The numbers of a row are rounded. Two views and the view on their sum can thus contradict each other by the rounding of `Float32` returns, although the views agree. No posterior then meets the rows exactly, and one meets them to that rounding. [`entropy_pooling`](@ref) solves this dual when the exact one has no solution.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\delta_{i} &= M \\varepsilon_{i} \\left(\\lvert B_{i} \\rvert + \\underset{t}{\\max} \\lvert A_{i,\\,t} \\rvert\\right)\\,.
+\\end{align}
+```
+
+Where:
+
+  - $(math_dict[:A])
+  - $(math_dict[:B])
+  - ``M``: Number of rows.
+  - ``\\varepsilon_{i}``: Machine epsilon of the numbers of row ``i``.
+  - ``\\delta_{i}``: Rounding of row ``i``.
+
+# Algorithm
+
+ 1. Calculate the rounding `delta` of each row.
+ 2. Add `delta` to the right-hand side of each inequality row, which has a lower bound of zero.
+ 3. Decompose the equality rows into their singular directions. A direction whose left-hand side and right-hand side are both at most the norm of `delta` holds rounding alone, and it states no view. Remove it from the rows. A direction with a larger right-hand side is a contradiction of the views, so it stays.
+
+# Arguments
+
+  - `dual`: Problem from [`ep_dual_problem`](@ref).
+
+# Returns
+
+  - `dual::EntropyPoolingDual`: The problem with the new `A` and `B`.
+
+# Related
+
+  - [`entropy_pooling`](@ref)
+  - [`ep_dual_row_sizes`](@ref)
+"""
+function ep_relax_rounded_rows(dual::EntropyPoolingDual)
+    (; A, B, wb, unit, x0, q, limit) = dual
+    lo = view(wb, :, 1)
+    delta = length(B) .* unit .* ep_dual_row_sizes(dual)
+    B = B .+ ifelse.(iszero.(lo), delta, zero(eltype(delta)))
+    A, free = copy(A), findall(isinf, lo)
+    tol = LinearAlgebra.norm(view(delta, free))
+    F = LinearAlgebra.svd(view(A, free, :))
+    rhs = transpose(F.U) * view(B, free)
+    noise = (F.S .<= tol) .& (abs.(rhs) .<= tol)
+    A[free, :] .-= F.U * (noise .* F.S .* F.Vt)
+    B[free] .-= F.U * (noise .* rhs)
+    return EntropyPoolingDual(A, B, wb, unit, x0, q, limit)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -478,14 +689,180 @@ A user who gives `args` gets them as they are. With no `args`, the solve uses th
   - [`OptimEntropyPooling`](@ref)
 """
 function ep_dual_solver_args(args::Tuple)
-    #! No limit on the outer iterations. Eleven of them refused feasible rows whose dual has
-    #! a minimiser far from the start, which take from 19 to 97. A dual with no minimiser
-    #! ends at the proof of `ep_refuse_unattainable_rows`. See issue #3269.
+    #! `Optim` keeps its own limit on the outer iterations, 1000. One of 11 refused feasible
+    #! rows whose dual has a minimiser far from the start, which take from 19 to 97. A dual with
+    #! no minimiser ends at the proof of `ep_refuse_unattainable_rows`. See issue #3269.
     return @static if v"2.0.1" <= pkgversion(Optim) < v"2.4.0"
         isempty(args) ? (Optim.Fminbox(; mu0 = 1e-5),) : args
     else
         args
     end
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Minimise the dual of the entropy pooling problem in its box, and return the minimiser.
+
+# Algorithm
+
+ 1. Minimise `f` with `Optim.optimize` and the arguments of [`ep_dual_solver_args`](@ref).
+ 2. Raise an error when `Optim.converged` reports that the solve failed. Return the minimiser otherwise.
+
+# Arguments
+
+  - `f`: Objective of the dual. It calls [`ep_refuse_unattainable_rows`](@ref) at a value that can be a proof.
+  - `g!`: Gradient of the objective, which writes into its first argument.
+  - `dual`: Problem from [`ep_dual_problem`](@ref).
+  - `opt`: Entropy pooling optimiser, whose `args` and `kwargs` go to `Optim.optimize`.
+
+# Validation
+
+  - The solve must converge. A solve that `Optim.converged` reports as failed raises an `ErrorException`.
+
+# Returns
+
+  - `x::Vector`: Lagrange multipliers of the rows.
+
+# Related
+
+  - [`entropy_pooling`](@ref)
+"""
+function ep_dual_minimiser(f, g!, dual::EntropyPoolingDual, opt::OptimEntropyPooling)
+    (; wb, x0) = dual
+    result = Optim.optimize(f, g!, view(wb, :, 1), view(wb, :, 2), x0,
+                            ep_dual_solver_args(opt.args)...; opt.kwargs...)
+    #! `f` raises when a dual value proves that no posterior meets the rows. A solve that
+    #! stops before such a value is not caught here. `Optim.converged` is true on
+    #! `x_converged` or `f_converged` alone, and the dual of an infeasible set can stop on
+    #! one of those, with the probabilities on the observation of the largest coefficient.
+    #! The gradient of this dual is `B - A * y`, the primal residual of the view set, so
+    #! `Optim.g_converged` does separate the two. It is not read here: it also refuses a
+    #! solve that is correct and merely loose, so it would need a tolerance on the residual,
+    #! and that tolerance is a policy this library does not set. See issues #572 and #3269.
+    @argcheck(Optim.converged(result),
+              ErrorException("Entropy pooling optimisation failed. Relax the views, use different solver parameters, or use a different prior."))
+    return Optim.minimizer(result)
+end
+"""
+    ep_dual_posterior(::ExpEntropyPooling, dual::EntropyPoolingDual, opt::OptimEntropyPooling)
+    ep_dual_posterior(::LogEntropyPooling, dual::EntropyPoolingDual, opt::OptimEntropyPooling)
+
+Minimise the dual of the entropy pooling problem, and return the posterior at the minimiser.
+
+The two methods minimise the same objective. They differ only in the arithmetic of the evaluation.
+
+# Algorithm
+
+ 1. Keep the posterior `y` and the gradient `grad` of the last point, so that the objective and the gradient at one point calculate them once.
+ 2. When a value of the dual is above the `limit` of `dual`, ask [`ep_refuse_unattainable_rows`](@ref) whether it is a proof.
+ 3. Minimise with [`ep_dual_minimiser`](@ref), and calculate the posterior at the minimiser.
+
+# Arguments
+
+  - `alg`: Arithmetic of the evaluation.
+
+      + `::ExpEntropyPooling`: Multiply each prior probability by an exponential of the dual variables.
+      + `::LogEntropyPooling`: Add the logarithm of each prior probability to the exponent.
+
+  - `dual`: Problem from [`ep_dual_problem`](@ref).
+
+  - `opt`: Entropy pooling optimiser.
+
+# Validation
+
+  - A failed solve, or a proof that no posterior meets the rows, raises an `ErrorException`.
+
+# Returns
+
+  - `y::Vector`: Posterior probability of each observation.
+
+# Related
+
+  - [`entropy_pooling`](@ref)
+"""
+function ep_dual_posterior(::ExpEntropyPooling, dual::EntropyPoolingDual,
+                           opt::OptimEntropyPooling)
+    (; A, B, q, x0, limit) = dual
+    last_x = similar(x0)
+    grad = similar(x0)
+    y = similar(q)
+    #! A posterior puts no mass where the prior puts none. An extreme scenario off the support
+    #! can overflow the exponential, and `0 * Inf` is `NaN`, so its exponent is zero.
+    tilt(qt, z) = qt * exp(ifelse(iszero(qt), zero(z), z))
+    function update!(x)
+        copy!(last_x, x)
+        y .= tilt.(q, .-(transpose(A) * x) .- one(eltype(q)))
+        grad .= B - A * y
+        return nothing
+    end
+    #! The cache starts filled at `x0`. `similar` gives uninitialised memory, and a freed
+    #! array of an earlier fit can hold the values of `x0` exactly. `common_op` then skips
+    #! the update at the first point and reads a stale `y` and `grad`, so two equal calls
+    #! give two results. See issue #2031.
+    update!(x0)
+    function common_op(x)
+        if x != last_x
+            update!(x)
+        end
+    end
+    function f(x)
+        common_op(x)
+        val = sum(y) + LinearAlgebra.dot(x, B)
+        if -val > limit
+            ep_refuse_unattainable_rows(-val, x, dual)
+        end
+        return opt.so * val
+    end
+    function g!(G, x)
+        common_op(x)
+        G .= opt.so .* grad
+        return G
+    end
+    x = ep_dual_minimiser(f, g!, dual, opt)
+    return tilt.(q, .-(transpose(A) * x) .- one(eltype(q)))
+end
+function ep_dual_posterior(::LogEntropyPooling, dual::EntropyPoolingDual,
+                           opt::OptimEntropyPooling)
+    (; A, B, q, x0, limit) = dual
+    #! A zero prior probability gives a `log_p` of `-Inf` and a `y` of zero. The objective
+    #! reads `log_r`, the logarithm of the ratio of the posterior to the prior, which is
+    #! finite there. The difference `log(y) - log_p` is `NaN` there, and the solve then
+    #! stopped at its start and reported success.
+    log_p = log.(q)
+    last_x = similar(x0)
+    grad = similar(x0)
+    log_r = similar(log_p)
+    y = similar(log_p)
+    function update!(x)
+        copy!(last_x, x)
+        log_r .= .-(one(eltype(log_p)) .+ transpose(A) * x)
+        y .= exp.(log_p .+ log_r)
+        grad .= B - A * y
+        return nothing
+    end
+    #! The cache starts filled at `x0`, for the reason that the `ExpEntropyPooling` method
+    #! states. See issue #2031.
+    update!(x0)
+    function common_op(x)
+        if x != last_x
+            update!(x)
+        end
+    end
+    function f(x)
+        common_op(x)
+        val = LinearAlgebra.dot(x, grad) - LinearAlgebra.dot(y, log_r)
+        if -val > limit
+            ep_refuse_unattainable_rows(-val, x, dual)
+        end
+        return opt.so * val
+    end
+    function g!(G, x)
+        common_op(x)
+        G .= opt.so .* grad
+        return G
+    end
+    x = ep_dual_minimiser(f, g!, dual, opt)
+    return exp.(log_p .- (one(eltype(log_p)) .+ transpose(A) * x))
 end
 """
     entropy_pooling(w::VecNum, epc::AbstractDict, opt::OptimEntropyPooling)
@@ -548,29 +925,22 @@ Where:
 # Algorithm
 
  1. Return `w` when `epc` holds no row. An empty view set states nothing, so the posterior is the prior, and the method returns it exactly with no solve.
- 2. Start `A` and `B` with the row that holds the sum of the posterior at one, with both sides divided by ``\\sqrt{T}``.
- 3. Stack the block of every key of `epc` onto `A` and `B`, in the sorted order of the keys. Set the box `wb` of the dual variables of that block from the key. The box is free for `:eq` and `:cvar_eq`, non-negative for `:ineq` and `:cvar_ineq`, and ``[-s_{c2},\\, s_{c2}]`` for `:feq`. Raise on any other key. Leave out a `:feq` block when ``s_{c2}`` is zero, because that box holds its dual variables at zero and the fixed rows then have no weight.
- 4. Start every dual variable at ``1/\\sqrt{T}``, clamped into its own box. A `:feq` box is ``[-s_{c2},\\, s_{c2}]``, so with no clamp, an ``s_{c2}`` below ``1/\\sqrt{T}`` puts the start outside the box.
- 5. Minimise the dual objective over that box with `Optim.optimize` and the arguments of [`ep_dual_solver_args`](@ref), through the branch that `alg` selects. The method multiplies both the objective and its gradient by ``s_{c1}``. When a value of the dual is above the largest divergence of any posterior, raise with [`ep_refuse_unattainable_rows`](@ref).
- 6. Raise when `Optim.converged` reports that the solve failed.
- 7. Get the posterior probabilities from the minimiser, and return them through [`scenario_probabilities`](@ref), in the kind of `w`.
+ 2. Assemble the dual with [`ep_dual_problem`](@ref).
+ 3. Minimise the dual objective over its box with [`ep_dual_posterior`](@ref), through the method that `alg` selects. The method multiplies both the objective and its gradient by ``s_{c1}``. When a value of the dual is above the largest divergence of any posterior, it raises with [`ep_refuse_unattainable_rows`](@ref).
+ 4. That solve can raise although the views agree, when the numbers of a row have a larger machine epsilon than the dual. Solve then the dual of [`ep_relax_rounded_rows`](@ref) in the same way. `Float32` returns make such rows. A solve that succeeds in step 3 does not reach this step.
+ 5. Return the posterior probabilities through [`scenario_probabilities`](@ref), in the kind of `w`.
 
 # Arguments
 
   - `w`: Prior probabilities, one for each observation.
-
   - `epc`: Dictionary of entropy pooling constraints, which maps each key to an `(lhs, rhs)` pair.
-
   - `opt`: Entropy pooling optimiser that uses Optim.jl.
-
-      + `::OptimEntropyPooling{<:Any, <:Any, <:Any, <:Any, <:ExpEntropyPooling}`: Evaluate the objective through the exponential of the dual variables.
-      + `::OptimEntropyPooling{<:Any, <:Any, <:Any, <:Any, <:LogEntropyPooling}`: Evaluate the objective in log space.
 
 # Validation
 
   - Every key of `epc` is one of `:eq`, `:ineq`, `:cvar_eq`, `:cvar_ineq` and `:feq`. Any other key raises a `KeyError`.
   - The solve must converge. A solve that `Optim.converged` reports as failed raises an `ErrorException`.
-  - A dual value that proves that no posterior meets the rows raises an `ErrorException`. An infeasible view set whose solve stops before such a value raises no error. The warning above states the shape of that result and the signs that show it.
+  - A dual value that proves that no posterior meets the rows, also to the rounding of their numbers, raises an `ErrorException`. An infeasible view set whose solve stops before such a value raises no error. The warning above states the shape of that result and the signs that show it.
 
 # Returns
 
@@ -584,16 +954,17 @@ Where:
   - [`MeucciEntropyPoolingPrior`](@ref)
   - [`EntropyPoolingPrior`](@ref)
   - [`JuMPEntropyPooling`](@ref)
+  - [`ep_dual_problem`](@ref)
+  - [`ep_dual_posterior`](@ref)
   - [`ep_refuse_unattainable_rows`](@ref)
+  - [`ep_relax_rounded_rows`](@ref)
   - [`ep_dual_solver_args`](@ref)
 
 # References
 
   - $(ref_dict[:meucci2008]) Appendix A.3, Equations 90 to 93.
 """
-function entropy_pooling(w::VecNum, epc::AbstractDict,
-                         opt::OptimEntropyPooling{<:Any, <:Any, <:Any, <:Any,
-                                                  <:ExpEntropyPooling})
+function entropy_pooling(w::VecNum, epc::AbstractDict, opt::OptimEntropyPooling)
     #! An empty view set states nothing, so the posterior is the prior. Every row of every
     #! family can drop under `strict = false`, and the solve is then skipped rather than run
     #! over the normalisation row alone: that answers `w` to solver tolerance where this
@@ -601,198 +972,16 @@ function entropy_pooling(w::VecNum, epc::AbstractDict,
     if isempty(epc)
         return scenario_probabilities(w)
     end
-    T = length(w)
-    factor = inv(sqrt(T))
-    #! A block has the type of a value of `epc` (#1979).
-    blocks = Tuple{MatNum, VecNum}[(fill(factor, 1, T), [factor])]
-    wbs = AbstractMatrix[[typemin(eltype(w)) typemax(eltype(w))]]
-    #! The keys of `epc` are `Symbol`s, which hash by their address, so the order of the
-    #! `Dict` moves between two processes. The blocks stack in the sorted order of their keys,
-    #! so one view set gives one problem in every process.
-    for key in sort!(collect(keys(epc)))
-        val = epc[key]
-        s = length(val[2])
-        #! A `:feq` dual variable is boxed by `slack_pen`, so `slack_pen == 0` pins it to zero and the
-        #! fix carries no weight. That is what a primal penalty of weight `slack_pen` means, and
-        #! it is what the JuMP route gives. `Optim` cannot start inside a box of zero
-        #! width, so the block is left out rather than boxed to a point.
-        if key == :feq && iszero(opt.slack_pen)
-            continue
+    dual = ep_dual_problem(w, epc, opt.slack_pen)
+    pw = try
+        ep_dual_posterior(opt.alg, dual, opt)
+    catch e
+        #! `Float32` returns at 10 scenarios gave rows of views that agree, and that contradict
+        #! each other by 3e-8. The proof refused them. See issue #3269.
+        if !isa(e, ErrorException) || maximum(dual.unit) <= eps(eltype(dual.q))
+            rethrow()
         end
-        push!(blocks, val)
-        lo, hi = if key == :eq || key == :cvar_eq
-            typemin(eltype(w)), typemax(eltype(w))
-        elseif key == :ineq || key == :cvar_ineq
-            zero(eltype(w)), typemax(eltype(w))
-        elseif key == :feq
-            -opt.slack_pen, opt.slack_pen
-        else
-            throw(KeyError("Unknown key $(key) in epc."))
-        end
-        push!(wbs, repeat([lo hi], s))
+        ep_dual_posterior(opt.alg, ep_relax_rounded_rows(dual), opt)
     end
-    A, B, wb = reduce(vcat, first.(blocks)), reduce(vcat, last.(blocks)), reduce(vcat, wbs)
-    #! `wb` bounds a `:feq` dual variable by `slack_pen`, and the constructor admits any
-    #! `slack_pen >= 0`. An unclamped start of `factor` therefore sits outside the box whenever
-    #! `slack_pen < 1/sqrt(T)`, and `Optim` raises an opaque `ArgumentError` instead of solving.
-    #! The box is halved before the clamp because `Optim` also refuses a start that sits
-    #! *on* a boundary. Halving leaves the infinite bounds and the `:ineq` zero untouched.
-    x0 = clamp.(fill(factor, size(A, 1)), view(wb, :, 1) / 2, view(wb, :, 2) / 2)
-    #! The probabilities take the element type of the dual variables, which is `Float64` or
-    #! wider. In `Float32`, the rounding of the gradient is above the stopping rule of `Optim`,
-    #! so the solve did not end. See issue #3269.
-    q = convert(AbstractVector{eltype(x0)}, w)
-    last_x = similar(x0)
-    grad = similar(x0)
-    y = similar(q)
-    #! A posterior puts no mass where the prior puts none. An extreme scenario off the support
-    #! can overflow the exponential, and `0 * Inf` is `NaN`, so its exponent is zero.
-    tilt(qt, z) = qt * exp(ifelse(iszero(qt), zero(z), z))
-    function update!(x)
-        copy!(last_x, x)
-        y .= tilt.(q, .-(transpose(A) * x) .- one(eltype(q)))
-        grad .= B - A * y
-        return nothing
-    end
-    #! The cache starts filled at `x0`. `similar` gives uninitialised memory, and a freed
-    #! array of an earlier fit can hold the values of `x0` exactly. `common_op` then skips
-    #! the update at the first point and reads a stale `y` and `grad`, so two equal calls
-    #! give two results. See issue #2031.
-    update!(x0)
-    function common_op(x)
-        if x != last_x
-            update!(x)
-        end
-    end
-    limit = -log(minimum(qt for qt in w if qt > zero(qt)))
-    function f(x)
-        common_op(x)
-        val = sum(y) + LinearAlgebra.dot(x, B)
-        if -val > limit
-            ep_refuse_unattainable_rows(-val, x, A, B, wb, w)
-        end
-        return opt.so * val
-    end
-    function g!(G, x)
-        common_op(x)
-        G .= opt.so .* grad
-        return G
-    end
-    result = Optim.optimize(f, g!, view(wb, :, 1), view(wb, :, 2), x0,
-                            ep_dual_solver_args(opt.args)...; opt.kwargs...)
-    #! `f` raises when a dual value proves that no posterior meets the rows. A solve that
-    #! stops before such a value is not caught here. `Optim.converged` is true on
-    #! `x_converged` or `f_converged` alone, and the dual of an infeasible set can stop on
-    #! one of those, with the probabilities on the observation of the largest coefficient.
-    #! The gradient of this dual is `B - A * y`, the primal residual of the view set, so
-    #! `Optim.g_converged` does separate the two. It is not read here: it also refuses a
-    #! solve that is correct and merely loose, so it would need a tolerance on the residual,
-    #! and that tolerance is a policy this library does not set. See issues #572 and #3269.
-    @argcheck(Optim.converged(result),
-              ErrorException("Entropy pooling optimisation failed. Relax the views, use different solver parameters, or use a different prior."))
-    x = Optim.minimizer(result)
-    return scenario_probabilities(w, tilt.(q, .-(transpose(A) * x) .- one(eltype(q))))
-end
-function entropy_pooling(w::VecNum, epc::AbstractDict,
-                         opt::OptimEntropyPooling{<:Any, <:Any, <:Any, <:Any,
-                                                  <:LogEntropyPooling})
-    #! An empty view set states nothing, so the posterior is the prior. Every row of every
-    #! family can drop under `strict = false`, and the solve is then skipped rather than run
-    #! over the normalisation row alone: that answers `w` to solver tolerance where this
-    #! answers it exactly, and `kld` is zero rather than a rounding of it. See issue #852.
-    if isempty(epc)
-        return scenario_probabilities(w)
-    end
-    T = length(w)
-    factor = inv(sqrt(T))
-    #! A block has the type of a value of `epc` (#1979).
-    blocks = Tuple{MatNum, VecNum}[(fill(factor, 1, T), [factor])]
-    wbs = AbstractMatrix[[typemin(eltype(w)) typemax(eltype(w))]]
-    #! The keys of `epc` are `Symbol`s, which hash by their address, so the order of the
-    #! `Dict` moves between two processes. The blocks stack in the sorted order of their keys,
-    #! so one view set gives one problem in every process.
-    for key in sort!(collect(keys(epc)))
-        val = epc[key]
-        s = length(val[2])
-        #! A `:feq` dual variable is boxed by `slack_pen`, so `slack_pen == 0` pins it to zero and the
-        #! fix carries no weight. That is what a primal penalty of weight `slack_pen` means, and
-        #! it is what the JuMP route gives. `Optim` cannot start inside a box of zero
-        #! width, so the block is left out rather than boxed to a point.
-        if key == :feq && iszero(opt.slack_pen)
-            continue
-        end
-        push!(blocks, val)
-        lo, hi = if key == :eq || key == :cvar_eq
-            typemin(eltype(w)), typemax(eltype(w))
-        elseif key == :ineq || key == :cvar_ineq
-            zero(eltype(w)), typemax(eltype(w))
-        elseif key == :feq
-            -opt.slack_pen, opt.slack_pen
-        else
-            throw(KeyError("Unknown key $(key) in epc."))
-        end
-        push!(wbs, repeat([lo hi], s))
-    end
-    A, B, wb = reduce(vcat, first.(blocks)), reduce(vcat, last.(blocks)), reduce(vcat, wbs)
-    #! `wb` bounds a `:feq` dual variable by `slack_pen`, and the constructor admits any
-    #! `slack_pen >= 0`. An unclamped start of `factor` therefore sits outside the box whenever
-    #! `slack_pen < 1/sqrt(T)`, and `Optim` raises an opaque `ArgumentError` instead of solving.
-    #! The box is halved before the clamp because `Optim` also refuses a start that sits
-    #! *on* a boundary. Halving leaves the infinite bounds and the `:ineq` zero untouched.
-    x0 = clamp.(fill(factor, size(A, 1)), view(wb, :, 1) / 2, view(wb, :, 2) / 2)
-    #! A zero prior probability gives a `log_p` of `-Inf` and a `y` of zero. The objective
-    #! reads `log_r`, the logarithm of the ratio of the posterior to the prior, which is
-    #! finite there. The difference `log(y) - log_p` is `NaN` there, and the solve then
-    #! stopped at its start and reported success.
-    #! The values take the element type of the dual variables, for the reason that the
-    #! `ExpEntropyPooling` method states.
-    log_p = log.(convert(AbstractVector{eltype(x0)}, w))
-    last_x = similar(x0)
-    grad = similar(x0)
-    log_r = similar(log_p)
-    y = similar(log_p)
-    function update!(x)
-        copy!(last_x, x)
-        log_r .= .-(one(eltype(log_p)) .+ transpose(A) * x)
-        y .= exp.(log_p .+ log_r)
-        grad .= B - A * y
-        return nothing
-    end
-    #! The cache starts filled at `x0`, for the reason that the `ExpEntropyPooling` method
-    #! states. See issue #2031.
-    update!(x0)
-    function common_op(x)
-        if x != last_x
-            update!(x)
-        end
-    end
-    limit = -log(minimum(qt for qt in w if qt > zero(qt)))
-    function f(x)
-        common_op(x)
-        val = LinearAlgebra.dot(x, grad) - LinearAlgebra.dot(y, log_r)
-        if -val > limit
-            ep_refuse_unattainable_rows(-val, x, A, B, wb, w)
-        end
-        return opt.so * val
-    end
-    function g!(G, x)
-        common_op(x)
-        G .= opt.so .* grad
-        return G
-    end
-    result = Optim.optimize(f, g!, view(wb, :, 1), view(wb, :, 2), x0,
-                            ep_dual_solver_args(opt.args)...; opt.kwargs...)
-    #! `f` raises when a dual value proves that no posterior meets the rows. A solve that
-    #! stops before such a value is not caught here. `Optim.converged` is true on
-    #! `x_converged` or `f_converged` alone, and the dual of an infeasible set can stop on
-    #! one of those, with the probabilities on the observation of the largest coefficient.
-    #! The gradient of this dual is `B - A * y`, the primal residual of the view set, so
-    #! `Optim.g_converged` does separate the two. It is not read here: it also refuses a
-    #! solve that is correct and merely loose, so it would need a tolerance on the residual,
-    #! and that tolerance is a policy this library does not set. See issues #572 and #3269.
-    @argcheck(Optim.converged(result),
-              ErrorException("Entropy pooling optimisation failed. Relax the views, use different solver parameters, or use a different prior."))
-    x = Optim.minimizer(result)
-    return scenario_probabilities(w,
-                                  exp.(log_p .- (one(eltype(log_p)) .+ transpose(A) * x)))
+    return scenario_probabilities(w, pw)
 end

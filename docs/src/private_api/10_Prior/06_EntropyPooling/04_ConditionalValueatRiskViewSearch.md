@@ -28,9 +28,11 @@ ep_newton_restart
 ep_newton_trial
 ep_newton_search
 ep_lowering_views
+ep_newton_objective
 ep_neighbour_losses
 ep_newton_descent
 ep_view_miss
+ep_inner_tolerance
 ep_search_tolerance
 ep_cvar_attempt!
 ```

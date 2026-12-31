@@ -552,7 +552,7 @@ ConditionalValueatRiskNewtonEntropyPooling
     """
     max_iters
     """
-    `start_iters`: Largest number of entropy pooling solves from one start. After them, the search takes its next start.
+    `start_iters`: Largest number of entropy pooling solves of one search, from the start or from a loss beside a solution. After them, the search takes its next start or its next loss.
     """
     start_iters
     """
@@ -564,7 +564,7 @@ ConditionalValueatRiskNewtonEntropyPooling
     """
     max_halvings
     """
-    `neighbours`: Number of losses that the search tries on each side of the value at risk. It tries them for each view that lowers its conditional value at risk. It repeats this from each better solution, until no such loss gives a smaller divergence.
+    `neighbours`: Number of losses that the search tries on each side of the value at risk. The search tries them for each view that lowers its conditional value at risk. A number above that of the losses means every loss. It repeats this from each better solution, until no such loss gives a smaller divergence.
     """
     neighbours
     function ConditionalValueatRiskNewtonEntropyPooling(tol::Option{<:Number},
@@ -666,7 +666,7 @@ InfeasibleViewRefusal
 """
 @concrete struct InfeasibleViewRefusal <: AbstractInfeasibleViewAlgorithm
     """
-    `tol`: Largest miss at which a view holds, as a fraction of the worst loss of its asset. If `nothing`, it is the value of [`ep_search_tolerance`](@ref) for the search in use, about `4.7e-7` for a default search on 1000 observations.
+    `tol`: Largest miss at which a view holds, as a fraction of the worst loss of its asset. If `nothing`, it is the value of [`ep_search_tolerance`](@ref) for the search in use, about `4.9e-7` for a default search on 1000 observations.
     """
     tol
     function InfeasibleViewRefusal(tol::Option{<:Number})
@@ -733,7 +733,7 @@ TargetLineFallback
 """
 @concrete struct TargetLineFallback <: AbstractInfeasibleViewAlgorithm
     """
-    `tol`: Largest miss at which a view holds, as a fraction of the worst loss of its asset, and largest error of the share. If `nothing`, it is the value of [`ep_search_tolerance`](@ref) for the search in use, about `4.7e-7` for a default search on 1000 observations.
+    `tol`: Largest miss at which a view holds, as a fraction of the worst loss of its asset, and largest error of the share. If `nothing`, it is the value of [`ep_search_tolerance`](@ref) for the search in use, about `4.9e-7` for a default search on 1000 observations.
     """
     tol
     function TargetLineFallback(tol::Option{<:Number})

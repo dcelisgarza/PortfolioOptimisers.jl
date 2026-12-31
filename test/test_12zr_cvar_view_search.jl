@@ -149,6 +149,11 @@ end
     alone = search_problem(X, 0.8 .* cvars_of(X, [0.05]), [0.05];
                            d_opt = Newton(; neighbours = 0))
     @test PO.ep_newton_descent(alone, first_sol, 50, 450) === (first_sol, 0)
+    # The largest count means every loss below the target but the candidate.
+    every = search_problem(X, 0.8 .* cvars_of(X, [0.05]), [0.05];
+                           d_opt = Newton(; neighbours = typemax(Int)))
+    losses = PO.ep_neighbour_losses(every, first_sol, 1)
+    @test length(losses) == count(<(every.cvv.B[1]), -every.cvv.X) - 1
     # The solutions of two starts can be far apart, so `starts` compares them.
     rng = StableRNG(881)
     rho = 0.9 * rand(rng)
@@ -296,14 +301,18 @@ end
     @test isapprox(pr.w, prior(view_prior(B[1:1], alphas[1:1]), X[:, 1:1]).w; rtol = 1e-5)
 end
 @testset "The tolerance of a search" begin
-    X = zeros(100, 2)
-    e = eps()
-    @test PO.ep_search_tolerance(Newton(), X) == 10 * sqrt(e)
-    @test PO.ep_search_tolerance(Newton(; tol = 1e-4), X) == 10 * 1e-4
-    @test PO.ep_search_tolerance(Newton(; tol = 1e-12), X) == 10 * sqrt(e)
-    @test isapprox(PO.ep_search_tolerance(ConditionalValueatRiskEntropyPooling(), X),
-                   10 * sqrt(e))
-    @test PO.ep_search_tolerance(OptimEntropyPooling(), X) == cbrt(e)
+    # It is the sum of what the search leaves and of what the inner solve leaves. The inner solve
+    # runs in `Float64` for returns of each precision.
+    e, inner = eps(), sqrt(100 * eps())
+    for F in (Float64, Float32)
+        X = zeros(F, 100, 2)
+        @test isapprox(PO.ep_search_tolerance(Newton(), X), sqrt(eps(F)) + inner)
+        @test isapprox(PO.ep_search_tolerance(Newton(; tol = 1e-4), X), 1e-4 + inner)
+        @test isapprox(PO.ep_search_tolerance(Newton(; tol = 1e-12), X), 1e-12 + inner)
+        @test isapprox(PO.ep_search_tolerance(ConditionalValueatRiskEntropyPooling(), X),
+                       inner)
+        @test isapprox(PO.ep_search_tolerance(OptimEntropyPooling(), X), cbrt(e) + inner)
+    end
 end
 @testset "The response of the tail masses is their derivative" begin
     X = cvar_panel(7)
@@ -344,6 +353,33 @@ end
     pt = moved_point(pb)
     # The multiplier of an active inequality has the error of the barrier of the inner solve.
     @test isapprox(PO.ep_tail_response(pb, pt)[2], finite_difference(pb, pt); rtol = 1e-2)
+end
+@testset "The search compares what its solves minimise" begin
+    # The fixed rows of an earlier stage cannot hold beside these views. The solve pays
+    # `slack_pen` for each unit that they miss. A solution of a smaller divergence can miss them by
+    # more. With the divergence alone, three starts gave a larger value than one start, 205 in
+    # place of 160.
+    rng = StableRNG(7)
+    rho = 0.9 * rand(rng)
+    f = randn(rng, 100)
+    X = (sqrt(rho) .* f .+ sqrt(1 - rho) .* randn(rng, 100, 2)) .* 0.01
+    alphas = [0.05, 0.1]
+    B = cvars_of(X, alphas) .* (0.6 .+ 0.35 .* rand(rng, 2))
+    m, s2 = vec(mean(X; dims = 1)), vec(var(X; dims = 1, corrected = false))
+    rng = StableRNG(1007)
+    v = s2 .* (0.5 .+ 0.7 .* rand(rng, 2))
+    epc = Dict{Symbol, Tuple{PO.MatNum, PO.VecNum}}()
+    PO.add_ep_constraint!(epc, permutedims((X .- transpose(m)) .^ 2), v, :eq)
+    PO.add_ep_constraint!(epc, permutedims(X), m .+ sqrt.(s2) .* randn(rng, 2), :feq)
+    values = map((1, 3)) do starts
+        pb = search_problem(X, B, alphas; epc = copy(epc),
+                            d_opt = Newton(; starts = starts))
+        p = PO.ep_cvar_search!(pb.cvv.d_opt, pb.cvv, pb.epc, pb.w, pb.opt)
+        lhs, rhs = epc[:feq]
+        return divergence(pb, p) + pb.opt.slack_pen * sum(abs, lhs * (p ./ sum(p)) .- rhs)
+    end
+    @test values[2] <= values[1] * (1 + 1e-6)
+    @test values[2] < 140
 end
 @testset "A Newton step stops inside the box of the candidates" begin
     # The first step of the search goes above the target of the second view, which is the upper
@@ -386,16 +422,53 @@ end
                                         Optim.Options(; outer_iterations = 11)))
     @test_throws ErrorException PO.entropy_pooling(uniform_weights(X), epc, short)
 end
-@testset "Returns of single precision" begin
+@testset "Returns and weights of single precision" begin
     # The precision of the returns sets the tolerance, and the dual solve runs in the precision
-    # of its start.
+    # of its start. In the precision of `Float32` weights, the rounding of the gradient is above
+    # the stopping rule, and each inner solve failed. The search has few solves, so that it ends
+    # soon when they all fail.
     X = Float32.(cvar_panel(1))
     alphas = [0.05, 0.05]
-    B = cvars_of(X, alphas) .* [1.1, 0.9]
-    for n in 1:2
-        pr = prior(view_prior(B[1:n], alphas[1:n]), X[:, 1:n])
+    ramp = pweights(Float32.(1:250) ./ sum(Float32.(1:250)))
+    few = Newton(; max_iters = 10)
+    for w in (nothing, pweights(fill(inv(250.0f0), 250)), ramp),
+        alg in (ExpEntropyPooling(), LogEntropyPooling()), n in 1:2
+
+        B = cvars_of(X, alphas, something(w, uniform_weights(X))) .* [1.1, 0.9]
+        pr = prior(view_prior(B[1:n], alphas[1:n]; w = w, ds_opt = few, dm_opt = few,
+                              opt = OptimEntropyPooling(; alg = alg)), X[:, 1:n])
         @test view_miss(pr.w, X[:, 1:n], B[1:n], alphas[1:n]) <=
-              PO.ep_search_tolerance(Newton(), X)
+              PO.ep_search_tolerance(few, X)
+    end
+    # The root search of one view reads a `Float64` residual at a `Float32` candidate.
+    root = ConditionalValueatRiskEntropyPooling()
+    B = cvars_of(X, alphas) .* [1.1, 0.9]
+    pr = prior(view_prior(B[1:1], alphas[1:1]; ds_opt = root), X[:, 1:1])
+    @test view_miss(pr.w, X[:, 1:1], B[1:1], alphas[1:1]) <= 1e-6
+    # The descent of a view that lowers its value mixes the losses with the candidates.
+    X = Float32.(cvar_panel(27; T = 60))
+    B = cvars_of(X, alphas) .* [0.8, 0.9]
+    pr = prior(view_prior(B, alphas), X)
+    @test view_miss(pr.w, X, B, alphas) <= PO.ep_search_tolerance(Newton(), X)
+end
+@testset "The rows hold to the stopping rule under weights of single precision" begin
+    # A stopping rule of 1e-12 is below the rounding of `Float32`, so a solve in that precision
+    # fails under each form. The limits end such a solve soon.
+    rng = StableRNG(3)
+    X = randn(rng, 60, 3)
+    p = exp.(randn(rng, 60))
+    m = vec(transpose(X) * (p ./ sum(p)))
+    epc = Dict{Symbol, Tuple{PO.MatNum, PO.VecNum}}()
+    PO.add_ep_constraint!(epc, permutedims(X), m, :eq)
+    w = pweights(fill(inv(60.0f0), 60))
+    options = Optim.Options(; g_abstol = 1e-12, outer_g_abstol = 1e-12, iterations = 200,
+                            outer_iterations = 10)
+    for alg in (ExpEntropyPooling(), LogEntropyPooling())
+        opt = OptimEntropyPooling(; alg = alg,
+                                  args = (Optim.Fminbox(; mu0 = 1e-5), options))
+        q = PO.entropy_pooling(w, epc, opt)
+        @test isapprox(transpose(X) * q, m; atol = 1e-10)
+        @test isapprox(sum(q), 1; atol = 1e-10)
     end
 end
 @testset "A variance view holds beside a correlation view" begin
@@ -457,11 +530,56 @@ end
         @test isapprox(LinearAlgebra.dot(A[1, :], p), 0.99; atol = 1e-6)
     end
     # The proof needs a point of the box and a finite value.
-    B, wb = [1.0, 2.0], [0.0 Inf; -Inf Inf]
-    @test_throws ErrorException PO.ep_refuse_unattainable_rows(3.0, [1.0, 1.0], A, B, wb, w)
-    @test isnothing(PO.ep_refuse_unattainable_rows(1.0, [1.0, 1.0], A, B, wb, w))
-    @test isnothing(PO.ep_refuse_unattainable_rows(3.0, [-1.0, 1.0], A, B, wb, w))
-    @test isnothing(PO.ep_refuse_unattainable_rows(Inf, [1.0, 1.0], A, B, wb, w))
+    dual = PO.EntropyPoolingDual(A, [1.0, 2.0], [0.0 Inf; -Inf Inf], fill(eps(), 2),
+                                 zeros(2), w, -log(0.2))
+    @test_throws ErrorException PO.ep_refuse_unattainable_rows(3.0, [1.0, 1.0], dual)
+    @test isnothing(PO.ep_refuse_unattainable_rows(1.0, [1.0, 1.0], dual))
+    @test isnothing(PO.ep_refuse_unattainable_rows(3.0, [-1.0, 1.0], dual))
+    @test isnothing(PO.ep_refuse_unattainable_rows(Inf, [1.0, 1.0], dual))
+end
+# Views on four assets and on three sums of them, at the values of one posterior. The views agree,
+# and the rows contradict each other by the rounding of `F` plus `gap`.
+function agreeing_rows(F, seed, kind; T = 10, gap = 0.0)
+    rng = StableRNG(seed)
+    X = F.(randn(rng, 4, T))
+    p = exp.(1.5 .* randn(rng, T))
+    p ./= sum(p)
+    S = F.(abs.(randn(rng, 3, 4))) * X
+    m, ms = F.(X * p), F.(S * p .- gap)
+    epc = Dict{Symbol, Tuple{PO.MatNum, PO.VecNum}}()
+    if kind == :eq
+        PO.add_ep_constraint!(epc, [X; S], [m; ms], :eq)
+    else
+        PO.add_ep_constraint!(epc, -X, -m, :ineq)
+        PO.add_ep_constraint!(epc, S, ms, :ineq)
+    end
+    return epc
+end
+function row_miss(epc, p)
+    return maximum(maximum(key == :eq ? abs.(A * p .- b) : max.(A * p .- b, 0))
+                   for (key, (A, b)) in epc)
+end
+@testset "Views that agree hold when their rows are rounded" begin
+    # Rows of `Float32` at 10 scenarios contradict each other by about 3e-8. The proof read that
+    # as a contradiction of the views, and it refused about one set in four.
+    msg = r"^Entropy pooling optimisation failed\. No posterior meets every view"
+    for W in (Float64, Float32), kind in (:eq, :ineq)
+        w = pweights(fill(inv(W(10)), 10))
+        for seed in 1:20
+            epc = agreeing_rows(Float32, seed, kind)
+            @test row_miss(epc, PO.entropy_pooling(w, epc, OptimEntropyPooling())) < 1e-5
+        end
+        # A contradiction above the rounding is one of the views.
+        epc = agreeing_rows(Float32, 1, kind; gap = 1e-3)
+        @test_throws msg PO.entropy_pooling(w, epc, OptimEntropyPooling())
+    end
+    # The precision of the weights does not hide a contradiction of `Float64` rows. The slack of
+    # the proof had the precision of the weights, and the solve gave a posterior.
+    for W in (Float64, Float32)
+        epc = agreeing_rows(Float64, 1, :eq; T = 1000, gap = 1e-5)
+        @test_throws msg PO.entropy_pooling(pweights(fill(inv(W(1000)), 1000)), epc,
+                                            OptimEntropyPooling())
+    end
 end
 # An inner optimiser that raises `ex` after `n` solves.
 struct RaisingEP{O, E} <: PO.AbstractEntropyPoolingOptimiser
