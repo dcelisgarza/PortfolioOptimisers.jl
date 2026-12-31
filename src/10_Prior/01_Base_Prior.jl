@@ -324,6 +324,8 @@ To implement a new prior result type, subtype `AbstractPriorResult`, hold every 
   - `reconstruct_prior(pr::AbstractPriorResult, patch::NamedTuple) -> AbstractPriorResult`: Rebuild `pr` through its own constructor with `patch` applied. [`forward_prior`](@ref) calls it. Each result type writes its own method, because the method names the constructor and does not find it by reflection.
   - `port_opt_view(pr::AbstractPriorResult, i, args...) -> AbstractPriorResult`: Restrict `pr` to the assets at index `i`, for hierarchical and subset optimisation.
 
+A reader takes a property of the result by the name that [`LowOrderPrior`](@ref) gives it, and a result with no such property raises an error. The property `horizon` is the number of periods that `mu` and `sigma` describe. It is `nothing` when they describe one period, as the scenarios `X` do. Each reader that puts `mu` or `sigma` beside `X` takes it. The moment measures, the uncertainty sets, the entropy pooling views and [`factor_attribution`](@ref) are such readers.
+
 `prior_field_values` reads the field list from the type, so a result type that gains a field needs no other method. An `@pprop` field can name only a field of [`LowOrderPrior`](@ref) or of [`HighOrderPrior`](@ref), because `prior_result_property_pool` writes those two types by name. `check_propagatable_contracts` refuses a name that only a new result type has.
 
 ## Arguments
@@ -345,18 +347,19 @@ This example makes a minimal prior result type:
 julia> struct MyPriorResult <: PortfolioOptimisers.AbstractPriorResult
            X::Matrix{Float64}
            mu::Vector{Float64}
+           horizon::Union{Nothing, Int}
        end
 
 julia> function PortfolioOptimisers.reconstruct_prior(pr::MyPriorResult, patch::NamedTuple)
            vals = merge(PortfolioOptimisers.prior_field_values(pr), patch)
-           return MyPriorResult(vals.X, vals.mu)
+           return MyPriorResult(vals.X, vals.mu, vals.horizon)
        end
 
 julia> function PortfolioOptimisers.port_opt_view(pr::MyPriorResult, i, args...)
-           return MyPriorResult(pr.X[:, i], pr.mu[i])
+           return MyPriorResult(pr.X[:, i], pr.mu[i], pr.horizon)
        end
 
-julia> pr = MyPriorResult([0.01 0.02; 0.03 0.04], [0.02, 0.03]);
+julia> pr = MyPriorResult([0.01 0.02; 0.03 0.04], [0.02, 0.03], nothing);
 
 julia> PortfolioOptimisers.forward_prior(pr; mu = [0.05, 0.06]).mu
 2-element Vector{Float64}:

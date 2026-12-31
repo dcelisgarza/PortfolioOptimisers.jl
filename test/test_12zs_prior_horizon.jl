@@ -66,6 +66,15 @@ function ph_aug(h; k...)
 end
 const PH_PRIORS = (ph_fp, ph_fbl, ph_bbl, ph_aug)
 
+# A Prior Result of a type that the library does not ship. The readers of a horizon take the
+# property `horizon`, as they take `X`, `mu` and `w`.
+struct PHPriorResult{T1, T2, T3} <: PO.AbstractPriorResult
+    X::T1
+    mu::T2
+    w::Nothing
+    horizon::T3
+end
+
 @testset "A result states its horizon" begin
     pr = prior(ph_emp(21), PHX)
     @test pr.horizon == 21
@@ -314,6 +323,15 @@ end
     @test_throws PO.SingularFitError PO.horizon_moments([1.0, 0.0], [0.0 0.0; 0.0 1e-4],
                                                         700)
     @test_throws PO.SingularFitError PO.compounded_moments([1.0], fill(0.0, 1, 1), 900)
+    # The symmetric part of a covariance near the largest number stays finite, and it has the
+    # bits of half the sum elsewhere.
+    mp = MatrixProcessing(; pdm = nothing)
+    big = fill(0.9 * floatmax(), 1, 1)
+    @test isapprox(PO.repaired_compounded_moments(1, mp, [0.0], big)[2], big; rtol = 1e-10)
+    mu, sigma = [0.01, 0.02], [4e-4 1e-4; nextfloat(1e-4) 9e-4]
+    s = PO.compounded_moments(mu, sigma, 21)[2]
+    @test s != s'
+    @test PO.repaired_compounded_moments(21, mp, mu, sigma)[2] == (s + s') / 2
     # An asset with no moment is not an overflow.
     mu, sigma = PO.horizon_moments([NaN, 1e-4], [1e-4 1e-5; 1e-5 1e-4], 21)
     @test isnan(mu[1]) && isfinite(mu[2]) && isfinite(sigma[2, 2])
@@ -405,7 +423,8 @@ end
     w = fill(1 / PHN, PHN)
     pr0 = prior(ph_emp(nothing), PHX)
     for r in (LowOrderMoment(), LowOrderMoment(; moment = MeanAbsoluteDeviation()),
-              HighOrderMoment())
+              HighOrderMoment(), ThirdCentralMoment(),
+              ThirdCentralMoment(; ve = SimpleVariance()))
         q = PO.factory(r, pr0)
         @test q.mu === pr0.mu
         for h in (21, 252)
@@ -419,11 +438,59 @@ end
     @test PO.one_period_mean(pr0) === pr0.mu
     pr = prior(ph_emp(21), PHX)
     @test PO.one_period_mean(pr) == PO.one_period_moments(pr)[1]
-    # The model of a solve centres on the same target.
+    # The measure keeps the weights of the prior and gives them to its variance estimator.
+    ew = PO.StatsBase.eweights(PHT, 0.01; scale = true)
+    prw = PO.forward_prior(pr; w = ew)
+    q = PO.factory(ThirdCentralMoment(; ve = SimpleVariance()), prw)
+    @test q.w === ew && q.ve.w === ew && q.mu == PO.one_period_mean(pr)
+    # A prior estimator in the slot gives its mean over one period too, on the route of a
+    # solve and on that of `expected_risk`.
+    for M in (LowOrderMoment, HighOrderMoment, ThirdCentralMoment, MedianAbsoluteDeviation)
+        @test PO.factory(M(; mu = ph_emp(nothing)), pr0).mu == pr0.mu
+        for h in (21, 252)
+            want = PO.one_period_mean(prior(ph_emp(h), PHX))
+            r = M(; mu = ph_emp(h))
+            @test PO.factory(r, pr0).mu == want
+            @test PO.resolve_deferred_quantities(r, pr0).mu == want
+            @test isapprox(expected_risk(r, w, pr0),
+                           expected_risk(M(; mu = pr0.mu), w, pr0); rtol = 1e-2)
+        end
+        # An expected returns estimator reads the returns of one period.
+        @test PO.factory(M(; mu = SimpleExpectedReturns()), pr).mu ≈ pr0.mu
+    end
+    # A distribution over the horizon keeps the mean over the horizon.
+    dv = DistributionValueatRisk(; mu = ph_emp(21), sigma = ph_emp(21))
+    @test PO.factory(dv, pr0).mu == pr.mu
+    # A mean over the horizon that is a loss of the whole investment has no image over one
+    # period. A measure that states its target does not read it.
+    lost = PO.forward_prior(pr; mu = [-1.5; pr.mu[2:end]])
+    for M in (LowOrderMoment, HighOrderMoment, ThirdCentralMoment)
+        @test_throws PO.SingularFitError PO.factory(M(), lost)
+        @test PO.factory(M(; mu = 0.0), lost).mu == 0.0
+    end
+    # A Prior Result of another type states its horizon in the same property.
+    for h in (nothing, 21)
+        own = PHPriorResult(PHX, pr.mu, nothing, h)
+        @test PO.factory(ThirdCentralMoment(), own).mu ==
+              (isnothing(h) ? pr.mu : PO.one_period_mean(pr))
+    end
     slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
                  check_sol = (; allow_local = true, allow_almost = true),
                  settings = Dict("verbose" => false))
     rd = ReturnsResult(; nx = ph_nx, X = PHX)
+    # A solve over such a mean runs its fallback chain.
+    loss = LinearConstraintEstimator(; val = ["A1 == -3"])
+    bl = BlackLittermanPrior(; pe = ph_emp(21), views = loss, views_conf = [1 - 1e-6],
+                             sets = ph_sets)
+    @test prior(bl, PHX).mu[1] < -1
+    for opt in (MeanRisk(; r = LowOrderMoment(), opt = JuMPOptimiser(; pe = bl, slv = slv),
+                         fb = EqualWeighted()),
+                HierarchicalRiskParity(; r = HighOrderMoment(),
+                                       opt = HierarchicalOptimiser(; pe = bl),
+                                       fb = EqualWeighted()))
+        @test optimise(opt, rd).w ≈ w
+    end
+    # The model of a solve centres on the same target.
     risk(h) = begin
         opt = JuMPOptimiser(; pe = ph_emp(h), slv = slv)
         x = optimise(MeanRisk(; r = LowOrderMoment(), opt = opt), rd).w
@@ -597,6 +664,46 @@ end
             @test isapprox(sc.sigma[i, i], M * sc.f_pr.sigma * M' + Ds; rtol = 1e-8)
         end
     end
+    # Asset 7 is in the warm-up of its idiosyncratic variance, so the prior does not price it.
+    # Its forecast is a loss of the whole investment, which does not compound. The moments of
+    # the other assets do not read it, and the whole prior was the `NaN` estimate.
+    pnl = pan.pnl
+    am, em, X = copy(pnl.amsk), copy(pnl.emsk), copy(pan.X)
+    am[:, 7] .= false
+    am[(end - 9):end, 7] .= true
+    em[:, 7] .= am[:, 7]
+    X[1:(end - 10), 7] .= NaN
+    X[(end - 9):end, 7] .= 0.001
+    pnl = PO.rebuild_struct(pnl, (; amsk = am, emsk = em))
+    late = PO.rebuild_struct(pan, (; X = X, pnl = pnl))
+    function fit(m, h)
+        v = 1e-4 .* sin.(1:60)
+        v[7] = m
+        rfe = CustomValueReturnForecast(; mu = v)
+        return prior(CrossSectionalFactorPrior(; factors = fs, pe = ph_emp(h), lambda = 1.0,
+                                               c = 1.0, rfe = rfe), late)
+    end
+    p1, ok, bad = fit(-2.0, nothing), fit(0.0, 21), fit(-2.0, 21)
+    @test p1.mu[7] < -1 && isnan(p1.sigma[7, 7])
+    @test isfinite(ok.mu[7]) && isnan(ok.sigma[7, 7])
+    i = findall(isfinite, diag(ok.sigma))
+    @test !isempty(i) && findall(isfinite, diag(bad.sigma)) == i
+    fm, fS = ph_root(bad.f_pr.mu, bad.f_pr.sigma, 21)
+    M = bad.rr.M[i, :]
+    mu, sigma = ph_compound(M * fm + bad.rr.b[i], M * fS * M' + Diagonal(bad.rr.esigma[i]),
+                            21)
+    @test isapprox(bad.mu[i], mu; atol = 1e-9)
+    @test isapprox(bad.sigma[i, i], sigma; rtol = 1e-8)
+    @test isnan(bad.mu[7]) && all(isnan, bad.sigma[7, :]) && all(isnan, bad.sigma[:, 7])
+    # The entries that have a value are those of the map that refuses. An entry outside the
+    # range of the numbers, or with no value, is `NaN`.
+    mu, sigma = [0.01, 0.02], [4e-4 1e-4; 1e-4 9e-4]
+    @test PO.stated_compounded_moments(mu, sigma, 21) ==
+          PO.compounded_moments(mu, sigma, 21)
+    m, s = PO.stated_compounded_moments([0.01, 1e20], [4e-4 1e-4; 1e-4 9e-4], 21)
+    @test isfinite(m[1]) && isfinite(s[1, 1]) && isnan(m[2]) && isnan(s[2, 2])
+    m, s = PO.stated_compounded_moments([0.0, 0.0], [1e-4 -1.5; -1.5 1e-4], 21)
+    @test m == [0.0, 0.0] && all(isfinite, diag(s)) && isnan(s[1, 2]) && isnan(s[2, 1])
     # A factor mean that does not compound to one period gives the `NaN` estimate.
     low = CustomValueExpectedReturns(; val = -2.0)
     bad = prior(CrossSectionalFactorPrior(; factors = fs,

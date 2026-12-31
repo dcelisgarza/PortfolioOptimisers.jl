@@ -230,7 +230,7 @@ This is the only change that `factory` makes to `mu`. The field is tagged [`@vpr
   - [`MedianAbsoluteDeviation`](@ref)
   - [`MedAbsDevMu`](@ref)
   - [`resolve_deferred_quantities`](@ref)
-  - [`resolve_slot`](@ref)
+  - [`resolve_target_slot`](@ref)
 """
 function resolve_deferred_quantities(r::MedianAbsoluteDeviation, pr::AbstractPriorResult,
                                      ::Any = nothing)
@@ -239,7 +239,7 @@ end
 function resolve_deferred_quantities(r::MedianAbsoluteDeviation{<:Any, <:Any,
                                                                 <:DeferredQuantity},
                                      pr::AbstractPriorResult, ::Any = nothing)
-    return rebuild_with_slots(r, (; mu = resolve_slot(r.mu, :mu, pr)))
+    return rebuild_with_slots(r, (; mu = resolve_target_slot(r.mu, pr)))
 end
 # Deferrable slots — see `deferred_slots`. A centring strategy in `mu` is not deferred: it
 # resolves at the point of use, on the portfolio series.

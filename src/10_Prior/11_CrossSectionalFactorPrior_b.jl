@@ -417,6 +417,43 @@ function one_period_factor_moments(f_pr::FactorPriorMoments, horizon::Number)
     return rebuild_struct(f_pr, (; mu = mu, sigma = sigma, horizon = nothing))
 end
 """
+    stated_compounded_moments(mu::VecNum, sigma::MatNum, k::Number) -> Tuple{VecNum, MatNum}
+
+Compounds a mean and its covariance to `k` periods, with `NaN` at each entry that has no value there.
+
+[`compounded_moments`](@ref) refuses such an entry. This function serves the assets that a prior does not price, whose moments must not refuse the moments of the other assets.
+
+# Algorithm
+
+ 1. Write `NaN` over each mean at or below -1, and over each covariance whose second moment of the gross returns is not above zero.
+ 2. Compound the two with the arithmetic of [`compounded_mean`](@ref) and [`compounded_covariance_entries`](@ref).
+ 3. Write `NaN` over each entry that is outside the range of its element type.
+
+# Arguments
+
+  - `mu`: The mean of the returns.
+  - `sigma`: The covariance of the same returns.
+  - `k`: The exponent.
+
+# Returns
+
+  - `(mu_k, sigma_k)::Tuple{VecNum, MatNum}`: The compounded moments, in new arrays.
+
+# Related
+
+  - [`compounded_moments`](@ref)
+  - [`compounded_covariance_entries`](@ref)
+  - [`cross_sectional_compounded_lift`](@ref)
+"""
+function stated_compounded_moments(mu::VecNum, sigma::MatNum, k::Number)
+    stated(x) = ifelse(isfinite(x), x, oftype(x, NaN))
+    above(x) = ifelse(x > -one(x), x, oftype(x, NaN))
+    m = above.(mu)
+    r = above.(sigma ./ ((one(eltype(m)) .+ m) .* transpose(one(eltype(m)) .+ m)))
+    mu_k = stated.(expm1.(convert(eltype(m), k) .* log1p.(m)))
+    return mu_k, stated.(compounded_covariance_entries(m, m, r, k)[2])
+end
+"""
     cross_sectional_compounded_lift(k::Nothing, mp, mtx_sqrt, mu::VecNum,
                                     lift::LiftedMoments, idx) -> LiftedMoments
     cross_sectional_compounded_lift(k::Number, mp::AbstractMatrixProcessingEstimator,
@@ -430,8 +467,8 @@ Takes the lifted asset moments of a Cross-Sectional Factor Prior to the horizon.
 
 For `k = nothing`, return `mu`, `lift.sigma` and `lift.chol`. Otherwise:
 
- 1. Compound `mu` and `lift.sigma` to `k` periods with [`compounded_moments`](@ref). An entry that the model does not determine stays `NaN`.
- 2. Take the block at the investable assets `idx` to the horizon with [`compounded_lift`](@ref), which repairs it and gives its square root. Write the block over the entries of step 1.
+ 1. Compound `mu` and `lift.sigma` to `k` periods with [`stated_compounded_moments`](@ref). An entry that the model does not determine stays `NaN`. An asset outside `idx` is not priced, so its moments can have no value at the horizon. They are then `NaN`, and the investable assets keep their moments.
+ 2. Take the block at the investable assets `idx` to the horizon with [`compounded_lift`](@ref), which repairs it and gives its square root. Write the mean and the block over the entries of step 1.
  3. Write the square root into the columns `idx` of `chol`, with `NaN` at each other asset. Compounding is not linear, so an asset with no variance has no systematic root at a horizon.
 
 # Arguments
@@ -443,6 +480,10 @@ For `k = nothing`, return `mu`, `lift.sigma` and `lift.chol`. Otherwise:
   - `lift`: The answer of [`cross_sectional_lift`](@ref).
   - `idx`: The investable assets.
 
+# Validation
+
+  - The rules of [`compounded_lift`](@ref) on the moments of the investable assets.
+
 # Returns
 
   - `lift::LiftedMoments`: The asset moments at the horizon.
@@ -450,6 +491,7 @@ For `k = nothing`, return `mu`, `lift.sigma` and `lift.chol`. Otherwise:
 # Related
 
   - [`compounded_lift`](@ref)
+  - [`stated_compounded_moments`](@ref)
   - [`cross_sectional_lift`](@ref)
   - [`cross_sectional_moment_prior`](@ref)
 """
@@ -461,9 +503,9 @@ function cross_sectional_compounded_lift(k::Number, mp::AbstractMatrixProcessing
                                          mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm},
                                          mu::VecNum, lift::LiftedMoments,
                                          idx::AbstractVector{<:Integer})
-    mu_k, sigma_k = compounded_moments(mu, lift.sigma, k)
-    _, si, ci = compounded_lift(k, mp, mtx_sqrt, mu[idx], lift.sigma[idx, idx], lift.chol)
-    sigma_k[idx, idx] = si
+    mu_k, sigma_k = stated_compounded_moments(mu, lift.sigma, k)
+    mu_k[idx], sigma_k[idx, idx], ci = compounded_lift(k, mp, mtx_sqrt, mu[idx],
+                                                       lift.sigma[idx, idx], lift.chol)
     chol = fill(convert(eltype(ci), NaN), size(ci, 2), length(mu))
     chol[:, idx] = transpose(ci)
     return LiftedMoments(mu_k, sigma_k, chol)

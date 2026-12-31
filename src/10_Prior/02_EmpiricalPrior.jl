@@ -633,7 +633,7 @@ end
 
 Check that each mean of `mu` compounds, which needs a mean gross return above zero.
 
-The views of a prior over a horizon can move a mean to a loss of the whole investment. The cause is then a value of the window. A prior and a solve catch this error. A [`FactorPrior`](@ref) gives the `NaN` estimate, and a solve of [`optimise`](@ref) runs its fallback chain.
+The views of a prior over a horizon can move a mean to a loss of the whole investment. The cause is then a value of the window. A solve of [`optimise`](@ref) catches this error and runs its fallback chain. [`FactorPrior`](@ref), [`FactorBlackLittermanPrior`](@ref) and [`CrossSectionalFactorPrior`](@ref) catch it too, and give the `NaN` estimate. It reaches the caller from each other reader, such as [`BayesianBlackLittermanPrior`](@ref), [`AugmentedBlackLittermanPrior`](@ref) or [`expected_risk`](@ref) of a moment measure.
 
 # Arguments
 
@@ -664,7 +664,7 @@ end
 
 Compounds the covariance of two sets of returns to `k` periods.
 
-The rows of `sigma` belong to `mu_a` and its columns to `mu_b`. A covariance matrix takes the same mean two times, and the cross-covariance of the assets and the factors takes the two means. The function reads each entry on its own, so a `NaN` entry stays alone. A `k` below one gives the inverse of the map, as in [`compounded_mean`](@ref).
+The rows of `sigma` belong to `mu_a` and its columns to `mu_b`. A covariance matrix takes the same mean two times, and the cross-covariance of the assets and the factors takes the two means. The function reads each entry on its own with the means of its row and its column. A `NaN` entry of `sigma` thus stays alone, and a `NaN` mean gives a `NaN` row or column. A `k` below one gives the inverse of the map, as in [`compounded_mean`](@ref).
 
 # Mathematical definition
 
@@ -681,9 +681,11 @@ Where:
   - ``\\Sigma_{ij}``: Covariance over the period of `sigma`.
   - ``k``: Exponent.
 
-The second form does not subtract two numbers of near size, so a small covariance keeps its digits. For an integer ``k`` the map keeps a positive semidefinite matrix positive semidefinite. It is a sum of elementwise products of such matrices.
+The second form does not subtract two numbers of near size, so a small covariance keeps its digits. For an integer ``k`` the map keeps a positive semidefinite matrix positive semidefinite, because it is a sum of elementwise products of such matrices. For another ``k`` the answer can be indefinite, and [`repaired_compounded_moments`](@ref) repairs it.
 
-The function writes ``g_{ij}^{k}`` as the product of the power of each asset, ``(1 + \\mu_{a, i})^{k} (1 + \\mu_{b, j})^{k}``. A power multiplies the rounding error of its base by ``k``. In this form that error scales a whole row and the matching column, so it moves no eigenvalue below zero. The power of the rounded product ``g_{ij}`` has an error of its own at each entry. It made a covariance of low rank indefinite at a long horizon.
+The function writes ``g_{ij}^{k}`` as the product of the power of each asset, ``(1 + \\mu_{a, i})^{k} (1 + \\mu_{b, j})^{k}``. A power multiplies the rounding error of its base by ``k``. In this form that error scales a whole row and the matching column, so it moves no eigenvalue below zero. The power of the rounded product ``g_{ij}`` has an error of its own at each entry. It made a covariance of low rank indefinite at a long horizon. The rounding of the other operations stays, so the smallest eigenvalue of a covariance of low rank can be negative by a rounding error.
+
+[`compounded_covariance_entries`](@ref) does the arithmetic. This function adds the checks.
 
 # Arguments
 
@@ -704,6 +706,7 @@ The function writes ``g_{ij}^{k}`` as the product of the power of each asset, ``
 
 # Related
 
+  - [`compounded_covariance_entries`](@ref)
   - [`compounded_mean`](@ref)
   - [`CompoundedHorizonLift`](@ref)
 """
@@ -713,17 +716,43 @@ end
 function compounded_covariance(mu_a::VecNum, mu_b::VecNum, sigma::MatNum, k::Number)
     assert_compoundable_mean(mu_a)
     assert_compoundable_mean(mu_b)
-    e = convert(promote_type(eltype(mu_a), eltype(mu_b), eltype(sigma)), k)
     r = sigma ./ ((one(eltype(mu_a)) .+ mu_a) .* transpose(one(eltype(mu_b)) .+ mu_b))
     i = findfirst(<=(-one(eltype(r))), r)
     @argcheck(isnothing(i),
               SingularFitError("entry $(Tuple(i)) of the covariance of the returns is $(sigma[i]), which gives a second moment of the gross returns that is not above zero, so it does not compound to another horizon. Check the views and the covariance estimator of the prior, or remove the horizon"))
-    # One factor for each asset, and not a power of the product: see the definition above.
-    a, b = exp.(e .* log1p.(mu_a)), exp.(e .* log1p.(mu_b))
-    g = a .* transpose(b)
-    sigma_k = g .* expm1.(e .* log1p.(r))
+    g, sigma_k = compounded_covariance_entries(mu_a, mu_b, r, k)
     assert_finite_horizon(k, g, sigma_k)
     return sigma_k
+end
+"""
+    compounded_covariance_entries(mu_a::VecNum, mu_b::VecNum, r::MatNum, k::Number)
+        -> Tuple{MatNum, MatNum}
+
+Does the arithmetic of [`compounded_covariance`](@ref), with no check.
+
+# Arguments
+
+  - `mu_a`: The means of the rows of `r`, each above `-1` or `NaN`.
+  - `mu_b`: The means of the columns of `r`, each above `-1` or `NaN`.
+  - `r`: The covariance over the product of the mean gross returns, ``\\Sigma_{ij} / g_{ij}``, each entry above `-1` or `NaN`.
+  - `k`: The exponent.
+
+# Returns
+
+  - `(g, sigma_k)::Tuple{MatNum, MatNum}`: The product of the compounded mean gross returns, and the compounded covariance. An entry outside the range of its element type is infinite, or `NaN`.
+
+# Related
+
+  - [`compounded_covariance`](@ref)
+  - [`stated_compounded_moments`](@ref)
+"""
+function compounded_covariance_entries(mu_a::VecNum, mu_b::VecNum, r::MatNum, k::Number)
+    e = convert(promote_type(eltype(mu_a), eltype(mu_b), eltype(r)), k)
+    # One factor for each asset, and not a power of the product: see the definition of
+    # `compounded_covariance`.
+    a, b = exp.(e .* log1p.(mu_a)), exp.(e .* log1p.(mu_b))
+    g = a .* transpose(b)
+    return g, g .* expm1.(e .* log1p.(r))
 end
 """
     compounded_moments(mu::VecNum, sigma::MatNum, k::Option{<:Number})
@@ -787,7 +816,7 @@ end
 
 Gives the one-period image of the asset mean of a prior result.
 
-It is the first answer of [`one_period_moments`](@ref). A reader that puts the mean alone beside the scenarios takes it, such as the Moment Target of a [`LowOrderMoment`](@ref).
+It is the first answer of [`one_period_moments`](@ref). A reader that puts the mean alone beside the scenarios takes it, such as the Moment Target of a [`LowOrderMoment`](@ref), a [`HighOrderMoment`](@ref) or a [`ThirdCentralMoment`](@ref).
 
 # Arguments
 
@@ -1020,8 +1049,10 @@ function repaired_compounded_moments(k::Number,
                                      mu::VecNum, sigma::MatNum)
     mu_k, sigma_k = compounded_moments(mu, sigma, k)
     # The lifted covariance is symmetric to rounding alone, and a square root refuses any
-    # difference. A repair under `mp` can be absent.
-    sigma_k = (sigma_k + transpose(sigma_k)) / 2
+    # difference. A repair under `mp` can be absent. The half of a number that is not
+    # subnormal is exact, so the sum of the halves has the bits of half the sum, and it
+    # cannot overflow.
+    sigma_k = sigma_k / 2 + transpose(sigma_k) / 2
     posdef!(matrix_processing_posdef(mp), sigma_k)
     return mu_k, sigma_k
 end
