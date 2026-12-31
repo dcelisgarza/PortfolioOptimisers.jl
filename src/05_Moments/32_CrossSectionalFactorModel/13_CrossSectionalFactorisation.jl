@@ -729,9 +729,9 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Subtract the weighted mean of each factor from its exposures, and write an exact zero column for a factor that the intercept spans.
+Subtract the weighted mean of each factor from its exposures, and zero the column of a factor that the intercept spans.
 
-A factor with one exposure at every eligible asset has a centred column of rounding. The regression scales each column to unit norm, so it cannot see that the column is small. It then reads the rounding as a factor of its own, and gives it a return with no meaning. The size of the exposures before the mean is subtracted states the size of that rounding, so the function makes the test here.
+A factor with one exposure at every eligible asset has a centred column of rounding. The regression scales each column to unit norm, so it cannot see that the column is small. It then reads the rounding as a factor of its own, and gives it a return with no meaning. The exposures before the subtraction state the size of that rounding, so the function makes the test here.
 
 # Mathematical definition
 
@@ -785,7 +785,7 @@ Divide one column of a weighted design by its norm in place, and return the norm
 # Algorithm
 
  1. Take the sum of the squares of the column. When it is in the range of the type, its root is the norm, and the column takes one reciprocal. The two passes cost about a copy of the column.
- 2. Otherwise the squares overflow or lose digits, so divide the column by its largest entry first. The norm is the product of that entry and the norm of the divided column.
+ 2. Otherwise the squares overflow or lose digits, so take the norm with `LinearAlgebra.norm`, which scales the entries, and divide each entry.
  3. A zero column stays zero, and its norm counts as one.
 
 # Arguments
@@ -809,14 +809,12 @@ function cross_sectional_unit_column!(q::VecNum)
         q .*= inv(s)
         return s
     end
-    m = maximum(abs, q; init = zero(T))
-    if iszero(m)
+    s = LinearAlgebra.norm(q)
+    if iszero(s)
         return one(T)
     end
-    q ./= m
-    s = sqrt(sum(abs2, q))
     q ./= s
-    return m * s
+    return s
 end
 """
     cross_sectional_gram_factor(D::MatNum, gram = nothing) -> Option{<:LinearAlgebra.CholeskyPivoted}
@@ -1057,7 +1055,7 @@ Return the columns of a rank-deficient weighted design that [`DependentColumnDro
 
 Of two columns that depend on each other, the function keeps the one of larger weighted norm, in the units of the caller. Columns of unit norm tie, so the pivot of [`ScaledDesignQR`](@ref) does not state that choice. The function takes a second pivot over the triangular factor, which holds one row for each factor of the design at most.
 
-A column that depends on the columns before it leaves a residual of rounding, and the rounding of a column in large units can exceed a column in small units. The rank test finds it at unit norm. So the function ignores each column whose residual at unit norm is at most the tolerance of [`cross_sectional_rank`](@ref).
+A column that depends on the columns before it leaves a residual of rounding. The rounding of a column in large units can exceed a column in small units. The function ignores each column whose residual at unit norm is at most the tolerance of [`cross_sectional_rank`](@ref).
 
 Two norms that agree to rounding tie there too, as the norms of two equal columns do. A weight that falls with the index of the column, in steps of the same tolerance, breaks the tie. The earlier factor then stays at every observation.
 
@@ -1133,9 +1131,9 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the kept columns of a rank-deficient weighted design, and the combination of them that gives each other column.
 
-The columns that [`cross_sectional_kept_columns`](@ref) names are the largest ones in the units of the caller. So each other column is a combination of them whose entries stay moderate in those units, and the answers that read it lose no digit to the units.
+The columns that [`cross_sectional_kept_columns`](@ref) names are the largest ones in the units of the caller. Each other column is a combination of them, and its entries stay moderate in those units. The answers that read the combination thus lose no digit to the units.
 
-An entry that is zero in exact arithmetic holds rounding. The rank test ignores a residual of the size of its tolerance, so this function writes a zero for an entry that such a residual can make. Without the zero, a column in large units puts its rounding over the whole return of a factor in small units.
+An entry that is zero in exact arithmetic holds rounding. The rank test ignores a residual of the size of its tolerance. This function writes a zero for each entry that such a residual can make. Without the zero, a column in large units puts its rounding over the whole return of a factor in small units.
 
 # Mathematical definition
 

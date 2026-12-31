@@ -1174,6 +1174,24 @@ message = "local variable `τ` may be undefined"
 count = 1
 rationale = "a-form-its-package-recommends"
 
+# `LinearAlgebra.qr!(Q, LinearAlgebra.ColumnNorm())` is the documented form of the pivoted QR, on
+# the scaled design (#3192). Only the run that loads Plots reports it, inside the generic kernel of
+# LinearAlgebra, which reads the entries of a vector with `iterate`. The running code passes a
+# matrix with entries, so it iterates no `nothing`. Measured on 2026-12-31 with Julia 1.13.6.
+[[dismissal]]
+file = "src/05_Moments/32_CrossSectionalFactorModel/13_CrossSectionalFactorisation.jl"
+kind = "MethodErrorReport"
+message = "no matching method found `iterate(::Nothing)`"
+count = 1
+rationale = "a-form-its-package-recommends"
+
+[[dismissal]]
+file = "src/05_Moments/32_CrossSectionalFactorModel/13_CrossSectionalFactorisation.jl"
+kind = "MethodErrorReport"
+message = "no matching method found `iterate(::Nothing, ::Int64)`"
+count = 1
+rationale = "a-form-its-package-recommends"
+
 # `StatsAPI.fit(GLM.LinearModel, X, y; kwargs...)`, the documented form of the GLM manual, in the
 # `fit` method of `LinearModel`. `GLM.delbeta!` writes `delbeta = mul!(p.delbeta, adjoint(p.X), r)`,
 # and JET reads the result of `mul!` through MutableArithmetics as a vector of element type
