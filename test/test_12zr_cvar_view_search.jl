@@ -536,6 +536,9 @@ end
     @test isnothing(PO.ep_refuse_unattainable_rows(1.0, [1.0, 1.0], dual))
     @test isnothing(PO.ep_refuse_unattainable_rows(3.0, [-1.0, 1.0], dual))
     @test isnothing(PO.ep_refuse_unattainable_rows(Inf, [1.0, 1.0], dual))
+    # A value above the largest divergence by its own rounding is no proof.
+    bound = maximum(-log.(w))
+    @test isnothing(PO.ep_refuse_unattainable_rows(nextfloat(bound), [1.0, 1.0], dual))
 end
 # Views on four assets and on three sums of them, at the values of one posterior. The views agree,
 # and the rows contradict each other by the rounding of `F` plus `gap`.
