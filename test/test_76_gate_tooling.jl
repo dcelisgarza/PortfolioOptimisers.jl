@@ -491,6 +491,45 @@ end
         CH.set_scope!(nothing)
     end
 
+    #=
+    The push guard reads a stamp as a green run. `run_script` recorded the stamp after the
+    measurement and before the verdict, so a red gate let the push through (#3272). The stubs stand
+    in for a gate, and `root` puts the stamp in a temporary repository.
+    =#
+    @testset "run_script records a stamp of a green run alone (#3272)" begin
+        dir, c0, _, _ = fixture_repo()
+        stamps = joinpath(dir, ".git", "gate_stamps")
+        name = joinpath(dir, "fake_baseline.toml")
+        written = "[file]\n\"src/a.jl\" = { cyc = 6 }\n"
+        seen = Ref{Any}(nothing)
+        function stamped(verb; failures = String[], provenance_ok = true, refuse = false)
+            rm(stamps; force = true)
+            write(name, "[file]\n")
+            render(_, _, _) = refuse ? throw(CH.RefreshRefused("refused")) : written
+            code = withenv("GITHUB_ACTIONS" => nothing, "GITHUB_STEP_SUMMARY" => nothing,
+                           "GATE_STAMP_FORCE" => "1", "GATE_STAMP_REF" => "trunk") do
+                redirect_stdio(; stdout = devnull, stderr = devnull) do
+                    verify(_, recorded) = (seen[] = recorded; (failures, provenance_ok))
+                    return CH.run_script([verb]; name, root = dir, measure = () -> nothing,
+                                         verify, render, publish = _ -> nothing)
+                end
+            end
+            return code, isfile(stamps) ? readchomp(stamps) : ""
+        end
+        @test stamped("check") == (0, "fake\t$c0")
+        @test stamped("check"; failures = ["The ratchet tripped."]) == (1, "")
+        @test stamped("check"; failures = ["The provenance differs."],
+                      provenance_ok = false) == (1, "")
+        seen[] = nothing
+        @test stamped("refresh") == (0, "fake\t$c0")
+        # `verify` reads the file that the refresh wrote, not the baseline from before it.
+        @test seen[] == CH.TOML.parse(written)
+        @test stamped("refresh"; failures = ["The next check is red."]) == (0, "")
+        @test isfile(name) && read(name, String) == written
+        @test stamped("refresh"; refuse = true) == (1, "")
+        CH.set_scope!(nothing)
+    end
+
     @testset "a scoped refresh keeps every foreign row" begin
         old = """
         [run.main.file]
