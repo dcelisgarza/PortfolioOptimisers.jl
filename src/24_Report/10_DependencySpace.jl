@@ -31,7 +31,7 @@ Where:
 
 # The names of a row
 
-A name of a row is a node of the graph, and it need not be an asset. The names resolve against the nodes of every snapshot of the graph in the returns data that the fit sees, not against a key of [`UniverseSets`](@ref). A node that the graph in force does not hold has zero exposure. A group of `sets.dict` expands to its members, as in any other constraint, and it keeps a member that left the investable universe, because that member can still be a node. A node with the name of a group reads as the group. A node name that is not a Julia name, such as a name with a space, reaches a row through a group with that one member.
+A name of a row is a node of the graph, and it need not be an asset. The names resolve against the nodes of every snapshot of the graph in the returns data that the fit sees, not against a key of [`UniverseSets`](@ref). A node that the graph in force does not hold has zero exposure. A group of `sets.dict` expands to its members, as in any other constraint, and it keeps a member that left the investable universe, because that member can still be a node. A node with the name of a group reads as the group, unless the constraint states a `key` whose entry holds the name. A node name that is not a Julia name, such as a name with a space, reaches a row through a group with that one member.
 
 A fold sees no snapshot of its future. So a name that first occurs in a later snapshot does not resolve in an early fold, and the constraint generator drops the row with a warning, or raises under `strict`. The `key` of the [`LinearConstraintEstimator`](@ref) prevents this: it names an entry of `sets.dict` with every node name, and a declared name that the fit does not see has zero exposure. See [`declared_basis`](@ref).
 
@@ -176,7 +176,7 @@ function constraint_space_basis(space::DependencySpace, sets::UniverseSets, ::An
                                 rd::ReturnsResult)
     gs, gname = consumer_graphs(space, rd, space.ng, space.dir)
     nodes = space_nodes(rd, space.ng)
-    nx = sets.dict[sets.xkey]
+    nx = names_vector(sets.dict[sets.xkey])
     R0, Rd, Ri = snapshot_reach(space.reach, space.dir, gs, nx, nodes, 0, trues(length(nx)))
     return ConstraintBasis(permutedims(R0 .+ Rd .+ Ri), nodes, "node", gname), nothing
 end

@@ -5,7 +5,7 @@
 julia = "1.13.6"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "3fe3875da1"
+commit = "97aac5ac8a"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { cyc = 7, cog = 6, arg = 5, macros = [] }
@@ -287,7 +287,7 @@ commit = "3fe3875da1"
 "src/09_ConstraintGeneration/04_PhylogenyConstraintGeneration.jl" = { cyc = 13, cog = 21, arg = 5, macros = [] }
 "src/09_ConstraintGeneration/05_WeightBoundsConstraintGeneration.jl" = { cyc = 7, cog = 6, arg = 3, macros = ["@propagatable"] }
 "src/09_ConstraintGeneration/06_AssetSetsMatrix.jl" = { cyc = 3, cog = 3, arg = 7, macros = [] }
-"src/09_ConstraintGeneration/07_ThresholdConstraintGeneration.jl" = { cyc = 2, cog = 1, arg = 3, macros = ["@propagatable"] }
+"src/09_ConstraintGeneration/07_ThresholdConstraintGeneration.jl" = { cyc = 3, cog = 3, arg = 4, macros = ["@propagatable"] }
 "src/09_ConstraintGeneration/08_ExposureConstraintGeneration.jl" = { cyc = 3, cog = 4, arg = 7, macros = [] }
 "src/09_ConstraintGeneration/09_CrossSectionalFactorAxis.jl" = { cyc = 4, cog = 4, arg = 3, macros = [] }
 "src/09_ConstraintGeneration/10_LotUnitConstraintGeneration.jl" = { cyc = 2, cog = 2, arg = 3, macros = ["@propagatable"] }
@@ -351,7 +351,7 @@ commit = "3fe3875da1"
 "src/16_RiskMeasures/04_Kurtosis.jl" = { cyc = 3, cog = 2, arg = 5, macros = [] }
 "src/16_RiskMeasures/05_NegativeSkewness.jl" = { cyc = 4, cog = 6, arg = 7, macros = [] }
 "src/16_RiskMeasures/06_XatRisk/01_XatRisk.jl" = { cyc = 5, cog = 4, arg = 6, macros = ["@propagatable"] }
-"src/16_RiskMeasures/06_XatRisk/02_ConditionalXatRisk.jl" = { cyc = 5, cog = 6, arg = 9, macros = ["@propagatable"] }
+"src/16_RiskMeasures/06_XatRisk/02_ConditionalXatRisk.jl" = { cyc = 6, cog = 6, arg = 9, macros = ["@propagatable"] }
 "src/16_RiskMeasures/06_XatRisk/03_EntropicXatRisk.jl" = { cyc = 5, cog = 4, arg = 5, macros = ["@propagatable"] }
 "src/16_RiskMeasures/06_XatRisk/04_RelativisticXatRisk.jl" = { cyc = 7, cog = 6, arg = 6, macros = ["@propagatable"] }
 "src/16_RiskMeasures/06_XatRisk/05_PowerNormXatRisk.jl" = { cyc = 5, cog = 5, arg = 7, macros = ["@propagatable"] }

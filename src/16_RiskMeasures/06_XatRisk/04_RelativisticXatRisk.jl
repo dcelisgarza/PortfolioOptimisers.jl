@@ -118,7 +118,7 @@ function RRM_worst_case(x::VecNum, alpha::Number = 0.05, kappa::Number = 0.3,
 end
 """
     relativistic_rows(L::VecNum, pr::VecNum, alpha::Number, kappa::Number, T::Number,
-                      cinf::Number) -> VecNum
+                      pinf::Number) -> VecNum
 
 Find the root of the optimality conditions of the Relativistic Value-at-Risk, and return the Worst-Case Distribution at the root.
 
@@ -164,8 +164,8 @@ Where:
  1. Take the gap ``g_i = y_m - y_i`` of each loss below the largest loss ``y_m``. The conditions read the losses through these gaps alone. A gap keeps the digits of two close losses, which losses centred on their mean round away.
  2. Write each ``s_i`` as ``s_0 e^{\\epsilon_i}``, with [`relativistic_log_ratio`](@ref). Both conditions then read the moves ``\\epsilon_i`` from the sample distribution, through `expm1`, so they keep their digits at `alpha` near one, where every move is small.
  3. At `alpha = 1` the radius is the value of the ball at the sample distribution, so the ball holds that distribution alone. Return `pr` divided by its sum.
- 4. For each `beta`, find the shift with [`relativistic_shift`](@ref).
- 5. Bracket the root of [`relativistic_condition`](@ref) between `beta = 0` and the first point at which it is positive, and find it with `Roots.A42`. The points are the powers of two below the cap of the search, and then the cap itself. The cap is at most the square root of the largest finite number. When the condition is not positive at the cap, return the distribution of the largest loss.
+ 4. Take the bounds of the root of each observation with [`relativistic_bounds`](@ref). For each `beta`, find the shift with [`relativistic_shift`](@ref). It measures the levels from one observation `r`, so no level is the difference of two large ones.
+ 5. Bracket the root of [`relativistic_condition`](@ref) below the first point at which it is positive, and find it with `Roots.A42`. The points are the powers of two below the cap of the search, and then the cap itself. The lower end is the last point at which it is not positive, or zero. The cap is at most the largest finite number times the machine epsilon, so no product of the cap overflows. When the condition is not positive at the cap, return the distribution of the largest loss.
  6. Return the distribution at the root, divided by its sum.
 
 # Arguments
@@ -175,7 +175,7 @@ Where:
   - `alpha`: Significance level, larger than the probability of the largest loss and at most one.
   - `kappa`: Kaniadakis deformation parameter, ``\\kappa \\in (0, 1)``.
   - `T`: Number of observations of the series, from [`replicated_observation_count`](@ref).
-  - `cinf`: The product ``T p_\\infty``, for the probability ``p_\\infty`` of the losses of ``-\\infty`` that `L` leaves out. Zero when every loss is finite. Those losses have no probability in the distribution, so each has ``\\epsilon_i = -\\infty``. [`relativistic_shift`](@ref) and [`relativistic_condition`](@ref) add their terms in closed form. When the distribution `pr / sum(pr)` is on the ball or outside it, the function returns it.
+  - `pinf`: The probability ``p_\\infty`` of the losses of ``-\\infty`` that `L` leaves out. Zero when every loss is finite. Those losses have no probability in the distribution, so each has ``\\epsilon_i = -\\infty``. [`relativistic_shift`](@ref) and [`relativistic_condition`](@ref) add their terms in closed form. When the distribution `pr / sum(pr)` is on the ball or outside it, the function returns it.
 
 # Returns
 
@@ -185,6 +185,7 @@ Where:
 
   - [`RRM`](@ref)
   - [`RRM_worst_case`](@ref)
+  - [`relativistic_bounds`](@ref)
   - [`relativistic_shift`](@ref)
   - [`relativistic_condition`](@ref)
   - [`relativistic_log_ratio`](@ref)
@@ -195,22 +196,22 @@ Where:
   - $(ref_dict[:rlvar]) Section 4.1, Equations 12 to 15.
 """
 function relativistic_rows(L::VecNum, pr::VecNum, alpha::Number, kappa::Number, T::Number,
-                           cinf::Number)
+                           pinf::Number)
     l = maximum(L)
     g = (l .- L) / (l - minimum(L))
-    c = pr * T
     s0 = (T * one(eltype(g)))^(-kappa)
     v0 = relativistic_level(s0, kappa)
     k = (kappa, v0, hypot(kappa * v0, sqrt((1 - kappa) * (1 + kappa))), s0)
     ln0 = -log(alpha)
     dr = (s0 * expm1(kappa * ln0) - expm1(-kappa * ln0) / s0) / (2 * kappa)
+    b = relativistic_bounds(pr, k)
     hi = one(eltype(g))
     # At `alpha = 1` the radius is the value of the ball at the sample distribution, so the
     # ball holds that distribution alone. With a loss of -Inf the distribution of the finite
     # losses at `beta = 0` is the sample one divided by its sum. At `alpha` equal to that sum
     # it is on the ball, and the rounding of the condition near that level may put it outside.
     if isone(alpha) ||
-       (!iszero(cinf) && relativistic_condition(g, c, k, zero(hi), cinf) >= dr)
+       (!iszero(pinf) && relativistic_condition(g, pr, k, b, zero(hi), pinf) >= dr)
         return pr / sum(pr)
     end
     # At the cap every other probability is at most the machine epsilon, so the ball holds the
@@ -219,20 +220,23 @@ function relativistic_rows(L::VecNum, pr::VecNum, alpha::Number, kappa::Number, 
     gmin = minimum(v -> ifelse(iszero(v), one(v), v), g)
     pl = pr[something(findfirst(iszero, g))]
     cap = oftype(hi,
-                 min((maximum(pr) / pl)^kappa * inv(eps(hi))^2 / gmin, sqrt(floatmax(hi))))
-    v = relativistic_condition(g, c, k, hi, cinf)
+                 min((maximum(pr) / pl)^kappa * inv(eps(hi))^2 / gmin,
+                     eps(hi) * floatmax(hi)))
+    v = relativistic_condition(g, pr, k, b, hi, pinf)
+    lo = zero(hi)
     while v <= dr && hi < cap
+        lo = hi
         hi = min(2 * hi, cap)
-        v = relativistic_condition(g, c, k, hi, cinf)
+        v = relativistic_condition(g, pr, k, b, hi, pinf)
     end
     if v <= dr
         q = [ifelse(iszero(g[i]), pr[i], zero(pr[i])) for i in eachindex(g, pr)]
         return q / sum(q)
     end
-    beta = Roots.find_zero(b -> relativistic_condition(g, c, k, b, cinf) - dr,
-                           (zero(hi), hi), Roots.A42())
-    t = relativistic_shift(g, c, k, beta, cinf)
-    q = [pr[i] * exp(relativistic_log_ratio(k, t - beta * g[i]) / kappa)
+    beta = Roots.find_zero(v -> relativistic_condition(g, pr, k, b, v, pinf) - dr, (lo, hi),
+                           Roots.A42())
+    u, r = relativistic_shift(g, pr, k, b, beta, pinf)
+    q = [pr[i] * exp(relativistic_log_ratio(k, u - beta * (g[i] - g[r])) / kappa)
          for i in eachindex(g, pr)]
     return q / sum(q)
 end
@@ -247,8 +251,9 @@ Return the Worst-Case Distribution of the Relativistic Value-at-Risk on the fini
 # Algorithm
 
  1. Take the indices `F` of the finite losses and their probability `P`.
- 2. When `alpha` is larger than `P`, no distribution of the ball avoids the loss of ``-\\infty``, and the measure is ``-\\infty``. Return `nothing`.
- 3. Otherwise, find the distribution on the finite losses with [`relativistic_rows`](@ref), with the product `T` times the probability of the losses of ``-\\infty``.
+ 2. Take the level `alpha / P` with [`finite_loss_level`](@ref), which gives one to a level that is above one by rounding alone. When the level is larger than one, no distribution of the ball avoids the loss of ``-\\infty``, and the measure is ``-\\infty``. Return `nothing`.
+ 3. When the level is one, the ball holds `pr[F] / P` alone. Return that distribution.
+ 4. Otherwise, find the distribution on the finite losses with [`relativistic_rows`](@ref), with the probability of the losses of ``-\\infty``.
 
 # Arguments
 
@@ -266,16 +271,22 @@ Return the Worst-Case Distribution of the Relativistic Value-at-Risk on the fini
 
   - [`RRM`](@ref)
   - [`relativistic_rows`](@ref)
+  - [`finite_loss_level`](@ref)
   - [`finite_loss_value`](@ref)
 """
 function relativistic_finite_rows(L::VecNum, pr::VecNum, alpha::Number, kappa::Number,
                                   T::Number)
     F = findall(isfinite, L)
-    if alpha > sum(view(pr, F))
+    P = sum(view(pr, F))
+    a = finite_loss_level(alpha / P, alpha, pr)
+    if isnothing(a)
         return nothing
     end
+    if isone(a)
+        return view(pr, F) / P, F
+    end
     pinf = sum(pr[i] for i in eachindex(L, pr) if isinf(L[i]))
-    return relativistic_rows(view(L, F), view(pr, F), alpha, kappa, T, T * pinf), F
+    return relativistic_rows(view(L, F), view(pr, F), alpha, kappa, T, pinf), F
 end
 """
     relativistic_level(s::Number, kappa::Number) -> Number
@@ -285,10 +296,76 @@ Return the level ``v`` at which the stationarity condition of [`relativistic_row
 # Related
 
   - [`relativistic_rows`](@ref)
-  - [`relativistic_shift`](@ref)
 """
 function relativistic_level(s::Number, kappa::Number)
     return ((1 + kappa) * s - (1 - kappa) / s) / (2 * kappa)
+end
+"""
+    relativistic_move(k::Tuple, e::Number) -> Number
+
+Return the move ``d`` of the level from ``v_0`` at which the stationarity condition of [`relativistic_rows`](@ref) has the root ``s_0 e^{\\epsilon}``. It is the inverse of [`relativistic_log_ratio`](@ref).
+
+# Mathematical definition
+
+```math
+\\begin{align}
+d &= \\frac{(1 + \\kappa)\\, s_0 \\left(e^{\\epsilon} - 1\\right) - \\frac{1 - \\kappa}{s_0} \\left(e^{-\\epsilon} - 1\\right)}{2 \\kappa}\\,.
+\\end{align}
+```
+
+The two terms have one sign, and the function forms each through `expm1`. The move then keeps its digits at a small and at a large ``\\epsilon``.
+
+Where:
+
+  - ``d``: Move of the level from ``v_0``.
+  - ``\\epsilon``: Logarithm of the ratio of the root to ``s_0``.
+  - ``s_0``, ``v_0``: The root and its level at the sample distribution, from [`relativistic_rows`](@ref).
+  - $(math_dict[:kappa_rm])
+
+# Arguments
+
+  - `k`: The tuple `(kappa, v0, S0, s0)` of [`relativistic_rows`](@ref).
+  - `e`: The logarithm ``\\epsilon``.
+
+# Returns
+
+  - `Number`: The move of the level.
+
+# Related
+
+  - [`relativistic_log_ratio`](@ref)
+  - [`relativistic_shift`](@ref)
+"""
+function relativistic_move(k::Tuple, e::Number)
+    kappa, s0 = k[1], k[4]
+    return ((1 + kappa) * s0 * expm1(e) - (1 - kappa) / s0 * expm1(-e)) / (2 * kappa)
+end
+"""
+    relativistic_bounds(pr::VecNum, k::Tuple) -> Tuple{VecNum, VecNum}
+
+Return the roots that bracket the shift of [`relativistic_shift`](@ref).
+
+They are the root of the stationarity condition of [`relativistic_rows`](@ref) at which each observation has the probability two, and a factor. The product of the two is the root at the probability ``1 / (2n)``.
+
+When each of the ``n`` probabilities is at most ``1 / (2n)``, they sum to at most one half. When one of them is two, the sum is above one. The probability of observation ``i`` is ``p_i (s_i / s_0)^{1/\\kappa}``, so it is two at ``s_i = s_0 (2 / p_i)^{\\kappa}``, and ``1 / (2n)`` at that root times ``(4n)^{-\\kappa}``. The roots do not depend on the multiplier, so the caller takes them once.
+
+# Arguments
+
+  - `pr`: Probabilities of the observations.
+  - `k`: The tuple `(kappa, v0, S0, s0)` of [`relativistic_rows`](@ref).
+
+# Returns
+
+  - `(s2, rho)`: The root of each observation at the probability two, and the factor ``(4n)^{-\\kappa}``.
+
+# Related
+
+  - [`relativistic_rows`](@ref)
+  - [`relativistic_shift`](@ref)
+"""
+function relativistic_bounds(pr::VecNum, k::Tuple)
+    kappa, s0 = k[1], k[4]
+    return s0 .* (2 ./ pr) .^ kappa, (4 * length(pr) * one(s0))^(-kappa)
 end
 """
     relativistic_log_ratio(k::Tuple, d::Number) -> Number
@@ -330,67 +407,100 @@ function relativistic_log_ratio(k::Tuple, d::Number)
     return log1p(rho)
 end
 """
-    relativistic_shift(g::VecNum, c::VecNum, k::Tuple, beta::Number, cinf::Number)
-        -> Number
+    relativistic_shift(g::VecNum, pr::VecNum, k::Tuple, b::Tuple, beta::Number,
+                       pinf::Number) -> Tuple{Number, Integer}
 
-Find the move ``t = \\beta y_m - \\mu`` of the level of the largest loss ``y_m`` from ``v_0``. At that move the distribution of the ball of [`relativistic_rows`](@ref) sums to one, for the multiplier `beta`.
+Find the shift of the levels at which the distribution of the ball of [`relativistic_rows`](@ref) sums to one, for the multiplier `beta`.
 
-The level of observation ``i`` moves by ``t - \\beta g_i``, where ``g_i = y_m - y_i``. The function reads the gap of the losses, not the difference of two large levels, so it keeps its digits at a large `beta`. The sum ``\\sum_i c_i s_i^{1/\\kappa}`` grows with ``t``. The sum less one is ``\\frac{1}{T} \\sum_i c_i \\operatorname{expm1}(\\epsilon_i / \\kappa)``, so the function finds the root of ``\\sum_i c_i \\operatorname{expm1}(\\epsilon_i / \\kappa)``. Its bracket puts the level of the largest loss where its own term is two, and the level of each observation where ``T`` terms of that size sum to one half.
+The function returns an observation ``r`` and the move ``u`` of its level from ``v_0``. The level of observation ``i`` moves by ``u - \\beta (g_i - g_r)``, where ``g_i = y_m - y_i`` is the gap below the largest loss ``y_m``. The observation ``r`` is the one whose probability reaches two first as the shift rises. With equal probabilities it is the largest loss.
+
+When the largest loss has a small probability, its level and ``\\beta`` grow as a power of the inverse of that probability. The level of the loss that holds the probability stays near one. The difference of two such large numbers has no digits, so the function searches for that level itself.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+r &= \\underset{i}{\\arg\\min}\\; \\beta g_i + h_i\\,, \\\\
+\\sum_{i} p_i \\left(e^{\\epsilon_i / \\kappa} - 1\\right) &= 0\\,, \\qquad \\epsilon_i = \\epsilon\\!\\left(d(\\epsilon_r) - \\beta (g_i - g_r)\\right)\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``h_i``: Level at which the probability of observation ``i`` is two, from [`relativistic_bounds`](@ref) and [`relativistic_level`](@ref).
+  - ``\\epsilon(\\cdot)``: Function [`relativistic_log_ratio`](@ref), and ``d(\\cdot)`` its inverse [`relativistic_move`](@ref).
+  - ``p_i``: Probability of observation ``i``.
+  - $(math_dict[:kappa_rm])
+
+The sum grows with ``\\epsilon_r``. The search runs over ``\\epsilon_r`` and not over the level. The bracket of the level can span many powers of ten, and its logarithm spans a few hundred at most.
+
+# Algorithm
+
+ 1. Take the observation `r` with the smallest ``\\beta g_i + h_i``. Where its root is `s2[r]` its probability is two, so the sum is positive there.
+ 2. Take the move `ulo` of the level of `r` at which each probability is at most ``1 / (2n)``, from the roots `rho * s2`. The sum is negative there.
+ 3. Find the root in ``\\epsilon_r`` between the two levels with `Roots.A42`, and return its level and `r`.
 
 # Arguments
 
   - `g`: Gaps of the losses below the largest loss, divided by the range of the losses.
-  - `c`: The products ``T p_i``.
+  - `pr`: Probabilities of the observations.
   - `k`: The tuple `(kappa, v0, S0, s0)` of [`relativistic_rows`](@ref).
+  - `b`: The tuple `(s2, rho)` of [`relativistic_bounds`](@ref).
   - `beta`: The multiplier, at least zero.
-  - `cinf`: The product `cinf` of [`relativistic_rows`](@ref). Each loss of ``-\\infty`` adds the term ``c_i \\operatorname{expm1}(-\\infty) = -c_i``, so the function subtracts `cinf` from the sum, and adds it to ``T``.
+  - `pinf`: The probability `pinf` of [`relativistic_rows`](@ref). Each loss of ``-\\infty`` adds the term ``p_i \\operatorname{expm1}(-\\infty) = -p_i``, so the function subtracts `pinf` from the sum.
 
 # Returns
 
-  - `Number`: The move ``t`` of the level of the largest loss.
+  - `(u, r)`: The move of the level of observation `r`, and the index `r`.
 
 # Related
 
   - [`relativistic_rows`](@ref)
+  - [`relativistic_bounds`](@ref)
   - [`relativistic_log_ratio`](@ref)
 """
-function relativistic_shift(g::VecNum, c::VecNum, k::Tuple, beta::Number, cinf::Number)
-    kappa, v0 = k[1], k[2]
-    i = argmin(g)
-    T = sum(c) + cinf
-    lo = relativistic_level((2 * T)^(-kappa), kappa) - v0
-    hi = relativistic_level((c[i] / 2)^(-kappa), kappa) - v0
-    f = function (t)
-        return sum(c[j] * expm1(relativistic_log_ratio(k, t - beta * g[j]) / kappa)
-                   for j in eachindex(g, c)) - cinf
+function relativistic_shift(g::VecNum, pr::VecNum, k::Tuple, b::Tuple, beta::Number,
+                            pinf::Number)
+    kappa, v0, s0 = k[1], k[2], k[4]
+    s2, rho = b
+    r = argmin(j -> beta * g[j] + relativistic_level(s2[j], kappa), eachindex(g, s2))
+    ulo = minimum(beta * (g[j] - g[r]) + relativistic_level(rho * s2[j], kappa)
+                  for j in eachindex(g, s2)) - v0
+    f = function (e)
+        u = relativistic_move(k, e)
+        return sum(pr[j] *
+                   expm1(relativistic_log_ratio(k, u - beta * (g[j] - g[r])) / kappa)
+                   for j in eachindex(g, pr)) - pinf
     end
-    return Roots.find_zero(f, (lo, hi), Roots.A42())
+    e = Roots.find_zero(f, (relativistic_log_ratio(k, ulo), log(s2[r] / s0)), Roots.A42())
+    return relativistic_move(k, e), r
 end
 """
-    relativistic_condition(g::VecNum, c::VecNum, k::Tuple, beta::Number, cinf::Number)
-        -> Number
+    relativistic_condition(g::VecNum, pr::VecNum, k::Tuple, b::Tuple, beta::Number,
+                           pinf::Number) -> Number
 
 Return the left side of the ball of [`relativistic_rows`](@ref) at the multiplier `beta`, less its value ``\\ln_{\\kappa}(1/T)`` at `beta = 0`.
 
-The left side is ``\\frac{1}{2 \\kappa} \\sum_i c_i \\left(s_i^{1/\\kappa + 1} - s_i^{1/\\kappa - 1}\\right)``. Write ``s_i = s_0 e^{\\epsilon_i}``, ``\\sigma = \\ln s_0``, ``b_i = \\epsilon_i (1/\\kappa - 1)`` and ``T = \\sum_i c_i``. The move of term ``i`` from its value at `beta = 0` is
+The left side is ``\\frac{1}{2 \\kappa} \\sum_i c_i \\left(s_i^{1/\\kappa + 1} - s_i^{1/\\kappa - 1}\\right)``. Write ``s_i = s_0 e^{\\epsilon_i}``, ``\\sigma = \\ln s_0``, ``b_i = \\epsilon_i (1/\\kappa - 1)`` and ``p_i = c_i / T``. The move of term ``i`` from its value at `beta = 0` is
 
 ```math
 \\begin{align}
-\\frac{c_i}{2 \\kappa T} \\left( e^{\\sigma + b_i} \\left(e^{2 \\epsilon_i} - 1\\right) + 2 \\sinh(\\sigma) \\left(e^{b_i} - 1\\right) \\right)\\,.
+\\frac{p_i}{2 \\kappa} \\left( e^{\\sigma + b_i} \\left(e^{2 \\epsilon_i} - 1\\right) + 2 \\sinh(\\sigma) \\left(e^{b_i} - 1\\right) \\right)\\,.
 \\end{align}
 ```
 
-The function sums these moves through `expm1`. Neither part of a move is the difference of two close terms. At `alpha` near one every move is small. At `kappa` near zero ``\\sigma`` and ``\\epsilon_i`` are of the order of `kappa`. At `kappa` near one ``b_i`` is near zero.
+The function sums these moves through `expm1`. Neither part of a move is the difference of two close terms. At `alpha` near one every move is small. At `kappa` near zero ``\\sigma`` and ``\\epsilon_i`` are of the order of `kappa`. At `kappa` near one ``b_i`` is near zero. With ``m_i = e^{\\epsilon_i} - 1``, the function forms ``e^{2 \\epsilon_i} - 1`` as the product ``m_i (m_i + 2)``, because the square alone overflows when a small probability makes ``\\epsilon_i`` large.
 
 A probability that falls to zero has ``\\epsilon_i = -\\infty``, and its move stays finite. The sum increases with `beta`.
 
 # Arguments
 
   - `g`: Gaps of the losses below the largest loss, divided by the range of the losses.
-  - `c`: The products ``T p_i``.
+  - `pr`: Probabilities of the observations.
   - `k`: The tuple `(kappa, v0, S0, s0)` of [`relativistic_rows`](@ref).
+  - `b`: The tuple `(s2, rho)` of [`relativistic_bounds`](@ref).
   - `beta`: The multiplier, at least zero.
-  - `cinf`: The product `cinf` of [`relativistic_rows`](@ref). A loss of ``-\\infty`` has ``\\epsilon_i = b_i = -\\infty``, so its move is ``-2 c_i \\sinh(\\sigma) / (2 \\kappa T)``. The function adds these moves in closed form, and ``T`` is ``\\sum_i c_i`` plus `cinf`.
+  - `pinf`: The probability `pinf` of [`relativistic_rows`](@ref). A loss of ``-\\infty`` has ``\\epsilon_i = b_i = -\\infty``, so its move is ``-2 p_i \\sinh(\\sigma) / (2 \\kappa)``. The function adds these moves in closed form. It divides the result by the sum of `pr` plus `pinf`, which is one up to the rounding of the probabilities.
 
 # Returns
 
@@ -401,17 +511,20 @@ A probability that falls to zero has ``\\epsilon_i = -\\infty``, and its move st
   - [`relativistic_rows`](@ref)
   - [`relativistic_shift`](@ref)
 """
-function relativistic_condition(g::VecNum, c::VecNum, k::Tuple, beta::Number, cinf::Number)
+function relativistic_condition(g::VecNum, pr::VecNum, k::Tuple, b::Tuple, beta::Number,
+                                pinf::Number)
     kappa, s0 = k[1], k[4]
     sigma = log(s0)
-    t = relativistic_shift(g, c, k, beta, cinf)
+    u, r = relativistic_shift(g, pr, k, b, beta, pinf)
     acc = zero(beta * s0)
-    for i in eachindex(g, c)
-        e = relativistic_log_ratio(k, t - beta * g[i])
-        b = e * (inv(kappa) - 1)
-        acc += c[i] * (exp(sigma + b) * expm1(2 * e) + 2 * sinh(sigma) * expm1(b))
+    for i in eachindex(g, pr)
+        e = relativistic_log_ratio(k, u - beta * (g[i] - g[r]))
+        a = e * (inv(kappa) - 1)
+        # `m * (m + 2)` is `expm1(2 * e)`, whose square overflows at a small probability.
+        m = expm1(e)
+        acc += pr[i] * exp(sigma + a) * (m + 2) * m + pr[i] * (2 * sinh(sigma) * expm1(a))
     end
-    return (acc - 2 * cinf * sinh(sigma)) / (2 * kappa * (sum(c) + cinf))
+    return (acc - 2 * pinf * sinh(sigma)) / (2 * kappa * (sum(pr) + pinf))
 end
 """
 $(DocStringExtensions.TYPEDEF)

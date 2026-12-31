@@ -48,6 +48,7 @@ VecInt_VecVecInt
 VecVecVecInt
 VecMatNum
 VecStr
+VecStr_TupStr
 VecPair
 VecJuMPScalar
 MatNum_VecMatNum

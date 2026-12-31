@@ -5361,3 +5361,102 @@ A call that states no mask keyword, or states a matrix, gives the same numbers a
 ```julia
 cov(ExpWeightedCovariance(), X)
 ```
+
+## From v0.85.5 to v0.85.6
+
+### [The contributions of a robust tail measure at equal weights](@id migration-next-robust-tail-contributions)
+
+[`risk_contribution`](@ref) and [`risk_gradient`](@ref) of a distributionally robust tail measure move where two weights are equal, or nearer to each other than the step `delta`. An equally weighted portfolio is the common case. This reaches [`DistributionallyRobustConditionalValueatRisk`](@ref), [`DistributionallyRobustConditionalDrawdownatRisk`](@ref), [`DistributionallyRobustConditionalValueatRiskRange`](@ref), and each measure that holds one of them.
+
+**Numbers that move with no error.** The worst case of the measure spends its radius on the largest weights first, so the measure has a kink where two weights are equal. The finite difference went across the kink, and the contributions did not sum to the risk. They now do.
+
+```julia
+X = [0.02 -0.03 0.01; -0.05 0.04 0; 0.03 0.02 -0.02; -0.01 -0.04 0.03]
+r = DistributionallyRobustConditionalValueatRisk(; alpha = 0.05, l = 1, r = 0.02)
+sum(risk_contribution(r, fill(1 / 3, 3), X))
+```
+
+| `alpha` | Risk | Sum of the contributions before | Sum now |
+| --- | --- | --- | --- |
+| 0.05 | 0.1467 | 0.2167 | 0.1467 |
+| 0.5 | 0.0250 | 0.0350 | 0.0250 |
+| 1 | 0.0133 | 0.0200 | 0.0133 |
+| 0 | 1.0067 | 1.0100 | 1.0067 |
+
+Assets of equal weight now share the radius in proportion to their mean gross returns. The risk itself and the weights of an optimisation do not move. A portfolio at which the measure has a gradient keeps its contributions, to the rounding of the finite difference.
+
+## From v0.85.6 to v0.85.7
+
+### [Upper bounds that hold the budget up to rounding](@id migration-next-caps-that-hold-the-budget)
+
+Six upper bounds of `1 / 6` sum to `0.9999999999999999`. The weight finalisers now read such a sum as equal to a budget of one.
+
+**Numbers that move with no error.** An [`IterativeWeightFinaliser`](@ref), the default finaliser, keeps the ratios of the weights, so a weight of zero stays zero. When the upper bounds of the other weights were the whole budget, the rounding made it return the Euclidean projection, which gave a part of the budget to the zero.
+
+```julia
+wb = WeightBounds(; lb = 0.0, ub = [fill(1 / 6, 6); 1.0])
+w = [0.05, 0.15, 0.2, 0.2, 0.2, 0.2, 0.0]
+PortfolioOptimisers.opt_weight_bounds(IterativeWeightFinaliser(), wb, w)
+```
+
+The last weight is now `0`, and it was `0.0583`. An [`EntropicWeightFinaliser`](@ref) already gave `0`.
+
+A mix of books moves too, when a member has such upper bounds and assets with a risk of exactly zero. The mix now reads the inverse risks of the zeros of that member. In the test of this change, two zeros with the inverse risks 1 and 3 share a rest of `0.4` as `0.1` and `0.3`. Each of them had `0.2`.
+
+Upper bounds that leave room, or that do not reach the budget, give the same numbers as before.
+
+### [A name under a `key` is an entry of that list first](@id migration-next-names-under-a-key)
+
+The `key` of a [`LinearConstraintEstimator`](@ref) names the list that the names of a row resolve against. An entry of that list now wins over a group of the same name. A [`ThresholdEstimator`](@ref) already read its names so, and a Black-Litterman view with a `key` now does so too. A constraint on a [`DependencySpace`](@ref) that states a `key` follows the same rule.
+
+```julia
+sets = UniverseSets(;
+                    dict = Dict("nx" => ["AAPL", "MSFT", "JPM"],
+                                "nx_sector" => ["Tech", "Tech", "Fin"],
+                                "Tech" => ["AAPL", "MSFT"]))
+linear_constraints(LinearConstraintEstimator(; val = "Tech <= 0.3", key = "nx_sector"), sets)
+```
+
+The row is `[1 1 0]`, the assets of the sector `Tech`. Before, `Tech` became the names `AAPL + MSFT`, which are not in the list `nx_sector`. The row was dropped with a warning, or the call raised an `ArgumentError` under `strict = true`.
+
+The same holds for a row over the sectors themselves, which `key = "ux_sector"` states. With `"ux_sector" => ["Tech", "Fin"]` in `dict`, the constraint `"Tech + Fin <= 1"` of `sgcarde` allows one held sector.
+
+**Numbers that move with no error.** When the group holds entries of the list, the row named those entries. With `"Tech" => ["Fin"]`, the call above limited the assets of `Fin`, and it now limits those of `Tech`. To limit the members of such a group, give the group a name that is not in the list.
+
+A row with no `key` gives the same numbers as before.
+
+### [An equality view on a value at risk](@id migration-next-var-view-equality)
+
+A [`ValueatRiskView`](@ref) with `==` now states its two bounds when an observation of the asset is exactly at the target. The mass of the losses above the target is at most `alpha`, and the mass of the losses at or above it is at least `alpha`. Before, the second mass was exactly `alpha`, which a value at risk does not need. This reaches [`EntropyPoolingPrior`](@ref) and [`MeucciEntropyPoolingPrior`](@ref).
+
+**Numbers that move with no error.** A reference to the prior is always the loss of one observation. The view below asks for the value that the prior has, and it now keeps the prior.
+
+```julia
+views = LinearConstraintEstimator(; val = "A == prior(A)")
+var_views = ValueatRiskView(; views = views, alpha = 0.05)
+prior(EntropyPoolingPrior(; sets, var_views), rd)
+```
+
+The posterior moved before. With 250 continuous returns the change was small, 249.99 effective scenarios. With returns on a grid of 1 %, the same view gave 206 effective scenarios, and it moved the value at risk from 1 % to zero.
+
+A view whose target is between two observed losses gives the same numbers as before, and so does each view with `>=`.
+
+## From v0.85.7 to v0.86.0
+
+### [The rank, the benchmark and the forecast split of a cross-sectional fit](@id migration-next-cross-sectional-fit)
+
+**A cross-sectional solve algorithm of your own reads a `ScaledDesignQR`.** The regression calls `cross_sectional_solve(alg, A, y, t, F, ws)`. Before, `F` was the column-pivoted `QR` of the weighted design `A`. Now `F` is a `ScaledDesignQR`, which is public. Its field `norms` holds the norm of each column of `A`, and its field `qr` holds the column-pivoted `QR` of `A` with each column divided by its norm. So the rank does not depend on the unit of a factor. A method that solved with `F \ y` solves with `(F.qr \ y) ./ F.norms`, at full rank. A method that ignores `F` does not change. The same holds for the field `F` of the observation that `cross_sectional_target_solve` reads.
+
+**`cross_sectional_rank` takes the factorisation in the keyword `F`.** Before, it took the triangular factor in the keyword `R`. Write `cross_sectional_rank(A; F = F)` with the `F` of the solve, or `cross_sectional_rank(A)`. The tolerance now reads the larger dimension of the design, so a dependent factor in a large cross-section is no longer read as an independent one. An observation where that happened had factor returns of a size without meaning, and it now has the answer of its solve algorithm. Under `intercept = true`, a factor with the same exposure at every eligible asset is a multiple of the intercept, and the rank test now reads it as a dependent one at every observation.
+
+**`MinimumNormSolve` is gone.** Write `PseudoInverseFallback()`, or leave out `solve`, because `PseudoInverseFallback()` is its default. With one rank for each observation the two gave the same factor returns to rounding, and `MinimumNormSolve` took about four times as long. On a design that is almost dependent, `MinimumNormSolve` could drop a direction by a cutoff of its own. The rank test decides now.
+
+**The factor prior reads the return of a dropped factor.** `DependentColumnDrop` gives a factor that is a combination of other factors a return of zero. Before, the default `ufmask = MaskedUnfittedReturn()` read that zero as a gap. The covariance of the assets then depended on the factor that the fit dropped, and a plain `pe`, such as `EmpiricalPrior()`, stated no moment for it. Now the zero is an observation. With a constant exposure beside every level of a category, a sample or an exponentially weighted covariance of the assets equals the one of the default solve. The field `uf` of a `CrossSectionalRegression` marks no dropped factor, and `dc` marks it as before. A factor with no data, such as an industry after its last asset delists, stays a gap. The moments of a prior with `DependentColumnDrop` move, and those of a prior with another solve algorithm do not.
+
+**A regime-adjusted covariance can have another multiplier under `DependentColumnDrop`.** Under the default `regime_target = PortfolioTarget()`, the multiplier depends on the basis of the factor returns, and thus on the dropped factor. Write `regime_target = MahalanobisTarget()` in the covariance of `pe` for a multiplier that does not depend on it. It is one number when the fit drops the same factor at every observation, and the dropped member of a constrained family does not change it either. When the dropped factor changes with time, the multiplier can still differ.
+
+**`DependentColumnDrop` drops the later of two factors that tie.** Before, rounding chose one of them at each observation.
+
+**A holiday does not change a benchmark weight.** Before, a `CrossSectionalFactorPrior` gave a benchmark weight of zero to an asset with a missing return. Now an active asset with a missing return keeps the membership of its last row with a return. When every asset of an industry or a country had a holiday, the fit raised, or the factor returns of the next day were wrong. Now the next day has the factor returns of a panel with no gap. An exposure that reads the benchmark weights also moves, by a small amount, on a row with a missing return. To exclude an asset from the benchmark on its holiday, set the estimation mask to `false` at its last row with a return.
+
+**The split of a return forecast follows `unseen`.** Before, when no asset of an industry had a forecast, the factor mean, the resolved `lambda` and the expected returns depended on the member that the family drops. Now the split applies the rule `unseen` of the prior, as the factor regression does. Under the default `ZeroUnseenMember` that industry gets a coefficient of zero. Write `unseen = SolvedUnseenMember()` for the answer of before.

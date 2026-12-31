@@ -651,8 +651,9 @@ An asset maps to its label by name, through `sets.dict[sets.xkey]`. An asset tha
   - [`taxonomy_column`](@ref)
 """
 function exposure_labels(sets::UniverseSets, key::AbstractString, names::AbstractVector)
-    col = taxonomy_column(sets, key, "the Exposure section of `portfolio_report`")
-    nx = sets.dict[sets.xkey]
+    col = names_vector(taxonomy_column(sets, key,
+                                       "the Exposure section of `portfolio_report`"))
+    nx = names_vector(sets.dict[sets.xkey])
     @argcheck(length(col) == length(nx),
               DimensionMismatch("the taxonomy column `$(key)` holds $(length(col)) labels, and the asset universe `$(sets.xkey)` holds $(length(nx)) assets"))
     pos = Dict(nx[i] => col[i] for i in eachindex(nx, col))

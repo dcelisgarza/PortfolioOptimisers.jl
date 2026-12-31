@@ -225,8 +225,8 @@ Return the Worst-Case Distribution of the Entropic Value-at-Risk on the finite l
 # Algorithm
 
  1. Take the indices `F` of the finite losses and their probability `P`.
- 2. When `alpha / P` is larger than one, no distribution of the ball avoids the loss of ``-\\infty``, and the measure is ``-\\infty``. Return `nothing`.
- 3. Otherwise, find the distribution on the finite losses with [`entropic_rows`](@ref), at the level `alpha / P` and the probabilities `pr[F] / P`. At the level one, the root is zero and the distribution is `pr[F] / P`.
+ 2. Take the level `alpha / P` with [`finite_loss_level`](@ref), which gives one to a level that is above one by rounding alone. When the level is larger than one, no distribution of the ball avoids the loss of ``-\\infty``, and the measure is ``-\\infty``. Return `nothing`.
+ 3. Otherwise, find the distribution on the finite losses with [`entropic_rows`](@ref), at that level and the probabilities `pr[F] / P`. At the level one, the root is zero and the distribution is `pr[F] / P`.
 
 # Arguments
 
@@ -242,13 +242,14 @@ Return the Worst-Case Distribution of the Entropic Value-at-Risk on the finite l
 
   - [`ERM`](@ref)
   - [`entropic_rows`](@ref)
+  - [`finite_loss_level`](@ref)
   - [`finite_loss_value`](@ref)
 """
 function entropic_finite_rows(L::VecNum, pr::VecNum, alpha::Number)
     F = findall(isfinite, L)
     P = sum(view(pr, F))
-    a = alpha / P
-    if a > one(a)
+    a = finite_loss_level(alpha / P, alpha, pr)
+    if isnothing(a)
         return nothing
     end
     return entropic_rows(view(L, F), view(pr, F) / P, a), F

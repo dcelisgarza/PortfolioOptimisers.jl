@@ -487,7 +487,7 @@ commit = "391be5e"
 "src/17_Optimisation/10_OnlinePortfolioSelection/12_AllocationSetProgramme.jl" = { lines = 290, misses = 0 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/13_SparsePortfolioAlgorithms.jl" = { lines = 63, misses = 0 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/14_InvestableStep.jl" = { lines = 55, misses = 0 }
-"src/17_Optimisation/11_ProjectionWeightFinalisers.jl" = { lines = 317, misses = 1 }
+"src/17_Optimisation/11_ProjectionWeightFinalisers.jl" = { lines = 321, misses = 0 }
 "src/17_Optimisation/12_JuMPWeightFinaliser.jl" = { lines = 115, misses = 0 }
 "src/17_Optimisation/13_Blend/01_Blend.jl" = { lines = 151, misses = 0 }
 "src/17_Optimisation/13_Blend/02_BlendCandidates.jl" = { lines = 47, misses = 0 }

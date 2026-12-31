@@ -41,18 +41,22 @@ A value at risk view is linear in the posterior probabilities, because it constr
 
 # Mathematical definition
 
-The value at risk at the level ``\\alpha`` is the smallest loss beyond which the posterior has at most ``\\alpha`` of its mass. So a view on it is a statement about the tail mass of the sample, and each view takes one row:
+The value at risk at the level ``\\alpha`` is the smallest loss beyond which the posterior has at most ``\\alpha`` of its mass. So a view on it is a statement about the tail mass of the sample:
 
 ```math
 \\begin{align}
 \\mathrm{VaR}_{\\alpha}(x_{i}) \\geq \\bar{v} \\quad &\\longrightarrow \\quad \\sum_{t \\in \\mathcal{T}_{i}(\\bar{v})} p_{t} \\geq \\alpha\\,, \\\\
-\\mathrm{VaR}_{\\alpha}(x_{i}) = \\bar{v} \\quad &\\longrightarrow \\quad \\sum_{t \\in \\mathcal{T}_{i}(\\bar{v})} p_{t} = \\alpha\\,, \\\\
 \\mathrm{VaR}_{\\alpha}(x_{i}) \\leq \\bar{v} \\quad &\\longrightarrow \\quad \\sum_{t \\in \\mathcal{U}_{i}(\\bar{v})} p_{t} \\leq \\alpha\\,, \\\\
+\\mathrm{VaR}_{\\alpha}(x_{i}) = \\bar{v} \\quad &\\longrightarrow \\quad \\sum_{t \\in \\mathcal{T}_{i}(\\bar{v})} p_{t} \\geq \\alpha \\geq \\sum_{t \\in \\mathcal{U}_{i}(\\bar{v})} p_{t}\\,, \\\\
 \\mathcal{T}_{i}(\\bar{v}) &= \\left\\{ t : x_{t,\\,i} \\leq -\\bar{v} \\right\\}\\,, \\quad \\mathcal{U}_{i}(\\bar{v}) = \\left\\{ t : x_{t,\\,i} < -\\bar{v} \\right\\}\\,.
 \\end{align}
 ```
 
-The three are linear in ``\\boldsymbol{p}``, so both [`OptimEntropyPooling`](@ref) and [`JuMPEntropyPooling`](@ref) accept this view. The row of an upper bound is exact. The value at risk reaches ``\\bar{v}`` when the mass of ``\\mathcal{T}_{i}(\\bar{v})`` is larger than ``\\alpha``. A linear row cannot exclude its own limit, so the other two rows accept a mass of ``\\alpha`` too, and the note below gives the effect. An upper bound counts only the losses above the target, because a loss at the target meets the bound. So the view `prior(A) >= A` keeps the prior.
+The three are linear in ``\\boldsymbol{p}``, so both [`OptimEntropyPooling`](@ref) and [`JuMPEntropyPooling`](@ref) accept this view.
+
+An equality at an observed loss takes the two rows of the two bounds, so the view `A == prior(A)` keeps the prior. When no loss is at the target, the two sets are one set. The equality is then the one row ``\\sum_{t \\in \\mathcal{T}_{i}(\\bar{v})} p_{t} = \\alpha``.
+
+The row of an upper bound is exact. The value at risk reaches ``\\bar{v}`` when the mass of ``\\mathcal{T}_{i}(\\bar{v})`` is larger than ``\\alpha``. A linear row cannot exclude its own limit, so a lower bound and an equality accept a mass of ``\\alpha`` too. The note below gives the effect. An upper bound counts only the losses above the target, because a loss at the target meets the bound. So the view `prior(A) >= A` keeps the prior.
 
 A view of the form `a * A >= c` states the view of `A` against ``\\bar{v} = c / a``. The division by a negative coefficient reverses the inequality. The parser accepts `>=` and not `<=`, so `c >= A` and `-A >= -c` are the two forms of the upper bound.
 
@@ -83,8 +87,8 @@ Where:
  4. Turn the parsed views into the linear constraint blocks `lcs`, one for `:ineq` and one for `:eq`. Under `strict = false`, every row of the group can drop, and `lcs` is then `nothing`. The group then states no view, and the call returns with no row added.
  5. Check the three preconditions of the section below.
  6. For each block that `lcs` holds, and each row `i` of it, read the asset that the row names into `j`. Divide the row by its coefficient with [`ep_normalise_view_term`](@ref), which gives the sense `op` and the target `v` of the view. An `:ineq` row is `<=`, so a positive coefficient gives an upper bound and a negative one gives a lower bound.
- 7. Read the observations of `view(X, :, j)` below `-v` into `idx` for an upper bound, and the observations at or below `-v` otherwise. The comparison does not read `v`, because the division can round `v` off an observed loss. It multiplies each observation by the size of the coefficient.
- 8. When `idx` names no observation, every posterior meets an upper bound, so the row states nothing and the loop goes to the next one. Raise an error for a lower bound or an equality.
+ 7. Read the rows of the view from [`ep_var_view_rows`](@ref), each with its observations `idx`, its sign `sgn` and its block. The comparison with the target does not read `v`, because the division can round `v` off an observed loss. It multiplies each observation by the size of the coefficient.
+ 8. Raise an error when `idx` names no observation. Only a lower bound or an equality gives such a row, because an upper bound that no loss is above gives no row.
  9. Build the row `Ai` that has `sgn` at `idx` and zero at the other observations. `sgn` is minus one for a lower bound, because a block holds `<=` rows, and one otherwise. Refuse the row against `sgn * alpha` when no reweighting of the observations at a positive weight of `w` meets it, with [`ep_assert_attainable_rows`](@ref).
 10. Add the row against `sgn * alpha` with [`add_ep_constraint!`](@ref).
 
@@ -113,6 +117,7 @@ Where:
 # Related
 
   - [`ValueatRiskView`](@ref)
+  - [`ep_var_view_rows`](@ref)
   - [`add_ep_constraint!`](@ref)
   - [`replace_prior_views`](@ref)
   - [`ep_normalise_view_term`](@ref)
@@ -156,6 +161,56 @@ function ep_var_views!(var_views::AbstractVector{<:ValueatRiskView}, args...; kw
         ep_var_views!(var_view, args...; kwargs...)
     end
     return nothing
+end
+"""
+    ep_var_view_rows(op::Symbol, y::VecNum, b::Number, w::Option{<:VecNum})
+        -> Vector{Tuple{Vector{Int}, Int, Symbol}}
+
+Give the rows on the tail mass that state one value at risk view.
+
+[`ep_var_views!`](@ref) states the mathematics. A lower bound counts the observations at or below the target, and an upper bound counts those below it. An equality is the two bounds together. When no observation is at the target, the two sets are one set, and the two bounds are one equality row.
+
+# Algorithm
+
+ 1. A lower bound or an equality: find the observations `at` with `y <= b`.
+ 2. An equality with no observation of positive weight at `b`: return one equality row of `at`.
+ 3. A lower bound, or each other equality: add the row of a lower bound on `at`.
+ 4. An upper bound, or each other equality: find the observations `below` with `y < b`, and add the row of an upper bound on them. When there is none, each posterior meets the bound, so add no row.
+ 5. Return the rows.
+
+# Arguments
+
+  - `op`: The sense of the view, `:geq`, `:leq` or `:eq`.
+  - `y`: The returns of the asset, times the size of the coefficient of the view.
+  - `b`: The target return, times the same size. It is the negative of the target loss.
+  - `w`: The prior probabilities, or `nothing` when each observation has the same one.
+
+# Returns
+
+  - `rows::Vector{Tuple{Vector{Int}, Int, Symbol}}`: One tuple `(idx, sgn, key)` for each row. The row has `sgn` at the observations `idx`, and its right side is `sgn` times the significance level. `key` is its block, `:ineq` or `:eq`.
+
+# Related
+
+  - [`ep_var_views!`](@ref)
+  - [`add_ep_constraint!`](@ref)
+"""
+function ep_var_view_rows(op::Symbol, y::VecNum, b::Number, w::Option{<:VecNum})
+    rows = Tuple{Vector{Int}, Int, Symbol}[]
+    if op != :leq
+        at = findall(<=(b), y)
+        # An observation of zero weight has no mass in any posterior, so it is no tie.
+        if op == :eq && !any(t -> y[t] == b && (isnothing(w) || w[t] > zero(w[t])), at)
+            return push!(rows, (at, 1, :eq))
+        end
+        push!(rows, (at, -1, :ineq))
+    end
+    if op != :geq
+        below = findall(<(b), y)
+        if !isempty(below)
+            push!(rows, (below, 1, :ineq))
+        end
+    end
+    return rows
 end
 function ep_var_views!(var_views::LinearConstraintEstimator, epc::AbstractDict,
                        pr::AbstractPriorResult, sets::UniverseSets, alpha::Number,
@@ -201,30 +256,24 @@ function ep_var_views!(var_views::LinearConstraintEstimator, epc::AbstractDict,
             # no sign (#3137).
             op, v = ep_normalise_view_term(A[i, j], ifelse(p == :eq, :eq, :leq), B[i])
             x = view(X, :, j)
-            # A loss at the target meets an upper bound, so the bound counts the losses above.
-            upper = op == :leq
             # The row compares `|c| * loss` with its right side. The quotient `v` can round to
             # a number beside an observed loss, and the row then loses the loss at the target.
             b = -flipsign(B[i], A[i, j])
-            idx = findall(ifelse(upper, <(b), <=(b)), abs(A[i, j]) .* x)
-            if isempty(idx)
-                @argcheck(upper,
+            for (idx, sgn, key) in ep_var_view_rows(op, abs(A[i, j]) .* x, b, ws)
+                @argcheck(!isempty(idx),
                           DomainError(v,
                                       "The value at risk view `$(ep_view_row_label(A, B, i, p, sets))` is too extreme, the maximum viable for asset $(j) is $(-minimum(x)). Please lower it or use a different prior with fatter tails."))
-                # Every posterior meets an upper bound that no loss is above.
-                continue
+                fill!(Ai, zero(eltype(Ai)))
+                Ai[1, idx] .= sgn
+                rhs = [eltype(X)(sgn) * alpha]
+                # The check above reads every observation. The mass of `idx` moves only on the
+                # support of `w`, so the row is refused when the support puts all of it, or
+                # none of it, in `idx` (#1920).
+                ep_assert_attainable_rows(Ai, rhs, key, ws,
+                                          _ -> ep_view_row_label(A, B, i, p, sets),
+                                          "value at risk")
+                add_ep_constraint!(epc, Ai, rhs, key)
             end
-            sgn = ifelse(op == :geq, -one(eltype(X)), one(eltype(X)))
-            fill!(Ai, zero(eltype(Ai)))
-            Ai[1, idx] .= sgn
-            rhs = [sgn * alpha]
-            # The check above reads every observation. The mass of `idx` moves only on the
-            # support of `w`, so the row is refused when the support puts all of it, or none
-            # of it, in `idx` (#1920).
-            ep_assert_attainable_rows(Ai, rhs, p, ws,
-                                      _ -> ep_view_row_label(A, B, i, p, sets),
-                                      "value at risk")
-            add_ep_constraint!(epc, Ai, rhs, p)
         end
     end
     return nothing

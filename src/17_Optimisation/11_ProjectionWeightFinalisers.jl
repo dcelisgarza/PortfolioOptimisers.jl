@@ -354,7 +354,7 @@ Every ``w_{i}`` is finite, and:
 ```math
 \\begin{align}
 \\boldsymbol{l} - \\tau &\\leq \\boldsymbol{w} \\leq \\boldsymbol{u} + \\tau\\,, \\\\
-\\left\\lvert \\boldsymbol{1}^\\intercal \\boldsymbol{w} - s \\right\\rvert &\\leq \\tau \\max\\left(1, \\lvert s \\rvert\\right)\\,.
+\\left\\lvert \\boldsymbol{1}^\\intercal \\boldsymbol{w} - s \\right\\rvert &\\leq \\max\\left(\\tau, \\tau \\lvert s \\rvert, b(T, N) \\lvert s \\rvert\\right)\\,.
 \\end{align}
 ```
 
@@ -364,8 +364,10 @@ Where:
   - $(math_dict[:lb_ub_finaliser])
   - ``s``: The budget of the weights before the finaliser moved them.
   - $(math_dict[:tau_wb_tol])
+  - ``b(T, N)``: The bound of [`budget_rounding`](@ref), for the least precise type among the budget and the bounds.
+  - $(math_dict[:N])
 
-The tolerance on the bounds is absolute. The tolerance on the budget is relative when ``\\lvert s \\rvert > 1``.
+The tolerance on the bounds is absolute. The tolerance on the budget is relative when ``\\lvert s \\rvert > 1``. The bound ``b(T, N)`` is the larger one when the budget or a bound has less precision than the weights. For example, 25 upper bounds of `1.0f0 / 25` sum to less than one by the rounding of a `Float32`. Weights at these bounds meet a budget of one.
 
 # Arguments
 
@@ -382,6 +384,7 @@ The tolerance on the bounds is absolute. The tolerance on the budget is relative
   - [`finalise_weight_bounds`](@ref)
   - [`weights_break_bounds`](@ref)
   - [`weights_bound_tolerance`](@ref)
+  - [`budget_rounding`](@ref)
 """
 function weights_meet_bounds(wb::WeightBounds, w::VecNum, s::Number)::Bool
     if !all(isfinite, w)
@@ -394,7 +397,9 @@ function weights_meet_bounds(wb::WeightBounds, w::VecNum, s::Number)::Bool
     ub_ok = isnothing(wb.ub) ||
             all(Broadcast.instantiate(Broadcast.broadcasted((x, u) -> x <= u + tol, w,
                                                             wb.ub)))
-    return lb_ok && ub_ok && abs(sum(w) - s) <= tol * max(one(s), abs(s))
+    # Weights at bounds of a less precise type carry the rounding of that type into their sum.
+    b = budget_rounding(length(w), s, something(wb.lb, s), something(wb.ub, s))
+    return lb_ok && ub_ok && abs(sum(w) - s) <= max(tol * max(one(s), abs(s)), b * abs(s))
 end
 function opt_weight_bounds(::EuclideanWeightFinaliser, wb::WeightBounds, w::VecNum,
                            ::Any...)
@@ -449,12 +454,12 @@ function opt_weight_bounds(wf::IterativeWeightFinaliser, wb::WeightBounds, w::Ve
         end
     end
     # The loop stalls when no weight lies strictly inside its bounds, and it can diverge on
-    # long-short bounds. Its last vector then breaks the bounds, or is not finite, so the
-    # exact projection of the input replaces it.
+    # long-short bounds. Its last vector then breaks the bounds, or is not finite, so its limit
+    # at the caps or the exact projection of the input replaces it.
     return if all(isfinite, w) && !weights_break_bounds(wb, w)
         w
     else
-        euclidean_weight_projection(w0, wb)
+        capped_loop_weights(wb, w0)
     end
 end
 """

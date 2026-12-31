@@ -249,7 +249,7 @@ julia> d["industry"]
 """
 function cross_sectional_sets_write!(dict::AbstractDict, key::AbstractString,
                                      val::AbstractVector)::Nothing
-    @argcheck(!haskey(dict, key) || dict[key] == val,
+    @argcheck(!haskey(dict, key) || names_vector(dict[key]) == val,
               ArgumentError("the declared universe already holds $(dict[key]) under $key, and the cross-sectional factor axis would write $val there. Rename the Factor Family, or drop the entry from the universe"))
     dict[key] = val
     return nothing

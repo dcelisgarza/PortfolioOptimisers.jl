@@ -527,10 +527,11 @@ The method of the owner calls it, see `port_opt_view(opt::JuMPOptimiser, i, X)` 
 
 # Algorithm
 
- 1. View at `i` the slots that can hold a value for each asset: `wb`, `lt`, `st`, `smtx`, `sgmtx`, `conc`, `tn`, `lcse`, `sets`, `ccnt` and `cobj`. When `smtx` and `sgmtx` hold the same object, view it once, so that the two views are one object too.
- 2. View `tr` at `i` with `args`. A tracking measure gives the returns matrix `X` in `args` to the risk measure that it tracks.
- 3. Keep every other slot. The thresholds `slt`, `sst`, `sglt` and `sgst` hold one value for each sub-group, and the view of `smtx` or `sgmtx` removes columns and no row, so an index of assets has no meaning for them. An estimator in `cte`, `gcarde` or `sgcarde` resolves its names against the viewed `sets`. A precomputed constraint in one of them keeps its width, because no view can narrow its matrix, see `port_opt_view(::LinearConstraint, i)`. `ple` reads the viewed prior of the owner. The other slots hold no value for each asset.
- 4. Rebuild the block with its keyword constructor, which checks the viewed slots again.
+ 1. View at `i` the slots that can hold a value for each asset: `wb`, `lt`, `st`, `smtx`, `sgmtx`, `conc`, `tn`, `lcse`, `sets`, `ccnt` and `cobj`. When `smtx` and `sgmtx` hold the same object, view it once with [`shared_pair_resolution`](@ref), so that the two views are one object too.
+ 2. Cut the thresholds `slt`, `sst`, `sglt` and `sgst` with [`subgroup_threshold_view`](@ref). An estimator that states one number for each sub-group of a unique-entry group drops the numbers of the sub-groups that the viewed `sets` do not hold.
+ 3. View `tr` at `i` with `args`. A tracking measure gives the returns matrix `X` in `args` to the risk measure that it tracks.
+ 4. Keep every other slot, and each other value of the four thresholds. A [`Threshold`](@ref) has one number for each row of its selection matrix, and the view of a matrix removes columns and no row. An estimator in `cte`, `gcarde` or `sgcarde` resolves its names against the viewed `sets`. A precomputed constraint in one of them keeps its width, because no view can narrow its matrix, see `port_opt_view(::LinearConstraint, i)`. `ple` reads the viewed prior of the owner. The other slots hold no value for each asset.
+ 5. Rebuild the block with its keyword constructor, which checks the viewed slots again.
 
 # Arguments
 
@@ -548,43 +549,19 @@ The method of the owner calls it, see `port_opt_view(opt::JuMPOptimiser, i, X)` 
   - [`port_opt_view`](@ref)
 """
 function port_opt_view(cbe::ConstraintBlock, i, args...)::ConstraintBlock
-    smtx, sgmtx = shared_pair_view(cbe.smtx, cbe.sgmtx, i)
+    sets = port_opt_view(cbe.sets, i)
+    thr = x -> subgroup_threshold_view(x, cbe.sets, sets)
+    smtx, sgmtx = shared_pair_resolution(x -> port_opt_view(x, i), cbe.smtx, cbe.sgmtx)
+    slt, sglt = shared_pair_resolution(thr, cbe.slt, cbe.sglt)
+    sst, sgst = shared_pair_resolution(thr, cbe.sst, cbe.sgst)
     return rebuild_struct(cbe,
                           (; wb = port_opt_view(cbe.wb, i), lt = port_opt_view(cbe.lt, i),
                            st = port_opt_view(cbe.st, i), lcse = port_opt_view(cbe.lcse, i),
-                           smtx, sgmtx, conc = port_opt_view(cbe.conc, i),
-                           tn = port_opt_view(cbe.tn, i), sets = port_opt_view(cbe.sets, i),
+                           smtx, sgmtx, slt, sst, sglt, sgst, sets,
+                           conc = port_opt_view(cbe.conc, i), tn = port_opt_view(cbe.tn, i),
                            tr = port_opt_view(cbe.tr, i, args...),
                            ccnt = port_opt_view(cbe.ccnt, i),
                            cobj = port_opt_view(cbe.cobj, i)))
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Returns the views at `i` of two slots of a [`ConstraintBlock`](@ref) that can hold the same object.
-
-A subgroup slot and its subgrouped twin, such as `smtx` and `sgmtx`, often hold one object. When they do, the function views it once, so that the two views are one object too, and the check of the shapes of the two slots sees one object.
-
-# Arguments
-
-  - `a`, `b`: The values of the two slots.
-  - `i`: The indices of the assets that the view keeps.
-
-# Returns
-
-  - `(va, vb)::Tuple`: The views of `a` and `b`.
-
-# Related
-
-  - `port_opt_view(cbe::ConstraintBlock, i, X)`
-  - [`port_opt_view`](@ref)
-"""
-function shared_pair_view(a, b, i)::Tuple
-    if a === b
-        v = port_opt_view(a, i)
-        return v, v
-    end
-    return port_opt_view(a, i), port_opt_view(b, i)
 end
 """
     reader_frames(cbe::ConstraintBlock, path::AbstractString, refit::Bool) -> ReturnsFrames
@@ -1017,13 +994,13 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Resolves two slots of a [`ConstraintBlock`](@ref) that can hold the same object, with one resolver.
+Resolves or views two slots of a [`ConstraintBlock`](@ref) that can hold the same object, with one function.
 
-When the two slots hold one object, the function resolves it once, so the two results are one object too. The check of the shapes of a sub-group slot and its sub-grouped twin then sees one object, as [`shared_pair_view`](@ref) keeps it for a view.
+A sub-group slot and its sub-grouped twin, such as `smtx` and `sgmtx`, often hold one object. The function then calls `f` once, so the two results are one object too. The check of the shapes of the two slots sees one object.
 
 # Arguments
 
-  - `f`: The resolver of one slot.
+  - `f`: The resolver or the view of one slot.
   - `a`, `b`: The values of the two slots.
 
 # Returns
@@ -1033,7 +1010,7 @@ When the two slots hold one object, the function resolves it once, so the two re
 # Related
 
   - [`resolve_constraint_block_names`](@ref)
-  - [`shared_pair_view`](@ref)
+  - `port_opt_view(cbe::ConstraintBlock, i, args...)`
 """
 function shared_pair_resolution(f, a, b)::Tuple
     if a === b

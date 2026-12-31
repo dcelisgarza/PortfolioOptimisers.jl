@@ -36,6 +36,8 @@ Keywords correspond to the struct's fields.
 
 [`port_opt_view`](@ref) slices only a vector `val`. A scalar, a `Dict`, a `Pair` or an algorithmic rule has no asset index. The view keeps such a `val` unchanged, and the estimator resolves it against the universe of the view.
 
+In a sub-group slot of a [`ConstraintBlock`](@ref), such as `slt`, a vector `val` has one number for each entry of the unique-entry group under `key`. A view of the block then drops the numbers of the sub-groups that lose each of their assets, see [`subgroup_threshold_view`](@ref).
+
 # Examples
 
 ```jldoctest
@@ -450,6 +452,101 @@ julia> length(bt), isnothing(bt[1]), bt[2].val, bt[3].val
 """
 function threshold_constraints(t::VecOptBtE_Bt, sets::UniverseSets; kwargs...)
     return [threshold_constraints(ti, sets; kwargs...) for ti in t]
+end
+"""
+    subgroup_threshold_view(t, sets, vsets)
+    subgroup_threshold_view(t::ThresholdEstimator, sets::UniverseSets, vsets::UniverseSets)
+        -> ThresholdEstimator
+    subgroup_threshold_view(t::AbstractVector, sets::UniverseSets, vsets::UniverseSets)
+        -> AbstractVector
+
+Cuts a sub-group threshold to the sub-groups that a view of the assets keeps.
+
+A view of a [`UniverseSets`](@ref) drops each entry of a unique-entry group, such as `ux_sector`, that no remaining asset has. A [`ThresholdEstimator`](@ref) that states one number for each entry of that group loses the numbers of the same entries.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. An estimator: cut its value with [`subgroup_values_view`](@ref), and return the estimator itself when the value does not change.
+ 2. A vector: apply step 1 to each entry. A schedule applies it to each value that it states, see [`map_schedule_values`](@ref).
+ 3. Any other value: return it. A [`Threshold`](@ref) has no key, so no list states which sub-group a number belongs to.
+
+# Arguments
+
+  - `t`: The value of a slot of sub-group thresholds.
+  - `sets`: The universe before the view, or `nothing`.
+  - `vsets`: The view of `sets`, or `nothing`.
+
+# Returns
+
+  - `t`: The value for the viewed universe.
+
+# Related
+
+  - [`ThresholdEstimator`](@ref)
+  - [`subgroup_values_view`](@ref)
+  - [`UniverseSets`](@ref)
+"""
+function subgroup_threshold_view(t, ::Any, ::Any)
+    return t
+end
+function subgroup_threshold_view(t::ThresholdEstimator, sets::UniverseSets,
+                                 vsets::UniverseSets)
+    val = subgroup_values_view(t.val, t.key, sets, vsets)
+    return val === t.val ? t : rebuild_struct(t, (; val = val))
+end
+function subgroup_threshold_view(t::AbstractVector, sets::UniverseSets, vsets::UniverseSets)
+    return [subgroup_threshold_view(ti, sets, vsets) for ti in t]
+end
+"""
+    subgroup_values_view(val, key, sets, vsets)
+    subgroup_values_view(val::VecNum, key::AbstractString, sets::UniverseSets,
+                         vsets::UniverseSets) -> VecNum
+
+Cuts a vector of one number for each entry of a unique-entry group to the entries that a view keeps.
+
+# Algorithm
+
+ 1. When `val` is not a vector of numbers, or `key` does not start with `sets.uxkey`, return `val`. A value that states names needs no cut, and a view cuts no other list that has one entry for each sub-group.
+ 2. Check the length of `val` against the list under `key` in `sets`. The check comes before the cut, because a vector that is too short can have the length of the cut list.
+ 3. Keep the numbers whose entry is also in the list under `key` in `vsets`. Return `val` when the view keeps each entry.
+
+# Arguments
+
+  - `val`: The value of the estimator.
+  - `key`: The key of the estimator, or `nothing`.
+  - `sets`: The universe before the view.
+  - `vsets`: The view of `sets`.
+
+# Validation
+
+  - The rule of [`assert_positional_values`](@ref) for a vector of numbers.
+
+# Returns
+
+  - `val`: The value for the viewed universe.
+
+# Related
+
+  - [`subgroup_threshold_view`](@ref)
+  - [`partition_groups`](@ref)
+"""
+function subgroup_values_view(val, ::Any, ::Any, ::Any)
+    return val
+end
+function subgroup_values_view(val::VecNum, key::AbstractString, sets::UniverseSets,
+                              vsets::UniverseSets)
+    if !startswith(key, sets.uxkey)
+        return val
+    end
+    assert_positional_values(val, sets.dict, key)
+    entries, kept = sets.dict[key], vsets.dict[key]
+    return if length(kept) == length(entries)
+        val
+    else
+        val[[e in kept for e in entries]]
+    end
 end
 
 export Threshold, ThresholdEstimator, threshold_constraints

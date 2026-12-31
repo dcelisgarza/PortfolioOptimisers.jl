@@ -559,7 +559,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Moves the weights into their bounds by a repeated clip and a proportional redistribution of the clipped mass.
 
-The redistribution keeps the ratios of the free weights, so the answer differs from the Euclidean projection of [`EuclideanWeightFinaliser`](@ref). The loop stops at no answer when no weight lies strictly inside its bounds, for example `[0.6, 0.4, 0.0]` under `ub = 0.4`. It can also diverge on long-short bounds. In both cases step 9 returns the Euclidean projection, which is `[0.4, 0.4, 0.2]` in the example.
+The redistribution keeps the ratios of the free weights, so the answer differs from the Euclidean projection of [`EuclideanWeightFinaliser`](@ref). The loop stops at no answer when no weight lies strictly inside its bounds, for example `[0.6, 0.4, 0.0]` under `ub = 0.4`. It can also diverge on long-short bounds. In both cases step 9 returns the Euclidean projection, which is `[0.4, 0.4, 0.2]` in the example. The one exception is a book whose positive weights hold the budget at their upper bounds, for example the same weights under `ub = 0.5`. Each positive weight then gets its upper bound, and a weight of zero keeps its lower bound, as in the answer of [`EntropicWeightFinaliser`](@ref).
 
 A set of bounds that cannot hold the budget has no feasible vector. Four weights that sum to `1` under `lb = 0.3` become their lower bounds, and [`finalise_weight_bounds`](@ref) reports an [`OptimisationFailure`](@ref).
 
@@ -575,7 +575,7 @@ The steps are those of [`opt_weight_bounds`](@ref) for this type.
  6. When `delta` is not zero, add `delta` to the free entries, in proportion to their weights.
  7. Multiply `w` by `s1 / sum(w)`, which restores the budget.
  8. Stop when `w` breaks no bound. Else repeat from step 3, for at most `max_iters` passes.
- 9. Return `w` when it is finite and breaks no bound. Else return the Euclidean projection of `w0`, [`euclidean_weight_projection`](@ref).
+ 9. Return `w` when it is finite and breaks no bound. Else return the weights of [`capped_loop_weights`](@ref) for `w0`.
 
 # Fields
 
@@ -882,9 +882,8 @@ Where:
 
 # Algorithm
 
- 1. Read the least weight `lo` and the greatest weight `hi` of each asset with [`level_weight_bounds`](@ref).
- 2. Find the active level and its book with [`active_level_book`](@ref), for the budget `sum(w)`.
- 3. When the active level is zero, or when no level can hold the budget, return `w`. The finaliser then gives the answer, or reports the failure. Otherwise return the book.
+ 1. Find the active level and its book with [`active_level_book`](@ref), for the budget `sum(w)`.
+ 2. When the active level is zero, or when no level can hold the budget, return `w`. The finaliser then gives the answer, or reports the failure. Otherwise return the book.
 
 # Arguments
 
@@ -902,11 +901,11 @@ Where:
   - [`WeightLevels`](@ref)
 """
 function active_level_weights(wb::WeightBounds, w::VecNum, wl::WeightLevels)
-    p, m = active_level_book(level_weight_bounds(wb, w, wl)..., sum(w), wl)
+    p, m = active_level_book(wb, w, wl)
     return iszero(m) ? w : p
 end
 """
-    level_weight_bounds(wb::WeightBounds, w::VecNum, wl::WeightLevels) -> Tuple
+    level_weight_bounds(wb::WeightBounds, w::VecNum, c::VecNum) -> Tuple
 
 Gives the least and the greatest weight of each asset of a book with [`WeightLevels`](@ref).
 
@@ -916,7 +915,7 @@ The least weight `lo` is zero clipped to the bounds, the weight of an asset whos
 
   - `wb`: The weight bounds. Either bound can be `nothing`.
   - `w`: The limit book, before the bounds.
-  - `wl`: The coefficient and the level of each weight.
+  - `c`: The coefficient of each weight, the field `c` of its [`WeightLevels`](@ref).
 
 # Returns
 
@@ -926,15 +925,93 @@ The least weight `lo` is zero clipped to the bounds, the weight of an asset whos
 
   - [`active_level_book`](@ref)
 """
-function level_weight_bounds(wb::WeightBounds, w::VecNum, wl::WeightLevels)
+function level_weight_bounds(wb::WeightBounds, w::VecNum, c::VecNum)
     T = eltype(w)
     lb = isnothing(wb.lb) ? absent_weight_bound(typemin, T) : wb.lb
     ub = isnothing(wb.ub) ? absent_weight_bound(typemax, T) : wb.ub
     lo = clamp.(zero(w), lb, ub)
-    return lo, ifelse.(wl.c .> zero(eltype(wl.c)), zero(w) .+ ub, lo)
+    # `lo` has the promoted type of `w` and the two bounds, and `hi` takes the same type.
+    return lo, ifelse.(c .> zero(eltype(c)), zero(lo) .+ ub, lo)
 end
 """
-    active_level_book(lo::VecNum, hi::VecNum, s::Number, wl::WeightLevels) -> Tuple
+    level_budget_tolerance(wb::WeightBounds, w::VecNum) -> Number
+
+Gives the rounding of a sum of bounds that equals the budget `sum(w)` in exact arithmetic.
+
+Six caps of `1 / 6` sum to `0.9999999999999999`. An exact comparison with a budget of one says that they cannot hold it. A comparison of such a sum with the budget thus reads it up to this number.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\tau &= b(T, N) \\left\\lvert \\boldsymbol{1}^\\intercal \\boldsymbol{w} \\right\\rvert\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\tau``: The tolerance.
+  - ``b(T, N)``: The bound of [`budget_rounding`](@ref), for the least precise type among the weights and the bounds.
+  - $(math_dict[:w_port])
+  - $(math_dict[:N])
+
+# Arguments
+
+  - `wb`: The weight bounds. Either bound can be `nothing`.
+  - `w`: The weights before the bounds.
+
+# Returns
+
+  - `tol::Number`: The tolerance. It is zero for exact numbers.
+
+# Related
+
+  - [`active_level_book`](@ref)
+  - [`capped_loop_weights`](@ref)
+  - [`budget_rounding`](@ref)
+"""
+function level_budget_tolerance(wb::WeightBounds, w::VecNum)
+    s = sum(w)
+    return budget_rounding(length(w), s, something(wb.lb, s), something(wb.ub, s)) * abs(s)
+end
+"""
+    capped_loop_weights(wb::WeightBounds, w::VecNum) -> VecNum
+
+Gives the weights that the loop of an [`IterativeWeightFinaliser`](@ref) approaches, when it stops with no answer.
+
+The loop scales the weights, so a weight of zero stays zero under a lower bound of zero. When the positive weights hold the budget only at their upper bounds, the loop approaches those bounds. A rounding unit then breaks a bound or leaves no free weight. The Euclidean projection is no substitute there, because it gives a part of the budget to a weight of zero.
+
+# Algorithm
+
+ 1. Read `hi`, the upper bound of each positive weight and the lower bound of each weight of zero, with [`level_weight_bounds`](@ref).
+ 2. When no weight is negative and `hi` sums to `sum(w)` up to [`level_budget_tolerance`](@ref), return `hi`.
+ 3. Otherwise return the Euclidean projection of `w`, [`euclidean_weight_projection`](@ref).
+
+# Arguments
+
+  - `wb`: The weight bounds. Either bound can be `nothing`.
+  - `w`: The weights before the bounds.
+
+# Returns
+
+  - `w::VecNum`: The weights, a new vector.
+
+# Related
+
+  - [`IterativeWeightFinaliser`](@ref)
+  - [`euclidean_weight_projection`](@ref)
+"""
+function capped_loop_weights(wb::WeightBounds, w::VecNum)
+    if all(x -> x >= zero(x), w)
+        hi = last(level_weight_bounds(wb, w, w))
+        if abs(sum(hi) - sum(w)) <= level_budget_tolerance(wb, w)
+            return hi
+        end
+    end
+    return euclidean_weight_projection(w, wb)
+end
+"""
+    active_level_book(wb::WeightBounds, w::VecNum, wl::WeightLevels) -> Tuple
 
 Gives the bounded limit book and its active level.
 
@@ -942,31 +1019,36 @@ Gives the bounded limit book and its active level.
 
 # Algorithm
 
- 1. Find the active level `m`, the first level at which the assets can hold the budget `s`. An asset counts at its greatest weight up to that level, and at its least weight above it. When no level does, or when the least weights hold more than `s`, return `lo` and the level zero.
- 2. Set each asset under the active level to `hi`, and each asset above it to `lo`.
- 3. Share the rest between the assets of the active level by their coefficients, with [`entropic_weight_projection`](@ref).
+ 1. Read the least weight `lo` and the greatest weight `hi` of each asset with [`level_weight_bounds`](@ref), and the budget `s` as `sum(w)`.
+ 2. Find the active level `m`, the first level at which the assets can hold `s`. An asset counts at its greatest weight up to that level, and at its least weight above it. A sum of bounds holds `s` when it is at least `s` up to [`level_budget_tolerance`](@ref). When no level holds `s`, or when the least weights do, return `lo` and the level zero.
+ 3. Set each asset under the active level to `hi`, and each asset above it to `lo`.
+ 4. Share the rest between the assets of the active level by their coefficients, with [`entropic_weight_projection`](@ref).
 
 # Arguments
 
-  - `lo`, `hi`: The least and the greatest weight of each asset, from [`level_weight_bounds`](@ref).
-  - `s`: The budget.
+  - `wb`: The weight bounds. Either bound can be `nothing`.
+  - `w`: The limit book, before the bounds.
   - `wl`: The coefficient and the level of each weight.
 
 # Returns
 
-  - `(p, m)`: The book, a new vector or `lo`, and the active level.
+  - `(p, m, lo, hi)`: The book, a new vector or `lo`, the active level, and the least and the greatest weight of each asset.
 
 # Related
 
   - [`active_level_weights`](@ref)
   - [`bounded_weight_levels`](@ref)
 """
-function active_level_book(lo::VecNum, hi::VecNum, s::Number, wl::WeightLevels)
+function active_level_book(wb::WeightBounds, w::VecNum, wl::WeightLevels)
     (; c, k) = wl
-    j = findfirst(m -> sum(i -> k[i] <= m ? hi[i] : lo[i], eachindex(k, hi, lo)) >= s,
+    lo, hi = level_weight_bounds(wb, w, c)
+    s = sum(w)
+    # The least sum of bounds that holds the budget: a sum of caps can round to less (#3177).
+    ms = s - level_budget_tolerance(wb, w)
+    j = findfirst(m -> sum(i -> k[i] <= m ? hi[i] : lo[i], eachindex(k, hi, lo)) >= ms,
                   0:maximum(k))
-    if isnothing(j) || sum(lo) >= s
-        return lo, 0
+    if isnothing(j) || sum(lo) >= ms
+        return lo, 0, lo, hi
     end
     m = j - 1
     p = ifelse.(k .< m, hi, lo)
@@ -975,7 +1057,7 @@ function active_level_book(lo::VecNum, hi::VecNum, s::Number, wl::WeightLevels)
     r = s - (sum(p) - sum(view(p, act)))
     p[act] = entropic_weight_projection(ca .* (r / sum(ca)),
                                         WeightBounds(; lb = lo[act], ub = hi[act]))
-    return p, m
+    return p, m, lo, hi
 end
 """
     tail_level_weights(w::VecNum, wl::WeightLevels, d::Number) -> VecNum
@@ -1191,7 +1273,7 @@ A weight of exactly zero meets an upper bound of zero and each threshold. The sm
 
  1. Put the smallest normal number of the type, with the sign of its coefficient, at each asset of a level above zero.
  2. Return `true` when [`finaliser_moves_weights`](@ref) is `true` for these weights.
- 3. Otherwise return `true` when the least weights of [`level_weight_bounds`](@ref) hold the whole budget. They then leave nothing for a level above zero.
+ 3. Otherwise return `true` when the least weights of [`level_weight_bounds`](@ref) hold the whole budget, up to [`level_budget_tolerance`](@ref). They then leave nothing for a level above zero.
 
 # Arguments
 
@@ -1214,7 +1296,8 @@ function small_risk_moves_weights(wf::AbstractWeightFinaliser, wb::WeightBounds,
     d = floatmin(typeof(sqrt(one(eltype(w)))))
     v = ifelse.(wl.k .> 0, sign.(wl.c) .* d, w)
     return finaliser_moves_weights(wf, wb, v) ||
-           sum(level_weight_bounds(wb, w, wl)[1]) >= sum(w)
+           sum(level_weight_bounds(wb, w, wl.c)[1]) >=
+           sum(w) - level_budget_tolerance(wb, w)
 end
 """
     moved_weight_levels(wf::AbstractWeightFinaliser, wb::WeightBounds, w0::VecNum, w::VecNum,
@@ -1312,8 +1395,7 @@ A book that the bounds do not change has the scale one. One book alone does not 
 """
 function bounded_weight_levels(wb::WeightBounds, w0::VecNum, w::VecNum, wl::WeightLevels)
     (; c, k) = wl
-    lo, hi = level_weight_bounds(wb, w0, wl)
-    p, m = active_level_book(lo, hi, sum(w0), wl)
+    p, m, lo, hi = active_level_book(wb, w0, wl)
     free = findall((k .== m) .& (p .> lo) .& (c .> zero(eltype(c))))
     # The floors hold the whole budget, or no level can hold it.
     if isempty(free)
@@ -1493,8 +1575,7 @@ function exact_mix_levels(::IterativeWeightFinaliser, wb::WeightBounds, w::VecNu
     elseif isnothing(wb.lb) || any(x -> x < zero(x), wb.lb)
         return nothing
     end
-    lo, hi = level_weight_bounds(wb, w, wl)
-    p, m = active_level_book(lo, hi, sum(w), wl)
+    p, m, lo = active_level_book(wb, w, wl)
     return m > 0 && loop_gives_book(lo, p, m, wl) ? wl : nothing
 end
 """
