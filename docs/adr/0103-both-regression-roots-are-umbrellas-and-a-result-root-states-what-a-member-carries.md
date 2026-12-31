@@ -229,14 +229,36 @@ observation in five, and its factor returns reached 1e11. The unit of a factor m
 4. **The answer of least norm keeps the units of the caller.** At a lower rank the answer depends on
    the units. The fit takes the columns that `DependentColumnDrop` keeps, and the combination of them
    that gives each other column. The answer follows from a small positive definite system with an
-   identity in it. The first form put the norms back into the triangular factor. It lost each column
-   that was `1e14` times smaller than another one to rounding.
+   identity in it. When the combination has large entries, that system loses more than half of its
+   digits or fails, and a `QR` of the combination under an identity takes its place. An entry of the
+   combination that the rounding of the solve can make is zero. The first form put the norms back
+   into the triangular factor. It lost each column that was `1e14` times smaller than another one to
+   rounding.
 5. **`DependentColumnDrop` prefers the column of the larger norm in the units of the caller**, as
-   before. Two columns whose norms agree to the tolerance tie, and the earlier factor stays. Before,
+   before. Two residuals that agree to their rounding tie, and the earlier factor stays. Before,
    rounding chose the dropped country of the case above, at 397 of 1000 observations one and at 603
-   the other. A column whose residual at unit norm is under the tolerance of the rank test is never
-   kept, so the rounding of a column in large units cannot displace a column in small units.
+   the other. A column that almost depends on the kept ones is no candidate. The test reads the
+   residual of the combination of unit norm, against the geometric mean of the tolerance of the rank
+   test and of the last pivot of the rank. So the rounding of a column in large units cannot displace
+   a column in small units.
 
+   The first form took each residual above the tolerance itself. The rounding of a dependent column
+   can be 3 times the tolerance, and with large units it won the last step. The kept set was then
+   singular on 58 of 100 000 random designs in mixed units, and the last bits of the data, and thus
+   the CPU, decided it. The plain residual against the geometric mean leaves no such set there. On
+   designs whose columns in large units almost depend on each other in a chain it leaves 263 of
+   20 000, because the rounding grows with the coefficients of the combination. The residual of unit
+   norm leaves none on those two families.
+
+   It is not enough on its own. A kept column just above the bound makes each later combination
+   large, and the column that holds the last direction can then fall under the rounding. On designs
+   made for that case, one pivot leaves 3318 of 6000 kept sets singular. So the pivot starts again
+   when a kept column is not above the first bound. The second bound is the geometric mean of
+   `tol / |R_rr|` and one, and the third one is one, so that pivot takes the column that is the
+   farthest from dependent. No set is then singular on 22 000 designs of that kind, and on 30 000
+   one-hot designs with uneven weights. The repeats move no choice on 38 552 designs of a market,
+   industries, countries and styles. Three bounds serve better than a last bound alone: the second
+   one still prefers the larger column.
 6. **`MinimumNormSolve` goes.** It parted from the other members only where its own cutoff
    disagreed with the rank test. With one rank for every reader it gave the answer of
    `PseudoInverseFallback` to rounding, and it took about 4 times as long. The maintainer ruled its
