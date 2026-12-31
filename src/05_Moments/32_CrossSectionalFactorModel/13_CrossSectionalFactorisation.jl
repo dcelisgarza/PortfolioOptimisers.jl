@@ -1105,7 +1105,7 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Return `r` independent columns of a weighted design, and the least measure of their independence. The pivot prefers the larger column, in the units of the caller.
+Return `r` columns of a weighted design, and the least measure of their independence. The pivot prefers the larger column, in the units of the caller.
 
 The function takes a second pivot over the triangular factor, which holds one row for each factor of the design at most.
 
@@ -1324,6 +1324,8 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 Return the coefficients of least norm that give a rank-deficient weighted design the fitted values `c`.
 
 It is the answer of the pseudo-inverse of the design, truncated at the rank of the fit. It reads the factorisation that the caller took, so no singular value decomposition of the design runs. The norm reads the units of the caller, as the pseudo-inverse of the design does. The solve takes the Cholesky factorisation, or the factorisation of [`cross_sectional_combination_qr`](@ref) when the combination has large entries.
+
+When columns in units many orders of magnitude apart almost depend on each other, the fitted values can lose every digit. [`DependentColumnDrop`](@ref) keeps them.
 
 # Mathematical definition
 
