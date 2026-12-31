@@ -20,6 +20,7 @@ owa_moment_polynomial
 owa_gmd_correction
 owa_cvar_distortion
 owa_risk
+fold_owa_masses
 arrange_distortion
 distortion_value
 owa_box

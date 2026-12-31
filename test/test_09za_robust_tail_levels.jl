@@ -20,7 +20,8 @@ struct UncalledRobustTail <: PortfolioOptimisers.AbstractRobustTailFormulation e
     fees = Fees(; l = 0.001)
     # The general programme of a measure at a fixed portfolio, which divides by the level.
     function general(r, y, w, M, s, p, radius)
-        return PO.robust_tail_minimum(PO.robust_tail_dual(r, y, w, M, s, 1.0, radius, p))
+        return first(PO.robust_tail_minimum(PO.robust_tail_dual(r, y, w, M, s, 1.0, radius,
+                                                                p)))
     end
     clarabel = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
                       check_sol = (; allow_local = true, allow_almost = true),
@@ -263,16 +264,19 @@ struct UncalledRobustTail <: PortfolioOptimisers.AbstractRobustTailFormulation e
         tr = RiskTrackingRiskMeasure(; r = drc(0), tr = WeightsTracking(; w = w0),
                                      tracking = IndependentVariableTracking())
         @test all(isfinite, risk_gradient(tr, w0, X4))
-        # The marker is for a tail at level zero with a radius, on weights with no short.
+        # A plan states each finite value, and a short at level zero with a radius has none.
         ws = [0.8, 0.6, -0.4]
-        marker(r, w) = PO.worst_case_distribution(r, w, X4, nothing)
-        @test marker(drc(0), w0) === PO.LongSideDerivative()
-        @test marker(drc(0), wn) === PO.LongSideDerivative()
-        for (r, w) in ((drc(0), ws), (drc(0; r = 0), w0), (drc(0.05), w0), (drd(1), w0),
-                       (drr(0.05, 1), w0), (drr(0, 0.05; r_a = 0), w0))
-            @test isnothing(marker(r, w))
+        plan(r, w) = PO.worst_case_distribution(r, w, X4, nothing)
+        for (r, w) in
+            ((drc(0), w0), (drc(0), wn), (drc(0; r = 0), w0), (drc(0; r = 0), ws),
+             (drc(0.05), w0), (drd(1), w0), (drr(0.05, 1), w0),
+             (drr(0, 0.05; r_a = 0), ws))
+            @test isa(plan(r, w), PO.RobustTailPlan)
         end
-        @test !PO.has_infinite_short_risk(ConditionalValueatRisk(; alpha = 0))
+        for r in (drc(0), drd(0), drr(0, 0.05), drr(0.05, 0), PO.GainTail(drc(0)))
+            @test isnothing(plan(r, ws))
+        end
+        @test isnothing(plan(ConditionalValueatRisk(; alpha = 0), w0))
         # A true short has an infinite risk, and no gradient.
         @test all(isnan, risk_contribution(drc(0), ws, X4))
     end
@@ -403,6 +407,132 @@ struct UncalledRobustTail <: PortfolioOptimisers.AbstractRobustTailFormulation e
         for r in (drc(0; r = 0), drc(0.05))
             res = book(RiskTrackingRiskMeasure(; r = r, tr = ws, tracking = alg))
             @test isa(res.retcode, OptimisationSuccess)
+        end
+    end
+end
+
+# Issue #3182. The worst case of the ball spends its radius on the largest weights first, so the
+# measure has a kink where two weights tie. A central difference of the value across the kink
+# gave contributions that did not sum to the risk.
+@testset "The contributions of a robust tail measure sum to the risk" begin
+    PO = PortfolioOptimisers
+    X4 = [0.02 -0.03 0.01; -0.05 0.04 0; 0.03 0.02 -0.02; -0.01 -0.04 0.03]
+    we = fill(1 / 3, 3)
+    w3 = [0.5, 0.3, 0.2]
+    drc(a; l = 1.0, r = 0.02, kw...) = DistributionallyRobustConditionalValueatRisk(;
+                                                                                    alpha = a,
+                                                                                    l = l,
+                                                                                    r = r,
+                                                                                    kw...)
+    drd(a; l = 1.0, r = 0.02, kw...) = DistributionallyRobustConditionalDrawdownatRisk(;
+                                                                                       alpha = a,
+                                                                                       l = l,
+                                                                                       r = r,
+                                                                                       kw...)
+    drr(a, b; kw...) = DistributionallyRobustConditionalValueatRiskRange(; alpha = a,
+                                                                         beta = b,
+                                                                         l_a = 1.0,
+                                                                         l_b = 1.0,
+                                                                         r_a = 0.02,
+                                                                         r_b = 0.02, kw...)
+    near(a, b; atol = 1e-9) = isapprox(a, b; atol = atol)
+    @testset "The levels at equal weights and at distinct ones" begin
+        for (a, ve, v3) in
+            ((0.05, 0.44 / 3, 0.224), (0.5, 0.025, 0.043), (1, 0.04 / 3, 0.022),
+             (0, 3.02 / 3, 1.011))
+            for (w, v) in ((we, ve), (w3, v3))
+                @test near(expected_risk(drc(a), w, X4), v)
+                @test near(sum(risk_contribution(drc(a), w, X4)), v)
+            end
+        end
+        # By hand at the level one: twice the mean loss of each asset, and twice the radius,
+        # which the three assets share in proportion to their mean gross returns.
+        xbar = vec(mean(X4; dims = 1))
+        g = 2 .* (0.02 .* (1 .+ xbar) ./ sum(1 .+ xbar) .- xbar)
+        @test near(risk_gradient(drc(1), we, X4), g)
+        # At the level zero, each asset loses all of its value in the tail.
+        @test near(risk_gradient(drc(0), we, X4), g ./ 2 .+ 1)
+    end
+    @testset "Each measure of the family" begin
+        w1 = pweights([1.0, 2, 0, 1])
+        fees = Fees(; l = 0.001, s = 0.002)
+        # Two shorts that tie, a sample outside the support, and two weights nearer than `delta`.
+        ws = [1.6, -0.3, -0.3]
+        wn = [0.4, 0.3 + 1e-8, 0.3 - 1e-8]
+        Xo = [-1.5 0.01 0.03; 0.02 -0.01 0.01; 0.03 0.02 -0.04; 0.01 0.01 -0.02]
+        big_r = 2.0
+        rs = [drc(0.05), drc(0.5; w = w1), drc(1; r = 0.7), drd(0.05), drd(0.5; w = w1),
+              drd(1), drr(0.05, 0.5), drr(0.5, 1; w = w1), PO.GainTail(drc(0.3)),
+              GenericValueatRiskRange(; loss = drc(0.5), gain = drc(0.05)),
+              GenericValueatRiskRange(; loss = drc(0.5), gain = ConditionalValueatRisk()),
+              GenericValueatRiskRange(; loss = EntropicValueatRisk(), gain = drc(0.05))]
+        for r in rs, w in (we, w3, ws, wn), f in (nothing, fees)
+            @test near(sum(risk_contribution(r, w, X4, f)), expected_risk(r, w, X4, f);
+                       atol = 1e-8)
+        end
+        for r in (drc(0.05; r = big_r), drc(0; r = big_r), drc(1; r = big_r),
+                  drc(0.5; r = 0.375)), w in (we, w3)
+
+            @test near(sum(risk_contribution(r, w, Xo)), expected_risk(r, w, Xo);
+                       atol = 1e-8)
+        end
+        # The composites and the vector of measures read the plan of each measure.
+        for r in (RiskRatio(; num = drc(0.05), den = ConditionalValueatRisk()),
+                  RiskTrackingRiskMeasure(; r = drc(0.05), tr = WeightsTracking(; w = zeros(3)),
+                                          tracking = IndependentVariableTracking()))
+            @test all(isfinite, risk_contribution(r, we, X4))
+        end
+        rs = [drc(0.05), ConditionalValueatRisk()]
+        @test near(sum(risk_contribution(rs, we, X4; sca = SumScalariser())),
+                   expected_risk(rs, we, X4; sca = SumScalariser()); atol = 1e-8)
+    end
+    @testset "A plan is a worst case of the ball" begin
+        # The measure is the largest of the linear values of the plans, so the plan at `w` gives
+        # the value there and no more than the value at each other portfolio. Both facts hold
+        # for no other plan.
+        rng = StableRNG(3182)
+        for _ in 1:300
+            T, N = rand(rng, (2, 5, 12)), rand(rng, (1, 2, 3, 6))
+            X = round.(rand(rng, (0.01, 0.2, 0.9)) .* randn(rng, T, N); digits = 2)
+            w = rand(rng,
+                     (fill(1 / N, N), round.(rand(rng, N); digits = 1),
+                      round.(randn(rng, N); digits = 1)))
+            a, b = rand(rng, (0, 0.05, 0.3, 0.5, 1)), rand(rng, (0, 0.05, 0.5, 1))
+            l, rad = rand(rng, (0.5, 1.0, 3.0)), rand(rng, (0.0, 0.02, 0.5, 3.0))
+            for r in (drc(a; l = l, r = rad), drd(a; l = l, r = rad),
+                      drr(a, b; r_a = rad, r_b = rad), PO.GainTail(drc(a; l = l, r = rad)))
+                v = try
+                    expected_risk(r, w, X)
+                catch err
+                    # The radius does not reach the support of the ball.
+                    @test isa(err, PO.SingularFitError)
+                    continue
+                end
+                q = PO.worst_case_distribution(r, w, X, nothing)
+                @test isnothing(q) == isinf(v)
+                if isnothing(q)
+                    continue
+                end
+                @test isapprox(PO.linearised_risk(q, r, w, X, nothing), v; atol = 1e-11,
+                               rtol = 1e-11)
+                for h in (1e-3, 1.0)
+                    u = w .+ h .* randn(rng, N)
+                    vu = expected_risk(r, u, X)
+                    @test PO.linearised_risk(q, r, u, X, nothing) <=
+                          vu + 1e-10 * (1 + abs(vu))
+                end
+            end
+        end
+    end
+    @testset "The number type of the plan" begin
+        for F in (Float32, BigFloat), a in (0, 0.05, 0.5, 1)
+            r = DistributionallyRobustConditionalValueatRisk(; alpha = F(a), l = one(F),
+                                                             r = F(1 // 50))
+            w, X = fill(F(1 // 3), 3), F.(rationalize.(X4))
+            q = PO.worst_case_distribution(r, w, X, nothing)
+            @test eltype(q.masses) == eltype(q.transport) == F
+            @test isapprox(PO.linearised_risk(q, r, w, X, nothing), r(w, X);
+                           atol = 100 * eps(F))
         end
     end
 end

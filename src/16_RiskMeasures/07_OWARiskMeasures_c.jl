@@ -782,13 +782,14 @@ function assert_owa_formulation_weights(::SortingNetworkOrderedWeightsArray,
 end
 """
     owa_risk(owa::VecNum, x::VecNum, w)
-    owa_risk(d::OrderedWeightsArrayDistortion, x::VecNum, w::StatsBase.AbstractWeights)
-    owa_risk(d::OrderedWeightsArrayDistortionFunction, x::VecNum,
-             w::StatsBase.AbstractWeights)
+    owa_risk(d::Union{OrderedWeightsArrayDistortion, OrderedWeightsArrayDistortionFunction},
+             x::VecNum, w::StatsBase.AbstractWeights)
 
 Compute the OWA risk of the portfolio returns `x`.
 
 A weight vector gives the sum of the sorted returns times their weights, and reads no observation weight. A distortion gives each return the mass that the distortion puts between the cumulative observation weight below it and the one that includes it. Returns with the weight zero have no mass, also when they are the smallest or the largest.
+
+An infinite return with no mass has no term. When the sum above is not finite, the function sets each mass that is only rounding to zero with [`zero_round_off_masses`](@ref). It then sums the terms with [`infinite_term_sum`](@ref). The risk is then ``+\\infty`` when an infinite loss has a mass.
 
 # Arguments
 
@@ -805,12 +806,65 @@ A weight vector gives the sum of the sorted returns times their weights, and rea
   - [`OrderedWeightsArray`](@ref)
   - [`OrderedWeightsArrayRange`](@ref)
   - [`OrderedWeightsArrayDistortion`](@ref)
+  - [`fold_owa_masses`](@ref)
+  - [`infinite_term_sum`](@ref)
 """
-owa_risk(owa::VecNum, x::VecNum, ::Any) = LinearAlgebra.dot(owa, sort(x))
-function owa_risk(d::OrderedWeightsArrayDistortion, x::VecNum, w::StatsBase.AbstractWeights)
-    W = sum(w)
+function owa_risk(owa::VecNum, x::VecNum, ::Any)
+    y = sort(x)
+    v = LinearAlgebra.dot(owa, y)
+    if isfinite(v)
+        return v
+    end
+    # A weight is one of `T` masses, so a rounding of their sum is small against each other one.
+    pr = fill(one(eltype(owa)), length(owa))
+    return infinite_term_sum(zero_round_off_masses(owa, pr), y)
+end
+function owa_risk(d::Union{OrderedWeightsArrayDistortion,
+                           OrderedWeightsArrayDistortionFunction}, x::VecNum,
+                  w::StatsBase.AbstractWeights)
     o = filter!(i -> !iszero(w[i]), sortperm(x))
-    risk = d.lo * x[first(o)] + d.hi * x[last(o)]
+    v = fold_owa_masses((r, i, q) -> r + x[i] * q, d.lo * x[first(o)] + d.hi * x[last(o)],
+                        d, w, o)
+    if isfinite(v)
+        return v
+    end
+    q = zeros(typeof(v), length(x))
+    q[first(o)] += d.lo
+    q[last(o)] += d.hi
+    fold_owa_masses((q, i, m) -> (q[i] += m; q), q, d, w, o)
+    return infinite_term_sum(zero_round_off_masses(view(q, o), view(w, o)), view(x, o))
+end
+"""
+    fold_owa_masses(op, acc, d::OrderedWeightsArrayDistortion, w::StatsBase.AbstractWeights,
+                    o::AbstractVector{<:Integer})
+    fold_owa_masses(op, acc, d::OrderedWeightsArrayDistortionFunction,
+                    w::StatsBase.AbstractWeights, o::AbstractVector{<:Integer})
+
+Fold `op` over the masses that the continuous part of a distortion gives to the sorted returns.
+
+The mass of a return is the increment of the distortion between the cumulative observation weight below it and the one that includes it. The two jumps of the distortion are not in it. [`owa_risk`](@ref) folds the products of the returns and the masses, and it folds the masses themselves when a return is infinite.
+
+# Arguments
+
+  - `op`: Function of the accumulator, the index of the return and its mass, which gives the next accumulator.
+  - `acc`: The first accumulator.
+  - `d`: The distortion.
+  - `w`: Observation weights, `T × 1`.
+  - `o`: Indices of the returns with a weight that is not zero, from the smallest return to the largest.
+
+# Returns
+
+  - `acc`: The last accumulator.
+
+# Related
+
+  - [`owa_risk`](@ref)
+  - [`OrderedWeightsArrayDistortion`](@ref)
+  - [`OrderedWeightsArrayDistortionFunction`](@ref)
+"""
+function fold_owa_masses(op, acc, d::OrderedWeightsArrayDistortion,
+                         w::StatsBase.AbstractWeights, o::AbstractVector{<:Integer})
+    W = sum(w)
     c = zero(W)
     a = zero(c / W)
     m = 1
@@ -824,26 +878,24 @@ function owa_risk(d::OrderedWeightsArrayDistortion, x::VecNum, w::StatsBase.Abst
             a = oftype(a, d.u[m])
             m += 1
         end
-        risk += x[i] * (mass + d.s[m] * (b - a))
+        acc = op(acc, i, mass + d.s[m] * (b - a))
         a = b
     end
-    return risk
+    return acc
 end
-function owa_risk(d::OrderedWeightsArrayDistortionFunction, x::VecNum,
-                  w::StatsBase.AbstractWeights)
+function fold_owa_masses(op, acc, d::OrderedWeightsArrayDistortionFunction,
+                         w::StatsBase.AbstractWeights, o::AbstractVector{<:Integer})
     W = sum(w)
-    o = filter!(i -> !iszero(w[i]), sortperm(x))
-    risk = d.lo * x[first(o)] + d.hi * x[last(o)]
     c = zero(W)
-    ga = zero(risk)
+    ga = zero(d.lo)
     for i in o
         c += w[i]
         # Rounding does not put a cumulative weight above one.
         gb = d.g(min(c / W, one(c / W)))
-        risk += x[i] * (gb - ga)
+        acc = op(acc, i, gb - ga)
         ga = gb
     end
-    return risk
+    return acc
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

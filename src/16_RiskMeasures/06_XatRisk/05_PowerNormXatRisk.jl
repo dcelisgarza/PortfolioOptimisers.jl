@@ -194,7 +194,7 @@ Return the Worst-Case Distribution of the Power Norm Value-at-Risk on the finite
 
 # Algorithm
 
- 1. Take the indices `F` of the finite losses and their probability `P`, and the level `a = alpha / P^(1/p)`.
+ 1. Take the indices `F` of the finite losses and their probability `P`. Take the level `a = alpha / P^(1/p)` with [`finite_loss_level`](@ref), which gives one to a level that is above one by rounding alone.
  2. When `a` is larger than one, the objective falls without bound as ``\\eta`` falls, and the measure is ``-\\infty``. Return `nothing`.
  3. When `a` is one, the objective falls to the expected loss under `pr[F] / P` as ``\\eta`` falls. Return that distribution.
  4. Otherwise, find the distribution on the finite losses with [`power_norm_rows`](@ref), at the level `a` and the probabilities `pr[F] / P`.
@@ -215,16 +215,17 @@ Return the Worst-Case Distribution of the Power Norm Value-at-Risk on the finite
 
   - [`PRM`](@ref)
   - [`power_norm_rows`](@ref)
+  - [`finite_loss_level`](@ref)
   - [`finite_loss_value`](@ref)
 """
 function power_norm_finite_rows(L::VecNum, pr::VecNum, l::Number, alpha::Number, p::Number)
     F = findall(isfinite, L)
     P = sum(view(pr, F))
-    a = alpha / P^inv(p)
-    if a > one(a)
+    a = finite_loss_level(alpha / P^inv(p), alpha, pr)
+    if isnothing(a)
         return nothing
     end
-    if a == one(a)
+    if isone(a)
         return view(pr, F) / P, F
     end
     LF = view(L, F)

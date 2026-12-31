@@ -134,8 +134,9 @@ const _clr2781 = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
         # A crossing at or past an end of the bracket can only come from the rounding of the
         # arithmetic. The search then keeps the least value it holds.
         f(x) = (abs(x), sign(x))
-        @test PO.convex_line_minimum(f, -1.0, 1.0, -1.0, 1.0, 1.0, 1.0, 10) == 0.0
-        @test PO.convex_line_minimum(f, 0.0, 0.0, -1.0, 1.0, -5.0, 1.0, 10) == -5.0
+        @test PO.convex_line_minimum(f, -1.0, 1.0, -1.0, 1.0, 1.0, 1.0, 10) ==
+              (0.0, 0.0, 0.0, 0.0, 0.0)
+        @test first(PO.convex_line_minimum(f, 0.0, 0.0, -1.0, 1.0, -5.0, 1.0, 10)) == -5.0
     end
 
     @testset "The count of pieces bounds the cutting plane, and a bound that runs out warns" begin
@@ -149,7 +150,7 @@ const _clr2781 = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
         g(x) = (x^2, 2x)
         v = @test_logs (:warn, r"did not end") PO.convex_line_minimum(g, -1.0, 1.0, -2.0,
                                                                       2.0, 4.0, 4.0, 2)
-        @test v == 0.0625
+        @test first(v) == 0.0625
     end
 
     @testset "The value in another precision" begin
