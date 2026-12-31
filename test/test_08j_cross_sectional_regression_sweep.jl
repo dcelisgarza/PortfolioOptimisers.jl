@@ -780,6 +780,57 @@ end
         end
     end
 
+    @testset "A kept column near the bound does not hide the last direction (#3192)" begin
+        # The second column is above the bound of a candidate, and each combination that holds
+        # it has a coefficient of 1 / e. The part `s` of the last column then falls under the
+        # rounding, so the pivot starts again with a stricter bound.
+        for (Tv, u, e, s) in
+            ((Float64, (1e20, 1e16), 1e-6, 1e-10), (Float32, (1e8, 1e5), 1e-3, 1e-3)),
+            seed in 1:10
+
+            rng = StableRNG(seed)
+            a, z, w = (randn(rng, Tv, 40) for _ in 1:3)
+            Dk = hcat(Tv(u[1]) .* a, Tv(u[2]) .* (a .+ Tv(e) .* z), z, z .+ Tv(s) .* w)
+            F = PO.cross_sectional_qr(Dk, nothing)
+            @test PO.cross_sectional_rank(Dk; F = F) == 3
+            keep = PO.cross_sectional_kept_columns(F, 3)
+            @test keep == [1, 3, 4]
+            @test svdvals(Float64.(Dk[:, keep] ./ transpose(F.norms[keep])))[end] > s / 4
+            # The first pivot alone keeps a dependent column in `Float64` for each seed.
+            tol = PO.cross_sectional_rank_tolerance(F)
+            data = sqrt(tol * abs(F.qr.factors[3, 3]))
+            @test 2 in PO.cross_sectional_norm_pivot(F, 3, data)[1]
+            # The last bound keeps the columns that are the farthest from dependent.
+            last_keep, least = PO.cross_sectional_norm_pivot(F, 3, one(Tv))
+            @test last_keep == [1, 3, 4] && least > data
+        end
+    end
+
+    @testset "A target of another element type takes the QR of the combination (#3192)" begin
+        # `LinearAlgebra` has no product of the factor `Q` of a `Float64` matrix and a vector of
+        # `BigFloat`. The products of the design are exact, so its rank is two in both types.
+        rng = StableRNG(3192)
+        a, z = float.(rand(rng, -9:9, 40)), float.(rand(rng, -9:9, 40))
+        Dk = hcat(2.0^66 .* a, 2.0^53 .* a .+ 2.0^23 .* z, z)
+        y = randn(rng, 40)
+        F = PO.cross_sectional_qr(Dk, nothing)
+        X2 = PO.cross_sectional_dependence(F, 2)[4]
+        @test eltype(PO.cross_sectional_combination_qr(X2)) == Float64
+        @test eltype(PO.cross_sectional_combination_qr(X2, BigFloat)) == BigFloat
+        fit = PO.cross_sectional_solve(PseudoInverseFallback(), Dk, y, 1).f
+        fitb = PO.cross_sectional_solve(PseudoInverseFallback(), Dk, big.(y), 1).f
+        @test eltype(fitb) == BigFloat
+        @test fitb ≈ fit rtol = 1e-5
+        # The public regression takes the design in the element type of the target.
+        cre = CrossSectionalLinearRegression(; solve = PseudoInverseFallback())
+        for v in (y, big.(y))
+            csr = cross_sectional_regression(cre, reshape(Dk, 40, 3, 1), reshape(v, 1, 40),
+                                             ones(1, 40))
+            @test eltype(csr.f) == eltype(v)
+            @test vec(csr.f) ≈ fit rtol = 1e-5
+        end
+    end
+
     @testset "Two residuals that agree to their rounding tie at every order of the rows (#3192)" begin
         # A market and industries. Each industry leaves the residual of the market at the last
         # step, and a small residual holds more rounding. The pivot then took another industry
