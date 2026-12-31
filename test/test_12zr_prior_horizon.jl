@@ -448,3 +448,91 @@ end
         end
     end
 end
+
+@testset "The uncertainty of the mean grows with the horizon" begin
+    box, ell = BoxUncertaintySetAlgorithm(), EllipsoidalUncertaintySetAlgorithm()
+    ball = NormBallUncertaintySetAlgorithm()
+    nus(s; k...) = NormalUncertaintySet(; pe = nothing, shape = s, seed = 7, n_sim = 200,
+                                        k...)
+    bus(s) = ARCHUncertaintySet(; pe = nothing, shape = s, seed = 7, n_sim = 200)
+    pr0 = prior(ph_emp(nothing), PHX)
+    width(s) = s.ub - s.lb
+    for h in (21, 252)
+        pr = prior(ph_emp(h), PHX)
+        # The error of the mean over `h` periods is the one-period error times the slope of
+        # the compounding, which a finite difference of the closed form gives.
+        m1, s1 = ph_root(pr.mu, pr.sigma, h)
+        e = 1e-6
+        J = ((1 .+ m1 .+ e) .^ h .- (1 .+ m1 .- e) .^ h) ./ 2e
+        @test isapprox(PO.horizon_mean_slope(h, pr.mu), J; rtol = 1e-6)
+        @test isapprox(PO.mean_error_scale(h, pr.mu, pr.sigma), J .* s1 .* J'; rtol = 1e-6)
+        # The width of the box relative to the slope does not depend on the horizon.
+        a, b = mu_ucs(nus(box), pr), mu_ucs(nus(box), pr0)
+        @test isapprox(width(a) ./ J, width(b); rtol = 1e-2)
+        a, b = ucs(nus(box), pr), ucs(nus(box), pr0)
+        @test isapprox(width(a[1]) ./ J, width(b[1]); rtol = 1e-2)
+        # The box of the covariance keeps its width relative to the centre.
+        @test isapprox(diag(width(a[2])) ./ diag(pr.sigma),
+                       diag(width(b[2])) ./ diag(pr0.sigma); rtol = 1e-2)
+        # Each shape builds the same mean scale, alone and beside the covariance.
+        E = PO.mean_error_scale(h, pr.mu, pr.sigma) ./ PHT
+        for s in (ell, ball), k in (s.radius, 2.0)
+            sh = PO.rebuild_struct(s, (; radius = k))
+            x, y = mu_ucs(nus(sh), pr), ucs(nus(sh), pr)[1]
+            S(z) = z isa EllipsoidalUncertaintySet ? z.sigma : z.L * z.L'
+            @test isapprox(diag(S(x)), diag(E); rtol = 1e-6)
+            @test isapprox(diag(S(y)), diag(E); rtol = 1e-6)
+        end
+        # The draws of the bootstrap describe the horizon, so their box holds the centre.
+        for z in (ucs(bus(box), pr), (mu_ucs(bus(box), pr), sigma_ucs(bus(box), pr)))
+            @test all(z[1].lb .< pr.mu .< z[1].ub)
+            @test all(diag(z[2].lb) .< diag(pr.sigma) .< diag(z[2].ub))
+        end
+        # Each draw compounds its own one-period moments.
+        mus, sigmas = PO.bootstrap_generator(bus(box), PHX, h)
+        m, s = PO.bootstrap_generator(bus(box), PHX)
+        x, y = ph_compound(m[:, 3], s[:, :, 3], h)
+        @test isapprox(mus[:, 3], x; rtol = 1e-9) &&
+              isapprox(sigmas[:, :, 3], y; rtol = 1e-9)
+        @test PO.mu_bootstrap_generator(bus(box), PHX, h) ≈ mus
+        @test PO.sigma_bootstrap_generator(bus(box), PHX, h) ≈ sigmas
+    end
+end
+
+@testset "The orthogonal sets read the block over the horizon" begin
+    ue(; k...) = OrthogonalUncertaintySet(; scaling = IdiosyncraticVarianceScaling(),
+                                          kappa = ResidualInflation(), k...)
+    pr0 = prior(ph_fp(nothing), PHX, PHF)
+    m0, s0 = ucs(ue(), pr0)
+    pen(s) = s.kappa .* s.C .* (I - s.Q * s.Q') .* s.C'
+    for h in (21, 252), wt in (InverseIdiosyncraticVarianceMetric(), nothing)
+        pr = prior(ph_fp(h), PHX, PHF)
+        q0 = ucs(ue(; weighting = wt), pr0)
+        q = ucs(ue(; weighting = wt), pr)
+        J = PO.horizon_mean_slope(h, pr.mu)
+        # The size of the mean set follows the slope, and the penalty follows the covariance.
+        r = norm(q[1].kappa .* q[1].L) / norm(q0[1].kappa .* q0[1].L)
+        @test isapprox(r, median(J); rtol = 0.1)
+        r = diag(pen(q[2])) ./ diag(pen(q0[2]))
+        g = diag(pr.sigma) ./ diag(pr0.sigma)
+        # With no metric, one radius serves every asset, so the largest growth sets it.
+        @test isapprox(median(r ./ g), 1; atol = isnothing(wt) ? 0.35 : 0.12)
+    end
+    # The residual part over a horizon is what the covariance loses without the block.
+    pr = prior(ph_fp(21), PHX, PHF)
+    m1, s1 = ph_root(pr.mu, pr.sigma, 21)
+    D = ph_residual(pr.rr)
+    want = pr.sigma - ph_compound(m1, s1 - D, 21)[2]
+    v = PO.horizon_residual_block(21, pr, pr.rr).esigma
+    @test isapprox(v, diag(want); rtol = 1e-6)
+    full = PO.rebuild_struct(pr.rr, (; esigma = D .+ 1e-6))
+    x = PO.horizon_residual_block(21, pr, full).esigma
+    @test isapprox(x, pr.sigma - ph_compound(m1, s1 - D .- 1e-6, 21)[2]; rtol = 1e-6)
+    J = PO.horizon_mean_slope(21, pr.mu)
+    @test PO.mean_error_block(21, pr, full).esigma ≈ J .* full.esigma .* J'
+    @test PO.mean_error_block(21, pr, pr.rr).esigma ≈ J .^ 2 .* pr.rr.esigma
+    # A block with no residual covariance has nothing to take to the horizon.
+    bare = PO.rebuild_struct(pr.rr, (; esigma = nothing))
+    @test PO.horizon_residual_block(21, pr, bare) === bare
+    @test PO.mean_error_block(21, pr, bare) === bare
+end

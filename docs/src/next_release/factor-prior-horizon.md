@@ -12,6 +12,8 @@ Description = "A factor prior whose factor prior has a horizon gives asset momen
 
 **An `AugmentedBlackLittermanPrior` refuses two horizons.** Its two priors `a_pe` and `f_pe` share one joint covariance, so both need the same `horizon`, or none.
 
+**The uncertainty sets of the mean follow the horizon.** An error of the mean over `h` periods is about `h` times the error over one period. The mean set of a `NormalUncertaintySet` grew with the square root of `h`, and is now wider. The draws of an `ARCHUncertaintySet` described one period around a centre over `h` periods, and now each draw is compounded. An `OrthogonalUncertaintySet` reads the residual block over the horizon. A set over a prior with no horizon does not move.
+
 **Entropy pooling and the calibration rules read one period.** The scenarios of a prior with a horizon describe one period. A `prior(...)` reference of an entropy pooling view, and each moment that a stage holds, now read the one-period image of the moments. Before, they read the moments over the horizon, so the solve raised, or moved the posterior by a large factor. A number in a view keeps its meaning. `RadialTailDecay` and the radius rules of a robust measure read the same image.
 
 **A factor attribution of a prior with a horizon describes one period.** Compounding is not additive, so the parts of a variance over `h` periods have no sum. `factor_attribution(w, pr)` takes the moments of `pr` to one period, and `ppy` scales the answer as before. The share of the residual no longer goes to zero with the horizon.

@@ -120,6 +120,8 @@ Under normal returns, the sample mean has a normal law, and the sample covarianc
 
 `shape` selects the shape of the set. `n_sim` sets the number of draws on each route that simulates. [`DeltaUncertaintySet`](@ref) fits a box with no sample, and [`ARCHUncertaintySet`](@ref) fits a set with no assumed law.
 
+When the prior result states a `horizon`, the set of the mean takes the error of the one-period mean through the compounding, as [`mean_error_scale`](@ref) states. The set of the covariance takes the Wishart law of the covariance over the horizon, at the observation count of one period. That covariance also depends on the mean, and the set leaves out the error of the mean in it. The error is small over a month. Over a year it is larger than the error that the set states, so use [`ARCHUncertaintySet`](@ref) for a covariance set over a long horizon.
+
 !!! warning
 
     `pdm` can make the covariance box wrong. It projects the lower bound and the upper bound to the nearest positive definite matrix, each on its own, and a projection moves the entries of its bound. The quantiles of the lower bound are often indefinite, so its projection often runs. The box then does not always hold the point estimate. With few observations, an entry of the lower bound can go above its entry of the upper bound. Such a box is empty, its worst case is unbounded, and an optimiser with an [`UncertaintySetVariance`](@ref) over it fails with the status `DUAL_INFEASIBLE`. A swap of the two entries does not repair the box, because the swapped interval starts at the quantile of the upper bound and excludes the point estimate.
@@ -403,12 +405,108 @@ function choose_scaling_parameter(ue::NormalUncertaintySet, pr::AbstractPriorRes
     return isnothing(ue.ens) ? moment_observation_count(pr, k) : ue.ens
 end
 """
+    horizon_mean_slope(horizon::Nothing, mu::VecNum) -> Nothing
+    horizon_mean_slope(horizon::Number, mu::VecNum) -> VecNum
+
+Gives the derivative of the mean over the horizon in the mean over one period.
+
+The mean over ``h`` periods is ``(1 + \\mu_{1})^{h} - 1``, so an estimation error of the one-period mean moves it by ``h (1 + \\mu_{1})^{h - 1}`` times the error. To first order in the means, the slope is ``h``.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+J_{i} &= h \\left(1 + \\mu_{h, i}\\right)^{(h - 1) / h}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``J_{i}``: Slope of asset ``i``.
+  - ``h``: The horizon, a number of periods.
+  - ``\\mu_{h, i}``: Mean of asset ``i`` over the horizon.
+
+# Arguments
+
+  - `horizon`: The horizon of the prior result, or `nothing`.
+  - `mu`: The mean of the prior result, over that horizon.
+
+# Validation
+
+  - With a `horizon`, the rules of [`assert_compoundable_mean`](@ref).
+
+# Returns
+
+  - `j::Option{<:VecNum}`: The slope of each asset, or `nothing` with no `horizon`.
+
+# Related
+
+  - [`mean_error_scale`](@ref)
+  - [`compounded_mean`](@ref)
+"""
+function horizon_mean_slope(::Nothing, ::VecNum)
+    return nothing
+end
+function horizon_mean_slope(horizon::Number, mu::VecNum)
+    assert_compoundable_mean(mu)
+    TE = eltype(mu)
+    h = convert(TE, horizon)
+    return h .* (one(TE) .+ mu) .^ ((h - one(TE)) / h)
+end
+"""
+    mean_error_scale(horizon::Nothing, mu::VecNum, sigma::MatNum) -> MatNum
+    mean_error_scale(horizon::Number, mu::VecNum, sigma::MatNum) -> MatNum
+
+Gives the matrix whose quotient by the count of the mean is the asymptotic covariance of the mean.
+
+With no `horizon` it is the covariance of the returns itself. With a `horizon`, the prior estimates the one-period mean from the sample and compounds it. The error of the estimate is then the one-period error times the slope of the compounding. Its covariance grows with the square of the horizon. The covariance over the horizon grows with the horizon alone, so it does not scale the error of the mean.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\mathbf{E} &= \\operatorname{diag}(\\boldsymbol{J}) \\, \\mathbf{\\Sigma}_{1} \\, \\operatorname{diag}(\\boldsymbol{J})\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\mathbf{E}``: The answer.
+  - ``\\boldsymbol{J}``: The slopes from [`horizon_mean_slope`](@ref).
+  - ``\\mathbf{\\Sigma}_{1}``: The one-period image of the covariance, from [`compounded_moments`](@ref).
+
+# Arguments
+
+  - `horizon`: The horizon of the prior result, or `nothing`.
+  - `mu`: The mean of the prior result.
+  - `sigma`: The covariance of the prior result.
+
+# Returns
+
+  - `E::MatNum`: The matrix, which is `sigma` itself with no `horizon`.
+
+# Related
+
+  - [`horizon_mean_slope`](@ref)
+  - [`mu_asymptotic_cov`](@ref)
+  - [`compounded_moments`](@ref)
+"""
+function mean_error_scale(::Nothing, ::VecNum, sigma::MatNum)
+    return sigma
+end
+function mean_error_scale(horizon::Number, mu::VecNum, sigma::MatNum)
+    k = one_period_exponent(CompoundedHorizonLift(), horizon)
+    j = horizon_mean_slope(horizon, mu)
+    _, sigma_1 = compounded_moments(mu, sigma, k)
+    return j .* sigma_1 .* transpose(j)
+end
+"""
     normal_sigma_scaling(ue::NormalUncertaintySet, pr::AbstractPriorResult, sigma::MatNum,
                          T_mu::Number, sigma_mu::MatNum) -> Tuple
 
 Returns the scaling parameter of the covariance half of a joint set, and the mean asymptotic covariance at that parameter.
 
-A joint method of [`ucs`](@ref) builds the mean half at the count of the mean, `T_mu`. The covariance half reads the count of the covariance from [`choose_scaling_parameter`](@ref), and its shape reads the mean asymptotic covariance at that count. The two counts differ when the mean estimator and the covariance estimator of the prior carry different weights. When they are equal, the function returns `sigma_mu` itself, so the usual case computes nothing again.
+A joint method of [`ucs`](@ref) builds the mean half at the count of the mean, `T_mu`. The covariance half reads the count of the covariance from [`choose_scaling_parameter`](@ref), and its shape reads the mean asymptotic covariance at that count. The two counts differ when the mean estimator and the covariance estimator of the prior carry different weights. When they are equal and the prior states no `horizon`, the function returns `sigma_mu` itself, so the usual case computes nothing again. With a `horizon`, the two halves scale with different powers of it, see [`mean_error_scale`](@ref).
 
 # Arguments
 
@@ -430,7 +528,11 @@ A joint method of [`ucs`](@ref) builds the mean half at the count of the mean, `
 function normal_sigma_scaling(ue::NormalUncertaintySet, pr::AbstractPriorResult,
                               sigma::MatNum, T_mu::Number, sigma_mu::MatNum)
     T = choose_scaling_parameter(ue, pr, 2)
-    return T == T_mu ? (T, sigma_mu) : (T, mu_asymptotic_cov(ue.pdm, sigma, T))
+    return if T == T_mu && isnothing(pr.horizon)
+        (T, sigma_mu)
+    else
+        (T, mu_asymptotic_cov(ue.pdm, sigma, T))
+    end
 end
 """
     mu_asymptotic_cov(pdm, sigma, T)
@@ -460,7 +562,7 @@ Where:
 # Arguments
 
   - `pdm`: Positive definite matrix estimator. `nothing` skips the repair.
-  - `sigma`: Point estimate of the covariance matrix.
+  - `sigma`: Point estimate of the covariance matrix. For the mean of a prior with a horizon, the matrix of [`mean_error_scale`](@ref).
   - `T`: Scaling parameter from [`choose_scaling_parameter`](@ref).
 
 # Returns
@@ -806,7 +908,7 @@ The returned `alpha` is half of `ue.alpha`, and the ellipsoidal route does not h
 # Algorithm
 
  1. Resolve the scaling parameter of moment `k` with [`choose_scaling_parameter`](@ref) to get `T`.
- 2. Build the mean asymptotic covariance with [`mu_asymptotic_cov`](@ref) to get `sigma_mu`.
+ 2. Build the mean asymptotic covariance with [`mu_asymptotic_cov`](@ref) to get `sigma_mu`, from [`mean_error_scale`](@ref) for the mean box and from `pr.sigma` for the covariance box.
  3. Halve `ue.alpha` to get `alpha`, the significance level of one tail.
  4. Return `T`, `sigma_mu` and `alpha` as a tuple.
 
@@ -830,7 +932,8 @@ The returned `alpha` is half of `ue.alpha`, and the ellipsoidal route does not h
 """
 function normal_box_preamble(ue::NormalUncertaintySet, pr::AbstractPriorResult, k::Integer)
     T = choose_scaling_parameter(ue, pr, k)
-    return T, mu_asymptotic_cov(ue.pdm, pr.sigma, T), ue.alpha * 0.5
+    scale = isone(k) ? mean_error_scale(pr.horizon, pr.mu, pr.sigma) : pr.sigma
+    return T, mu_asymptotic_cov(ue.pdm, scale, T), ue.alpha * 0.5
 end
 """
     normal_mu_error_sample(ue::NormalUncertaintySet, rng::Random.AbstractRNG, mu::VecNum,
@@ -1306,7 +1409,7 @@ function ucs(ue::NormalUncertaintySet{Nothing,
     (; mu, sigma) = prr
     N = size(prr.X, 2)
     T = choose_scaling_parameter(ue, prr, 1)
-    sigma_mu = mu_asymptotic_cov(ue.pdm, sigma, T)
+    sigma_mu = mu_asymptotic_cov(ue.pdm, mean_error_scale(prr.horizon, prr.mu, sigma), T)
     Ts, sigma_mu_s = normal_sigma_scaling(ue, prr, sigma, T, sigma_mu)
     rng = resolve_rng(ue.rng, ue.seed)
     X_mu = normal_mu_error_sample(ue, rng, mu, sigma_mu)
@@ -1392,7 +1495,7 @@ function ucs(ue::NormalUncertaintySet{Nothing,
     imsk, prr, _ = investable_ucs_reduction(pr, rd)
     sigma = prr.sigma
     T = choose_scaling_parameter(ue, prr, 1)
-    sigma_mu = mu_asymptotic_cov(ue.pdm, sigma, T)
+    sigma_mu = mu_asymptotic_cov(ue.pdm, mean_error_scale(prr.horizon, prr.mu, sigma), T)
     Ts, sigma_mu_s = normal_sigma_scaling(ue, prr, sigma, T, sigma_mu)
     sigma_sigma = normal_sigma_shape(ue, sigma_mu_s, sigma, Ts)
     mu_set, sigma_set = ellipsoidal_set(ue.shape, ue.alpha, nothing, sigma_mu,
@@ -1466,7 +1569,7 @@ function mu_ucs(ue::NormalUncertaintySet{Nothing,
     imsk, prr, _ = investable_ucs_reduction(pr, rd)
     (; mu, sigma) = prr
     T = choose_scaling_parameter(ue, prr, 1)
-    sigma_mu = mu_asymptotic_cov(ue.pdm, sigma, T)
+    sigma_mu = mu_asymptotic_cov(ue.pdm, mean_error_scale(prr.horizon, prr.mu, sigma), T)
     rng = resolve_rng(ue.rng, ue.seed)
     X_mu = normal_mu_error_sample(ue, rng, mu, sigma_mu)
     set = ellipsoidal_set(ue.shape, ue.alpha, X_mu, sigma_mu, MuUncertaintySetClass(),
@@ -1536,7 +1639,7 @@ function mu_ucs(ue::NormalUncertaintySet{Nothing,
     imsk, prr, _ = investable_ucs_reduction(pr, rd)
     sigma = prr.sigma
     T = choose_scaling_parameter(ue, prr, 1)
-    sigma_mu = mu_asymptotic_cov(ue.pdm, sigma, T)
+    sigma_mu = mu_asymptotic_cov(ue.pdm, mean_error_scale(prr.horizon, prr.mu, sigma), T)
     set = ellipsoidal_set(ue.shape, ue.alpha, nothing, sigma_mu, MuUncertaintySetClass(),
                           prr.mu)
     return expand_investable_ucs(set, imsk, pr)
@@ -1755,7 +1858,7 @@ function ucs(ue::NormalUncertaintySet{Nothing,
     (; mu, sigma) = prr
     N = size(prr.X, 2)
     T = choose_scaling_parameter(ue, prr, 1)
-    sigma_mu = mu_asymptotic_cov(ue.pdm, sigma, T)
+    sigma_mu = mu_asymptotic_cov(ue.pdm, mean_error_scale(prr.horizon, prr.mu, sigma), T)
     Ts, sigma_mu_s = normal_sigma_scaling(ue, prr, sigma, T, sigma_mu)
     rng = resolve_rng(ue.rng, ue.seed)
     X_mu = normal_mu_error_sample(ue, rng, mu, sigma_mu)
@@ -1826,7 +1929,7 @@ function ucs(ue::NormalUncertaintySet{Nothing,
     imsk, prr, _ = investable_ucs_reduction(pr, rd)
     sigma = prr.sigma
     T = choose_scaling_parameter(ue, prr, 1)
-    sigma_mu = mu_asymptotic_cov(ue.pdm, sigma, T)
+    sigma_mu = mu_asymptotic_cov(ue.pdm, mean_error_scale(prr.horizon, prr.mu, sigma), T)
     Ts, sigma_mu_s = normal_sigma_scaling(ue, prr, sigma, T, sigma_mu)
     sigma_sigma = normal_sigma_shape(ue, sigma_mu_s, sigma, Ts)
     mu_set, sigma_set = norm_ball_set(ue.shape, ue.alpha, nothing, sigma_mu,
@@ -1890,7 +1993,7 @@ function mu_ucs(ue::NormalUncertaintySet{Nothing,
     imsk, prr, _ = investable_ucs_reduction(pr, rd)
     (; mu, sigma) = prr
     T = choose_scaling_parameter(ue, prr, 1)
-    sigma_mu = mu_asymptotic_cov(ue.pdm, sigma, T)
+    sigma_mu = mu_asymptotic_cov(ue.pdm, mean_error_scale(prr.horizon, prr.mu, sigma), T)
     rng = resolve_rng(ue.rng, ue.seed)
     X_mu = normal_mu_error_sample(ue, rng, mu, sigma_mu)
     set = norm_ball_set(ue.shape, ue.alpha, X_mu, sigma_mu, MuUncertaintySetClass(), prr.mu)
@@ -1949,7 +2052,7 @@ function mu_ucs(ue::NormalUncertaintySet{Nothing,
     imsk, prr, _ = investable_ucs_reduction(pr, rd)
     sigma = prr.sigma
     T = choose_scaling_parameter(ue, prr, 1)
-    sigma_mu = mu_asymptotic_cov(ue.pdm, sigma, T)
+    sigma_mu = mu_asymptotic_cov(ue.pdm, mean_error_scale(prr.horizon, prr.mu, sigma), T)
     set = norm_ball_set(ue.shape, ue.alpha, nothing, sigma_mu, MuUncertaintySetClass(),
                         prr.mu)
     return expand_investable_ucs(set, imsk, pr)
