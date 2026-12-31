@@ -594,3 +594,47 @@ A horizon of one keeps every bit. `summary.ppy` of a book is the number of windo
 The field `tol` of `QuadratureSumDraws` moves into `ToleranceNodeCount(; tol = eps)`, the default of the
 field `nodes`. It takes the least count whose bound holds at `tol`, as before. A caller states a count,
 a rule with another tolerance, or a function of the largest angle.
+
+## Amendment (2026-12-31): the target decides no weight, no tail and no start (#3250, #3251)
+
+The target of a date is the return after it. Which targets will be missing is not known at the
+date, so nothing that the forecast states can depend on it. Three rules of this ADR read the
+targets, and each one changes.
+
+**The book and the tails read the forecast alone**
+([#3250](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3250)).
+`forecast_portfolio_weights` builds the book of a date from each asset with a finite forecast, on
+the universe that the pairing wrote into it. Before, an asset also needed a finite target, so it
+left the book before a delisting, and the other weights were scaled again to 200 % gross. On 1000
+dates and 50 assets with 2 % of the returns missing at random, that added 13 % to the mean turnover
+of the `:rank` book. `forecast_quantile_spread` cuts its tails from the same assets.
+
+- A held asset with no target adds zero to the return of the date. That is the rule of a Held Gap in
+  the net returns, `filter_held_gaps`. The alternative is to scale the other weights again, which is
+  the defect.
+- The mean of a tail reads the targets that exist, and a tail with none gives `NaN`. A spread is a
+  difference of two means and not a book, so a missing target is no zero there.
+- `min_count` still counts the scored pairs, for the book, the spread and the coefficients alike.
+- The amendment of 2026-09-29 carries the book over a date with no scorable asset. It now holds only
+  where no forecast is finite. A date with forecasts and no target is a rebalance, and it gets the book
+  of its forecasts.
+
+The coefficients, the coverage and the calibration are statistics of pairs, and they do not change.
+
+The two rules agree at each date where no held asset lacks a target. The gapped summary of `test_08x`
+holds dates where one does. A hand computation pins its book and spread columns, and the stored
+literals pin its columns of pairs.
+
+**The dates start at the first forecast**
+([#3251](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3251), ruled by the maintainer
+on 2026-12-30). The decision *The evaluation dates bound the sample* started them at the first
+observation with a pair. With `step > 1`, one missing row of targets at the start then moved each
+date, and two evaluations that differ in that row could share no date. The start is now the first
+observation with a finite forecast, and the end stays the last observation with a pair. A date at the
+start with no target gives `NaN` and is a silenced date, as an inner one is. At `step = 1` an
+evaluation gains only such dates.
+
+An evaluation in which no date has a pair raises, as before. With `step > 1` that includes a sample
+whose pairs all lie between two dates, and the message names the smaller step that reaches them. A
+grid of `NaN` alone was rejected, because every statistic above it would then be empty or raise with
+no word about the cause.
