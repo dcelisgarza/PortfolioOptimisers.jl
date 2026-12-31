@@ -686,7 +686,7 @@ function assert_subgrouped_constraint_width(sgc::LinearConstraint, smt::MatNum):
             continue
         end
         @argcheck(size(half.A, 2) == G,
-                  DimensionMismatch("the sub-grouped cardinality constraint is written over $(size(half.A, 2)) sub-groups, but its selection matrix has $G rows, one for each sub-group"))
+                  DimensionMismatch("the sub-grouped cardinality constraint is written over $(size(half.A, 2)) sub-groups, but its selection matrix has $G rows, one for each sub-group. A cluster or a fold can remove a sub-group, and a precomputed constraint cannot follow it: state it as a LinearConstraintEstimator whose `key` lists the sub-groups, such as `key = \"ux_sector\"`"))
     end
     return nothing
 end

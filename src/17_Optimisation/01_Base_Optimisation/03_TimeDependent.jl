@@ -415,27 +415,57 @@ Returns the names of the fields of `opt` whose type can hold a [`TimeDependent`]
                                        VecOptE_Opt_TD}) !== Union{})
     return :($fns)
 end
-function port_opt_view(td::TimeDependent, i, args...)
+"""
+    map_schedule_values(f, td::TimeDependent) -> TimeDependent
+
+Applies the view `f` to each value that a schedule states.
+
+A function schedule keeps its function, because it reads the sliced universe from the field `rd` of its context. The constant function `Returns(x)` reads no context, so `f` applies to its value `x`.
+
+# Algorithm
+
+ 1. When `td.val` is a vector, apply `f` to each entry. When it is a constant function `Returns(x)`, apply `f` to `x`.
+ 2. When `td.default` is not [`NoDefault`](@ref), apply `f` to it too.
+ 3. Return a new schedule with these values and the same `bind`, see [`rebuild_struct`](@ref).
+
+# Arguments
+
+  - `f`: The view of one value.
+  - `td`: The schedule.
+
+# Returns
+
+  - `td::TimeDependent`: The new schedule.
+
+# Related
+
+  - [`TimeDependent`](@ref)
+  - [`port_opt_view`](@ref)
+  - [`nothing_scalar_array_view`](@ref)
+  - [`subgroup_threshold_view`](@ref)
+"""
+function map_schedule_values(f, td::TimeDependent)
     v = td.val
     if isa(v, AbstractVector)
-        v = [port_opt_view(x, i, args...) for x in v]
+        v = [f(x) for x in v]
     elseif isa(v, Base.Returns)
-        v = Returns(port_opt_view(v.value, i, args...))
+        v = Returns(f(v.value))
     end
-    return rebuild_struct(td, (; val = v, default = port_opt_view(td.default, i, args...)))
+    d = td.default
+    return rebuild_struct(td, (; val = v, default = isa(d, NoDefault) ? d : f(d)))
+end
+function port_opt_view(td::TimeDependent, i, args...)
+    return map_schedule_values(x -> port_opt_view(x, i, args...), td)
+end
+function subgroup_threshold_view(td::TimeDependent, sets::UniverseSets, vsets::UniverseSets)
+    return map_schedule_values(x -> subgroup_threshold_view(x, sets, vsets), td)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Slices a [`TimeDependent`](@ref) schedule of scalar or array values, such as warm starts or initial weights, to the asset indices `i`.
 
-A function schedule is not sliced, because it reads the sliced universe from the field `rd` of its context. The constant function `Returns(x)` reads no context, so its value `x` is sliced.
-
-# Algorithm
-
- 1. When `td.val` is a vector, slice each entry with `nothing_scalar_array_view`. When it is a constant function `Returns(x)`, slice `x`.
- 2. When `td.default` is not [`NoDefault`](@ref), slice it too.
- 3. Return a new schedule with the sliced values and the same `bind`, see [`rebuild_struct`](@ref).
+[`map_schedule_values`](@ref) slices the entries of a vector schedule, the value of a constant function and the default, and it keeps each other function.
 
 # Related
 
@@ -443,17 +473,7 @@ A function schedule is not sliced, because it reads the sliced universe from the
   - [`port_opt_view`](@ref)
 """
 function nothing_scalar_array_view(td::TimeDependent, i)
-    v = td.val
-    if isa(v, AbstractVector)
-        v = [nothing_scalar_array_view(x, i) for x in v]
-    elseif isa(v, Base.Returns)
-        v = Returns(nothing_scalar_array_view(v.value, i))
-    end
-    d = td.default
-    if !isa(d, NoDefault)
-        d = nothing_scalar_array_view(d, i)
-    end
-    return rebuild_struct(td, (; val = v, default = d))
+    return map_schedule_values(x -> nothing_scalar_array_view(x, i), td)
 end
 """
     inner_fold_fields(opt)

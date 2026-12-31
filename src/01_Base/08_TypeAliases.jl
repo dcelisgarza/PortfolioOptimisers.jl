@@ -511,6 +511,19 @@ Alias for an abstract vector of strings.
 """
 const VecStr = AbstractVector{<:AbstractString}
 """
+    const VecStr_TupStr = Union{VecStr, Tuple{Vararg{AbstractString}}}
+
+Alias for a list of names that a caller writes as a vector or as a tuple.
+
+A group of a [`UniverseSets`](@ref) is such a list, and so is the list that the `key` of an estimator states. The library keeps the form of the caller.
+
+# Related
+
+  - [`VecStr`](@ref)
+  - [`UniverseSets`](@ref)
+"""
+const VecStr_TupStr = Union{VecStr, Tuple{Vararg{AbstractString}}}
+"""
     const VecPair = AbstractVector{<:Pair}
 
 Alias for an abstract vector of pairs.

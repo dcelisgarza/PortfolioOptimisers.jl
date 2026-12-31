@@ -649,7 +649,7 @@ Where:
 function replace_coprior_views(res::ParsingResult, pr::AbstractPriorResult,
                                sets::UniverseSets, key::Symbol; strict::Bool = false,
                                ledger::Option{<:AbstractVector} = nothing)
-    nx = sets.dict[sets.xkey]
+    nx = names_vector(sets.dict[sets.xkey])
     variables, coeffs = res.vars, res.coef
     jk_idx = Vector{Union{Tuple{Int, Int}, Tuple{Vector{Int}, Vector{Int}}}}(undef, 0)
     idx_rm = Vector{Int}(undef, 0)

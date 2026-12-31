@@ -5384,3 +5384,59 @@ sum(risk_contribution(r, fill(1 / 3, 3), X))
 | 0 | 1.0067 | 1.0100 | 1.0067 |
 
 Assets of equal weight now share the radius in proportion to their mean gross returns. The risk itself and the weights of an optimisation do not move. A portfolio at which the measure has a gradient keeps its contributions, to the rounding of the finite difference.
+
+## From v0.85.6 to v0.85.7
+
+### [Upper bounds that hold the budget up to rounding](@id migration-next-caps-that-hold-the-budget)
+
+Six upper bounds of `1 / 6` sum to `0.9999999999999999`. The weight finalisers now read such a sum as equal to a budget of one.
+
+**Numbers that move with no error.** An [`IterativeWeightFinaliser`](@ref), the default finaliser, keeps the ratios of the weights, so a weight of zero stays zero. When the upper bounds of the other weights were the whole budget, the rounding made it return the Euclidean projection, which gave a part of the budget to the zero.
+
+```julia
+wb = WeightBounds(; lb = 0.0, ub = [fill(1 / 6, 6); 1.0])
+w = [0.05, 0.15, 0.2, 0.2, 0.2, 0.2, 0.0]
+PortfolioOptimisers.opt_weight_bounds(IterativeWeightFinaliser(), wb, w)
+```
+
+The last weight is now `0`, and it was `0.0583`. An [`EntropicWeightFinaliser`](@ref) already gave `0`.
+
+A mix of books moves too, when a member has such upper bounds and assets with a risk of exactly zero. The mix now reads the inverse risks of the zeros of that member. In the test of this change, two zeros with the inverse risks 1 and 3 share a rest of `0.4` as `0.1` and `0.3`. Each of them had `0.2`.
+
+Upper bounds that leave room, or that do not reach the budget, give the same numbers as before.
+
+### [A name under a `key` is an entry of that list first](@id migration-next-names-under-a-key)
+
+The `key` of a [`LinearConstraintEstimator`](@ref) names the list that the names of a row resolve against. An entry of that list now wins over a group of the same name. A [`ThresholdEstimator`](@ref) already read its names so, and a Black-Litterman view with a `key` now does so too. A constraint on a [`DependencySpace`](@ref) that states a `key` follows the same rule.
+
+```julia
+sets = UniverseSets(;
+                    dict = Dict("nx" => ["AAPL", "MSFT", "JPM"],
+                                "nx_sector" => ["Tech", "Tech", "Fin"],
+                                "Tech" => ["AAPL", "MSFT"]))
+linear_constraints(LinearConstraintEstimator(; val = "Tech <= 0.3", key = "nx_sector"), sets)
+```
+
+The row is `[1 1 0]`, the assets of the sector `Tech`. Before, `Tech` became the names `AAPL + MSFT`, which are not in the list `nx_sector`. The row was dropped with a warning, or the call raised an `ArgumentError` under `strict = true`.
+
+The same holds for a row over the sectors themselves, which `key = "ux_sector"` states. With `"ux_sector" => ["Tech", "Fin"]` in `dict`, the constraint `"Tech + Fin <= 1"` of `sgcarde` allows one held sector.
+
+**Numbers that move with no error.** When the group holds entries of the list, the row named those entries. With `"Tech" => ["Fin"]`, the call above limited the assets of `Fin`, and it now limits those of `Tech`. To limit the members of such a group, give the group a name that is not in the list.
+
+A row with no `key` gives the same numbers as before.
+
+### [An equality view on a value at risk](@id migration-next-var-view-equality)
+
+A [`ValueatRiskView`](@ref) with `==` now states its two bounds when an observation of the asset is exactly at the target. The mass of the losses above the target is at most `alpha`, and the mass of the losses at or above it is at least `alpha`. Before, the second mass was exactly `alpha`, which a value at risk does not need. This reaches [`EntropyPoolingPrior`](@ref) and [`MeucciEntropyPoolingPrior`](@ref).
+
+**Numbers that move with no error.** A reference to the prior is always the loss of one observation. The view below asks for the value that the prior has, and it now keeps the prior.
+
+```julia
+views = LinearConstraintEstimator(; val = "A == prior(A)")
+var_views = ValueatRiskView(; views = views, alpha = 0.05)
+prior(EntropyPoolingPrior(; sets, var_views), rd)
+```
+
+The posterior moved before. With 250 continuous returns the change was small, 249.99 effective scenarios. With returns on a grid of 1 %, the same view gave 206 effective scenarios, and it moved the value at risk from 1 % to zero.
+
+A view whose target is between two observed losses gives the same numbers as before, and so does each view with `>=`.

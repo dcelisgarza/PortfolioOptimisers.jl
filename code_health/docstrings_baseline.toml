@@ -223,7 +223,7 @@ commit = "b0bd54d7d67"
 "src/08_Phylogeny/14_SpectralSeriation.jl" = { long_sentence = 10, modal = 2, so_opener = 3, private_word = 1, summary_link = 2, summary_long = 1, words = 2267 }
 "src/09_ConstraintGeneration/01_Base_ConstraintGeneration.jl" = { long_paragraph = 2, so_opener = 3, words = 1465 }
 "src/09_ConstraintGeneration/02_LinearConstraintGeneration_a.jl" = { long_sentence = 51, modal = 3, so_opener = 1, rationale = 2, private_word = 6, notjust = 1, words = 8932 }
-"src/09_ConstraintGeneration/02_LinearConstraintGeneration_b.jl" = { long_sentence = 18, long_paragraph = 1, modal = 2, semicolon = 1, rationale = 4, words = 6937 }
+"src/09_ConstraintGeneration/02_LinearConstraintGeneration_b.jl" = { long_sentence = 16, long_paragraph = 1, modal = 2, semicolon = 1, rationale = 4, words = 6504 }
 "src/09_ConstraintGeneration/03_RiskBudgetConstraintGeneration.jl" = { long_sentence = 1, so_opener = 2, rationale = 1, words = 1896 }
 "src/09_ConstraintGeneration/04_PhylogenyConstraintGeneration.jl" = { long_sentence = 4, modal = 1, so_opener = 5, summary_long = 1, words = 3294 }
 "src/09_ConstraintGeneration/05_WeightBoundsConstraintGeneration.jl" = { long_sentence = 5, modal = 2, so_opener = 2, private_word = 1, words = 2455 }
@@ -366,7 +366,7 @@ commit = "b0bd54d7d67"
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/11_TrackingErrorConstraints.jl" = { long_sentence = 3, words = 590 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/12_RegularisationConstraints.jl" = { long_sentence = 14, long_paragraph = 1, modal = 2, so_opener = 2, private_word = 16, summary_link = 2, words = 3250 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/13_WeightNormConstraints.jl" = { long_sentence = 5, long_paragraph = 2, so_opener = 1, private_word = 3, fancy_is = 1, words = 1272 }
-"src/17_Optimisation/05_JuMP/02_JuMPConstraints/14_ConstraintBlock.jl" = { long_sentence = 22, long_paragraph = 2, so_opener = 10, summary_link = 1, summary_long = 1, related_unlinked = 1, words = 4978 }
+"src/17_Optimisation/05_JuMP/02_JuMPConstraints/14_ConstraintBlock.jl" = { long_sentence = 21, long_paragraph = 2, so_opener = 10, summary_link = 1, summary_long = 1, related_unlinked = 1, words = 4992 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/15_ConcentrationConstraints.jl" = { long_sentence = 3, so_opener = 1, words = 615 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/16_BigMConstant.jl" = { long_sentence = 7, long_paragraph = 1, words = 3284 }
 "src/17_Optimisation/05_JuMP/03_JuMPOptimiser_a.jl" = { long_sentence = 15, so_opener = 8, private_word = 1, summary_long = 1, words = 2708 }
