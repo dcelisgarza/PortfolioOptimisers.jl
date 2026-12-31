@@ -304,14 +304,14 @@ commit = "391be5e"
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/01_EntropyPoolingAlgorithms.jl" = { lines = 23, misses = 0 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/02_EntropyPoolingMeanViews.jl" = { lines = 185, misses = 0 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/03_EntropyPoolingViewTypes.jl" = { lines = 63, misses = 0 }
-"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/04_EntropyPoolingSolvers.jl" = { lines = 162, misses = 0 }
+"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/04_EntropyPoolingSolvers.jl" = { lines = 259, misses = 0 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/05_EntropyPoolingMomentViews.jl" = { lines = 237, misses = 0 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/06_EntropyPoolingTailViewSolve.jl" = { lines = 122, misses = 0 }
 "src/10_Prior/06_EntropyPooling/02_MeucciEntropyPoolingPrior.jl" = { lines = 180, misses = 0 }
 "src/10_Prior/06_EntropyPooling/03_EntropyPoolingPrior_a.jl" = { lines = 285, misses = 0 }
 "src/10_Prior/06_EntropyPooling/03_EntropyPoolingPrior_b.jl" = { lines = 276, misses = 0 }
 "src/10_Prior/06_EntropyPooling/03_EntropyPoolingPrior_c.jl" = { lines = 226, misses = 0 }
-"src/10_Prior/06_EntropyPooling/04_ConditionalValueatRiskViewSearch.jl" = { lines = 262, misses = 0 }
+"src/10_Prior/06_EntropyPooling/04_ConditionalValueatRiskViewSearch.jl" = { lines = 267, misses = 0 }
 "src/10_Prior/07_OpinionPoolingPrior.jl" = { lines = 108, misses = 0 }
 "src/10_Prior/08_HighOrderFactorPriorEstimator.jl" = { lines = 173, misses = 0 }
 "src/10_Prior/09_AssetPanelEstimators.jl" = { lines = 60, misses = 0 }
