@@ -3712,7 +3712,7 @@ Plot the cumulative return of the books a Return Forecast states on its own: bot
 
 The figure draws [`cumulative_returns`](@ref) of the return series of [`forecast_portfolio`](@ref): their running sum, or their running product when `compound` is `true`. Each entry of the series is the mean return of a forward window. A date adds [`forecast_path_span`](@ref) times its entry, which counts no return twice. It computes nothing else of its own. The reference line of the vector method is the break-even level: zero for a running sum, and one under `compound`. The package extension `PortfolioOptimisersPlotsExt` implements the methods, and it loads after `using StatsPlots`.
 
-Both books are centred and rescaled to the same gross exposure, so the two series are read against each other and against the same series of another forecast. An evaluation date whose cross-section carried no book is held flat, which is what [`plot_factor_cumulative_returns`](@ref) does to an absent factor return.
+Both books are centred and rescaled to the same gross exposure, so the two series are read against each other and against the same series of another forecast. An evaluation date with no book return is held flat, which is what [`plot_factor_cumulative_returns`](@ref) does to an absent factor return.
 
 The vector method is the comparison, for the reason [`plot_forecast_cumulative_ic`](@ref) states: one series per evaluation on the dates the evaluations share, a zero reference line, and a refusal of evaluations that are not comparable with [`forecast_summary_assert_comparable`](@ref). One book is drawn, named by `book`, so that a figure of four forecasts carries four series and not eight.
 

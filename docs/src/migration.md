@@ -5455,8 +5455,82 @@ A view whose target is between two observed losses gives the same numbers as bef
 
 **A regime-adjusted covariance can have another multiplier under `DependentColumnDrop`.** Under the default `regime_target = PortfolioTarget()`, the multiplier depends on the basis of the factor returns, and thus on the dropped factor. Write `regime_target = MahalanobisTarget()` in the covariance of `pe` for a multiplier that does not depend on it. It is one number when the fit drops the same factor at every observation, and the dropped member of a constrained family does not change it either. When the dropped factor changes with time, the multiplier can still differ.
 
-**`DependentColumnDrop` drops the later of two factors that tie.** Before, rounding chose one of them at each observation.
+**`DependentColumnDrop` drops the later of two factors that tie.** Before, rounding chose one of them at each observation. It also drops a factor that almost depends on the kept ones, when another factor can take its place. Before, a large unit kept that factor.
 
 **A holiday does not change a benchmark weight.** Before, a `CrossSectionalFactorPrior` gave a benchmark weight of zero to an asset with a missing return. Now an active asset with a missing return keeps the membership of its last row with a return. When every asset of an industry or a country had a holiday, the fit raised, or the factor returns of the next day were wrong. Now the next day has the factor returns of a panel with no gap. An exposure that reads the benchmark weights also moves, by a small amount, on a row with a missing return. To exclude an asset from the benchmark on its holiday, set the estimation mask to `false` at its last row with a return.
 
 **The split of a return forecast follows `unseen`.** Before, when no asset of an industry had a forecast, the factor mean, the resolved `lambda` and the expected returns depended on the member that the family drops. Now the split applies the rule `unseen` of the prior, as the factor regression does. Under the default `ZeroUnseenMember` that industry gets a coefficient of zero. Write `unseen = SolvedUnseenMember()` for the answer of before.
+
+## From v0.86.0 to v0.86.1
+
+### [The book and the dates of a forecast evaluation](@id migration-next-forecast-evaluation-dates)
+
+**A missing target moves no weight.** [`forecast_portfolio`](@ref) builds the book of a date from each asset with a finite forecast. Before, the book also needed a finite target. The target is the return after the date, so an asset left the book because a future return was missing, for example before a delisting. The other weights grew, and the turnover held two trades that no forecast asked for. No call changes. These figures move when an asset has a forecast and no target at an evaluation date:
+
+| Figure | Now |
+| --- | --- |
+| `w` and `turnover` of [`forecast_portfolio`](@ref) | No weight depends on the targets. A forecast that never changes makes no trade. The turnover stays `NaN` at a date with no return. |
+| `ret` of [`forecast_portfolio`](@ref) | A held asset with no target adds zero, as a held asset with a missing return does in the net returns of a portfolio. |
+| `spread` of [`forecast_quantile_spread`](@ref) | The forecasts alone choose the two tails. Each mean reads the targets that exist. A tail with no target gives `NaN`. |
+| A date with forecasts and no target | It gets the book of its forecasts. Before, it kept the book of the date before it. Its return stays `NaN`. |
+
+The book columns of [`forecast_evaluation_summary`](@ref), [`forecast_holding_period`](@ref) and [`forecast_decay`](@ref) move in the same way, and so do the figures that draw them. `min_count` still counts the assets with a forecast and a target. The information coefficients, the coverage and the calibration do not move. On 1000 dates and 50 assets with 2 % of the returns missing at random, the mean turnover of the `:rank` book was 0.696, and it is now 0.614, the value with no missing return.
+
+**A missing target at the start moves no evaluation date.** The dates of [`forecast_evaluation`](@ref) start at the first observation with a finite forecast. Before, they started at the first observation with a forecast and a target. With `step > 1`, one missing row of targets at the start then moved each date. Now the first date stays, and its statistics are `NaN`, as they are at an inner date with no target. The end is the last observation that the evaluation can score, as before.
+
+- Only an evaluation whose first forecast has no target for any asset moves. With `step = 1` it gains only the dates at the start that have no target.
+- Such a date has a coverage of zero, so it lowers `mean_coverage`, and `n_silenced` counts it. `mean_coverage_scored` leaves it out.
+- [`forecast_evaluation`](@ref) raises an [`IsEmptyError`](@ref) when no date has an asset with a forecast and a target. That can occur with `step > 1`, when each pair is between two dates. Write a smaller `step`, or drop the first rows of the two matrices, for the dates of before.
+
+## From v0.86.1 to v0.87.0
+
+### [The conditional value at risk views hold at every scale](@id migration-next-cvar-view-search)
+
+[`MeucciEntropyPoolingPrior`](@ref) searches for the value at risk of each view on a conditional value at risk. The search now works in units of the worst loss of each asset, and it is a [`ConditionalValueatRiskNewtonEntropyPooling`](@ref) by default. Before, the stopping rule was an absolute number in the unit of the returns. A set of two views on the returns of a bond, a thousand times smaller than those of a stock, could miss a target by 10 % with no error.
+
+#### Numbers that move with no error
+
+- **Two or more views** now hold within about `1e-7` of the worst loss of the asset, and most missed by `1e-5` before. When a view lowers the conditional value at risk, more than one posterior can meet it. The search now compares them, so the posterior can have a smaller divergence than before. In a staged fit it also counts the penalty of the fixed rows.
+- **One view** moves by about the same small amount. It moves by more when the old search returned a posterior that was not the nearest one to the prior.
+- **Each other view of either entropy pooling prior** can move. Each row now has a norm of its own. Before, one norm divided the rows of a call, and a variance view on a bond beside one on a stock could miss by 24 %.
+- **An inequality view that the other views hold at equality** now holds within about `1e-8`. One example is `"A + B >= 0.0033"` beside `"A == 0.0012"` and `"B == 0.0021"`, and another is `"A >= 0.01"` beside `"A <= 0.01"`. Before, an [`OptimEntropyPooling`](@ref) could miss such views with no error, and a solve could take more than a second.
+- **A staged fit with views on more than two kinds of moment** moves by more. A later stage holds the moments of the earlier stages with a penalty of weight `slack_pen`, and that weight now applies to each row over its own norm. On 12 simulated panels with mean, variance and correlation views and the default `OptimEntropyPooling`, the variance views missed their targets by 1 % to 7 % before, and by at most 0.03 % now. The weights moved by at most 5 % in total. When the fixed moments and the views cannot all hold, the penalty shares the miss between the rows in another way than before.
+
+The old searches stay. For one view and for more views, they are:
+
+```julia
+using PortfolioOptimisers: Optim
+
+MeucciEntropyPoolingPrior(; sets, cvar_views,
+                          ds_opt = ConditionalValueatRiskEntropyPooling(),
+                          dm_opt = OptimEntropyPooling(;
+                                                       args = (Optim.Fminbox(),
+                                                               Optim.Options(;
+                                                                             outer_x_abstol = 1e-4,
+                                                                             x_abstol = 1e-4))))
+```
+
+The rule of `on_infeasible` reads their posterior too. On 134 random sets of two or three views, this `dm_opt` missed a target by more than the default `tol` in 20, by up to 1.2 % of the worst loss. Such a set now raises.
+
+#### Calls that now raise
+
+- **Views that the search does not meet together** raise an `ErrorException`, also when the search itself ends with success. Before, the estimator returned a posterior that missed them. To get the posterior at the largest share of the way to the targets, with a warning, set the new field `on_infeasible`:
+
+  ```julia
+  MeucciEntropyPoolingPrior(; sets, cvar_views, on_infeasible = TargetLineFallback())
+  ```
+
+  To accept a larger miss, for example with a loose `opt`, give the rule a tolerance, as a fraction of the worst loss: `InfeasibleViewRefusal(; tol = 1e-3)`.
+- **A view set of any family that no posterior meets** raises an `ErrorException` under an [`OptimEntropyPooling`](@ref) when a value of the dual proves it. Before, the solve ran on, and it could return a posterior with almost all of its mass on a few observations. This includes views that state one fact two times with rounded numbers of the caller, such as `"A == 0.0123"`, `"B == 0.0211"` and `"A + B == 0.0335"`. Remove the view that the others already give, or give the exact sum. The rounding of `Float32` returns alone does not raise.
+
+#### The fields that limit the search
+
+Every count of the new search is a field of [`ConditionalValueatRiskNewtonEntropyPooling`](@ref): `max_iters`, `start_iters` and `starts` for the solves and the starts, `max_halvings` for a step that goes away from the views, and `neighbours` for the losses that the search tries beside a solution. The stopping rule of each inner solve stays in the `args` of `opt`.
+
+#### The unit of `dm_opt`
+
+The variable of the search of an [`OptimEntropyPooling`](@ref) in `dm_opt` is now the value at risk over the worst loss of the asset. So an absolute tolerance of its `Optim.Options`, such as `x_abstol`, is a fraction of that loss. To keep the old meaning, divide the tolerance by the worst loss. A tolerance of the `ds_opt` search has the same unit.
+
+#### The order of the fields
+
+`MeucciEntropyPoolingPrior` has the new field `on_infeasible` between `opt` and `diagnose`. A call with keywords does not change. A call with positional arguments needs the new argument.

@@ -2,7 +2,7 @@
 #
 # Gate stamps, and the push guard that reads them.
 #
-#     code_health/gate_stamp.sh record <gate>...        a gate measured the tree on the current base
+#     code_health/gate_stamp.sh record <gate>...        a gate passed on the tree of the current base
 #     code_health/gate_stamp.sh list                    the stamps and waivers of this worktree
 #     code_health/gate_stamp.sh drop <gate>...          forget a stamp that does not bear on the push
 #     code_health/gate_stamp.sh waive <gate> <reason>   push without a required gate, for a reason
@@ -64,9 +64,11 @@
 #     reads as a miss (#1912, ADR 0082). A line that no test can reach carries a Coverage
 #     Exemption, and `waive coverage <reason>` names it.
 #
-# `code_health/CodeHealth.jl` records every check and refresh of the gate scripts, and
-# `test/run_files.jl` records every test file it runs. `docs/doctest_files.jl` records
-# `doctest-files` for a scoped run and `doctest` for the full run of `--all`.
+# A stamp states a green run. `code_health/CodeHealth.jl` records a green check of a gate script,
+# and a refresh whose written file verifies green. `test/run_files.jl` records a test file that ran
+# green, and `docs/doctest_files.jl` records `doctest-files` for a green scoped run and `doctest`
+# for a green full run of `--all`. A red run, a refused refresh and a refresh whose file verifies
+# red record none.
 #
 # Stamps live in the git directory of the worktree, so each worktree has its own and none is
 # committed. The guard acts in each checkout. The checkout of the maintainer records and checks

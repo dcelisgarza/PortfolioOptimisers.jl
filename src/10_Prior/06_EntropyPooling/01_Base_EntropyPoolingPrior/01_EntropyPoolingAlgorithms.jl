@@ -168,7 +168,9 @@ $(DocStringExtensions.TYPEDEF)
 
 Finds with a root finder the value at risk level that meets one conditional value-at-risk view.
 
-With this optimiser, [`MeucciEntropyPoolingPrior`](@ref) writes no CVaR constraint for a view below the worst loss of its asset. It searches for the level instead. For each candidate level, it makes the positive-part rows again, solves the full entropy pooling problem again, and reads the tail mass of the posterior. This type holds the arguments of the [`Roots.jl`](https://juliamath.github.io/Roots.jl/stable/) call that does the search. A group of more than one searched CVaR view uses the [`OptimEntropyPooling`](@ref) of the `dm_opt` field instead. A view at the worst loss is one linear row, and it needs no search.
+Give it to the `ds_opt` field of [`MeucciEntropyPoolingPrior`](@ref). The default of that field, a [`ConditionalValueatRiskNewtonEntropyPooling`](@ref), needs fewer solves.
+
+With either one, the estimator writes no CVaR constraint for a view below the worst loss of its asset. It searches for the level instead. For each candidate level, it makes the positive-part rows again, solves the full entropy pooling problem again, and reads the tail mass of the posterior. This type holds the arguments of the [`Roots.jl`](https://juliamath.github.io/Roots.jl/stable/) call that does the search. A group of more than one searched CVaR view uses the search of the `dm_opt` field instead. A view at the worst loss is one linear row, and it needs no search.
 
 # Fields
 
@@ -195,6 +197,7 @@ ConditionalValueatRiskEntropyPooling
 # Related
 
   - [`AbstractEntropyPoolingOptimiser`](@ref)
+  - [`ConditionalValueatRiskNewtonEntropyPooling`](@ref)
   - [`OptimEntropyPooling`](@ref)
   - [`JuMPEntropyPooling`](@ref)
   - [`MeucciEntropyPoolingPrior`](@ref)
@@ -230,15 +233,15 @@ The dual problem has one variable for each constraint, not one for each observat
 
 This optimiser uses [`Optim.jl`](https://julianlsolvers.github.io/Optim.jl/stable/) and accepts both optimisation algorithms. [meucci2008](@citet) maximises the dual function. The library minimises the negative of the dual function, and adds a box on the dual variables of the fixed equality rows, which [meucci2008](@citet) does not have.
 
-This optimiser raises no error for an infeasible view set. [`entropy_pooling`](@ref) states the cause, and the three signs that show an infeasible view set.
+This optimiser raises an error when a value of the dual proves that no posterior meets the rows. An infeasible view set can also stop before that proof, with no error. [`entropy_pooling`](@ref) states the cause, and the three signs that show such a view set.
 
 !!! tip "The default stopping rule stops before the optimum of the dual problem"
 
     With an empty `args`, `Optim` uses its default `Options`. These stop the solve at the first of three tests: the step in `x`, the change in the objective, or the gradient. The first two tests stop the solve before the dual problem reaches stationarity, so the posterior meets its views approximately, not exactly. In the twelve CVaR cases with one view of `test/test_12a_entropy_pooling.jl`, the default puts the posterior conditional value at risk within about `1e-7` of its target. An `Optim.Options` with `g_abstol = 1e-12` and `outer_iterations = 50` puts it within about `1e-11`, and increases the time of that file by about 9%. The default is enough for a view that a caller reads once.
 
-    Two callers make the error larger. A staged algorithm fits the wrapped estimator again between stages, so stage two projects a reference that already has the error of stage one. The recursive CVaR search of [`MeucciEntropyPoolingPrior`](@ref) solves the full problem again at each candidate value at risk. So a solve that stops early moves the root that the search returns.
+    Two callers make the error larger. A staged algorithm fits the wrapped estimator again between stages, so stage two projects a reference that already has the error of stage one. The recursive CVaR search of [`MeucciEntropyPoolingPrior`](@ref) solves the full problem again at each candidate value at risk. So a solve that stops early moves the root that the search returns. The `on_infeasible` rule of that estimator then raises an error when the view misses its target by more than the `tol` of the rule.
 
-    The recursive CVaR search reports success on the outer variable only, so the `1e-7` above is not a bound on its error. One measurement of the same case gave `3.1e-4` after other solves ran in the same process, and the warning of the search states this case. If the result must be repeatable, pass a tighter `Optim.Options` in `args`:
+    For a posterior nearer to the optimum, pass a tighter `Optim.Options` in `args`:
 
     ```julia
     using PortfolioOptimisers: Optim
@@ -250,7 +253,7 @@ This optimiser raises no error for an infeasible view set. [`entropy_pooling`](@
                                               iterations = 10_000, outer_iterations = 50)))
     ```
 
-    This package does not export `Optim`, so the block gets it from `PortfolioOptimisers`. A non-empty `args` replaces the `Optim.Fminbox(; mu0 = 1e-5)` that [`entropy_pooling`](@ref) gives, so put an `Optim.Fminbox` in `args` too.
+    This package does not export `Optim`, so the block gets it from `PortfolioOptimisers`. A non-empty `args` replaces the default of [`ep_dual_solver_args`](@ref), so put an `Optim.Fminbox` in `args` too.
 
 # Fields
 
@@ -325,7 +328,7 @@ OptimEntropyPooling
     """
     alg
     """
-    Norm of the errors of the CVaR views. The recursive CVaR search of [`MeucciEntropyPoolingPrior`](@ref) reads it only for a group of more than one CVaR view. If `nothing`, the search uses the L2 norm.
+    Norm of the errors of the CVaR views. Only the `dm_opt` field of [`MeucciEntropyPoolingPrior`](@ref) reads it, for a group of more than one CVaR view. If `nothing`, the search uses the L2 norm.
     """
     norm
     function OptimEntropyPooling(args::Tuple, kwargs::NamedTuple, so::Number,
@@ -479,6 +482,271 @@ function JuMPEntropyPooling(; slv::Slv_VecSlv, sc::Number = 1, slack_pen::Number
     return JuMPEntropyPooling(slv, sc, slack_pen, so, alg)
 end
 """
+$(DocStringExtensions.TYPEDEF)
+
+Finds with Newton steps the value at risk levels that meet a set of conditional value at risk views together.
+
+[`MeucciEntropyPoolingPrior`](@ref) uses it by default, for one searched view and for more than one. Each view has one equation: the posterior mass of the losses above its level is the significance level of the view. The multipliers of the last entropy pooling solve give the response of each mass to each level. A step thus costs one solve and needs no numerical gradient. [`ep_cvar_search!`](@ref) states the algorithm.
+
+The search works in units of the worst loss of each asset, so its result does not depend on the unit of the returns.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    ConditionalValueatRiskNewtonEntropyPooling(;
+        tol::Option{<:Number} = nothing,
+        max_iters::Integer = 1000,
+        start_iters::Integer = 20,
+        starts::Integer = 3,
+        max_halvings::Integer = 1,
+        neighbours::Integer = 1
+    ) -> ConditionalValueatRiskNewtonEntropyPooling
+
+Keywords correspond to the struct's fields.
+
+## Validation
+
+  - If `tol` is not `nothing`, it is finite and `> 0`.
+  - `max_iters > 0`.
+  - `start_iters > 0`.
+  - `starts > 0`.
+  - `max_halvings >= 0`.
+  - `neighbours >= 0`.
+
+# Examples
+
+```jldoctest
+julia> ConditionalValueatRiskNewtonEntropyPooling()
+ConditionalValueatRiskNewtonEntropyPooling
+           tol ┼ nothing
+     max_iters ┼ Int64: 1000
+   start_iters ┼ Int64: 20
+        starts ┼ Int64: 3
+  max_halvings ┼ Int64: 1
+    neighbours ┴ Int64: 1
+```
+
+# Related
+
+  - [`AbstractEntropyPoolingOptimiser`](@ref)
+  - [`ConditionalValueatRiskEntropyPooling`](@ref)
+  - [`OptimEntropyPooling`](@ref)
+  - [`MeucciEntropyPoolingPrior`](@ref)
+  - [`ep_cvar_search!`](@ref)
+
+# References
+
+  - $(ref_dict[:meucciardiakeel2011]) Section 3, Equations 3.1 to 3.6.
+"""
+@concrete struct ConditionalValueatRiskNewtonEntropyPooling <:
+                 AbstractEntropyPoolingOptimiser
+    """
+    `tol`: Largest error of the conditional value at risk that the search leaves, as a fraction of the worst loss of the asset. The error of the inner solve adds to it, so set `opt` tighter too for a smaller miss. If `nothing`, it is the square root of the machine epsilon of the returns, about `1.5e-8` for `Float64`.
+    """
+    tol
+    """
+    `max_iters`: Largest number of entropy pooling solves of the search. The search fails when no start meets the views in them.
+    """
+    max_iters
+    """
+    `start_iters`: Largest number of entropy pooling solves of one search, from the start or from a loss beside a solution. After them, the search takes its next start or its next loss.
+    """
+    start_iters
+    """
+    `starts`: Number of starts whose solutions the search compares when a view lowers its conditional value at risk. Such a view can have solutions far apart. More starts cost more solves, and find the smallest divergence more often. One start is the fastest.
+    """
+    starts
+    """
+    `max_halvings`: Largest number of times that the search halves a step whose posterior is farther from the views than the last one. After them, it takes the longest of these steps. A step that has no posterior does not count here. The search halves it until it has one, or until it is too small to move a candidate. `max_iters` limits the solves of these steps.
+    """
+    max_halvings
+    """
+    `neighbours`: Number of losses that the search tries on each side of the value at risk. The search tries them for each view that lowers its conditional value at risk. A number above that of the losses means every loss. It repeats this from each better solution, until no such loss gives a smaller divergence.
+    """
+    neighbours
+    function ConditionalValueatRiskNewtonEntropyPooling(tol::Option{<:Number},
+                                                        max_iters::Integer,
+                                                        start_iters::Integer,
+                                                        starts::Integer,
+                                                        max_halvings::Integer,
+                                                        neighbours::Integer)
+        if !isnothing(tol)
+            assert_nonempty_gt0_finite_val(tol, :tol)
+        end
+        assert_gt0(max_iters, :max_iters)
+        assert_gt0(start_iters, :start_iters)
+        assert_gt0(starts, :starts)
+        assert_nonneg(max_halvings, :max_halvings)
+        assert_nonneg(neighbours, :neighbours)
+        return new{typeof(tol), typeof(max_iters), typeof(start_iters), typeof(starts),
+                   typeof(max_halvings), typeof(neighbours)}(tol, max_iters, start_iters,
+                                                             starts, max_halvings,
+                                                             neighbours)
+    end
+end
+function ConditionalValueatRiskNewtonEntropyPooling(; tol::Option{<:Number} = nothing,
+                                                    max_iters::Integer = 1000,
+                                                    start_iters::Integer = 20,
+                                                    starts::Integer = 3,
+                                                    max_halvings::Integer = 1,
+                                                    neighbours::Integer = 1)::ConditionalValueatRiskNewtonEntropyPooling
+    return ConditionalValueatRiskNewtonEntropyPooling(tol, max_iters, start_iters, starts,
+                                                      max_halvings, neighbours)
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Abstract supertype of the rules for conditional value at risk views that no posterior is found to meet together.
+
+The `on_infeasible` field of [`MeucciEntropyPoolingPrior`](@ref) holds a member. A search is not a proof: a member acts when [`ep_cvar_search!`](@ref) finds no posterior that meets every view, and the views can still have one. Views that the search meets give the same posterior under every member. One view with a target above the worst loss of its asset raises a `DomainError` before the search, under every member.
+
+# Interfaces
+
+To add a rule, subtype `AbstractInfeasibleViewAlgorithm` and add the method that gives the posterior:
+
+  - `ep_cvar_posterior!(alg::MyRule, cvv, epc, w, opt) -> pw`: Search for the posterior of the views, and apply the rule when they do not hold together.
+
+## Arguments
+
+  - `alg`: The concrete rule.
+  - `cvv`: The data of the search: the returns, the targets and the levels of the views, and the search that the prior selected.
+  - `epc`: The dictionary of entropy pooling constraints, which holds the rows of every other view.
+  - `w`: The prior probability weights.
+  - `opt`: The optimiser of each inner entropy pooling solve.
+
+## Returns
+
+  - `pw`: Posterior probability weights, in the kind of `w`.
+
+# Related
+
+  - [`InfeasibleViewRefusal`](@ref)
+  - [`TargetLineFallback`](@ref)
+  - [`MeucciEntropyPoolingPrior`](@ref)
+  - [`ep_cvar_posterior!`](@ref)
+"""
+abstract type AbstractInfeasibleViewAlgorithm <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Raises an error when no posterior is found that meets every conditional value at risk view.
+
+This is the default of [`MeucciEntropyPoolingPrior`](@ref). The search raises its own error when it fails. This rule also reads the posterior of a search that ends with no error, and raises when that posterior misses a view.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    InfeasibleViewRefusal(; tol::Option{<:Number} = nothing) -> InfeasibleViewRefusal
+
+Keywords correspond to the struct's fields.
+
+## Validation
+
+  - If `tol` is not `nothing`, it is finite and `> 0`.
+
+# Examples
+
+```jldoctest
+julia> InfeasibleViewRefusal()
+InfeasibleViewRefusal
+  tol ┴ nothing
+```
+
+# Related
+
+  - [`AbstractInfeasibleViewAlgorithm`](@ref)
+  - [`TargetLineFallback`](@ref)
+  - [`MeucciEntropyPoolingPrior`](@ref)
+"""
+@concrete struct InfeasibleViewRefusal <: AbstractInfeasibleViewAlgorithm
+    """
+    `tol`: Largest miss at which a view holds, as a fraction of the worst loss of its asset. If `nothing`, it is the value of [`ep_search_tolerance`](@ref) for the search in use, about `4.9e-7` for a default search on 1000 observations.
+    """
+    tol
+    function InfeasibleViewRefusal(tol::Option{<:Number})
+        if !isnothing(tol)
+            assert_nonempty_gt0_finite_val(tol, :tol)
+        end
+        return new{typeof(tol)}(tol)
+    end
+end
+function InfeasibleViewRefusal(; tol::Option{<:Number} = nothing)::InfeasibleViewRefusal
+    return InfeasibleViewRefusal(tol)
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Moves each conditional value at risk by one share of the way to its target when no posterior meets every view.
+
+The base posterior meets every other view of the stage and no searched view. The rule goes along the straight line from the conditional values at risk of the base posterior to the targets. It returns the posterior at the largest share at which it finds one that meets every view. It warns with that share and with the value that each view reached.
+
+The staged algorithms solve once for each stage. The line of a stage starts at the base posterior of that stage, so each stage has a share of its own.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\boldsymbol{c}(s) &= \\boldsymbol{c}_{0} + s \\left(\\bar{\\boldsymbol{c}} - \\boldsymbol{c}_{0}\\right)\\,, \\qquad s \\in [0,\\, 1]\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\boldsymbol{c}(s)``: Goals of the views at the share ``s``.
+  - ``\\boldsymbol{c}_{0}``: Conditional values at risk under the base posterior.
+  - ``\\bar{\\boldsymbol{c}}``: Targets of the views.
+  - ``s``: Share of the way, the same for each view.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    TargetLineFallback(; tol::Option{<:Number} = nothing) -> TargetLineFallback
+
+Keywords correspond to the struct's fields.
+
+## Validation
+
+  - If `tol` is not `nothing`, it is finite and `> 0`.
+
+# Examples
+
+```jldoctest
+julia> TargetLineFallback()
+TargetLineFallback
+  tol ┴ nothing
+```
+
+# Related
+
+  - [`AbstractInfeasibleViewAlgorithm`](@ref)
+  - [`InfeasibleViewRefusal`](@ref)
+  - [`MeucciEntropyPoolingPrior`](@ref)
+"""
+@concrete struct TargetLineFallback <: AbstractInfeasibleViewAlgorithm
+    """
+    `tol`: Largest miss at which a view holds, as a fraction of the worst loss of its asset, and largest error of the share. If `nothing`, it is the value of [`ep_search_tolerance`](@ref) for the search in use, about `4.9e-7` for a default search on 1000 observations.
+    """
+    tol
+    function TargetLineFallback(tol::Option{<:Number})
+        if !isnothing(tol)
+            assert_nonempty_gt0_finite_val(tol, :tol)
+        end
+        return new{typeof(tol)}(tol)
+    end
+end
+function TargetLineFallback(; tol::Option{<:Number} = nothing)::TargetLineFallback
+    return TargetLineFallback(tol)
+end
+"""
     const NonCVaREP = Union{OptimEntropyPooling, JuMPEntropyPooling}
 
 Alias for the union of the two entropy pooling optimisers that solve the problem with no root finder.
@@ -489,7 +757,34 @@ Alias for the union of the two entropy pooling optimisers that solve the problem
   - [`JuMPEntropyPooling`](@ref)
 """
 const NonCVaREP = Union{OptimEntropyPooling, JuMPEntropyPooling}
+"""
+    const SingleCVaREP = Union{ConditionalValueatRiskEntropyPooling, ConditionalValueatRiskNewtonEntropyPooling}
+
+Alias for the union of the searches that can find the value at risk of one conditional value at risk view.
+
+# Related
+
+  - [`ConditionalValueatRiskEntropyPooling`](@ref)
+  - [`ConditionalValueatRiskNewtonEntropyPooling`](@ref)
+  - [`MultiCVaREP`](@ref)
+"""
+const SingleCVaREP = Union{ConditionalValueatRiskEntropyPooling,
+                           ConditionalValueatRiskNewtonEntropyPooling}
+"""
+    const MultiCVaREP = Union{OptimEntropyPooling, ConditionalValueatRiskNewtonEntropyPooling}
+
+Alias for the union of the searches that can find the values at risk of more than one conditional value at risk view.
+
+# Related
+
+  - [`OptimEntropyPooling`](@ref)
+  - [`ConditionalValueatRiskNewtonEntropyPooling`](@ref)
+  - [`SingleCVaREP`](@ref)
+"""
+const MultiCVaREP = Union{OptimEntropyPooling, ConditionalValueatRiskNewtonEntropyPooling}
 
 export LogEntropyPooling, ExpEntropyPooling, H0_EntropyPooling, H1_EntropyPooling,
        H2_EntropyPooling, JuMPEntropyPooling, OptimEntropyPooling,
-       ConditionalValueatRiskEntropyPooling
+       ConditionalValueatRiskEntropyPooling, ConditionalValueatRiskNewtonEntropyPooling,
+       InfeasibleViewRefusal, TargetLineFallback
+public AbstractInfeasibleViewAlgorithm
