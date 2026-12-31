@@ -2135,9 +2135,11 @@ end
 """
     record_gate(name; root = REPO_ROOT)
 
-Record that the gate of the baseline `name` measured this tree, for the push guard of
-`code_health/gate_stamp.sh`. The guard refuses a push when `origin/main` changed a file of the
-branch after a gate measured it, because that gate measured a tree nobody will ship.
+Record that the gate of the baseline `name` passed on this tree, for the push guard of
+`code_health/gate_stamp.sh`. The guard reads a stamp as a green run, so [`run_script`](@ref)
+calls this only after a green `check`, or after a `refresh` whose written file verifies green. The guard also
+refuses a push when `origin/main` changed a file of the branch after a gate measured it, because
+that gate measured a tree nobody will ship.
 
 The stamp is a convenience of a local worktree. A failure to write it, on CI or with no `git`,
 must never turn a gate red, so it is ignored.
@@ -2268,7 +2270,7 @@ function write_artifact(name::AbstractString, text::AbstractString)
 end
 
 """
-    run_script(; name, measure, render, verify, publish, falls)
+    run_script(args; name, measure, render, verify, publish, falls, root = REPO_ROOT)
 
 The one flow the entry scripts share.
 
@@ -2279,17 +2281,22 @@ matched. A provenance mismatch publishes nothing, because the numbers came from 
 `falls(measurement, recorded)` returns each binding number that the baseline records above the
 tree, and a `check` whose provenance matched names them with [`note_falls`](@ref) and passes.
 
-`--against <ref>` and `--files <path>...` set the [`GateScope`](@ref) before the measurement, and
-every run records a gate stamp with [`record_gate`](@ref) after it.
+`--against <ref>` and `--files <path>...` set the [`GateScope`](@ref) before the measurement.
+
+A green `check` records a gate stamp with [`record_gate`](@ref). A `refresh` reads back the file it
+wrote and calls `verify` on it, with the measurement it already has. It records the stamp when that
+returns no failure. A red `check`, a refused `refresh` and a `refresh` whose file verifies red
+record none. The last one prints the failures and returns 0, because it wrote its file. A `check`
+whose provenance does not match is red, so it records none. `root` is the repository whose stamps
+the run writes, and whose branch `--against` reads.
 """
 function run_script(args; name::AbstractString, measure, verify, render, publish,
-                    falls = (_, _) -> Move[])
+                    falls = (_, _) -> Move[], root::AbstractString = REPO_ROOT)
     cmd = parse_command(args)
-    set_scope!(command_scope(cmd))
+    set_scope!(command_scope(cmd; root))
     path = joinpath(DIR, name)
     recorded = read_toml(path)
     measurement = measure()
-    record_gate(name)
     # A scoped refresh keeps every foreign row as the baseline has it. The whole-tree refresh
     # writes the text as rendered.
     function scoped_text(text)
@@ -2313,7 +2320,16 @@ function run_script(args; name::AbstractString, measure, verify, render, publish
         end
         write(path, text)
         println("Refreshed code_health/", name, ".")
+        # A refresh can write a file that the next check refuses, such as under a Coverage
+        # Exemption that no line meets, so the file is verified before the stamp.
+        failures, _ = verify(measurement, read_toml(path))
         print_foreign()
+        if isempty(failures)
+            record_gate(name; root)
+        else
+            println("A `check` of this file is red, so this refresh records no gate stamp:")
+            foreach(println, failures)
+        end
         return 0
     end
     failures, provenance_ok = verify(measurement, recorded)
@@ -2323,6 +2339,7 @@ function run_script(args; name::AbstractString, measure, verify, render, publish
     print_foreign()
     if isempty(failures)
         publish(measurement)
+        record_gate(name; root)
         return 0
     end
     for f in failures

@@ -1053,39 +1053,22 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the columns of a rank-deficient weighted design that [`DependentColumnDrop`](@ref) keeps, in their order on the factor axis.
 
-Of two columns that depend on each other, the function keeps the one of larger weighted norm, in the units of the caller. Columns of unit norm tie, so the pivot of [`ScaledDesignQR`](@ref) does not state that choice. The function takes a second pivot over the triangular factor, which holds one row for each factor of the design at most.
+Of two columns that depend on each other, the function keeps the one of larger weighted norm, in the units of the caller. Columns of unit norm tie, so the pivot of [`ScaledDesignQR`](@ref) does not state that choice. [`cross_sectional_norm_pivot`](@ref) takes it, with a bound under which a column depends on the kept ones.
 
-A column that depends on the columns before it leaves a residual of rounding. The rounding of a column in large units can exceed a column in small units. The function ignores each column whose residual at unit norm is at most the tolerance of [`cross_sectional_rank`](@ref).
+The rank test reads the last pivot ``\\lvert R_{rr} \\rvert`` as data, and a residual under the tolerance ``\\tau`` as rounding. The first bound is the geometric mean of the two, so it is as far from the one as from the other.
 
-Two norms that agree to rounding tie there too, as the norms of two equal columns do. A weight that falls with the index of the column, in steps of the same tolerance, breaks the tie. The earlier factor then stays at every observation.
+A kept column just above that bound makes each later combination large. The column that holds the last direction of the design can then fall under the rounding. The pivot starts again when a kept column is not above the first bound.
 
-[`cross_sectional_column_drop`](@ref) fits them, and [`cross_sectional_mark_dropped!`](@ref) marks the others, so the fit and its mark read one pivot.
+A bound ``g`` leaves about ``g \\lvert R_{rr} \\rvert`` for that column. The second bound is thus the geometric mean of ``\\tau / \\lvert R_{rr} \\rvert`` and one. The third bound is one, and no column is above it. The last pivot thus reads the units of the caller only to break a tie.
 
-# Mathematical definition
-
-```math
-\\begin{align}
-k_{i} &= \\underset{k \\,:\\, \\rho_{ik} > \\tau}{\\arg\\max} \\; \\rho_{ik} \\, s_{k} \\, \\omega_{k}\\,, &
-\\rho_{ik} &= \\left\\lVert \\left(\\mathbf{I} - \\mathbf{P}_{i}\\right) \\boldsymbol{r}_{k} \\right\\rVert_{2}\\,, &
-\\omega_{k} &= \\frac{1}{1 + k \\tau}\\,.
-\\end{align}
-```
-
-Where:
-
-  - ``k_{i}``: Column that step ``i`` of ``r`` keeps.
-  - ``\\rho_{ik}``: Residual of column ``k`` at unit norm. It is zero for a zero column.
-  - ``\\boldsymbol{r}_{k}``: Column of the triangular factor of [`ScaledDesignQR`](@ref) that belongs to factor ``k``.
-  - ``\\mathbf{P}_{i}``: Projection onto the columns that the steps before ``i`` keep.
-  - ``s_{k}``, ``\\omega_{k}``: Norm and weight of column ``k``.
-  - ``\\tau``: Tolerance of [`cross_sectional_rank`](@ref).
+[`cross_sectional_column_drop`](@ref) fits the columns, and [`cross_sectional_mark_dropped!`](@ref) marks the others, so the fit and its mark read one pivot.
 
 # Algorithm
 
- 1. Copy the triangular factor, whose columns hold the design at unit norm.
- 2. For each of the `r` steps, take the residual norm of each column that is left. Keep the column of largest weighted residual among those over the tolerance. When none is over it, keep the largest of the others, so the count is `r`.
- 3. Subtract the projection on the kept column from the columns that are left. Take the projection two times, because the first one leaves rounding along a column that is almost dependent.
- 4. Return the kept columns, sorted.
+ 1. Return no column when the rank is zero.
+ 2. Take the pivot of [`cross_sectional_norm_pivot`](@ref) at the bound ``\\sqrt{\\tau \\lvert R_{rr} \\rvert}``.
+ 3. Return its columns when each of them is above that bound, by the measure of the pivot.
+ 4. If one is not, repeat the pivot at the bound ``\\sqrt{\\tau / \\lvert R_{rr} \\rvert}``, and then at one. The test of step 3 stays the same. The columns of the last pivot return without the test.
 
 # Arguments
 
@@ -1098,45 +1081,142 @@ Where:
 
 # Related
 
+  - [`cross_sectional_norm_pivot`](@ref)
   - [`cross_sectional_column_drop`](@ref)
   - [`cross_sectional_mark_dropped!`](@ref)
   - [`cross_sectional_dependence`](@ref)
 """
 function cross_sectional_kept_columns(F::ScaledDesignQR, r::Integer)::Vector{Int}
+    keep = Int[]
     if iszero(r)
-        return Int[]
+        return keep
     end
-    p = copy(F.qr.p)
-    S = F.qr.R
     tol = cross_sectional_rank_tolerance(F)
-    # The weight falls with the index in steps of the tolerance of the rank test, so of two
-    # columns whose norms agree to rounding the earlier one stays.
-    s = F.norms[p] ./ (1 .+ tol .* p)
-    rho = similar(s)
-    for i in 1:r
-        left = i:length(p)
-        rho[left] = sqrt.(vec(sum(abs2, view(S, :, left); dims = 1)))
-        j = argmax(c -> (rho[c] > tol, rho[c] * s[c]), left)
-        q = S[:, j] ./ rho[j]
-        # The kept column goes to position `i`, and the column that it displaces to `j`.
-        S[:, j] = view(S, :, i)
-        s[j] = s[i]
-        p[i], p[j] = p[j], p[i]
-        B = view(S, :, (i + 1):length(p))
-        for _ in 1:2
-            LinearAlgebra.mul!(B, q, q' * B, -1, 1)
+    pivot = abs(F.qr.factors[r, r])
+    data = sqrt(tol * pivot)
+    for gap in (data, sqrt(tol / pivot), one(data))
+        keep, least = cross_sectional_norm_pivot(F, r, gap)
+        if least > data
+            break
         end
     end
-    return sort!(p[1:r])
+    return keep
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return `r` columns of a weighted design, and the least measure of their independence. The pivot prefers the larger column, in the units of the caller.
+
+The function takes a second pivot over the triangular factor, which holds one row for each factor of the design at most.
+
+A column that depends on the kept columns leaves a residual of rounding. The rounding of a column in large units can exceed a column in small units. The rounding also grows with the coefficients of the combination that gives the column. The function thus measures the residual of the combination of unit norm, ``\\delta_{ik}``. The smallest singular value of a set that holds the kept columns and column ``k`` is at most ``\\delta_{ik}``.
+
+A column is a candidate when ``\\delta_{ik}`` is above the bound `gap`. When no column is above it, the candidates are the columns that tie with the largest ``\\delta_{ik}`` to half of the digits. There is thus always a candidate.
+
+Two residuals tie when they agree to their rounding, as those of two equal columns do. The earlier factor then stays at every observation.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\rho_{ik} &= \\left\\lVert \\boldsymbol{r}_{k} - \\mathbf{R}_{i} \\boldsymbol{x}_{ik} \\right\\rVert_{2}\\,, &
+\\boldsymbol{x}_{ik} &= \\mathbf{R}_{i}^{+} \\boldsymbol{r}_{k}\\,, &
+\\delta_{ik} &= \\frac{\\rho_{ik}}{\\sqrt{1 + \\lVert \\boldsymbol{x}_{ik} \\rVert_{2}^{2}}}\\,, \\\\
+\\phi_{i} &= \\min\\left(g, \\left(1 - \\sqrt{\\tau}\\right) \\max_{k} \\delta_{ik}\\right)\\,, &
+v_{ik}^{\\pm} &= \\rho_{ik} \\, s_{k} \\left(1 \\pm \\frac{\\tau}{\\delta_{ik}}\\right)\\,, &
+k_{i} &= \\min \\left\\{k \\,:\\, \\delta_{ik} > \\phi_{i}\\,,\\; v_{ik}^{+} \\geq \\max_{l \\,:\\, \\delta_{il} > \\phi_{i}} v_{il}^{-}\\right\\}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``k_{i}``: Column that step ``i`` of ``r`` keeps.
+  - ``\\rho_{ik}``: Residual of column ``k`` at unit norm. It is zero for a zero column.
+  - ``\\boldsymbol{r}_{k}``: Column that belongs to factor ``k``, in the first `r` rows of the triangular factor of [`ScaledDesignQR`](@ref). The rows below them hold rounding.
+  - ``\\mathbf{R}_{i}``: The columns ``\\boldsymbol{r}_{k}`` that the steps before ``i`` keep.
+  - ``\\boldsymbol{x}_{ik}``: Combination of the kept columns that is nearest to column ``k``.
+  - ``\\delta_{ik}``: Residual of the combination of unit norm.
+  - ``\\phi_{i}``: Bound of the candidates of step ``i``.
+  - ``g``: The argument `gap`.
+  - ``v_{ik}^{-}``, ``v_{ik}^{+}``: Ends of the interval that the rounding leaves for the residual in the units of the caller.
+  - ``s_{k}``: Norm of column ``k``.
+  - ``\\tau``: Tolerance of [`cross_sectional_rank`](@ref).
+
+# Algorithm
+
+ 1. Copy the first `r` rows of the triangular factor, whose columns hold the design at unit norm.
+ 2. For each of the `r` steps, take ``\\rho_{ik}`` and ``\\delta_{ik}`` of each column that is left. The rows from `i` on hold the residual, and the rows above them hold the combination.
+ 3. Keep the earliest candidate whose residual ties with the largest one, in the units of the caller.
+ 4. Reflect the rows from `i` on, so that the kept column holds one entry there. A reflection keeps the norms to rounding, and no column loses digits to an earlier column that is almost dependent.
+ 5. Divide row `i` by that entry, which gives the coefficient of each other column on the kept one. Subtract its part from the rows above, so that they hold the new combinations.
+ 6. Return the kept columns, sorted, and the least ``\\delta_{ik}`` of them.
+
+# Arguments
+
+  - `F::ScaledDesignQR`: Column-pivoted `QR` of the scaled design.
+  - `r::Integer`: Rank of the design, read by [`cross_sectional_rank`](@ref), above zero.
+  - `gap::Real`: Bound of a candidate.
+
+# Returns
+
+  - `(keep, least)::Tuple`: `keep::Vector{Int}`, the indices of the kept columns, sorted, and `least::Real`, the least ``\\delta_{ik}`` of a kept column at its step.
+
+# Related
+
+  - [`cross_sectional_kept_columns`](@ref)
+  - [`cross_sectional_rank_tolerance`](@ref)
+  - [`cross_sectional_dependence`](@ref)
+"""
+function cross_sectional_norm_pivot(F::ScaledDesignQR, r::Integer, gap::Real)
+    p = copy(F.qr.p)
+    K = length(p)
+    # Before step `i`, the rows from `i` on hold the residual of each column that is left, and the
+    # rows above them hold its combination of the kept columns.
+    S = LinearAlgebra.triu!(F.qr.factors[1:r, :])
+    tol = cross_sectional_rank_tolerance(F)
+    least = oftype(tol, Inf)
+    s = F.norms[p]
+    rho = similar(s)
+    delta = similar(s)
+    for i in 1:r
+        left = i:K
+        for c in left
+            rho[c] = LinearAlgebra.norm(view(S, i:r, c))
+            delta[c] = rho[c] / sqrt(1 + sum(abs2, view(S, 1:(i - 1), c)))
+        end
+        bound = min(gap, (1 - sqrt(tol)) * maximum(view(delta, left)))
+        over = filter(c -> delta[c] > bound, left)
+        # The rounding of a residual is `tol / delta` of it. Of the columns that tie with the
+        # largest one to rounding, the earliest one stays.
+        low = maximum(c -> rho[c] * s[c] * (1 - tol / delta[c]), over)
+        j = argmin(c -> rho[c] * s[c] * (1 + tol / delta[c]) >= low ? p[c] : K + 1, over)
+        least = min(least, delta[j])
+        # The kept column goes to position `i`, and the column that it displaces to `j`.
+        p[i], p[j] = p[j], p[i]
+        s[i], s[j] = s[j], s[i]
+        S[:, [i, j]] = S[:, [j, i]]
+        v = S[i:r, i]
+        pivot = -copysign(rho[j], v[1])
+        v[1] -= pivot
+        rest = (i + 1):K
+        B = view(S, i:r, rest)
+        LinearAlgebra.mul!(B, v, v' * B, -2 / sum(abs2, v), 1)
+        x = S[i, rest] ./ pivot
+        LinearAlgebra.mul!(view(S, 1:(i - 1), rest), view(S, 1:(i - 1), i), x', -1, 1)
+        S[i, rest] = x
+    end
+    return sort!(p[1:r]), least
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the kept columns of a rank-deficient weighted design, and the combination of them that gives each other column.
 
-The columns that [`cross_sectional_kept_columns`](@ref) names are the largest ones in the units of the caller. Each other column is a combination of them, and its entries stay moderate in those units. The answers that read the combination thus lose no digit to the units.
+The columns that [`cross_sectional_kept_columns`](@ref) names are the largest ones in the units of the caller. Each other column is a combination of them, and its entries stay moderate in those units. The answers that read the combination thus lose no digit to the units. The exception is a column in large units that is almost dependent, which the pivot does not keep. [`cross_sectional_combination_qr`](@ref) serves a combination with such a column.
 
-An entry that is zero in exact arithmetic holds rounding. The rank test ignores a residual of the size of its tolerance. This function writes a zero for each entry that such a residual can make. Without the zero, a column in large units puts its rounding over the whole return of a factor in small units.
+An entry that is zero in exact arithmetic holds rounding. The rank test ignores a residual of the size of its tolerance. The solve for a combination with large coefficients makes more rounding. This function writes a zero for each entry that the two can make. Without the zero, a column in large units puts its rounding over the whole return of a factor in small units.
+
+The test reads a bound of the rounding, which can be far above the rounding itself. When the weights of the assets span many orders of magnitude, the zero can replace a small entry that is data. The fitted values then lose digits.
 
 # Mathematical definition
 
@@ -1146,7 +1226,7 @@ An entry that is zero in exact arithmetic holds rounding. The rank test ignores 
 \\mathbf{X} &= \\mathrm{diag}(\\boldsymbol{s}_{b})^{-1} \\mathbf{C} \\, \\mathrm{diag}(\\boldsymbol{s}_{o})\\,, &
 \\mathbf{C} &= \\mathbf{R}_{b}^{-1} \\mathbf{R}_{o}\\,, \\\\
 \\mathbf{J} &= \\mathrm{diag}(\\boldsymbol{s}_{b})^{-1} \\mathbf{R}_{b}^{-1}\\,, &
-C_{ij} &= 0 \\quad \\text{if } \\lvert C_{ij} \\rvert \\leq \\tau \\lVert \\boldsymbol{e}_{i}^{\\intercal} \\mathbf{R}_{b}^{-1} \\rVert_{2}\\,.
+C_{ij} &= 0 \\quad \\text{if } \\lvert C_{ij} \\rvert \\leq \\max\\left(\\tau, r \\epsilon \\sqrt{1 + \\lVert \\mathbf{C} \\boldsymbol{e}_{j} \\rVert_{2}^{2}}\\right) \\lVert \\boldsymbol{e}_{i}^{\\intercal} \\mathbf{R}_{b}^{-1} \\rVert_{2}\\,.
 \\end{align}
 ```
 
@@ -1158,6 +1238,8 @@ Where:
   - ``\\mathbf{C}``, ``\\mathbf{X}``: Combinations at columns of unit norm, and in the units of the caller.
   - ``\\mathbf{J}``: Map from the rotated target to the coefficients of a fit on the kept columns.
   - ``\\tau``: Tolerance of [`cross_sectional_rank`](@ref).
+  - ``\\epsilon``: Machine epsilon of the element type of the design.
+  - ``r``: Rank of the design.
 
 # Arguments
 
@@ -1171,6 +1253,7 @@ Where:
 # Related
 
   - [`cross_sectional_kept_columns`](@ref)
+  - [`cross_sectional_combination_qr`](@ref)
   - [`cross_sectional_minimum_norm`](@ref)
   - [`cross_sectional_coefficient_map`](@ref)
   - [`cross_sectional_rank_tolerance`](@ref)
@@ -1182,7 +1265,10 @@ function cross_sectional_dependence(F::ScaledDesignQR, r::Integer)
     R = view(F.qr.R, 1:r, invperm(F.qr.p))
     J = inv(R[:, keep])
     X = J * R[:, rest]
-    tol = cross_sectional_rank_tolerance(F) .* sqrt.(vec(sum(abs2, J; dims = 2)))
+    # The rounding of a column of the design, or of the solve of order `r` when it is larger.
+    tol = max.(cross_sectional_rank_tolerance(F),
+               r * eps(real(eltype(X))) .* sqrt.(1 .+ sum(abs2, X; dims = 1))) .*
+          sqrt.(sum(abs2, J; dims = 2))
     X .= ifelse.(abs.(X) .<= tol, zero(eltype(X)), X)
     sb = view(F.norms, keep)
     J ./= sb
@@ -1192,9 +1278,54 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
+Return the `QR` of a combination with large entries under an identity, or `nothing` when the entries are small.
+
+The least-norm answer of a rank-deficient design solves a system in ``\\mathbf{I} + \\mathbf{X} \\mathbf{X}^{\\intercal}``. The Cholesky factorisation of that matrix is the cheap form, and it squares the condition number of ``[\\mathbf{I} \\;\\; \\mathbf{X}]``. When the squared norm of ``\\mathbf{X}`` is above ``\\epsilon^{-1/2}``, it can lose more than half of the digits, and it can fail. The `QR` does not square the condition number.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\begin{bmatrix} \\mathbf{I} \\\\ \\mathbf{X}^{\\intercal} \\end{bmatrix} &= \\mathbf{Q}_{x} \\begin{bmatrix} \\mathbf{U}_{x} \\\\ \\mathbf{0} \\end{bmatrix}\\,, &
+\\mathbf{U}_{x}^{\\intercal} \\mathbf{U}_{x} &= \\mathbf{I} + \\mathbf{X} \\mathbf{X}^{\\intercal}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\mathbf{X}``: Combination of [`cross_sectional_dependence`](@ref), `r × (factors - r)`.
+  - ``\\mathbf{Q}_{x}``, ``\\mathbf{U}_{x}``: Orthogonal and triangular factors. The first `r` columns of ``\\mathbf{Q}_{x}`` span the row space of the design, and the others span its null space. The kept columns come first in its rows.
+
+# Arguments
+
+  - `X::MatNum`: The combination.
+  - `T::Type`: Element type of the factorisation, which is the one of the vector that a caller multiplies by ``\\mathbf{Q}_{x}``. The product has no method for a factorisation of BLAS type and a vector of another type, such as `BigFloat` or a dual number.
+
+# Returns
+
+  - `V`: The `QR` factorisation, or `nothing`.
+
+# Related
+
+  - [`cross_sectional_dependence`](@ref)
+  - [`cross_sectional_minimum_norm`](@ref)
+  - [`cross_sectional_coefficient_map`](@ref)
+"""
+function cross_sectional_combination_qr(X::MatNum, ::Type{T} = eltype(X)) where {T}
+    if sum(abs2, X) <= inv(sqrt(eps(real(eltype(X)))))
+        return nothing
+    end
+    E = Matrix{T}(LinearAlgebra.I, size(X, 1), size(X, 1))
+    return LinearAlgebra.qr!([E; X'])
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
 Return the coefficients of least norm that give a rank-deficient weighted design the fitted values `c`.
 
-It is the answer of the pseudo-inverse of the design, truncated at the rank of the fit. It reads the factorisation that the caller took, so no singular value decomposition of the design runs. The norm reads the units of the caller, as the pseudo-inverse of the design does.
+It is the answer of the pseudo-inverse of the design, truncated at the rank of the fit. It reads the factorisation that the caller took, so no singular value decomposition of the design runs. The norm reads the units of the caller, as the pseudo-inverse of the design does. The solve takes the Cholesky factorisation, or the factorisation of [`cross_sectional_combination_qr`](@ref) when the combination has large entries.
+
+When columns in units many orders of magnitude apart almost depend on each other, the fitted values can lose every digit. [`DependentColumnDrop`](@ref) keeps them.
 
 # Mathematical definition
 
@@ -1234,10 +1365,16 @@ function cross_sectional_minimum_norm(F::ScaledDesignQR, r::Integer, c::VecNum):
         return f
     end
     keep, rest, J, X = cross_sectional_dependence(F, r)
-    fb = LinearAlgebra.cholesky!(LinearAlgebra.Hermitian(LinearAlgebra.I + X * X')) \
-         (J * view(c, 1:r))
-    f[keep] = fb
-    f[rest] = X' * fb
+    b = J * view(c, 1:r)
+    V = cross_sectional_combination_qr(X, T)
+    if isnothing(V)
+        fb = LinearAlgebra.cholesky!(LinearAlgebra.Hermitian(LinearAlgebra.I + X * X')) \ b
+        f[keep] = fb
+        f[rest] = X' * fb
+    else
+        f[1:r] = LinearAlgebra.UpperTriangular(V.R)' \ b
+        f[[keep; rest]] = V.Q * f
+    end
     return f
 end
 """
@@ -1245,7 +1382,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the map from the rotated target of a weighted design to its coefficients, and a basis of the null space of the design.
 
-The pseudo-inverse of the design at the rank of the fit is the map times ``\\mathbf{Q}_{1}^{\\intercal}``. The inverse of the Gram matrix is the map times its own transpose. A reader of the covariance of the coefficients takes both from the factorisation that the rank test reads. The factorisation reads columns of unit norm, so the unit of an exposure moves no digit of the answer on a design of full rank.
+The pseudo-inverse of the design at the rank of the fit is the map times ``\\mathbf{Q}_{1}^{\\intercal}``. The inverse of the Gram matrix is the map times its own transpose. A reader of the covariance of the coefficients takes both from the factorisation that the rank test reads. The factorisation reads columns of unit norm, so the unit of an exposure moves no digit of the answer on a design of full rank. When the combination has large entries, both matrices come from [`cross_sectional_combination_qr`](@ref). The basis of the null space is then another orthonormal basis of the same space.
 
 # Mathematical definition
 
@@ -1297,11 +1434,17 @@ function cross_sectional_coefficient_map(F::ScaledDesignQR, r::Integer)
         return M, M[:, 1:0]
     end
     keep, rest, J, X = cross_sectional_dependence(F, r)
-    # The two blocks of rows are the unit vectors of the kept columns and of the others.
-    V = E[:, keep] + E[:, rest] * X'
-    M = V * (LinearAlgebra.cholesky!(LinearAlgebra.Hermitian(LinearAlgebra.I + X * X')) \ J)
-    U = LinearAlgebra.cholesky!(LinearAlgebra.Hermitian(LinearAlgebra.I + X' * X)).U
-    return M, (E[:, rest] - E[:, keep] * X) / U
+    V = cross_sectional_combination_qr(X)
+    if isnothing(V)
+        # The two blocks of rows are the unit vectors of the kept columns and of the others.
+        B = E[:, keep] + E[:, rest] * X'
+        C = LinearAlgebra.cholesky!(LinearAlgebra.Hermitian(LinearAlgebra.I + X * X'))
+        U = LinearAlgebra.cholesky!(LinearAlgebra.Hermitian(LinearAlgebra.I + X' * X)).U
+        return B * (C \ J), (E[:, rest] - E[:, keep] * X) / U
+    end
+    B = similar(E)
+    B[[keep; rest], :] = V.Q * E
+    return view(B, :, 1:r) * (LinearAlgebra.UpperTriangular(V.R)' \ J), B[:, (r + 1):K]
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
