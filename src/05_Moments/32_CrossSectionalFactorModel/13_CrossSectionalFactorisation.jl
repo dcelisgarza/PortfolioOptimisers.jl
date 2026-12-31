@@ -1083,8 +1083,8 @@ Where:
 # Algorithm
 
  1. Copy the triangular factor, whose columns hold the design at unit norm.
- 2. For each of the `r` steps, take the residual norm of every column. Keep the column of largest weighted residual among those over the tolerance. When none is over it, keep the largest of the others, so the count is `r`.
- 3. Subtract the projection on the kept column from every column. Take the projection two times, because the first one leaves rounding along a column that is almost dependent.
+ 2. For each of the `r` steps, take the residual norm of each column that is left. Keep the column of largest weighted residual among those over the tolerance. When none is over it, keep the largest of the others, so the count is `r`.
+ 3. Subtract the projection on the kept column from the columns that are left.
  4. Return the kept columns, sorted.
 
 # Arguments
@@ -1106,25 +1106,26 @@ function cross_sectional_kept_columns(F::ScaledDesignQR, r::Integer)::Vector{Int
     if iszero(r)
         return Int[]
     end
-    p = F.qr.p
+    p = copy(F.qr.p)
     S = F.qr.R
     tol = cross_sectional_rank_tolerance(F)
     # The weight falls with the index in steps of the tolerance of the rank test, so of two
     # columns whose norms agree to rounding the earlier one stays.
-    s = view(F.norms, p) ./ (1 .+ tol .* p)
-    keep = Int[]
-    for _ in 1:r
-        rho = sqrt.(vec(sum(abs2, S; dims = 1)))
-        # A negative residual leaves a kept column out of every later step.
-        rho[keep] .= -one(eltype(rho))
-        k = argmax(j -> (rho[j] > tol, rho[j] * s[j]), eachindex(rho))
-        q = S[:, k] ./ rho[k]
-        for _ in 1:2
-            LinearAlgebra.mul!(S, q, q' * S, -1, 1)
-        end
-        push!(keep, k)
+    s = F.norms[p] ./ (1 .+ tol .* p)
+    for i in 1:r
+        left = i:length(p)
+        rho = [sqrt(sum(abs2, view(S, :, c))) for c in left]
+        k = argmax(c -> (rho[c] > tol, rho[c] * s[left[c]]), eachindex(rho))
+        j = left[k]
+        q = S[:, j] ./ rho[k]
+        # The kept column goes to position `i`, and the column that it displaces to `j`.
+        S[:, j] = view(S, :, i)
+        s[j] = s[i]
+        p[i], p[j] = p[j], p[i]
+        B = view(S, :, (i + 1):length(p))
+        LinearAlgebra.mul!(B, q, q' * B, -1, 1)
     end
-    return sort!(p[keep])
+    return sort!(p[1:r])
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
