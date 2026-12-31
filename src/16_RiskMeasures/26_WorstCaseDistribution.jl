@@ -458,7 +458,7 @@ end
 
 Evaluate the expected loss of the series that `r` reads from the net returns `x`, under the fixed Worst-Case Distribution `q`.
 
-A measure on the returns reads `x` itself. A drawdown measure implements a method that reads its drawdown series instead. A range measure carries a pair, and the gain tail is the loss of the negated series. [`GenericValueatRiskRange`](@ref) implements a method that adds its two tails through [`tail_worst_case_risk`](@ref).
+A measure on the returns reads `x` itself. A drawdown measure implements a method that reads its drawdown series instead. A range measure carries a pair, and the gain tail is the loss of the negated series. [`GenericValueatRiskRange`](@ref) implements a method that adds its two tails through [`tail_worst_case_risk`](@ref). When the sum of the two tails of a range is not finite, the function returns the value of the range itself, which is the limit of [`infinite_range_limit`](@ref) for two infinite tails.
 
 # Mathematical definition
 
@@ -497,8 +497,9 @@ At the series that gave ``\\boldsymbol{q}``, ``\\tilde{R}`` equals the value of 
 function worst_case_risk(::AbstractBaseRiskMeasure, x::VecNum, q::VecNum)
     return zero_safe_neg(worst_case_dot(q, x))
 end
-function worst_case_risk(::AbstractBaseRiskMeasure, x::VecNum, q::Tuple)
-    return worst_case_dot(q[2], x) - worst_case_dot(q[1], x)
+function worst_case_risk(r::AbstractBaseRiskMeasure, x::VecNum, q::Tuple)
+    v = worst_case_dot(q[2], x) - worst_case_dot(q[1], x)
+    return isfinite(v) ? v : r(x)
 end
 """
     worst_case_dot(q::VecNum, y::VecNum) -> Number
@@ -708,7 +709,8 @@ function linearised_risk(q::Tuple, r::GenericValueatRiskRange, w::VecNum, X::Mat
     return worst_case_risk(r, calc_net_returns(w, X, fees), q)
 end
 function worst_case_risk(r::GenericValueatRiskRange, x::VecNum, q::Tuple)
-    return tail_worst_case_risk(q[1], r.loss, x) + tail_worst_case_risk(q[2], r.gain, -x)
+    v = tail_worst_case_risk(q[1], r.loss, x) + tail_worst_case_risk(q[2], r.gain, -x)
+    return isfinite(v) ? v : r(x)
 end
 """
     tail_worst_case_risk(q::Nothing, r::AbstractBaseRiskMeasure, x::VecNum) -> Number

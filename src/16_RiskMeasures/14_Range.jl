@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Measures the Range, the largest return of the sample minus the smallest one.
 
-It is the [`WorstRealisation`](@ref) plus the largest return. It is the limit of [`ValueatRiskRange`](@ref) and of [`ConditionalValueatRiskRange`](@ref) as `alpha` and `beta` fall to zero, and the [`OrderedWeightsArray`](@ref) with the weights of [`owa_rg`](@ref) gives the same value. A sample of one observation, or of equal returns, has a Range of zero.
+It is the [`WorstRealisation`](@ref) plus the largest return. It is the limit of [`ValueatRiskRange`](@ref) and of [`ConditionalValueatRiskRange`](@ref) as `alpha` and `beta` fall to zero, and the [`OrderedWeightsArray`](@ref) with the weights of [`owa_rg`](@ref) gives the same value. A sample of one observation, or of equal returns, has a Range of zero, also when the returns are infinite.
 
 A vector of risk measures can repeat `Range`, and each instance applies its own settings. The section "Repeated measures" of [`RiskMeasureSettings`](@ref) states the rule.
 
@@ -91,7 +91,8 @@ function Range(; settings::RiskMeasureSettings = RiskMeasureSettings())::Range
 end
 function (::Range)(x::VecNum)
     lb, ub = extrema(x)
-    return ub - lb
+    # Two equal infinities have no difference, and the range of equal returns is zero.
+    return lb == ub ? zero(ub - lb) : ub - lb
 end
 
 # Expected-risk input kind — see `risk_input_kind`.

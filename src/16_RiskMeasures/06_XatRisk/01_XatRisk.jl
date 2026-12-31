@@ -939,7 +939,7 @@ $(val_dict[:counterpart_tails])
     (r::ValueatRiskRange)(x::VecNum)
     (r::ValueatRiskRange{<:Any, <:Any, <:Any, <:Any, <:DistributionValueatRisk})(w::VecNum, X, fees)
 
-`formulation` selects the quantity, as it does for [`ValueatRisk`](@ref). The first method computes the sum of the two empirical tail quantiles of a portfolio returns vector, and leaves `x` unchanged. The second computes the parametric range that [`DistributionValueatRisk`](@ref) states. It does not read `X` and `fees`.
+`formulation` selects the quantity, as it does for [`ValueatRisk`](@ref). The first method computes the sum of the two empirical tail quantiles of a portfolio returns vector, and leaves `x` unchanged. When the two tails are infinite, it returns the limit of the range as the infinite returns grow, from [`infinite_range_limit`](@ref). The second computes the parametric range that [`DistributionValueatRisk`](@ref) states. It does not read `X` and `fees`.
 
 ## Arguments
 
@@ -1089,7 +1089,12 @@ function (r::ValueatRiskRange{<:Any, <:Any, <:Any, <:Any, <:MIPValueatRisk})(x::
     loss = empirical_value_at_risk(isnothing(w) ? copy(x) : x, slot_value(r, Val(:alpha)),
                                    s, w)
     gain = empirical_value_at_risk(-x, slot_value(r, Val(:beta)), s, w)
-    return loss + gain
+    v = loss + gain
+    # The two tails read the same weights `w`, so the limit reads them too.
+    if isinf(loss) && isinf(gain)
+        return infinite_range_limit(rebuild_struct(r, (; w = w)), x, v)
+    end
+    return v
 end
 # The parametric twin of the two functors above. The model's two legs share one mean term,
 # which cancels in their difference, so the range is the spread of the two z-scores over one
