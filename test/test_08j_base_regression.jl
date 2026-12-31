@@ -1808,10 +1808,9 @@ struct BareTestRegression <: PortfolioOptimisers.AbstractCrossSectionalRegressio
                                                                                                             0))
     end
 
-    @testset "The four solve members agree on a full-rank design" begin
+    @testset "The solve members agree on a full-rank design" begin
         base = cross_sectional_regression(CrossSectionalLinearRegression(), Zc, Xc, Wc)
-        for alg in (PseudoInverseFallback(), RankDeficiencyRefusal(), UncheckedSolve(),
-                    MinimumNormSolve())
+        for alg in (RankDeficiencyRefusal(), UncheckedSolve())
             csr = cross_sectional_regression(CrossSectionalLinearRegression(; solve = alg),
                                              Zc, Xc, Wc)
             @test csr.f ≈ base.f
@@ -1828,18 +1827,23 @@ struct BareTestRegression <: PortfolioOptimisers.AbstractCrossSectionalRegressio
         # A design with no row has rank zero and reads no pivot.
         @test PortfolioOptimisers.cross_sectional_rank(zeros(0, 3)) == 0
         fallback = cross_sectional_regression(CrossSectionalLinearRegression(), Zd, Xc, Wc)
-        minnorm = cross_sectional_regression(CrossSectionalLinearRegression(;
-                                                                            solve = MinimumNormSolve()),
-                                             Zd, Xc, Wc)
+        # The answer of least norm, through the pseudo-inverse of each weighted design.
+        function pinv_returns(Z, X, W)
+            return reduce(vcat, map(axes(X, 1)) do t
+                              sw = sqrt.(W[t, :])
+                              B = LinearAlgebra.pinv(sw .* Z[:, :, t]; rtol = 1e-10)
+                              return permutedims(B * (sw .* X[t, :]))
+                          end)
+        end
+        minnorm = pinv_returns(Zd, Xc, Wc)
         unchecked = cross_sectional_regression(CrossSectionalLinearRegression(;
                                                                               solve = UncheckedSolve()),
                                                Zd, Xc, Wc)
         # The fallback pseudo-inverts, so it lands on the minimum-norm answer. The design is
-        # not square, so `\` reaches a column-pivoted QR whose solve completes the
-        # orthogonal factorisation and lands there too. All three agree.
-        @test fallback.f ≈ minnorm.f
-        @test unchecked.f ≈ minnorm.f
-        @test predict(unchecked, Zd) ≈ predict(minnorm, Zd)
+        # not square, so `UncheckedSolve()` takes the same factorisation and lands there too.
+        @test fallback.f ≈ minnorm
+        @test unchecked.f ≈ minnorm
+        @test predict(unchecked, Zd) ≈ predict(fallback, Zd)
         # The two part on a SQUARE design, which `\` sends to an LU factorisation instead.
         # An exactly singular one throws, and the pseudo-inverse answers it.
         Zs = Zd[1:size(Zd, 2), :, :]
@@ -1850,9 +1854,7 @@ struct BareTestRegression <: PortfolioOptimisers.AbstractCrossSectionalRegressio
                                                                                 Zs, Xs, Ws)
         square = cross_sectional_regression(CrossSectionalLinearRegression(), Zs, Xs, Ws)
         @test all(isfinite, square.f)
-        @test square.f ≈ cross_sectional_regression(CrossSectionalLinearRegression(;
-                                                                    solve = MinimumNormSolve()),
-                                     Zs, Xs, Ws).f
+        @test square.f ≈ pinv_returns(Zs, Xs, Ws)
         # The refusal names the observation and the rank it measured.
         cre = CrossSectionalLinearRegression(; solve = RankDeficiencyRefusal())
         @test_throws ArgumentError cross_sectional_regression(cre, Zd, Xc, Wc)
@@ -1921,25 +1923,19 @@ struct BareTestRegression <: PortfolioOptimisers.AbstractCrossSectionalRegressio
             @test zero_design.eps == Xc
         end
         # The projection on its own keeps the linear predictor, and lands on the answer of
-        # the pseudo-inverse. At rank zero it returns its argument.
+        # the pseudo-inverse. At rank zero it is zero, as the fit that it reads is.
         D = Zd[:, :, 1] .* sqrt.(Wc[1, :])
-        r = PortfolioOptimisers.cross_sectional_rank(D)
+        F = PortfolioOptimisers.cross_sectional_qr(D, nothing)
+        r = PortfolioOptimisers.cross_sectional_rank(D; F = F)
         f = randn(StableRNG(1625), size(D, 2))
-        p = PortfolioOptimisers.cross_sectional_row_space(f, D, r)
+        p = PortfolioOptimisers.cross_sectional_row_space(f, F, r)
         @test D * p ≈ D * f
         @test p ≈ LinearAlgebra.pinv(D) * (D * f)
         @test norm(p) < norm(f)
-        @test PortfolioOptimisers.cross_sectional_row_space(f, D, 0) === f
+        @test all(iszero, PortfolioOptimisers.cross_sectional_row_space(f, F, 0))
     end
 
     @testset "The solve algorithm of a target (#1625)" begin
-        # A target has no pseudo-inverse, so `MinimumNormSolve()` is refused, on both doors.
-        @test_throws "MinimumNormSolve() has no meaning" CrossSectionalTargetRegression(;
-                                                                                        solve = MinimumNormSolve())
-        @test_throws ArgumentError CrossSectionalTargetRegression(LinearModel(),
-                                                                  MinimumNormSolve(), false,
-                                                                  true,
-                                                                  PortfolioOptimisers.FLoops.SequentialEx())
         # `NormalEquationsSolve()` gives a design that fails its test to the projection, so
         # the same rule refuses a target that is not basis invariant, and names the member.
         @test_throws "NormalEquationsSolve() projects the fit of LeverageTestTarget" CrossSectionalTargetRegression(;
@@ -2091,7 +2087,8 @@ struct BareTestRegression <: PortfolioOptimisers.AbstractCrossSectionalRegressio
         csr = CrossSectionalRegression(; f = ones(2, 2), eps = ones(2, 3), n = [3, 3],
                                        dc = BitMatrix([0 1; 0 0]))
         @test PO.port_opt_view(csr, [1, 3]).dc === csr.dc
-        @test PO.cross_sectional_kept_columns(zeros(4, 2), 0) == Int[]
+        @test PO.cross_sectional_kept_columns(PO.cross_sectional_qr(zeros(4, 2), nothing),
+                                              0) == Int[]
     end
 
     @testset "The two members agree" begin
@@ -2291,8 +2288,7 @@ struct BareTestRegression <: PortfolioOptimisers.AbstractCrossSectionalRegressio
         mark = falses(T, N)
         mark[1:2, 4] .= true
         for cre in (CrossSectionalLinearRegression(), CrossSectionalTargetRegression(),
-                    CrossSectionalTargetRegression(; target = GeneralisedLinearModel()),
-                    CrossSectionalLinearRegression(; solve = MinimumNormSolve()))
+                    CrossSectionalTargetRegression(; target = GeneralisedLinearModel()))
             csr = cross_sectional_regression(cre, Zh, Xh, Wh)
             # The pair of zero weight at observation 3 left the fit, so it has no mark.
             @test csr.h1 == mark
@@ -2458,9 +2454,9 @@ struct BareTestRegression <: PortfolioOptimisers.AbstractCrossSectionalRegressio
         @test Regression <: PortfolioOptimisers.RegE_Reg
         @test !(CrossSectionalLinearRegression <: PortfolioOptimisers.RegE_Reg)
         @test !(CrossSectionalRegression <: PortfolioOptimisers.RegE_Reg)
-        # The four solve members share one algorithm root.
+        # The solve members share one algorithm root.
         for alg in (PseudoInverseFallback(), RankDeficiencyRefusal(), UncheckedSolve(),
-                    MinimumNormSolve())
+                    DependentColumnDrop(), NormalEquationsSolve())
             @test isa(alg, PortfolioOptimisers.AbstractCrossSectionalSolveAlgorithm)
             @test isa(alg, PortfolioOptimisers.AbstractRegressionAlgorithm)
         end

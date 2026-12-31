@@ -21,12 +21,13 @@ $(DocStringExtensions.FIELDS)
 
     CrossSectionalCarryState(; buf::SampleBufferState = SampleBufferState(),
                              win::Option{<:ReturnsResult} = nothing, der = nothing,
-                             nf = nothing, fam = nothing, Ms = nothing, X = nothing,
-                             Xl = nothing, obs = nothing, bw = nothing, mcap = nothing,
-                             amsk = nothing, emsk = nothing, sums = nothing,
-                             families = nothing, fcb = nothing, Z = nothing, csr = nothing,
-                             lv1 = nothing, lv = nothing, W = nothing, vs = nothing,
-                             vp = nothing, ve = nothing, ve1 = nothing, pe = nothing,
+                             members = nothing, nf = nothing, fam = nothing, Ms = nothing,
+                             X = nothing, Xl = nothing, obs = nothing, bw = nothing,
+                             mcap = nothing, amsk = nothing, emsk = nothing,
+                             sums = nothing, families = nothing, fcb = nothing,
+                             Z = nothing, csr = nothing, lv1 = nothing, lv = nothing,
+                             W = nothing, vs = nothing, vp = nothing, ve = nothing,
+                             ve1 = nothing, pe = nothing,
                              seed::Integer = 0, hist = nothing, S = nothing, Sc = nothing,
                              ce = nothing, fsc = nothing, fh = nothing, fst = nothing,
                              xf = nothing, fds = nothing,
@@ -55,6 +56,10 @@ Keywords correspond to the struct's fields, and every field but `buf` and `tip` 
     The derived series of the carried rows, `(; Xn, Xl, Zo)`, or `nothing` without an observed factor. `Xn` holds the returns net of the observed members that read no returns, which the other observed members read, or `nothing` when no member needs them. `Xl` holds the returns net of every observed factor, which the estimated members read. `Zo` holds the observed exposures of the last `lag` rows, `assets × factors × observations`, which the derivation of the rows of the next step reads.
     """
     der
+    """
+    Benchmark membership of the carried rows, `observations × assets`, as [`cross_sectional_benchmark_members`](@ref) states it, or `nothing` before the first step. An asset with no return keeps the membership of its last row with a return, and that row can lie before the carried ones.
+    """
+    members
     """
     Names of the raw factor axis, or `nothing` before the first step.
     """
@@ -194,20 +199,21 @@ Keywords correspond to the struct's fields, and every field but `buf` and `tip` 
 end
 function CrossSectionalCarryState(; buf::SampleBufferState = SampleBufferState(),
                                   win::Option{<:ReturnsResult} = nothing, der = nothing,
-                                  nf = nothing, fam = nothing, Ms = nothing, X = nothing,
-                                  Xl = nothing, obs = nothing, bw = nothing, mcap = nothing,
-                                  amsk = nothing, emsk = nothing, sums = nothing,
-                                  families = nothing, fcb = nothing, Z = nothing,
-                                  csr = nothing, lv1 = nothing, lv = nothing, W = nothing,
-                                  vs = nothing, vp = nothing, ve = nothing, ve1 = nothing,
-                                  pe = nothing, seed::Integer = 0, hist = nothing,
-                                  S = nothing, Sc = nothing, ce = nothing, fsc = nothing,
-                                  fh = nothing, fst = nothing, xf = nothing, fds = nothing,
+                                  members = nothing, nf = nothing, fam = nothing,
+                                  Ms = nothing, X = nothing, Xl = nothing, obs = nothing,
+                                  bw = nothing, mcap = nothing, amsk = nothing,
+                                  emsk = nothing, sums = nothing, families = nothing,
+                                  fcb = nothing, Z = nothing, csr = nothing, lv1 = nothing,
+                                  lv = nothing, W = nothing, vs = nothing, vp = nothing,
+                                  ve = nothing, ve1 = nothing, pe = nothing,
+                                  seed::Integer = 0, hist = nothing, S = nothing,
+                                  Sc = nothing, ce = nothing, fsc = nothing, fh = nothing,
+                                  fst = nothing, xf = nothing, fds = nothing,
                                   tip::Base.RefValue{Int} = Ref(0))::CrossSectionalCarryState
-    return CrossSectionalCarryState(buf, win, der, nf, fam, Ms, X, Xl, obs, bw, mcap, amsk,
-                                    emsk, sums, families, fcb, Z, csr, lv1, lv, W, vs, vp,
-                                    ve, ve1, pe, seed, hist, S, Sc, ce, fsc, fh, fst, xf,
-                                    fds, tip)
+    return CrossSectionalCarryState(buf, win, der, members, nf, fam, Ms, X, Xl, obs, bw,
+                                    mcap, amsk, emsk, sums, families, fcb, Z, csr, lv1, lv,
+                                    W, vs, vp, ve, ve1, pe, seed, hist, S, Sc, ce, fsc, fh,
+                                    fst, xf, fds, tip)
 end
 function returns_buffer(state::CrossSectionalCarryState)
     return state.buf
@@ -722,7 +728,7 @@ function cross_sectional_fold_pass(pe::CrossSectionalFactorPrior, blk::NamedTupl
     else
         csr = unseen_member_returns(cross_sectional_live_regression(pe.cre, ud.Z, Xr, W, lv,
                                                                     t0).csr, ud.P)
-        uf = cross_sectional_unfitted(cross_sectional_dropped_design(ud.Z, ud.P, csr.dc), W)
+        uf = cross_sectional_unfitted(ud, W)
         LiveRegression(assert_cross_sectional_no_intercept(rebuild_struct(csr, (; uf = uf))),
                        lv)
     end
@@ -994,6 +1000,10 @@ $(DocStringExtensions.FIELDS)
     """
     der
     """
+    `members`: The benchmark membership of every row of the window.
+    """
+    members
+    """
     `xf`: The factor list, with the state of each Descriptor after the rows of the step.
     """
     xf
@@ -1007,7 +1017,7 @@ The exposures of an observation read the last [`lookback`](@ref) rows of the pan
 
 # Algorithm
 
- 1. Run [`cross_sectional_exposure_series`](@ref) over the rows, with the derived series of the carried rows that the state holds. It gives the benchmark weights, the observed factors, the returns net of them and the exposures of the estimated factors. It derives the rows of the step alone, and it computes the exposures of the `n` rows of the step alone, each from the last [`lookback`](@ref) rows that the member reads.
+ 1. Run [`cross_sectional_exposure_series`](@ref) over the rows, with the derived series and the benchmark membership of the carried rows that the state holds. It gives the benchmark weights, the observed factors, the returns net of them and the exposures of the estimated factors. It derives the rows of the step alone, and it computes the exposures of the `n` rows of the step alone, each from the last [`lookback`](@ref) rows that the member reads.
  2. Take the last `n` rows, of the observed exposures with [`cross_sectional_observed_carry`](@ref) too. Before the warm-up ends, drop the rows before the first one with an eligible asset on the estimated and the observed exposures together, as [`cross_sectional_warmup`](@ref) does.
  3. Neutralise the exposures of the rows that remain with [`neutralise_exposures!`](@ref).
 
@@ -1021,7 +1031,7 @@ The exposures of an observation read the last [`lookback`](@ref) rows of the pan
 
 # Returns
 
-  - `rows::StepRows`: `nf` and `fam`, the raw factor axis; the rows after the warm-up: `Ms`, `X`, `Xl`, `obs`, `bw`, `mcap`, `amsk` and `emsk`, with `Xl` and `obs` `nothing` without an observed factor; `der`, the derived series of every row of `win` and the observed exposures of its last `pe.lag` rows, or `nothing`; and `xf`, the factor list with the state of each Descriptor after the rows of the step.
+  - `rows::StepRows`: `nf` and `fam`, the raw factor axis; the rows after the warm-up: `Ms`, `X`, `Xl`, `obs`, `bw`, `mcap`, `amsk` and `emsk`, with `Xl` and `obs` `nothing` without an observed factor; `der`, the derived series of every row of `win` and the observed exposures of its last `pe.lag` rows, or `nothing`; `members`, the benchmark membership of the rows of `win`, and `xf`, the factor list with the state of each Descriptor after the rows of the step.
 
 # Related
 
@@ -1031,18 +1041,11 @@ The exposures of an observation read the last [`lookback`](@ref) rows of the pan
 function cross_sectional_fold_rows(pe::CrossSectionalFactorPrior,
                                    st::CrossSectionalCarryState, win::ReturnsResult,
                                    n::Integer, g0::Integer)
-    (; amsk, emsk, mcap, BW, Xu, cc, Xl, Ms, nf, fam, xf) = cross_sectional_exposure_series(pe,
-                                                                                            win.X,
-                                                                                            nothing,
-                                                                                            win.pnl;
-                                                                                            ne = win.ne,
-                                                                                            E = win.E,
-                                                                                            iv = win.iv,
-                                                                                            ivpa = win.ivpa,
-                                                                                            kept = st.der,
-                                                                                            g0 = g0,
-                                                                                            n = n,
-                                                                                            xf = st.xf)
+    es = cross_sectional_exposure_series(pe, win.X, nothing, win.pnl; ne = win.ne,
+                                         E = win.E, iv = win.iv, ivpa = win.ivpa,
+                                         kept = st.der, members = st.members, g0 = g0,
+                                         n = n, xf = st.xf)
+    (; amsk, emsk, mcap, BW, Xu, cc, Xl, Ms, nf, fam) = es
     # `Ms` and `Zn` hold the last `n` rows of `win` alone: row `p[j]` of each is row `q[j]` of
     # `win`.
     T = size(win.X, 1)
@@ -1067,7 +1070,8 @@ function cross_sectional_fold_rows(pe::CrossSectionalFactorPrior,
         ObservedStack(Zn[:, :, p], cc.R[q, :], cc.lv, cc.nf, cc.fam)
     end
     return StepRows(nf, fam, Msn, win.X[q, :], isnothing(cc) ? nothing : Xl[q, :], obs, bwn,
-                    cross_sectional_rows(mcap, q), amsk[q, :], emsk[q, :], der, xf)
+                    cross_sectional_rows(mcap, q), amsk[q, :], emsk[q, :], der, es.members,
+                    es.xf)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1248,7 +1252,7 @@ A batch fit drops an observation with a Shared Series gap at its entry, see [`sh
  1. Refuse returns data that no fold takes with [`assert_prior_fold_returns`](@ref). Give a step with no panel the mask-only panel of [`returns_with_universe`](@ref), as the ingestion layer emits no panel for a block with no gap and no Panel Field. Refuse a static panel. Take the Exogenous Series of the step with [`exogenous_step_kwargs`](@ref), which refuses a step with no series when the prior reads it.
  2. Append the returns, both masks, the implied volatilities, the series and the marks `gaps` of every observation of the step to the buffer `buf`. Append the timestamps too, when the Return Forecast reads them. The buffer checks the order of the timestamps of every observation, also of one with a mark. Take the observations with no mark with [`shared_series_step`](@ref). When there is none, return the state with the new buffer.
  3. Append the rows of those observations, their series and their implied volatilities to the carried panel rows with [`cross_sectional_window_append`](@ref).
- 4. Compute the neutralised exposures, the observed factors and the derived series of the new observations with [`cross_sectional_fold_rows`](@ref), and append the rows after the warm-up to the histories with [`cross_sectional_fold_histories`](@ref), and their Descriptor scores with [`cross_sectional_carry_scores`](@ref). Keep the panel rows and their derived series that [`cross_sectional_carry_rows`](@ref) names.
+ 4. Compute the neutralised exposures, the observed factors and the derived series of the new observations with [`cross_sectional_fold_rows`](@ref), and append the rows after the warm-up to the histories with [`cross_sectional_fold_histories`](@ref), and their Descriptor scores with [`cross_sectional_carry_scores`](@ref). Keep the panel rows, their derived series and their benchmark membership that [`cross_sectional_carry_rows`](@ref) names.
  5. Before the first fit, fit every observation with [`cross_sectional_fold_refit`](@ref) once `lag + 2` observations follow the warm-up, as the batch fit needs.
  6. After it, apply the Choice Rule with [`cross_sectional_fold_choice`](@ref). When the choice moves, fold the move into the state with [`cross_sectional_fold_move`](@ref). Then fit the new observations with [`cross_sectional_fold_step`](@ref), which folds a factor that comes alive. Fit every observation again with [`cross_sectional_fold_refit`](@ref) when either one answers `nothing`. A variance estimator `pe.ve` that does not fold, as [`supports_partial_fit`](@ref) answers, carries no state, so every step fits every observation again.
  7. Bring the outputs that read the fit up to the fitted observations with [`cross_sectional_carry_outputs`](@ref): the Return Forecast history that a slot reads, the rows of a Return Forecast that folds, and the standardised idiosyncratic returns. Each keeps the carried rows after a step of [`cross_sectional_fold_step`](@ref), and makes every row again after a fit of every observation.
@@ -1305,6 +1309,7 @@ function cross_sectional_carry_fold(pe::CrossSectionalFactorPrior,
     st = cross_sectional_carry_with(st,
                                     (; buf = buf, win = cross_sectional_window_trim(win, n),
                                      der = cross_sectional_window_trim(rows.der, n),
+                                     members = cross_sectional_window_trim(rows.members, n),
                                      xf = rows.xf))
     Tf = isnothing(st.Ms) ? 0 : size(st.Ms, 3)
     if isnothing(st.csr)

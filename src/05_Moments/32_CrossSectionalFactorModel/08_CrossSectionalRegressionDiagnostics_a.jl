@@ -173,28 +173,29 @@ end
 
 Return the diagonal of the inverse of every slice of a Gram history.
 
-The verb inverts each slice through its singular value decomposition. One formulation covers both cases a design presents. A full-rank slice gets its inverse. A collinear slice gets the limit of the inverse of ``\\mathbf{G}_{t} + \\lambda \\mathbf{I}`` as ``\\lambda`` falls to zero. That limit is the diagonal of the pseudo-inverse for a coefficient the design identifies, and `Inf` for one it does not identify, because the variance of such a coefficient has no bound.
+The verb scales each slice to a diagonal of one, which removes the units of the exposures, and inverts it through its singular value decomposition. It then divides the entry of each coefficient by the diagonal of the slice. One formulation covers both cases a design presents. A full-rank slice gets its inverse. A collinear slice gets the limit of the inverse of ``\\mathbf{G}_{t} + \\lambda \\mathbf{I}`` as ``\\lambda`` falls to zero. That limit is the diagonal of the pseudo-inverse for a coefficient the design identifies, and `Inf` for one it does not identify, because the variance of such a coefficient has no bound.
 
 A design identifies coefficient ``k`` when the unit vector ``\\boldsymbol{e}_{k}`` lies in the row space of the slice. The directions whose singular value falls under the tolerance span the null space, so the verb reads the share of ``\\boldsymbol{e}_{k}`` that they hold. The share is round-off for an identified coefficient and of order one for another. The diagonal of the pseudo-inverse alone is not the answer for an unidentified coefficient: it is the round-off of the other directions, and a ratio of such round-off looks like a real answer.
 
 The diagonal is the only part any diagnostic of this file reads. The variance inflation factor multiplies it by the diagonal of the slice itself, and the standard error of a factor return scales it by the residual variance.
 
-A Gram matrix formed in floating point squares the condition number of the weighted design, so its rank test drops a direction from a design condition number of about ``10^{8}``, where [`cross_sectional_rank`](@ref) keeps every column up to about ``10^{14} / K``. So a diagnostic that holds the design reads it through [`cross_sectional_inverse_diagonal!`](@ref) instead, at the rank of the fit. This verb is for a caller that holds only the Gram history.
+A Gram matrix formed in floating point squares the condition number of the weighted design, so its rank test drops a direction from a design condition number of about ``10^{8}``, where [`cross_sectional_rank`](@ref) keeps every column up to about ``10^{13}`` on 500 assets. Neither depends on the units of the exposures. A diagnostic that holds the design reads it through [`cross_sectional_inverse_diagonal!`](@ref) instead, at the rank of the fit. This verb is for a caller that holds only the Gram history.
 
 # Mathematical definition
 
 ```math
 \\begin{align}
-(\\mathbf{G}_{t}^{-1})_{kk} &= \\begin{cases} \\displaystyle\\sum_{i \\,:\\, \\sigma_{i} > \\tau} \\frac{u_{ki} \\, v_{ki}}{\\sigma_{i}} & \\text{if } m_{k} \\leq \\sqrt{\\varepsilon}\\,,\\\\ \\infty & \\text{otherwise}\\,,\\end{cases}\\\\
+(\\mathbf{G}_{t}^{-1})_{kk} &= \\begin{cases} \\displaystyle\\frac{1}{g_{k}} \\sum_{i \\,:\\, \\sigma_{i} > \\tau} \\frac{v_{ki}^{2}}{\\sigma_{i}} & \\text{if } m_{k} \\leq \\sqrt{\\varepsilon}\\,,\\\\ \\infty & \\text{otherwise}\\,,\\end{cases}\\\\
 m_{k} &= \\sum_{i \\,:\\, \\sigma_{i} \\leq \\tau} v_{ki}^{2}\\,.
 \\end{align}
 ```
 
 Where:
 
-  - ``\\sigma_{i}``, ``\\boldsymbol{u}_{i}``, ``\\boldsymbol{v}_{i}``: ``i``-th singular value and the two singular vectors of the slice.
+  - ``g_{k}``: Entry ``k`` of the diagonal of the slice, or one when it is zero.
+  - ``\\sigma_{i}``, ``\\boldsymbol{v}_{i}``: ``i``-th singular value and singular vector of the slice with entries ``G_{t,kl} / \\sqrt{g_{k} g_{l}}``.
   - ``\\tau = K \\, \\varepsilon \\, \\max_{i} \\sigma_{i}``: Tolerance below which the verb drops a direction. It is the default tolerance of `LinearAlgebra.pinv`.
-  - ``m_{k}``: Share of ``\\boldsymbol{e}_{k}`` that the null space of the slice holds.
+  - ``m_{k}``: Share of ``\\boldsymbol{e}_{k}`` that the null space of the scaled slice holds.
   - ``\\varepsilon``: Machine epsilon of the element type.
   - $(math_dict[:K])
 
@@ -263,13 +264,15 @@ end
 
 Write the diagonal of the inverse Gram matrix of one weighted design into the answer, at the rank of the fit.
 
-The Gram matrix of the design ``\\mathbf{D}_{t} = \\mathbf{U} \\mathbf{\\Sigma} \\mathbf{V}^{\\intercal}`` is ``\\mathbf{V} \\mathbf{\\Sigma}^{2} \\mathbf{V}^{\\intercal}``, so its inverse is the sum over the singular directions of ``\\boldsymbol{v}_{i} \\boldsymbol{v}_{i}^{\\intercal} / \\sigma_{i}^{2}``. The verb keeps the first `r` directions, where `r` is the rank that [`cross_sectional_rank`](@ref) reads, the rank test of the fit. So the answer is the inverse of a full-rank design, and the pseudo-inverse of a collinear one on each coefficient the design identifies. A coefficient whose unit vector the dropped directions hold by more than the square root of the machine epsilon is not identified, and its entry is `Inf`. [`cross_sectional_gram_inverse_diagonal`](@ref) states the rule.
+The inverse of the Gram matrix of the design is the map of [`cross_sectional_coefficient_map`](@ref) times its own transpose. Its diagonal holds the sums of the squared rows of the map. The map reads the rank that [`cross_sectional_rank`](@ref) reads, the rank test of the fit.
 
-The verb reads the design rather than its Gram matrix, because a Gram matrix formed in floating point squares the condition number. On a design whose condition number lies between about ``10^{8}`` and ``10^{14} / K``, the fit solves at full rank, and a test on the Gram matrix would drop a direction that the fit kept.
+The answer is the inverse of a full-rank design, and the pseudo-inverse of a collinear one on each coefficient the design identifies. A coefficient is not identified when the null space holds more than the square root of the machine epsilon of its unit vector. Its entry is then `Inf`. [`cross_sectional_gram_inverse_diagonal`](@ref) states the rule.
 
-At an observation with an Unseen Member, the design is the changed design, and the factor returns are ``\\mathbf{P}_{t}`` times its coefficients. The verb then writes the diagonal of ``\\mathbf{P}_{t} \\mathbf{G}_{t}^{+} \\mathbf{P}_{t}^{\\intercal}``. It changes the singular vectors by ``\\mathbf{P}_{t}``, and it measures the share of row ``k`` of ``\\mathbf{P}_{t}`` that the dropped directions hold against the squared norm of the row. A zero row, an Unseen Member, has a variance of zero, because the rule states its return. A column that [`DependentColumnDrop`](@ref) dropped takes the same route, with a zero column in `Dt` and a zero column in `Pt`.
+The verb reads the design rather than its Gram matrix, because a Gram matrix formed in floating point squares the condition number. On a design whose condition number exceeds about ``10^{8}``, the fit solves at full rank. A test on the Gram matrix drops a direction there that the fit keeps. The map and the null space are those of the design with columns of unit norm. Each coefficient then takes the norm of its column, so the units of the exposures do not change which coefficients the design identifies.
 
-The count of the kept directions is the numeric rank of the design. The standard error of a factor return subtracts it from the asset count, so the verb returns it rather than a second decomposition finding it again.
+At an observation with an Unseen Member, the design is the changed design, and the factor returns are ``\\mathbf{P}_{t}`` times its coefficients. The verb then writes the diagonal of ``\\mathbf{P}_{t} \\mathbf{G}_{t}^{+} \\mathbf{P}_{t}^{\\intercal}``. It changes the map and the basis of the null space by ``\\mathbf{P}_{t}``, divided by the norms of the columns. It measures the part of row ``k`` of that matrix that the null space holds against the squared norm of the row. A zero row, an Unseen Member, has a variance of zero, because the rule states its return. A column that [`DependentColumnDrop`](@ref) dropped takes the same route, with a zero column in `Dt` and a zero column in `Pt`.
+
+The standard error of a factor return subtracts the numeric rank of the design from the asset count, so the verb returns the rank too.
 
 # Arguments
 
@@ -288,18 +291,17 @@ The count of the kept directions is the numeric rank of the design. The standard
   - [`cross_sectional_gram_inverse_diagonal!`](@ref)
   - [`cross_sectional_design_slice`](@ref)
   - [`cross_sectional_rank`](@ref)
+  - [`cross_sectional_coefficient_map`](@ref)
   - [`unseen_member_design`](@ref)
 """
 function cross_sectional_inverse_diagonal!(D::AbstractMatrix, Dt::MatNum, t::Integer,
                                            Pt::Option{<:AbstractMatrix} = nothing)::Int
-    Tf = eltype(D)
-    K = size(Dt, 2)
-    r = cross_sectional_rank(Dt)
-    # A design of rank zero keeps no direction, so every direction of the identity is null.
-    F = iszero(r) ? nothing : LinearAlgebra.svd(Dt; full = true)
-    V = isnothing(F) ? Matrix{Tf}(LinearAlgebra.I, K, K) : F.V
-    lam = isnothing(F) ? zeros(Tf, K) : inv.(Tf.(F.S) .^ 2)
-    return cross_sectional_write_inverse_diagonal!(D, t, isnothing(Pt) ? V : Pt * V, lam, r)
+    F = cross_sectional_qr(Dt, nothing)
+    r = cross_sectional_rank(Dt; F = F)
+    # Norms of one give the map of the scaled design, and the change takes the norms.
+    M, N = cross_sectional_coefficient_map(ScaledDesignQR(F.qr, one.(F.norms)), r)
+    cross_sectional_write_inverse_diagonal!(D, t, F.norms, M, N, Pt)
+    return r
 end
 """
     cross_sectional_gram_inverse_diagonal!(D::AbstractMatrix, Gt::AbstractMatrix, t::Integer,
@@ -330,32 +332,39 @@ function cross_sectional_gram_inverse_diagonal!(D::AbstractMatrix, Gt::AbstractM
                                                 t::Integer,
                                                 Pt::Option{<:AbstractMatrix} = nothing)::Int
     Tf = eltype(D)
-    F = LinearAlgebra.svd(Gt)
+    norms = [iszero(g) ? one(Tf) : sqrt(Tf(g)) for g in LinearAlgebra.diag(Gt)]
+    F = LinearAlgebra.svd(Gt ./ (norms .* transpose(norms)))
     tol = minimum(size(Gt)) * eps(Tf) * maximum(F.S)
     # The singular values fall, so the directions over the tolerance lead.
     r = count(>(tol), F.S)
-    return cross_sectional_write_inverse_diagonal!(D, t, isnothing(Pt) ? F.V : Pt * F.V,
-                                                   inv.(Tf.(F.S)), r)
+    M = view(F.V, :, 1:r) * LinearAlgebra.Diagonal(inv.(sqrt.(view(F.S, 1:r))))
+    cross_sectional_write_inverse_diagonal!(D, t, norms, M,
+                                            view(F.V, :, (r + 1):size(F.V, 2)), Pt)
+    return r
 end
 """
-    cross_sectional_write_inverse_diagonal!(D::AbstractMatrix, t::Integer, V::AbstractMatrix,
-                               lam::AbstractVector, r::Integer)
+    cross_sectional_write_inverse_diagonal!(D::AbstractMatrix, t::Integer, norms::VecNum,
+                                            M::MatNum, N::MatNum,
+                                            Pt::Option{<:AbstractMatrix})
 
-Write the diagonal of an inverse, given its eigenvectors and the reciprocals of its eigenvalues, into the answer.
+Write the diagonal of the inverse of a Gram matrix into the answer.
 
-The first `r` directions are kept, and the others span the null space. A coefficient whose row of `V` the null space holds by more than the square root of the machine epsilon of its squared norm is not identified, and its entry is `Inf`. A zero row has a variance of zero.
+The verb takes a square root of the inverse and a basis of the null space, both at columns of unit norm.
+
+A coefficient is a row of the change `Pt`, or a unit vector without one, times the coefficients of the design. The function divides that row by the norms of the columns, which gives the row over the scaled coefficients. A row is not identified when the null space holds more than the square root of the machine epsilon of its squared norm. Its entry is then `Inf`. A zero row has a variance of zero.
 
 # Arguments
 
   - `D`: Answer `observations × factors`, written in place.
   - `t`: Observation to write.
-  - `V`: Eigenvectors of the Gram matrix, one column per direction, already changed by the change of the observation.
-  - `lam`: Reciprocal of the eigenvalue of each kept direction.
-  - `r`: Number of kept directions.
+  - `norms`: Norm of each column of the design, one for a zero column.
+  - `M`: Matrix whose product with its transpose is the inverse, or the pseudo-inverse, of the Gram matrix of the scaled design, `factors × rank`.
+  - `N`: Orthonormal basis of the null space of the scaled design, `factors × (factors - rank)`.
+  - `Pt`: The change of the observation, or `nothing` when it has none.
 
 # Returns
 
-  - `r::Int`: The number of kept directions.
+  - `nothing`.
 
 # Related
 
@@ -363,29 +372,22 @@ The first `r` directions are kept, and the others span the null space. A coeffic
   - [`cross_sectional_gram_inverse_diagonal!`](@ref)
 """
 function cross_sectional_write_inverse_diagonal!(D::AbstractMatrix, t::Integer,
-                                                 V::AbstractMatrix, lam::AbstractVector,
-                                                 r::Integer)::Int
+                                                 norms::VecNum, M::MatNum, N::MatNum,
+                                                 Pt::Option{<:AbstractMatrix})::Nothing
     Tf = eltype(D)
     # The share of a coordinate that the null directions hold is round-off when the design
     # identifies the coefficient, and of order one when it does not.
     idtol = sqrt(eps(Tf))
+    S = LinearAlgebra.Diagonal(inv.(norms))
+    C = isnothing(Pt) ? S : Pt * S
+    CM = C * M
+    CN = C * N
     for k in axes(D, 2)
-        d = zero(Tf)
-        m = zero(Tf)
-        s = zero(Tf)
-        for i in axes(V, 2)
-            v2 = Tf(V[k, i])^2
-            s += v2
-            if i <= r
-                d += v2 * Tf(lam[i])
-            else
-                m += v2
-            end
-        end
-        # `s` is the squared norm of the row of the change, one without a change.
-        D[t, k] = m > idtol * s ? Tf(Inf) : d
+        s = sum(abs2, view(C, k, :))
+        m = sum(abs2, view(CN, k, :))
+        D[t, k] = m > idtol * s ? Tf(Inf) : sum(abs2, view(CM, k, :))
     end
-    return r
+    return nothing
 end
 """
     cross_sectional_design_slice(B::Arr3Num, u::MatNum, t::Integer, ::Type{T})

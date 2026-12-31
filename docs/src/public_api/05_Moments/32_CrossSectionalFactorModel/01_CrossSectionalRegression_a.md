@@ -11,7 +11,6 @@ AbstractCrossSectionalSolveAlgorithm
 PseudoInverseFallback
 RankDeficiencyRefusal
 UncheckedSolve
-MinimumNormSolve
 DependentColumnDrop
 NormalEquationsSolve
 CrossSectionalSolveResult

@@ -1694,6 +1694,40 @@ end
     @test fm.fbd.mu_se[1] > f0.fbd.mu_se[1]
 end
 
+@testset "The error of a factor return does not depend on the units of a factor (#3178)" begin
+    PO = PortfolioOptimisers
+    N, K = 50, 4
+    # The variance of each factor return under unit residual variances, in 256-bit arithmetic.
+    # The design has full rank, so the normal equations state the map.
+    function exact_errors(B, q)
+        Bb, qb = big.(B), big.(q)
+        M = (transpose(Bb) * (qb .* Bb)) \ transpose(qb .* Bb)
+        return Float64.(sqrt.(vec(sum(abs2, M; dims = 2))))
+    end
+    errors(B, q) = sqrt.(vec(sum(abs2, first(PO.attribution_return_map(B, q, 1:size(B, 2)));
+                                 dims = 2)))
+    for u in (1e-14, 1e-6, 1.0, 1e6, 1e9, 1e12), seed in 1:20
+        rng = StableRNG(seed)
+        B = hcat(ones(N), randn(rng, N, K - 1))
+        q = 1 .+ rand(rng, N)
+        B[:, 3] .*= u
+        # The largest error over the panels is 4e-15.
+        @test all(isapprox.(errors(B, q), exact_errors(B, q); rtol = 1e-13))
+    end
+    # A design of lower rank keeps the answer of least norm in the units of the caller.
+    for u in (1.0, 1e3), seed in 1:5
+        rng = StableRNG(seed)
+        B = randn(rng, N, K)
+        B[:, 4] = B[:, 1] + B[:, 2]
+        B[:, 3] .*= u
+        q = 1 .+ rand(rng, N)
+        s = sqrt.(q)
+        M, idx = PO.attribution_return_map(B, q, 1:K)
+        @test idx == 1:N
+        @test M ≈ LinearAlgebra.pinv(s .* B; rtol = 1e-12) .* transpose(s) rtol = 1e-11
+    end
+end
+
 # A number with one derivative, for the errors as a function of the idiosyncratic variances.
 struct VarianceDual3141 <: Real
     v::Float64

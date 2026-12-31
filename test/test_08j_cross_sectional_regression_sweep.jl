@@ -151,17 +151,16 @@ end
         for Zc in (Z, Zd), intercept in (false, true),
             alg in
             (PseudoInverseFallback(), DependentColumnDrop(), RankDeficiencyRefusal(),
-             UncheckedSolve(), MinimumNormSolve()),
+             UncheckedSolve()),
             mk in (a -> CrossSectionalLinearRegression(; solve = a, intercept = intercept),
                    a -> CrossSectionalTargetRegression(; solve = a, intercept = intercept),
                    a -> CrossSectionalTargetRegression(; target = GeneralisedLinearModel(),
                                                        solve = a, intercept = intercept))
 
-            # The target refuses `MinimumNormSolve`, and a rank-deficient design refuses under
-            # `RankDeficiencyRefusal`. Unchecked, the pivot of `GLM` drops the dependent
-            # column, and the fit of `GLM` counts the rank that the pivot keeps.
-            if (mk(PseudoInverseFallback()) isa CrossSectionalTargetRegression &&
-                alg isa MinimumNormSolve) || (Zc === Zd && alg isa RankDeficiencyRefusal)
+            # A rank-deficient design refuses under `RankDeficiencyRefusal`. Unchecked, the pivot
+            # of `GLM` drops the dependent column, and the fit of `GLM` counts the rank that the
+            # pivot keeps.
+            if Zc === Zd && alg isa RankDeficiencyRefusal
                 continue
             end
             cre = mk(alg)
@@ -222,11 +221,13 @@ end
                 if n > 1 && rand(rng) < 0.5
                     B[:, end] = B[:, 1] .+ 10.0^(-rand(rng, 6:17)) .* randn(rng, m)
                 end
-                @test PO.cross_sectional_rank(B) == rank(qr(B, ColumnNorm()))
+                S = B ./ map(b -> iszero(b) ? 1.0 : norm(b), eachcol(B))'
+                @test PO.cross_sectional_rank(B) ==
+                      rank(qr(S, ColumnNorm()); rtol = max(m, n) * eps())
             end
         end
-        # The test keeps every column up to a condition number of about 1 / (K eps): eight
-        # factors keep their rank at a condition number of 1e13, and lose one at 1e17.
+        # The test keeps every column up to a condition number of about 1 / (n eps): eight
+        # factors of 50 assets keep their rank at a condition number of 1e13, and lose one at 1e17.
         rng = StableRNG(6945)
         Kc = 8
         Q1 = Matrix(qr(randn(rng, 50, Kc)).Q)[:, 1:Kc]
@@ -237,31 +238,31 @@ end
     end
 
     @testset "One factorisation gives the rank, the solve and the pivot (#1970)" begin
-        # `A \ y` factorises a tall design by a pivoted QR and a square one by LU, so the
-        # solve through the factorisation that the rank test took is bit-equal to it.
+        # `A \ y` factorises a tall design by a pivoted QR and a square one by LU. The solve
+        # through the factorisation that the rank test took scales the columns of a tall design
+        # first, so it equals `A \ y` to rounding there, and bit for bit on a square one.
         rng = StableRNG(1970)
         for (m, n) in ((30, 5), (6, 6), (9, 1))
             A = randn(rng, m, n)
             y = randn(rng, m)
-            F = qr(A, ColumnNorm())
-            @test PO.cross_sectional_full_solve(F, A, y) == A \ y
+            F = PO.cross_sectional_qr(A, nothing)
+            f = PO.cross_sectional_full_solve(F, A, y)
+            @test m == n ? f == A \ y : isapprox(f, A \ y; rtol = 1e-13)
             for alg in
                 (PseudoInverseFallback(), RankDeficiencyRefusal(), DependentColumnDrop())
-                @test PO.cross_sectional_solve(alg, A, y, 1).f == A \ y
+                @test PO.cross_sectional_solve(alg, A, y, 1).f == f
             end
         end
         A = randn(rng, 20, 4)
         A[:, 4] = A[:, 1] + A[:, 2]
         y = randn(rng, 20)
-        F = qr(A, ColumnNorm())
-        r = PO.cross_sectional_rank(A; R = F.R)
+        F = PO.cross_sectional_qr(A, nothing)
+        r = PO.cross_sectional_rank(A; F = F)
         @test r == 3
-        @test PO.cross_sectional_kept_columns(A, r; F = F) ==
-              PO.cross_sectional_kept_columns(A, r)
-        @test_throws ArgumentError PO.assert_cross_sectional_rank(A, 7; R = F.R)
+        @test_throws ArgumentError PO.assert_cross_sectional_rank(A, 7; F = F)
         fit = PO.cross_sectional_solve(DependentColumnDrop(), A, y, 1)
-        keep = PO.cross_sectional_kept_columns(A, r)
-        @test fit.f[keep] == A[:, keep] \ y
+        keep = PO.cross_sectional_kept_columns(F, r)
+        @test fit.f[keep] ≈ A[:, keep] \ y rtol = 1e-13
         @test all(iszero, fit.f[setdiff(1:4, keep)])
     end
 
@@ -273,8 +274,8 @@ end
         w = 0.2 .+ rand(rng, 10)
         D = A .* sqrt.(w)
         h = diag(D * pinv(D))
-        F = qr(D, ColumnNorm())
-        r = PO.cross_sectional_rank(D; R = F.R)
+        F = PO.cross_sectional_qr(D, nothing)
+        r = PO.cross_sectional_rank(D; F = F)
         @test PO.cross_sectional_leverage(D, F, r)≈h atol=1e-14
         mark = PO.cross_sectional_leverage_one(A, w, false; D = D, F = F)
         @test mark == PO.cross_sectional_leverage_one(A, w, false) == (h .≈ 1)
@@ -283,21 +284,24 @@ end
         # is the one of the centred design plus `w / sum(w)`, the hat of `[sqrt.(w) D]`.
         Ac = A .- (w' * A) ./ sum(w)
         Dc = Ac .* sqrt.(w)
-        Fc = qr(Dc, ColumnNorm())
+        Fc = PO.cross_sectional_qr(Dc, nothing)
         Di = hcat(sqrt.(w), D)
-        @test PO.cross_sectional_leverage(Dc, Fc, PO.cross_sectional_rank(Dc; R = Fc.R)) .+
+        @test PO.cross_sectional_leverage(Dc, Fc, PO.cross_sectional_rank(Dc; F = Fc)) .+
               w ./ sum(w)≈diag(Di * pinv(Di)) atol=1e-13
         @test PO.cross_sectional_leverage_one(Ac, w, true) == (diag(Di * pinv(Di)) .≈ 1)
         # Past a condition number of eps^(-1/4), the verb forms Q from the reflectors, and
         # the leverage is the hat of the design in both branches. The oracle is the row norm
         # of the left singular vectors, because `B * pinv(B)` loses about `c * eps` at a
-        # condition number of `c`.
+        # condition number of `c`. A perturbation of rounding size moves the hat of the design
+        # by about `c * eps` too, so each form has that error. The largest is a quarter of it.
         for c in (1e2, 1e6, 1e10)
             B = csrs_conditioned(rng, 40, 6, c)
-            FB = qr(B, ColumnNorm())
-            @test PO.cross_sectional_leverage(B, FB, 6)≈vec(sum(abs2, svd(B).U; dims = 2)) atol=1e-9
+            FB = PO.cross_sectional_qr(B, nothing)
+            @test PO.cross_sectional_leverage(B, FB, 6)≈vec(sum(abs2, svd(B).U; dims = 2)) atol=c *
+                                                                                                eps()
         end
-        @test PO.cross_sectional_leverage(zeros(4, 2), qr(zeros(4, 2), ColumnNorm()), 0) ==
+        @test PO.cross_sectional_leverage(zeros(4, 2),
+                                          PO.cross_sectional_qr(zeros(4, 2), nothing), 0) ==
               zeros(4)
     end
 
@@ -311,35 +315,39 @@ end
             D = randn(rng, T, 9, 4)
             Q = view(fill(T(NaN), 12, 4), 1:9, :)
             G = view(fill(T(NaN), 12, 4), 1:9, :)
-            F0 = qr(D, ColumnNorm())
+            F0 = PO.cross_sectional_qr(D, nothing)
             F1 = PO.cross_sectional_shared_qr(trues(1, 9), nothing, NormalEquationsSolve(),
                                               D, Q)
-            @test F1.factors == F0.factors && F1.τ == F0.τ && F1.p == F0.p
+            @test F1.qr.factors == F0.qr.factors && F1.qr.τ == F0.qr.τ && F1.qr.p == F0.qr.p
+            @test F1.norms == F0.norms ≈ norm.(eachcol(D))
             # With no mask, a member that reads a `QR` gets one, and one that reads none
             # gets `nothing`.
             F2 = PO.cross_sectional_shared_qr(nothing, nothing, pif, D, Q)
-            @test F2.factors == F0.factors && F2.p == F0.p
+            @test F2.qr.factors == F0.qr.factors && F2.qr.p == F0.qr.p
             @test isnothing(PO.cross_sectional_shared_qr(nothing, nothing,
                                                          NormalEquationsSolve(), D, Q))
-            r = PO.cross_sectional_rank(D; R = F0.R)
+            r = PO.cross_sectional_rank(D; F = F0)
             @test PO.cross_sectional_leverage(D, F1, r; G = G) ==
                   PO.cross_sectional_leverage(D, F0, r)
-            p = F0.p[1:2]
+            p = F0.qr.p[1:2]
             @test PO.cross_sectional_pivot_columns(G, D, p) ==
                   PO.cross_sectional_pivot_columns(nothing, D, p) ==
                   D[:, p]
-            # The work vector gives the bits of `F \ y`, tall and wide, and a work vector
-            # of another element type falls back to `F \ y`.
+            # The work vector gives the bits of the solve without one, tall and wide, and a
+            # work vector of another element type is not read.
             y = randn(rng, T, 9)
             b = fill(T(NaN), 12)
             ws = (; b = b, gram = fill(T(NaN), 4, 4), v = fill(T(NaN), 4))
-            @test PO.cross_sectional_full_solve(F1, D, y, b) == F0 \ y
+            f0 = PO.cross_sectional_full_solve(F0, D, y)
+            @test PO.cross_sectional_full_solve(F1, D, y, b) == f0
+            @test f0 ≈ D \ y
             @test csrs_parts(PO.cross_sectional_solve(pif, D, y, 1, F1, ws)) ==
                   csrs_parts(PO.cross_sectional_solve(pif, D, y, 1))
             Dw, yw = randn(rng, T, 3, 4), randn(rng, T, 3)
-            Fw = qr(Dw, ColumnNorm())
-            @test PO.cross_sectional_full_solve(Fw, Dw, yw, b) == Fw \ yw
-            @test PO.cross_sectional_full_solve(F0, D, y, zeros(BigFloat, 12)) == F0 \ y
+            fw = csrs_parts(PO.cross_sectional_solve(pif, Dw, yw, 1))
+            @test csrs_parts(PO.cross_sectional_solve(pif, Dw, yw, 1, nothing, ws)) == fw
+            @test first(fw) ≈ pinv(Dw) * yw
+            @test PO.cross_sectional_full_solve(F0, D, y, zeros(BigFloat, 12)) == f0
             # The normal equations: the Gram matrix and its factor in `gram`, the right side
             # in `v`, each with the bits of `cholesky` and `C \ (A' * y)`.
             C0 = PO.cross_sectional_gram_factor(D)
@@ -355,7 +363,8 @@ end
                   csrs_parts(PO.cross_sectional_solve(nes, D, y, 1))
             # A rank-deficient design falls back to the pseudo-inverse with the same `QR`.
             Dd = hcat(D[:, 1:3], D[:, 1])
-            @test csrs_parts(PO.cross_sectional_solve(nes, Dd, y, 1, qr(Dd, ColumnNorm()),
+            @test csrs_parts(PO.cross_sectional_solve(nes, Dd, y, 1,
+                                                      PO.cross_sectional_qr(Dd, nothing),
                                                       ws)) ==
                   csrs_parts(PO.cross_sectional_solve(pif, Dd, y, 1))
             # A member of a caller takes the six arguments in one method and ignores `F`
@@ -405,7 +414,8 @@ end
         @test fit.edof == 35
         @test !isnothing(PO.cross_sectional_gram_factor(A))
         # A member that reads no QR drops the fifth argument.
-        @test csrs_parts(PO.cross_sectional_solve(NE, A, y, 1, qr(A, ColumnNorm()))) ==
+        @test csrs_parts(PO.cross_sectional_solve(NE, A, y, 1,
+                                                  PO.cross_sectional_qr(A, nothing))) ==
               csrs_parts(fit)
         # A design whose condition number is above eps^(-1/4), a rank-deficient design and an
         # empty design take the answer of the default.
@@ -471,10 +481,11 @@ end
         A = CSRS_Z[:, :, 1]
         y = CSRS_X[1, :]
         @test csrs_parts(PO.cross_sectional_solve(CsrsUserSolve(), A, y, 1,
-                                                  qr(A, ColumnNorm()))) ==
+                                                  PO.cross_sectional_qr(A, nothing))) ==
               csrs_parts(PO.cross_sectional_solve(CsrsUserSolve(), A, y, 1))
         @test_throws MethodError PO.cross_sectional_solve(CsrsFourArgSolve(), A, y, 1,
-                                                          qr(A, ColumnNorm()), (;))
+                                                          PO.cross_sectional_qr(A, nothing),
+                                                          (;))
         csr = cross_sectional_regression(CrossSectionalLinearRegression(;
                                                                         solve = CsrsUserSolve()),
                                          Z, X, W)
@@ -491,8 +502,8 @@ end
         w = fill(1.0, 12)
         tgt = PO.factory(LinearModel(), PO.StatsBase.aweights(w))
         obs = (; A = A, y = y, D = A, t = 1, F = nothing)
-        for alg in (UncheckedSolve(), MinimumNormSolve(), PseudoInverseFallback(),
-                    DependentColumnDrop(), NormalEquationsSolve())
+        for alg in (UncheckedSolve(), PseudoInverseFallback(), DependentColumnDrop(),
+                    NormalEquationsSolve())
             @test PO.cross_sectional_solve(alg, A, y, 1) isa PO.CrossSectionalSolveResult
         end
         for alg in (UncheckedSolve(), PseudoInverseFallback(), DependentColumnDrop(),
@@ -512,6 +523,365 @@ end
         # The regression refuses the named tuple of a member that predates the type.
         old = CrossSectionalLinearRegression(; solve = CsrsNamedTupleSolve())
         @test_throws MethodError PO.cross_sectional_coefficients(old, A[:, 1:2], y, w, 1)
+    end
+
+    @testset "The units and the size of a cross-section do not move the rank (#3192)" begin
+        solves = (PseudoInverseFallback(), RankDeficiencyRefusal(), UncheckedSolve(),
+                  DependentColumnDrop(), NormalEquationsSolve())
+        relerr(a, b) = maximum(abs.((a .- b) ./ b))
+        # A design of full rank keeps its rank and its digits in every unit of a column, the
+        # squares of whose norm leave the range of the type among them. The oracle is the
+        # least squares of the same numbers in 256 bits.
+        for (Tv, us, tol) in
+            ((Float64, (1e-200, 1e-12, 1e-6, 1.0, 1e6, 1e12, 1e18, 1e200), 1e-12),
+             (Float32, (1.0f-12, 1.0f0, 1.0f6, 1.0f12), 2e-5))
+            rng = StableRNG(3192)
+            for u in us
+                A = Tv.(hcat(ones(60), randn(rng, 60, 2))) .* Tv[1 1 u]
+                w = Tv.(exp.(randn(rng, 60)))
+                y = Tv.(randn(rng, 60))
+                D = A .* sqrt.(w)
+                yw = y .* sqrt.(w)
+                Db = big.(D)
+                fb = (Db' * Db) \ (Db' * big.(yw))
+                @test PO.cross_sectional_rank(D) == 3
+                for alg in solves
+                    @test relerr(PO.cross_sectional_solve(alg, D, yw, 1).f, fb) < tol
+                end
+                tgt = CrossSectionalTargetRegression()
+                @test relerr(PO.cross_sectional_coefficients(tgt, A, y, w, 1).f, fb) < tol
+                # The variance of a coefficient holds the inverse square of its unit.
+                if 1e-100 < u < 1e100
+                    V = zeros(Tv, 2, 3)
+                    vb = diag(inv(Db' * Db))
+                    @test PO.cross_sectional_inverse_diagonal!(V, D, 1) == 3
+                    @test relerr(V[1, :], vb) < tol
+                    @test PO.cross_sectional_gram_inverse_diagonal!(V, D' * D, 2) == 3
+                    @test relerr(V[2, :], vb) < 10 * tol
+                end
+            end
+        end
+        # A market and two levels that cover it have rank two in exact arithmetic. The
+        # residual of the third column grows with the assets, and the tolerance of the smaller
+        # dimension read rank three at about one observation in five, whose factor returns
+        # then reached 1e11. The least-norm answer has a closed form: the two level means are
+        # `m + u` and `m + v`, so `m` is a third of their sum.
+        for (Tv, tol) in ((Float64, 1e-14), (Float32, 1e-5))
+            rng = StableRNG(1)
+            n = 1000
+            A = Tv[k == 1 || mod1(i, 2) == k - 1 for i in 1:n, k in 1:3]
+            for t in 1:40
+                w = Tv.(exp.(2 .* randn(rng, n)))
+                y = Tv.(0.01 .* randn(rng, n))
+                D = A .* sqrt.(w)
+                @test PO.cross_sectional_rank(D) == 2
+                a, b = [sum(big.(w[j:2:n]) .* y[j:2:n]) / sum(big.(w[j:2:n])) for j in 1:2]
+                f = PO.cross_sectional_solve(PseudoInverseFallback(), D, y .* sqrt.(w), t).f
+                m = (a + b) / 3
+                @test maximum(abs, f .- [m, a - m, b - m]) < tol
+            end
+        end
+        # A dependent pair beside a column in small units. The norm of the answer reads the
+        # units of the caller, so it is the pseudo-inverse of the design at rank three, and
+        # every reader takes that rank.
+        rng = StableRNG(31920)
+        A = hcat(ones(60), Float64.(mod1.(1:60, 2) .== 1), Float64.(mod1.(1:60, 2) .== 2),
+                 1e6 .* randn(rng, 60))
+        w = 0.5 .+ rand(rng, 60)
+        y = randn(rng, 60)
+        D = A .* sqrt.(w)
+        yw = y .* sqrt.(w)
+        Db = big.(D[:, [1, 2, 4]])
+        g = (Db' * Db) \ (Db' * big.(yw))
+        z = [1, -1, -1, 0]
+        fb = [g[1], g[2], 0, g[3]] .- z .* (g[1] - g[2]) ./ 3
+        for alg in (PseudoInverseFallback(), UncheckedSolve(), NormalEquationsSolve())
+            fit = PO.cross_sectional_solve(alg, D, yw, 1)
+            @test fit.f ≈ fb rtol = 1e-13
+            @test fit.edof == 57
+        end
+        @test PO.cross_sectional_coefficients(CrossSectionalTargetRegression(), A, y, w,
+                                              1).f ≈ fb rtol = 1e-13
+        B = reshape(A, 60, 4, 1)
+        @test PO.cross_sectional_score_regressors(nothing, B, permutedims(w)) == [3]
+        # The dependent factors are not identified, in the design and in its Gram matrix, and
+        # the unit of the fourth does not hide that.
+        V = zeros(2, 4)
+        @test PO.cross_sectional_inverse_diagonal!(V, D, 1) == 3
+        @test PO.cross_sectional_gram_inverse_diagonal!(V, D' * D, 2) == 3
+        @test all(isinf, V[:, 1:3]) && all(isfinite, V[:, 4])
+        Du = D .* [1.0 1.0e6 1.0 1.0]
+        @test PO.cross_sectional_inverse_diagonal!(V, Du, 1) == 3
+        @test all(isinf, V[1, 1:3])
+        # Of a dependent pair the drop keeps the column of larger norm, also beside an
+        # independent column so small that the rounding of the pair is larger than it.
+        x = randn(rng, 40)
+        for (scales, dropped) in (((1.0, 2.0), 1), ((2.0, 1.0), 2), ((1e18, 2e18), 1))
+            Dk = hcat(scales[1] .* x, scales[2] .* x, 1e-3 .* randn(rng, 40), zeros(40))
+            F = PO.cross_sectional_qr(Dk, nothing)
+            @test PO.cross_sectional_rank(Dk; F = F) == 2
+            @test PO.cross_sectional_kept_columns(F, 2) == [3 - dropped, 3]
+            fd = PO.cross_sectional_solve(DependentColumnDrop(), Dk, x, 1).f
+            @test fd[3 - dropped] ≈ 1 / scales[3 - dropped] && fd[dropped] == 0
+        end
+        # Given the market, the residuals of two levels that cover it have one norm. The drop
+        # then takes the later level at each observation, where rounding once chose it.
+        A = Float64[k == 1 || mod1(i, 2) == k - 1 for i in 1:1000, k in 1:3]
+        for t in 1:40
+            Dt = A .* sqrt.(exp.(randn(rng, 1000)))
+            Ft = PO.cross_sectional_qr(Dt, nothing)
+            @test PO.cross_sectional_kept_columns(Ft, 2) == [1, 2]
+        end
+        # On a design of lower rank, the rounding of a column in large units must not reach the
+        # factor in small units. `x` and `2x` share one coefficient, and `z` has its own. The
+        # kept columns hold on a cross-section of two assets too, whose triangular factor has
+        # no row for the rounding.
+        for (Tv, tol) in ((Float64, 1e-11), (Float32, 1e-3)),
+            u in (1e-30, 1e-17, 1e-8, 1e8, 1e17, 1e30), n in (2, 60)
+
+            Tv(u)^2 > 0 || continue
+            rng = StableRNG(31921)
+            for _ in 1:20
+                x = randn(rng, Tv, n) .+ 1
+                z = randn(rng, Tv, n)
+                y = randn(rng, Tv, n)
+                Du = hcat(x, 2 .* x, Tv(u) .* z)
+                F = PO.cross_sectional_qr(Du, nothing)
+                @test PO.cross_sectional_rank(Du; F = F) == 2
+                @test PO.cross_sectional_kept_columns(F, 2) == [2, 3]
+                if n > 2
+                    g = big.(hcat(x, Du[:, 3])) \ big.(y)
+                    fu = [g[1] / 5, 2 * g[1] / 5, g[2]]
+                    @test relerr(PO.cross_sectional_solve(PseudoInverseFallback(), Du, y,
+                                                          1).f, fu) < tol
+                    M, N = PO.cross_sectional_coefficient_map(F, 2)
+                    Q1 = F.qr.Q * Matrix{Tv}(I, n, 2)
+                    @test relerr(M * (Q1' * y), fu) < tol
+                    @test abs.(N) ≈ [2, 1, 0] ./ sqrt(Tv(5))
+                end
+            end
+        end
+    end
+
+    @testset "The kept columns hold the rank when the units take an ill-conditioned pivot (#3192)" begin
+        # A design of rank `r` in units far apart, whose second column can almost depend on the
+        # first one.
+        function pair_design(Tv, seed)
+            rng = StableRNG(seed)
+            K = rand(rng, 3:12)
+            r = rand(rng, 1:(K - 1))
+            n = rand(rng, (r + 1, 20, 200))
+            Bk = randn(rng, Tv, n, r)
+            C = randn(rng, Tv, r, K - r)
+            if rand(rng) < 0.4
+                C .*= rand(rng, (0, 1), size(C))
+            end
+            if r > 1 && rand(rng) < 0.5
+                e = Tv(10)^rand(rng, (Tv == Float64 ? -9 : -3):-1)
+                Bk[:, 2] = Bk[:, 1] .+ e .* Bk[:, 2]
+            end
+            Dk = hcat(Bk, Bk * C)[:, sortperm(rand(rng, K))]
+            L = Tv == Float64 ? 20 : 12
+            Dk .*= transpose(Tv(10) .^ rand(rng, rand(rng, Bool) ? ((-L):L) : (-1:1), K))
+            return Dk
+        end
+        # Columns in large units that each almost depend on the ones before it, and columns in
+        # small units that span the same space.
+        function chain_design(Tv, seed)
+            rng = StableRNG(seed)
+            r = rand(rng, 3:6)
+            m = rand(rng, 1:3)
+            n = rand(rng, (2 * r + 1, 60))
+            Zk = randn(rng, Tv, n, r)
+            Xk = copy(Zk)
+            for j in 2:r
+                Xk[:, j] = Zk[:, 1:(j - 1)] * randn(rng, Tv, j - 1) .+
+                           Tv(10)^(-(Tv == Float64 ? 8 : 3.5) * rand(rng)) .* Zk[:, j]
+            end
+            Dk = hcat(Xk, Zk[:, 2:end], Zk * randn(rng, Tv, r, m))
+            L = Tv == Float64 ? 20 : 12
+            u = Tv(10) .^
+                vcat(sort(rand(rng, 0:L, r); rev = true), rand(rng, (-L):0, r - 1),
+                     rand(rng, (-L):0, m))
+            return (Dk .* transpose(u))[:, sortperm(rand(rng, size(Dk, 2)))]
+        end
+        # Another order of the rows and other last bits stand in for another CPU.
+        function perturbed(D, seed, k)
+            rng = StableRNG(10^6 * k + seed)
+            P = D .* (1 .+ rand(rng, -2:2, size(D)) .* eps(eltype(D)))
+            return iszero(k) ? D : P[sortperm(rand(rng, size(D, 1))), :]
+        end
+        # The bound of the pivot is the geometric mean of the tolerance and of the last pivot.
+        # A kept set with a dependent column has a smallest singular value of at most 0.007 of
+        # it on these designs, and the kept sets have at least 1.9 times it.
+        for (design, Tv, seeds) in ((pair_design, Float64, (2455, 5217, 5423, 8456)),
+                                    (pair_design, Float32,
+                                     (1359, 1597, 1743, 2561, 2791, 2893, 3117, 5932, 6194, 7320, 8239, 8240, 8249)), (chain_design, Float64, (22, 65, 69, 83, 84, 107)),
+                                    (chain_design, Float32, (1, 91, 156))), seed in seeds,
+            k in 0:4
+
+            Dk = perturbed(design(Tv, seed), seed, k)
+            F = PO.cross_sectional_qr(Dk, nothing)
+            r = PO.cross_sectional_rank(Dk; F = F)
+            @test r < size(Dk, 2)
+            keep = PO.cross_sectional_kept_columns(F, r)
+            @test length(keep) == r && allunique(keep)
+            bound = sqrt(PO.cross_sectional_rank_tolerance(F) * abs(F.qr.factors[r, r]))
+            @test svdvals(Float64.(Dk[:, keep] ./ transpose(F.norms[keep])))[end] >
+                  bound / 8
+        end
+        # A design of rank zero keeps no column.
+        @test isempty(PO.cross_sectional_kept_columns(PO.cross_sectional_qr(zeros(4, 2),
+                                                                            nothing), 0))
+        # An entry of the combination that is zero in exact arithmetic holds the rounding of the
+        # solve, and a column in large units multiplies it. The fitted values moved by 1e5 to 1e7
+        # epsilons when the test of that entry read the tolerance of the rank alone.
+        for seed in (1359, 1597, 2893), k in 0:4
+            Dk = perturbed(pair_design(Float32, seed), seed, k)
+            F = PO.cross_sectional_qr(Dk, nothing)
+            r = PO.cross_sectional_rank(Dk; F = F)
+            y = randn(StableRNG(seed), Float32, size(Dk, 1))
+            Q1 = F.qr.Q * Matrix{Float32}(I, size(Dk, 1), r)
+            c = Q1' * y
+            for f in (PO.cross_sectional_minimum_norm(F, r, c),
+                      PO.cross_sectional_coefficient_map(F, r)[1] * c)
+                @test norm(big.(Dk) * f - big.(Q1) * c) < 1e4 * eps(Float32) * norm(y)
+            end
+        end
+    end
+
+    @testset "A column in large units that almost depends on a kept one is not kept (#3192)" begin
+        # The combination that gives that column has a large entry, so its answer of least norm
+        # takes the QR. The oracle is the pseudo-inverse of the exact factors in 256 bits. The
+        # part `e` of the column holds its digits to `eps / e`.
+        relerr(a, b) = maximum(abs.((a .- b) ./ b))
+        for (Tv, ub, uc, e) in ((Float64, 1e20, 1e16, 1e-9), (Float32, 1e10, 1e8, 1e-5)),
+            seed in 1:3
+
+            rng = StableRNG(seed)
+            a, z, y = (randn(rng, Tv, 40) for _ in 1:3)
+            Dk = hcat(Tv(ub) .* a, Tv(uc) .* (a .+ Tv(e) .* z), z)
+            F = PO.cross_sectional_qr(Dk, nothing)
+            @test PO.cross_sectional_rank(Dk; F = F) == 2
+            @test PO.cross_sectional_kept_columns(F, 2) == [1, 3]
+            combination = PO.cross_sectional_dependence(F, 2)[4]
+            @test !isnothing(PO.cross_sectional_combination_qr(combination))
+            @test isnothing(PO.cross_sectional_combination_qr(combination ./ Tv(uc)))
+            G = [big(Tv(ub)) big(Tv(uc)) 0; 0 big(Tv(uc))*Tv(e) 1]
+            fb = G' * ((G * G') \ (big.(hcat(a, z)) \ big.(y)))
+            tol = 10 * eps(Tv) / e
+            @test relerr(PO.cross_sectional_solve(PseudoInverseFallback(), Dk, y, 1).f,
+                         fb) < tol
+            M, N = PO.cross_sectional_coefficient_map(F, 2)
+            @test relerr(M * (F.qr.Q' * y)[1:2], fb) < tol
+            @test N' * N ≈ I
+            @test maximum(abs, (Dk ./ transpose(F.norms)) * (F.norms .* N)) <
+                  tol * maximum(F.norms .* abs.(N))
+        end
+    end
+
+    @testset "A kept column near the bound does not hide the last direction (#3192)" begin
+        # The second column is above the bound of a candidate, and each combination that holds
+        # it has a coefficient of 1 / e. The part `s` of the last column then falls under the
+        # rounding, so the pivot starts again with a stricter bound.
+        for (Tv, u, e, s) in
+            ((Float64, (1e20, 1e16), 1e-6, 1e-10), (Float32, (1e8, 1e5), 1e-3, 1e-3)),
+            seed in 1:10
+
+            rng = StableRNG(seed)
+            a, z, w = (randn(rng, Tv, 40) for _ in 1:3)
+            Dk = hcat(Tv(u[1]) .* a, Tv(u[2]) .* (a .+ Tv(e) .* z), z, z .+ Tv(s) .* w)
+            F = PO.cross_sectional_qr(Dk, nothing)
+            @test PO.cross_sectional_rank(Dk; F = F) == 3
+            keep = PO.cross_sectional_kept_columns(F, 3)
+            @test keep == [1, 3, 4]
+            @test svdvals(Float64.(Dk[:, keep] ./ transpose(F.norms[keep])))[end] > s / 4
+            # The first pivot alone keeps a dependent column in `Float64` for each seed.
+            tol = PO.cross_sectional_rank_tolerance(F)
+            data = sqrt(tol * abs(F.qr.factors[3, 3]))
+            @test 2 in PO.cross_sectional_norm_pivot(F, 3, data)[1]
+            # The last bound keeps the columns that are the farthest from dependent.
+            last_keep, least = PO.cross_sectional_norm_pivot(F, 3, one(Tv))
+            @test last_keep == [1, 3, 4] && least > data
+        end
+    end
+
+    @testset "A target of another element type takes the QR of the combination (#3192)" begin
+        # `LinearAlgebra` has no product of the factor `Q` of a `Float64` matrix and a vector of
+        # `BigFloat`. The products of the design are exact, so its rank is two in both types.
+        rng = StableRNG(3192)
+        a, z = float.(rand(rng, -9:9, 40)), float.(rand(rng, -9:9, 40))
+        Dk = hcat(2.0^66 .* a, 2.0^53 .* a .+ 2.0^23 .* z, z)
+        y = randn(rng, 40)
+        F = PO.cross_sectional_qr(Dk, nothing)
+        X2 = PO.cross_sectional_dependence(F, 2)[4]
+        @test eltype(PO.cross_sectional_combination_qr(X2)) == Float64
+        @test eltype(PO.cross_sectional_combination_qr(X2, BigFloat)) == BigFloat
+        fit = PO.cross_sectional_solve(PseudoInverseFallback(), Dk, y, 1).f
+        fitb = PO.cross_sectional_solve(PseudoInverseFallback(), Dk, big.(y), 1).f
+        @test eltype(fitb) == BigFloat
+        @test fitb ≈ fit rtol = 1e-5
+        # The public regression takes the design in the element type of the target.
+        cre = CrossSectionalLinearRegression(; solve = PseudoInverseFallback())
+        for v in (y, big.(y))
+            csr = cross_sectional_regression(cre, reshape(Dk, 40, 3, 1), reshape(v, 1, 40),
+                                             ones(1, 40))
+            @test eltype(csr.f) == eltype(v)
+            @test vec(csr.f) ≈ fit rtol = 1e-5
+        end
+    end
+
+    @testset "Two residuals that agree to their rounding tie at every order of the rows (#3192)" begin
+        # A market and industries. Each industry leaves the residual of the market at the last
+        # step, and a small residual holds more rounding. The pivot then took another industry
+        # in another order of the rows.
+        for (Tv, seeds) in ((Float64, (61, 559, 630, 1383, 1588, 1670, 2007, 2149)),
+                            (Float32, (1031, 1066, 1383, 1604, 2607, 2708, 3509, 3911))),
+            seed in seeds
+
+            rng = StableRNG(seed)
+            m = 3 + mod(seed, 8)
+            level = rand(rng, 1:m, 30)
+            Dk = Tv[k == 0 || level[i] == k for i in 1:30, k in 0:m] .*
+                 sqrt.(Tv.(exp.(2 .* randn(rng, 30))))
+            kept = map(1:5) do k
+                Dp = Dk[sortperm(rand(StableRNG(10^6 * k + seed), 30)), :]
+                F = PO.cross_sectional_qr(Dp, nothing)
+                return PO.cross_sectional_kept_columns(F,
+                                                       PO.cross_sectional_rank(Dp; F = F))
+            end
+            @test allequal(kept)
+        end
+    end
+
+    @testset "An intercept spans a factor with one exposure (#3192)" begin
+        # The centred column is rounding, and at unit norm it is a column as any other. The
+        # intercept holds its return, so the fit gives it zero and counts no parameter.
+        rng = StableRNG(31922)
+        n, S = 50, 40
+        for Tv in (Float64, Float32)
+            Zi = Tv.(randn(rng, n, 2, S))
+            Zi[:, 1, :] .= Tv(0.7)
+            Xi = Tv.(0.02 .+ 0.01 .* randn(rng, S, n))
+            Wi = Tv.(exp.(randn(rng, S, n)))
+            for solve in (PseudoInverseFallback(), DependentColumnDrop()),
+                mk in (CrossSectionalLinearRegression, CrossSectionalTargetRegression)
+
+                cre = mk(; solve = solve, intercept = true)
+                csr = cross_sectional_regression(cre, Zi, Xi, Wi)
+                one_factor = cross_sectional_regression(cre, Zi[:, 2:2, :], Xi, Wi)
+                @test all(iszero, csr.f[:, 1])
+                @test csr.f[:, 2] ≈ one_factor.f[:, 1]
+                @test csr.b ≈ one_factor.b
+                @test all(==(n - 2), csr.edof)
+            end
+        end
+        # A small spread around a large level is an exposure, not rounding.
+        A = 1.0e6 .+ [1.0e-3 0.0; 2.0e-3 0.0; 3.0e-3 0.0]
+        Ac = PO.cross_sectional_centre!(similar(A), A, [1.0e6 + 2.0e-3, 1.0e6])
+        @test Ac[:, 1] ≈ [-1.0e-3, 0.0, 1.0e-3] atol = 1e-9
+        @test all(iszero, Ac[:, 2])
+        @test isempty(PO.cross_sectional_centre!(zeros(0, 2), zeros(0, 2), zeros(2)))
     end
 
     @testset "The coefficient of determination is the weighted formula" begin

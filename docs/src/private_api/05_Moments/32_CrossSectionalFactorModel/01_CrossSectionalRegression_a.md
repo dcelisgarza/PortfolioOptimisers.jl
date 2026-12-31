@@ -19,7 +19,6 @@ cross_sectional_finite_exposures
 cross_sectional_block_regression
 cross_sectional_coefficients
 cross_sectional_column_drop
-cross_sectional_kept_columns
 cross_sectional_drop_mask
 cross_sectional_bit_mask
 cross_sectional_mark_dropped!

@@ -1551,7 +1551,7 @@ end
 
 Split each row of the uncalibrated prediction of a [`TargetReturnForecast`](@ref) against the exposures of its own observation, and keep the orthogonal part.
 
-Row `t` of `P` is observation `t - off` of the block. It splits against the exposures of the estimated factors of that observation, under the regression weights of that observation, through [`cross_sectional_alpha_split`](@ref), which is the split that [`CrossSectionalFactorPrior`](@ref) runs at the latest observation. A row outside the block has no exposure, and a row with no finite prediction has nothing to split, so each of them stays `NaN`. Under more than one test path, the function splits the rows of each path by themselves, because each path is one prediction of the cross-section.
+Row `t` of `P` is observation `t - off` of the block. It splits against the exposures of the estimated factors of that observation, under the regression weights of that observation, through [`cross_sectional_alpha_split`](@ref), which is the split that [`CrossSectionalFactorPrior`](@ref) runs at the latest observation. The exposures are on the raw axis, with no zero-sum condition of a Factor Family. The orthogonal part does not depend on that condition, so this split takes no Factor Family Basis and no Unseen Member rule. A row outside the block has no exposure, and a row with no finite prediction has nothing to split, so each of them stays `NaN`. Under more than one test path, the function splits the rows of each path by themselves, because each path is one prediction of the cross-section.
 
 # Arguments
 

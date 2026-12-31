@@ -2788,7 +2788,7 @@ end
                                     bw = fill(1 / N, T, N))
     t = cross_sectional_regression_t_stats(blk).X
     r2 = cross_sectional_regression(cre, Z[:, 1:2, :], X, W)
-    @test t[:, 1:2] == cross_sectional_regression_t_stats(Z[:, 1:2, :], r2.f, r2.eps, W)
+    @test t[:, 1:2] ≈ cross_sectional_regression_t_stats(Z[:, 1:2, :], r2.f, r2.eps, W) rtol = 1e-13
     @test all(isnan, t[:, 3])
     @test all(isnan, cross_sectional_regression_t_stats(Z, r.f, r.eps, W)[:, [1, 3]])
     # The design keeps its own columns for the VIF, which describes the exposures.
