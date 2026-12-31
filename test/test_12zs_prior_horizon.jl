@@ -66,6 +66,12 @@ function ph_aug(h; k...)
 end
 const PH_PRIORS = (ph_fp, ph_fbl, ph_bbl, ph_aug)
 
+# A square-root algorithm of a caller that raises its own error on the asset covariance alone.
+struct PHAssetRoot <: PO.AbstractMatrixSquareRootAlgorithm end
+function PO.matrix_square_root(::PHAssetRoot, sigma::AbstractMatrix)
+    return size(sigma, 1) == PHN ? error("PHAssetRoot") : cholesky(Symmetric(sigma)).U
+end
+
 # A Prior Result of a type that the library does not ship. The readers of a horizon take the
 # property `horizon`, as they take `X`, `mu` and `w`.
 struct PHPriorResult{T1, T2, T3} <: PO.AbstractPriorResult
@@ -355,6 +361,9 @@ end
     low(p) = eigmin(Symmetric(p.sigma)) / eigmax(Symmetric(p.sigma))
     @test low(bbl(nothing)) < -PHN * eps()
     @test low(bbl(PositiveDefinite())) > -PHN * eps()
+    # An error that is no `SingularFitError` is not the state of the data, so it surfaces.
+    @test_throws "PHAssetRoot" prior(ph_fp(21; mtx_sqrt = PHAssetRoot()), PHX, PHF)
+    @test all(isfinite, prior(ph_fp(nothing; mtx_sqrt = PHAssetRoot()), PHX, PHF).sigma)
 end
 
 @testset "The augmented prior refuses two horizons" begin
