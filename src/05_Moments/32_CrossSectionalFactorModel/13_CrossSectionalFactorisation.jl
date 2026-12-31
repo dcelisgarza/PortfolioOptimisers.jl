@@ -1084,7 +1084,7 @@ Where:
 
  1. Copy the triangular factor, whose columns hold the design at unit norm.
  2. For each of the `r` steps, take the residual norm of each column that is left. Keep the column of largest weighted residual among those over the tolerance. When none is over it, keep the largest of the others, so the count is `r`.
- 3. Subtract the projection on the kept column from the columns that are left.
+ 3. Subtract the projection on the kept column from the columns that are left. Take the projection two times, because the first one leaves rounding along a column that is almost dependent.
  4. Return the kept columns, sorted.
 
 # Arguments
@@ -1115,9 +1115,7 @@ function cross_sectional_kept_columns(F::ScaledDesignQR, r::Integer)::Vector{Int
     rho = similar(s)
     for i in 1:r
         left = i:length(p)
-        for c in left
-            rho[c] = sqrt(sum(abs2, view(S, :, c)))
-        end
+        rho[left] = sqrt.(vec(sum(abs2, view(S, :, left); dims = 1)))
         j = argmax(c -> (rho[c] > tol, rho[c] * s[c]), left)
         q = S[:, j] ./ rho[j]
         # The kept column goes to position `i`, and the column that it displaces to `j`.
@@ -1125,7 +1123,9 @@ function cross_sectional_kept_columns(F::ScaledDesignQR, r::Integer)::Vector{Int
         s[j] = s[i]
         p[i], p[j] = p[j], p[i]
         B = view(S, :, (i + 1):length(p))
-        LinearAlgebra.mul!(B, q, q' * B, -1, 1)
+        for _ in 1:2
+            LinearAlgebra.mul!(B, q, q' * B, -1, 1)
+        end
     end
     return sort!(p[1:r])
 end

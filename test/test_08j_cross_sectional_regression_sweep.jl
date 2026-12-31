@@ -663,6 +663,34 @@ end
         end
     end
 
+    @testset "The kept columns hold the rank when the units take an ill-conditioned pivot (#3192)" begin
+        # The order of the units takes columns that are almost dependent first. One projection
+        # for each step leaves enough rounding there to keep a dependent column on these designs.
+        for (seed, Tv) in
+            ((1597, Float32), (2561, Float32), (5217, Float64), (5932, Float32))
+            rng = StableRNG(seed)
+            K = rand(rng, 3:12)
+            r = rand(rng, 1:(K - 1))
+            n = rand(rng, (r + 1, 20, 200))
+            Bk = randn(rng, Tv, n, r)
+            C = randn(rng, Tv, r, K - r)
+            if rand(rng) < 0.4
+                C .*= rand(rng, (0, 1), size(C))
+            end
+            if r > 1 && rand(rng) < 0.5
+                e = Tv(10)^rand(rng, (Tv == Float64 ? -9 : -3):-1)
+                Bk[:, 2] = Bk[:, 1] .+ e .* Bk[:, 2]
+            end
+            Dk = hcat(Bk, Bk * C)[:, sortperm(rand(rng, K))]
+            L = Tv == Float64 ? 20 : 12
+            Dk .*= transpose(Tv(10) .^ rand(rng, rand(rng, Bool) ? ((-L):L) : (-1:1), K))
+            F = PO.cross_sectional_qr(Dk, nothing)
+            @test PO.cross_sectional_rank(Dk; F = F) == r
+            keep = PO.cross_sectional_kept_columns(F, r)
+            @test svdvals((Dk ./ transpose(F.norms))[:, keep])[end] > 1e-7
+        end
+    end
+
     @testset "An intercept spans a factor with one exposure (#3192)" begin
         # The centred column is rounding, and at unit norm it is a column as any other. The
         # intercept holds its return, so the fit gives it zero and counts no parameter.
