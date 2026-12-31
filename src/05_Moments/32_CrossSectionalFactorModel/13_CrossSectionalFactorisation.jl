@@ -1112,12 +1112,14 @@ function cross_sectional_kept_columns(F::ScaledDesignQR, r::Integer)::Vector{Int
     # The weight falls with the index in steps of the tolerance of the rank test, so of two
     # columns whose norms agree to rounding the earlier one stays.
     s = F.norms[p] ./ (1 .+ tol .* p)
+    rho = similar(s)
     for i in 1:r
         left = i:length(p)
-        rho = [sqrt(sum(abs2, view(S, :, c))) for c in left]
-        k = argmax(c -> (rho[c] > tol, rho[c] * s[left[c]]), eachindex(rho))
-        j = left[k]
-        q = S[:, j] ./ rho[k]
+        for c in left
+            rho[c] = sqrt(sum(abs2, view(S, :, c)))
+        end
+        j = argmax(c -> (rho[c] > tol, rho[c] * s[c]), left)
+        q = S[:, j] ./ rho[j]
         # The kept column goes to position `i`, and the column that it displaces to `j`.
         S[:, j] = view(S, :, i)
         s[j] = s[i]
