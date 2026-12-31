@@ -33,7 +33,6 @@ ep_newton_descent
 ep_view_miss
 ep_search_tolerance
 ep_cvar_attempt!
-ep_line_search
 ```
 
 ## References

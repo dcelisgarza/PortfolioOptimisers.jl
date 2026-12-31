@@ -61,8 +61,7 @@ function ep_cvar_rows!(epc::AbstractDict, cvv::ConditionalValueatRiskViewSearch,
 end
 """
     ep_cvar_search!(d_opt, cvv::ConditionalValueatRiskViewSearch, epc::AbstractDict,
-                    w::ScenarioProbabilities, opt::AbstractEntropyPoolingOptimiser,
-                    near::Option{<:ScenarioProbabilities} = nothing)
+                    w::ScenarioProbabilities, opt::AbstractEntropyPoolingOptimiser)
 
 Find the values at risk of the searched views, and return the posterior of the entropy pooling solve at them.
 
@@ -70,7 +69,7 @@ Find the values at risk of the searched views, and return the posterior of the e
 
 Entropy pooling asks for the posterior of the smallest divergence. A set of views that each raise the conditional value at risk is convex, so it has one solution. A view that lowers it can have more than one, because each scenario can be its value at risk. The Newton search goes from each solution to those at the losses beside it, and it compares the solutions of `starts` starts. The two other searches return the first solution.
 
-No step of the comparison is a proof. A measurement used 1187 random sets of two or three views, with targets from 0.7 to 1.3 times the prior value. In 4 sets the best of 20 starts had a smaller divergence than one start, by at most 20 %. In no set did it have a smaller one than three starts. Views that move the prior far can have solutions that three starts do not find.
+No step of the comparison is a proof. A measurement used 1490 random sets of two or three views, with targets from 0.7 to 1.3 times the prior value. In 4 sets one start gave a larger divergence than 20 starts, by at most 20 %. In 1 set three starts did, by 0.3 %. Views that move the prior far can have solutions that three starts do not find.
 
 # Mathematical definition
 
@@ -85,7 +84,7 @@ r_{i}(\\boldsymbol{\\eta}) &= \\sum_{t=1}^{T} p_{t}(\\boldsymbol{\\eta}) \\mathb
 
 A candidate that moves does two things to a tail mass. It changes the posterior, which is ``\\mathbf{S}``, and it moves the edge of the tail across the scenarios, which is the diagonal term. The tail mass jumps at each scenario. The diagonal term is thus the mean density of the posterior from the candidate to the value at risk. When the posterior value at risk is the candidate, the view is met exactly, also when no candidate gives a tail mass of exactly ``\\alpha_{i}``.
 
-A view that lowers the conditional value at risk has ``S_{ii} > 0``. Between two scenarios its residual then goes up with the candidate, and a Newton step goes to a root where the divergence is largest. The step of such a view goes to ``v_{i}``, which makes the divergence smaller.
+A view that lowers the conditional value at risk can have ``S_{ii} > 0``. Between two scenarios its residual then goes up with the candidate, and a Newton step goes to a root where the divergence is largest. The step of such a view goes to ``v_{i}``, which makes the divergence smaller.
 
 Where:
 
@@ -102,7 +101,7 @@ Where:
 
 With a [`ConditionalValueatRiskNewtonEntropyPooling`](@ref), for one view or more:
 
- 1. Take `near` as the base. When it is `nothing`, solve `epc` with no searched view. Read the value at risk and the conditional value at risk of each asset under the base.
+ 1. Solve `epc` with no searched view. The result is the base posterior. Read the value at risk and the conditional value at risk of each asset under the base.
  2. Search with [`ep_newton_search`](@ref) from the first candidates of [`ep_newton_start`](@ref). While a start gives no solution, take the next one from [`ep_newton_restart`](@ref).
  3. Return the solution when no view lowers its conditional value at risk, because it is then the only one. Otherwise, go from it to those at the losses beside it, with [`ep_newton_descent`](@ref).
  4. Do the same from the next starts until the search took `starts` of them, and return the posterior of the smallest divergence.
@@ -127,7 +126,6 @@ With an [`OptimEntropyPooling`](@ref), for more than one view:
   - `epc`: Dictionary of entropy pooling constraints, which holds the rows of every other view. On return, its key `:cvar_eq` holds the rows of the last candidate.
   - `w`: Prior probability weights that the stage projects.
   - `opt`: Optimiser of each inner entropy pooling solve.
-  - `near`: Posterior from which the Newton search takes its first start. The two other searches do not read it.
 
 # Validation
 
@@ -149,8 +147,7 @@ With an [`OptimEntropyPooling`](@ref), for more than one view:
 """
 function ep_cvar_search!(d_opt::ConditionalValueatRiskEntropyPooling,
                          cvv::ConditionalValueatRiskViewSearch, epc::AbstractDict,
-                         w::ScenarioProbabilities, opt::AbstractEntropyPoolingOptimiser,
-                         ::Option{<:ScenarioProbabilities} = nothing)
+                         w::ScenarioProbabilities, opt::AbstractEntropyPoolingOptimiser)
     (; X, B, alphas) = cvv
     lo = ep_lowest_losses(X, w)
     function func(eta)
@@ -189,8 +186,7 @@ function ep_cvar_search!(d_opt::ConditionalValueatRiskEntropyPooling,
 end
 function ep_cvar_search!(d_opt::OptimEntropyPooling, cvv::ConditionalValueatRiskViewSearch,
                          epc::AbstractDict, w::ScenarioProbabilities,
-                         opt::AbstractEntropyPoolingOptimiser,
-                         ::Option{<:ScenarioProbabilities} = nothing)
+                         opt::AbstractEntropyPoolingOptimiser)
     (; X, B, alphas) = cvv
     lo, N = ep_lowest_losses(X, w), length(B)
     function func(etas)
@@ -549,6 +545,7 @@ An approximate multiplier, such as that of a row that a slack relaxes, makes the
 
   - `mass::Vector`: Posterior mass of the losses above each candidate.
   - `S::Matrix`: Derivative of each tail mass by each candidate, views by views.
+  - `nu::Vector`: Multiplier of the row of each searched view, in units of the standard deviation of the row. It is negative when the view lowers its conditional value at risk.
 
 # Related
 
@@ -584,7 +581,7 @@ function ep_tail_response(pb::ValueatRiskNewtonProblem, pt::ValueatRiskNewtonPoi
     for i in 1:N
         R[i, i] += (mass[i] / pb.cvv.alphas[i] - one(T)) / sd[i]
     end
-    return mass, transpose(H) * M * (C * R) .- (transpose(H) * H) .* a
+    return mass, transpose(H) * M * (C * R) .- (transpose(H) * H) .* a, view(nu, 1:N)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -613,7 +610,7 @@ Return the Newton step of the candidates.
   - [`ep_newton_trial`](@ref)
 """
 function ep_newton_step(pb::ValueatRiskNewtonProblem, pt::ValueatRiskNewtonPoint)
-    mass, S = ep_tail_response(pb, pt)
+    mass, S, _ = ep_tail_response(pb, pt)
     r, d = mass .- pb.cvv.alphas, pt.vars .- pt.etas
     b = similar(d)
     for i in eachindex(d)
@@ -666,13 +663,14 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the candidates of a later start of the search.
 
-The starts are a fixed sequence that fills the box of the tail masses evenly, so two equal calls give the same result. A search from one start can fail where a search from another start succeeds.
+The starts are a fixed sequence, so two equal calls give the same result. A search from one start can fail where a search from another start succeeds. The sequence reaches every loss below the target. When a view lowers its value beside a view that raises that of a similar asset, the value at risk can go far from that of the prior.
 
 # Mathematical definition
 
 ```math
 \\begin{align}
-u_{i} &= \\left(\\frac{1}{2} + j g^{-i}\\right) \\bmod 1\\,, \\qquad g^{N + 1} = g + 1\\,, \\quad g > 1\\,.
+u_{i} &= \\left(\\frac{1}{2} + j g^{-i}\\right) \\bmod 1\\,, \\qquad g^{N + 1} = g + 1\\,, \\quad g > 1\\,, \\\\
+m_{i} &= \\alpha_{i} \\frac{u_{i}}{1 - u_{i}}\\,.
 \\end{align}
 ```
 
@@ -681,12 +679,14 @@ Where:
   - ``j``: Number of the start.
   - ``N``: Number of searched views.
   - ``u_{i}``: Position of view ``i`` in the unit interval.
+  - ``\\alpha_{i}``: Significance level of view ``i``.
+  - ``m_{i}``: Prior mass of the losses from the largest one below the target to the candidate. Half of the starts are above the level, and half below it.
   - ``g``: Root that gives the sequence its even spread in ``N`` dimensions.
 
 # Algorithm
 
  1. Calculate the root `g` by fixed-point steps, one for each bit of the element type, because a step halves the error at least.
- 2. For each view, go down from the largest loss below the target, and add the prior mass of each scenario. Stop at the loss where the mass is `2 * alpha * u`. The prior value at risk of the view is the middle of that range.
+ 2. For each view, go down from the largest loss below the target, and add the prior mass of each scenario. Stop at the loss where the mass reaches `goal`, which is ``m_{i}``, or at the lowest loss.
 
 # Arguments
 
@@ -708,7 +708,8 @@ function ep_newton_restart(pb::ValueatRiskNewtonProblem, j::Integer)
     T, N = eltype(X), length(B)
     g = foldl((g, _) -> (one(T) + g)^inv(T(N + 1)), 1:precision(T); init = one(T))
     return map(1:N) do i
-        goal = 2 * alphas[i] * mod(one(T) / 2 + j * g^(-i), one(T))
+        u = mod(one(T) / 2 + j * g^(-i), one(T))
+        goal = alphas[i] * u / (one(T) - u)
         eta, mass = lo[i], zero(T)
         for t in view(ord, :, i)
             if -X[t, i] < B[i] && q[t] > zero(T)
@@ -731,8 +732,8 @@ Take one step of the Newton search, shorter when the full step does not help.
  1. Calculate the step with [`ep_newton_step`](@ref).
  2. Halve the step while it goes out of `[lo, B)`, or while [`ep_newton_point`](@ref) gives no point.
  3. Return the point when its `gap` is not larger than that of `pt`.
- 4. Otherwise, try half of the step. When its `gap` is larger too, return the point of the longer step, because the gap can rise on the way to the solution.
- 5. Stop when the trials used `budget` solves, or when the step is too small to move a candidate. The result is then the point of the longer step, or `nothing`.
+ 4. Otherwise, try half of the step, at most `max_halvings` times. When each `gap` is larger, return the point of the longest step, because the gap can rise on the way to the solution.
+ 5. Stop when the trials used `budget` solves, or when the step is too small to move a candidate. The result is then the point of the longest step, or `nothing`.
 
 # Arguments
 
@@ -751,7 +752,7 @@ Take one step of the Newton search, shorter when the full step does not help.
 """
 function ep_newton_trial(pb::ValueatRiskNewtonProblem, pt::ValueatRiskNewtonPoint,
                          budget::Integer)
-    step, full, n = ep_newton_step(pb, pt), nothing, 0
+    step, full, n, halvings = ep_newton_step(pb, pt), nothing, 0, 0
     while n < budget
         etas = pt.etas .+ step
         if etas == pt.etas
@@ -765,10 +766,12 @@ function ep_newton_trial(pb::ValueatRiskNewtonProblem, pt::ValueatRiskNewtonPoin
             continue
         elseif new.gap <= pt.gap
             return new, n
-        elseif !isnothing(full)
+        end
+        full = @something(full, new)
+        if halvings >= pb.cvv.d_opt.max_halvings
             break
         end
-        full = new
+        halvings += 1
     end
     return full, n
 end
@@ -812,7 +815,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the positions of the views that lower the conditional value at risk of their asset at one candidate.
 
-The posterior of a solve with no such view is the one of the smallest divergence, because the other views are then a convex set.
+A view that raises the value has a positive multiplier. It is then the inequality ``\\mathrm{CVaR} \\geq \\bar{c}``, which is a convex set. So the solution with no lowering view is the only one, and it has the smallest divergence.
 
 # Arguments
 
@@ -821,15 +824,15 @@ The posterior of a solve with no such view is the one of the smallest divergence
 
 # Returns
 
-  - `lowers::Vector{Int}`: Positions of the views with a positive diagonal entry in the matrix of [`ep_tail_response`](@ref).
+  - `lowers::Vector{Int}`: Positions of the views with a negative multiplier, from [`ep_tail_response`](@ref).
 
 # Related
 
   - [`ep_newton_descent`](@ref)
 """
 function ep_lowering_views(pb::ValueatRiskNewtonProblem, pt::ValueatRiskNewtonPoint)
-    response = last(ep_tail_response(pb, pt))
-    return findall(>(zero(eltype(response))), LinearAlgebra.diag(response))
+    nu = last(ep_tail_response(pb, pt))
+    return findall(<(zero(eltype(nu))), nu)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -844,7 +847,7 @@ Return the losses of one asset beside its value at risk.
 
 # Returns
 
-  - `losses::Vector`: The value at risk, the next lower loss and the next higher loss on the support. It leaves out the candidate of `pt` and each loss that is not below the target.
+  - `losses::Vector`: The value at risk, and the `neighbours` losses of the support on each side of it. It leaves out the candidate of `pt` and each loss that is not below the target.
 
 # Related
 
@@ -855,7 +858,7 @@ function ep_neighbour_losses(pb::ValueatRiskNewtonProblem, pt::ValueatRiskNewton
     (; cvv, q, tol) = pb
     losses = sort!(unique(-x for (x, qt) in zip(view(cvv.X, :, i), q) if qt > zero(qt)))
     k = count(<(pt.vars[i]), losses) + 1
-    near = losses[max(1, k - 1):min(end, k + 1)]
+    near = losses[max(1, k - cvv.d_opt.neighbours):min(end, k + cvv.d_opt.neighbours)]
     return filter!(l -> l < cvv.B[i] && abs(l - pt.etas[i]) > tol, near)
 end
 """
@@ -911,14 +914,13 @@ function ep_newton_descent(pb::ValueatRiskNewtonProblem, pt::ValueatRiskNewtonPo
 end
 function ep_cvar_search!(d_opt::ConditionalValueatRiskNewtonEntropyPooling,
                          cvv::ConditionalValueatRiskViewSearch, epc::AbstractDict,
-                         w::ScenarioProbabilities, opt::AbstractEntropyPoolingOptimiser,
-                         near::Option{<:ScenarioProbabilities} = nothing)
+                         w::ScenarioProbabilities, opt::AbstractEntropyPoolingOptimiser)
     (; tol, max_iters, start_iters, starts) = d_opt
     ord, lo = ep_loss_order(cvv.X), ep_lowest_losses(cvv.X, w)
     pb = ValueatRiskNewtonProblem(cvv, ord, lo, epc, w, w ./ sum(w), opt,
                                   @something(tol, sqrt(eps(eltype(cvv.X)))))
     delete!(epc, :cvar_eq)
-    base = isnothing(near) ? entropy_pooling(w, epc, opt) : near
+    base = entropy_pooling(w, epc, opt)
     n, j, best = 0, 0, nothing
     #! A goal of `TargetLineFallback` can be at the lowest loss, where the box is empty.
     if all(splat(<), zip(lo, cvv.B))
@@ -1013,7 +1015,6 @@ Return the posterior of the search when it meets every searched view, and `nothi
   - `w`: Prior probability weights that the stage projects.
   - `opt`: Optimiser of each inner entropy pooling solve.
   - `tol`: Largest miss at which a view holds, in units of the worst loss.
-  - `near`: Posterior from which a Newton search takes its first start, or `nothing` for the base posterior.
 
 # Returns
 
@@ -1026,9 +1027,9 @@ Return the posterior of the search when it meets every searched view, and `nothi
 """
 function ep_cvar_attempt!(cvv::ConditionalValueatRiskViewSearch, epc::AbstractDict,
                           w::ScenarioProbabilities, opt::AbstractEntropyPoolingOptimiser,
-                          tol::Number, near::Option{<:ScenarioProbabilities} = nothing)
+                          tol::Number)
     pw = try
-        ep_cvar_search!(cvv.d_opt, cvv, epc, w, opt, near)
+        ep_cvar_search!(cvv.d_opt, cvv, epc, w, opt)
     catch e
         if !isa(e, ErrorException)
             rethrow()
@@ -1055,7 +1056,7 @@ With a [`TargetLineFallback`](@ref):
 
  1. Search, and return the posterior when it meets every view. This step gives the same posterior as the other rule.
  2. Solve `epc` with no searched view, and read the conditional value at risk of each asset, `base`.
- 3. Find the largest share of the way from `base` to the targets at which the search meets every goal, by bisection to `tol`. A Newton search takes its first start at each share from the posterior of the largest share that held so far. The solutions of two near shares are near.
+ 3. Find the largest share of the way from `base` to the targets at which the search meets every goal, by bisection until the share moves by at most `tol`. The search is not a proof, so a larger share can hold where the search found no posterior.
  4. Warn with the share, and with the value that each view reached and its target, in the unit of the returns. Return the posterior at the share.
 
 # Arguments
@@ -1100,14 +1101,21 @@ function ep_cvar_posterior!(alg::TargetLineFallback, cvv::ConditionalValueatRisk
         return pw
     end
     delete!(epc, :cvar_eq)
-    pw, ord = entropy_pooling(w, epc, opt), ep_loss_order(X)
+    #! With no other view, the base posterior is `w` itself: the array of the caller, or a
+    #! range for uniform weights. The stage scales the posterior in place, so take a copy.
+    pw = scenario_probabilities(w, collect(entropy_pooling(w, epc, opt)))
+    ord = ep_loss_order(X)
     _, base = ep_posterior_tails(cvv, ord, pw ./ sum(pw))
     share, refused = zero(tol), one(tol)
     while refused - share > tol
         mid = (share + refused) / 2
+        #! A `tol` below the rounding of the share leaves no number between the two ends.
+        if !(share < mid < refused)
+            break
+        end
         goal = ConditionalValueatRiskViewSearch(X, base .+ mid .* (B .- base), alphas,
-                                                ep_line_search(d_opt), edge, scale, names)
-        new = ep_cvar_attempt!(goal, epc, w, opt, tol, pw)
+                                                d_opt, edge, scale, names)
+        new = ep_cvar_attempt!(goal, epc, w, opt, tol)
         if isnothing(new)
             refused = mid
         else
@@ -1120,34 +1128,6 @@ function ep_cvar_posterior!(alg::TargetLineFallback, cvv::ConditionalValueatRisk
     @warn("No posterior that meets every conditional value at risk view was found. The posterior goes the share $(share) of the way from the base posterior to the targets. The conditional value at risk that each view reached: $(reached).",
           maxlog = log_limit(:warn), _id = @log_id("Entropy pooling target line"))
     return pw
-end
-"""
-    ep_line_search(d_opt)
-
-Return the search that [`TargetLineFallback`](@ref) uses at one share of the line.
-
-A share that no posterior meets is a common case there, so the solves of a Newton search are at most those of `starts` starts. Any other search does not change.
-
-# Arguments
-
-  - `d_opt`: Search of the views.
-
-# Returns
-
-  - `d_opt`: Search of one share.
-
-# Related
-
-  - [`ep_cvar_posterior!`](@ref)
-"""
-function ep_line_search(d_opt::AbstractEntropyPoolingOptimiser)
-    return d_opt
-end
-function ep_line_search(d_opt::ConditionalValueatRiskNewtonEntropyPooling)
-    (; tol, max_iters, start_iters, starts) = d_opt
-    return ConditionalValueatRiskNewtonEntropyPooling(tol,
-                                                      min(max_iters, starts * start_iters),
-                                                      start_iters, starts)
 end
 
 public ep_cvar_posterior!

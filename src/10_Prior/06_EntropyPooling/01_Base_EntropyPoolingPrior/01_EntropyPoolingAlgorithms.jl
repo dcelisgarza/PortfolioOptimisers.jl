@@ -237,7 +237,7 @@ This optimiser raises an error when a value of the dual proves that no posterior
 
 !!! tip "The default stopping rule stops before the optimum of the dual problem"
 
-    With an empty `args`, `Optim` uses its default `Options`, with a smaller limit on the outer iterations. These stop the solve at the first of three tests: the step in `x`, the change in the objective, or the gradient. The first two tests stop the solve before the dual problem reaches stationarity, so the posterior meets its views approximately, not exactly. In the twelve CVaR cases with one view of `test/test_12a_entropy_pooling.jl`, the default puts the posterior conditional value at risk within about `1e-7` of its target. An `Optim.Options` with `g_abstol = 1e-12` and `outer_iterations = 50` puts it within about `1e-11`, and increases the time of that file by about 9%. The default is enough for a view that a caller reads once.
+    With an empty `args`, `Optim` uses its default `Options`. These stop the solve at the first of three tests: the step in `x`, the change in the objective, or the gradient. The first two tests stop the solve before the dual problem reaches stationarity, so the posterior meets its views approximately, not exactly. In the twelve CVaR cases with one view of `test/test_12a_entropy_pooling.jl`, the default puts the posterior conditional value at risk within about `1e-7` of its target. An `Optim.Options` with `g_abstol = 1e-12` and `outer_iterations = 50` puts it within about `1e-11`, and increases the time of that file by about 9%. The default is enough for a view that a caller reads once.
 
     Two callers make the error larger. A staged algorithm fits the wrapped estimator again between stages, so stage two projects a reference that already has the error of stage one. The recursive CVaR search of [`MeucciEntropyPoolingPrior`](@ref) solves the full problem again at each candidate value at risk. So a solve that stops early moves the root that the search returns. The `on_infeasible` rule of that estimator then raises an error when the view misses its target by more than the `tol` of the rule.
 
@@ -498,9 +498,11 @@ $(DocStringExtensions.FIELDS)
 
     ConditionalValueatRiskNewtonEntropyPooling(;
         tol::Option{<:Number} = nothing,
-        max_iters::Integer = 500,
-        start_iters::Integer = 50,
-        starts::Integer = 3
+        max_iters::Integer = 1000,
+        start_iters::Integer = 20,
+        starts::Integer = 3,
+        max_halvings::Integer = 1,
+        neighbours::Integer = 1
     ) -> ConditionalValueatRiskNewtonEntropyPooling
 
 Keywords correspond to the struct's fields.
@@ -511,16 +513,20 @@ Keywords correspond to the struct's fields.
   - `max_iters > 0`.
   - `start_iters > 0`.
   - `starts > 0`.
+  - `max_halvings >= 0`.
+  - `neighbours >= 0`.
 
 # Examples
 
 ```jldoctest
 julia> ConditionalValueatRiskNewtonEntropyPooling()
 ConditionalValueatRiskNewtonEntropyPooling
-          tol ┼ nothing
-    max_iters ┼ Int64: 500
-  start_iters ┼ Int64: 50
-       starts ┴ Int64: 3
+           tol ┼ nothing
+     max_iters ┼ Int64: 1000
+   start_iters ┼ Int64: 20
+        starts ┼ Int64: 3
+  max_halvings ┼ Int64: 1
+    neighbours ┴ Int64: 1
 ```
 
 # Related
@@ -553,27 +559,42 @@ ConditionalValueatRiskNewtonEntropyPooling
     `starts`: Number of starts whose solutions the search compares when a view lowers its conditional value at risk. Such a view can have solutions far apart. More starts cost more solves, and find the smallest divergence more often. One start is the fastest.
     """
     starts
+    """
+    `max_halvings`: Largest number of times that the search halves a step whose posterior is farther from the views than the last one. After them, it takes the longest of these steps. A step that has no posterior is halved until it has one or no longer moves a candidate, and `max_iters` limits its solves.
+    """
+    max_halvings
+    """
+    `neighbours`: Number of losses on each side of the value at risk that the search tries, for each view that lowers its conditional value at risk. It repeats this from each better solution, until no such loss gives a smaller divergence.
+    """
+    neighbours
     function ConditionalValueatRiskNewtonEntropyPooling(tol::Option{<:Number},
                                                         max_iters::Integer,
                                                         start_iters::Integer,
-                                                        starts::Integer)
+                                                        starts::Integer,
+                                                        max_halvings::Integer,
+                                                        neighbours::Integer)
         if !isnothing(tol)
             assert_nonempty_gt0_finite_val(tol, :tol)
         end
         assert_gt0(max_iters, :max_iters)
         assert_gt0(start_iters, :start_iters)
         assert_gt0(starts, :starts)
-        return new{typeof(tol), typeof(max_iters), typeof(start_iters), typeof(starts)}(tol,
-                                                                                        max_iters,
-                                                                                        start_iters,
-                                                                                        starts)
+        assert_nonneg(max_halvings, :max_halvings)
+        assert_nonneg(neighbours, :neighbours)
+        return new{typeof(tol), typeof(max_iters), typeof(start_iters), typeof(starts),
+                   typeof(max_halvings), typeof(neighbours)}(tol, max_iters, start_iters,
+                                                             starts, max_halvings,
+                                                             neighbours)
     end
 end
 function ConditionalValueatRiskNewtonEntropyPooling(; tol::Option{<:Number} = nothing,
-                                                    max_iters::Integer = 500,
-                                                    start_iters::Integer = 50,
-                                                    starts::Integer = 3)::ConditionalValueatRiskNewtonEntropyPooling
-    return ConditionalValueatRiskNewtonEntropyPooling(tol, max_iters, start_iters, starts)
+                                                    max_iters::Integer = 1000,
+                                                    start_iters::Integer = 20,
+                                                    starts::Integer = 3,
+                                                    max_halvings::Integer = 1,
+                                                    neighbours::Integer = 1)::ConditionalValueatRiskNewtonEntropyPooling
+    return ConditionalValueatRiskNewtonEntropyPooling(tol, max_iters, start_iters, starts,
+                                                      max_halvings, neighbours)
 end
 """
 $(DocStringExtensions.TYPEDEF)

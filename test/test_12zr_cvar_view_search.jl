@@ -44,6 +44,14 @@ end
 function view_miss(p, X, B, alphas)
     return maximum(abs.(cvars_of(X, alphas, pweights(p ./ sum(p))) .- B) ./ worst_losses(X))
 end
+# Two views that a known posterior meets. The posterior is a random tilt of the prior.
+function tilted_views(seed)
+    rng = StableRNG(seed)
+    X = randn(rng, 60, 2) .* 0.01
+    p = exp.(1.5 .* randn(rng, 60))
+    alphas = [0.05, 0.1]
+    return X, cvars_of(X, alphas, pweights(p ./ sum(p))), alphas
+end
 # The data of one search, in units of the worst loss, as the prior makes them.
 function search_problem(X, B, alphas; w = uniform_weights(X), opt = OptimEntropyPooling(),
                         d_opt = Newton(), epc = Dict{Symbol, Tuple{PO.MatNum, PO.VecNum}}())
@@ -137,23 +145,26 @@ end
     @test divergence(pb, best.probs) < 0.96 * divergence(pb, first_sol.probs)
     # With no solve left, the descent keeps its point.
     @test PO.ep_newton_descent(pb, first_sol, 50, 0) === (first_sol, 0)
+    # With no neighbour, the descent has no loss to try.
+    alone = search_problem(X, 0.8 .* cvars_of(X, [0.05]), [0.05];
+                           d_opt = Newton(; neighbours = 0))
+    @test PO.ep_newton_descent(alone, first_sol, 50, 450) === (first_sol, 0)
     # The solutions of two starts can be far apart, so `starts` compares them.
-    rng = StableRNG(268)
-    X = randn(rng, 60, 2) .* 0.01
-    p = exp.(1.5 .* randn(rng, 60))
+    rng = StableRNG(881)
+    rho = 0.9 * rand(rng)
+    f = randn(rng, 60)
+    X = (sqrt(rho) .* f .+ sqrt(1 - rho) .* randn(rng, 60, 2)) .* 0.01
     alphas = [0.05, 0.1]
-    B = cvars_of(X, alphas, pweights(p ./ sum(p)))
+    B = cvars_of(X, alphas) .* [0.7, 0.8]
     kld(n) = prior(view_prior(B, alphas; dm_opt = Newton(; starts = n)), X).kld
-    @test kld(3) < 0.98 * kld(1)
+    @test kld(3) < 0.95 * kld(1)
     @test isapprox(kld(3), kld(20); rtol = 1e-6)
 end
 @testset "A later start meets the views that the first one does not" begin
-    X = cvar_panel(4; T = 120)
-    alphas = [0.05, 0.05]
-    B = cvars_of(X, alphas) .* [1.2, 1.0]
-    @test_throws r"in 50 entropy pooling solves from 1 starts" prior(view_prior(B, alphas;
+    X, B, alphas = tilted_views(49)
+    @test_throws r"in 20 entropy pooling solves from 1 starts" prior(view_prior(B, alphas;
                                                                                 dm_opt = Newton(;
-                                                                                                max_iters = 50)),
+                                                                                                max_iters = 20)),
                                                                      X)
     pr = prior(view_prior(B, alphas), X)
     @test view_miss(pr.w, X, B, alphas) <= PO.ep_search_tolerance(Newton(), X)
@@ -187,6 +198,56 @@ end
     B = c0 .* [1.05, 1.04]
     @test prior(view_prior(B, alphas), X).w ==
           prior(view_prior(B, alphas; on_infeasible = TargetLineFallback()), X).w
+end
+# Two assets of a correlation of 0.95. The first view raises its value by a part `s` of 20 %,
+# and the second one lowers its value by the same part.
+function opposite_views(seed, s)
+    rng = StableRNG(seed)
+    x = randn(rng, 60) .* 0.01
+    y = 0.95 .* x .+ sqrt(1 - 0.95^2) .* 0.01 .* randn(rng, 60)
+    X = hcat(x, y ./ 2)
+    c0 = cvars_of(X, [0.1, 0.1])
+    return X, c0 .* (1 .+ s .* [0.2, -0.2]), c0
+end
+@testset "Two views of similar assets in opposite directions" begin
+    alphas = [0.1, 0.1]
+    # The value at risk of the second asset goes from 0.45 of its worst loss to a gain. The
+    # reference of the divergence is a conic programme for each loss of the second asset.
+    X, B, _ = opposite_views(8, 0.4625)
+    pr = prior(view_prior(B, alphas), X)
+    @test view_miss(pr.w, X, B, alphas) <= PO.ep_search_tolerance(Newton(), X)
+    @test ValueatRisk(; alpha = 0.1, w = pr.w)(X[:, 2]) < 0
+    @test isapprox(pr.kld, 1.02571; rtol = 1e-3)
+    # The view that lowers its value has a negative multiplier. The derivative of its own tail
+    # mass has the sign of a view that raises its value there.
+    X, B, _ = opposite_views(8, 0.46)
+    pb = search_problem(X, B, alphas)
+    pt, _ = PO.ep_newton_search(pb, first_point(pb), 100)
+    @test PO.ep_tail_response(pb, pt)[2][2, 2] < 0
+    @test PO.ep_lowering_views(pb, pt) == [2]
+    # A linear programme for each loss of the second asset gives the largest share, 0.60829.
+    X, B, c0 = opposite_views(6, 1.0)
+    pr = @test_logs (:warn, r"goes the share 0\.608\d+ of") match_mode = :any prior(view_prior(B,
+                                                                                               alphas;
+                                                                                               on_infeasible = TargetLineFallback()),
+                                                                                    X)
+    @test isapprox((cvars_of(X, alphas, pr.w) .- c0) ./ (B .- c0), [0.60829, 0.60829];
+                   atol = 1e-4)
+end
+@testset "A line that holds nowhere gives the base posterior" begin
+    # The search has one solve, so it fails at each share. The base posterior is the prior, and
+    # it is an array of its own: the weights of the caller do not change.
+    X = cvar_panel(1; N = 1) * [1.0 0.5]
+    alphas = [0.05, 0.05]
+    w = pweights(collect(1.0:250))
+    for wi in (nothing, w)
+        B = cvars_of(X, alphas, something(wi, uniform_weights(X))) .* [1.3, 0.6]
+        pe = view_prior(B, alphas; w = wi, dm_opt = Newton(; max_iters = 1),
+                        on_infeasible = TargetLineFallback())
+        pr = @test_logs (:warn, r"goes the share 0\.0 of") match_mode = :any prior(pe, X)
+        @test pr.w ≈ (isnothing(wi) ? fill(1 / 250, 250) : w ./ sum(w))
+        @test isnothing(wi) || pr.w.values !== pe.w.values
+    end
 end
 @testset "The line goes through values below zero" begin
     # The base values are below zero and the targets are not, so a goal is below zero too.
@@ -230,10 +291,6 @@ end
     @test isapprox(PO.ep_search_tolerance(ConditionalValueatRiskEntropyPooling(), X),
                    10 * sqrt(e))
     @test PO.ep_search_tolerance(OptimEntropyPooling(), X) == cbrt(e)
-    @test PO.ep_line_search(Newton(; tol = 1e-5, start_iters = 7)) ==
-          Newton(; tol = 1e-5, max_iters = 21, start_iters = 7)
-    root = ConditionalValueatRiskEntropyPooling()
-    @test PO.ep_line_search(root) === root
 end
 @testset "The response of the tail masses is their derivative" begin
     X = cvar_panel(7)
@@ -260,7 +317,7 @@ end
         return PO.ep_newton_point(pb, 0.97 .* PO.ep_newton_start(pb, base...))
     end
     pt = moved_point(pb)
-    mass, S = PO.ep_tail_response(pb, pt)
+    mass, S, _ = PO.ep_tail_response(pb, pt)
     @test mass ≈ [sum(pt.probs[-pb.cvv.X[:, i] .> pt.etas[i]]) for i in 1:2]
     @test isapprox(S, finite_difference(pb, pt); rtol = 1e-3)
     # The first view raises its value and the second one lowers it.
@@ -273,8 +330,7 @@ end
     PO.add_ep_constraint!(pb.epc, A, [m[1] - 0.02, 1.0], :ineq)
     pt = moved_point(pb)
     # The multiplier of an active inequality has the error of the barrier of the inner solve.
-    @test isapprox(last(PO.ep_tail_response(pb, pt)), finite_difference(pb, pt);
-                   rtol = 1e-2)
+    @test isapprox(PO.ep_tail_response(pb, pt)[2], finite_difference(pb, pt); rtol = 1e-2)
 end
 @testset "A Newton step stops inside the box of the candidates" begin
     # The first step of the search goes above the target of the second view, which is the upper
@@ -290,6 +346,67 @@ end
     @test view_miss(pr.w, X, B, alphas) <= PO.ep_search_tolerance(Newton(), X)
 end
 
+@testset "`max_halvings` limits the shorter steps that go away from the views" begin
+    # Each step of this set puts the posterior farther from the views than the start, so the
+    # trial returns the point of the longest one.
+    X, B, alphas = tilted_views(134)
+    trials = map((0, 1, 3)) do k
+        pb = search_problem(X, B, alphas; d_opt = Newton(; max_halvings = k))
+        return PO.ep_newton_trial(pb, first_point(pb), 50)
+    end
+    @test last.(trials) == (1, 2, 4)
+    @test allequal(new.etas for (new, _) in trials)
+end
+@testset "A dual whose minimiser is far from the start converges" begin
+    # The rows hold at a posterior by construction. The solve takes more than 11 outer
+    # iterations, so a limit of that size refuses rows that hold.
+    rng = StableRNG(1258)
+    X = randn(rng, 60, 6) .* 0.01
+    p = exp.(6 .* randn(rng, 60))
+    m = vec(transpose(X) * (p ./ sum(p)))
+    epc = Dict{Symbol, Tuple{PO.MatNum, PO.VecNum}}()
+    PO.add_ep_constraint!(epc, permutedims(X), m, :eq)
+    q = PO.entropy_pooling(uniform_weights(X), epc, OptimEntropyPooling())
+    @test isapprox(transpose(X) * q, m; atol = 1e-8)
+    short = OptimEntropyPooling(;
+                                args = (Optim.Fminbox(; mu0 = 1e-5),
+                                        Optim.Options(; outer_iterations = 11)))
+    @test_throws ErrorException PO.entropy_pooling(uniform_weights(X), epc, short)
+end
+@testset "Returns of single precision" begin
+    # The precision of the returns sets the tolerance, and the dual solve runs in the precision
+    # of its start.
+    X = Float32.(cvar_panel(1))
+    alphas = [0.05, 0.05]
+    B = cvars_of(X, alphas) .* [1.1, 0.9]
+    for n in 1:2
+        pr = prior(view_prior(B[1:n], alphas[1:n]), X[:, 1:n])
+        @test view_miss(pr.w, X[:, 1:n], B[1:n], alphas[1:n]) <=
+              PO.ep_search_tolerance(Newton(), X)
+    end
+end
+@testset "A variance view holds beside a correlation view" begin
+    # The views on the correlations are rows that a slack relaxes. With one norm for the rows of
+    # a block, the relaxed rows moved the variance views by up to 7 %.
+    rng = StableRNG(1)
+    X = (0.01 .* randn(rng, 300, 5) .+ 0.008 .* randn(rng, 300)) .* [1.0 0.6 1.4 0.1 0.8]
+    s2 = vec(var(X; dims = 1))
+    val = ["C == $(1.2 * s2[3])", "D == $(0.8 * s2[4])"]
+    pe = MeucciEntropyPoolingPrior(;
+                                   sets = UniverseSets(;
+                                                       dict = Dict("nx" =>
+                                                                       ["A", "B", "C", "D",
+                                                                        "E"])),
+                                   sigma_views = LinearConstraintEstimator(; val = val),
+                                   rho_views = LinearConstraintEstimator(;
+                                                                         val = ["(A, C) == 0.6",
+                                                                                "(B, E) == 0.2"]))
+    pr = prior(pe, X)
+    m = vec(mean(X; dims = 1))
+    moved = [LinearAlgebra.dot(pr.w, (X[:, i] .- m[i]) .^ 2) for i in 3:4]
+    @test isapprox(moved, s2[3:4] .* [1.2, 0.8]; rtol = 1e-2)
+    @test isapprox(moved[2], 0.8 * s2[4]; rtol = 1e-2)
+end
 @testset "A Newton step stays finite when two views are one" begin
     # Two equal columns make the system singular. The step then goes to the values at risk.
     X = cvar_panel(8; N = 1) * [1.0 1.0]
@@ -382,7 +499,7 @@ end
 end
 @testset "The search and the rules validate their fields" begin
     for kw in ((; tol = 0.0), (; tol = -1.0), (; tol = Inf), (; max_iters = 0),
-               (; start_iters = 0), (; starts = 0))
+               (; start_iters = 0), (; starts = 0), (; max_halvings = -1), (; neighbours = -1))
         @test_throws DomainError Newton(; kw...)
     end
     for rule in (InfeasibleViewRefusal, TargetLineFallback)
