@@ -470,54 +470,55 @@ Keywords correspond to the struct's fields.
 julia> HighOrderFactorPriorEstimator()
 HighOrderFactorPriorEstimator
      pe ┼ FactorPrior
-        │         pe ┼ EmpiricalPrior
-        │            │           ce ┼ PortfolioOptimisersCovariance
-        │            │              │   ce ┼ Covariance
-        │            │              │      │          me ┼ SimpleExpectedReturns
-        │            │              │      │             │   w ┴ nothing
-        │            │              │      │          ce ┼ GeneralCovariance
-        │            │              │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-        │            │              │      │             │    w ┴ nothing
-        │            │              │      │   deviation ┼ FullDeviation()
-        │            │              │      │           w ┴ nothing
-        │            │              │   mp ┼ MatrixProcessing
-        │            │              │      │      pdm ┼ PositiveDefinite
-        │            │              │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-        │            │              │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
-        │            │              │      │       dn ┼ nothing
-        │            │              │      │       dt ┼ nothing
-        │            │              │      │   custom ┼ nothing
-        │            │              │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
-        │            │           me ┼ SimpleExpectedReturns
-        │            │              │   w ┴ nothing
-        │            │      horizon ┼ nothing
-        │            │   fill_limit ┼ nothing
-        │            │        x_src ┴ nothing
-        │         mp ┼ MatrixProcessing
-        │            │      pdm ┼ PositiveDefinite
-        │            │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-        │            │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
-        │            │       dn ┼ nothing
-        │            │       dt ┼ nothing
-        │            │   custom ┼ nothing
-        │            │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
-        │         re ┼ StepwiseRegression
-        │            │        crit ┼ PValue
-        │            │             │   alpha ┴ Float64: 0.05
-        │            │   direction ┼ ForwardSelection()
-        │            │      target ┼ LinearModel
-        │            │             │   kwargs ┴ @NamedTuple{}: NamedTuple()
-        │            │      choice ┼ BatchChoice()
-        │            │    included ┼ nothing
-        │            │       x_src ┴ nothing
-        │         ve ┼ SimpleVariance
-        │            │          me ┼ SimpleExpectedReturns
-        │            │             │   w ┴ nothing
-        │            │           w ┼ nothing
-        │            │   corrected ┴ Bool: true
-        │        rsd ┼ Bool: true
-        │   mtx_sqrt ┼ EigenFallbackSquareRoot()
-        │      x_src ┴ nothing
+        │             pe ┼ EmpiricalPrior
+        │                │           ce ┼ PortfolioOptimisersCovariance
+        │                │              │   ce ┼ Covariance
+        │                │              │      │          me ┼ SimpleExpectedReturns
+        │                │              │      │             │   w ┴ nothing
+        │                │              │      │          ce ┼ GeneralCovariance
+        │                │              │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+        │                │              │      │             │    w ┴ nothing
+        │                │              │      │   deviation ┼ FullDeviation()
+        │                │              │      │           w ┴ nothing
+        │                │              │   mp ┼ MatrixProcessing
+        │                │              │      │      pdm ┼ PositiveDefinite
+        │                │              │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+        │                │              │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+        │                │              │      │       dn ┼ nothing
+        │                │              │      │       dt ┼ nothing
+        │                │              │      │   custom ┼ nothing
+        │                │              │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
+        │                │           me ┼ SimpleExpectedReturns
+        │                │              │   w ┴ nothing
+        │                │      horizon ┼ nothing
+        │                │   fill_limit ┼ nothing
+        │                │        x_src ┴ nothing
+        │             mp ┼ MatrixProcessing
+        │                │      pdm ┼ PositiveDefinite
+        │                │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+        │                │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+        │                │       dn ┼ nothing
+        │                │       dt ┼ nothing
+        │                │   custom ┼ nothing
+        │                │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
+        │             re ┼ StepwiseRegression
+        │                │        crit ┼ PValue
+        │                │             │   alpha ┴ Float64: 0.05
+        │                │   direction ┼ ForwardSelection()
+        │                │      target ┼ LinearModel
+        │                │             │   kwargs ┴ @NamedTuple{}: NamedTuple()
+        │                │      choice ┼ BatchChoice()
+        │                │    included ┼ nothing
+        │                │       x_src ┴ nothing
+        │             ve ┼ SimpleVariance
+        │                │          me ┼ SimpleExpectedReturns
+        │                │             │   w ┴ nothing
+        │                │           w ┼ nothing
+        │                │   corrected ┴ Bool: true
+        │            rsd ┼ Bool: true
+        │       mtx_sqrt ┼ EigenFallbackSquareRoot()
+        │   horizon_lift ┼ CompoundedHorizonLift()
+        │          x_src ┴ nothing
     kte ┼ Cokurtosis
         │          me ┼ SimpleExpectedReturns
         │             │   w ┴ nothing
@@ -716,7 +717,7 @@ Where:
  6. When `pe.rsd` is `true`, take the reconstruction error `err = Xr - posterior_X`. Under a Scenario Cap, `posterior_X` holds only the last rows. Then the method uses `F * transpose(M) .+ transpose(b)` over every row in place of `posterior_X`, as the residual block of `sigma` does.
  7. Under `pe.rsd`, when step 4 gave a `posterior_sk`, add [`coskewness_residuals`](@ref)`(err, me)` to it. `me` comes from [`coskewness_expected_returns`](@ref)`(pe.ske)`.
  8. Under `pe.rsd`, when step 3 gave a `posterior_kt`, read the declaration of the residual block of the wrapped estimator with [`factor_residual_config`](@ref). Check its shape with [`assert_factor_residual_config`](@ref).
- 9. Get the systematic covariance `sigma` from `rpr.sigma`. A `nothing` declaration, or a declaration whose `rsd` is `false`, means that the wrapped estimator added no residual block. Then `sigma` is `rpr.sigma` with no change. Otherwise, read the block with [`idiosyncratic_variances`](@ref) of `rpr.rr`, and call it `err_sigma`. These are the residual variances that the wrapped estimator added, under the weights of its own fit. A variance of `err` under `rsd_cfg.ve` does not read these weights. Subtract the diagonal matrix of `err_sigma` from `rpr.sigma`. When an entry of `err_sigma` is larger than the diagonal entry of `rpr.sigma` that matches it, the subtraction gives a negative variance. Then the step warns, and keeps `rpr.sigma` whole. This happens when the covariance of the wrapped estimator does not hold the block, such as a posterior that shrinks the sum of the lift. In both cases, repair the result with [`posdef!`](@ref) under `rsd_cfg.pdm`.
+ 9. Get the systematic covariance `sigma` from `rpr.sigma`. A `nothing` declaration, or a declaration whose `rsd` is `false`, means that the wrapped estimator added no residual block. Then `sigma` is `rpr.sigma` with no change. Otherwise, read the block with [`idiosyncratic_variances`](@ref) of `rpr.rr`, and call it `err_sigma`. These are the residual variances that the wrapped estimator added, under the weights of its own fit. Subtract the diagonal matrix of `err_sigma` from `rpr.sigma`, as [`systematic_covariance`](@ref) states. The residuals describe one period, so a `rpr` with a `horizon` first goes to one period.
 10. Under `pe.rsd`, add [`cokurtosis_residuals`](@ref)`(sigma, err, me, pe.ex)` to `posterior_kt`. `me` comes from [`cokurtosis_expected_returns`](@ref)`(pe.kte)`. Repair the sum with [`posdef!`](@ref), under the estimator that [`matrix_processing_posdef`](@ref) gives for the processor of step 3.
 11. When step 4 gave a `posterior_sk`, compute `posterior_V` from it with [`negative_spectral_coskewness`](@ref), at the count `T_sk`. `V` then describes the corrected coskewness, and not the projected coskewness.
 12. Expand `posterior_kt`, `posterior_sk` and `posterior_V` to the full asset universe with [`expand_moment`](@ref). The entries outside the investable block are `NaN`. The method expands `V` and does not compute it again, because `V` is a spectral value of the cut coskewness, and the full frame holds no cut returns. A `nothing` mask needs no branch of its own. For a `nothing` mask, [`expand_moment`](@ref) returns the block with no change, for each count of arguments.
@@ -910,25 +911,7 @@ function prior(pe::HighOrderFactorPriorEstimator, X::MatNum, F::MatNum,
                 # `FieldError` below.
                 rsd_cfg = factor_residual_config(pe.pe)
                 assert_factor_residual_config(pe.pe, rsd_cfg)
-                sigma = if isnothing(rsd_cfg) || !rsd_cfg.rsd
-                    rpr.sigma
-                else
-                    # The block comes off as the prior added it, from the loadings result. A
-                    # variance of `err` under `rsd_cfg.ve` read the weights of the configuration,
-                    # not the weights of the fit: a caller's `w` on an entropy pooling prior, or
-                    # the pooled weights of an opinion pool, moved it 7.5 % and 1.3 %.
-                    err_sigma = idiosyncratic_variances(rpr.rr)
-                    sigma = if any(map((x, y) -> x > y, err_sigma,
-                                       LinearAlgebra.diag(rpr.sigma)))
-                        @warn("Some residual variances are larger than prior variances; using the prior variances to error correct the posterior kurtosis.",
-                              maxlog = log_limit(:warn), _id = @log_id())
-                        rpr.sigma
-                    else
-                        rpr.sigma - LinearAlgebra.diagm(err_sigma)
-                    end
-                    posdef!(rsd_cfg.pdm, sigma)
-                    sigma
-                end
+                sigma = systematic_covariance(rsd_cfg, rpr)
                 err_kt = cokurtosis_residuals(sigma, err,
                                               cokurtosis_expected_returns(pe.kte), pe.ex)
                 posterior_kt .+= err_kt
@@ -1021,6 +1004,66 @@ function factor_comoment_rows_message(pe::HighOrderFactorPriorEstimator, Fw::Mat
     kme = isnothing(pe.kte) ? nothing : cokurtosis_expected_returns(pe.kte)
     sme = isnothing(pe.ske) ? nothing : coskewness_expected_returns(pe.ske)
     return high_order_rows_message(kme, sme, Xr, nothing)
+end
+"""
+    systematic_covariance(cfg::Nothing, rpr::AbstractPriorResult) -> MatNum
+    systematic_covariance(cfg::ResidualBlockConfiguration, rpr::AbstractPriorResult) -> MatNum
+
+Gives the systematic covariance over one period that the residual correction of a [`HighOrderFactorPriorEstimator`](@ref) reads.
+
+The residuals, the co-moments and the residual variances describe one period. The covariance of a wrapped prior with a `horizon` describes that horizon, so the function takes it to one period. The residual block comes off on the scale on which the lift added it.
+
+# Algorithm
+
+ 1. When `cfg` is `nothing`, or when `cfg.rsd` is `false`, the wrapped estimator added no residual block. Return the one-period image of `rpr.sigma` with [`one_period_moments`](@ref), or `rpr.sigma` itself when `rpr.horizon` is `nothing`.
+ 2. Otherwise, take `rpr.sigma` to the period of the lift with [`one_period_exponent`](@ref) of `cfg.horizon_lift`. Read the residual variances with [`idiosyncratic_variances`](@ref) of `rpr.rr`, on the scale of [`lift_residual`](@ref). They are the variances that the wrapped estimator added, under the weights of its own fit.
+ 3. Subtract the diagonal matrix of these variances. When a variance is larger than the diagonal entry that matches it, the subtraction gives a negative variance. Then warn, and keep the covariance whole. This happens when the covariance of the wrapped estimator does not hold the block, such as a posterior that shrinks the sum of the lift.
+ 4. When the period of the lift is the horizon, as under [`ScaledHorizonLift`](@ref), take the result to one period.
+ 5. Repair the result with [`posdef!`](@ref) under `cfg.pdm`.
+
+# Arguments
+
+  - `cfg`: The answer of [`factor_residual_config`](@ref) for the wrapped estimator.
+  - `rpr`: The wrapped prior result, at its investable assets.
+
+# Returns
+
+  - `sigma::MatNum`: The systematic covariance over one period.
+
+# Related
+
+  - [`HighOrderFactorPriorEstimator`](@ref)
+  - [`cokurtosis_residuals`](@ref)
+  - [`factor_residual_config`](@ref)
+  - [`compounded_covariance`](@ref)
+"""
+function systematic_covariance(::Nothing, rpr::AbstractPriorResult)
+    return one_period_moments(rpr)[2]
+end
+function systematic_covariance(cfg::ResidualBlockConfiguration, rpr::AbstractPriorResult)
+    if !cfg.rsd
+        return systematic_covariance(nothing, rpr)
+    end
+    horizon = rpr.horizon
+    k = one_period_exponent(cfg.horizon_lift, horizon)
+    mu, sigma = compounded_moments(rpr.mu, rpr.sigma, k)
+    # The block comes off as the prior added it, from the loadings result. A variance of the
+    # residuals under `cfg.ve` read the weights of the configuration, not the weights of the
+    # fit: a caller's `w` on an entropy pooling prior, or the pooled weights of an opinion
+    # pool, moved it 7.5 % and 1.3 %.
+    err_sigma = lift_residual(cfg.horizon_lift, horizon, idiosyncratic_variances(rpr.rr))
+    if any(map((x, y) -> x > y, err_sigma, LinearAlgebra.diag(sigma)))
+        @warn("Some residual variances are larger than prior variances; using the prior variances to error correct the posterior kurtosis.",
+              maxlog = log_limit(:warn), _id = @log_id())
+    else
+        sigma = sigma - LinearAlgebra.diagm(err_sigma)
+    end
+    if isnothing(k)
+        k1 = one_period_exponent(CompoundedHorizonLift(), horizon)
+        sigma = compounded_covariance(mu, mu, sigma, k1)
+    end
+    posdef!(cfg.pdm, sigma)
+    return sigma
 end
 
 function factor_residual_config(pe::HighOrderFactorPriorEstimator)

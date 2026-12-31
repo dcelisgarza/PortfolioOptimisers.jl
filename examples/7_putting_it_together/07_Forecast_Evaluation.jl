@@ -239,18 +239,18 @@ raw_trait = forecast_evaluation(trait_forecast, rd, csfm; horizon = horizon, lag
 pretty_table(DataFrame("Forecast" => ["signal composite", "trait regression"],
                        "Block rows" =>
                            [size(raw_signal.alpha, 1), size(raw_trait.alpha, 1)],
-                       "First scorable row" =>
+                       "First evaluation row" =>
                            [first(raw_signal.idx), first(raw_trait.idx)],
                        "Evaluation dates" =>
                            [length(raw_signal.idx), length(raw_trait.idx)]);
-             title = "First scorable row and evaluation dates of each forecast")
+             title = "First evaluation row and evaluation dates of each forecast")
 
 #=
 ### Two forecasts have to be aligned before they can be compared
 
 The table shows the one problem you meet when you compare two forecasts rather than change the
-parameters of one. The signal composite composes a score at every observation, so it can be scored
-from the first row of the block. The trait regression publishes no history. It fits one
+parameters of one. The signal composite composes a score at every observation, so its dates start
+at the first row of the block. The trait regression publishes no history. It fits one
 cross-section over the whole sample and states one row, so [`forecast_history`](@ref) builds its
 path by refitting it along the evaluation grid, and a regression that calibrates itself needs a
 warm-up before its first fit means anything. The two forecasts therefore start at different
@@ -686,9 +686,9 @@ plot_forecast_rolling_ic(fe_signal, csfm; title = "Signal composite: rolling IC"
 #src ## Findings (authoring dogfooding — stripped from rendered docs)
 #src
 #src 1. TWO MEMBERS RARELY SHARE AN EVALUATION GRID, AND THE SUMMARY REFUSES THEM WHEN THEY DO
-#src    NOT. Measured on this page's fixture: the signal composite is scorable from block row 1
+#src    NOT. Measured on this page's fixture: the signal composite has a forecast from block row 1
 #src    and carries 87 evaluation dates, while the trait regression's refit warms up and starts
-#src    at row 66 with 74. `forecast_summary_assert_comparable` reds on `idx`, which is
+#src    at row 46 with 78. `forecast_summary_assert_comparable` reds on `idx`, which is
 #src    correct and is the reason §2 aligns. This was the first place in the library where a
 #src    caller had to drop from the Estimator layer to the bare one to do an ordinary thing;
 #src    #1073 shipped `forecast_evaluation_align` and the summary's `align = true`, and §2 now

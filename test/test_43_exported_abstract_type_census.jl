@@ -225,6 +225,9 @@
     `AbstractStrengthGrid` joined with its `# Interfaces` section on 2026-12-29 (issue #2882,
     the maintainer's ruling): `EstimatorStrengthGrid` and `StrengthGrid` subtype it, and the
     field `grid` of a `CrossValidatedStrength` holds one of them.
+    `AbstractInfeasibleViewAlgorithm` joined with its `# Interfaces` section on 2026-12-31 (issue
+    #3269, the maintainer's ruling): `InfeasibleViewRefusal` and `TargetLineFallback` subtype
+    it, and the field `on_infeasible` of a `MeucciEntropyPoolingPrior` holds one of them.
     =#
     #! format: off
     allowed_public = Set([
@@ -334,9 +337,11 @@
         :AbstractHighOrderPriorEstimator,
         :AbstractHighOrderPriorEstimator_Factor,
         :AbstractHolidayPairRule,
+        :AbstractHorizonLift,
         :AbstractHurdleTarget,
         :AbstractImpliedVolatilityAlgorithm,
         :AbstractIndefiniteBlockRule,
+        :AbstractInfeasibleViewAlgorithm,
         :AbstractInverseVarianceFillRule,
         :AbstractJointFitRule,
         :AbstractJuMPWeightFinaliserFormulation,

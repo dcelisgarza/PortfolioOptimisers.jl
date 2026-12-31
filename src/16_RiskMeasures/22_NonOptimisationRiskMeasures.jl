@@ -472,11 +472,11 @@ The second value is the first divided by the cube of the standard deviation of `
     """
     $(field_dict[:oow])
     """
-    @pprop @wprop w
+    @wprop w
     """
     $(field_dict[:mu_slot])
     """
-    @pprop @vprop mu
+    @vprop mu
     """
     Variance estimator of the standard deviation that divides the moment, or `nothing` for the moment as it is. The estimator reads the deviations about zero, so its own `me` does not enter. A covariance estimator has no variance of one vector of returns, so the slot takes an [`AbstractVarianceEstimator`](@ref) alone.
     """
@@ -505,13 +505,46 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
+Create a [`ThirdCentralMoment`](@ref) whose observation weights and `mu` come from the measure, or from the prior result `pr` where the measure states none.
+
+A measure whose `mu` is `nothing` takes `pr.mu`, or its one-period image when `pr` states a `horizon`. The returns that the target centres describe one period. A [`@pprop`](@ref) tag on `mu` reads `pr.mu` as it is, so the field has none, and this method is written by hand, as for [`HighOrderMoment`](@ref).
+
+# Algorithm
+
+ 1. Resolve a **Deferred Quantity** in `mu` with [`resolve_deferred_quantities`](@ref), giving `r`.
+ 2. Select `w`, the weights of `r` or else `pr.w`, with [`nothing_scalar_array_selector`](@ref).
+ 3. Select `mu`, the target of `r` or else the mean of `pr` over one period, from [`one_period_mean`](@ref).
+ 4. Rebuild `r` with `w` and `mu`, with [`rebuild_struct`](@ref). It calls the keyword constructor, which passes `w` to `ve` with [`factory`](@ref). `r.settings` does not change.
+
+# Validation
+
+  - When the measure states no `mu` and `pr` states a `horizon`, the rules of [`one_period_mean`](@ref). A mean at or below -1 over the horizon has no one-period image, and raises a [`SingularFitError`](@ref).
+
+# Related
+
+  - [`ThirdCentralMoment`](@ref)
+  - [`AbstractPriorResult`](@ref)
+  - [`factory`](@ref)
+  - [`nothing_scalar_array_selector`](@ref)
+  - [`one_period_mean`](@ref)
+  - [`rebuild_struct`](@ref)
+"""
+function factory(r::ThirdCentralMoment, pr::AbstractPriorResult, args...; kwargs...)
+    r = resolve_deferred_quantities(r, pr)
+    w = nothing_scalar_array_selector(r.w, pr.w)
+    mu = isnothing(r.mu) ? one_period_mean(pr) : r.mu
+    return rebuild_struct(r, (; w = w, mu = mu))
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
 Resolve a **Deferred Quantity** in [`ThirdCentralMoment`](@ref)'s `mu` slot against prior result `pr`. The measure carries one prior-derived slot, so the slot itself admits the estimator and there is no fan-out to make.
 
 # Related
 
   - [`ThirdCentralMoment`](@ref)
   - [`resolve_deferred_quantities`](@ref)
-  - [`resolve_slot`](@ref)
+  - [`resolve_target_slot`](@ref)
 """
 function resolve_deferred_quantities(r::ThirdCentralMoment, pr::AbstractPriorResult,
                                      ::Any = nothing)
@@ -520,7 +553,7 @@ end
 function resolve_deferred_quantities(r::ThirdCentralMoment{<:Any, <:Any,
                                                            <:DeferredQuantity},
                                      pr::AbstractPriorResult, ::Any = nothing)
-    return rebuild_with_slots(r, (; mu = resolve_slot(r.mu, :mu, pr)))
+    return rebuild_with_slots(r, (; mu = resolve_target_slot(r.mu, pr)))
 end
 # Deferrable slots — see `deferred_slots`.
 deferred_slots(r::ThirdCentralMoment) = (; mu = r.mu)

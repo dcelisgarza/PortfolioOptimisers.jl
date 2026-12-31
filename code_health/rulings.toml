@@ -844,20 +844,8 @@ rationale = "a-definition-a-file-split-moved-unchanged"
 
 [[exemption]]
 path = "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/04_EntropyPoolingSolvers.jl"
-definition = "entropy_pooling"
-metric = "cyc"
-rationale = "a-definition-a-file-split-moved-unchanged"
-
-[[exemption]]
-path = "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/04_EntropyPoolingSolvers.jl"
 definition = "ep_var_views!"
 metric = "cyc"
-rationale = "a-definition-a-file-split-moved-unchanged"
-
-[[exemption]]
-path = "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/04_EntropyPoolingSolvers.jl"
-definition = "entropy_pooling"
-metric = "cog"
 rationale = "a-definition-a-file-split-moved-unchanged"
 
 [[exemption]]

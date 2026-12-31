@@ -354,39 +354,36 @@ function forecast_book_summary(ret::VecNum, fe::ForecastEvaluationResult;
 end
 """
     forecast_cross_section!(valid::AbstractVector{Bool}, key::AbstractVector{<:Real},
-                            alpha::AbstractMatrix{<:Real}, y::AbstractMatrix{<:Real},
-                            t::Integer)
+                            alpha::AbstractMatrix{<:Real}, t::Integer)
 
-Mark the assets that one evaluation date can score, and build their sort key.
+Mark the assets that carry a finite forecast at one evaluation date, and build their sort key.
 
-An asset enters the cross-section of a date only where its forecast and its target are both finite there. So an asset that the panel does not carry, and an asset whose forward window does not close, take no part in the statistic. The key is the forecast inside the mask and `Inf` outside it, which is the form [`cross_sectional_ranks`](@ref) takes. The masked assets then sort to the end and take no rank.
+The function reads the forecast alone. The target is the return after the date, so nobody knows at the date which targets will be missing. The key is the forecast inside the mask and `Inf` outside it, which is the form [`cross_sectional_ranks`](@ref) takes. The masked assets then sort to the end and take no rank.
 
 # Mathematical definition
 
 ```math
 \\begin{align}
-k_{i} &= \\begin{cases} \\alpha_{ti} & i \\in \\mathcal{V}_{t}\\,,\\\\ \\infty & \\text{otherwise}\\,. \\end{cases}
+k_{i} &= \\begin{cases} \\alpha_{ti} & i \\in \\mathcal{A}_{t}\\,,\\\\ \\infty & \\text{otherwise}\\,. \\end{cases}
 \\end{align}
 ```
 
 Where:
 
   - ``k_{i}``: Sort key of asset ``i``.
-  - $(math_dict[:V_t_cs])
+  - $(math_dict[:A_t_fc])
   - $(math_dict[:alpha_ti_fc])
-  - $(math_dict[:y_ti_fwd])
 
 # Arguments
 
   - `valid`: Mask to write, one entry per asset.
   - `key`: Sort key to write, one entry per asset.
   - `alpha`: Return Forecast history `observations × assets`, in return units.
-  - `y`: Forward target `observations × assets`, on the same axis as `alpha`.
   - `t`: Row index of the observation.
 
 # Returns
 
-  - `n::Int`: Number of assets in the cross-section, ``\\left| \\mathcal{V}_{t} \\right|``.
+  - `n::Int`: Number of assets in the cross-section, ``\\left| \\mathcal{A}_{t} \\right|``.
 
 # Related
 
@@ -395,12 +392,11 @@ Where:
   - [`cross_sectional_ranks`](@ref)
 """
 function forecast_cross_section!(valid::AbstractVector{Bool}, key::AbstractVector{<:Real},
-                                 alpha::AbstractMatrix{<:Real}, y::AbstractMatrix{<:Real},
-                                 t::Integer)
+                                 alpha::AbstractMatrix{<:Real}, t::Integer)
     Tf = eltype(key)
     n = 0
     for i in eachindex(valid)
-        v = isfinite(alpha[t, i]) && isfinite(y[t, i])
+        v = isfinite(alpha[t, i])
         valid[i] = v
         key[i] = v ? Tf(alpha[t, i]) : Tf(Inf)
         n += v
@@ -485,32 +481,32 @@ function forecast_centred_weights!(w::AbstractMatrix{<:Real}, k::Integer,
     return nothing
 end
 """
-    forecast_portfolio_weights(alpha::AbstractMatrix{<:Real}, y::AbstractMatrix{<:Real},
+    forecast_portfolio_weights(alpha::AbstractMatrix{<:Real},
                                dates::AbstractVector{<:Integer}, kind::Symbol,
-                               ties::Symbol)
+                               ties::Symbol, ::Type{Tf} = eltype(alpha)) where {Tf}
 
 Build the weights of the long-short portfolio that a Return Forecast states by itself.
 
-The portfolio holds the forecast and nothing else. It reads no covariance, no constraint and no solver, so its return measures what the ordering of the forecast is worth. `kind` chooses what the ordering reads. `:rank` reads the rank in the cross-section, which measures the order alone, so one extreme forecast moves the book no more than one ordinary forecast does. `ties` ranks a tie. Under `:average`, equal forecasts take equal weights. Under `:ordinal`, the order of the asset axis gives them different weights. `:zscore` reads the forecast value, so a conviction twice as large takes twice the weight.
+The portfolio holds the forecast and nothing else. It reads no covariance, no constraint and no solver, so its return measures what the ordering of the forecast is worth. It reads no target either, so a return that is missing after a date moves no weight of that date. `kind` chooses what the ordering reads. `:rank` reads the rank in the cross-section, which measures the order alone, so one extreme forecast moves the book no more than one ordinary forecast does. `ties` ranks a tie. Under `:average`, equal forecasts take equal weights. Under `:ordinal`, the order of the asset axis gives them different weights. `:zscore` reads the forecast value, so a conviction twice as large takes twice the weight.
 
-[`forecast_centred_weights!`](@ref) centres and rescales both kinds, so both are dollar neutral at 200 % gross. A date with one asset or a flat signal holds no book, because the forecast states no spread there. A date with an empty cross-section carries the book of the date before it, because the forecast states nothing there at all, so the date is no rebalance. The turnover out of it then reads the trade between the two books around it, and the date is in no statistic of the book, as a date that is not scorable must be.
+[`forecast_centred_weights!`](@ref) centres and rescales both kinds, so both are dollar neutral at 200 % gross. A date with one asset or a flat signal holds no book, because the forecast states no spread there. A date with no finite forecast carries the book of the date before it, because the forecast states nothing there at all, so the date is no rebalance. The turnover out of it then reads the trade between the two books around it, and the date is in no statistic of the book, as a date that is not scorable must be. A date with forecasts and no target is a rebalance, and it gets the book of its forecasts.
 
-This builder reads no threshold. A date whose cross-section is smaller than the `min_count` of an evaluation still gets its book, and [`forecast_portfolio`](@ref) decides which dates it scores.
+This builder reads no threshold. A date with fewer scored assets than the `min_count` of an evaluation still gets its book, and [`forecast_portfolio`](@ref) decides which dates it scores.
 
 # Algorithm
 
  1. Allocate `w`, one row per evaluation date and one column per asset, and fill it with zeros.
- 2. For each date, mark its cross-section with [`forecast_cross_section!`](@ref), giving `valid`, `key` and the count `n`. An empty cross-section copies the row of the date before it, and leaves the first row at zero.
+ 2. For each date, mark its cross-section with [`forecast_cross_section!`](@ref), giving `valid`, `key` and the count `n`. A date with no finite forecast copies the row of the date before it, and leaves the first row at zero.
  3. Under `:rank`, rank `key` with [`cross_sectional_ranks`](@ref) under `ties`, giving the signal `s`. Under `:zscore`, take `key` itself as `s`.
  4. Centre and rescale `s` into row `k` with [`forecast_centred_weights!`](@ref).
 
 # Arguments
 
   - `alpha`: Return Forecast history `observations × assets`, in return units.
-  - `y`: Forward target `observations × assets`, on the same axis as `alpha`. The builder reads only whether each entry is finite, which defines the cross-section of a date.
   - `dates`: Row indices of the observations to build a portfolio at.
   - `kind`: `:rank` or `:zscore`.
   - $(arg_dict[:cross_sectional_ties]) `:zscore` reads no rank, so it ignores `ties`.
+  - `Tf`: Element type of the weights. [`forecast_portfolio`](@ref) passes the type that its forecast and its target promote to, so the book has the precision of the evaluation.
 
 # Validation
 
@@ -526,7 +522,7 @@ This builder reads no threshold. A date whose cross-section is smaller than the 
 ```jldoctest
 julia> alpha = [1.0 2.0 3.0; 3.0 2.0 1.0];
 
-julia> PortfolioOptimisers.forecast_portfolio_weights(alpha, alpha, [1, 2], :zscore, :average)
+julia> PortfolioOptimisers.forecast_portfolio_weights(alpha, [1, 2], :zscore, :average)
 2×3 Matrix{Float64}:
  -1.0  0.0   1.0
   1.0  0.0  -1.0
@@ -541,18 +537,16 @@ julia> PortfolioOptimisers.forecast_portfolio_weights(alpha, alpha, [1, 2], :zsc
   - [`ForecastEvaluationResult`](@ref)
 """
 function forecast_portfolio_weights(alpha::AbstractMatrix{<:Real},
-                                    y::AbstractMatrix{<:Real},
                                     dates::AbstractVector{<:Integer}, kind::Symbol,
-                                    ties::Symbol)
+                                    ties::Symbol, ::Type{Tf} = eltype(alpha)) where {Tf}
     @argcheck(kind in (:rank, :zscore),
               ConflictingArgumentError("book must be :rank or :zscore, got :$(kind)"))
-    Tf = promote_type(eltype(alpha), eltype(y))
     N = size(alpha, 2)
     w = zeros(Tf, length(dates), N)
     key = Vector{Tf}(undef, N)
     valid = Vector{Bool}(undef, N)
     for (k, t) in enumerate(dates)
-        n = forecast_cross_section!(valid, key, alpha, y, t)
+        n = forecast_cross_section!(valid, key, alpha, t)
         if !iszero(n)
             s = kind === :rank ? cross_sectional_ranks(key, valid, ties) : key
             forecast_centred_weights!(w, k, s, valid, n)
@@ -649,6 +643,8 @@ The information coefficient states how well the forecast orders the cross-sectio
 
 The return series is the return of a portfolio, so it gets the whole of [`performance_summary`](@ref) and not only a mean and a volatility. That is a Sharpe ratio and its standard error, a Sortino ratio, a Calmar ratio, a maximum drawdown and a conditional value at risk. Each return is the mean of a window of `fe.horizon` observations, so [`forecast_book_summary`](@ref) reads the window as the period of the summary.
 
+The book of a date holds each asset with a finite forecast. The target decides no weight, because nobody knows at the date which returns will be missing after it. A held asset with no target adds zero to the return of the date. This is the rule of [`filter_held_gaps`](@ref) for a missing return. The weight of the asset stays in the book and in the turnover.
+
 The turnover is the trade between the books of two evaluation dates. No factor annualises it. When `fe.step` is less than `fe.horizon`, the windows of several books overlap. A caller who holds each book for its whole window holds `fe.horizon / fe.step` books at a time, each with its share of the capital. That caller trades less at each date than the turnover states.
 
 # Mathematical definition
@@ -672,7 +668,7 @@ Where:
 
 # The gaps of the return series
 
-A date whose cross-section holds fewer than `fe.min_count` assets has no portfolio return. [`performance_summary`](@ref) states the Precomputed-returns contract, which needs a finite series. A `NaN` sorts last under `partialsort`, so the tail figure would be a finite wrong number and not a `NaN`. This verb therefore drops the gaps with `ret[isfinite.(ret)]` before the call, which is the remedy that docstring gives.
+A date at which fewer than `fe.min_count` assets carry both a finite forecast and a finite target has no portfolio return. [`performance_summary`](@ref) states the Precomputed-returns contract, which needs a finite series. A `NaN` sorts last under `partialsort`, so the tail figure would be a finite wrong number and not a `NaN`. This verb therefore drops the gaps with `ret[isfinite.(ret)]` before the call, which is the remedy that docstring gives.
 
 The gaps do not change the mean, the volatility or the two ratios built on them, because each is a sum over the dates that carry a number. They change `max_drawdown` and `calmar`, which read a path. The compressed path joins the date before a gap to the date after it, and the return that the book earned inside the gap is not in it. A loss inside the gap makes the compressed drawdown shallower than the drawdown of the held book, and a gain inside the gap can make it deeper. This verb applies no guard and no threshold, and reports the figure as it is. A caller who needs the drawdown of the held book lowers `min_count`, or contracts `w` with the target at the gap dates.
 
@@ -681,7 +677,7 @@ The book of a gap date stays in `w`, because [`forecast_portfolio_weights`](@ref
 # Algorithm
 
  1. Build the weights of every evaluation date with [`forecast_portfolio_weights`](@ref) under `fe.ties`, giving `w`.
- 2. For each date, contract its weights with its target over the assets that carry both a finite forecast and a finite target, giving `ret`. A date with fewer than `fe.min_count` such assets gets a `NaN` instead.
+ 2. For each date, contract its weights with its target over the assets that carry both a finite forecast and a finite target, giving `ret`. A held asset with no target adds zero. A date with fewer than `fe.min_count` such assets gets a `NaN` instead.
  3. Take the turnover of `w` with [`calc_turnover`](@ref), and write a `NaN` into every date whose return is a `NaN`, so the two series read the same dates.
  4. Summarise `ret` with [`forecast_book_summary`](@ref), which drops its gaps, under `constant`.
  5. Read the hit rate of `ret` with [`forecast_hit_rate`](@ref), and the mean of the finite entries of the turnover.
@@ -701,7 +697,7 @@ The book of a gap date stays in `w`, because [`forecast_portfolio_weights`](@ref
 
   - `p::ForecastPortfolioResult`: The six fields below. Earlier releases returned a `NamedTuple` of the same fields.
 
-      + `w::MatNum`: Portfolio weights, `evaluation dates × assets`. A date below `fe.min_count` keeps its book, and a date with no scorable asset carries the book of the date before it.
+      + `w::MatNum`: Portfolio weights, `evaluation dates × assets`. A date below `fe.min_count` keeps its book, and a date with no finite forecast carries the book of the date before it.
       + `ret::VecNum`: Portfolio target return, one entry per evaluation date, `NaN` below `fe.min_count`.
       + `turnover::VecNum`: Turnover, one entry per evaluation date, `NaN` at the first and wherever `ret` is.
       + `summary::PerformanceSummaryResult`: The summary of `ret` with its gaps dropped. Its `ppy` is the number of windows in a year, `fe.ppy / fe.horizon`.
@@ -726,8 +722,8 @@ function forecast_portfolio(fe::ForecastEvaluationResult; book::Symbol = :rank,
     dates::AbstractVector{<:Integer} = fe.idx
     min_count::Integer = fe.min_count
     ties::Symbol = fe.ties
-    w = forecast_portfolio_weights(alpha, y, dates, book, ties)
-    Tf = eltype(w)
+    Tf = promote_type(eltype(alpha), eltype(y))
+    w = forecast_portfolio_weights(alpha, dates, book, ties, Tf)
     N = size(alpha, 2)
     ret = fill(Tf(NaN), length(dates))
     for (k, t) in enumerate(dates)
@@ -756,13 +752,15 @@ Return the top-minus-bottom target of one cross-section at one quantile.
 
 The spread is the mean target of the assets in the top tail of the forecast, less the mean target of the assets in its bottom tail. It reads only the two tails, so the middle of the cross-section cannot move it. The middle is where a forecast carries the least information and the most noise.
 
+The forecasts alone choose the two tails, so a missing target moves no asset from one tail to another. The mean of a tail reads the finite targets in it. A tail with no finite target has no mean, and the spread is then `NaN`.
+
 The two cuts are symmetric, `q` and `1 - q`, and inclusive. An asset exactly on a threshold enters that tail, and a cross-section too small to separate the two tails puts one asset in both.
 
 # Mathematical definition
 
 ```math
 \\begin{align}
-S &= \\dfrac{1}{\\left| \\mathcal{H} \\right|} \\sum_{i \\in \\mathcal{H}} y_{i} - \\dfrac{1}{\\left| \\mathcal{L} \\right|} \\sum_{i \\in \\mathcal{L}} y_{i}\\,,\\\\
+S &= \\dfrac{1}{\\left| \\mathcal{H} \\cap \\mathcal{F} \\right|} \\sum_{i \\in \\mathcal{H} \\cap \\mathcal{F}} y_{i} - \\dfrac{1}{\\left| \\mathcal{L} \\cap \\mathcal{F} \\right|} \\sum_{i \\in \\mathcal{L} \\cap \\mathcal{F}} y_{i}\\,,\\\\
 \\mathcal{L} &= \\left\\{ i : a_{i} \\leq Q_{a}(q) \\right\\}\\,, \\qquad \\mathcal{H} = \\left\\{ i : a_{i} \\geq Q_{a}(1 - q) \\right\\}\\,.
 \\end{align}
 ```
@@ -773,16 +771,31 @@ Where:
   - ``a_{i}``, ``y_{i}``: Forecast and target of asset ``i`` of the cross-section.
   - ``Q_{a}(p)``: The ``p``-quantile of the forecasts, from `Statistics.quantile`.
   - ``\\mathcal{L}``, ``\\mathcal{H}``: The bottom and the top tail. Neither is empty, because the least forecast is in ``\\mathcal{L}`` and the greatest is in ``\\mathcal{H}``.
+  - ``\\mathcal{F}``: The assets with a finite target.
 
 # Arguments
 
-  - `av`: Forecasts of the cross-section, one entry per asset in it.
-  - `yv`: Targets of the same assets, in the same order.
+  - `av`: Forecasts of the cross-section, one finite entry per asset in it.
+  - `yv`: Targets of the same assets, in the same order. An entry that is not finite is a missing target.
   - `q`: Tail fraction, in `(0, 0.5]`.
 
 # Returns
 
-  - `s::Real`: The spread.
+  - `s::Real`: The spread, or `NaN` when no asset of one tail has a finite target.
+
+# Examples
+
+A missing target in the top tail leaves the mean of the other asset there. A missing bottom tail leaves no spread:
+
+```jldoctest
+julia> av = [1.0, 2.0, 3.0, 4.0, 5.0];
+
+julia> PortfolioOptimisers.forecast_tail_spread(av, [1.0, 2.0, 3.0, 5.0, NaN], 0.25)
+3.5
+
+julia> PortfolioOptimisers.forecast_tail_spread(av, [NaN, 2.0, 3.0, 5.0, 6.0], 0.1)
+NaN
+```
 
 # Related
 
@@ -799,11 +812,15 @@ function forecast_tail_spread(av::AbstractVector{<:Real}, yv::AbstractVector{<:R
     nl = 0
     nh = 0
     for i in eachindex(av)
+        if !isfinite(yv[i])
+            continue
+        end
         sl += av[i] <= lo ? yv[i] : zero(Tf)
         nl += av[i] <= lo
         sh += av[i] >= hi ? yv[i] : zero(Tf)
         nh += av[i] >= hi
     end
+    # A tail with no finite target gives `0 / 0`, so the spread is `NaN`.
     return sh / nh - sl / nl
 end
 """
@@ -840,7 +857,7 @@ The positional constructor checks the values. The keyword constructor takes each
 """
 @concrete struct ForecastQuantileSpreadResult <: AbstractResult
     """
-    The spread, `evaluation dates × quantiles`, `NaN` below the `min_count` of the evaluation.
+    The spread, `evaluation dates × quantiles`, `NaN` below the `min_count` of the evaluation and where a tail has no finite target.
     """
     spread
     """
@@ -887,9 +904,11 @@ Score the top-minus-bottom spread of a Return Forecast, one column per quantile.
 
 [`forecast_tail_spread`](@ref) states the spread of one date. This verb runs it over the evaluation dates and summarises each column. A spread is a difference of two means and not a book. It has no weights and no turnover, and a drawdown of it states nothing, so it gets the four figures of [`forecast_series_summary`](@ref) and not the whole of [`performance_summary`](@ref).
 
+Each asset with a finite forecast enters the cut of the tails, as it enters the book of [`forecast_portfolio`](@ref). The targets enter the two means alone.
+
 # Algorithm
 
- 1. For each evaluation date, mark its cross-section with [`forecast_cross_section!`](@ref) and take the forecasts and the targets of its assets as `av` and `yv`. A date with fewer than `fe.min_count` of them stays `NaN`.
+ 1. For each evaluation date, mark its cross-section with [`forecast_cross_section!`](@ref) and take the forecasts and the targets of its assets as `av` and `yv`. A date at which fewer than `fe.min_count` of the assets have a finite target stays `NaN`.
  2. For each quantile, take the spread of that cross-section with [`forecast_tail_spread`](@ref), giving a column of `spread`.
  3. Summarise each column with [`forecast_series_summary`](@ref) at `fe.ppy` and `fe.horizon`, under `constant`.
 
@@ -908,7 +927,7 @@ Score the top-minus-bottom spread of a Return Forecast, one column per quantile.
 
   - `q::ForecastQuantileSpreadResult`: The five fields below. Earlier releases returned a `NamedTuple` of the same fields.
 
-      + `spread::MatNum`: The spread, `evaluation dates × quantiles`, `NaN` below `fe.min_count`.
+      + `spread::MatNum`: The spread, `evaluation dates × quantiles`, `NaN` below `fe.min_count` and where a tail has no finite target.
       + `ann_return::VecNum`: Annualised mean of each column.
       + `ann_volatility::VecNum`: Annualised standard deviation of each column.
       + `sharpe::VecNum`: Their ratio.
@@ -941,10 +960,10 @@ function forecast_quantile_spread(fe::ForecastEvaluationResult; quantiles = (0.1
     key = Vector{Tf}(undef, N)
     valid = Vector{Bool}(undef, N)
     for (k, t) in enumerate(dates)
-        n = forecast_cross_section!(valid, key, alpha, y, t)
-        if n >= min_count
+        forecast_cross_section!(valid, key, alpha, t)
+        yv = view(y, t, valid)
+        if count(isfinite, yv) >= min_count
             av = key[valid]
-            yv = view(y, t, valid)
             for (j, q) in enumerate(quantiles)
                 spread[k, j] = forecast_tail_spread(av, yv, q)
             end

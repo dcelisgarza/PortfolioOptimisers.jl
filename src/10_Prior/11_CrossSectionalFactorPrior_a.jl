@@ -364,6 +364,7 @@ $(DocStringExtensions.FIELDS)
                               ufmask::AbstractUnfittedReturnMask = MaskedUnfittedReturn(),
                               lx::Option{<:AbstractString} = nothing,
                               mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot(),
+                              horizon_lift::AbstractHorizonLift = CompoundedHorizonLift(),
                               ex::FLoops.Transducers.Executor = ThreadedEx(),
                               choice::AbstractChoiceRule = BatchChoice(),
                               carry::AbstractCarryRule = FoldOrRefit(),
@@ -589,6 +590,10 @@ julia> CrossSectionalFactorPrior(; factors = ["mkt" => ConstantExposure()], lag 
     """
     mtx_sqrt
     """
+    $(field_dict[:horizon_lift]) The Calibration Slots read the one-period image of the factor moments under each rule, because the Return Forecast describes one period.
+    """
+    horizon_lift
+    """
     $(field_dict[:ex]) It computes the Factor Exposures of one dependency layer, whose members read no exposure of each other. Each member writes its own columns of the exposure history, so every executor gives the same prior. The regression runs under the executor of `cre`, and a Return Forecast under the executor of its own Descriptor Scores.
     """
     ex
@@ -634,6 +639,7 @@ julia> CrossSectionalFactorPrior(; factors = ["mkt" => ConstantExposure()], lag 
                                        ufmask::AbstractUnfittedReturnMask,
                                        lx::Option{<:AbstractString},
                                        mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm},
+                                       horizon_lift::AbstractHorizonLift,
                                        ex::FLoops.Transducers.Executor,
                                        choice::AbstractChoiceRule, carry::AbstractCarryRule,
                                        cache::Option{<:AbstractPartialFitState},
@@ -677,14 +683,14 @@ julia> CrossSectionalFactorPrior(; factors = ["mkt" => ConstantExposure()], lag 
         fs = (factors, neutralise, families, unseen, cre, wa, pe, ve, ce, scomp, min_core,
               f_mp, mp, srep, bp, mcap, bw, lag, min_assets, rfe, lambda, c, ofit,
               leverage_one_mask, variance_leverage_one_mask, residual_fill, ufmask, lx,
-              mtx_sqrt, ex, choice, carry, cache, x_src)
+              mtx_sqrt, horizon_lift, ex, choice, carry, cache, x_src)
         return new{fieldtypes(typeof(fs))...}(factors, neutralise, families, unseen, cre,
                                               wa, pe, ve, ce, scomp, min_core, f_mp, mp,
                                               srep, bp, mcap, bw, lag, min_assets, rfe,
                                               lambda, c, ofit, leverage_one_mask,
                                               variance_leverage_one_mask, residual_fill,
-                                              ufmask, lx, mtx_sqrt, ex, choice, carry,
-                                              cache, x_src)
+                                              ufmask, lx, mtx_sqrt, horizon_lift, ex,
+                                              choice, carry, cache, x_src)
     end
 end
 function CrossSectionalFactorPrior(; factors::Dict_VecPair,
@@ -719,6 +725,7 @@ function CrossSectionalFactorPrior(; factors::Dict_VecPair,
                                    ufmask::AbstractUnfittedReturnMask = MaskedUnfittedReturn(),
                                    lx::Option{<:AbstractString} = nothing,
                                    mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot(),
+                                   horizon_lift::AbstractHorizonLift = CompoundedHorizonLift(),
                                    ex::FLoops.Transducers.Executor = FLoops.ThreadedEx(),
                                    choice::AbstractChoiceRule = BatchChoice(),
                                    carry::AbstractCarryRule = FoldOrRefit(),
@@ -730,8 +737,8 @@ function CrossSectionalFactorPrior(; factors::Dict_VecPair,
                                      unseen, cre, wa, pe, ve, ce, scomp, min_core, f_mp, mp,
                                      srep, bp, mcap, bw, lag, min_assets, rfe, lambda, c,
                                      ofit, leverage_one_mask, variance_leverage_one_mask,
-                                     residual_fill, ufmask, lx, mtx_sqrt, ex, choice, carry,
-                                     cache, x_src)
+                                     residual_fill, ufmask, lx, mtx_sqrt, horizon_lift, ex,
+                                     choice, carry, cache, x_src)
 end
 # `lambda` and `c` are the two Calibration Slots of the prior. The prior resolves them itself,
 # inside `cross_sectional_assemble`, so the declaration serves the two `assert_` walks alone.
@@ -1787,7 +1794,7 @@ function show_fields(::CrossSectionalFactorPrior)
     return (:factors, :neutralise, :families, :unseen, :cre, :wa, :pe, :ve, :ce, :scomp,
             :min_core, :f_mp, :mp, :srep, :bp, :mcap, :bw, :lag, :min_assets, :rfe, :lambda,
             :c, :ofit, :leverage_one_mask, :variance_leverage_one_mask, :residual_fill,
-            :ufmask, :lx, :mtx_sqrt, :ex, :choice, :carry, :x_src)
+            :ufmask, :lx, :mtx_sqrt, :horizon_lift, :ex, :choice, :carry, :x_src)
 end
 function factor_residual_config(::CrossSectionalFactorPrior)
     # The declaration names a variance estimator that a consumer re-runs on the

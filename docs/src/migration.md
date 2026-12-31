@@ -5460,3 +5460,101 @@ A view whose target is between two observed losses gives the same numbers as bef
 **A holiday does not change a benchmark weight.** Before, a `CrossSectionalFactorPrior` gave a benchmark weight of zero to an asset with a missing return. Now an active asset with a missing return keeps the membership of its last row with a return. When every asset of an industry or a country had a holiday, the fit raised, or the factor returns of the next day were wrong. Now the next day has the factor returns of a panel with no gap. An exposure that reads the benchmark weights also moves, by a small amount, on a row with a missing return. To exclude an asset from the benchmark on its holiday, set the estimation mask to `false` at its last row with a return.
 
 **The split of a return forecast follows `unseen`.** Before, when no asset of an industry had a forecast, the factor mean, the resolved `lambda` and the expected returns depended on the member that the family drops. Now the split applies the rule `unseen` of the prior, as the factor regression does. Under the default `ZeroUnseenMember` that industry gets a coefficient of zero. Write `unseen = SolvedUnseenMember()` for the answer of before.
+
+## From v0.86.0 to v0.86.1
+
+### [The book and the dates of a forecast evaluation](@id migration-next-forecast-evaluation-dates)
+
+**A missing target moves no weight.** [`forecast_portfolio`](@ref) builds the book of a date from each asset with a finite forecast. Before, the book also needed a finite target. The target is the return after the date, so an asset left the book because a future return was missing, for example before a delisting. The other weights grew, and the turnover held two trades that no forecast asked for. No call changes. These figures move when an asset has a forecast and no target at an evaluation date:
+
+| Figure | Now |
+| --- | --- |
+| `w` and `turnover` of [`forecast_portfolio`](@ref) | No weight depends on the targets. A forecast that never changes makes no trade. The turnover stays `NaN` at a date with no return. |
+| `ret` of [`forecast_portfolio`](@ref) | A held asset with no target adds zero, as a held asset with a missing return does in the net returns of a portfolio. |
+| `spread` of [`forecast_quantile_spread`](@ref) | The forecasts alone choose the two tails. Each mean reads the targets that exist. A tail with no target gives `NaN`. |
+| A date with forecasts and no target | It gets the book of its forecasts. Before, it kept the book of the date before it. Its return stays `NaN`. |
+
+The book columns of [`forecast_evaluation_summary`](@ref), [`forecast_holding_period`](@ref) and [`forecast_decay`](@ref) move in the same way, and so do the figures that draw them. `min_count` still counts the assets with a forecast and a target. The information coefficients, the coverage and the calibration do not move. On 1000 dates and 50 assets with 2 % of the returns missing at random, the mean turnover of the `:rank` book was 0.696, and it is now 0.614, the value with no missing return.
+
+**A missing target at the start moves no evaluation date.** The dates of [`forecast_evaluation`](@ref) start at the first observation with a finite forecast. Before, they started at the first observation with a forecast and a target. With `step > 1`, one missing row of targets at the start then moved each date. Now the first date stays, and its statistics are `NaN`, as they are at an inner date with no target. The end is the last observation that the evaluation can score, as before.
+
+- Only an evaluation whose first forecast has no target for any asset moves. With `step = 1` it gains only the dates at the start that have no target.
+- Such a date has a coverage of zero, so it lowers `mean_coverage`, and `n_silenced` counts it. `mean_coverage_scored` leaves it out.
+- [`forecast_evaluation`](@ref) raises an [`IsEmptyError`](@ref) when no date has an asset with a forecast and a target. That can occur with `step > 1`, when each pair is between two dates. Write a smaller `step`, or drop the first rows of the two matrices, for the dates of before.
+
+## From v0.86.1 to v0.87.0
+
+### [The conditional value at risk views hold at every scale](@id migration-next-cvar-view-search)
+
+[`MeucciEntropyPoolingPrior`](@ref) searches for the value at risk of each view on a conditional value at risk. The search now works in units of the worst loss of each asset, and it is a [`ConditionalValueatRiskNewtonEntropyPooling`](@ref) by default. Before, the stopping rule was an absolute number in the unit of the returns. A set of two views on the returns of a bond, a thousand times smaller than those of a stock, could miss a target by 10 % with no error.
+
+#### Numbers that move with no error
+
+- **Two or more views** now hold within about `1e-7` of the worst loss of the asset, and most missed by `1e-5` before. When a view lowers the conditional value at risk, more than one posterior can meet it. The search now compares them, so the posterior can have a smaller divergence than before. In a staged fit it also counts the penalty of the fixed rows.
+- **One view** moves by about the same small amount. It moves by more when the old search returned a posterior that was not the nearest one to the prior.
+- **Each other view of either entropy pooling prior** can move. Each row now has a norm of its own. Before, one norm divided the rows of a call, and a variance view on a bond beside one on a stock could miss by 24 %.
+- **An inequality view that the other views hold at equality** now holds within about `1e-8`. One example is `"A + B >= 0.0033"` beside `"A == 0.0012"` and `"B == 0.0021"`, and another is `"A >= 0.01"` beside `"A <= 0.01"`. Before, an [`OptimEntropyPooling`](@ref) could miss such views with no error, and a solve could take more than a second.
+- **A staged fit with views on more than two kinds of moment** moves by more. A later stage holds the moments of the earlier stages with a penalty of weight `slack_pen`, and that weight now applies to each row over its own norm. On 12 simulated panels with mean, variance and correlation views and the default `OptimEntropyPooling`, the variance views missed their targets by 1 % to 7 % before, and by at most 0.03 % now. The weights moved by at most 5 % in total. When the fixed moments and the views cannot all hold, the penalty shares the miss between the rows in another way than before.
+
+The old searches stay. For one view and for more views, they are:
+
+```julia
+using PortfolioOptimisers: Optim
+
+MeucciEntropyPoolingPrior(; sets, cvar_views,
+                          ds_opt = ConditionalValueatRiskEntropyPooling(),
+                          dm_opt = OptimEntropyPooling(;
+                                                       args = (Optim.Fminbox(),
+                                                               Optim.Options(;
+                                                                             outer_x_abstol = 1e-4,
+                                                                             x_abstol = 1e-4))))
+```
+
+The rule of `on_infeasible` reads their posterior too. On 134 random sets of two or three views, this `dm_opt` missed a target by more than the default `tol` in 20, by up to 1.2 % of the worst loss. Such a set now raises.
+
+#### Calls that now raise
+
+- **Views that the search does not meet together** raise an `ErrorException`, also when the search itself ends with success. Before, the estimator returned a posterior that missed them. To get the posterior at the largest share of the way to the targets, with a warning, set the new field `on_infeasible`:
+
+  ```julia
+  MeucciEntropyPoolingPrior(; sets, cvar_views, on_infeasible = TargetLineFallback())
+  ```
+
+  To accept a larger miss, for example with a loose `opt`, give the rule a tolerance, as a fraction of the worst loss: `InfeasibleViewRefusal(; tol = 1e-3)`.
+- **A view set of any family that no posterior meets** raises an `ErrorException` under an [`OptimEntropyPooling`](@ref) when a value of the dual proves it. Before, the solve ran on, and it could return a posterior with almost all of its mass on a few observations. This includes views that state one fact two times with rounded numbers of the caller, such as `"A == 0.0123"`, `"B == 0.0211"` and `"A + B == 0.0335"`. Remove the view that the others already give, or give the exact sum. The rounding of `Float32` returns alone does not raise.
+
+#### The fields that limit the search
+
+Every count of the new search is a field of [`ConditionalValueatRiskNewtonEntropyPooling`](@ref): `max_iters`, `start_iters` and `starts` for the solves and the starts, `max_halvings` for a step that goes away from the views, and `neighbours` for the losses that the search tries beside a solution. The stopping rule of each inner solve stays in the `args` of `opt`.
+
+#### The unit of `dm_opt`
+
+The variable of the search of an [`OptimEntropyPooling`](@ref) in `dm_opt` is now the value at risk over the worst loss of the asset. So an absolute tolerance of its `Optim.Options`, such as `x_abstol`, is a fraction of that loss. To keep the old meaning, divide the tolerance by the worst loss. A tolerance of the `ds_opt` search has the same unit.
+
+#### The order of the fields
+
+`MeucciEntropyPoolingPrior` has the new field `on_infeasible` between `opt` and `diagnose`. A call with keywords does not change. A call with positional arguments needs the new argument.
+
+## From v0.87.0 to v0.88.0
+
+### [The horizon of a factor prior](@id migration-next-factor-prior-horizon)
+
+**The moments of a factor prior with a horizon move.** `EmpiricalPrior(; horizon = h)` gives moments over `h` periods. Inside a factor prior it gave the factor moments over `h` periods, and the intercept and the residual variance stayed over one period. The variance of an asset was too small, by a factor of about three over a month and over a year in a model where the residual holds two thirds of the variance. Now `FactorPrior`, `FactorBlackLittermanPrior`, `BayesianBlackLittermanPrior`, `AugmentedBlackLittermanPrior` and `CrossSectionalFactorPrior` lift the factor moments over one period, and compound the asset moments to `h` periods. The answer is exact when the periods are independent. A prior with no horizon does not move.
+
+**The new field `horizon_lift` states the rule.** The default is `CompoundedHorizonLift()`. Write `horizon_lift = ScaledHorizonLift()` to multiply the intercept and the residual block by the horizon instead, which is the first-order form. It is close for a short horizon, and its error grows with the horizon. A call of a factor prior constructor by position needs the new argument. In each type it stands before `ex` or `cache`.
+
+**A `LowOrderPrior` states its horizon.** The new last field `horizon` holds the number of periods that `mu` and `sigma` describe, or `nothing` for one period of the data. The scenarios `X` and the loadings block `rr` always describe one period. So `mu == rr.M * f_pr.mu + rr.b` holds only when `horizon` is `nothing`. A `LowOrderPrior` that you build with a factor prior result `f_pr` needs the `horizon` of `f_pr`, and refuses another one. A prior result type of your own, a subtype of `AbstractPriorResult`, needs a property `horizon` too. The moment measures, the uncertainty sets, the entropy pooling views and `factor_attribution` read it. Give it `nothing` when the moments describe one period.
+
+**An `AugmentedBlackLittermanPrior` refuses two horizons.** Its two priors `a_pe` and `f_pe` share one joint covariance, so both need the same `horizon`, or none.
+
+**The uncertainty sets of the mean follow the horizon.** An error of the mean over `h` periods is about `h` times the error over one period. The mean set of a `NormalUncertaintySet` grew with the square root of `h`, and is now wider. The draws of an `ARCHUncertaintySet` described one period around a centre over `h` periods, and now each draw is compounded. An `OrthogonalUncertaintySet` reads the residual block over the horizon. A set over a prior with no horizon does not move.
+
+**Entropy pooling and the calibration rules read one period.** The scenarios of a prior with a horizon describe one period. A `prior(...)` reference of an entropy pooling view, and each moment that a stage holds, now read the one-period image of the moments. Before, they read the moments over the horizon, so the solve raised, or moved the posterior by a large factor. A number in a view keeps its meaning. `RadialTailDecay` and the radius rules of a robust measure read the same image.
+
+**The target of a moment measure describes one period.** A `LowOrderMoment`, a `HighOrderMoment` and a `ThirdCentralMoment` with no `mu` take the mean of the prior as the target of the scenarios. Over a prior with a horizon, they now take its one-period image. Before, a mean over 252 periods stood beside returns of one period, so almost every return was below the target. A prior estimator in the `mu` of one of these measures, or of a `MedianAbsoluteDeviation`, gives its mean over one period too. The `mu` of a `DistributionValueatRisk` keeps the horizon, because its `sigma` has the same horizon.
+
+**A moment measure refuses a mean that has no image over one period.** A prior result with a `horizon` can hold a mean at or below -1, such as one that a view gives. A moment measure with no `mu` then raises a `SingularFitError`. Before, it gave a number. State the `mu` of the measure, or give a prior result whose means are above -1. A solve that meets the error runs its fallback chain.
+
+**A horizon that has no value gives the `NaN` estimate.** Over a very long horizon a moment can be larger than the largest number of its type. `EmpiricalPrior` gave `Inf` with no message, and now it warns and prices no asset, so a solve runs its fallback chain. A view that moves a mean over the horizon to a loss of the whole investment does the same in a `FactorPrior`. A `BayesianBlackLittermanPrior` and an `AugmentedBlackLittermanPrior` raise a `SingularFitError` in this case, and a solve over them runs its fallback chain too.
+
+**A factor attribution of a prior with a horizon describes one period.** Compounding is not additive, so the parts of a variance over `h` periods have no sum. `factor_attribution(w, pr)` takes the moments of `pr` to one period, and `ppy` scales the answer as before. The share of the residual no longer goes to zero with the horizon.

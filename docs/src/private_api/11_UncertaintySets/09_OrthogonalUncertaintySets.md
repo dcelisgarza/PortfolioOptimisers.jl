@@ -10,6 +10,11 @@ orthogonal_mu_set
 orthogonal_sigma_set
 leverage_one_assets
 leverage_one_variance_block
+mean_error_block
+slope_scaled_covariance
+horizon_residual_block
+compounded_residual
+sloped_loadings
 replaced_idiosyncratic_covariance
 weighted_factor_basis
 leading_left_basis

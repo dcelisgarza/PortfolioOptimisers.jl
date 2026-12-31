@@ -192,6 +192,8 @@ The posterior is the entropy pooling of [meucci2008](@cite). [`H1_EntropyPooling
 
 The comparison operators that a view accepts depend on the moment that it constrains. `var_views` takes `==` and `>=`. Every other view family takes `==`, `>=` and `<=`. An unsupported operator raises a `Meta.ParseError` that names the operators that the view accepts.
 
+Each view describes one period, as the scenarios do, also when `pe` states a `horizon`. A `prior(...)` reference reads the one-period image of the moments. The posterior moments compound to the horizon.
+
 A skewness, kurtosis or correlation view divides by the variance of an asset. A staged algorithm holds that variance at its value from the stage before. Both read the variance from the prior that `pe` fits. This variance is the diagonal of its `sigma`, minus the residual variance of a factor model. So the covariance estimator of `pe` sets the variance that the rows hold.
 
 The rows state the uncorrected moment of the scenarios, ``\\sum_{t} p_{t} (x_{t,\\,i} - \\mu_{i})^{2}``. The default covariance estimator is corrected. So under [`H1_EntropyPooling`](@ref) or [`H2_EntropyPooling`](@ref), a skewness or kurtosis view increases the variance of the scenarios by the correction factor of the stage before. The view also standardises by the corrected variance. To hold the uncorrected variance of the scenarios, and to standardise by it, give `pe` an uncorrected covariance estimator:
@@ -914,12 +916,13 @@ function ep_prior(alg::StagedEP, pe::EntropyPoolingPrior, X::MatNum, F::Option{<
     announce_ep_departures(ni, led, isempty(epc) && isempty(tvs) && !isempty(led))
     # The factor block is the refit prior's, forwarded whole, on the same reasoning as the
     # note at the same step in `MeucciEntropyPoolingPrior`'s `ep_prior`.
-    (; X, o_X, mu, sigma, chol, eoc, rr, f_pr, ss_gaps) = pr
+    (; X, o_X, mu, sigma, chol, eoc, rr, f_pr, ss_gaps, horizon) = pr
     ens = exp(StatsBase.entropy(w1))
     kld = StatsBase.kldivergence(w1, w0)
     return LowOrderPrior(; X = X, o_X = o_X, mu = mu, sigma = sigma, chol = chol, w = w1,
                          ens = ens, eoc = eoc, kld = kld, rr = rr, f_pr = f_pr,
-                         ss_gaps = ss_gaps, pc = opinion_pooling_cache(pr))
+                         ss_gaps = ss_gaps, pc = opinion_pooling_cache(pr),
+                         horizon = horizon)
 end
 """
     ep_prior(alg::H0_EntropyPooling, pe::EntropyPoolingPrior, X::MatNum,
@@ -1025,12 +1028,13 @@ function ep_prior(alg::H0_EntropyPooling, pe::EntropyPoolingPrior, X::MatNum,
     end
     # The factor block is the refit prior's, forwarded whole, on the same reasoning as the
     # note at the same step in `MeucciEntropyPoolingPrior`'s `ep_prior`.
-    (; X, o_X, mu, sigma, chol, eoc, rr, f_pr, ss_gaps) = pr
+    (; X, o_X, mu, sigma, chol, eoc, rr, f_pr, ss_gaps, horizon) = pr
     ens = exp(StatsBase.entropy(w1))
     kld = StatsBase.kldivergence(w1, w0)
     return LowOrderPrior(; X = X, o_X = o_X, mu = mu, sigma = sigma, chol = chol, w = w1,
                          ens = ens, eoc = eoc, kld = kld, rr = rr, f_pr = f_pr,
-                         ss_gaps = ss_gaps, pc = opinion_pooling_cache(pr))
+                         ss_gaps = ss_gaps, pc = opinion_pooling_cache(pr),
+                         horizon = horizon)
 end
 function factor_residual_config(pe::EntropyPoolingPrior)
     return factor_residual_config(pe.pe)
@@ -1138,12 +1142,13 @@ A method that solves its views builds the same result in its own body. The metho
   - [`MeucciEntropyPoolingPrior`](@ref)
 """
 function ep_posterior_result(pr::AbstractPriorResult, w1::VecNum, w0::VecNum)
-    (; X, o_X, mu, sigma, chol, eoc, rr, f_pr, ss_gaps) = pr
+    (; X, o_X, mu, sigma, chol, eoc, rr, f_pr, ss_gaps, horizon) = pr
     ens = exp(StatsBase.entropy(w1))
     kld = StatsBase.kldivergence(w1, w0)
     return LowOrderPrior(; X = X, o_X = o_X, mu = mu, sigma = sigma, chol = chol, w = w1,
                          ens = ens, eoc = eoc, kld = kld, rr = rr, f_pr = f_pr,
-                         ss_gaps = ss_gaps, pc = opinion_pooling_cache(pr))
+                         ss_gaps = ss_gaps, pc = opinion_pooling_cache(pr),
+                         horizon = horizon)
 end
 """
     embedded_pin_weights(pe::AbstractPriorEstimator, w)

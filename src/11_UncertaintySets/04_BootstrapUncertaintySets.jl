@@ -430,7 +430,8 @@ function ARCHUncertaintySet(;
                               bootstrap, q_kwargs)
 end
 """
-    bootstrap_generator(ue::ARCHUncertaintySet, X::MatNum; kwargs...)
+    bootstrap_generator(ue::ARCHUncertaintySet, X::MatNum, horizon::Option{<:Number} = nothing;
+                        kwargs...)
 
 Refits the mean and the covariance on every block bootstrap resample of `X`, in one pass over one index stream.
 
@@ -442,13 +443,14 @@ The function fits both statistics on the same resample. So a caller that needs b
  2. Resolve the generator with [`resolve_rng`](@ref) to get `rng`. If `ue.seed` is set, `rng` is a private reseeded copy. The stream then starts at the same place on every call, and `ue.rng` does not advance. If `ue.seed` is `nothing`, `rng` is `ue.rng`, and the stream continues from the end of the previous call.
  3. For each of the `ue.n_sim` simulations, draw one index vector with [`bootstrap_indices`](@ref). Take those rows of `X` to get the resample `Xi`.
  4. Fit `ue.me` on `Xi` to get one column of `mus`.
- 5. Fit `ue.ce` on `Xi` to get one slice of `sigmas`. Steps 4 and 5 read the same `Xi`, so the two statistics of one simulation come from one resample.
+ 5. Fit `ue.ce` on `Xi` to get one slice of `sigmas`. Steps 4 and 5 read the same `Xi`, so the two statistics of one simulation come from one resample. When `horizon` is a number, compound the two statistics to that number of periods with [`compounded_moments`](@ref). The draws and the centre then describe one horizon.
  6. Return `mus` and `sigmas`. This function does not read `ue.pe`.
 
 # Arguments
 
   - `ue`: ARCH uncertainty set estimator.
   - `X`: Data matrix that the function resamples, with one row per observation.
+  - `horizon`: The horizon of the prior result that gives the centres, or `nothing`.
   - `kwargs...`: More keyword arguments, which the function gives to `ue.me` and `ue.ce`.
 
 # Returns
@@ -463,21 +465,26 @@ The function fits both statistics on the same resample. So a caller that needs b
   - [`mu_bootstrap_generator`](@ref)
   - [`sigma_bootstrap_generator`](@ref)
 """
-function bootstrap_generator(ue::ARCHUncertaintySet, X::MatNum; kwargs...)
+function bootstrap_generator(ue::ARCHUncertaintySet, X::MatNum,
+                             horizon::Option{<:Number} = nothing; kwargs...)
     T = size(X, 1)
     mus = Matrix{eltype(X)}(undef, size(X, 2), ue.n_sim)
     sigmas = Array{eltype(X)}(undef, size(X, 2), size(X, 2), ue.n_sim)
     rng = resolve_rng(ue.rng, ue.seed)
     for i in 1:(ue.n_sim)
         Xi = X[bootstrap_indices(ue.bootstrap, rng, T, ue.block_size), :]
-        mus[:, i] = vec(Statistics.mean(ue.me, Xi; dims = 1, kwargs...))
-        sigmas[:, :, i] = Statistics.cov(library_covariance_estimator(ue.ce), Xi; dims = 1,
-                                         kwargs...)
+        mus[:, i], sigmas[:, :, i] = compounded_moments(vec(Statistics.mean(ue.me, Xi;
+                                                                            dims = 1,
+                                                                            kwargs...)),
+                                                        Statistics.cov(library_covariance_estimator(ue.ce),
+                                                                       Xi; dims = 1,
+                                                                       kwargs...), horizon)
     end
     return mus, sigmas
 end
 """
-    mu_bootstrap_generator(ue::ARCHUncertaintySet, X::MatNum; kwargs...)
+    mu_bootstrap_generator(ue::ARCHUncertaintySet, X::MatNum, horizon::Option{<:Number} = nothing;
+                           kwargs...)
 
 Refits the mean on every block bootstrap resample of `X`, and fits no covariance.
 
@@ -488,13 +495,14 @@ The function draws its index vectors as [`bootstrap_generator`](@ref) does, one 
  1. Read the observation count `T` from `X`. Allocate `mus`.
  2. Resolve the generator with [`resolve_rng`](@ref) to get `rng`. If `ue.seed` is set, `rng` is a private reseeded copy. The stream then starts at the same place on every call, and `ue.rng` does not advance. If `ue.seed` is `nothing`, `rng` is `ue.rng`, and the stream continues from the end of the previous call.
  3. For each of the `ue.n_sim` simulations, draw one index vector with [`bootstrap_indices`](@ref). Take those rows of `X` to get the resample `Xi`.
- 4. Fit `ue.me` on `Xi` to get one column of `mus`.
+ 4. Fit `ue.me` on `Xi` to get one column of `mus`. When `horizon` is a number, compound it with [`compounded_mean`](@ref).
  5. Return `mus`. This function reads neither `ue.ce` nor `ue.pe`.
 
 # Arguments
 
   - `ue`: ARCH uncertainty set estimator.
   - `X`: Data matrix that the function resamples, with one row per observation.
+  - `horizon`: The horizon of the prior result that gives the centres, or `nothing`.
   - `kwargs...`: More keyword arguments, which the function gives to `ue.me`.
 
 # Returns
@@ -508,18 +516,53 @@ The function draws its index vectors as [`bootstrap_generator`](@ref) does, one 
   - [`bootstrap_generator`](@ref)
   - [`sigma_bootstrap_generator`](@ref)
 """
-function mu_bootstrap_generator(ue::ARCHUncertaintySet, X::MatNum; kwargs...)
+function mu_bootstrap_generator(ue::ARCHUncertaintySet, X::MatNum,
+                                horizon::Option{<:Number} = nothing; kwargs...)
     T = size(X, 1)
     mus = Matrix{eltype(X)}(undef, size(X, 2), ue.n_sim)
     rng = resolve_rng(ue.rng, ue.seed)
     for i in 1:(ue.n_sim)
         Xi = X[bootstrap_indices(ue.bootstrap, rng, T, ue.block_size), :]
-        mus[:, i] = vec(Statistics.mean(ue.me, Xi; dims = 1, kwargs...))
+        mus[:, i] = compounded_mean(vec(Statistics.mean(ue.me, Xi; dims = 1, kwargs...)),
+                                    horizon)
     end
     return mus
 end
 """
-    sigma_bootstrap_generator(ue::ARCHUncertaintySet, X::MatNum; kwargs...)
+    resample_covariance(horizon::Nothing, ue::ARCHUncertaintySet, Xi::MatNum; kwargs...) -> MatNum
+    resample_covariance(horizon::Number, ue::ARCHUncertaintySet, Xi::MatNum; kwargs...) -> MatNum
+
+Gives the covariance of one resample, over the horizon of the prior result.
+
+The covariance over a horizon depends on the one-period mean, so the method for a number fits `ue.me` too.
+
+# Arguments
+
+  - `horizon`: The horizon of the prior result, or `nothing`.
+  - `ue`: ARCH uncertainty set estimator.
+  - `Xi`: The resample, `observations × assets`.
+  - `kwargs...`: More keyword arguments, which the function gives to `ue.me` and `ue.ce`.
+
+# Returns
+
+  - `sigma::MatNum`: The covariance of the resample, compounded with [`compounded_moments`](@ref) when `horizon` is a number.
+
+# Related
+
+  - [`sigma_bootstrap_generator`](@ref)
+  - [`compounded_moments`](@ref)
+"""
+function resample_covariance(::Nothing, ue::ARCHUncertaintySet, Xi::MatNum; kwargs...)
+    return Statistics.cov(library_covariance_estimator(ue.ce), Xi; dims = 1, kwargs...)
+end
+function resample_covariance(horizon::Number, ue::ARCHUncertaintySet, Xi::MatNum; kwargs...)
+    mu = vec(Statistics.mean(ue.me, Xi; dims = 1, kwargs...))
+    sigma = resample_covariance(nothing, ue, Xi; kwargs...)
+    return compounded_moments(mu, sigma, horizon)[2]
+end
+"""
+    sigma_bootstrap_generator(ue::ARCHUncertaintySet, X::MatNum, horizon::Option{<:Number} = nothing;
+                              kwargs...)
 
 Refits the covariance on every block bootstrap resample of `X`, and fits no mean.
 
@@ -530,13 +573,14 @@ The function draws its index vectors as [`bootstrap_generator`](@ref) does, one 
  1. Read the observation count `T` from `X`. Allocate `sigmas`.
  2. Resolve the generator with [`resolve_rng`](@ref) to get `rng`. If `ue.seed` is set, `rng` is a private reseeded copy. The stream then starts at the same place on every call, and `ue.rng` does not advance. If `ue.seed` is `nothing`, `rng` is `ue.rng`, and the stream continues from the end of the previous call.
  3. For each of the `ue.n_sim` simulations, draw one index vector with [`bootstrap_indices`](@ref). Take those rows of `X` to get the resample `Xi`.
- 4. Fit `ue.ce` on `Xi` to get one slice of `sigmas`. On the ellipsoidal route, this is the first of the two fits of `ue.ce`.
- 5. Return `sigmas`. This function reads neither `ue.me` nor `ue.pe`.
+ 4. Fit `ue.ce` on `Xi` with [`resample_covariance`](@ref) to get one slice of `sigmas`. On the ellipsoidal route, this is the first of the two fits of `ue.ce`.
+ 5. Return `sigmas`. This function does not read `ue.pe`, and it reads `ue.me` only when `horizon` is a number.
 
 # Arguments
 
   - `ue`: ARCH uncertainty set estimator.
   - `X`: Data matrix that the function resamples, with one row per observation.
+  - `horizon`: The horizon of the prior result that gives the centres, or `nothing`.
   - `kwargs...`: More keyword arguments, which the function gives to `ue.ce`.
 
 # Returns
@@ -550,14 +594,14 @@ The function draws its index vectors as [`bootstrap_generator`](@ref) does, one 
   - [`bootstrap_generator`](@ref)
   - [`mu_bootstrap_generator`](@ref)
 """
-function sigma_bootstrap_generator(ue::ARCHUncertaintySet, X::MatNum; kwargs...)
+function sigma_bootstrap_generator(ue::ARCHUncertaintySet, X::MatNum,
+                                   horizon::Option{<:Number} = nothing; kwargs...)
     T = size(X, 1)
     sigmas = Array{eltype(X)}(undef, size(X, 2), size(X, 2), ue.n_sim)
     rng = resolve_rng(ue.rng, ue.seed)
     for i in 1:(ue.n_sim)
         Xi = X[bootstrap_indices(ue.bootstrap, rng, T, ue.block_size), :]
-        sigmas[:, :, i] = Statistics.cov(library_covariance_estimator(ue.ce), Xi; dims = 1,
-                                         kwargs...)
+        sigmas[:, :, i] = resample_covariance(horizon, ue, Xi; kwargs...)
     end
     return sigmas
 end
@@ -701,7 +745,7 @@ function ucs(ue::ARCHUncertaintySet{Nothing, <:Any, <:Any, <:BoxUncertaintySetAl
     imsk, prr, _ = investable_ucs_reduction(pr, rd)
     X = prr.X
     N = size(X, 2)
-    mus, sigmas = bootstrap_generator(ue, X; kwargs...)
+    mus, sigmas = bootstrap_generator(ue, X, prr.horizon; kwargs...)
     q = ue.alpha * 0.5
     mu_l, mu_u = vec_quantile_bounds(mus, q, ue.q_kwargs)
     sigma_l, sigma_u = box_quantile_bounds(eltype(X), (i, j) -> sigmas[i, j, :], N, q,
@@ -771,7 +815,7 @@ function mu_ucs(ue::ARCHUncertaintySet{Nothing, <:Any, <:Any, <:BoxUncertaintySe
                 pr::AbstractPriorResult; rd = nothing, kwargs...)
     imsk, prr, _ = investable_ucs_reduction(pr, rd)
     X = prr.X
-    mus = mu_bootstrap_generator(ue, X; kwargs...)
+    mus = mu_bootstrap_generator(ue, X, prr.horizon; kwargs...)
     q = ue.alpha * 0.5
     mu_l, mu_u = vec_quantile_bounds(mus, q, ue.q_kwargs)
     set = BoxUncertaintySet(; lb = mu_l, ub = mu_u, centre = prr.mu)
@@ -839,7 +883,7 @@ function sigma_ucs(ue::ARCHUncertaintySet{Nothing, <:Any, <:Any,
     imsk, prr, _ = investable_ucs_reduction(pr, rd)
     X = prr.X
     N = size(X, 2)
-    sigmas = sigma_bootstrap_generator(ue, X; kwargs...)
+    sigmas = sigma_bootstrap_generator(ue, X, prr.horizon; kwargs...)
     q = ue.alpha * 0.5
     sigma_l, sigma_u = box_quantile_bounds(eltype(X), (i, j) -> sigmas[i, j, :], N, q,
                                            ue.q_kwargs)
@@ -967,7 +1011,7 @@ function ucs(ue::ARCHUncertaintySet{Nothing, <:Any, <:Any,
     imsk, prr, _ = investable_ucs_reduction(pr, rd)
     X = prr.X
     N = size(X, 2)
-    mus, sigmas = bootstrap_generator(ue, X; kwargs...)
+    mus, sigmas = bootstrap_generator(ue, X, prr.horizon; kwargs...)
     # In place: the deviations reuse the memory of the resamples. The reshape shares that
     # memory, and it keeps the column-major order of `vec`.
     mus .-= prr.mu
@@ -1044,7 +1088,7 @@ function mu_ucs(ue::ARCHUncertaintySet{Nothing, <:Any, <:Any,
                 rd = nothing, kwargs...)
     imsk, prr, _ = investable_ucs_reduction(pr, rd)
     X = prr.X
-    mus = mu_bootstrap_generator(ue, X; kwargs...)
+    mus = mu_bootstrap_generator(ue, X, prr.horizon; kwargs...)
     # In place: the deviations reuse the memory of the resamples.
     mus .-= prr.mu
     X_mu = transpose(mus)
@@ -1114,7 +1158,7 @@ function sigma_ucs(ue::ARCHUncertaintySet{Nothing, <:Any, <:Any,
     imsk, prr, _ = investable_ucs_reduction(pr, rd)
     X = prr.X
     N = size(X, 2)
-    sigmas = sigma_bootstrap_generator(ue, X; kwargs...)
+    sigmas = sigma_bootstrap_generator(ue, X, prr.horizon; kwargs...)
     # In place: the deviations reuse the memory of the resamples. The reshape shares that
     # memory, and it keeps the column-major order of `vec`.
     sigmas .-= prr.sigma
@@ -1198,7 +1242,7 @@ function ucs(ue::ARCHUncertaintySet{Nothing, <:Any, <:Any,
     imsk, prr, _ = investable_ucs_reduction(pr, rd)
     X = prr.X
     N = size(X, 2)
-    mus, sigmas = bootstrap_generator(ue, X; kwargs...)
+    mus, sigmas = bootstrap_generator(ue, X, prr.horizon; kwargs...)
     # In place: the deviations reuse the memory of the resamples. The reshape shares that
     # memory, and it keeps the column-major order of `vec`.
     mus .-= prr.mu
@@ -1264,7 +1308,7 @@ function mu_ucs(ue::ARCHUncertaintySet{Nothing, <:Any, <:Any,
                 rd = nothing, kwargs...)
     imsk, prr, _ = investable_ucs_reduction(pr, rd)
     X = prr.X
-    mus = mu_bootstrap_generator(ue, X; kwargs...)
+    mus = mu_bootstrap_generator(ue, X, prr.horizon; kwargs...)
     # In place: the deviations reuse the memory of the resamples.
     mus .-= prr.mu
     set = norm_ball_deviation_set(ue.shape, ue.alpha, transpose(mus),
@@ -1327,7 +1371,7 @@ function sigma_ucs(ue::ARCHUncertaintySet{Nothing, <:Any, <:Any,
     imsk, prr, _ = investable_ucs_reduction(pr, rd)
     X = prr.X
     N = size(X, 2)
-    sigmas = sigma_bootstrap_generator(ue, X; kwargs...)
+    sigmas = sigma_bootstrap_generator(ue, X, prr.horizon; kwargs...)
     # In place: the deviations reuse the memory of the resamples. The reshape shares that
     # memory, and it keeps the column-major order of `vec`.
     sigmas .-= prr.sigma

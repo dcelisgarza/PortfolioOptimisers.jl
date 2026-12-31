@@ -1166,21 +1166,66 @@ function moment_risk(r::HighOrderMoment{<:Any, <:Option{<:StatsBase.AbstractWeig
     res = isnothing(r.w) ? Statistics.mean(val) : Statistics.mean(val, r.w)
     return res / sigma^2
 end
+"""
+    resolve_target_slot(slot, pr::AbstractPriorResult)
+    resolve_target_slot(slot::AbstractPriorEstimator, pr::AbstractPriorResult) -> VecNum
+
+Resolves the `mu` slot of a measure that takes deviations of the returns about a Moment Target.
+
+The returns that a Moment Target centres describe one period. [`resolve_slot`](@ref) reads the mean of a prior as the prior states it, which can be a mean over a `horizon`. A prior estimator in a target slot thus gives the one-period image of its mean. An expected returns estimator reads the returns themselves, so its mean describes one period already.
+
+# Algorithm
+
+ 1. The slot holds a prior estimator: fit it with [`fit_deferred_quantity`](@ref), and return the mean of [`one_period_mean`](@ref).
+ 2. The slot holds anything else: return the answer of [`resolve_slot`](@ref) under the key `:mu`.
+
+# Arguments
+
+  - `slot`: The `mu` slot of the measure.
+  - $(arg_dict[:pr])
+
+# Validation
+
+  - The rules of [`fit_deferred_quantity`](@ref) on a Deferred Quantity, and those of [`one_period_mean`](@ref) on the fit of a prior estimator.
+
+# Returns
+
+  - The Moment Target: the slot itself when it holds no Deferred Quantity, or a mean over one period, `assets × 1`.
+
+# Related
+
+  - [`resolve_slot`](@ref)
+  - [`one_period_mean`](@ref)
+  - [`LowOrderMoment`](@ref)
+  - [`HighOrderMoment`](@ref)
+  - [`ThirdCentralMoment`](@ref)
+  - [`MedianAbsoluteDeviation`](@ref)
+"""
+function resolve_target_slot(slot, pr::AbstractPriorResult)
+    return resolve_slot(slot, :mu, pr)
+end
+function resolve_target_slot(slot::AbstractPriorEstimator, pr::AbstractPriorResult)
+    return one_period_mean(fit_deferred_quantity(slot, pr))
+end
 # Evaluation entry points — see `MomentRiskMeasures` in `25_RiskMeasureTools.jl`.
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Create a [`LowOrderMoment`](@ref) whose observation weights and `mu` come from the measure, or from the prior result `pr` where the measure states none.
 
-A measure whose `mu` is `nothing` takes `pr.mu`, so after this method its Moment Target is the expected portfolio return of the prior, net of the mean fee per period. Before it, the target is the mean of the data that the functor reads. The two agree when `pr.mu` is the observation mean of `pr.X` under the same weights.
+A measure whose `mu` is `nothing` takes `pr.mu`, or its one-period image when `pr` states a `horizon`. The returns that the target centres describe one period. After this method the Moment Target is the expected portfolio return of the prior, net of the mean fee per period. Before it, the target is the mean of the data that the functor reads. The two agree when `pr.mu` is the observation mean of `pr.X` under the same weights.
 
 # Algorithm
 
  1. Resolve a **Deferred Quantity** in `mu` with [`resolve_deferred_quantities`](@ref), giving `r`.
  2. Select `w`, the weights of `r` or else `pr.w`, with [`nothing_scalar_array_selector`](@ref).
- 3. Select `mu`, the target of `r` or else `pr.mu`, with [`nothing_scalar_array_selector`](@ref).
+ 3. Select `mu`, the target of `r` or else the mean of `pr` over one period, from [`one_period_mean`](@ref).
  4. Pass `w` to `r.moment` with [`factory`](@ref), giving `moment`.
  5. Build a new `LowOrderMoment` from `r.settings`, `w`, `mu` and `moment`.
+
+# Validation
+
+  - When the measure states no `mu` and `pr` states a `horizon`, the rules of [`one_period_mean`](@ref). A mean at or below -1 over the horizon has no one-period image, and raises a [`SingularFitError`](@ref).
 
 # Related
 
@@ -1188,11 +1233,12 @@ A measure whose `mu` is `nothing` takes `pr.mu`, so after this method its Moment
   - [`AbstractPriorResult`](@ref)
   - [`factory`](@ref)
   - [`nothing_scalar_array_selector`](@ref)
+  - [`one_period_mean`](@ref)
 """
 function factory(r::LowOrderMoment, pr::AbstractPriorResult, args...; kwargs...)
     r = resolve_deferred_quantities(r, pr)
     w = nothing_scalar_array_selector(r.w, pr.w)
-    mu = nothing_scalar_array_selector(r.mu, pr.mu)
+    mu = isnothing(r.mu) ? one_period_mean(pr) : r.mu
     alg = factory(r.moment, w)
     return LowOrderMoment(; settings = r.settings, moment = alg, w = w, mu = mu)
 end
@@ -1207,7 +1253,7 @@ Resolve a **Deferred Quantity** in the `mu` slot of a [`LowOrderMoment`](@ref) a
 
   - [`LowOrderMoment`](@ref)
   - [`resolve_deferred_quantities`](@ref)
-  - [`resolve_slot`](@ref)
+  - [`resolve_target_slot`](@ref)
 """
 function resolve_deferred_quantities(r::LowOrderMoment, pr::AbstractPriorResult,
                                      ::Any = nothing)
@@ -1215,7 +1261,7 @@ function resolve_deferred_quantities(r::LowOrderMoment, pr::AbstractPriorResult,
 end
 function resolve_deferred_quantities(r::LowOrderMoment{<:Any, <:Any, <:DeferredQuantity},
                                      pr::AbstractPriorResult, ::Any = nothing)
-    return rebuild_with_slots(r, (; mu = resolve_slot(r.mu, :mu, pr)))
+    return rebuild_with_slots(r, (; mu = resolve_target_slot(r.mu, pr)))
 end
 # Deferrable slots — see `deferred_slots`. `moment` holds a variance estimator by design, not a
 # Deferred Quantity, so it is not declared here.
@@ -1242,14 +1288,18 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Create a [`HighOrderMoment`](@ref) whose observation weights and `mu` come from the measure, or from the prior result `pr` where the measure states none.
 
-A measure whose `mu` is `nothing` takes `pr.mu`, so after this method its Moment Target is the expected portfolio return of the prior, net of the mean fee per period.
+A measure whose `mu` is `nothing` takes `pr.mu`, or its one-period image when `pr` states a `horizon`. The returns that the target centres describe one period. After this method the Moment Target is the expected portfolio return of the prior, net of the mean fee per period.
 
 # Algorithm
 
  1. Resolve a **Deferred Quantity** in `mu` with [`resolve_deferred_quantities`](@ref), giving `r`.
  2. Select `w`, the weights of `r` or else `pr.w`, with [`nothing_scalar_array_selector`](@ref).
- 3. Select `mu`, the target of `r` or else `pr.mu`, with [`nothing_scalar_array_selector`](@ref).
+ 3. Select `mu`, the target of `r` or else the mean of `pr` over one period, from [`one_period_mean`](@ref).
  4. Rebuild `r` with `w` and `mu`, with [`rebuild_struct`](@ref). It calls the keyword constructor, which passes `w` to `ve` with [`factory`](@ref). `r.settings`, `r.moment` and `r.ve` do not change.
+
+# Validation
+
+  - When the measure states no `mu` and `pr` states a `horizon`, the rules of [`one_period_mean`](@ref). A mean at or below -1 over the horizon has no one-period image, and raises a [`SingularFitError`](@ref).
 
 # Related
 
@@ -1257,12 +1307,13 @@ A measure whose `mu` is `nothing` takes `pr.mu`, so after this method its Moment
   - [`AbstractPriorResult`](@ref)
   - [`factory`](@ref)
   - [`nothing_scalar_array_selector`](@ref)
+  - [`one_period_mean`](@ref)
   - [`rebuild_struct`](@ref)
 """
 function factory(r::HighOrderMoment, pr::AbstractPriorResult, args...; kwargs...)
     r = resolve_deferred_quantities(r, pr)
     w = nothing_scalar_array_selector(r.w, pr.w)
-    mu = nothing_scalar_array_selector(r.mu, pr.mu)
+    mu = isnothing(r.mu) ? one_period_mean(pr) : r.mu
     return rebuild_struct(r, (; w = w, mu = mu))
 end
 """
@@ -1276,7 +1327,7 @@ Resolve a **Deferred Quantity** in the `mu` slot of a [`HighOrderMoment`](@ref) 
 
   - [`HighOrderMoment`](@ref)
   - [`resolve_deferred_quantities`](@ref)
-  - [`resolve_slot`](@ref)
+  - [`resolve_target_slot`](@ref)
 """
 function resolve_deferred_quantities(r::HighOrderMoment, pr::AbstractPriorResult,
                                      ::Any = nothing)
@@ -1284,7 +1335,7 @@ function resolve_deferred_quantities(r::HighOrderMoment, pr::AbstractPriorResult
 end
 function resolve_deferred_quantities(r::HighOrderMoment{<:Any, <:Any, <:DeferredQuantity},
                                      pr::AbstractPriorResult, ::Any = nothing)
-    return rebuild_with_slots(r, (; mu = resolve_slot(r.mu, :mu, pr)))
+    return rebuild_with_slots(r, (; mu = resolve_target_slot(r.mu, pr)))
 end
 # Deferrable slots — see `deferred_slots`.
 deferred_slots(r::HighOrderMoment) = (; mu = r.mu)

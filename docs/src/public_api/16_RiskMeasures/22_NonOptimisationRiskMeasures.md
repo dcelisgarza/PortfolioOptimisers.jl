@@ -11,6 +11,7 @@ ThirdCentralMoment
 port_opt_view(r::MeanReturn, ::Any, args...)
 factory(r::MeanReturnRiskRatio, args...; kwargs...)
 factory(r::MeanReturnRiskRatio, w::VecNum)
+factory(r::ThirdCentralMoment, pr::AbstractPriorResult, args...; kwargs...)
 port_opt_view(r::ThirdCentralMoment, i, args...)
 needs_previous_weights(r::MeanReturnRiskRatio)
 supports_precomputed_returns(r::MeanReturnRiskRatio)

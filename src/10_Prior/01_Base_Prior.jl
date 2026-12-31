@@ -86,7 +86,8 @@ LowOrderPrior
      f_pr ┼ nothing
     x_src ┼ nothing
   ss_gaps ┼ nothing
-       pc ┴ nothing
+       pc ┼ nothing
+  horizon ┴ nothing
 ```
 
 # Related
@@ -323,6 +324,8 @@ To implement a new prior result type, subtype `AbstractPriorResult`, hold every 
   - `reconstruct_prior(pr::AbstractPriorResult, patch::NamedTuple) -> AbstractPriorResult`: Rebuild `pr` through its own constructor with `patch` applied. [`forward_prior`](@ref) calls it. Each result type writes its own method, because the method names the constructor and does not find it by reflection.
   - `port_opt_view(pr::AbstractPriorResult, i, args...) -> AbstractPriorResult`: Restrict `pr` to the assets at index `i`, for hierarchical and subset optimisation.
 
+A reader takes a property of the result by the name that [`LowOrderPrior`](@ref) gives it, and a result with no such property raises an error. The property `horizon` is the number of periods that `mu` and `sigma` describe. It is `nothing` when they describe one period, as the scenarios `X` do. Each reader that puts `mu` or `sigma` beside `X` takes it. The moment measures, the uncertainty sets, the entropy pooling views and [`factor_attribution`](@ref) are such readers.
+
 `prior_field_values` reads the field list from the type, so a result type that gains a field needs no other method. An `@pprop` field can name only a field of [`LowOrderPrior`](@ref) or of [`HighOrderPrior`](@ref), because `prior_result_property_pool` writes those two types by name. `check_propagatable_contracts` refuses a name that only a new result type has.
 
 ## Arguments
@@ -344,18 +347,19 @@ This example makes a minimal prior result type:
 julia> struct MyPriorResult <: PortfolioOptimisers.AbstractPriorResult
            X::Matrix{Float64}
            mu::Vector{Float64}
+           horizon::Union{Nothing, Int}
        end
 
 julia> function PortfolioOptimisers.reconstruct_prior(pr::MyPriorResult, patch::NamedTuple)
            vals = merge(PortfolioOptimisers.prior_field_values(pr), patch)
-           return MyPriorResult(vals.X, vals.mu)
+           return MyPriorResult(vals.X, vals.mu, vals.horizon)
        end
 
 julia> function PortfolioOptimisers.port_opt_view(pr::MyPriorResult, i, args...)
-           return MyPriorResult(pr.X[:, i], pr.mu[i])
+           return MyPriorResult(pr.X[:, i], pr.mu[i], pr.horizon)
        end
 
-julia> pr = MyPriorResult([0.01 0.02; 0.03 0.04], [0.02, 0.03]);
+julia> pr = MyPriorResult([0.01 0.02; 0.03 0.04], [0.02, 0.03], nothing);
 
 julia> PortfolioOptimisers.forward_prior(pr; mu = [0.05, 0.06]).mu
 2-element Vector{Float64}:
@@ -617,7 +621,7 @@ Forward a wrapped prior result, and name only the fields that the wrapper estima
 
 This function applies the composition rule of the prior results. A wrapper forwards a field when the value stays correct. It drops a field only when the forwarded value would state something false. The docstring of the estimator names every field that it drops.
 
-The default is to forward, and the caller writes nothing for it. A wrapper cannot return fewer fields than the result that it wraps by mistake. The call site names every change. A new value is `field = value`, and a drop is `field = nothing`. A search of the source finds every drop. A hand-written call to the constructor names all fifteen fields of a [`LowOrderPrior`](@ref), and does not show which of them it changes.
+The default is to forward, and the caller writes nothing for it. A wrapper cannot return fewer fields than the result that it wraps by mistake. The call site names every change. A new value is `field = value`, and a drop is `field = nothing`. A search of the source finds every drop. A hand-written call to the constructor names all sixteen fields of a [`LowOrderPrior`](@ref), and does not show which of them it changes.
 
 The rebuild goes through the keyword constructor of `pr`, see [`reconstruct_prior`](@ref). Every `@argcheck` runs, and a forward that leaves the result inconsistent raises the same error as a hand-written constructor call. A caller can name only a field of `pr`. A forwarded or computed property is a view of a nested value, so a value for it can mean only a value for the field that holds it.
 
@@ -875,7 +879,8 @@ $(DocStringExtensions.FIELDS)
         f_pr::Option{<:LowOrderPrior} = nothing,
         x_src::Option{<:AbstractReturnsSource} = nothing,
         ss_gaps::Option{<:AbstractVector{Bool}} = nothing,
-        pc::Option{<:NamedTuple} = nothing
+        pc::Option{<:NamedTuple} = nothing,
+        horizon::Option{<:Number} = nothing
     ) -> LowOrderPrior
 
 Keywords correspond to the struct's fields.
@@ -884,7 +889,7 @@ Keywords correspond to the struct's fields.
 
 A prior that a factor model fits carries two distributions. The fields of the `LowOrderPrior` hold the distribution over the assets. The field `f_pr` holds the distribution over the factors, as a nested `LowOrderPrior`. A nested result, and not a set of flat fields with an `f_` prefix, gives the factor distribution every field of a `LowOrderPrior`. These are `w`, `ens`, `eoc`, `kld` and `ow` as well as `mu` and `sigma`. A field added later also applies to it with no second edit. Its `X` is the factor returns matrix, over the same observations as the asset `X`.
 
-`f_pr` and `rr` are the factor block, and the constructor requires them together or not at all. `rr` projects the block onto the assets, `mu ≈ rr.M * f_pr.mu + rr.b`. A factor distribution with no loadings has no relation to this asset axis.
+`f_pr` and `rr` are the factor block, and the constructor requires them together or not at all. `rr` projects the block onto the assets, `mu ≈ rr.M * f_pr.mu + rr.b` when `horizon` is `nothing`. A factor distribution with no loadings has no relation to this asset axis.
 
 The bound of `rr` is [`AbstractLoadingsRegressionResult`](@ref). A member of that root carries the loadings matrix `M`, so the field admits a [`Regression`](@ref) and a [`CrossSectionalFactorModel`](@ref). The bound selects by the loadings, and not by the method of the fit. Every check of the constructor on the block reads `rr.M` alone, and `f_pr` is on the axis that the columns of `M` name. Every consumer of the field reads `M`, or reads `L`, which returns `M` when `L` is not set.
 
@@ -896,7 +901,7 @@ The flat names read the nested block, so code written for the old shape still wo
 
 Read the factor block as `pr.f_pr.mu`. The flat names with the `f_` prefix stay so that code written for the old shape still works. They also help where a read must return a value or `nothing` with no branch.
 
-The flat names do not cover the block, and the set does not grow. There are six flat names for fifteen fields. `f_pr.X`, the factor returns matrix, has no flat name, and neither have `f_pr.chol`, `f_pr.eoc` and `f_pr.rr`. The set has six names here, and seven on [`HighOrderPrior`](@ref). A field added to `LowOrderPrior` later is available as `pr.f_pr.<name>`, and gets no flat name, so no field needs an edit in two places.
+The flat names do not cover the block, and the set does not grow. There are six flat names for sixteen fields. `f_pr.X`, the factor returns matrix, has no flat name, and neither have `f_pr.chol`, `f_pr.eoc` and `f_pr.rr`. The set has six names here, and seven on [`HighOrderPrior`](@ref). A field added to `LowOrderPrior` later is available as `pr.f_pr.<name>`, and gets no flat name, so no field needs an edit in two places.
 
 The two reads are different when there is no factor block. `pr.f_mu` returns `nothing`, but `pr.f_pr.mu` raises an error, because `f_pr` is `nothing`. First check the block with [`assert_prior_regression`](@ref), and then read through `f_pr`. The check reads `rr` only, which is enough, because `rr` and `f_pr` are present together or not at all.
 
@@ -932,6 +937,10 @@ Read the original returns as `original_X`, not as `o_X`. The property is always 
 
 A reader that holds the returns data that the prior read pairs its rows with the rows of `X` through the marks, see [`shared_series_kept_rows`](@ref). A reader that holds the returns data after the same cut has fewer observations than the marks, and pairs the last rows. That was the rule before the record existed. [`prior`](@ref) writes the marks after it fits on the returns data, and after it reads out an online fold. A returns-matrix method of `prior` drops no observation, so it leaves `nothing`. A [`HighOrderPrior`](@ref) answers `ss_gaps` from the `LowOrderPrior` that it wraps.
 
+## The horizon of the moments
+
+`horizon` states the number of periods over which `mu` and `sigma` compound. It is `nothing` when the moments are those of the rows of `X`. An [`EmpiricalPrior`](@ref) with a `horizon` writes it, and each prior that wraps that result forwards it. `X`, `rr.b` and `rr.esigma` always describe one period, so a reader that combines them with `mu` or `sigma` reads this field first. The factor block states the same horizon as the assets.
+
 ## Validation
 
   - `X`, `mu`, and `sigma` must be non-empty.
@@ -948,6 +957,8 @@ A reader that holds the returns data that the prior read pairs its rows with the
   - If `chol` is not `nothing`, `!isempty(chol)` and `length(mu) == size(chol, 2)`.
   - The rules of [`assert_shared_series_gaps`](@ref) on `ss_gaps`.
   - If `pc` is not `nothing`, `length(pc.w) == size(X, 1)`, and `size(pc.X, 1) == size(X, 1)` when `pc.X` is a matrix, through [`assert_pool_cache`](@ref).
+  - If `horizon` is not `nothing`, `horizon > 0`.
+  - If the factor block is present, `f_pr.horizon` equals `horizon`. Raises an `ArgumentError`.
 
 ## View parameters
 
@@ -959,6 +970,7 @@ A reader that holds the returns data that the prior read pairs its rows with the
   - `w`, `ens`, `eoc`, `kld` and `ow` pass through unchanged. They are on the observation axis, and `i` indexes assets.
   - `f_pr` passes through unchanged, because it is a distribution over factors and not over assets. The view thus keeps `rr` and `f_pr` together, as the rule of the factor block requires.
   - `ss_gaps` passes through unchanged. It is on the observation axis.
+  - `horizon` passes through unchanged. It describes every asset.
   - `pc` is dropped. Its rows hold every asset, and a fit of the subset of assets has no cache of its own.
 
 # Examples
@@ -981,7 +993,8 @@ LowOrderPrior
      f_pr ┼ nothing
     x_src ┼ nothing
   ss_gaps ┼ nothing
-       pc ┴ nothing
+       pc ┼ nothing
+  horizon ┴ nothing
 ```
 
 # Related
@@ -1055,6 +1068,10 @@ LowOrderPrior
     $(field_dict[:pc])
     """
     pc
+    """
+    $(field_dict[:horizon_pr])
+    """
+    horizon
     function LowOrderPrior(X::MatNum, o_X::Option{<:MatNum}, mu::VecNum, sigma::MatNum,
                            chol::Option{<:MatNum}, w::Option{<:ObsWeights},
                            ens::Option{<:Number},
@@ -1064,7 +1081,7 @@ LowOrderPrior
                            f_pr::Option{<:LowOrderPrior},
                            x_src::Option{<:AbstractReturnsSource},
                            ss_gaps::Option{<:AbstractVector{Bool}},
-                           pc::Option{<:NamedTuple})
+                           pc::Option{<:NamedTuple}, horizon::Option{<:Number})
         @argcheck(!isempty(X), IsEmptyError("X cannot be empty"))
         @argcheck(!isempty(mu), IsEmptyError("mu cannot be empty"))
         @argcheck(!isempty(sigma), IsEmptyError("sigma cannot be empty"))
@@ -1095,6 +1112,8 @@ LowOrderPrior
                       DimensionMismatch("size(rr.M, 1) = $(size(rr.M, 1)) must match length(mu) = $(length(mu))"))
             @argcheck(size(f_pr.X, 1) == size(X, 1),
                       DimensionMismatch("size(f_pr.X, 1) ($(size(f_pr.X, 1))) must match size(X, 1) ($(size(X, 1))): the asset and factor blocks describe the same observations"))
+            @argcheck(isequal(f_pr.horizon, horizon),
+                      ArgumentError("f_pr.horizon ($(f_pr.horizon)) must equal horizon ($horizon): the moments of the assets and of the factors describe the same horizon. A prior that rebuilds a result by hand must pass the horizon of the result it wraps"))
         end
         # `o_X` records that `X` is not the matrix the caller handed in. Three checks, all
         # O(1): no matrix is ever compared by value.
@@ -1121,6 +1140,7 @@ LowOrderPrior
         assert_moment_counts(eoc)
         assert_shared_series_gaps(ss_gaps, size(X, 1))
         assert_pool_cache(pc, size(X, 1))
+        assert_nonempty_gt0_finite_val(horizon, :horizon)
         # A type parameter whose `nothing` a value decides would make the type of the result
         # a guess for inference (#2186). So `eoc` and `ss_gaps` have declared types, as the
         # children of a `ClusterNode` have: `new` converts each count to the element type of
@@ -1128,9 +1148,9 @@ LowOrderPrior
         # `(nothing, nothing)` saves no byte: the field is a pointer, because its declared type
         # is not concrete, and `(nothing, nothing)` is a singleton (#2763).
         TE = promote_type(eltype(mu), eltype(sigma))
-        ps = (X, o_X, mu, sigma, chol, w, ens, kld, ow, rr, f_pr, x_src, pc)
+        ps = (X, o_X, mu, sigma, chol, w, ens, kld, ow, rr, f_pr, x_src, pc, horizon)
         return new{TE, map(typeof, ps)...}(X, o_X, mu, sigma, chol, w, ens, eoc, kld, ow,
-                                           rr, f_pr, x_src, ss_gaps, pc)
+                                           rr, f_pr, x_src, ss_gaps, pc, horizon)
     end
 end
 """
@@ -1179,9 +1199,10 @@ function LowOrderPrior(; X::MatNum, o_X::Option{<:MatNum} = nothing, mu::VecNum,
                        f_pr::Option{<:LowOrderPrior} = nothing,
                        x_src::Option{<:AbstractReturnsSource} = nothing,
                        ss_gaps::Option{<:AbstractVector{Bool}} = nothing,
-                       pc::Option{<:NamedTuple} = nothing)::LowOrderPrior
+                       pc::Option{<:NamedTuple} = nothing,
+                       horizon::Option{<:Number} = nothing)::LowOrderPrior
     return LowOrderPrior(X, o_X, mu, sigma, chol, w, ens, eoc, kld, ow, rr, f_pr, x_src,
-                         ss_gaps, pc)
+                         ss_gaps, pc, horizon)
 end
 """
     assert_moment_counts(eoc::Tuple) -> Nothing
@@ -1296,7 +1317,7 @@ The view forwards the factor block with no cut, because `i` indexes assets and `
 
  1. Cut the Cholesky factor to `i` on its column axis. Call it `chol`. A prior result that holds none keeps `nothing`.
  2. Cut the original returns matrix to `i` on its asset axis. Call it `o_X`. A prior result that holds none keeps `nothing`. `o_X` takes the same cut as `X` in the next step, because the two have the same observations and the same assets.
- 3. Rebuild the prior result through its keyword constructor. Cut `X` and `mu` to `i`, and `sigma` to `i` on both axes. Take `chol` and `o_X` from the two steps above. Recurse `rr` through [`port_opt_view`](@ref) with `i`. Forward `w`, `ens`, `eoc`, `kld`, `ow`, `f_pr`, `x_src` and `ss_gaps` unchanged, and drop `pc`. Every `@argcheck` of the constructor thus runs on the view.
+ 3. Rebuild the prior result through its keyword constructor. Cut `X` and `mu` to `i`, and `sigma` to `i` on both axes. Take `chol` and `o_X` from the two steps above. Recurse `rr` through [`port_opt_view`](@ref) with `i`. Forward `w`, `ens`, `eoc`, `kld`, `ow`, `f_pr`, `x_src`, `ss_gaps` and `horizon` unchanged, and drop `pc`. Every `@argcheck` of the constructor thus runs on the view.
 
 # Arguments
 
@@ -1322,7 +1343,7 @@ function port_opt_view(pr::LowOrderPrior, i, args...)::LowOrderPrior
                          sigma = view(pr.sigma, i, i), chol = chol, w = pr.w, ens = pr.ens,
                          eoc = pr.eoc, kld = pr.kld, ow = pr.ow,
                          rr = port_opt_view(pr.rr, i), f_pr = pr.f_pr, x_src = pr.x_src,
-                         ss_gaps = pr.ss_gaps)
+                         ss_gaps = pr.ss_gaps, horizon = pr.horizon)
 end
 """
     investable_mask(pr::AbstractPriorResult)::Option{BitVector}
@@ -1409,32 +1430,6 @@ The function stops at the first asset that it prices. A prior result that prices
 function prices_no_asset(pr::AbstractPriorResult)::Bool
     mu, sigma = pr.mu, pr.sigma
     return !any(i -> isfinite(mu[i]) && isfinite(sigma[i, i]), eachindex(mu))
-end
-"""
-    no_asset_prior(X::MatNum; kwargs...) -> LowOrderPrior
-
-Return the `NaN` estimate over the asset returns `X`, a [`LowOrderPrior`](@ref) that prices no asset.
-
-A prior that finds no asset to price returns this result in place of a raise. A consumer that needs an asset refuses it through [`investable_mask`](@ref).
-
-# Arguments
-
-  - `X`: Asset returns matrix (observations × assets).
-  - `kwargs...`: More fields of the result, passed to the keyword constructor of [`LowOrderPrior`](@ref), such as `o_X` and `w`.
-
-# Returns
-
-  - `pr::LowOrderPrior`: The result over `X`, with `NaN` at every entry of `mu` and `sigma`, in the element type of `X`, and the fields of `kwargs`.
-
-# Related
-
-  - [`prices_no_asset`](@ref)
-  - [`investable_mask`](@ref)
-"""
-function no_asset_prior(X::MatNum; kwargs...)
-    nan = convert(eltype(X), NaN)
-    N = size(X, 2)
-    return LowOrderPrior(; X = X, mu = fill(nan, N), sigma = fill(nan, N, N), kwargs...)
 end
 """
     investable_views(pr::AbstractPriorResult, sets::Nothing) -> Tuple
@@ -1753,7 +1748,8 @@ HighOrderPrior
        │      f_pr ┼ nothing
        │     x_src ┼ nothing
        │   ss_gaps ┼ nothing
-       │        pc ┴ nothing
+       │        pc ┼ nothing
+       │   horizon ┴ nothing
     kt ┼ 4×4 Matrix{Float64}
     D2 ┼ 4×3 SparseArrays.SparseMatrixCSC{Int64, Int64}
     L2 ┼ 3×4 SparseArrays.SparseMatrixCSC{Int64, Int64}
