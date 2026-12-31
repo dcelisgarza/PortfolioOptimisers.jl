@@ -219,25 +219,29 @@ end
 
 Return the observations an evaluation scores, as row indices into the forecast and the target.
 
-An observation is scorable when at least one asset carries both a finite forecast and a finite target there. The first and the last scorable observation bound the evaluation, and the dates run between them in strides of `step`. The last date is the last one of the stride that does not pass the upper bound, so it can come before the last scorable observation.
+The dates start at the first observation at which an asset carries a finite forecast, and they run in strides of `step`. An observation is scorable when at least one asset carries both a finite forecast and a finite target there. The last scorable observation is the upper bound of the dates. The last date is the last one of the stride that does not pass the bound, so it can come before the last scorable observation.
+
+The start reads the forecast alone, so a missing target moves no date. With a stride above one, a start that moves by one observation moves every date after it. Two evaluations that differ in one missing row of targets then share no date.
 
 A stride of the horizon gives forward windows that do not overlap, so no return of the target enters two dates. The scores of two dates can still depend on each other, for example through a persistent forecast. A stride of one gives every observation and overlapping windows, and the t-statistic of the summaries reads that overlap through [`forecast_ic_lags`](@ref).
 
-An observation inside the bounds that is not scorable stays a date. A drop would make the stride mean different things in different parts of the sample. Its statistics are `NaN`.
+An observation of the stride that is not scorable stays a date, at the start of the sample too. A drop would make the stride mean different things in different parts of the sample. Its statistics are `NaN`.
 
 # Mathematical definition
 
 ```math
 \\begin{align}
-\\mathcal{S} &= \\left\\{ t : \\mathcal{V}_{t} \\neq \\emptyset \\right\\}\\,, &
-t_{j} &= \\min \\mathcal{S} + (j - 1)\\,s\\,, \\quad j = 1, \\ldots, \\left\\lfloor \\frac{\\max \\mathcal{S} - \\min \\mathcal{S}}{s} \\right\\rfloor + 1\\,.
+\\underline{t} &= \\min \\left\\{ t : \\mathcal{A}_{t} \\neq \\emptyset \\right\\}\\,, \\qquad \\overline{t} = \\max \\left\\{ t : \\mathcal{V}_{t} \\neq \\emptyset \\right\\}\\,,\\\\
+t_{j} &= \\underline{t} + (j - 1)\\,s\\,, \\quad j = 1, \\ldots, \\left\\lfloor \\frac{\\overline{t} - \\underline{t}}{s} \\right\\rfloor + 1\\,.
 \\end{align}
 ```
 
 Where:
 
+  - $(math_dict[:A_t_fc])
   - $(math_dict[:V_t_cs])
-  - ``\\mathcal{S}``: The scorable observations.
+  - ``\\underline{t}``: The first observation with a finite forecast.
+  - ``\\overline{t}``: The last scorable observation.
   - $(math_dict[:t_j_eval])
   - $(math_dict[:s_eval_stride])
 
@@ -249,7 +253,7 @@ Where:
 
 # Validation
 
-  - At least one observation is scorable. Raises an [`IsEmptyError`](@ref).
+  - At least one evaluation date is scorable. Raises an [`IsEmptyError`](@ref).
 
 # Returns
 
@@ -264,9 +268,11 @@ julia> y = [NaN NaN; 1.0 2.0; 3.0 4.0; 5.0 6.0];
 
 julia> PortfolioOptimisers.forecast_evaluation_dates(alpha, y, 2)
 2-element Vector{Int64}:
- 2
- 4
+ 1
+ 3
 ```
+
+The first date has no target, so its statistics are `NaN`. The dates are those of a target with no gap.
 
 # Related
 
@@ -275,26 +281,15 @@ julia> PortfolioOptimisers.forecast_evaluation_dates(alpha, y, 2)
 """
 function forecast_evaluation_dates(alpha::MatNum, y::MatNum, step::Integer)::Vector{Int}
     T, N = size(alpha)
-    lo = 0
-    hi = 0
-    for t in 1:T
-        scorable = false
-        for i in 1:N
-            if isfinite(alpha[t, i]) && isfinite(y[t, i])
-                scorable = true
-                break
-            end
-        end
-        if scorable
-            hi = t
-            if lo == 0
-                lo = t
-            end
-        end
-    end
-    @argcheck(lo > 0,
-              IsEmptyError("an evaluation needs one observation at which some asset carries both a finite forecast and a finite target, and no observation does"))
-    return collect(lo:step:hi)
+    has_forecast(t) = any(i -> isfinite(alpha[t, i]), 1:N)
+    is_scorable(t) = any(i -> isfinite(alpha[t, i]) && isfinite(y[t, i]), 1:N)
+    # A sample with no scorable observation gives the empty range that ends at `0`.
+    lo = something(findfirst(has_forecast, 1:T), 1)
+    hi = something(findlast(is_scorable, 1:T), 0)
+    dates = collect(lo:step:hi)
+    @argcheck(any(is_scorable, dates),
+              IsEmptyError("an evaluation needs one evaluation date at which some asset carries both a finite forecast and a finite target, and no date does. The dates start at the first observation with a finite forecast and have a stride of $(step)"))
+    return dates
 end
 """
 $(DocStringExtensions.TYPEDEF)

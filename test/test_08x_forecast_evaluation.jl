@@ -196,7 +196,7 @@ end
 
 @testset "The evaluation dates bound the sample and stride by step" begin
     PO = PortfolioOptimisers
-    alpha = [1.0 2.0; 3.0 4.0; 5.0 6.0; 7.0 8.0; 9.0 10.0; 11.0 12.0]
+    alpha = [NaN NaN; 3.0 4.0; 5.0 6.0; 7.0 8.0; 9.0 10.0; 11.0 12.0]
     y = [NaN NaN; 1.0 2.0; 3.0 4.0; 5.0 6.0; 7.0 8.0; NaN NaN]
 
     @testset "A stride of one takes every observation between the bounds" begin
@@ -211,6 +211,57 @@ end
     @testset "An unscorable observation inside the bounds is kept" begin
         gap = [NaN NaN; 1.0 2.0; NaN NaN; 5.0 6.0; 7.0 8.0; NaN NaN]
         @test PO.forecast_evaluation_dates(alpha, gap, 1) == [2, 3, 4, 5]
+    end
+
+    @testset "A missing target at the start moves no date (#3251)" begin
+        a = repeat([1.0 2.0 3.0 4.0], 10)
+        yf = [isodd(t) ? 0.01 * i : 0.01 * (5 - i) for t in 1:10, i in 1:4]
+        yg = copy(yf)
+        yg[1, :] .= NaN
+        ff = forecast_evaluation(a, yf; step = 2)
+        fg = forecast_evaluation(a, yg; step = 2)
+        @test ff.idx == fg.idx == 1:2:9
+        icf, icg = forecast_ic(ff), forecast_ic(fg)
+        @test all(isnan, icg[1, :])
+        @test icg[2:end, :] == icf[2:end, :]
+        @test all(x -> isapprox(x, 1; rtol = 1e-12), icf)
+        # The first book is built, and only its return is missing.
+        pf, pg = forecast_portfolio(ff), forecast_portfolio(fg)
+        @test pg.w == pf.w
+        @test isnan(pg.ret[1])
+        @test pg.ret[2:end] == pf.ret[2:end]
+        @test pg.turnover[2:end] == pf.turnover[2:end]
+        # The date is silenced, as an inner date with no target is.
+        @test forecast_coverage(fg) == [0, 1, 1, 1, 1]
+        @test forecast_evaluation_summary(fg; mt = OverlapMeanTest()).n_silenced == 1
+        # A stride of one gains the leading date alone.
+        @test forecast_evaluation(a, yg; step = 1).idx == 1:10
+        # The end is the last date with a pair.
+        yg[10, :] .= NaN
+        yg[9, :] .= NaN
+        @test forecast_evaluation(a, yg; step = 2).idx == 1:2:7
+        # The forecast that starts the dates is the one on the universe.
+        um = trues(10, 4)
+        um[1:3, :] .= false
+        @test forecast_evaluation(a, yf; umsk = um, step = 2).idx == 4:2:10
+        # The window tables read the dates that every window can score.
+        X = vcat([NaN NaN NaN NaN], yf)
+        X[2, :] .= NaN
+        fx = forecast_evaluation(vcat(a, a[1:1, :]), PO.forward_mean_returns(X, 1, 1);
+                                 step = 2)
+        @test fx.idx == 1:2:9
+        @test forecast_holding_period(fx, X; n_periods = 2, mt = OverlapMeanTest()).idx ==
+              3:2:9
+    end
+
+    @testset "Dates with no scorable one among them are refused" begin
+        # The dates are 1 and 3, and the pairs are at 2 and 4.
+        a = ones(5, 2)
+        yo = [isodd(t) ? NaN : 0.01 for t in 1:5, _ in 1:2]
+        @test_throws PO.IsEmptyError PO.forecast_evaluation_dates(a, yo, 2)
+        @test_throws "have a stride of 2" forecast_evaluation(a, yo; step = 2)
+        @test PO.forecast_evaluation_dates(a, yo, 1) == [1, 2, 3, 4]
+        @test_throws PO.IsEmptyError PO.forecast_evaluation_dates(fill(NaN, 5, 2), yo, 1)
     end
 
     @testset "An asset enters only when both of its values are finite" begin
@@ -5471,7 +5522,7 @@ end
                                                                  ties = :ordinal, ppy = 1))
     end
 
-    @testset "The dates are the stride from the first scorable observation" begin
+    @testset "The dates are the stride from the first forecast to the last scorable observation" begin
         for trial in 1:500
             rng = StableRNG(trial)
             nt, na = rand(rng, 1:9), rand(rng, 1:5)
@@ -5482,12 +5533,12 @@ end
             sd = rand(rng, 1:4)
             sc = [t
                   for t in 1:nt if any(i -> isfinite(ad[t, i]) && isfinite(yd[t, i]), 1:na)]
-            if isempty(sc)
+            lo = findfirst(t -> any(isfinite, ad[t, :]), 1:nt)
+            grid = isempty(sc) ? Int[] : [t for t in lo:last(sc) if iszero(mod(t - lo, sd))]
+            if isempty(intersect(grid, sc))
                 @test_throws PO.IsEmptyError PO.forecast_evaluation_dates(ad, yd, sd)
             else
-                dd = PO.forecast_evaluation_dates(ad, yd, sd)
-                @test dd == [first(sc) + (j - 1) * sd
-                             for j in 1:(fld(last(sc) - first(sc), sd) + 1)]
+                @test PO.forecast_evaluation_dates(ad, yd, sd) == grid
             end
         end
         # The last date can come before the last scorable observation.
