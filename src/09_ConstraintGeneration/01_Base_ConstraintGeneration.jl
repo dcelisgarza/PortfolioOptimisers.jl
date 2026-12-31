@@ -725,6 +725,7 @@ function viewed_lists(f, ::AbstractDict{<:Any, <:AbstractVector}, ks)
     return [f(k) for k in ks]
 end
 function viewed_lists(f, ::AbstractDict, ks)
+    # The constructor of the sets accepts a value of any type, so no narrower type exists.
     return Any[f(k) for k in ks]
 end
 """
@@ -753,6 +754,7 @@ function joined_list_type(vs::AbstractVector)
     return eltype(vs)
 end
 function joined_list_type(vs::Vector{Any})
+    # `viewed_lists` gives this element type to the lists of a dictionary with tuples.
     return mapreduce(open_length ∘ typeof, typejoin, vs)
 end
 """

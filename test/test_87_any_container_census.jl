@@ -124,7 +124,8 @@ end
     - An `Expr` argument list. Julia defines `Expr.args` as a `Vector{Any}`, so code generation
       that builds one keeps `Any[]`.
     - A value of any type: a value that `throw` takes, a TOML preference, a solver trial that
-      holds values of unrelated types, and the value that a `PipelineStep` of a function fits.
+      holds values of unrelated types, the value that a `PipelineStep` of a function fits, and an
+      entry of the dictionary of a `UniverseSets`.
     =#
     EXPR = "the list becomes the arguments of an `Expr`, which Julia defines as a `Vector{Any}`"
     ALLOWED = Dict(("src/01_Base/05_Preferences.jl", "__init__") => (1,
@@ -148,6 +149,12 @@ end
                    ("src/05_Moments/32_CrossSectionalFactorModel/01_CrossSectionalRegression_a.jl",
                     "cross_sectional_foreach") => (1,
                                                    "`throw` takes a value of any type, so the slot of a caught value holds any type"),
+                   ("src/09_ConstraintGeneration/01_Base_ConstraintGeneration.jl",
+                    "viewed_lists") => (1,
+                                        "the dictionary of a `UniverseSets` accepts a value of any type, and a typed collection of tuples compiles again for each length"),
+                   ("src/09_ConstraintGeneration/01_Base_ConstraintGeneration.jl",
+                    "joined_list_type") => (1,
+                                            "the method takes the vector that `viewed_lists` gives for such a dictionary"),
                    ("src/09_ConstraintGeneration/02_LinearConstraintGeneration_a.jl",
                     "collect_terms!") => (1, EXPR),
                    ("src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/05_JuMPModelSetup.jl",
