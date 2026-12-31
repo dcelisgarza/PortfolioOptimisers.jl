@@ -113,3 +113,67 @@ before the block.
   it solves no row with an Unseen Member again. Under both rules it solves each row with a
   dependent factor set again
   ([#1616](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/1616)).
+
+## Amendment (2026-12-30): the split of the Return Forecast follows the rule (#3193)
+
+The split of a Return Forecast is a regression on the latest exposures, on the reduced axis. It gave
+no weight to an asset with no forecast, or with no return on the last row. When every asset of a
+member had no weight, the design was deficient, and the spanned coefficients depended on the dropped
+member. The split now calls `unseen_member_design` with its own weights and the basis of its row,
+and maps the answer back with `unseen_member_returns`. Each row of the Return Forecast history does
+the same. The calibration of `TargetReturnForecast` splits on the raw axis and keeps the orthogonal
+part alone, which does not depend on the basis, so it takes no rule.
+
+## Amendment (2026-12-30): a dropped factor has data, so its zero is an observation (#3192)
+
+The Unfitted Return Mask gives the factor prior a gap where the regression states a return with no
+data. That rule had no record of its own: #2439 decided it, and its issue and its commit hold it.
+It named three cases: a factor that no asset of positive weight loads on, an Unseen Member, and a
+column that `DependentColumnDrop` dropped. The third case goes.
+
+A column that the fit drops as a combination of the others has data. Its zero and the returns of the
+other factors are one solution of the fit, and the exposures times those returns are the fitted
+returns. With constant exposures, `B * cov(f) * B'` over the stated values equals the covariance of
+the fitted returns, whichever column goes. A gap broke that: the covariance of the assets then
+depended on the dropped factor, and a factor that the fit dropped at every observation had no moment.
+
+So `dc` keeps every dropped column, for the t-statistics and the standard errors, and `uf` marks a
+factor with no data alone. The mark reads the exact zeros of the design of the Unseen Member rule,
+and takes no threshold. A dropped column that no asset of positive weight loads on is still in both.
+
+The identity stops being exact in two cases. The regime statistic of `PortfolioTarget` reads
+each factor on its own, so the multiplier of a regime-adjusted covariance depends on the basis of the
+factor returns, and the drop takes another basis than the default solve. The multiplier moves from 0.894 to 0.754 on the panel of #2439, where the
+default solve has 0.753, and from 1.115 to 0.951 with a market, every industry and a size, where the
+default solve has 1.104. With constant exposures the covariance stays proportional to the one of the
+default solve. A factor whose dependence on the others moves with time, such as a beta that shrinks
+to its industry, leaves a difference of 1 to 3 % in the covariance and of 6 to 10 % in the mean.
+
+The rejected alternative keeps the zero in the mean and the covariance, and leaves the dropped
+observations out of the regime statistic, with `emsk = .!dropped`. It was measured with
+`RegimeAdjustedExpWeightedCovariance(; centring = PreCentred())`, a market and three industries, 300
+observations and 20 seeds. The value is the mean asset volatility against the one of the factor
+returns of least norm:
+
+| Setting | Zero, mean | Zero with the mask, mean |
+| --- | --- | --- |
+| equal industries, constant weights | -2.3 % | -2.3 % |
+| equal industries, one times 4 at row 150 | -3.7 % | +1.6 % |
+| industries of 30, 20 and 10 assets | +1.0 % | +1.0 % |
+| the same, the second times 4 at row 150 | +1.0 % | +1.0 % |
+| equal industries, weights that drift | -2.9 % | +6.6 % |
+
+The worst run of a setting is -22 to -31 % with the zero, and -21 to +44 % with the mask. A gap gives
+`NaN` in 88 of the 100 runs. Where the fit drops one industry at every observation, the zero and the
+mask agree, and the worst run is still -22 %. So the runs of zeros are not the only cause: the basis
+of the factor returns is, and a mask of the dropped observations does not cure it.
+
+`regime_target = MahalanobisTarget()` reads the factor covariance as a whole. When the fit drops the
+same factor at every observation, it gives one multiplier for each choice of the dropped factor, and
+for each dropped member of a Factor Family. A simulated market with three industries gives the same
+multiplier to 12 digits. `PortfolioTarget` gives 0.87 and 1.26 for two dropped factors on one seed,
+and 0.959 and 1.278 for two dropped members of the family. When the dropped factor changes with time,
+`MahalanobisTarget` differs by up to about 7 %. The docstring of `DependentColumnDrop` names this
+target. No new type states how a redundant factor is read.
+
+The maintainer ruled this on 2026-12-30.

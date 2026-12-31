@@ -243,7 +243,7 @@ the old mark in both passes, and regresses the new rows over the joined mark. Th
 folds again over every fitted factor return, as for a move, because the default factor covariance
 is not separable by column. A row with a zero column goes through the rank-deficient branch of the
 solve in the batch fit, so the carry equals the batch fit to rounding, not to the bit, under
-`PseudoInverseFallback()` and `MinimumNormSolve()`, under both regression estimators: the target
+`PseudoInverseFallback()`, under both regression estimators: the target
 regression of `PseudoInverseFallback()` projects its answer onto the row space of the weighted
 design, which holds a zero at the zero column. `DependentColumnDrop()` drops the zero column by its
 pivot and fits the columns of the step. `RankDeficiencyRefusal()` refuses such a row, and

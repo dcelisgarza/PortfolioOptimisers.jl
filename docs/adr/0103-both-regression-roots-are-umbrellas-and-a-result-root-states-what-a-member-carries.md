@@ -212,3 +212,42 @@ observations`, so that the design of one observation is one contiguous block. A 
 stays `observations × assets`. [ADR
 0230](0230-every-rank-3-array-holds-its-observations-on-its-last-axis.md) states the rule and its
 reason.
+
+## Amendment (2026-12-30): the rank test reads a design of unit columns (#3192)
+
+The rank test compared each diagonal entry of the pivoted `R` with `min(n, K) * eps * |R[1,1]|`, on
+the weighted design in the units of the caller. The rounding of a dependent column grows with the
+number of assets. A market and two countries over 1000 assets then kept a rank of three at about one
+observation in five, and its factor returns reached 1e11. The unit of a factor moved the rank too.
+
+1. **The factorisation is of the scaled design.** `cross_sectional_qr` divides each column of the
+   weighted design by its norm and takes the pivoted `QR`. The type `ScaledDesignQR` holds the
+   factorisation and the norms, and it is public, because a solve algorithm of a user reads it.
+2. **The tolerance reads the larger dimension**, `max(n, K) * eps`, as `LinearAlgebra.rank` does.
+3. **Every reader takes that rank**: the solves, the leverage, the mark of the dropped columns, the
+   target regressions, the regression diagnostics and the standard errors of the attribution.
+4. **The answer of least norm keeps the units of the caller.** At a lower rank the answer depends on
+   the units. The fit takes the columns that `DependentColumnDrop` keeps, and the combination of them
+   that gives each other column. The answer follows from a small positive definite system with an
+   identity in it. The first form put the norms back into the triangular factor. It lost each column
+   that was `1e14` times smaller than another one to rounding.
+5. **`DependentColumnDrop` prefers the column of the larger norm in the units of the caller**, as
+   before. Two columns whose norms agree to the tolerance tie, and the earlier factor stays. Before,
+   rounding chose the dropped country of the case above, at 397 of 1000 observations one and at 603
+   the other. A column whose residual at unit norm is under the tolerance of the rank test is never
+   kept, so the rounding of a column in large units cannot displace a column in small units.
+
+6. **`MinimumNormSolve` goes.** It parted from the other members only where its own cutoff
+   disagreed with the rank test. With one rank for every reader it gave the answer of
+   `PseudoInverseFallback` to rounding, and it took about 4 times as long. The maintainer ruled its
+   removal on 2026-12-30, with no deprecation. The policy has the members `PseudoInverseFallback`,
+   `RankDeficiencyRefusal`, `UncheckedSolve`, `DependentColumnDrop` and `NormalEquationsSolve`. The
+   tables above that name it state the design of their dates.
+7. **Under an intercept, a centred column of rounding is zero.** A factor with one exposure at every
+   eligible asset is a multiple of the intercept. Its centred column holds rounding alone, and unit
+   norm would make a full factor of it. The centring writes an exact zero column when no centred entry
+   exceeds `max(n, K) * eps` times the largest exposure of the factor.
+
+The alternative was the test `|R[i,i]| > tol * norm(R[1:i,i])` on the design in the units of the
+caller, with no scaling. It costs less. But the pivot order then depends on the units, and a pivot of
+rounding of a large column can come before an independent column in small units.

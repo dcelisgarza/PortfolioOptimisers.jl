@@ -254,3 +254,25 @@ owns that rule and the policy surface itself.
 What the layer emits as a whole — one object carrying its own panel, or two a caller composes — and
 how a fold replays it are not settled here. The seams this ADR fixes are what make those questions
 sharp, and they are ticketed off map #955 rather than assumed.
+
+## Amendment (2026-12-30): the benchmark of a Cross-Sectional Factor Prior reads a holiday as a holding (#3191)
+
+The estimation mask is `amsk .& isfinite.(returns)`, so an interior gap leaves it. The benchmark
+weights of `CrossSectionalFactorPrior` read that mask, and a holiday took the asset out of the
+market. The zero-sum condition of the next day reads those weights, so a holiday of a country made
+the fit raise, or gave wrong factor returns on the day after it.
+
+In the benchmark stage alone, an active asset with a missing return keeps the membership of its last
+row with a return. An interior gap is a suspension of an asset that is still listed, so it changes
+nothing that the market holds. The mask of the ingestion layer does not change. An asset that the
+user excluded stays out, and an exclusion that is stated on the gap itself acts from the next row
+with a return, because the mask of the ingestion layer cannot tell it from the gap. The rule reads
+past rows alone. A gap can start before the rows that the carry fold carries, so the state of the
+carry holds the membership of its carried rows.
+
+The current version of the oracle takes the same rule on a holiday: its benchmark reads the
+estimation mask alone. The stored parity cases hold its outputs under that rule.
+
+The maintainer ruled this on 2026-12-28. The alternatives were an estimation mask with no
+finiteness in it, which every reader of the mask would then intersect, and a benchmark that reads
+the active mask on a gap, which would let an excluded asset in.
