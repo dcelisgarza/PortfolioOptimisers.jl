@@ -1,5 +1,5 @@
 ```@meta
-Description = "Empirical Prior, private API of PortfolioOptimisers.jl: show_fields, horizon_moments, buffer_refit_member, buffer_refit_members, warned_no_asset_prior, …"
+Description = "Empirical Prior, private API of PortfolioOptimisers.jl: show_fields, horizon_moments, compounded_mean, assert_compoundable_mean, compounded_covariance, …"
 ```
 
 # Empirical Prior: private API
@@ -7,8 +7,19 @@ Description = "Empirical Prior, private API of PortfolioOptimisers.jl: show_fiel
 ```@docs
 PortfolioOptimisers.show_fields(pe::EmpiricalPrior)
 PortfolioOptimisers.horizon_moments
+PortfolioOptimisers.compounded_mean
+PortfolioOptimisers.assert_compoundable_mean
+PortfolioOptimisers.compounded_covariance
+PortfolioOptimisers.compounded_lift
+PortfolioOptimisers.compounded_moments
+PortfolioOptimisers.one_period_moments
+PortfolioOptimisers.one_period_prior
+PortfolioOptimisers.shifted_mean
+PortfolioOptimisers.factor_shifted_mean
+PortfolioOptimisers.factor_asset_covariance
 PortfolioOptimisers.buffer_refit_member
 PortfolioOptimisers.buffer_refit_members
+PortfolioOptimisers.no_asset_prior
 PortfolioOptimisers.warned_no_asset_prior
 PortfolioOptimisers.warn_no_asset_prior
 PortfolioOptimisers.@return_no_asset_estimate

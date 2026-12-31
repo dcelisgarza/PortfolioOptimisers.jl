@@ -271,7 +271,7 @@ The method over `pr` takes the factor prior already fitted on the factors that a
 
 # Returns
 
-  - `fm::FactorPriorMoments`: The factor return scenarios `X`, the expected factor returns `mu` and the processed factor covariance `sigma` of `pr` on the whole factor axis; the scenario weights `w` of `pr` divided by their sum, or `nothing`; the effective number of scenarios `ens`, the effective counts of the moments `eoc`, the Kullback-Leibler divergence `kld` and the original weights `ow` of `pr`; and the cache `pc` of an opinion pool. A mean that `pr` does not state is `NaN`, and so are the row and the column of a factor that the factor prior states no variance for.
+  - `fm::FactorPriorMoments`: The factor return scenarios `X`, the expected factor returns `mu` and the processed factor covariance `sigma` of `pr` on the whole factor axis; the scenario weights `w` of `pr` divided by their sum, or `nothing`; the effective number of scenarios `ens`, the effective counts of the moments `eoc`, the Kullback-Leibler divergence `kld`, the original weights `ow` and the `horizon` of `pr`; and the cache `pc` of an opinion pool. A mean that `pr` does not state is `NaN`, and so are the row and the column of a factor that the factor prior states no variance for.
 
 # Related
 
@@ -319,7 +319,154 @@ function cross_sectional_factor_moments(pr::LowOrderPrior,
         sigma[lv, lv] = pr.sigma
     end
     return FactorPriorMoments(X, mu, sigma, cross_sectional_scenario_weights(pr.w), pr.ens,
-                              pr.eoc, pr.kld, pr.ow, opinion_pooling_cache(pr))
+                              pr.eoc, pr.kld, pr.ow, opinion_pooling_cache(pr), pr.horizon)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Divide the scenario weights of the factor prior of a Cross-Sectional Factor Prior by their sum.
+
+A scenario weight vector states a probability measure over the scenarios only when it sums to one. A ratio estimator, such as the weighted mean ``\\sum_t w_t x_t / \\sum_t w_t``, gives the same answer at every scale of ``w``. But a consumer can read the weights as probabilities. A scenario risk measure that forms ``\\sum_t w_t L_t`` and divides by nothing is an example. It gives a wrong answer at every other scale.
+
+The prior thus stores the weights divided by their sum, which every consumer reads correctly. A sum that is zero states no measure, so the function refuses it.
+
+The function keeps the kind of `StatsBase.Weights`, `AnalyticWeights` and `ProbabilityWeights`, as [`nothing_scalar_array_getindex`](@ref) does. The corrected variance of each of these kinds is the same at every scale of the weights. `FrequencyWeights` are counts, so their corrected variance divides by ``\\sum_t w_t - 1``, which is zero after the division. The function gives `StatsBase.AnalyticWeights` for `FrequencyWeights`, and for a kind that it cannot rebuild, such as `StatsBase.UnitWeights`. The prior probabilities of [`EntropyPoolingPrior`](@ref) have that kind by default. [`ScenarioProbabilities`](@ref) states the bias correction of that kind.
+
+# Mathematical definition
+
+```math
+\\begin{aligned}
+p_t &= \\frac{w_t}{\\sum_{s = 1}^{T} w_s}\\,.
+\\end{aligned}
+```
+
+Where:
+
+  - ``p_t``: The scenario weight that the prior stores for scenario ``t``.
+  - ``w_t``: The scenario weight of the factor prior for scenario ``t``.
+  - $(math_dict[:T])
+
+# Algorithm
+
+ 1. `w` is `nothing`: return `nothing`, because no weights means unweighted.
+ 2. `w` is a `StatsBase.Weights`, `AnalyticWeights` or `ProbabilityWeights`: refuse a sum that is not positive. Return weights of the same kind over `w.values` divided by the sum.
+ 3. `w` is any other `StatsBase.AbstractWeights`, `FrequencyWeights` among them: wrap its values in `StatsBase.AnalyticWeights`, and apply step 2.
+
+# Arguments
+
+  - `w`: The scenario weights of the factor prior, or `nothing`.
+
+# Validation
+
+  - The sum of `w` is positive. Raises a `DomainError` that holds the sum. StatsBase refuses a weight vector whose sum is not finite when it builds the vector, so a sum that reaches this function is finite.
+
+# Returns
+
+  - `p::Option{<:StatsBase.AbstractWeights}`: The weights `w` divided by their sum, or `nothing`.
+
+# Related
+
+  - [`cross_sectional_factor_moments`](@ref)
+  - [`CrossSectionalFactorPrior`](@ref)
+  - [`LowOrderPrior`](@ref)
+"""
+function cross_sectional_scenario_weights(::Nothing)
+    return nothing
+end
+function cross_sectional_scenario_weights(w::Union{StatsBase.Weights,
+                                                   StatsBase.AnalyticWeights,
+                                                   StatsBase.ProbabilityWeights})
+    s = sum(w)
+    @argcheck(s > zero(s),
+              DomainError(s,
+                          "the scenario weights of the factor prior sum to $s, so they state no probability measure over the scenarios. A Cross-Sectional Factor Prior divides its scenario weights by their sum, which must be positive. Give pe a factor prior whose weights are not all zero."))
+    return Base.typename(typeof(w)).wrapper(w.values / s)
+end
+function cross_sectional_scenario_weights(w::StatsBase.AbstractWeights)
+    return cross_sectional_scenario_weights(StatsBase.aweights(collect(w)))
+end
+"""
+    one_period_factor_moments(f_pr::FactorPriorMoments, horizon::Nothing) -> FactorPriorMoments
+    one_period_factor_moments(f_pr::FactorPriorMoments, horizon::Number) -> FactorPriorMoments
+
+Gives the one-period image of the factor moments of a Cross-Sectional Factor Prior.
+
+The regression, the Return Forecast and the idiosyncratic variances describe one period. The Calibration Slots and the lift of [`CompoundedHorizonLift`](@ref) thus read the factor moments over one period.
+
+# Arguments
+
+  - `f_pr`: The factor moments.
+  - `horizon`: The horizon of `f_pr`, or `nothing` to return `f_pr` itself.
+
+# Returns
+
+  - `f_pr::FactorPriorMoments`: The moments from [`compounded_moments`](@ref) at the exponent `1 / horizon`, with a `horizon` of `nothing`.
+
+# Related
+
+  - [`FactorPriorMoments`](@ref)
+  - [`compounded_moments`](@ref)
+  - [`cross_sectional_moment_prior`](@ref)
+"""
+function one_period_factor_moments(f_pr::FactorPriorMoments, ::Nothing)
+    return f_pr
+end
+function one_period_factor_moments(f_pr::FactorPriorMoments, horizon::Number)
+    k = one_period_exponent(CompoundedHorizonLift(), horizon)
+    mu, sigma = compounded_moments(f_pr.mu, f_pr.sigma, k)
+    return rebuild_struct(f_pr, (; mu = mu, sigma = sigma, horizon = nothing))
+end
+"""
+    cross_sectional_compounded_lift(k::Nothing, mp, mtx_sqrt, mu::VecNum,
+                                    lift::LiftedMoments, idx) -> LiftedMoments
+    cross_sectional_compounded_lift(k::Number, mp::AbstractMatrixProcessingEstimator,
+                                    mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm},
+                                    mu::VecNum, lift::LiftedMoments,
+                                    idx::AbstractVector{<:Integer}) -> LiftedMoments
+
+Takes the lifted asset moments of a Cross-Sectional Factor Prior to the horizon.
+
+# Algorithm
+
+For `k = nothing`, return `mu`, `lift.sigma` and `lift.chol`. Otherwise:
+
+ 1. Compound `mu` and `lift.sigma` to `k` periods with [`compounded_moments`](@ref). An entry that the model does not determine stays `NaN`.
+ 2. Take the block at the investable assets `idx` to the horizon with [`compounded_lift`](@ref), which repairs it and gives its square root. Write the block over the entries of step 1.
+ 3. Write the square root into the columns `idx` of `chol`, with `NaN` at each other asset. Compounding is not linear, so an asset with no variance has no systematic root at a horizon.
+
+# Arguments
+
+  - `k`: The exponent of [`horizon_exponent`](@ref), or `nothing`.
+  - `mp`: Matrix processing estimator, whose repair the function reads.
+  - `mtx_sqrt`: Square-root algorithm of the compounded covariance.
+  - `mu`: The asset mean over the period of the lift, with the orthogonal forecast.
+  - `lift`: The answer of [`cross_sectional_lift`](@ref).
+  - `idx`: The investable assets.
+
+# Returns
+
+  - `lift::LiftedMoments`: The asset moments at the horizon.
+
+# Related
+
+  - [`compounded_lift`](@ref)
+  - [`cross_sectional_lift`](@ref)
+  - [`cross_sectional_moment_prior`](@ref)
+"""
+function cross_sectional_compounded_lift(::Nothing, ::Any, ::Any, mu::VecNum,
+                                         lift::LiftedMoments, ::Any)
+    return rebuild_struct(lift, (; mu = mu))
+end
+function cross_sectional_compounded_lift(k::Number, mp::AbstractMatrixProcessingEstimator,
+                                         mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm},
+                                         mu::VecNum, lift::LiftedMoments,
+                                         idx::AbstractVector{<:Integer})
+    mu_k, sigma_k = compounded_moments(mu, lift.sigma, k)
+    _, si, ci = compounded_lift(k, mp, mtx_sqrt, mu[idx], lift.sigma[idx, idx], lift.chol)
+    sigma_k[idx, idx] = si
+    chol = fill(convert(eltype(ci), NaN), size(ci, 2), length(mu))
+    chol[:, idx] = transpose(ci)
+    return LiftedMoments(mu_k, sigma_k, chol)
 end
 """
 $(DocStringExtensions.TYPEDEF)

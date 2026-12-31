@@ -629,12 +629,12 @@ function prior(pe::OpinionPoolingPrior, X::MatNum, F::Option{<:MatNum} = nothing
               DimensionMismatch("`pe`, a $(nameof(typeof(pe.pe))), answered on $(size(pr2.X, 1)) observations and the pool has $(length(w)). The pool refits `pe` under the pooled weights of its observations, so `pe` must answer on the pool's axis. Move the estimator that drops rows, such as a Scenario Cap, into `data_pe`, where it makes the scenario set for every opinion and for `pe`."))
     # The refit reads the pooled weights through its estimators, so its `eoc` is the count
     # of the moments under `w`.
-    (; X, o_X, mu, sigma, chol, eoc, rr, f_pr, ss_gaps) = pr2
+    (; X, o_X, mu, sigma, chol, eoc, rr, f_pr, ss_gaps, horizon) = pr2
     ens = exp(StatsBase.entropy(w))
     kld = [StatsBase.kldivergence(w, view(pw, :, i)) for i in axes(pw, 2)]
     return LowOrderPrior(; X = X, o_X = o_X, mu = mu, sigma = sigma, chol = chol, w = w,
                          ens = ens, eoc = eoc, kld = kld, ow = ow, rr = rr, f_pr = f_pr,
-                         ss_gaps = ss_gaps, pc = pc)
+                         ss_gaps = ss_gaps, pc = pc, horizon = horizon)
 end
 """
     pool_scenarios(pe::Nothing, X::MatNum, F::Option{<:MatNum},

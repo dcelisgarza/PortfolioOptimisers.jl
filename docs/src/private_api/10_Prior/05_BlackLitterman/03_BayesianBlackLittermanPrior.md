@@ -10,4 +10,5 @@ PortfolioOptimisers.assert_bbl_views_axis
 PortfolioOptimisers.bbl_posterior
 PortfolioOptimisers.moving_factor_view
 PortfolioOptimisers.restore_constant_factors
+PortfolioOptimisers.lift_part
 ```

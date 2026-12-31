@@ -1126,68 +1126,6 @@ function cross_sectional_forecast_mu(lambda::Real, mu::VecNum, g::VecNum)
     return lambda * (iszero(lambda) ? zero(mu) : mu) + (one(lambda) - lambda) * g
 end
 """
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Divide the scenario weights of the factor prior of a Cross-Sectional Factor Prior by their sum.
-
-A scenario weight vector states a probability measure over the scenarios only when it sums to one. A ratio estimator, such as the weighted mean ``\\sum_t w_t x_t / \\sum_t w_t``, gives the same answer at every scale of ``w``. A consumer that reads the weights as probabilities, such as a scenario risk measure that forms ``\\sum_t w_t L_t`` and divides by nothing, gives a wrong answer at every other scale. So the prior stores the weights divided by their sum, which every consumer reads correctly. A sum that is zero states no measure, so the function refuses it.
-
-The function keeps the kind of `StatsBase.Weights`, `AnalyticWeights` and `ProbabilityWeights`, as [`nothing_scalar_array_getindex`](@ref) does. The corrected variance of each of these kinds is the same at every scale of the weights. `FrequencyWeights` are counts, so their corrected variance divides by ``\\sum_t w_t - 1``, which is zero after the division. So `FrequencyWeights`, and a kind the function cannot rebuild such as `StatsBase.UnitWeights`, become `StatsBase.AnalyticWeights`, as the prior probabilities of [`EntropyPoolingPrior`](@ref) do by default. [`ScenarioProbabilities`](@ref) states the bias correction of that kind.
-
-# Mathematical definition
-
-```math
-\\begin{aligned}
-p_t &= \\frac{w_t}{\\sum_{s = 1}^{T} w_s}\\,.
-\\end{aligned}
-```
-
-Where:
-
-  - ``p_t``: The scenario weight that the prior stores for scenario ``t``.
-  - ``w_t``: The scenario weight of the factor prior for scenario ``t``.
-  - $(math_dict[:T])
-
-# Algorithm
-
- 1. `w` is `nothing`: return `nothing`, because no weights means unweighted.
- 2. `w` is a `StatsBase.Weights`, `AnalyticWeights` or `ProbabilityWeights`: refuse a sum that is not positive, and return weights of the same kind over `w.values` divided by the sum.
- 3. `w` is any other `StatsBase.AbstractWeights`, `FrequencyWeights` among them: wrap its values in `StatsBase.AnalyticWeights`, and apply step 2.
-
-# Arguments
-
-  - `w`: The scenario weights of the factor prior, or `nothing`.
-
-# Validation
-
-  - The sum of `w` is positive. Raises a `DomainError` that holds the sum. StatsBase refuses a weight vector whose sum is not finite when it builds the vector, so a sum that reaches this function is finite.
-
-# Returns
-
-  - `p::Option{<:StatsBase.AbstractWeights}`: The weights `w` divided by their sum, or `nothing`.
-
-# Related
-
-  - [`cross_sectional_factor_moments`](@ref)
-  - [`CrossSectionalFactorPrior`](@ref)
-  - [`LowOrderPrior`](@ref)
-"""
-function cross_sectional_scenario_weights(::Nothing)
-    return nothing
-end
-function cross_sectional_scenario_weights(w::Union{StatsBase.Weights,
-                                                   StatsBase.AnalyticWeights,
-                                                   StatsBase.ProbabilityWeights})
-    s = sum(w)
-    @argcheck(s > zero(s),
-              DomainError(s,
-                          "the scenario weights of the factor prior sum to $s, so they state no probability measure over the scenarios. A Cross-Sectional Factor Prior divides its scenario weights by their sum, which must be positive. Give pe a factor prior whose weights are not all zero."))
-    return Base.typename(typeof(w)).wrapper(w.values / s)
-end
-function cross_sectional_scenario_weights(w::StatsBase.AbstractWeights)
-    return cross_sectional_scenario_weights(StatsBase.aweights(collect(w)))
-end
-"""
     cross_sectional_moment_prior(pe::CrossSectionalFactorPrior, f_pr::FactorPriorMoments,
                                  csfm::CrossSectionalFactorModel, sp::SplitReturnForecast,
                                  L::MatNum,
@@ -1201,12 +1139,12 @@ The fit and the call with no data of the carry fold reach it through [`cross_sec
 # Algorithm
 
  1. Take the ready factors of `f_pr` with [`ready_factor_mask`](@ref) and the determined assets with [`determined_asset_mask`](@ref). When no asset is determined, warn and return the `NaN` estimate with [`cross_sectional_no_asset_prior`](@ref).
- 2. [`calibration_rows_message`](@ref) can give a cause: the Spanned Shrinkage of `pe` needs more observations than the fit holds. Under [`BodnarOkhrinParolya`](@ref), it also needs a factor covariance of rank two or more, or of rank one when the spanned part is zero. Then warn and return the `NaN` estimate with [`cross_sectional_no_asset_prior`](@ref). Otherwise, resolve the Spanned Shrinkage `lambda` and the Orthogonal Forecast Scale `c` with [`cross_sectional_calibration`](@ref), against the factor moments `f_pr` and the block `csfm`.
- 3. Write `b = c ap`, the Return Forecast Result and the resolved `lambda` and `c` onto the block with [`cross_sectional_forecast_block`](@ref), giving `rr`. Blend the spanned part into the mean of the estimated factors with [`cross_sectional_forecast_mu`](@ref) under the resolved `lambda`, and keep the mean of the observed factors, giving `f_mu`.
+ 2. [`calibration_rows_message`](@ref) can give a cause: the Spanned Shrinkage of `pe` needs more observations than the fit holds. Under [`BodnarOkhrinParolya`](@ref), it also needs a factor covariance of rank two or more, or of rank one when the spanned part is zero. Then warn and return the `NaN` estimate with [`cross_sectional_no_asset_prior`](@ref). Otherwise, resolve the Spanned Shrinkage `lambda` and the Orthogonal Forecast Scale `c` with [`cross_sectional_calibration`](@ref), against the factor moments and the block `csfm`. The slots read the one-period image of `f_pr` from [`one_period_factor_moments`](@ref).
+ 3. Write `b = c ap`, the Return Forecast Result and the resolved `lambda` and `c` onto the block with [`cross_sectional_forecast_block`](@ref), giving `rr`. Blend the spanned part into the mean of the estimated factors with [`cross_sectional_forecast_mu`](@ref) under the resolved `lambda`, and keep the mean of the observed factors, giving `f_mu`. The factor moments of this step are over the period that `pe.horizon_lift` states, and [`lift_residual`](@ref) puts the spanned part on that scale.
  4. Expand the blended factor moments onto the raw factor axis with [`cross_sectional_expand`](@ref), with the basis of the block.
  5. Take the investable assets `idx` with [`cross_sectional_investable`](@ref), from the active assets `am` of the latest observation, the latest idiosyncratic variances of `csfm.vs`, and the assets that the ready factors of the blended mean determine. When `idx` is empty, warn and return the `NaN` estimate with [`cross_sectional_no_asset_prior`](@ref).
- 6. Lift the reduced factor distribution onto the assets with [`cross_sectional_lift`](@ref), and add `b` to the expected return it answers. A factor or idiosyncratic block can have no square root. When the lift raises a [`SingularFitError`](@ref), warn and return the `NaN` estimate with [`cross_sectional_no_asset_prior`](@ref).
- 7. Assemble a [`LowOrderPrior`](@ref) over `Xs`, with `oX` under `o_X`, the three lifted moments, the factor prior's `w` divided by its sum, its `ens`, `kld` and `ow`, the block under `rr`, and the expanded factor prior under `f_pr`. The factor prior keeps the cache `pc` of a pool that answered it, so the refit of the pool reads it from `f_pr`. The factor prior holds the factor returns of the block on the raw axis, on the last rows that the scenarios keep.
+ 6. Lift the reduced factor distribution onto the assets with [`cross_sectional_lift`](@ref), and add `b` to the expected return it answers. Take the sum and the covariance to the horizon of `f_pr` with [`cross_sectional_compounded_lift`](@ref). A factor or idiosyncratic block can have no square root. When the lift raises a [`SingularFitError`](@ref), warn and return the `NaN` estimate with [`cross_sectional_no_asset_prior`](@ref).
+ 7. Assemble a [`LowOrderPrior`](@ref) over `Xs`, with `oX` under `o_X`, the three lifted moments, the factor prior's `w` divided by its sum, its `ens`, `kld` and `ow`, the block under `rr`, and the expanded factor prior at the same horizon under `f_pr`. The factor prior keeps the cache `pc` of a pool that answered it, so the refit of the pool reads it from `f_pr`. The factor prior holds the factor returns of the block on the raw axis, on the last rows that the scenarios keep.
 
 # Arguments
 
@@ -1252,23 +1190,30 @@ function cross_sectional_moment_prior(pe::CrossSectionalFactorPrior,
         return cross_sectional_no_asset_prior("the factor prior read the $T observation(s) left after the Descriptor warm-up and the exposure lag, and stated $(count(!isfinite, f_pr.mu)) non-finite factor mean(s) and $(count(!isfinite, f_pr.sigma)) non-finite factor covariance entr(ies), so the moments of no asset are determined. The warm-up of the Descriptors and the warm-up of the factor prior add up, so a window must cover both. Give more observations, shorten the warm-up of the Descriptors, or give pe a factor prior that estimates from fewer observations.",
                                               @log_id(), f_pr, Xs, oX)
     end
+    # The Return Forecast describes one period, so the slots read the one-period image of the
+    # factor moments. The lift reads the moments over the period of `horizon_lift` (#3249).
+    hl, horizon = pe.horizon_lift, f_pr.horizon
+    kh = horizon_exponent(hl, horizon)
+    f_pr1 = one_period_factor_moments(f_pr, horizon)
+    f_prl = one_period_factor_moments(f_pr, kh)
     # A Calibration Slot that needs more observations than the fit holds, or a factor
     # covariance of rank two or more, gives the `NaN` estimate with its cause, as a short
     # window does (#2604).
-    msg = calibration_rows_message(pe.lambda, pe, f_pr, csfm, sp)
+    msg = calibration_rows_message(pe.lambda, pe, f_pr1, csfm, sp)
     if !isnothing(msg)
         return cross_sectional_no_asset_prior(msg, @log_id(), f_pr, Xs, oX)
     end
-    (; lambda, c) = cross_sectional_calibration(pe, f_pr, csfm, sp)
+    (; lambda, c) = cross_sectional_calibration(pe, f_pr1, csfm, sp)
     rr = cross_sectional_forecast_block(csfm, sp, lambda, c)
     # The forecast spans the estimated factors alone, so the blend reaches their mean and
     # the mean of each observed factor is the one the factor prior states.
     Ke = size(csr.f, 2)
-    f_mu = @views vcat(cross_sectional_forecast_mu(lambda, f_pr.mu[1:Ke], sp.g),
-                       f_pr.mu[(Ke + 1):end])
+    f_mu = @views vcat(cross_sectional_forecast_mu(lambda, f_prl.mu[1:Ke],
+                                                   lift_residual(hl, horizon, sp.g)),
+                       f_prl.mu[(Ke + 1):end])
     # The block's basis covers its own rows, so the moments expand with the ratios of its
     # last row, the last fitted observation.
-    ex = cross_sectional_expand(csfm.fcb, 1:T, f_mu, f_pr.sigma)
+    ex = cross_sectional_expand(csfm.fcb, 1:T, f_mu, f_prl.sigma)
     # The blend at `lambda = 0` reads no factor mean, so the investable assets read the
     # ready factors of the blended mean, which hold every factor ready before it.
     rdy = ready_factor_mask(f_mu, f_pr.sigma)
@@ -1287,19 +1232,25 @@ function cross_sectional_moment_prior(pe::CrossSectionalFactorPrior,
     # one, gives the `NaN` estimate with its cause, as a scatter that cannot fit does
     # (#2739).
     lift = try
-        cross_sectional_lift(pe.srep, pe.mp, L, f_mu, f_pr.sigma, csfm.esigma, idx, Xs,
-                             something(f_pr.eoc[2], prior_row_count(f_pr));
-                             mtx_sqrt = pe.mtx_sqrt, kwargs...)
+        lift1 = cross_sectional_lift(pe.srep, pe.mp, L, f_mu, f_prl.sigma,
+                                     lift_residual(hl, horizon, csfm.esigma), idx, Xs,
+                                     something(f_pr.eoc[2], prior_row_count(f_pr));
+                                     mtx_sqrt = pe.mtx_sqrt, kwargs...)
+        cross_sectional_compounded_lift(kh, pe.mp, pe.mtx_sqrt,
+                                        lift1.mu + lift_residual(hl, horizon, rr.b), lift1,
+                                        idx)
     catch err
         return cross_sectional_no_asset_prior(err, @log_id(), f_pr, Xs, oX)
     end
     fX = something(csfm.fr, cross_sectional_factor_returns(csfm))
-    fac = LowOrderPrior(; X = fX[rs, :], mu = ex.mu, sigma = ex.sigma, w = f_pr.w,
+    fac_mu, fac_sigma = compounded_moments(ex.mu, ex.sigma, kh)
+    fac = LowOrderPrior(; X = fX[rs, :], mu = fac_mu, sigma = fac_sigma, w = f_pr.w,
                         ens = f_pr.ens, eoc = f_pr.eoc, kld = f_pr.kld, ow = f_pr.ow,
-                        pc = f_pr.pc)
-    return LowOrderPrior(; X = Xs, o_X = oX, mu = lift.mu + rr.b, sigma = lift.sigma,
+                        pc = f_pr.pc, horizon = horizon)
+    return LowOrderPrior(; X = Xs, o_X = oX, mu = lift.mu, sigma = lift.sigma,
                          chol = lift.chol, w = f_pr.w, ens = f_pr.ens, eoc = f_pr.eoc,
-                         kld = f_pr.kld, ow = f_pr.ow, rr = rr, f_pr = fac)
+                         kld = f_pr.kld, ow = f_pr.ow, rr = rr, f_pr = fac,
+                         horizon = horizon)
 end
 """
     cross_sectional_stored_cache(csfm::CrossSectionalFactorModel, cache_reg::Bool,

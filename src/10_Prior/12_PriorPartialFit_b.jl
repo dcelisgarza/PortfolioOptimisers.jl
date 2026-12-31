@@ -142,7 +142,7 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any, <:Any,
     if !isnothing(msg)
         pr = warned_no_asset_prior("EmpiricalPrior", msg, @log_id(),
                                    Matrix(scenario_window(pe.max_scenarios, X));
-                                   x_src = pe.x_src)
+                                   x_src = pe.x_src, horizon = pe.horizon)
         return shared_series_record(pr, state.buf)
     end
     # A raw `StatsBase` estimator has no Coverage Policy, so it peels nothing and takes no
@@ -161,7 +161,7 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any, <:Any,
         end
         pr = warned_no_asset_prior("EmpiricalPrior", err.msg, @log_id(),
                                    Matrix(scenario_window(pe.max_scenarios, X));
-                                   x_src = pe.x_src)
+                                   x_src = pe.x_src, horizon = pe.horizon)
         return shared_series_record(pr, state.buf)
     end
     assert_carry_covers_an_asset(pb.me, mu, pb.ce, sigma, state.cmsk)
@@ -171,7 +171,8 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any, <:Any,
                        X = scenario_fill(Xs, mu, sigma, strict, fill_limit, state.named;
                                          fill_labels = fill_labels), mu = mu, sigma = sigma,
                        eoc = scenario_moment_counts(pb, Xl, size(Xs, 1), T_mu; kw...,
-                                                    kwargs...), x_src = pe.x_src)
+                                                    kwargs...), x_src = pe.x_src,
+                       horizon = pe.horizon)
     return shared_series_record(pr, state.buf)
 end
 """

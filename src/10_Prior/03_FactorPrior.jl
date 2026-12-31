@@ -24,6 +24,7 @@ $(DocStringExtensions.FIELDS)
         ve::StatsBase.CovarianceEstimator = SimpleVariance(),
         rsd::Bool = true,
         mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot(),
+        horizon_lift::AbstractHorizonLift = CompoundedHorizonLift(),
         cache::Option{<:AbstractPartialFitState} = nothing,
         x_src::Option{<:AbstractReturnsSource} = nothing
     ) -> FactorPrior
@@ -65,8 +66,9 @@ This prior has no exact incremental recursion, so the online step refits from a 
 This estimator lifts a factor-axis prior onto the asset axis. It rebuilds `X` as `F * transpose(M) .+ transpose(b)`, so it builds its prior result itself and does not forward one along its own axis. The forwarding rule still governs each field. This estimator does not change the factor distribution. [`FactorBlackLittermanPrior`](@ref) is this estimator with views on the factor block before the lift.
 
   - The factor block `f_pr` is the result of the wrapped factor prior, forwarded whole. It needs no reconstruction, because the asset moments are its projection and not an update of it.
-  - `mu` and `sigma` are that block projected through the loadings, so `mu == rr.M * f_pr.mu + rr.b` holds for every investable asset. When `rsd` is `true`, `sigma` also holds the residual variances.
+  - `mu` and `sigma` are that block projected through the loadings, so `mu == rr.M * f_pr.mu + rr.b` holds for every investable asset when `horizon` is `nothing`. When `rsd` is `true`, `sigma` also holds the residual variances.
   - `chol` is not forwarded. The lift rebuilds it on the asset axis from `M * matrix_square_root(mtx_sqrt, f_pr.sigma)`, and adds the residual block when `rsd` is `true`. It factorises `sigma` before matrix processing, see [`factor_lift`](@ref). An `mp` that denoises or detones moves `sigma` and leaves `chol` as it was.
+  - `horizon` is the horizon of the factor prior. The regression and the residual variances describe one period, so `horizon_lift` states how the lift reaches that horizon.
   - `w` is the observation weights of the factor prior. This estimator wraps only a factor prior, and `posterior_X` has the rows of `F`, so these are the only weights, and they are on the correct axis. The `ens`, `kld` and `ow` of the factor prior come with them.
 
 # Examples
@@ -74,54 +76,55 @@ This estimator lifts a factor-axis prior onto the asset axis. It rebuilds `X` as
 ```jldoctest
 julia> FactorPrior()
 FactorPrior
-        pe ┼ EmpiricalPrior
-           │           ce ┼ PortfolioOptimisersCovariance
-           │              │   ce ┼ Covariance
-           │              │      │          me ┼ SimpleExpectedReturns
-           │              │      │             │   w ┴ nothing
-           │              │      │          ce ┼ GeneralCovariance
-           │              │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-           │              │      │             │    w ┴ nothing
-           │              │      │   deviation ┼ FullDeviation()
-           │              │      │           w ┴ nothing
-           │              │   mp ┼ MatrixProcessing
-           │              │      │      pdm ┼ PositiveDefinite
-           │              │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-           │              │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
-           │              │      │       dn ┼ nothing
-           │              │      │       dt ┼ nothing
-           │              │      │   custom ┼ nothing
-           │              │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
-           │           me ┼ SimpleExpectedReturns
-           │              │   w ┴ nothing
-           │      horizon ┼ nothing
-           │   fill_limit ┼ nothing
-           │        x_src ┴ nothing
-        mp ┼ MatrixProcessing
-           │      pdm ┼ PositiveDefinite
-           │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-           │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
-           │       dn ┼ nothing
-           │       dt ┼ nothing
-           │   custom ┼ nothing
-           │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
-        re ┼ StepwiseRegression
-           │        crit ┼ PValue
-           │             │   alpha ┴ Float64: 0.05
-           │   direction ┼ ForwardSelection()
-           │      target ┼ LinearModel
-           │             │   kwargs ┴ @NamedTuple{}: NamedTuple()
-           │      choice ┼ BatchChoice()
-           │    included ┼ nothing
-           │       x_src ┴ nothing
-        ve ┼ SimpleVariance
-           │          me ┼ SimpleExpectedReturns
-           │             │   w ┴ nothing
-           │           w ┼ nothing
-           │   corrected ┴ Bool: true
-       rsd ┼ Bool: true
-  mtx_sqrt ┼ EigenFallbackSquareRoot()
-     x_src ┴ nothing
+            pe ┼ EmpiricalPrior
+               │           ce ┼ PortfolioOptimisersCovariance
+               │              │   ce ┼ Covariance
+               │              │      │          me ┼ SimpleExpectedReturns
+               │              │      │             │   w ┴ nothing
+               │              │      │          ce ┼ GeneralCovariance
+               │              │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+               │              │      │             │    w ┴ nothing
+               │              │      │   deviation ┼ FullDeviation()
+               │              │      │           w ┴ nothing
+               │              │   mp ┼ MatrixProcessing
+               │              │      │      pdm ┼ PositiveDefinite
+               │              │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+               │              │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+               │              │      │       dn ┼ nothing
+               │              │      │       dt ┼ nothing
+               │              │      │   custom ┼ nothing
+               │              │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
+               │           me ┼ SimpleExpectedReturns
+               │              │   w ┴ nothing
+               │      horizon ┼ nothing
+               │   fill_limit ┼ nothing
+               │        x_src ┴ nothing
+            mp ┼ MatrixProcessing
+               │      pdm ┼ PositiveDefinite
+               │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+               │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+               │       dn ┼ nothing
+               │       dt ┼ nothing
+               │   custom ┼ nothing
+               │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
+            re ┼ StepwiseRegression
+               │        crit ┼ PValue
+               │             │   alpha ┴ Float64: 0.05
+               │   direction ┼ ForwardSelection()
+               │      target ┼ LinearModel
+               │             │   kwargs ┴ @NamedTuple{}: NamedTuple()
+               │      choice ┼ BatchChoice()
+               │    included ┼ nothing
+               │       x_src ┴ nothing
+            ve ┼ SimpleVariance
+               │          me ┼ SimpleExpectedReturns
+               │             │   w ┴ nothing
+               │           w ┼ nothing
+               │   corrected ┴ Bool: true
+           rsd ┼ Bool: true
+      mtx_sqrt ┼ EigenFallbackSquareRoot()
+  horizon_lift ┼ CompoundedHorizonLift()
+         x_src ┴ nothing
 ```
 
 # Related
@@ -169,6 +172,10 @@ FactorPrior
     """
     mtx_sqrt
     """
+    $(field_dict[:horizon_lift])
+    """
+    horizon_lift
+    """
     $(field_dict[:pfcache])
     """
     @fprop @vprop cache
@@ -181,6 +188,7 @@ FactorPrior
                          re::AbstractTimeSeriesRegressionEstimator,
                          ve::StatsBase.CovarianceEstimator, rsd::Bool,
                          mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm},
+                         horizon_lift::AbstractHorizonLift,
                          cache::Option{<:AbstractPartialFitState},
                          x_src::Option{<:AbstractReturnsSource})
         assert_returns_source(x_src, DATA_RETURNS_SOURCES, :FactorPrior)
@@ -192,8 +200,15 @@ FactorPrior
             assert_matrix_processing_posdef(mp)
         end
         return new{typeof(pe), typeof(mp), typeof(re), typeof(ve), typeof(rsd),
-                   typeof(mtx_sqrt), typeof(cache), typeof(x_src)}(pe, mp, re, ve, rsd,
-                                                                   mtx_sqrt, cache, x_src)
+                   typeof(mtx_sqrt), typeof(horizon_lift), typeof(cache), typeof(x_src)}(pe,
+                                                                                         mp,
+                                                                                         re,
+                                                                                         ve,
+                                                                                         rsd,
+                                                                                         mtx_sqrt,
+                                                                                         horizon_lift,
+                                                                                         cache,
+                                                                                         x_src)
     end
 end
 function FactorPrior(;
@@ -202,9 +217,10 @@ function FactorPrior(;
                      re::AbstractTimeSeriesRegressionEstimator = StepwiseRegression(),
                      ve::StatsBase.CovarianceEstimator = SimpleVariance(), rsd::Bool = true,
                      mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot(),
+                     horizon_lift::AbstractHorizonLift = CompoundedHorizonLift(),
                      cache::Option{<:AbstractPartialFitState} = nothing,
                      x_src::Option{<:AbstractReturnsSource} = nothing)::FactorPrior
-    return FactorPrior(pe, mp, re, ve, rsd, mtx_sqrt, cache, x_src)
+    return FactorPrior(pe, mp, re, ve, rsd, mtx_sqrt, horizon_lift, cache, x_src)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -219,7 +235,7 @@ The state in `cache` belongs to an incremental fit and is not part of the config
 
 # Returns
 
-  - `fields::Tuple`: The field names to render, which is `(:pe, :mp, :re, :ve, :rsd, :mtx_sqrt, :x_src)`.
+  - `fields::Tuple`: The field names to render, which is `(:pe, :mp, :re, :ve, :rsd, :mtx_sqrt, :horizon_lift, :x_src)`.
 
 # Related
 
@@ -227,7 +243,7 @@ The state in `cache` belongs to an incremental fit and is not part of the config
   - [`show_fields`](@ref)
   - [`set_show_nothing_fields!`](@ref)
 """
-show_fields(::FactorPrior) = (:pe, :mp, :re, :ve, :rsd, :mtx_sqrt, :x_src)
+show_fields(::FactorPrior) = (:pe, :mp, :re, :ve, :rsd, :mtx_sqrt, :horizon_lift, :x_src)
 # Expose `:me` and `:ce` from the embedded asset prior estimator `pe` for transparent access
 # (see [`@forward_properties`](@ref)).
 @forward_properties FactorPrior begin
@@ -288,7 +304,7 @@ The two priors also call it when their regression or their residual variances ra
 
 # Returns
 
-  - `pr::LowOrderPrior`: The result of [`no_asset_prior`](@ref) over the rows of `X` that `f_prior.X` carries, which [`scenario_window`](@ref) cuts. Its `o_X` is `nothing`, because `X` is the returns themselves. It holds the `w`, `ens`, `eoc`, `kld` and `ow` of `f_prior`. It holds no factor block: the factor block of a prior result pairs `rr` with `f_pr`, and the window has no regression. A solve of [`optimise`](@ref) over it fails, and its fallback chain runs.
+  - `pr::LowOrderPrior`: The result of [`no_asset_prior`](@ref) over the rows of `X` that `f_prior.X` carries, which [`scenario_window`](@ref) cuts. Its `o_X` is `nothing`, because `X` is the returns themselves. It holds the `w`, `ens`, `eoc`, `kld`, `ow` and `horizon` of `f_prior`. It holds no factor block: the factor block of a prior result pairs `rr` with `f_pr`, and the window has no regression. A solve of [`optimise`](@ref) over it fails, and its fallback chain runs.
 
 # Related
 
@@ -301,7 +317,7 @@ The two priors also call it when their regression or their residual variances ra
 function factor_no_asset_prior(f_prior::AbstractPriorResult, X::MatNum)
     Xn = scenario_window(size(f_prior.X, 1), X)
     return no_asset_prior(Xn; w = f_prior.w, ens = f_prior.ens, eoc = f_prior.eoc,
-                          kld = f_prior.kld, ow = f_prior.ow)
+                          kld = f_prior.kld, ow = f_prior.ow, horizon = f_prior.horizon)
 end
 """
     coverage_regression(re::AbstractTimeSeriesRegressionEstimator, cmsk::Nothing)
@@ -645,7 +661,9 @@ end
                 X::MatNum, posterior_X::MatNum, name::AbstractString, id,
                 T::Real = size(posterior_X, 1);
                 mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot(),
-                kwargs...) -> Option{LiftedFactorMoments}
+                horizon_lift::AbstractHorizonLift = CompoundedHorizonLift(),
+                horizon::Option{<:Number} = nothing, kwargs...)
+        -> Option{LiftedFactorMoments}
 
 Project factor moments onto the asset axis through the regression loadings.
 
@@ -678,17 +696,24 @@ The returned `chol` is the transpose of ``[\\mathbf{B} \\mathbf{L}_f \\quad \\ma
 
 The identity ``\\mathtt{chol}^\\intercal \\mathtt{chol} = \\hat{\\mathbf{\\Sigma}}`` holds before matrix processing only. The lift builds `chol` from the `f_sigma` that the caller passed, so step 4 of the algorithm changes `sigma` and does not change `chol`. The default [`MatrixProcessing`](@ref) leaves the projected covariance as it is, because its `pdm` changes nothing on a positive semi-definite matrix. Under that `mp` the identity holds on the returned pair. An `mp` that denoises or detones moves `sigma` and leaves `chol` as it was, so the identity then holds against the unprocessed covariance only. A consumer that needs a factor of the returned `sigma` must factorise it again.
 
+The keyword `horizon` is the horizon of `f_mu` and `f_sigma`. The loadings, the intercepts and the residual variances describe one period. With `horizon = nothing` the factor moments describe one period too, and the two equations hold as they stand.
+
+Otherwise `horizon_lift` states how the lift brings the parts to one horizon. Under [`CompoundedHorizonLift`](@ref), the function takes the one-period image of the factor moments, and applies the two equations over one period. It then compounds the asset moments to the horizon with [`compounded_lift`](@ref). Compounding is not linear, so `chol` is the square root of the returned `sigma`, `N × N`. The identity above then holds on the returned pair under every `mp`.
+
+Under [`ScaledHorizonLift`](@ref), the function applies the two equations to the factor moments at the horizon, with the intercepts and the residual variances times the horizon. The returned `esigma` describes one period under both rules.
+
 # Algorithm
 
- 1. Read the loadings `M` and the intercepts `b` off `rr`.
+ 1. Read the loadings `M` and the intercepts `b` off `rr`. Take the factor moments to the period of the lift with [`one_period_exponent`](@ref), and the intercepts with [`lift_residual`](@ref). Both are the values as given when `horizon` is `nothing`.
  2. Take the ready factors of `f_mu` and `f_sigma` with [`ready_factor_mask`](@ref). Project the factor mean through the loadings to get `posterior_mu`. When a factor is not ready, take the product with [`support_product`](@ref), which reads the factor moments on the support of the loadings alone.
  3. Project the factor covariance through the loadings to get `posterior_sigma`, the systematic block, in the same way.
  4. Process `posterior_sigma` in place with [`sample_matrix_processing!`](@ref), under `mp`, `posterior_X` and `T`. The matrix is assembled from the factor moments, so the denoising step reads the count of the factor covariance, and not the number of rows of `posterior_X`.
  5. Take the square root of `f_sigma` under `mtx_sqrt` with [`factor_covariance_root`](@ref), and multiply it by the loadings to get `posterior_csigma`. When a factor is not ready, take the square root of the block of the ready factors. Write it into the same block of a zero matrix. This reads the `f_sigma` that the caller passed, which step 4 does not change. An indefinite `f_sigma` has no square root. When the square root raises a [`SingularFitError`](@ref), warn with [`warn_no_asset_prior`](@ref) under `name` and `id`, and return `nothing`. The function takes the square root before steps 2 to 4, so it returns before their work.
- 6. When `rsd` is `true`, take the reconstruction error `err = X - posterior_X`. Measure `esigma`, the column variances of `err`, with `ve`, through [`library_covariance_estimator`](@ref). Read the counts of those variances with [`variance_count`](@ref), and combine them with the `edof` of `rr` through [`residual_variance_counts`](@ref) to get `edof` and `ediv`. When this step raises a [`SingularFitError`](@ref), warn with [`warn_no_asset_prior`](@ref) under `name` and `id`, and return `nothing`. Rethrow every other error. Let `err_sigma` be the diagonal matrix of the variances. When `rsd` is `false`, `esigma` and `ediv` are `nothing`, and `edof` is the `edof` of `rr`.
+ 6. When `rsd` is `true`, take the reconstruction error `err = X - posterior_X`. Measure `esigma`, the column variances of `err`, with `ve`, through [`library_covariance_estimator`](@ref). Read the counts of those variances with [`variance_count`](@ref), and combine them with the `edof` of `rr` through [`residual_variance_counts`](@ref) to get `edof` and `ediv`. When this step raises a [`SingularFitError`](@ref), warn with [`warn_no_asset_prior`](@ref) under `name` and `id`, and return `nothing`. Rethrow every other error. Let `err_sigma` be the diagonal matrix of the variances that [`lift_residual`](@ref) gives. When `rsd` is `false`, `esigma` and `ediv` are `nothing`, and `edof` is the `edof` of `rr`.
  7. Under `rsd`, add `err_sigma` to `posterior_sigma`, and re-condition the sum with [`posdef!`](@ref) under the estimator that [`matrix_processing_posdef`](@ref) gives for `mp`. This is the only explicit [`posdef!`](@ref) call of the function. For a [`MatrixProcessing`](@ref) that estimator is `mp.pdm`, and it also acts on `posterior_sigma` inside step 4 when `:pdm` is a member of `mp.order`.
  8. Under `rsd`, append the columns of `sqrt.(err_sigma)` to `posterior_csigma`, so the factor also holds the block that step 7 added to the covariance.
- 9. Reshape `posterior_csigma` to `length(posterior_mu)` columns and transpose it into `chol`. Return `mu`, `sigma`, `chol`, `esigma`, `edof` and `ediv`.
+ 9. Take the moments to the horizon with [`compounded_lift`](@ref), under the exponent of [`horizon_exponent`](@ref). When the compounded covariance has no square root, warn and return `nothing`, as in step 5. When `horizon` is `nothing`, this step changes nothing.
+10. Reshape `posterior_csigma` to `length(posterior_mu)` columns and transpose it into `chol`. Return `mu`, `sigma`, `chol`, `esigma`, `edof` and `ediv`.
 
 # Arguments
 
@@ -704,11 +729,14 @@ The identity ``\\mathtt{chol}^\\intercal \\mathtt{chol} = \\hat{\\mathbf{\\Sigma
   - `id`: The identifier of the caller, from `@log_id()`.
   - `T`: The effective number of observations of `f_sigma`, which the denoising step of `mp` reads. A caller passes the count that the factor prior states, from [`moment_observation_count`](@ref). It is `size(posterior_X, 1)` by default.
   - $(arg_dict[:mtx_sqrt])
+  - `horizon_lift`: The rule that brings the factor moments and the residual block to one horizon, an [`AbstractHorizonLift`](@ref).
+  - `horizon`: The horizon of `f_mu` and `f_sigma`, or `nothing` when they describe one period.
   - `kwargs...`: Additional keyword arguments passed to matrix processing.
 
 # Validation
 
   - The rules of [`ready_factor_mask`](@ref) on `f_mu` and `f_sigma`.
+  - With a `horizon`, the rules of [`compounded_covariance`](@ref) under [`CompoundedHorizonLift`](@ref).
   - Each asset of `rr` loads on ready factors alone, as [`determined_asset_mask`](@ref) states, or its moments are `NaN`. [`factor_determined_view`](@ref) keeps these assets. The function does not check it.
   - Residual variances that cannot fit the values of the window are not refused. They raise a [`SingularFitError`](@ref), and the function returns `nothing` with a warning that names the cause.
   - A factor covariance with no square root under `mtx_sqrt` is not refused either. [`matrix_square_root`](@ref) raises a [`SingularFitError`](@ref), and the function returns `nothing` with a warning that names the smallest eigenvalue.
@@ -736,8 +764,14 @@ function factor_lift(mp::AbstractMatrixProcessingEstimator,
                      X::MatNum, posterior_X::MatNum, name::AbstractString, id,
                      T::Real = size(posterior_X, 1);
                      mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot(),
-                     kwargs...)
-    (; b, M) = rr
+                     horizon_lift::AbstractHorizonLift = CompoundedHorizonLift(),
+                     horizon::Option{<:Number} = nothing, kwargs...)
+    M = rr.M
+    # The regression states its intercepts and its residuals over one period, so factor
+    # moments at a horizon meet them at one period, or meet them times the horizon (#3249).
+    b = lift_residual(horizon_lift, horizon, rr.b)
+    f_mu, f_sigma = compounded_moments(f_mu, f_sigma,
+                                       one_period_exponent(horizon_lift, horizon))
     rdy = ready_factor_mask(f_mu, f_sigma)
     # A factor covariance with no square root, such as an indefinite one, gives no lift, and
     # the prior gives the `NaN` estimate, as for its residual variances (#2739).
@@ -782,10 +816,20 @@ function factor_lift(mp::AbstractMatrixProcessingEstimator,
             warn_no_asset_prior(name, e.msg, id)
             return nothing
         end
-        err_sigma = LinearAlgebra.diagm(esigma)
+        err_sigma = LinearAlgebra.diagm(lift_residual(horizon_lift, horizon, esigma))
         posterior_sigma .+= err_sigma
         posdef!(matrix_processing_posdef(mp), posterior_sigma)
         posterior_csigma = hcat(posterior_csigma, sqrt.(err_sigma))
+    end
+    posterior_mu, posterior_sigma, posterior_csigma = try
+        compounded_lift(horizon_exponent(horizon_lift, horizon), mp, mtx_sqrt, posterior_mu,
+                        posterior_sigma, posterior_csigma)
+    catch e
+        if !(isa(e, SingularFitError))
+            rethrow()
+        end
+        warn_no_asset_prior(name, e.msg, id)
+        return nothing
     end
     return LiftedFactorMoments(posterior_mu, posterior_sigma,
                                transpose(reshape(posterior_csigma, length(posterior_mu), :)),
@@ -939,6 +983,10 @@ $(DocStringExtensions.FIELDS)
     `rsd`: Whether the estimator adds the residual block.
     """
     rsd
+    """
+    $(field_dict[:horizon_lift])
+    """
+    horizon_lift
 end
 """
     factor_residual_config(pe::AbstractPriorEstimator) -> Option{<:ResidualBlockConfiguration}
@@ -971,7 +1019,7 @@ There is no default. A fallback that returns `nothing` cannot tell an estimator 
 # Returns
 
   - `nothing`: The estimator adds no residual block.
-  - `cfg::ResidualBlockConfiguration`: The variance estimator that sizes the residual block, the positive definite matrix estimator that re-conditions the covariance after a consumer removes the block, and whether the estimator adds the block. A factor prior gives `pdm` from [`matrix_processing_posdef`](@ref) when `rsd` is `true`, and `nothing` when `rsd` is `false`, because no consumer repairs a covariance that has no residual block.
+  - `cfg::ResidualBlockConfiguration`: The variance estimator that sizes the residual block, and the positive definite matrix estimator that re-conditions the covariance after a consumer removes the block. It also states whether the estimator adds the block, and the rule that lifts it to a horizon. A factor prior gives `pdm` from [`matrix_processing_posdef`](@ref) when `rsd` is `true`, and `nothing` when `rsd` is `false`, because no consumer repairs a covariance that has no residual block.
 
 # Related
 
@@ -989,7 +1037,7 @@ end
 function factor_residual_config(pe::FactorPrior)
     return ResidualBlockConfiguration(pe.ve,
                                       pe.rsd ? matrix_processing_posdef(pe.mp) : nothing,
-                                      pe.rsd)
+                                      pe.rsd, pe.horizon_lift)
 end
 """
     assert_factor_residual_config(pe::AbstractPriorEstimator, cfg) -> Nothing
@@ -1047,7 +1095,7 @@ Where:
   - ``\\mathbf{\\Sigma}_f``: ``K \\times K`` factor covariance matrix.
   - ``\\mathbf{\\Sigma}_\\varepsilon``: ``N \\times N`` diagonal matrix of residual variances, present only when `rsd` is `true`.
 
-`pe.pe` fits ``\\hat{\\boldsymbol{f}}`` and ``\\mathbf{\\Sigma}_f`` on `F`, and `pe.re` fits the loadings on `(X, F)`. [`factor_lift`](@ref) computes the two equations.
+`pe.pe` fits ``\\hat{\\boldsymbol{f}}`` and ``\\mathbf{\\Sigma}_f`` on `F`, and `pe.re` fits the loadings on `(X, F)`. [`factor_lift`](@ref) computes the two equations. When the factor moments state a `horizon`, the equations hold over one period, and `pe.horizon_lift` states how the asset moments reach the horizon.
 
 # Algorithm
 
@@ -1058,7 +1106,7 @@ Where:
  5. Write `esigma`, `edof` and `ediv` onto `rr` with [`set_idiosyncratic_covariance`](@ref). Under `pe.rsd = true` the fields hold the residual variances that the lift measured and their counts. Under `pe.rsd = false`, `esigma` and `ediv` hold `nothing`, because the lift added no residual block.
  6. Let `r` be the rows that `f_prior.X` carries, which are the last `size(f_prior.X, 1)` observations. A Scenario Cap of `pe.pe` keeps only the last rows of `F`. The asset side keeps the same rows, so the two blocks describe the same observations. With no cap, `r` is every observation. Steps 2 to 4 fit the moments over every observation, so the cut changes no moment.
  7. Write `r` and `ts[r]` onto `rr` as its row key with [`set_row_key`](@ref), or `nothing` for `ts` when `ts` is `nothing`.
- 8. Assemble a [`LowOrderPrior`](@ref) over the rows `r` of `posterior_X`, with the rows `r` of the oriented `X` under `o_X`, both cut by [`scenario_window`](@ref). It holds the three lifted moments, the `w`, `ens`, `kld` and `ow` of the factor prior, the regression result under `rr`, and `f_prior` itself under `f_pr`. It holds no Feature Matrix `Z`, because a Feature Matrix comes from the Asset Panel on the returns data, or from a producer on the distance that reads the loadings off this result.
+ 8. Assemble a [`LowOrderPrior`](@ref) over the rows `r` of `posterior_X`, with the rows `r` of the oriented `X` under `o_X`, both cut by [`scenario_window`](@ref). It holds the three lifted moments, the `w`, `ens`, `kld`, `ow` and `horizon` of the factor prior, the regression result under `rr`, and `f_prior` itself under `f_pr`. It holds no Feature Matrix `Z`, because a Feature Matrix comes from the Asset Panel on the returns data, or from a producer on the distance that reads the loadings off this result.
 
 # Arguments
 
@@ -1142,7 +1190,8 @@ function prior(pe::FactorPrior, X::MatNum, F::MatNum, pnl::Option{<:AssetPanel} 
     # lift that cannot fit them gives the same estimate.
     lift = factor_lift(pe.mp, pe.ve, pe.rsd, rr, f_prior.mu, f_prior.sigma, Xc, posterior_X,
                        "FactorPrior", @log_id(), moment_observation_count(f_prior, 2);
-                       mtx_sqrt = pe.mtx_sqrt, nx = asset_names_at(nx, cmsk), kwargs...)
+                       mtx_sqrt = pe.mtx_sqrt, horizon_lift = pe.horizon_lift,
+                       horizon = f_prior.horizon, nx = asset_names_at(nx, cmsk), kwargs...)
     if isnothing(lift)
         return factor_no_asset_prior(f_prior, X)
     end
@@ -1177,7 +1226,8 @@ function prior(pe::FactorPrior, X::MatNum, F::MatNum, pnl::Option{<:AssetPanel} 
                          sigma = expand_moment(sigma, cmsk),
                          chol = expand_columns(chol, cmsk), w = f_prior.w,
                          ens = f_prior.ens, eoc = f_prior.eoc, kld = f_prior.kld,
-                         ow = f_prior.ow, rr = expand_regression(rr, cmsk), f_pr = f_prior)
+                         ow = f_prior.ow, rr = expand_regression(rr, cmsk), f_pr = f_prior,
+                         horizon = f_prior.horizon)
 end
 """
     prior(pe::FactorPrior, rd::ReturnsResult; strict::Bool = false, dims::Int = 1,

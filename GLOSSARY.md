@@ -761,8 +761,12 @@ The one place where a Black-Litterman prior reads its `rf` field. The update ble
 *Avoid*: calling it a round trip. Nothing subtracts the rate, and the update is affine and not a translation, so a conversion and its inverse around the update would not cancel.
 
 **Factor Lift**
-The step from the factor axis to the asset axis. It fits the loadings, rebuilds the returns through them, projects the factor moments, and can add a residual block.
+The step from the factor axis to the asset axis. It fits the loadings, rebuilds the returns through them, projects the factor moments, and can add a residual block. The loadings, the intercept and the residual block describe one period. When the factor prior has a horizon, the **Horizon Lift** states how they meet the factor moments.
 *Avoid*: calling it a **Forward**, which passes a wrapped Result along its own axis and does not cross axes.
+
+**Horizon Lift**
+The rule by which a factor prior gives asset moments over the horizon of its factor prior. It is the field `horizon_lift` of each factor prior, and a member of the family `AbstractHorizonLift`. The default `CompoundedHorizonLift` takes the factor moments to one period, does the **Factor Lift** there, and compounds the asset moments, which is exact for independent periods. `ScaledHorizonLift` multiplies the intercept and the residual block by the horizon, which is its first-order form. A Prior Result states the horizon of its moments in its field `horizon`. Its scenarios and its loadings block stay over one period.
+*Avoid*: calling the horizon of a prior an annualisation. An annualisation scales a number of a report. Also the horizon of a Return Forecast evaluation, which is a window ahead of an observation.
 
 **Original Returns Matrix**
 The returns matrix that the caller supplied, as distinct from the one that a Prior Result holds. The two differ only where a factor prior overwrites the returns with its reconstruction.

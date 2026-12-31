@@ -1,0 +1,450 @@
+#=
+A factor prior whose factor prior has a horizon gives the moments of the assets over that horizon
+(#3249).
+
+The horizon reached the factor moments alone. The intercept and the residual covariance of the
+regression stayed over one period, so the lift added a one-period block to moments over `h`
+periods, and the residual share of a variance went to zero as `h` grew.
+
+The default `CompoundedHorizonLift` lifts over one period and compounds the asset moments. The
+opt-in `ScaledHorizonLift` multiplies the intercept and the residual block by `h`. The tests check
+the exact rule against the closed form of independent periods, which this file writes out itself,
+and against simulated paths. They check that a prior with no horizon keeps its bits.
+=#
+using PortfolioOptimisers, LinearAlgebra, StableRNGs, Statistics, Random, Test
+include(joinpath(@__DIR__, "test06c_setup.jl"))
+const PO = PortfolioOptimisers
+const PHT, PHK, PHN = 1500, 3, 8
+
+# The moments of the product of `h` independent gross returns with these one-period moments,
+# written with powers. For independent periods it holds for every law of the returns.
+function ph_compound(mu, sigma, h)
+    g = 1 .+ mu
+    G = g * g'
+    return g .^ h .- 1, (sigma .+ G) .^ h .- G .^ h
+end
+# The one-period moments that compound to these.
+function ph_root(mu, sigma, h)
+    return ph_compound(mu, sigma, 1 / h)
+end
+function ph_residual(rr::Regression)
+    d = PO.idiosyncratic_variances(rr)
+    return Matrix(Diagonal(d))
+end
+function ph_residual(rr)
+    return rr.esigma isa AbstractVector ? Matrix(Diagonal(rr.esigma)) : rr.esigma
+end
+function ph_rel(a, b)
+    return norm(a - b) / norm(b)
+end
+
+const ph_rng = StableRNG(1)
+const PHF = 0.0003 .+ 0.008 .* randn(ph_rng, PHT, PHK)
+const PHB = 0.3 .+ 0.5 .* rand(ph_rng, PHN, PHK)
+const PHX = PHF * PHB' .+ 0.012 .* randn(ph_rng, PHT, PHN)
+const ph_nx = ["A$i" for i in 1:PHN]
+const ph_nf = ["F$i" for i in 1:PHK]
+const ph_sets = UniverseSets(; dict = Dict("nx" => ph_nx, "nf" => ph_nf))
+const PH_RULES = (CompoundedHorizonLift(), ScaledHorizonLift())
+
+ph_emp(h) = EmpiricalPrior(; horizon = h)
+ph_view(h) = LinearConstraintEstimator(; val = ["F1 == $(something(h, 1) * 0.0004)"])
+ph_aview(h) = LinearConstraintEstimator(; val = ["A1 == $(something(h, 1) * 0.0005)"])
+ph_fp(h; k...) = FactorPrior(; pe = ph_emp(h), k...)
+function ph_fbl(h; k...)
+    return FactorBlackLittermanPrior(; pe = ph_emp(h), sets = ph_sets, views = ph_view(h),
+                                     k...)
+end
+function ph_bbl(h; k...)
+    return BayesianBlackLittermanPrior(; pe = ph_fp(h; k...), sets = ph_sets,
+                                       views = ph_view(h), k...)
+end
+function ph_aug(h; k...)
+    return AugmentedBlackLittermanPrior(; a_pe = ph_emp(h), f_pe = ph_emp(h),
+                                        sets = ph_sets, a_views = ph_aview(h),
+                                        f_views = ph_view(h), k...)
+end
+const PH_PRIORS = (ph_fp, ph_fbl, ph_bbl, ph_aug)
+
+@testset "A result states its horizon" begin
+    pr = prior(ph_emp(21), PHX)
+    @test pr.horizon == 21
+    @test isnothing(prior(EmpiricalPrior(), PHX).horizon)
+    for f in PH_PRIORS
+        p = prior(f(21), PHX, PHF)
+        @test p.horizon == 21
+        @test p.f_pr.horizon == 21
+        q = prior(f(nothing), PHX, PHF)
+        @test isnothing(q.horizon)
+        @test fieldtype(typeof(q), :horizon) === Nothing
+        @test isconcretetype(typeof(p))
+    end
+    # A view of the assets, and a patch of a field, keep the horizon.
+    @test PO.port_opt_view(pr, 1:3).horizon == 21
+    @test PO.forward_prior(pr; mu = 2 .* pr.mu).horizon == 21
+    # A higher order prior reads the horizon of the prior that it wraps.
+    @test prior(HighOrderPriorEstimator(; pe = ph_emp(21)), PHX).horizon == 21
+    # The asset moments and the factor moments describe one horizon.
+    f_pr = prior(ph_emp(21), PHF)
+    rr = prior(ph_fp(21), PHX, PHF).rr
+    lop(h) = LowOrderPrior(; X = PHX, mu = pr.mu, sigma = pr.sigma, rr = rr, f_pr = f_pr,
+                           horizon = h)
+    @test lop(21).horizon == 21
+    @test_throws ArgumentError lop(nothing)
+    @test_throws ArgumentError lop(5)
+    for h in (0, -1, Inf)
+        @test_throws DomainError LowOrderPrior(; X = PHX, mu = pr.mu, sigma = pr.sigma,
+                                               horizon = h)
+    end
+end
+
+@testset "With no horizon the rule changes no bit" begin
+    for f in PH_PRIORS
+        p, q = [prior(f(nothing; horizon_lift = hl), PHX, PHF) for hl in PH_RULES]
+        @test isequal(p.mu, q.mu) && isequal(p.sigma, q.sigma) && isequal(p.chol, q.chol)
+    end
+    p = prior(ph_fp(nothing), PHX, PHF)
+    @test p.mu == p.rr.M * p.f_pr.mu + p.rr.b
+    @test p.sigma ≈ p.rr.M * p.f_pr.sigma * p.rr.M' + ph_residual(p.rr)
+    # A horizon of `nothing` gives each kernel back its argument, and makes no array.
+    mu, sigma = p.mu, p.sigma
+    hl = CompoundedHorizonLift()
+    @test PO.compounded_moments(mu, sigma, nothing) === (mu, sigma)
+    @test PO.lift_residual(hl, nothing, sigma) === sigma
+    @test PO.lift_residual(ScaledHorizonLift(), nothing, sigma) === sigma
+    @test isnothing(PO.lift_residual(ScaledHorizonLift(), 5, nothing))
+    @test PO.mean_error_scale(nothing, mu, sigma) === sigma
+    @test isnothing(PO.one_period_exponent(hl, nothing))
+    @test isnothing(PO.horizon_exponent(hl, nothing))
+    # An integer horizon gives a rational exponent, so the root of an integer power is exact.
+    @test PO.one_period_exponent(hl, 21) === 1 // 21
+    @test PO.one_period_exponent(hl, 0.5) === 2.0
+    @test PO.horizon_exponent(hl, 21) === 21
+    @test isnothing(PO.one_period_exponent(ScaledHorizonLift(), 21))
+    @test isnothing(PO.horizon_exponent(ScaledHorizonLift(), 21))
+end
+
+@testset "One factor with known population moments" begin
+    # One factor and one asset. The sample has the population moments exactly: the factor and
+    # the residual are orthogonal, and each has the stated mean and the stated variance.
+    T = 400
+    Z = randn(StableRNG(7), T, 2)
+    Z .-= mean(Z; dims = 1)
+    Z = Z / cholesky(Symmetric(cov(Z))).U
+    f = 0.0004 .+ 0.009 .* Z[:, 1:1]
+    beta, alpha, s = 0.8, 0.0002, 0.011
+    x = alpha .+ beta .* f .+ s .* Z[:, 2:2]
+    for h in (21, 252)
+        pr = prior(FactorPrior(; pe = ph_emp(h), re = StepwiseRegression()), x, f)
+        # The factor moments are over one log-normal period, and the loadings, the intercept
+        # and the residual variance are those of the population.
+        fm, fv = ph_root(pr.f_pr.mu, pr.f_pr.sigma, h)
+        @test isapprox(fm[1], 0.0004; atol = 1e-6)
+        @test isapprox(fv[1], 0.009^2; rtol = 1e-2)
+        @test pr.rr.M[1] ≈ beta
+        @test pr.rr.b[1] ≈ alpha
+        d = ph_residual(pr.rr)[1]
+        @test isapprox(d, s^2; rtol = 1e-2)
+        m1, v1 = alpha + beta * 0.0004, beta^2 * 0.009^2 + s^2
+        m, v = ph_compound([m1], fill(v1, 1, 1), h)
+        @test isapprox(pr.mu[1], m[1]; rtol = 1e-3)
+        @test isapprox(pr.sigma[1], v[1]; rtol = 1e-2)
+        # The residual share of the variance does not go to zero with the horizon.
+        share = d / (beta^2 * fv[1] + d)
+        sys = ph_compound([m1], fill(beta^2 * fv[1], 1, 1), h)[2][1]
+        @test isapprox(1 - sys / pr.sigma[1], share; atol = 0.02)
+    end
+end
+
+@testset "An asset that is the factor takes the moments of the factor" begin
+    # Loading one, no intercept and no residual: the lift adds nothing, over any horizon.
+    X = hcat(PHF[:, 1], PHX[:, 1])
+    F = PHF[:, 1:1]
+    for h in (21, 252)
+        pr = prior(ph_fp(h), X, F)
+        @test isapprox(pr.mu[1], pr.f_pr.mu[1]; rtol = 1e-10)
+        @test isapprox(pr.sigma[1, 1], pr.f_pr.sigma[1, 1]; rtol = 1e-10)
+    end
+end
+
+@testset "The exact lift against the closed form" begin
+    for h in (21, 252, 2.5), (f, kw) in
+                             ((ph_fp, (;)), (ph_fbl, (;)), (ph_fbl, (; l = 2.0)))
+
+        pr = prior(f(h; kw...), PHX, PHF)
+        fm, fS = ph_root(pr.f_pr.mu, pr.f_pr.sigma, h)
+        M, D = pr.rr.M, ph_residual(pr.rr)
+        mu1 = haskey(kw, :l) ? ph_root(pr.mu, pr.sigma, h)[1] : M * fm + pr.rr.b
+        mu, sigma = ph_compound(mu1, M * fS * M' + D, h)
+        @test isapprox(pr.mu, mu; rtol = 1e-9)
+        @test isapprox(pr.sigma, sigma; rtol = 1e-9)
+        if isempty(kw)
+            # The empirical prior of the assets reads the same rows with no factor model.
+            q = prior(f === ph_fp ? ph_emp(h) : ph_emp(h), PHX)
+            r = diag(pr.sigma) ./ diag(q.sigma)
+            @test all(x -> isapprox(x, 1; atol = 0.02), r)
+        end
+    end
+    # The joint covariance of the augmented prior takes its asset block from the asset prior.
+    for h in (21, 252)
+        pr = prior(ph_aug(h), PHX, PHF)
+        q = prior(ph_emp(h), PHX)
+        @test all(x -> isapprox(x, 1; atol = 0.02), diag(pr.sigma) ./ diag(q.sigma))
+        # The Bayesian posterior holds the covariance of the prior and of the views, over one
+        # period, so its ratio to the one-period answer does not depend on the horizon.
+        r(h) = diag(prior(ph_bbl(h), PHX, PHF).sigma) ./ diag(prior(ph_emp(h), PHX).sigma)
+        @test isapprox(r(h), r(1); rtol = 0.03)
+    end
+end
+
+@testset "The exact lift against simulated paths" begin
+    h = 21
+    pr = prior(ph_fp(h), PHX, PHF)
+    fm, fS = ph_root(pr.f_pr.mu, pr.f_pr.sigma, h)
+    LF = cholesky(Symmetric(fS)).L
+    d = sqrt.(diag(ph_residual(pr.rr)))
+    rng = StableRNG(11)
+    n = 40_000
+    R = ones(PHN, n)
+    for _ in 1:h
+        R .*= 1 .+ pr.rr.b .+ pr.rr.M * (fm .+ LF * randn(rng, PHK, n)) .+
+              d .* randn(rng, PHN, n)
+    end
+    R .-= 1
+    @test maximum(abs, vec(mean(R; dims = 2)) - pr.mu) < 0.0015
+    @test all(x -> isapprox(x, 1; atol = 0.03), diag(pr.sigma) ./ vec(var(R; dims = 2)))
+    @test ph_rel(pr.sigma, cov(R; dims = 2)) < 0.03
+end
+
+@testset "The scaled lift multiplies the one-period blocks" begin
+    h = 21
+    hl = ScaledHorizonLift()
+    pr = prior(ph_fp(h; horizon_lift = hl), PHX, PHF)
+    M = pr.rr.M
+    @test pr.mu ≈ M * pr.f_pr.mu + h * pr.rr.b
+    @test pr.sigma ≈ M * pr.f_pr.sigma * M' + h * ph_residual(pr.rr)
+    # The block of the regression stays over one period.
+    q = prior(ph_fp(nothing), PHX, PHF)
+    @test pr.rr.b == q.rr.b
+    @test pr.rr.esigma == q.rr.esigma
+    pr = prior(ph_fbl(h; horizon_lift = hl), PHX, PHF)
+    @test pr.mu ≈ M * pr.f_pr.mu + h * pr.rr.b
+    @test pr.sigma ≈ M * pr.f_pr.sigma * M' + h * ph_residual(pr.rr)
+    pr = prior(ph_bbl(h; horizon_lift = hl), PHX, PHF)
+    @test pr.mu ≈ M * pr.f_pr.mu + h * pr.rr.b
+    @test pr.horizon == h
+    # The two rules agree to first order, over one period and over a month.
+    for f in (PH_PRIORS..., (h; k...) -> ph_aug(h; l = 2.0, k...),
+              (h; k...) -> ph_fbl(h; l = 2.0, k...))
+        a = prior(f(5; horizon_lift = PH_RULES[1]), PHX, PHF)
+        b = prior(f(5; horizon_lift = PH_RULES[2]), PHX, PHF)
+        @test maximum(abs, a.mu - b.mu) < 1e-4
+        @test ph_rel(a.sigma, b.sigma) < 0.02
+    end
+end
+
+@testset "The covariance and its square root agree" begin
+    for f in (ph_fp, ph_fbl), h in (nothing, 21, 252), hl in PH_RULES
+        pr = prior(f(h; horizon_lift = hl), PHX, PHF)
+        @test pr.chol' * pr.chol ≈ pr.sigma
+        # With no residual block the root is the root of the systematic part.
+        pr = prior(f(h; horizon_lift = hl, rsd = false), PHX, PHF)
+        if !isnothing(pr.chol)
+            @test isapprox(pr.chol' * pr.chol, pr.sigma; rtol = 1e-6)
+        end
+    end
+end
+
+@testset "The augmented prior refuses two horizons" begin
+    pe = AugmentedBlackLittermanPrior(; a_pe = ph_emp(21), f_pe = ph_emp(5), sets = ph_sets,
+                                      a_views = ph_aview(21), f_views = ph_view(5))
+    @test_throws "horizon 21" prior(pe, PHX, PHF)
+    pe = AugmentedBlackLittermanPrior(; a_pe = ph_emp(nothing), f_pe = ph_emp(5),
+                                      sets = ph_sets, a_views = ph_aview(1),
+                                      f_views = ph_view(5))
+    @test_throws ArgumentError prior(pe, PHX, PHF)
+    # The intercept reaches the equilibrium mean over one period.
+    for h in (nothing, 21)
+        p, q = prior(ph_aug(h; l = 2.0), PHX, PHF), prior(ph_aug(h), PHX, PHF)
+        @test p.sigma ≈ q.sigma
+        @test all(isfinite, p.mu)
+    end
+    # A constant factor in a view moves the asset mean over the horizon.
+    F0 = hcat(PHF, fill(0.0001, PHT))
+    sets = UniverseSets(; dict = Dict("nx" => ph_nx, "nf" => [ph_nf; "F4"]))
+    pe = AugmentedBlackLittermanPrior(; a_pe = ph_emp(21), f_pe = ph_emp(21), sets = sets,
+                                      a_views = ph_aview(21), f_views = ph_view(21))
+    @test isapprox(prior(pe, PHX, F0).mu, prior(ph_aug(21), PHX, PHF).mu; rtol = 1e-6)
+end
+
+@testset "Moments that do not compound are refused" begin
+    @test_throws DomainError PO.compounded_mean([0.01, -1.0], 5)
+    @test_throws DomainError PO.compounded_covariance([0.0], [0.0], fill(-1.5, 1, 1), 5)
+    # A `NaN` moment stays `NaN`.
+    m, s = PO.compounded_moments([0.01, NaN], [1e-4 NaN; NaN NaN], 5)
+    @test isfinite(m[1]) && isnan(m[2]) && isfinite(s[1]) && isnan(s[2, 2])
+    # The two exponents are inverse to each other, and `Float32` data stay `Float32`.
+    mu, sigma = [0.01, 0.02], [4e-4 1e-4; 1e-4 9e-4]
+    a = PO.compounded_moments(PO.compounded_moments(mu, sigma, 21)..., 1 // 21)
+    @test a[1] ≈ mu && a[2] ≈ sigma
+    p32 = prior(ph_fp(21), Float32.(PHX), Float32.(PHF))
+    @test eltype(p32.mu) == Float32 && eltype(p32.sigma) == Float32
+    @test isapprox(p32.sigma, prior(ph_fp(21), PHX, PHF).sigma; rtol = 1e-2)
+end
+
+@testset "An estimate that prices no asset states its horizon" begin
+    # One row has no covariance, so each prior gives the `NaN` estimate.
+    for (pe, F) in ((ph_emp(21), nothing), (ph_fp(21), PHF[1:1, :]))
+        pr = prior(pe, PHX[1:1, :], F)
+        @test all(isnan, pr.mu) && pr.horizon == 21
+    end
+end
+
+@testset "Priors that wrap a factor prior forward the horizon" begin
+    views = LinearConstraintEstimator(; val = ["A1 == 0.001"])
+    pe = EntropyPoolingPrior(; pe = ph_fp(21), sets = ph_sets, mu_views = views)
+    pr = prior(pe, PHX, PHF)
+    @test pr.horizon == 21 && pr.f_pr.horizon == 21
+    pr = prior(OpinionPoolingPrior(; pe = ph_fp(21), pes = [pe, pe]), PHX, PHF)
+    @test pr.horizon == 21 && pr.f_pr.horizon == 21
+end
+
+@testset "The readers of the scenarios take the moments to one period" begin
+    # The scenarios describe one period. A `prior(...)` reference over the horizon put a mean of
+    # 252 periods beside them, and the solve raised or moved the mean by a factor of 25.
+    ref = LinearConstraintEstimator(; val = ["A1 == 1.2*prior(A1)"])
+    for f in (ph_emp, ph_fp), h in (21, 252),
+        ep in (EntropyPoolingPrior, MeucciEntropyPoolingPrior),
+        views in ((; mu_views = ref), (; sigma_views = ref), (; kt_views = ref))
+
+        p0 = prior(ep(; pe = f(nothing), sets = ph_sets, views...), PHX, PHF)
+        p = prior(ep(; pe = f(h), sets = ph_sets, views...), PHX, PHF)
+        @test p.horizon == h
+        @test isapprox(p.w, p0.w; rtol = 1e-2)
+        x, y = ph_root(p.mu, p.sigma, h)
+        @test isapprox(x[1], p0.mu[1]; rtol = 1e-2)
+        @test isapprox(y[1, 1], p0.sigma[1, 1]; rtol = 1e-2)
+    end
+    pr0 = prior(ph_fp(nothing), PHX, PHF)
+    @test PO.one_period_prior(pr0) === pr0
+    for h in (21, 252)
+        pr = prior(ph_fp(h), PHX, PHF)
+        q = PO.one_period_prior(pr)
+        @test isnothing(q.horizon) && isnothing(q.f_pr.horizon) && isnothing(q.chol)
+        @test isapprox(q.sigma, pr0.sigma; rtol = 1e-3)
+        @test isapprox(q.f_pr.sigma, pr0.f_pr.sigma; rtol = 1e-3)
+        # The whitened radius of a normal sample has a second moment equal to the dimension.
+        Y, mu, U = PO.radial_series_inputs(PO.ReturnsSeries(), prior(ph_emp(h), PHX))
+        r2 = [sum(abs2, U' \ (y - mu)) for y in eachrow(Y)]
+        @test isapprox(mean(r2), PHN; rtol = 0.05)
+        s = PO.calibration_series_dispersion(PO.ReturnsSeries(), pr)
+        @test isapprox(s, sqrt.(diag(pr0.sigma)); rtol = 1e-3)
+    end
+end
+
+@testset "The higher moments subtract the residual block over one period" begin
+    ho(h; k...) = prior(HighOrderFactorPriorEstimator(; pe = ph_fp(h; k...)), PHX, PHF)
+    q = ho(nothing)
+    for h in (21, 252)
+        # The co-moments describe one period, so they do not move with the horizon.
+        pr = ho(h)
+        @test pr.horizon == h
+        @test ph_rel(pr.kt, q.kt) < 1e-3
+        @test pr.sk ≈ q.sk
+    end
+    @test ph_rel(ho(21; horizon_lift = ScaledHorizonLift()).kt, q.kt) < 0.01
+    # A wrapped prior that added no block states its covariance over one period.
+    cfg(rsd, hl) = PO.ResidualBlockConfiguration(SimpleVariance(), PositiveDefinite(), rsd,
+                                                 hl)
+    pr = prior(ph_fp(21; rsd = false), PHX, PHF)
+    sys = pr.rr.M * ph_root(pr.f_pr.mu, pr.f_pr.sigma, 21)[2] * pr.rr.M'
+    for c in (nothing, cfg(false, CompoundedHorizonLift()))
+        @test isapprox(PO.systematic_covariance(c, pr), sys; rtol = 1e-6)
+    end
+    # A block larger than the variance keeps the covariance whole.
+    low = PO.forward_prior(prior(ph_fp(21), PHX, PHF); sigma = pr.sigma ./ 100,
+                           chol = nothing)
+    s = PO.systematic_covariance(cfg(true, CompoundedHorizonLift()), low)
+    @test isapprox(s, ph_root(low.mu, low.sigma, 21)[2]; rtol = 1e-6)
+end
+
+@testset "The attribution of a prior reads one period" begin
+    w = fill(1 / PHN, PHN)
+    q = factor_attribution(w, prior(ph_fp(nothing), PHX, PHF))
+    for h in (21, 252)
+        a = factor_attribution(w, prior(ph_fp(h), PHX, PHF))
+        for part in (:sys, :idio, :total), f in (:vol, :mu_contrib)
+            @test isapprox(getfield(getfield(a, part), f), getfield(getfield(q, part), f);
+                           rtol = 1e-3)
+        end
+        @test isapprox(a.idio.pct_var, q.idio.pct_var; rtol = 1e-3)
+        # The parts add up, so nothing stays unattributed.
+        @test abs(a.unattr.pct_var) < 1e-8
+    end
+end
+
+@testset "The location of a covariance forecast shifts over one period" begin
+    rd = ReturnsResult(; nx = ph_nx, X = PHX, nf = ph_nf, F = PHF)
+    # A mean estimator that is not the centre of the covariance estimator moves the factor
+    # mean away from the location, so the lift carries the difference to the assets.
+    me = ShrunkExpectedReturns()
+    for h in (nothing, 21), hl in PH_RULES
+        inner = EmpiricalPrior(; me = me, horizon = h)
+        pe = FactorPrior(; pe = inner, horizon_lift = hl)
+        pr = prior(pe, PHX, PHF)
+        c = PO.prior_forecast_location(pe, pr, rd)
+        fc = PO.prior_forecast_location(inner, pr.f_pr, PHF, nothing, nothing)
+        M = pr.rr.M
+        want = if isnothing(h)
+            M * fc + pr.rr.b
+        elseif hl isa ScaledHorizonLift
+            M * fc + h * pr.rr.b
+        else
+            (1 .+ M * ((1 .+ fc) .^ (1 / h) .- 1) .+ pr.rr.b) .^ h .- 1
+        end
+        @test isapprox(c, want; rtol = 1e-8)
+    end
+end
+
+@testset "A Cross-Sectional Factor Prior lifts its block over one period" begin
+    pan = synthetic_asset_panel(; n_assets = 60, n_observations = 300, n_industries = 4,
+                                rng = StableRNG(725_001)).rd
+    fs = ["market" => ConstantExposure(),
+          "industry" => OneHotExposure(; field = "industry", family = "industry"),
+          "size" => CompositeExposure(; descriptors = [LogMarketCap()], family = "style"),
+          "value" => CompositeExposure(; descriptors = [BookToPrice()], family = "style")]
+    cs(h; k...) = prior(CrossSectionalFactorPrior(; factors = fs, pe = ph_emp(h), k...),
+                        pan)
+    fc = CustomValueReturnForecast(; mu = 1e-4 .* sin.(1:60))
+    for kw in ((;), (; rfe = fc, lambda = 0.5, c = 1.0))
+        q = cs(nothing; kw...)
+        @test isequal(q.sigma, cs(nothing; horizon_lift = ScaledHorizonLift(), kw...).sigma)
+        @test isnothing(q.horizon)
+        i = findall(isfinite, diag(q.sigma))
+        for h in (21, 252)
+            pr = cs(h; kw...)
+            @test pr.horizon == h && pr.f_pr.horizon == h
+            @test findall(isfinite, diag(pr.sigma)) == i
+            fm, fS = ph_root(pr.f_pr.mu, pr.f_pr.sigma, h)
+            M = pr.rr.M[i, :]
+            D = if pr.rr.esigma isa AbstractVector
+                Diagonal(pr.rr.esigma[i])
+            else
+                pr.rr.esigma[i, i]
+            end
+            mu, sigma = ph_compound(M * fm + pr.rr.b[i], M * fS * M' + D, h)
+            @test isapprox(pr.mu[i], mu; atol = 1e-9)
+            @test isapprox(pr.sigma[i, i], sigma; rtol = 1e-8)
+            j = findall(isfinite, vec(sum(pr.chol; dims = 1)))
+            @test j == i
+            @test pr.chol[:, j]' * pr.chol[:, j] ≈ pr.sigma[j, j]
+            # The block is over one period, and so is the resolved forecast.
+            @test isequal(pr.rr.esigma, q.rr.esigma)
+            @test isequal(pr.rr.b, q.rr.b)
+            sc = cs(h; horizon_lift = ScaledHorizonLift(), kw...)
+            Ds = h * D
+            @test isapprox(sc.mu[i], M * sc.f_pr.mu + h * sc.rr.b[i]; atol = 1e-10)
+            @test isapprox(sc.sigma[i, i], M * sc.f_pr.sigma * M' + Ds; rtol = 1e-8)
+        end
+    end
+end
