@@ -326,7 +326,7 @@ The count is `div(binomial(n_folds, n_test_folds) * n_test_folds, n_folds)`, whi
 # Related
 
   - [`CombinatorialCrossValidation`](@ref)
-  - [`recombined_paths`](@ref)
+  - [`get_path_ids`](@ref)
   - [`average_train_size`](@ref)
   - [`optimal_number_folds`](@ref)
 """
@@ -410,83 +410,30 @@ Each element is one split's test set, given as the `n_test_folds` fold indices i
 # Related
 
   - [`CombinatorialCrossValidation`](@ref)
-  - [`binary_train_test_sets`](@ref)
+  - [`get_path_ids`](@ref)
 """
 function test_set_index(ccv::CombinatorialCrossValidation)
     return collect(Combinatorics.combinations(1:(ccv.n_folds), ccv.n_test_folds))
 end
 """
-    binary_train_test_sets(ccv)
+    get_path_ids(ccv::CombinatorialCrossValidation,
+                 test_set_idx::VecVecInt = test_set_index(ccv))
 
-Generate the binary train/test fold assignment matrix for combinatorial cross-validation.
+Get the path identifier of each test block of each split in combinatorial cross-validation.
 
-The rows are folds and the columns are splits. An entry is `true` when that fold is a test fold of that split, and `false` when it is a training fold. The assignment is over folds, not over observations.
+The rows are the test folds of a split and the columns are splits. Entry `(m, j)` is the path of the `m`-th test block of split `j`. The blocks of a split are in ascending observation order, the order of `test_idx[j]`. This is the `path_ids` field of [`CombinatorialCrossValidationResult`](@ref), and it pairs each block of `test_idx[j]` with its path.
 
-# Arguments
+Each fold is a test fold in the same number of splits, and each path takes one block of each fold. Path `p` takes each fold from the `p`-th split that tests it.
 
-  - `ccv`: [`CombinatorialCrossValidation`](@ref) configuration.
+# Algorithm
 
-# Returns
-
-  - `BitMatrix` of size `(n_folds, n_splits)`.
-
-# Related
-
-  - [`CombinatorialCrossValidation`](@ref)
-  - [`test_set_index`](@ref)
-  - [`recombined_paths`](@ref)
-"""
-function binary_train_test_sets(ccv::CombinatorialCrossValidation)
-    n_folds = ccv.n_folds
-    num_splits = n_splits(ccv)
-    folds_train_test = falses(n_folds, num_splits)
-    test_set_idx = test_set_index(ccv)
-    for (i, idx) in enumerate(test_set_idx)
-        folds_train_test[idx, i] .= true
-    end
-    return folds_train_test
-end
-"""
-    recombined_paths(ccv)
-
-Generate the recombined test paths for combinatorial cross-validation.
-
-The rows are folds and the columns are paths. Entry `(f, p)` is the index of the split that supplies fold `f` to path `p`. Reading one column therefore names one split per fold, and those blocks together cover every observation exactly once.
+ 1. Set a counter of each fold to zero.
+ 2. Walk the splits in order. For each test fold of a split, add one to the counter of the fold, and write the counter as the path of that block.
 
 # Arguments
 
   - `ccv`: [`CombinatorialCrossValidation`](@ref) configuration.
-
-# Returns
-
-  - `Matrix{Int}` of size `(n_folds, n_test_paths)`.
-
-# Related
-
-  - [`CombinatorialCrossValidation`](@ref)
-  - [`n_test_paths`](@ref)
-  - [`binary_train_test_sets`](@ref)
-  - [`get_path_ids`](@ref)
-"""
-function recombined_paths(ccv::CombinatorialCrossValidation)
-    bidx = binary_train_test_sets(ccv)
-    out = zeros(Int, size(bidx, 1), n_test_paths(ccv))
-    for i in axes(bidx, 1)
-        tmp = view(bidx, i, :)
-        out[i, :] .= findall(tmp)
-    end
-    return out
-end
-"""
-    get_path_ids(ccv)
-
-Get path identifiers for each test fold of each split in combinatorial cross-validation.
-
-This is the transpose of the view [`recombined_paths`](@ref) gives. The rows are the test folds of a split and the columns are splits. Entry `(m, j)` is the path that the `m`-th test block of split `j` belongs to, where the blocks of a split are counted in ascending observation order. This is the `path_ids` field of [`CombinatorialCrossValidationResult`](@ref), and it is what pairs each block of `test_idx[j]` with its path.
-
-# Arguments
-
-  - `ccv`: [`CombinatorialCrossValidation`](@ref) configuration.
+  - `test_set_idx`: The test folds of each split, from [`test_set_index`](@ref).
 
 # Returns
 
@@ -494,19 +441,20 @@ This is the transpose of the view [`recombined_paths`](@ref) gives. The rows are
 
 # Related
 
-  - [`recombined_paths`](@ref)
+  - [`test_set_index`](@ref)
+  - [`n_test_paths`](@ref)
   - [`CombinatorialCrossValidation`](@ref)
   - [`CombinatorialCrossValidationResult`](@ref)
   - [`sort_predictions`](@ref)
 """
-function get_path_ids(ccv::CombinatorialCrossValidation)
-    rcp = recombined_paths(ccv)
-    num_splits = n_splits(ccv)
-    ids = zeros(Int, ccv.n_test_folds, num_splits)
-    for j in axes(ids, 2)
-        inds = findall(x -> x == j, rcp)
-        for i in axes(ids, 1)
-            ids[end - i + 1, j] = inds[i][2]
+function get_path_ids(ccv::CombinatorialCrossValidation,
+                      test_set_idx::VecVecInt = test_set_index(ccv))
+    ids = Matrix{Int}(undef, ccv.n_test_folds, length(test_set_idx))
+    paths = zeros(Int, ccv.n_folds)
+    for (j, folds) in enumerate(test_set_idx)
+        for (m, f) in enumerate(folds)
+            paths[f] += 1
+            ids[m, j] = paths[f]
         end
     end
     return ids
@@ -560,7 +508,6 @@ function Base.split(ccv::CombinatorialCrossValidation, rd::Prices_RR)
     num_splits = convert(typeof(T), n_splits(ccv))
     fold_idx_num = min.(div.(0:(T - 1), min_fold_size), n_folds - 1) .+ 1
     test_set_idx = test_set_index(ccv)
-    rcp = recombined_paths(ccv)
     train_test_idx = zeros(typeof(T), T, num_splits)
     for i in 1:num_splits
         view(train_test_idx, :, i) .= ifelse.(in.(fold_idx_num, Ref(test_set_idx[i])),
@@ -590,10 +537,10 @@ function Base.split(ccv::CombinatorialCrossValidation, rd::Prices_RR)
     test_idx_list = Vector{Vector{Vector{typeof(T)}}}(undef, num_splits)
     for i in 1:num_splits
         train_idx[i] = findall(x -> x == zero(x), view(train_test_idx, :, i))
-        test_idx_list[i] = sort!([fold_index[j[1]] for j in findall(x -> x == i, rcp)];
-                                 by = x -> x[1])
+        # The folds of a combination ascend, so its blocks do too.
+        test_idx_list[i] = fold_index[test_set_idx[i]]
     end
-    path_ids = get_path_ids(ccv)
+    path_ids = get_path_ids(ccv, test_set_idx)
     return CombinatorialCrossValidationResult(; train_idx = train_idx,
                                               test_idx = test_idx_list, path_ids = path_ids)
 end
@@ -716,8 +663,11 @@ end
 function sort_predictions(res::CombinatorialCrossValidationResult,
                           predictions::VecVecPredRes)
     path_ids = res.path_ids
-    sorted_preds = [sizehint!(Vector{PredictionResult}(undef, 0),
-                              count(x -> x == i, path_ids)) for i in 1:maximum(path_ids)]
+    n_paths = maximum(path_ids)
+    # Each path holds one block of each fold.
+    n_blocks = div(length(path_ids), n_paths)
+    sorted_preds = [sizehint!(Vector{PredictionResult}(undef, 0), n_blocks)
+                    for _ in 1:n_paths]
     for (j, prediction) in enumerate(predictions)
         for (i, pred) in enumerate(prediction)
             push!(sorted_preds[path_ids[i, j]], pred)

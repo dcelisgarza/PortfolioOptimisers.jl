@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.6"
 julia_syntax = "1.0.2"
-commit = "70041b92d8"
+commit = "55064e9bbd"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 144 }
@@ -390,7 +390,7 @@ commit = "70041b92d8"
 "src/17_Optimisation/02_CrossValidation/01_Base_CrossValidation_a.jl" = { code = 440 }
 "src/17_Optimisation/02_CrossValidation/01_Base_CrossValidation_b.jl" = { code = 281 }
 "src/17_Optimisation/02_CrossValidation/02_KFold.jl" = { code = 90 }
-"src/17_Optimisation/02_CrossValidation/03_Combinatorial.jl" = { code = 291 }
+"src/17_Optimisation/02_CrossValidation/03_Combinatorial.jl" = { code = 272 }
 "src/17_Optimisation/02_CrossValidation/04_WalkForward.jl" = { code = 499 }
 "src/17_Optimisation/02_CrossValidation/05_MultipleRandomised.jl" = { code = 394 }
 "src/17_Optimisation/02_CrossValidation/06_Validation.jl" = { code = 38 }

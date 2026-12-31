@@ -2275,6 +2275,25 @@
         @test_throws DomainError optimal_number_folds(252, 50, 4; purged_size = -1)
         @test_throws DomainError optimal_number_folds(252, 50, 4; embargo_size = -1)
     end
+    @testset "The path of a test block is its count over the splits (#3255)" begin
+        # The table of the paths: entry `(f, p)` is the split that gives fold `f` to path `p`,
+        # the `p`-th split that tests the fold.
+        po = PortfolioOptimisers
+        for n in 2:9, k in 1:(n - 1)
+            cv = CombinatorialCrossValidation(; n_folds = n, n_test_folds = k)
+            sets = po.test_set_index(cv)
+            table = [findall(s -> f in s, sets) for f in 1:n]
+            @test all(length.(table) .== po.n_test_paths(cv))
+            ids = po.get_path_ids(cv)
+            @test ids ==
+                  [findfirst(==(j), table[sets[j][m]]) for m in 1:k, j in eachindex(sets)]
+            # The blocks of a split are its folds in ascending order.
+            res = split(cv, ReturnsResult(; nx = ["A"], X = zeros(20, 1)))
+            @test res.path_ids == ids
+            @test all(j -> first.(res.test_idx[j]) == (sets[j] .- 1) .* div(20, n) .+ 1,
+                      eachindex(sets))
+        end
+    end
     @testset "Combinatorial puts every trailing row in the last fold" begin
         # When `mod(T, n_folds) >= div(T, n_folds)`, the fold index of a trailing row
         # used to pass `n_folds`. Only the value `n_folds` itself was clipped, so the rows

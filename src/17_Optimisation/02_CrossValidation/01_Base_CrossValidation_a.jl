@@ -1332,7 +1332,7 @@ The constructor narrows `pred` to the concrete type of its folds with [`concrete
                 return MultiPeriodPredictionResult(narrow, id, opt)
             end
         end
-        rd = getfield.(pred, :rd)
+        rd = [getfield(p, :rd) for p in pred]
         nx = rd[1].nx
         X = mapreduce_RetMtx(rd)
         nf = rd[1].nf
