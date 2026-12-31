@@ -595,6 +595,67 @@ function PO.entropy_pooling(w::PO.VecNum, epc::AbstractDict, o::RaisingEP)
     end
     return PO.entropy_pooling(w, epc, o.opt)
 end
+@testset "An inequality that the other views hold at equality" begin
+    # The multiplier of such a row is not unique, and the barrier of the box solver pushed it to
+    # infinity. The solve then ran for seconds, or it missed the rows by up to 2 % of their norm
+    # with no error.
+    # These options are the default ones with a limit of time, and a solve that reaches it raises.
+    limit = (Optim.Fminbox(; mu0 = 1e-5), Optim.Options(; time_limit = 5.0))
+    stack(rows...) = permutedims(reduce(hcat, rows))
+    solve(w, epc, alg) = PO.entropy_pooling(w, epc,
+                                            OptimEntropyPooling(; alg, args = limit))
+    function problem(ineq, eq)
+        epc = Dict{Symbol, Tuple{PO.MatNum, PO.VecNum}}()
+        PO.add_ep_constraint!(epc, ineq..., :ineq)
+        isnothing(eq) || PO.add_ep_constraint!(epc, eq..., :eq)
+        return epc
+    end
+    for T in (10, 60, 1000), seed in 1:4, alg in (ExpEntropyPooling(), LogEntropyPooling())
+        rng = StableRNG(seed)
+        a, b = 0.01 .* randn(rng, T), 0.02 .* randn(rng, T)
+        v = a .^ 2
+        p = exp.(0.5 .* randn(rng, T))
+        p ./= sum(p)
+        ma, mb, mv = map(x -> LinearAlgebra.dot(p, x), (a, b, v))
+        w = pweights(fill(inv(T), T))
+        for epc in (problem((stack(-(a + b), a + b), [-(ma + mb), ma + mb + 1e-4]),
+                            (stack(a, b), [ma, mb])), problem((stack(-a, a), [-ma, ma]), nothing),
+                    problem((stack(-a, -b, a + b), [-ma, -mb, ma + mb]), nothing),
+                    problem((stack(-v), [-mv]), (stack(a, v), [ma, mv])))
+            @test row_miss(epc, solve(w, epc, alg)) < 1e-7
+        end
+    end
+    # The case that ran for 9 s. Its targets agree to the rounding of the sum alone.
+    rng = StableRNG(1)
+    f = randn(rng, 1000)
+    X = (sqrt(0.6) .* f .+ sqrt(0.4) .* randn(rng, 1000, 2)) .* 0.01 .+ 0.0005
+    s = vec(sum(X; dims = 2))
+    epc = problem((stack(-s, s), [-0.0033, 0.0034]), (permutedims(X), [0.0012, 0.0021]))
+    w = pweights(fill(1e-3, 1000))
+    @test row_miss(epc, solve(w, epc, ExpEntropyPooling())) < 1e-9
+    dual = PO.ep_dual_problem(w, epc, 1e3)
+    @test isinf.(PO.ep_free_tight_rows(dual).wb[:, 1]) == [true, true, true, true, false]
+    # The observations of zero prior probability do not count. The rows depend on each other over
+    # the others alone, and the last asset is zero there.
+    off = [s .+ [zeros(999); 1.0] [zeros(999); 1.0]]
+    epc = problem((-permutedims(off), [-0.0033, 0.0]), (permutedims(X), [0.0012, 0.0021]))
+    w0 = pweights([fill(inv(999), 999); 0.0])
+    dual = PO.ep_free_tight_rows(PO.ep_dual_problem(w0, epc, 1e3))
+    @test all(isinf, dual.wb[:, 1])
+    @test row_miss(epc, solve(w0, epc, ExpEntropyPooling())) < 1e-7
+    # A row that is not at its bound keeps its box, and rows with no dependence keep the problem.
+    loose = problem((stack(-s, s), [-0.0032, 0.0034]), (permutedims(X), [0.0012, 0.0021]))
+    dual = PO.ep_dual_problem(w, loose, 1e3)
+    @test PO.ep_free_tight_rows(dual) === dual
+    # The weights of two inequality rows that bring the third nearest to zero. The first solution
+    # has a negative weight, so the function stops using that row.
+    U = [1.0 0.9 -0.2; 0.0 0.5 -1.0]
+    free = falses(3)
+    d = PO.ep_nonnegative_combination(U, 3, free)
+    @test all(>=(0), d) && d[3] == 1
+    grid = [LinearAlgebra.norm(U * [x, y, 1.0]) for x in 0:0.01:2, y in 0:0.01:3]
+    @test LinearAlgebra.norm(U * d) <= minimum(grid) + 1e-12
+end
 @testset "Only the failure of an inner solve is a failed candidate" begin
     X = cvar_panel(9)
     alphas = [0.05, 0.05]

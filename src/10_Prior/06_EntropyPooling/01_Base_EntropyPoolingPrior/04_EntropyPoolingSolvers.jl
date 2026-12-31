@@ -615,6 +615,182 @@ end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
+Free the multiplier of each inequality row that the other rows hold at equality.
+
+The views `"A == 0.01"` and `"A >= 0.01"` are one example, and the views `"A >= 0.01"`, `"B >= 0.02"` and `"A + B <= 0.03"` are another. Each posterior that meets such views meets the inequality as an equality. The multiplier of the row is then not unique, because a combination of the rows is zero. The barrier of the box solver pushes such a multiplier to infinity, so the solve is slow and it misses the rows. As an equality, the row has no barrier.
+
+# Mathematical definition
+
+Inequality row ``i`` is an equality for every posterior that meets the rows when there are weights ``\\boldsymbol{d}`` such that:
+
+```math
+\\begin{align}
+\\sum_{j} d_{j} \\begin{bmatrix} \\boldsymbol{a}_{j} \\\\ B_{j} \\end{bmatrix} &= \\boldsymbol{0}\\,, & d_{i} &= 1\\,, & d_{j} &\\geq 0 \\quad \\text{for each inequality row } j\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\boldsymbol{a}_{j}``, ``B_{j}``: Row ``j`` of ``\\mathbf{A}`` and entry ``j`` of ``\\boldsymbol{B}``.
+  - $(math_dict[:A])
+  - $(math_dict[:B])
+  - ``\\boldsymbol{d}``: Weights of the rows. The weight of an equality row has any sign.
+
+The sum of the distances ``d_{j} (B_{j} - \\boldsymbol{a}_{j}^\\intercal \\boldsymbol{p})`` is then zero for each posterior ``\\boldsymbol{p}``. No distance of an inequality row is negative, so each one with a positive weight is zero.
+
+# Algorithm
+
+ 1. Select the equality and the inequality rows. The relaxed rows of the `:feq` key hold no row at equality. Return `dual` when no inequality row remains.
+ 2. Join each right-hand side to its row, over the observations of positive prior probability, and divide each row by its norm. A row of zeros stays as it is.
+ 3. Factorise the rows with a pivoted QR decomposition. Return `dual` when the rows are independent to the rounding of their numbers.
+ 4. For each inequality row, calculate the weights with [`ep_nonnegative_combination`](@ref). When the combination is zero to the rounding of the rows, set the lower bound of the multiplier of the row to `-Inf`.
+
+# Arguments
+
+  - `dual`: Problem from [`ep_dual_problem`](@ref).
+
+# Returns
+
+  - `dual::EntropyPoolingDual`: The problem with the new box, or `dual` itself when no row changes.
+
+# Related
+
+  - [`entropy_pooling`](@ref)
+  - [`ep_nonnegative_combination`](@ref)
+  - [`ep_relax_rounded_rows`](@ref)
+"""
+function ep_free_tight_rows(dual::EntropyPoolingDual)
+    (; A, B, wb, unit, x0, q, limit) = dual
+    lo = view(wb, :, 1)
+    hard = findall(l -> isinf(l) || iszero(l), lo)
+    if all(isinf, view(lo, hard))
+        return dual
+    end
+    rows = hcat(view(A, hard, q .> zero(eltype(q))), view(B, hard))
+    sizes = LinearAlgebra.norm.(eachrow(rows))
+    #! A row that is zero on the support, with a bound of zero, is at equality on its own.
+    sizes[iszero.(sizes)] .= one(eltype(sizes))
+    tol = maximum(size(rows)) .* view(unit, hard)
+    F = LinearAlgebra.qr!(permutedims(rows ./ sizes), LinearAlgebra.ColumnNorm())
+    R = LinearAlgebra.triu!(F.R)
+    n = count(>(maximum(tol)), abs.(LinearAlgebra.diag(R)))
+    if n == length(hard)
+        return dual
+    end
+    #! The columns of the triangle hold the rows in the order of the pivots.
+    U, free = R[:, invperm(F.p)], isinf.(view(lo, hard))
+    tight = filter(findall(!, free)) do i
+        d = ep_nonnegative_combination(U, i, free)
+        return LinearAlgebra.norm(U * d) <= LinearAlgebra.dot(tol, abs.(d))
+    end
+    if isempty(tight)
+        return dual
+    end
+    wb = copy(wb)
+    wb[hard[tight], 1] .= typemin(eltype(wb))
+    return EntropyPoolingDual(A, B, wb, unit, x0, q, limit)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the weights that bring the combination of the columns of `U` nearest to zero, with a weight of one for column `i`.
+
+This is the least squares problem with non-negative variables of Lawson and Hanson, with some free variables. It uses their active set method.
+
+# Algorithm
+
+ 1. Use the free columns, and solve the least squares problem over them.
+ 2. Find the unused column whose weight makes the residual smaller at the largest rate. Return when there is none.
+ 3. Use that column too, and calculate the new weights with [`ep_nonnegative_step`](@ref).
+ 4. Return the last weights when the residual is not smaller. Otherwise go back to step 2. The residual falls at each pass, so no set of columns comes back and the loop ends.
+
+# Arguments
+
+  - `U`: Matrix with one column for each row of the problem.
+  - `i`: Column whose weight is one.
+  - `free`: Marks the columns whose weight has any sign.
+
+# Returns
+
+  - `d::Vector`: Weight of each column.
+
+# Related
+
+  - [`ep_free_tight_rows`](@ref)
+  - [`ep_nonnegative_step`](@ref)
+"""
+function ep_nonnegative_combination(U::MatNum, i::Integer, free::AbstractVector{Bool})
+    d, used = zeros(eltype(U), size(U, 2)), collect(Bool, free)
+    b = -view(U, :, i)
+    d[used] = view(U, :, used) \ b
+    res = b - U * d
+    while true
+        pull = transpose(U) * res
+        pull[used] .= typemin(eltype(pull))
+        pull[i] = typemin(eltype(pull))
+        val, j = findmax(pull)
+        if val <= zero(val)
+            break
+        end
+        used[j] = true
+        new = ep_nonnegative_step(U, b, d, used, free)
+        res_new = b - U * new
+        #! Each step makes the residual smaller, so no set of rows comes back. Rounding ends the
+        #! loop when it does not.
+        if LinearAlgebra.norm(res_new) >= LinearAlgebra.norm(res)
+            break
+        end
+        d, res = new, res_new
+    end
+    d[i] = one(eltype(d))
+    return d
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Go from the weights `d` to the least squares weights of the columns in use, and stop using a column whose weight is not positive.
+
+# Algorithm
+
+ 1. Solve the least squares problem over the columns in use.
+ 2. Return its weights when each one that is not free is positive.
+ 3. Otherwise go from `d` towards them until the first weight is zero. Stop using that column, and go back to step 1.
+
+# Arguments
+
+  - `U`: Matrix with one column for each row of the problem.
+  - `b`: Right-hand side of the least squares problem.
+  - `d`: Weights at the start.
+  - `used`: Marks the columns in use. The function changes it.
+  - `free`: Marks the columns whose weight has any sign.
+
+# Returns
+
+  - `d::Vector`: New weights.
+
+# Related
+
+  - [`ep_nonnegative_combination`](@ref)
+"""
+function ep_nonnegative_step(U::MatNum, b::VecNum, d::VecNum, used::AbstractVector{Bool},
+                             free::AbstractVector{Bool})
+    d = copy(d)
+    while true
+        z = zero(d)
+        z[used] = view(U, :, used) \ b
+        neg = findall(used .& .!free .& (z .<= zero(eltype(z))))
+        if isempty(neg)
+            return z
+        end
+        a, k = findmin(j -> iszero(d[j]) ? d[j] : d[j] / (d[j] - z[j]), neg)
+        d .+= a .* (z .- d)
+        used[neg[k]] = false
+        d[neg[k]] = zero(eltype(d))
+    end
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
 Return the dual of the entropy pooling problem whose rows hold to the rounding of their numbers.
 
 The numbers of a row are rounded. Two views and the view on their sum can thus contradict each other by the rounding of `Float32` returns, although the views agree. No posterior then meets the rows exactly, and one meets them to that rounding. [`entropy_pooling`](@ref) solves this dual when the exact one has no solution.
@@ -925,7 +1101,7 @@ Where:
 # Algorithm
 
  1. Return `w` when `epc` holds no row. An empty view set states nothing, so the posterior is the prior, and the method returns it exactly with no solve.
- 2. Assemble the dual with [`ep_dual_problem`](@ref).
+ 2. Assemble the dual with [`ep_dual_problem`](@ref), and free the multipliers of the inequality rows that can only hold at equality with [`ep_free_tight_rows`](@ref).
  3. Minimise the dual objective over its box with [`ep_dual_posterior`](@ref), through the method that `alg` selects. The method multiplies both the objective and its gradient by ``s_{c1}``. When a value of the dual is above the largest divergence of any posterior, it raises with [`ep_refuse_unattainable_rows`](@ref).
  4. That solve can raise although the views agree, when the numbers of a row have a larger machine epsilon than the dual. Solve then the dual of [`ep_relax_rounded_rows`](@ref) in the same way. `Float32` returns make such rows. A solve that succeeds in step 3 does not reach this step.
  5. Return the posterior probabilities through [`scenario_probabilities`](@ref), in the kind of `w`.
@@ -955,6 +1131,7 @@ Where:
   - [`EntropyPoolingPrior`](@ref)
   - [`JuMPEntropyPooling`](@ref)
   - [`ep_dual_problem`](@ref)
+  - [`ep_free_tight_rows`](@ref)
   - [`ep_dual_posterior`](@ref)
   - [`ep_refuse_unattainable_rows`](@ref)
   - [`ep_relax_rounded_rows`](@ref)
@@ -972,7 +1149,7 @@ function entropy_pooling(w::VecNum, epc::AbstractDict, opt::OptimEntropyPooling)
     if isempty(epc)
         return scenario_probabilities(w)
     end
-    dual = ep_dual_problem(w, epc, opt.slack_pen)
+    dual = ep_free_tight_rows(ep_dual_problem(w, epc, opt.slack_pen))
     pw = try
         ep_dual_posterior(opt.alg, dual, opt)
     catch e

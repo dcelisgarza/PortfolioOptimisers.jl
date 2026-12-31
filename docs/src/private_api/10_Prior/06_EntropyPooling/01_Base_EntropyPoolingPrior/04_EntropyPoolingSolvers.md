@@ -13,6 +13,9 @@ EntropyPoolingDual
 ep_dual_problem
 ep_dual_row_sizes
 ep_refuse_unattainable_rows
+ep_free_tight_rows
+ep_nonnegative_combination
+ep_nonnegative_step
 ep_relax_rounded_rows
 ep_dual_solver_args
 ep_dual_minimiser
