@@ -270,3 +270,55 @@ end
     @test isapprox(PO.RRM(x, 0.05, 0.9, wk), 0.02; rtol = 1e-12)
     @test isapprox(PO.RRM_worst_case(x, 0.05, 0.9, wk), [0, 1, 0, 0]; atol = 1e-12)
 end
+
+# Issue #3179. The search for the shift of the levels measured them from the largest loss. With a
+# small probability of that loss, the levels that hold the distribution were the difference of two
+# large numbers, and the search reached its iteration limit.
+@testset "The relativistic measure holds a probability of any size at the largest loss" begin
+    x = [-0.02, 0.01]
+    # Before the fix, each of these raised `Roots.ConvergenceFailed`.
+    @test isapprox(PO.RRM(x, 0.05, 0.3, pweights([1e-200, 1.0])), -0.01; rtol = 1e-12)
+    @test PO.RRM(Float32.(x), 0.05f0, 0.9f0, pweights([1.0f-20, 1.0f0])) ≈ -0.01f0
+    @test isapprox(PO.RRM(big.(x), big(0.05), big(0.3), pweights(big.([1e-200, 1e200]))),
+                   _rlvar2_3171(big.(x), 0.05, 0.3, big.([1e-200, 1e200])); rtol = 1e-30)
+    for k in (0.05, 0.3, 0.7, 0.99), pl in (1e-3, 1e-60, 1e-150, 1e-300)
+        @test isapprox(PO.RRM(x, 0.05, k, pweights([pl, 1.0])),
+                       _rlvar2_3171(x, 0.05, k, [pl, 1]); rtol = 1e-12)
+    end
+    for k in (0.05f0, 0.3f0, 0.7f0, 0.99f0), pl in (1.0f-3, 1.0f-15, 1.0f-37)
+        v = PO.RRM(Float32.(x), 0.05f0, k, pweights([pl, 1.0f0]))
+        @test v isa Float32
+        @test isapprox(v, _rlvar2_3171(Float32.(x), 0.05f0, k, [pl, 1]); rtol = 1e-4)
+    end
+    # A sample beside the crash. The same sample in `BigFloat` is the reference.
+    rng = StableRNG(3179)
+    for m in (2, 29), k in (0.1, 0.5, 0.95), a in (0.05, 0.5), pl in (1e-90, 1e-200)
+        y = [-0.12; 0.01 .* randn(rng, m)]
+        wy = pweights([pl; rand(rng, m) .+ 0.1])
+        q = PO.RRM_worst_case(y, a, k, wy)
+        qb = PO.RRM_worst_case(big.(y), big(a), big(k), pweights(big.(wy)))
+        @test isapprox(PO.RRM(y, a, k, wy), -dot(qb, y); atol = 1e-14)
+        @test isapprox(q, qb; rtol = 1e-10) && isapprox(sum(q), 1)
+    end
+    # Equal probabilities, where the levels start at the largest loss as before.
+    for n in (3, 40), k in (0.01, 0.3, 0.95), a in (0.4, 0.6, 1 - 1e-6)
+        y = 0.01 .* randn(rng, n)
+        @test isapprox(PO.RRM(y, a, k), PO.RRM(big.(y), big(a), big(k)); atol = 1e-15)
+    end
+    # The relativistic range and drawdown read the same search.
+    y = [-0.12, 0.01, -0.02, 0.015, 0.2]
+    wy = pweights([1e-200, 0.3, 0.3, 0.4, 1e-200])
+    r = RelativisticValueatRiskRange(; alpha = 0.05, beta = 0.1, w = wy)
+    @test isapprox(r(y), PO.RRM(y, 0.05, 0.3, wy) + PO.RRM(-y, 0.1, 0.3, wy); rtol = 1e-14)
+    @test isfinite(RelativisticDrawdownatRisk(; w = wy)(y))
+end
+
+@testset "The level of a tail measure on the finite losses" begin
+    # Ten probabilities of 0.1 round by at most a few units, and a level above one by more is
+    # no rounding.
+    p = fill(0.1, 10)
+    @test PO.finite_loss_level(0.5, 0.4, p) == 0.5
+    @test PO.finite_loss_level(1.0, 0.8, p) == 1.0
+    @test PO.finite_loss_level(0.8 / sum(p[1:8]), 0.8, p) == 1.0
+    @test isnothing(PO.finite_loss_level(1.01, 0.808, p))
+end

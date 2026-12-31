@@ -2535,6 +2535,35 @@ end
                         -0.0025; rtol = 1e-12))
     @test PO.RRM_worst_case(xg, 0.8, 0.3) == [0.25, 0.25, 0.0, 0.25, 0.25]
     @test PO.PRM_worst_case(xg, 1.0 * sqrt(0.8), 2.0) ≈ [0.25, 0.25, 0.0, 0.25, 0.25]
+    # Eight probabilities of 0.1 sum to 0.7999999999999999, below the level 0.8. The level that
+    # the finite losses take is one, so the measure is their mean and not -Inf (#3150).
+    xs = [0.01 .* (1:8); Inf; Inf]
+    qs = [fill(0.125, 8); 0.0; 0.0]
+    for (y, w) in ((xs, nothing), (xs, pweights(fill(3.0, 10))),
+                   (Float32.(xs), pweights(fill(3.0f0, 10))), (xs, pweights(fill(3.0f0, 10))))
+        # The rounding of the sum can also leave the level under one. The distribution then
+        # moves by the square root of the difference.
+        tol = sqrt(22 * eps(isnothing(w) ? Float64 : eltype(w))) / 4
+        @test all(isapprox.((PO.ERM(y, 0.8, w), PO.RRM(y, 0.8, 0.3, w),
+                             PO.PRM(y, sqrt(0.8), 2.0, w)), -0.045; atol = tol))
+        @test all(q -> isapprox(q, qs; atol = tol),
+                  (PO.ERM_worst_case(y, 0.8, w), PO.RRM_worst_case(y, 0.8, 0.3, w),
+                   PO.PRM_worst_case(y, sqrt(0.8), 2.0, w)))
+        # A level that is above the sum by more than its rounding still gives -Inf.
+        @test all(==(-Inf),
+                  (PO.ERM(y, 0.81, w), PO.RRM(y, 0.81, 0.3, w),
+                   PO.PRM(y, sqrt(0.81), 2.0, w)))
+        @test all(isnothing,
+                  (PO.ERM_worst_case(y, 0.81, w), PO.RRM_worst_case(y, 0.81, 0.3, w),
+                   PO.PRM_worst_case(y, sqrt(0.81), 2.0, w)))
+    end
+    # The level equal to the share of the finite losses, at each size of the sample.
+    for T in 2:60, k in 1:(T - 1)
+        xk = [0.001 .* (1:k); fill(Inf, T - k)]
+        m = -0.001 * (k + 1) / 2
+        @test all(v -> isapprox(v, m; atol = 1e-8),
+                  (PO.ERM(xk, k / T), PO.RRM(xk, k / T, 0.3), PO.PRM(xk, sqrt(k / T), 2.0)))
+    end
     # Every loss -Inf: the measure is the largest loss, at every level.
     @test all(==(-Inf), vals(fill(Inf, 3), 0.5))
     @test all(==(fill(1 / 3, 3)), dists(fill(Inf, 3), 0.5))
