@@ -32,7 +32,7 @@ ep_newton_objective
 ep_neighbour_losses
 ep_newton_descent
 ep_view_miss
-ep_inner_tolerance
+ep_search_error
 ep_search_tolerance
 ep_cvar_attempt!
 ```

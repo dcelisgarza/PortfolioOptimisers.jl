@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.6"
 julia_syntax = "1.0.2"
-commit = "75265b1d92"
+commit = "28deaa7788"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 144 }
@@ -313,7 +313,7 @@ commit = "75265b1d92"
 "src/10_Prior/06_EntropyPooling/03_EntropyPoolingPrior_a.jl" = { code = 488 }
 "src/10_Prior/06_EntropyPooling/03_EntropyPoolingPrior_b.jl" = { code = 477 }
 "src/10_Prior/06_EntropyPooling/03_EntropyPoolingPrior_c.jl" = { code = 493 }
-"src/10_Prior/06_EntropyPooling/04_ConditionalValueatRiskViewSearch.jl" = { code = 398 }
+"src/10_Prior/06_EntropyPooling/04_ConditionalValueatRiskViewSearch.jl" = { code = 397 }
 "src/10_Prior/07_OpinionPoolingPrior.jl" = { code = 203 }
 "src/10_Prior/08_HighOrderFactorPriorEstimator.jl" = { code = 329 }
 "src/10_Prior/09_AssetPanelEstimators.jl" = { code = 406 }

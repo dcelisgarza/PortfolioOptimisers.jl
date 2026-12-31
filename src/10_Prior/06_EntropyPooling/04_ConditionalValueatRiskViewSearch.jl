@@ -1020,39 +1020,15 @@ function ep_view_miss(cvv::ConditionalValueatRiskViewSearch, pw::ScenarioProbabi
     return maximum(abs, cvars .- cvv.B)
 end
 """
-$(DocStringExtensions.TYPEDSIGNATURES)
+    ep_search_error(d_opt, X::MatNum)
 
-Return the largest miss that the inner solve of a search leaves in a view, in units of the worst loss of the asset.
+Return the largest miss that a search itself leaves when it works, in units of the worst loss of the asset.
 
-The solve meets each row, and the sum of the probabilities over ``\\sqrt{T}``, to about ``\\sqrt{\\varepsilon}``. The view reads the probabilities over their sum, so it can miss by about ``\\sqrt{T \\varepsilon}``. The solve runs in the type of ``\\sqrt{T}``, also for `Float32` returns, so ``\\varepsilon`` is the machine epsilon of `Float64`.
-
-# Arguments
-
-  - `X`: Returns of the searched views, observations by views.
-
-# Returns
-
-  - `tol::Number`: Largest miss of a view.
-
-# Related
-
-  - [`ep_search_tolerance`](@ref)
-  - [`entropy_pooling`](@ref)
-"""
-function ep_inner_tolerance(X::MatNum)
-    root = sqrt(size(X, 1))
-    return root * sqrt(eps(typeof(root)))
-end
-"""
-    ep_search_tolerance(d_opt, X::MatNum)
-
-Return the largest miss that a search leaves when it works, in units of the worst loss of the asset.
-
-[`InfeasibleViewRefusal`](@ref) and [`TargetLineFallback`](@ref) use it for a `tol` of `nothing`. It is the miss that the search leaves plus that of its inner solve, from [`ep_inner_tolerance`](@ref).
+The error of the inner solve is not a part of it. [`ep_search_tolerance`](@ref) adds that one.
 
 # Arguments
 
-  - `d_opt`: Search of the views. The search itself leaves:
+  - `d_opt`: Search of the views. It leaves:
 
       + `::ConditionalValueatRiskNewtonEntropyPooling`: Its `tol`, or ``\\sqrt{\\varepsilon}`` of the returns when that is `nothing`.
       + `::ConditionalValueatRiskEntropyPooling`: Nothing that a view shows, because the root is exact to the rounding of its type.
@@ -1062,22 +1038,48 @@ Return the largest miss that a search leaves when it works, in units of the wors
 
 # Returns
 
+  - `err::Number`: Largest miss that the search leaves.
+
+# Related
+
+  - [`ep_search_tolerance`](@ref)
+"""
+function ep_search_error(d_opt::ConditionalValueatRiskNewtonEntropyPooling, X::MatNum)
+    return @something(d_opt.tol, sqrt(eps(eltype(X))))
+end
+function ep_search_error(::ConditionalValueatRiskEntropyPooling, X::MatNum)
+    return zero(eltype(X))
+end
+function ep_search_error(::OptimEntropyPooling, X::MatNum)
+    return cbrt(eps(typeof(sqrt(size(X, 1)))))
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the largest miss that a search and its inner solve leave when they work, in units of the worst loss of the asset.
+
+[`InfeasibleViewRefusal`](@ref) and [`TargetLineFallback`](@ref) use it for a `tol` of `nothing`. It is the error of the search, from [`ep_search_error`](@ref), plus that of the inner solve.
+
+The inner solve meets each row, and the sum of the probabilities over ``\\sqrt{T}``, to about ``\\sqrt{\\varepsilon}``. The view reads the probabilities over their sum, so it can miss by about ``\\sqrt{T \\varepsilon}``. The solve runs in the type of ``\\sqrt{T}``, also for `Float32` returns, so ``\\varepsilon`` is the machine epsilon of `Float64`.
+
+# Arguments
+
+  - `d_opt`: Search of the views.
+  - `X`: Returns of the searched views, observations by views.
+
+# Returns
+
   - `tol::Number`: Largest miss at which a view holds.
 
 # Related
 
+  - [`ep_search_error`](@ref)
   - [`ep_view_miss`](@ref)
   - [`ep_cvar_posterior!`](@ref)
 """
-function ep_search_tolerance(d_opt::ConditionalValueatRiskNewtonEntropyPooling, X::MatNum)
-    return @something(d_opt.tol, sqrt(eps(eltype(X)))) + ep_inner_tolerance(X)
-end
-function ep_search_tolerance(::ConditionalValueatRiskEntropyPooling, X::MatNum)
-    return ep_inner_tolerance(X)
-end
-function ep_search_tolerance(::OptimEntropyPooling, X::MatNum)
-    tol = ep_inner_tolerance(X)
-    return cbrt(eps(typeof(tol))) + tol
+function ep_search_tolerance(d_opt, X::MatNum)
+    root = sqrt(size(X, 1))
+    return ep_search_error(d_opt, X) + root * sqrt(eps(typeof(root)))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

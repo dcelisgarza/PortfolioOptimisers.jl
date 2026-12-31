@@ -488,7 +488,7 @@ function ep_dual_problem(w::VecNum, epc::AbstractDict, slack_pen::Number)
             throw(KeyError("Unknown key $(key) in epc."))
         end
         push!(wbs, repeat([lo hi], s))
-        append!(unit, fill(maximum(v -> eps(typeof(float(zero(eltype(v))))), val), s))
+        append!(unit, fill(maximum(v -> eps(inv(one(eltype(v)))), val), s))
     end
     A, B, wb = reduce(vcat, first.(blocks)), reduce(vcat, last.(blocks)), reduce(vcat, wbs)
     #! `wb` bounds a `:feq` dual variable by `slack_pen`, and the constructor admits any
