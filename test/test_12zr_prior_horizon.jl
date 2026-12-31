@@ -276,6 +276,18 @@ end
     @test all(isnan, pr.mu) && all(isnan, pr.sigma) && pr.horizon == h
 end
 
+@testset "A compounded covariance with no square root gives the `NaN` estimate" begin
+    # With one factor and no residual block, the asset covariance has rank one. A fractional
+    # horizon takes an elementwise power of it, which is not positive semidefinite. With no
+    # repair, the smallest eigenvalue is far below the tolerance of the square root.
+    f = PHF[:, 1:1]
+    x = f * transpose(PHB[:, 1]) .+ 0.012 .* randn(StableRNG(3), PHT, PHN)
+    pr = prior(ph_fp(0.5; rsd = false, mp = MatrixProcessing(; pdm = nothing)), x, f)
+    @test all(isnan, pr.mu) && all(isnan, pr.sigma) && pr.horizon == 0.5
+    q = prior(ph_fp(0.5; rsd = false), x, f)
+    @test all(isfinite, q.mu) && all(isfinite, q.sigma) && q.horizon == 0.5
+end
+
 @testset "The augmented prior refuses two horizons" begin
     pe = AugmentedBlackLittermanPrior(; a_pe = ph_emp(21), f_pe = ph_emp(5), sets = ph_sets,
                                       a_views = ph_aview(21), f_views = ph_view(5))
@@ -311,6 +323,11 @@ end
     p32 = prior(ph_fp(21), Float32.(PHX), Float32.(PHF))
     @test eltype(p32.mu) == Float32 && eltype(p32.sigma) == Float32
     @test isapprox(p32.sigma, prior(ph_fp(21), PHX, PHF).sigma; rtol = 1e-2)
+    # The lift refuses an asset moment that does not compound, and the prior passes the error
+    # on. It gives no `NaN` estimate for it. The mean of the first asset is near -1.5.
+    X = copy(PHX)
+    X[:, 1] .-= 1.5
+    @test_throws DomainError prior(ph_fp(21), X, PHF)
 end
 
 @testset "An estimate that prices no asset states its horizon" begin
