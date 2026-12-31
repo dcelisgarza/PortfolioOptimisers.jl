@@ -5558,3 +5558,19 @@ The variable of the search of an [`OptimEntropyPooling`](@ref) in `dm_opt` is no
 **A horizon that has no value gives the `NaN` estimate.** Over a very long horizon a moment can be larger than the largest number of its type. `EmpiricalPrior` gave `Inf` with no message, and now it warns and prices no asset, so a solve runs its fallback chain. A view that moves a mean over the horizon to a loss of the whole investment does the same in a `FactorPrior`. A `BayesianBlackLittermanPrior` and an `AugmentedBlackLittermanPrior` raise a `SingularFitError` in this case, and a solve over them runs its fallback chain too.
 
 **A factor attribution of a prior with a horizon describes one period.** Compounding is not additive, so the parts of a variance over `h` periods have no sum. `factor_attribution(w, pr)` takes the moments of `pr` to one period, and `ppy` scales the answer as before. The share of the residual no longer goes to zero with the horizon.
+
+## From v0.88.0 to v0.88.1
+
+### [The purge of a combinatorial cross-validation](@id migration-next-combinatorial-purge)
+
+**A purge that empties a training set now raises.** A training fold between two test folds loses the purge on both sides. With more test folds than training folds, a split can hold only such folds. Before, `split` checked the purge of one side alone. With 252 rows, the call below gave 21 of 45 splits an empty training set.
+
+```julia
+cv = CombinatorialCrossValidation(; n_folds = 10, n_test_folds = 8, purged_size = 10,
+                                  embargo_size = 5)
+split(cv, rd)
+```
+
+Now `split` raises a `DomainError` that names the two sizes. When `n_test_folds` is more than half of `n_folds`, keep `2 * purged_size + embargo_size` below `div(T, n_folds)`. Give a smaller purge, fewer folds, or fewer test folds. A scheme with no empty training set does not change.
+
+**`optimal_number_folds` can return another pair.** Before, it could return as many test folds as folds, or one fold more than the rows. The constructor or `split` refuses such a pair. Now each answer is a pair that `split` accepts, and every other answer stays the same. The new keywords `purged_size` and `embargo_size` state the purge of the scheme. The training size that the search compares with the target is then the size after the purge.
