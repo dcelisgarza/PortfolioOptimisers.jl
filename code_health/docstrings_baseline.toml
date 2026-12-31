@@ -102,7 +102,7 @@ commit = "b0bd54d7d67"
 "src/05_Moments/18_Coskewness.jl" = { long_sentence = 4, long_paragraph = 2, so_opener = 4, rationale = 1, private_word = 3, words = 2957 }
 "src/05_Moments/19_Cokurtosis.jl" = { long_sentence = 1, so_opener = 3, rationale = 1, words = 1442 }
 "src/05_Moments/20_Base_Regression.jl" = { long_sentence = 39, long_paragraph = 2, so_opener = 12, rationale = 2, history = 1, notjust = 1, summary_long = 1, words = 10579 }
-"src/05_Moments/21_TimeSeriesRegression/01_StepwiseRegression.jl" = { long_sentence = 38, long_paragraph = 2, so_opener = 12, unknown_section = 1, words = 5809 }
+"src/05_Moments/21_TimeSeriesRegression/01_StepwiseRegression.jl" = { long_sentence = 37, long_paragraph = 2, so_opener = 12, unknown_section = 1, words = 6313 }
 "src/05_Moments/21_TimeSeriesRegression/02_DimensionReductionRegression.jl" = { long_sentence = 10, long_paragraph = 3, so_opener = 11, rationale = 1, summary_link = 1, summary_long = 1, unknown_section = 1, words = 4063 }
 "src/05_Moments/22_ImpliedVolatility.jl" = { long_sentence = 5, so_opener = 12, rationale = 2, private_word = 1, summary_long = 2, words = 5408 }
 "src/05_Moments/23_CorrelationCovariance.jl" = { private_word = 1, words = 450 }
