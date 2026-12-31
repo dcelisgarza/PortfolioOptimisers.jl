@@ -53,7 +53,8 @@ member a coefficient of zero, as the factor regression does.
         spanned = [prior(est(d; rfe = gap, lambda = 0.0), rd) for d in drops]
         for p in spanned
             @test p.f_pr.mu ≈ spanned[1].f_pr.mu atol = 1e-15
-            @test iszero(p.f_pr.mu[2])
+            # Zero to rounding: the family states the return of its dropped member as a sum.
+            @test abs(p.f_pr.mu[2]) < 1e-17
             @test p.f_pr.mu ≈ [0.00355, 0, -0.00155, 0.00045] atol = 5e-6
             # The zero-sum condition of the last row holds over the two members that are seen.
             w = [sum(p.rr.bw[end, industry .== k]) for k in names]
@@ -82,7 +83,7 @@ member a coefficient of zero, as the factor regression does.
                     @test p.mu ≈ ps[1].mu rtol = 1e-10
                 end
                 if !isempty(kw)
-                    @test iszero(ps[1].f_pr.mu[findfirst(==(closed), names) + 1])
+                    @test abs(ps[1].f_pr.mu[findfirst(==(closed), names) + 1]) < 1e-17
                 end
             end
         end

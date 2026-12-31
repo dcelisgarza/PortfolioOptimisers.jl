@@ -259,11 +259,9 @@ end
         F = PO.cross_sectional_qr(A, nothing)
         r = PO.cross_sectional_rank(A; F = F)
         @test r == 3
-        @test PO.cross_sectional_kept_columns(A, r; F = F) ==
-              PO.cross_sectional_kept_columns(A, r)
         @test_throws ArgumentError PO.assert_cross_sectional_rank(A, 7; F = F)
         fit = PO.cross_sectional_solve(DependentColumnDrop(), A, y, 1)
-        keep = PO.cross_sectional_kept_columns(A, r)
+        keep = PO.cross_sectional_kept_columns(F, r)
         @test fit.f[keep] ≈ A[:, keep] \ y rtol = 1e-13
         @test all(iszero, fit.f[setdiff(1:4, keep)])
     end
@@ -585,7 +583,7 @@ end
         end
         # A dependent pair beside a column in small units. The norm of the answer reads the
         # units of the caller, so it is the pseudo-inverse of the design at rank three, and
-        # every reader takes that rank. The bound is the ratio of the units times the epsilon.
+        # every reader takes that rank.
         rng = StableRNG(31920)
         A = hcat(ones(60), Float64.(mod1.(1:60, 2) .== 1), Float64.(mod1.(1:60, 2) .== 2),
                  1e6 .* randn(rng, 60))
@@ -599,11 +597,11 @@ end
         fb = [g[1], g[2], 0, g[3]] .- z .* (g[1] - g[2]) ./ 3
         for alg in (PseudoInverseFallback(), UncheckedSolve(), NormalEquationsSolve())
             fit = PO.cross_sectional_solve(alg, D, yw, 1)
-            @test fit.f ≈ fb rtol = 1e-9
+            @test fit.f ≈ fb rtol = 1e-13
             @test fit.edof == 57
         end
         @test PO.cross_sectional_coefficients(CrossSectionalTargetRegression(), A, y, w,
-                                              1).f ≈ fb rtol = 1e-9
+                                              1).f ≈ fb rtol = 1e-13
         B = reshape(A, 60, 4, 1)
         @test PO.cross_sectional_score_regressors(nothing, B, permutedims(w)) == [3]
         # The dependent factors are not identified, in the design and in its Gram matrix, and
@@ -622,7 +620,7 @@ end
             Dk = hcat(scales[1] .* x, scales[2] .* x, 1e-3 .* randn(rng, 40), zeros(40))
             F = PO.cross_sectional_qr(Dk, nothing)
             @test PO.cross_sectional_rank(Dk; F = F) == 2
-            @test PO.cross_sectional_kept_columns(Dk, 2; F = F) == [3 - dropped, 3]
+            @test PO.cross_sectional_kept_columns(F, 2) == [3 - dropped, 3]
             fd = PO.cross_sectional_solve(DependentColumnDrop(), Dk, x, 1).f
             @test fd[3 - dropped] ≈ 1 / scales[3 - dropped] && fd[dropped] == 0
         end
@@ -631,8 +629,68 @@ end
         A = Float64[k == 1 || mod1(i, 2) == k - 1 for i in 1:1000, k in 1:3]
         for t in 1:40
             Dt = A .* sqrt.(exp.(randn(rng, 1000)))
-            @test PO.cross_sectional_kept_columns(Dt, 2) == [1, 2]
+            Ft = PO.cross_sectional_qr(Dt, nothing)
+            @test PO.cross_sectional_kept_columns(Ft, 2) == [1, 2]
         end
+        # On a design of lower rank, the rounding of a column in large units must not reach the
+        # factor in small units. `x` and `2x` share one coefficient, and `z` has its own. The
+        # kept columns hold on a cross-section of two assets too, whose triangular factor has
+        # no row for the rounding.
+        for (Tv, tol) in ((Float64, 1e-11), (Float32, 1e-3)),
+            u in (1e-30, 1e-17, 1e-8, 1e8, 1e17, 1e30), n in (2, 60)
+
+            Tv(u)^2 > 0 || continue
+            rng = StableRNG(31921)
+            for _ in 1:20
+                x = randn(rng, Tv, n) .+ 1
+                z = randn(rng, Tv, n)
+                y = randn(rng, Tv, n)
+                Du = hcat(x, 2 .* x, Tv(u) .* z)
+                F = PO.cross_sectional_qr(Du, nothing)
+                @test PO.cross_sectional_rank(Du; F = F) == 2
+                @test PO.cross_sectional_kept_columns(F, 2) == [2, 3]
+                if n > 2
+                    g = big.(hcat(x, Du[:, 3])) \ big.(y)
+                    fu = [g[1] / 5, 2 * g[1] / 5, g[2]]
+                    @test relerr(PO.cross_sectional_solve(PseudoInverseFallback(), Du, y,
+                                                          1).f, fu) < tol
+                    M, N = PO.cross_sectional_coefficient_map(F, 2)
+                    Q1 = F.qr.Q * Matrix{Tv}(I, n, 2)
+                    @test relerr(M * (Q1' * y), fu) < tol
+                    @test abs.(N) ≈ [2, 1, 0] ./ sqrt(Tv(5))
+                end
+            end
+        end
+    end
+
+    @testset "An intercept spans a factor with one exposure (#3192)" begin
+        # The centred column is rounding, and at unit norm it is a column as any other. The
+        # intercept holds its return, so the fit gives it zero and counts no parameter.
+        rng = StableRNG(31922)
+        n, S = 50, 40
+        for Tv in (Float64, Float32)
+            Zi = Tv.(randn(rng, n, 2, S))
+            Zi[:, 1, :] .= Tv(0.7)
+            Xi = Tv.(0.02 .+ 0.01 .* randn(rng, S, n))
+            Wi = Tv.(exp.(randn(rng, S, n)))
+            for solve in (PseudoInverseFallback(), DependentColumnDrop()),
+                mk in (CrossSectionalLinearRegression, CrossSectionalTargetRegression)
+
+                cre = mk(; solve = solve, intercept = true)
+                csr = cross_sectional_regression(cre, Zi, Xi, Wi)
+                one_factor = cross_sectional_regression(cre, Zi[:, 2:2, :], Xi, Wi)
+                @test all(iszero, csr.f[:, 1])
+                @test csr.f[:, 2] ≈ one_factor.f[:, 1]
+                @test csr.b ≈ one_factor.b
+                @test all(==(n - 2), csr.edof)
+            end
+        end
+        # A small spread around a large level is an exposure, not rounding.
+        A = 1.0e6 .+ [1.0e-3 0.0; 2.0e-3 0.0; 3.0e-3 0.0]
+        Ac = PO.cross_sectional_centre!(similar(A), A, [1.0e6 + 2.0e-3, 1.0e6])
+        @test Ac[:, 1] ≈ [-1.0e-3, 0.0, 1.0e-3] atol = 1e-9
+        @test all(iszero, Ac[:, 2])
+        @test isempty(PO.cross_sectional_centre!(zeros(0, 2), zeros(0, 2), zeros(2)))
     end
 
     @testset "The coefficient of determination is the weighted formula" begin

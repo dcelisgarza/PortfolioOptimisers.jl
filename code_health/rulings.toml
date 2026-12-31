@@ -1174,10 +1174,10 @@ message = "local variable `τ` may be undefined"
 count = 1
 rationale = "a-form-its-package-recommends"
 
-# The norm of a column of the scaled design (#3192) is `LinearAlgebra.norm(q)`, the documented form,
-# on a view of a column. Only the run that loads Plots reports it, inside the machinery of
-# LinearAlgebra, which reads the entries of the vector with `iterate`. The running code passes a
-# vector with entries, so it iterates no `nothing`. Measured on 2026-12-30 with Julia 1.13.6.
+# `LinearAlgebra.qr!(Q, LinearAlgebra.ColumnNorm())` is the documented form of the pivoted QR, on
+# the scaled design (#3192). Only the run that loads Plots reports it, inside the generic kernel of
+# LinearAlgebra, which reads the entries of a vector with `iterate`. The running code passes a
+# matrix with entries, so it iterates no `nothing`. Measured on 2026-12-31 with Julia 1.13.6.
 [[dismissal]]
 file = "src/05_Moments/32_CrossSectionalFactorModel/13_CrossSectionalFactorisation.jl"
 kind = "MethodErrorReport"
