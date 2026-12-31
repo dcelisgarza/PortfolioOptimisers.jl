@@ -249,6 +249,19 @@ end
         @test isnothing(wi) || pr.w.values !== pe.w.values
     end
 end
+@testset "A tolerance below the rounding of the share ends the bisection" begin
+    # Two `Float32` shares above one half are 6e-8 apart, so their distance does not fall to `tol`.
+    X = cvar_panel(1; T = 60, rho = 0.98)
+    alphas = [0.1, 0.1]
+    c0 = cvars_of(X, alphas)
+    B = c0 .* [1.05, 0.95]
+    rule = TargetLineFallback(; tol = 1.0f-8)
+    pr = prior(view_prior(B, alphas; dm_opt = Newton(; max_iters = 20),
+                          on_infeasible = rule), X)
+    shares = (cvars_of(X, alphas, pr.w) .- c0) ./ (B .- c0)
+    @test isapprox(shares[1], shares[2]; atol = 1e-4)
+    @test 0.1 < shares[1] < 1
+end
 @testset "The line goes through values below zero" begin
     # The base values are below zero and the targets are not, so a goal is below zero too.
     X = cvar_panel(1; rho = 0.98) .+ 0.02
