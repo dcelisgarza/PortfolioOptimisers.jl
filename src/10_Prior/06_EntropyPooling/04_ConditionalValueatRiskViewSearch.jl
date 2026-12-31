@@ -663,7 +663,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the candidates of a later start of the search.
 
-The starts are a fixed sequence, so two equal calls give the same result. A search from one start can fail where a search from another start succeeds. The sequence reaches every loss below the target. When a view lowers its value beside a view that raises that of a similar asset, the value at risk can go far from that of the prior.
+The starts are a fixed sequence, so two equal calls give the same result. A search from one start can fail where a search from another start succeeds. The sequence reaches every loss below the target. One view can lower its value beside a view that raises that of a similar asset. The value at risk then goes far from that of the prior.
 
 # Mathematical definition
 
@@ -815,7 +815,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Return the positions of the views that lower the conditional value at risk of their asset at one candidate.
 
-A view that raises the value has a positive multiplier. It is then the inequality ``\\mathrm{CVaR} \\geq \\bar{c}``, which is a convex set. So the solution with no lowering view is the only one, and it has the smallest divergence.
+A view that raises the value has a positive multiplier. It is then the inequality ``\\mathrm{CVaR} \\geq \\bar{c}``, which is a convex set. The solution with no lowering view is thus the only one, and it has the smallest divergence.
 
 # Arguments
 
@@ -1056,7 +1056,7 @@ With a [`TargetLineFallback`](@ref):
 
  1. Search, and return the posterior when it meets every view. This step gives the same posterior as the other rule.
  2. Solve `epc` with no searched view, and read the conditional value at risk of each asset, `base`.
- 3. Find the largest share of the way from `base` to the targets at which the search meets every goal, by bisection until the share moves by at most `tol`. The search is not a proof, so a larger share can hold where the search found no posterior.
+ 3. Find by bisection the largest share of the way from `base` to the targets at which the search meets every goal. Stop when the share is known to `tol`. The search is not a proof, so a larger share can hold where the search found no posterior.
  4. Warn with the share, and with the value that each view reached and its target, in the unit of the returns. Return the posterior at the share.
 
 # Arguments

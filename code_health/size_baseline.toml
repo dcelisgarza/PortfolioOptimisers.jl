@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.6"
 julia_syntax = "1.0.2"
-commit = "97aac5ac8a"
+commit = "dc9c31c185"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 144 }
@@ -303,17 +303,17 @@ commit = "97aac5ac8a"
 "src/10_Prior/05_BlackLitterman/03_BayesianBlackLittermanPrior.jl" = { code = 151 }
 "src/10_Prior/05_BlackLitterman/04_FactorBlackLittermanPrior.jl" = { code = 155 }
 "src/10_Prior/05_BlackLitterman/05_AugmentedBlackLittermanPrior.jl" = { code = 229 }
-"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/01_EntropyPoolingAlgorithms.jl" = { code = 132 }
+"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/01_EntropyPoolingAlgorithms.jl" = { code = 141 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/02_EntropyPoolingMeanViews.jl" = { code = 273 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/03_EntropyPoolingViewTypes.jl" = { code = 193 }
-"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/04_EntropyPoolingSolvers.jl" = { code = 273 }
+"src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/04_EntropyPoolingSolvers.jl" = { code = 269 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/05_EntropyPoolingMomentViews.jl" = { code = 394 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/06_EntropyPoolingTailViewSolve.jl" = { code = 195 }
 "src/10_Prior/06_EntropyPooling/02_MeucciEntropyPoolingPrior.jl" = { code = 405 }
 "src/10_Prior/06_EntropyPooling/03_EntropyPoolingPrior_a.jl" = { code = 488 }
 "src/10_Prior/06_EntropyPooling/03_EntropyPoolingPrior_b.jl" = { code = 477 }
 "src/10_Prior/06_EntropyPooling/03_EntropyPoolingPrior_c.jl" = { code = 493 }
-"src/10_Prior/06_EntropyPooling/04_ConditionalValueatRiskViewSearch.jl" = { code = 389 }
+"src/10_Prior/06_EntropyPooling/04_ConditionalValueatRiskViewSearch.jl" = { code = 384 }
 "src/10_Prior/07_OpinionPoolingPrior.jl" = { code = 203 }
 "src/10_Prior/08_HighOrderFactorPriorEstimator.jl" = { code = 329 }
 "src/10_Prior/09_AssetPanelEstimators.jl" = { code = 406 }

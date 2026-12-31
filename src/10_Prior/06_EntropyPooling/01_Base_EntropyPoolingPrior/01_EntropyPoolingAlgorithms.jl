@@ -560,11 +560,11 @@ ConditionalValueatRiskNewtonEntropyPooling
     """
     starts
     """
-    `max_halvings`: Largest number of times that the search halves a step whose posterior is farther from the views than the last one. After them, it takes the longest of these steps. A step that has no posterior is halved until it has one or no longer moves a candidate, and `max_iters` limits its solves.
+    `max_halvings`: Largest number of times that the search halves a step whose posterior is farther from the views than the last one. After them, it takes the longest of these steps. A step that has no posterior does not count here. The search halves it until it has one, or until it is too small to move a candidate. `max_iters` limits the solves of these steps.
     """
     max_halvings
     """
-    `neighbours`: Number of losses on each side of the value at risk that the search tries, for each view that lowers its conditional value at risk. It repeats this from each better solution, until no such loss gives a smaller divergence.
+    `neighbours`: Number of losses that the search tries on each side of the value at risk. It tries them for each view that lowers its conditional value at risk. It repeats this from each better solution, until no such loss gives a smaller divergence.
     """
     neighbours
     function ConditionalValueatRiskNewtonEntropyPooling(tol::Option{<:Number},
