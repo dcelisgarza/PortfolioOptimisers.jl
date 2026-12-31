@@ -5455,7 +5455,7 @@ A view whose target is between two observed losses gives the same numbers as bef
 
 **A regime-adjusted covariance can have another multiplier under `DependentColumnDrop`.** Under the default `regime_target = PortfolioTarget()`, the multiplier depends on the basis of the factor returns, and thus on the dropped factor. Write `regime_target = MahalanobisTarget()` in the covariance of `pe` for a multiplier that does not depend on it. It is one number when the fit drops the same factor at every observation, and the dropped member of a constrained family does not change it either. When the dropped factor changes with time, the multiplier can still differ.
 
-**`DependentColumnDrop` drops the later of two factors that tie.** Before, rounding chose one of them at each observation.
+**`DependentColumnDrop` drops the later of two factors that tie.** Before, rounding chose one of them at each observation. It also drops a factor that almost depends on the kept ones, where a large unit kept that factor before.
 
 **A holiday does not change a benchmark weight.** Before, a `CrossSectionalFactorPrior` gave a benchmark weight of zero to an asset with a missing return. Now an active asset with a missing return keeps the membership of its last row with a return. When every asset of an industry or a country had a holiday, the fit raised, or the factor returns of the next day were wrong. Now the next day has the factor returns of a panel with no gap. An exposure that reads the benchmark weights also moves, by a small amount, on a row with a missing return. To exclude an asset from the benchmark on its holiday, set the estimation mask to `false` at its last row with a return.
 

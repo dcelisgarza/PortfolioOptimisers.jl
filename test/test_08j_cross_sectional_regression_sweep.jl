@@ -664,10 +664,9 @@ end
     end
 
     @testset "The kept columns hold the rank when the units take an ill-conditioned pivot (#3192)" begin
-        # The order of the units takes columns that are almost dependent first. One projection
-        # for each step leaves enough rounding there to keep a dependent column on these designs.
-        for (seed, Tv) in
-            ((1597, Float32), (2561, Float32), (5217, Float64), (5932, Float32))
+        # A design of rank `r` in units far apart, whose second column can almost depend on the
+        # first one.
+        function pair_design(Tv, seed)
             rng = StableRNG(seed)
             K = rand(rng, 3:12)
             r = rand(rng, 1:(K - 1))
@@ -684,10 +683,123 @@ end
             Dk = hcat(Bk, Bk * C)[:, sortperm(rand(rng, K))]
             L = Tv == Float64 ? 20 : 12
             Dk .*= transpose(Tv(10) .^ rand(rng, rand(rng, Bool) ? ((-L):L) : (-1:1), K))
+            return Dk
+        end
+        # Columns in large units that each almost depend on the ones before it, and columns in
+        # small units that span the same space.
+        function chain_design(Tv, seed)
+            rng = StableRNG(seed)
+            r = rand(rng, 3:6)
+            m = rand(rng, 1:3)
+            n = rand(rng, (2 * r + 1, 60))
+            Zk = randn(rng, Tv, n, r)
+            Xk = copy(Zk)
+            for j in 2:r
+                Xk[:, j] = Zk[:, 1:(j - 1)] * randn(rng, Tv, j - 1) .+
+                           Tv(10)^(-(Tv == Float64 ? 8 : 3.5) * rand(rng)) .* Zk[:, j]
+            end
+            Dk = hcat(Xk, Zk[:, 2:end], Zk * randn(rng, Tv, r, m))
+            L = Tv == Float64 ? 20 : 12
+            u = Tv(10) .^
+                vcat(sort(rand(rng, 0:L, r); rev = true), rand(rng, (-L):0, r - 1),
+                     rand(rng, (-L):0, m))
+            return (Dk .* transpose(u))[:, sortperm(rand(rng, size(Dk, 2)))]
+        end
+        # Another order of the rows and other last bits stand in for another CPU.
+        function perturbed(D, seed, k)
+            rng = StableRNG(10^6 * k + seed)
+            P = D .* (1 .+ rand(rng, -2:2, size(D)) .* eps(eltype(D)))
+            return iszero(k) ? D : P[sortperm(rand(rng, size(D, 1))), :]
+        end
+        # The bound of the pivot is the geometric mean of the tolerance and of the last pivot.
+        # A kept set with a dependent column has a smallest singular value of at most 0.007 of
+        # it on these designs, and the kept sets have at least 1.9 times it.
+        for (design, Tv, seeds) in ((pair_design, Float64, (2455, 5217, 5423, 8456)),
+                                    (pair_design, Float32,
+                                     (1359, 1597, 1743, 2561, 2791, 2893, 3117, 5932, 6194, 7320, 8239, 8240, 8249)), (chain_design, Float64, (22, 65, 69, 83, 84, 107)),
+                                    (chain_design, Float32, (1, 91, 156))), seed in seeds,
+            k in 0:4
+
+            Dk = perturbed(design(Tv, seed), seed, k)
             F = PO.cross_sectional_qr(Dk, nothing)
-            @test PO.cross_sectional_rank(Dk; F = F) == r
+            r = PO.cross_sectional_rank(Dk; F = F)
+            @test r < size(Dk, 2)
             keep = PO.cross_sectional_kept_columns(F, r)
-            @test svdvals((Dk ./ transpose(F.norms))[:, keep])[end] > 1e-7
+            @test length(keep) == r && allunique(keep)
+            bound = sqrt(PO.cross_sectional_rank_tolerance(F) * abs(F.qr.factors[r, r]))
+            @test svdvals(Float64.(Dk[:, keep] ./ transpose(F.norms[keep])))[end] >
+                  bound / 8
+        end
+        # A design of rank zero keeps no column.
+        @test isempty(PO.cross_sectional_kept_columns(PO.cross_sectional_qr(zeros(4, 2),
+                                                                            nothing), 0))
+        # An entry of the combination that is zero in exact arithmetic holds the rounding of the
+        # solve, and a column in large units multiplies it. The fitted values moved by 1e5 to 1e7
+        # epsilons when the test of that entry read the tolerance of the rank alone.
+        for seed in (1359, 1597, 2893), k in 0:4
+            Dk = perturbed(pair_design(Float32, seed), seed, k)
+            F = PO.cross_sectional_qr(Dk, nothing)
+            r = PO.cross_sectional_rank(Dk; F = F)
+            y = randn(StableRNG(seed), Float32, size(Dk, 1))
+            Q1 = F.qr.Q * Matrix{Float32}(I, size(Dk, 1), r)
+            c = Q1' * y
+            for f in (PO.cross_sectional_minimum_norm(F, r, c),
+                      PO.cross_sectional_coefficient_map(F, r)[1] * c)
+                @test norm(big.(Dk) * f - big.(Q1) * c) < 1e4 * eps(Float32) * norm(y)
+            end
+        end
+    end
+
+    @testset "A column in large units that almost depends on a kept one is not kept (#3192)" begin
+        # The combination that gives that column has a large entry, so its answer of least norm
+        # takes the QR. The oracle is the pseudo-inverse of the exact factors in 256 bits. The
+        # part `e` of the column holds its digits to `eps / e`.
+        relerr(a, b) = maximum(abs.((a .- b) ./ b))
+        for (Tv, ub, uc, e) in ((Float64, 1e20, 1e16, 1e-9), (Float32, 1e10, 1e8, 1e-5)),
+            seed in 1:3
+
+            rng = StableRNG(seed)
+            a, z, y = (randn(rng, Tv, 40) for _ in 1:3)
+            Dk = hcat(Tv(ub) .* a, Tv(uc) .* (a .+ Tv(e) .* z), z)
+            F = PO.cross_sectional_qr(Dk, nothing)
+            @test PO.cross_sectional_rank(Dk; F = F) == 2
+            @test PO.cross_sectional_kept_columns(F, 2) == [1, 3]
+            combination = PO.cross_sectional_dependence(F, 2)[4]
+            @test !isnothing(PO.cross_sectional_combination_qr(combination))
+            @test isnothing(PO.cross_sectional_combination_qr(combination ./ Tv(uc)))
+            G = [big(Tv(ub)) big(Tv(uc)) 0; 0 big(Tv(uc))*Tv(e) 1]
+            fb = G' * ((G * G') \ (big.(hcat(a, z)) \ big.(y)))
+            tol = 10 * eps(Tv) / e
+            @test relerr(PO.cross_sectional_solve(PseudoInverseFallback(), Dk, y, 1).f,
+                         fb) < tol
+            M, N = PO.cross_sectional_coefficient_map(F, 2)
+            @test relerr(M * (F.qr.Q' * y)[1:2], fb) < tol
+            @test N' * N ≈ I
+            @test maximum(abs, (Dk ./ transpose(F.norms)) * (F.norms .* N)) <
+                  tol * maximum(F.norms .* abs.(N))
+        end
+    end
+
+    @testset "Two residuals that agree to their rounding tie at every order of the rows (#3192)" begin
+        # A market and industries. Each industry leaves the residual of the market at the last
+        # step, and a small residual holds more rounding. The pivot then took another industry
+        # in another order of the rows.
+        for (Tv, seeds) in ((Float64, (61, 559, 630, 1383, 1588, 1670, 2007, 2149)),
+                            (Float32, (1031, 1066, 1383, 1604, 2607, 2708, 3509, 3911))),
+            seed in seeds
+
+            rng = StableRNG(seed)
+            m = 3 + mod(seed, 8)
+            level = rand(rng, 1:m, 30)
+            Dk = Tv[k == 0 || level[i] == k for i in 1:30, k in 0:m] .*
+                 sqrt.(Tv.(exp.(2 .* randn(rng, 30))))
+            kept = map(1:5) do k
+                Dp = Dk[sortperm(rand(StableRNG(10^6 * k + seed), 30)), :]
+                F = PO.cross_sectional_qr(Dp, nothing)
+                return PO.cross_sectional_kept_columns(F,
+                                                       PO.cross_sectional_rank(Dp; F = F))
+            end
+            @test allequal(kept)
         end
     end
 

@@ -161,7 +161,7 @@ Solves the full-rank design directly, and drops the dependent columns of a rank-
 
 The member reads the rank `r` of the weighted design with [`cross_sectional_rank`](@ref). When `r` falls short of the factor count, it keeps the `r` columns that [`cross_sectional_kept_columns`](@ref) names, solves on them, and gives every other factor a return of zero. A design of rank zero gives zero to every factor. The answer is a basic solution, not the answer of least norm. Its fitted values and its residuals are those of [`PseudoInverseFallback`](@ref), and its factor returns are not. The pivot prefers the column of larger weighted norm, so which factor takes zero depends on the scale of the exposures and on the basis of a Factor Family.
 
-Of two columns that tie, the later factor takes zero. The factor prior of a [`CrossSectionalFactorPrior`](@ref) reads this zero as an observation, not as a gap. A factor that no asset of positive weight loads on stays a gap.
+A column that almost depends on the kept ones takes zero in every unit. Of two columns that tie, the later factor takes zero. The factor prior of a [`CrossSectionalFactorPrior`](@ref) reads this zero as an observation, not as a gap. A factor that no asset of positive weight loads on stays a gap.
 
 A constant exposure beside every level of a category depends on the levels in the same way at every observation. The mean of the fitted returns, and a covariance that is linear in the products of the factor returns, then equal those of [`PseudoInverseFallback`](@ref), whichever factor takes zero.
 
