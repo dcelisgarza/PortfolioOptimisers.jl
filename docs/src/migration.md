@@ -5490,9 +5490,10 @@ The book columns of [`forecast_evaluation_summary`](@ref), [`forecast_holding_pe
 
 #### Numbers that move with no error
 
-- **Two or more views** now hold within about `1e-7` of the worst loss of the asset, and most missed by `1e-5` before. When a view lowers the conditional value at risk, more than one posterior can meet it. The search now compares them, so the posterior can have a smaller divergence than before.
+- **Two or more views** now hold within about `1e-7` of the worst loss of the asset, and most missed by `1e-5` before. When a view lowers the conditional value at risk, more than one posterior can meet it. The search now compares them, so the posterior can have a smaller divergence than before. In a staged fit it also counts the penalty of the fixed rows.
 - **One view** moves by about the same small amount. It moves by more when the old search returned a posterior that was not the nearest one to the prior.
 - **Each other view of either entropy pooling prior** can move. Each row now has a norm of its own. Before, one norm divided the rows of a call, and a variance view on a bond beside one on a stock could miss by 24 %.
+- **An inequality view that the other views hold at equality** now holds within about `1e-8`. One example is `"A + B >= 0.0033"` beside `"A == 0.0012"` and `"B == 0.0021"`, and another is `"A >= 0.01"` beside `"A <= 0.01"`. Before, an [`OptimEntropyPooling`](@ref) could miss such views with no error, and a solve could take more than a second.
 - **A staged fit with views on more than two kinds of moment** moves by more. A later stage holds the moments of the earlier stages with a penalty of weight `slack_pen`, and that weight now applies to each row over its own norm. On 12 simulated panels with mean, variance and correlation views and the default `OptimEntropyPooling`, the variance views missed their targets by 1 % to 7 % before, and by at most 0.03 % now. The weights moved by at most 5 % in total. When the fixed moments and the views cannot all hold, the penalty shares the miss between the rows in another way than before.
 
 The old searches stay. For one view and for more views, they are:
@@ -5509,7 +5510,7 @@ MeucciEntropyPoolingPrior(; sets, cvar_views,
                                                                              x_abstol = 1e-4))))
 ```
 
-The rule of `on_infeasible` reads their posterior too. On 60 random sets of two or three views, this `dm_opt` missed a target by more than the default `tol` in 9, by up to 17 % of the worst loss. Such a set now raises.
+The rule of `on_infeasible` reads their posterior too. On 134 random sets of two or three views, this `dm_opt` missed a target by more than the default `tol` in 20, by up to 1.2 % of the worst loss. Such a set now raises.
 
 #### Calls that now raise
 
@@ -5520,7 +5521,7 @@ The rule of `on_infeasible` reads their posterior too. On 60 random sets of two 
   ```
 
   To accept a larger miss, for example with a loose `opt`, give the rule a tolerance, as a fraction of the worst loss: `InfeasibleViewRefusal(; tol = 1e-3)`.
-- **A view set of any family that no posterior meets** raises an `ErrorException` under an [`OptimEntropyPooling`](@ref) when a value of the dual proves it. Before, the solve ran on, and it could return a posterior with almost all of its mass on a few observations. This includes views that state one fact two times with rounded numbers, such as `"A == 0.0123"`, `"B == 0.0211"` and `"A + B == 0.0335"`. Remove the view that the others already give, or give the exact sum.
+- **A view set of any family that no posterior meets** raises an `ErrorException` under an [`OptimEntropyPooling`](@ref) when a value of the dual proves it. Before, the solve ran on, and it could return a posterior with almost all of its mass on a few observations. This includes views that state one fact two times with rounded numbers of the caller, such as `"A == 0.0123"`, `"B == 0.0211"` and `"A + B == 0.0335"`. Remove the view that the others already give, or give the exact sum. The rounding of `Float32` returns alone does not raise.
 
 #### The fields that limit the search
 
