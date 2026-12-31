@@ -276,7 +276,7 @@ The block of `pr` describes one period. An error of the mean over a horizon is t
 
 # Returns
 
-  - `rr::AbstractLoadingsRegressionResult`: The block, which is `rr` itself with no `horizon` or no `esigma`.
+  - `rr::AbstractLoadingsRegressionResult`: The block, which is `rr` itself with no `horizon`. A block with no `esigma` keeps none.
 
 # Related
 
@@ -290,31 +290,32 @@ function mean_error_block(::Nothing, ::AbstractPriorResult,
 end
 function mean_error_block(horizon::Number, pr::AbstractPriorResult,
                           rr::AbstractLoadingsRegressionResult)
-    if isnothing(rr.esigma)
-        return rr
-    end
     j = horizon_mean_slope(horizon, pr.mu)
     return rebuild_struct(rr, (; esigma = slope_scaled_covariance(rr.esigma, j)))
 end
 """
     slope_scaled_covariance(esigma::VecNum, j::VecNum) -> VecNum
     slope_scaled_covariance(esigma::MatNum, j::VecNum) -> MatNum
+    slope_scaled_covariance(esigma::Nothing, j::VecNum) -> Nothing
 
 Gives an idiosyncratic covariance over returns that are each multiplied by a slope.
 
 # Arguments
 
-  - `esigma`: The idiosyncratic variances, or the idiosyncratic covariance.
+  - `esigma`: The idiosyncratic variances, the idiosyncratic covariance, or `nothing`.
   - `j`: The slope of each asset.
 
 # Returns
 
-  - `esigma::VecNum_MatNum`: The covariance of the scaled returns, in the form of the input.
+  - `esigma::Option{<:VecNum_MatNum}`: The covariance of the scaled returns, in the form of the input.
 
 # Related
 
   - [`mean_error_block`](@ref)
 """
+function slope_scaled_covariance(::Nothing, ::VecNum)
+    return nothing
+end
 function slope_scaled_covariance(esigma::VecNum, j::VecNum)
     return j .^ 2 .* esigma
 end
@@ -354,7 +355,7 @@ Where:
 
 # Returns
 
-  - `rr::AbstractLoadingsRegressionResult`: The block, which is `rr` itself with no `horizon` or no `esigma`.
+  - `rr::AbstractLoadingsRegressionResult`: The block, which is `rr` itself with no `horizon`. A block with no `esigma` keeps none.
 
 # Related
 
@@ -369,9 +370,6 @@ function horizon_residual_block(::Nothing, ::AbstractPriorResult,
 end
 function horizon_residual_block(horizon::Number, pr::AbstractPriorResult,
                                 rr::AbstractLoadingsRegressionResult)
-    if isnothing(rr.esigma)
-        return rr
-    end
     mu, sigma = one_period_moments(pr)
     esigma = compounded_residual(rr.esigma, mu, sigma, horizon)
     return rebuild_struct(rr, (; esigma = esigma))
@@ -379,6 +377,8 @@ end
 """
     compounded_residual(esigma::VecNum, mu::VecNum, sigma::MatNum, horizon::Number) -> VecNum
     compounded_residual(esigma::MatNum, mu::VecNum, sigma::MatNum, horizon::Number) -> MatNum
+    compounded_residual(esigma::Nothing, mu::VecNum, sigma::MatNum,
+                        horizon::Number) -> Nothing
 
 Gives the part of a compounded covariance that a one-period residual covariance adds.
 
@@ -386,20 +386,23 @@ The entry of an asset pair with no residual covariance is zero. The method for a
 
 # Arguments
 
-  - `esigma`: The one-period idiosyncratic variances, or the one-period idiosyncratic covariance.
+  - `esigma`: The one-period idiosyncratic variances, the one-period idiosyncratic covariance, or `nothing`.
   - `mu`: The one-period mean of the assets.
   - `sigma`: The one-period covariance of the assets, with the residual part.
   - `horizon`: The number of periods.
 
 # Returns
 
-  - `esigma::VecNum_MatNum`: The residual part over the horizon, in the form of the input.
+  - `esigma::Option{<:VecNum_MatNum}`: The residual part over the horizon, in the form of the input.
 
 # Related
 
   - [`horizon_residual_block`](@ref)
   - [`compounded_covariance`](@ref)
 """
+function compounded_residual(::Nothing, ::VecNum, ::MatNum, ::Number)
+    return nothing
+end
 function compounded_residual(esigma::VecNum, mu::VecNum, sigma::MatNum, horizon::Number)
     e = convert(promote_type(eltype(esigma), eltype(mu), eltype(sigma)), horizon)
     return map(mu, LinearAlgebra.diag(sigma), esigma) do m, s, d
@@ -905,8 +908,8 @@ function orthogonal_factor_span(ue::OrthogonalUncertaintySet, pr::AbstractPriorR
     rr = leverage_one_variance_block(ue.leverage_one_variance, rr)
     w = orthogonality_weights(ue.weighting, horizon_residual_block(pr.horizon, pr, rr))
     w_sqrt = isnothing(w) ? nothing : sqrt.(w)
-    B = sloped_loadings(horizon_mean_slope(pr.horizon, pr.mu), B)
-    return rr, w_sqrt, weighted_factor_basis(B, w_sqrt)
+    S = sloped_loadings(horizon_mean_slope(pr.horizon, pr.mu), B)
+    return rr, w_sqrt, weighted_factor_basis(S, w_sqrt)
 end
 """
     weighted_factor_basis(B::MatNum, w_sqrt::Nothing) -> MatNum

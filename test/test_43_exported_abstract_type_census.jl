@@ -334,6 +334,7 @@
         :AbstractHighOrderPriorEstimator,
         :AbstractHighOrderPriorEstimator_Factor,
         :AbstractHolidayPairRule,
+        :AbstractHorizonLift,
         :AbstractHurdleTarget,
         :AbstractImpliedVolatilityAlgorithm,
         :AbstractIndefiniteBlockRule,
