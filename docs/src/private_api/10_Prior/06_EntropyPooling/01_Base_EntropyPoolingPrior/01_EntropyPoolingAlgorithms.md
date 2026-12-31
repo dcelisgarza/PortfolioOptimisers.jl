@@ -10,6 +10,8 @@ NonCVaREP
 AbstractEntropyPoolingOptimiser
 AbstractEntropyPoolingAlgorithm
 AbstractEntropyPoolingOptimisationAlgorithm
+SingleCVaREP
+MultiCVaREP
 ```
 
 ## References

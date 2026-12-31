@@ -378,6 +378,121 @@ function ep_view_prior(imsk, pr::AbstractPriorResult, w::VecNum)
     return forward_prior(vpr; X = X)
 end
 """
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Raise an error when a value of the entropy pooling dual proves that no posterior meets the rows.
+
+Each point ``\\boldsymbol{x}`` in the box of the dual gives a lower bound on the divergence of every posterior that meets the rows. The divergence of a posterior also has an upper bound, which it reaches with all its mass on one observation. When the lower bound is above the upper one, no posterior meets the rows, and the dual has no minimiser.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+g(\\boldsymbol{x}) &= -\\boldsymbol{x}^\\intercal \\boldsymbol{B} - \\sum_{t=1}^{T} q_{t} \\exp\\!\\left(-\\boldsymbol{x}^\\intercal \\mathbf{A}_{\\cdot t} - 1\\right)\\,, \\\\
+g(\\boldsymbol{x}) &\\leq \\sum_{t=1}^{T} p_{t} \\left(\\ln \\frac{p_{t}}{q_{t}} + \\boldsymbol{x}_{f}^\\intercal \\left(\\mathbf{A}_{f,\\,t} - \\boldsymbol{B}_{f}\\right)\\right) \\leq \\underset{t \\,:\\, q_{t} > 0}{\\max} \\left(-\\ln q_{t} + \\boldsymbol{x}_{f}^\\intercal \\left(\\mathbf{A}_{f,\\,t} - \\boldsymbol{B}_{f}\\right)\\right)\\,.
+\\end{align}
+```
+
+The first inequality holds for each ``\\boldsymbol{p}`` that meets the rows. A posterior can miss a relaxed row, so the term of those rows stays in the bound.
+
+Where:
+
+  - $(math_dict[:ep_prior_probs])
+  - $(math_dict[:ep_post_probs])
+  - $(math_dict[:A])
+  - $(math_dict[:B])
+  - $(math_dict[:T])
+  - ``\\boldsymbol{x}``: Lagrange multipliers of the rows, the variable of the dual.
+  - ``g(\\boldsymbol{x})``: Value of the dual.
+  - ``\\mathbf{A}_{\\cdot t}``: ``t``-th column of ``\\mathbf{A}``.
+  - ``q_{t}``, ``p_{t}``: Prior and posterior probability of observation ``t``.
+  - ``\\boldsymbol{x}_{f}``, ``\\mathbf{A}_{f}``, ``\\boldsymbol{B}_{f}``: Entries of the relaxed rows.
+
+# Algorithm
+
+ 1. Return when `x` is not in the box `wb`, because the first inequality needs it. A line search can step out of the box. Return also when `val` is not finite, because an overflow proves nothing.
+ 2. Find the relaxed rows, which have a finite lower bound below zero in `wb`.
+ 3. Calculate the upper bound over the observations of positive weight.
+ 4. Raise an error when `val` is above the upper bound by more than its rounding error.
+
+# Arguments
+
+  - `val`: Value of the dual at `x`.
+  - `x`: Lagrange multipliers of the rows.
+  - `A`: Left-hand side of every row.
+  - `B`: Right-hand side of every row.
+  - `wb`: Lower and upper bound of each multiplier.
+  - `w`: Prior probabilities, one for each observation.
+
+# Validation
+
+  - A value above the upper bound raises an `ErrorException`.
+
+# Returns
+
+  - `nothing`: The value proves nothing.
+
+# Related
+
+  - [`entropy_pooling`](@ref)
+  - [`ep_diagnose_views`](@ref)
+"""
+function ep_refuse_unattainable_rows(val::Number, x::VecNum, A::MatNum, B::VecNum,
+                                     wb::MatNum, w::VecNum)
+    lo, hi = view(wb, :, 1), view(wb, :, 2)
+    if !isfinite(val) || !all(lo .<= x .<= hi)
+        return nothing
+    end
+    xf = ifelse.(isfinite.(lo) .& (lo .< zero(eltype(lo))), x, zero(eltype(x)))
+    soft = transpose(A) * xf .- LinearAlgebra.dot(xf, B)
+    bound = maximum(-log(w[t]) + soft[t] for t in eachindex(w) if w[t] > zero(w[t]))
+    #! The multipliers of rows that are almost feasible go to 1e10 and more, and the value is
+    #! the difference of products of that size. The slack is the rounding error of those
+    #! products. One of `sqrt(eps)` was above every value, and a solve ran for minutes. See
+    #! issue #3269.
+    slack = length(w) *
+            eps(typeof(val)) *
+            (one(val) + sum(abs(xi * bi) for (xi, bi) in zip(x, B)))
+    @argcheck(val <= bound + slack,
+              ErrorException("Entropy pooling optimisation failed. No posterior meets every view: the divergence from the prior would be at least $(val), and that of any posterior is at most $(bound). Relax the views, or use a different prior. The `diagnose` field of the prior names the views that contradict each other."))
+    return nothing
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the positional arguments of `Optim.optimize` for the dual of the entropy pooling problem.
+
+A user who gives `args` gets them as they are. The default is an `Optim.Fminbox`, with a limit on its outer iterations. Each outer iteration multiplies the weight of the barrier by `mufactor`. At a weight below ``\\varepsilon^{2}``, the gradient of the barrier is below ``\\varepsilon`` at a distance of ``\\varepsilon`` from a wall. The next iteration then solves the same problem again. A dual with no minimiser in reach made 1000 of them, which took minutes.
+
+# Arguments
+
+  - `args`: Arguments of the [`OptimEntropyPooling`](@ref).
+  - `T`: Element type of the dual variables.
+
+# Returns
+
+  - `args::Tuple`: Positional arguments that follow the start of the solve.
+
+# Related
+
+  - [`entropy_pooling`](@ref)
+  - [`OptimEntropyPooling`](@ref)
+"""
+function ep_dual_solver_args(args::Tuple, T::Type{<:Number})
+    if !isempty(args)
+        return args
+    end
+    #! `Fminbox` with its default `mu0` starts from a wrong barrier weight in these versions
+    #! of Optim.jl.
+    box = @static if v"2.0.1" <= pkgversion(Optim) < v"2.4.0"
+        Optim.Fminbox(; mu0 = 1e-5)
+    else
+        Optim.Fminbox()
+    end
+    outer = ceil(Int, 2 * log(eps(T)) / log(box.mufactor))
+    return (box, Optim.Options(; outer_iterations = outer))
+end
+"""
     entropy_pooling(w::VecNum, epc::AbstractDict, opt::OptimEntropyPooling)
 
 Solve the dual of the entropy pooling problem with Optim.jl.
@@ -392,9 +507,11 @@ The dual problem has one variable for each row, not one for each observation. It
 
 !!! warning
 
-    An infeasible view set raises no error. The dual of such a set is unbounded below, so the minimiser does not converge to a point. The iterate stops when the exponential underflows, `Optim` reports `x_converged` or `f_converged`, and `Optim.converged` accepts it. The posterior that the method returns is degenerate. Almost all of the probability goes to the observation with the largest coefficient, and the posterior can miss the view of the caller by an arbitrary amount.
+    An infeasible view set can end with no error. The dual of such a set is unbounded. Its value goes up until it proves that no posterior meets the rows, and [`ep_refuse_unattainable_rows`](@ref) then raises an error.
 
-    Read the result, not the flag. Three signs show an infeasible view set. The effective number of scenarios falls to a few out of ``T``, and one weight is near one. The Kullback-Leibler divergence is large. The posterior statistic that the view names is far from its target.
+    But the iterate can stop before that value, when the exponential underflows. `Optim` then reports `x_converged` or `f_converged`, and `Optim.converged` accepts it. The posterior that the method returns is degenerate. Almost all of the probability goes to the observation with the largest coefficient, and the posterior can miss the view of the caller by an arbitrary amount.
+
+    Read the result, not the flag. Three signs show an infeasible view set that raised no error. The effective number of scenarios falls to a few out of ``T``, and one weight is near one. The Kullback-Leibler divergence is large. The posterior statistic that the view names is far from its target.
 
     The usual cause is two views that move one asset in opposite directions. For example, a variance view that makes the distribution of an asset narrower, and a conditional value at risk view that makes the tail of the same asset heavier, ask for a thin body and a heavy tail together. The same two views on two different assets are feasible and solve normally. So the cause is the opposite directions, not the pair of views.
 
@@ -439,7 +556,7 @@ Where:
  2. Start `A` and `B` with the row that holds the sum of the posterior at one, with both sides divided by ``\\sqrt{T}``.
  3. Stack the block of every key of `epc` onto `A` and `B`, in the sorted order of the keys. Set the box `wb` of the dual variables of that block from the key. The box is free for `:eq` and `:cvar_eq`, non-negative for `:ineq` and `:cvar_ineq`, and ``[-s_{c2},\\, s_{c2}]`` for `:feq`. Raise on any other key. Leave out a `:feq` block when ``s_{c2}`` is zero, because that box holds its dual variables at zero and the fixed rows then have no weight.
  4. Start every dual variable at ``1/\\sqrt{T}``, clamped into its own box. A `:feq` box is ``[-s_{c2},\\, s_{c2}]``, so with no clamp, an ``s_{c2}`` below ``1/\\sqrt{T}`` puts the start outside the box.
- 5. Minimise the dual objective over that box with `Optim.optimize`, through the branch that `alg` selects. The method multiplies both the objective and its gradient by ``s_{c1}``.
+ 5. Minimise the dual objective over that box with `Optim.optimize` and the arguments of [`ep_dual_solver_args`](@ref), through the branch that `alg` selects. The method multiplies both the objective and its gradient by ``s_{c1}``. When a value of the dual is above the largest divergence of any posterior, raise with [`ep_refuse_unattainable_rows`](@ref).
  6. Raise when `Optim.converged` reports that the solve failed.
  7. Get the posterior probabilities from the minimiser, and return them through [`scenario_probabilities`](@ref), in the kind of `w`.
 
@@ -458,7 +575,7 @@ Where:
 
   - Every key of `epc` is one of `:eq`, `:ineq`, `:cvar_eq`, `:cvar_ineq` and `:feq`. Any other key raises a `KeyError`.
   - The solve must converge. A solve that `Optim.converged` reports as failed raises an `ErrorException`.
-  - The method does not catch an infeasible view set. `Optim.converged` is true on `x_converged` or `f_converged` only, and the dual of an infeasible set stops on one of those. The warning above states the shape of that result and the signs that show it.
+  - A dual value that proves that no posterior meets the rows raises an `ErrorException`. An infeasible view set whose solve stops before such a value raises no error. The warning above states the shape of that result and the signs that show it.
 
 # Returns
 
@@ -472,6 +589,8 @@ Where:
   - [`MeucciEntropyPoolingPrior`](@ref)
   - [`EntropyPoolingPrior`](@ref)
   - [`JuMPEntropyPooling`](@ref)
+  - [`ep_refuse_unattainable_rows`](@ref)
+  - [`ep_dual_solver_args`](@ref)
 
 # References
 
@@ -546,34 +665,30 @@ function entropy_pooling(w::VecNum, epc::AbstractDict,
             update!(x)
         end
     end
+    limit = -log(minimum(q for q in w if q > zero(q)))
     function f(x)
         common_op(x)
-        return opt.so * (sum(y) + LinearAlgebra.dot(x, B))
+        val = sum(y) + LinearAlgebra.dot(x, B)
+        if -val > limit
+            ep_refuse_unattainable_rows(-val, x, A, B, wb, w)
+        end
+        return opt.so * val
     end
     function g!(G, x)
         common_op(x)
         G .= opt.so .* grad
         return G
     end
-    #! Start: Optim.jl's Fminbox() initial_mu! with default mu0 is broken. Use this until it's fixed.
-    @static if v"2.0.1" <= pkgversion(Optim) < v"2.4.0"
-        args = ifelse(isempty(opt.args), (Optim.Fminbox(; mu0 = 1e-5),), opt.args)
-        result = Optim.optimize(f, g!, view(wb, :, 1), view(wb, :, 2), x0, args...;
-                                opt.kwargs...)
-    else
-        result = Optim.optimize(f, g!, view(wb, :, 1), view(wb, :, 2), x0, opt.args...;
-                                opt.kwargs...)
-    end
-    #! End: Optim.jl's Fminbox() initial_mu! with default mu0 is broken. Use this until it's fixed.
-    #! An infeasible view set is not caught here. `Optim.converged` is true on
-    #! `x_converged` or `f_converged` alone, and the dual of an infeasible set stops on one
-    #! of those: the minimiser runs away, the recovered probabilities collapse onto the
-    #! observation with the largest coefficient, and the solve is reported as converged
-    #! while the views are missed. The gradient of this dual is `B - A * y`, the primal
-    #! residual of the view set, so `Optim.g_converged` does separate the two. It is not
-    #! read here: it also refuses a solve that is correct and merely loose, so it would
-    #! need a tolerance on the residual, and that tolerance is a policy this library does
-    #! not set. The docstring states the failure and how to recognise it. See issue #572.
+    result = Optim.optimize(f, g!, view(wb, :, 1), view(wb, :, 2), x0,
+                            ep_dual_solver_args(opt.args, eltype(x0))...; opt.kwargs...)
+    #! `f` raises when a dual value proves that no posterior meets the rows. A solve that
+    #! stops before such a value is not caught here. `Optim.converged` is true on
+    #! `x_converged` or `f_converged` alone, and the dual of an infeasible set can stop on
+    #! one of those, with the probabilities on the observation of the largest coefficient.
+    #! The gradient of this dual is `B - A * y`, the primal residual of the view set, so
+    #! `Optim.g_converged` does separate the two. It is not read here: it also refuses a
+    #! solve that is correct and merely loose, so it would need a tolerance on the residual,
+    #! and that tolerance is a policy this library does not set. See issues #572 and #3269.
     @argcheck(Optim.converged(result),
               ErrorException("Entropy pooling optimisation failed. Relax the views, use different solver parameters, or use a different prior."))
     x = Optim.minimizer(result)
@@ -650,34 +765,30 @@ function entropy_pooling(w::VecNum, epc::AbstractDict,
             update!(x)
         end
     end
+    limit = -log(minimum(q for q in w if q > zero(q)))
     function f(x)
         common_op(x)
-        return opt.so * (LinearAlgebra.dot(x, grad) - LinearAlgebra.dot(y, log_r))
+        val = LinearAlgebra.dot(x, grad) - LinearAlgebra.dot(y, log_r)
+        if -val > limit
+            ep_refuse_unattainable_rows(-val, x, A, B, wb, w)
+        end
+        return opt.so * val
     end
     function g!(G, x)
         common_op(x)
         G .= opt.so .* grad
         return G
     end
-    #! Start: Optim.jl's Fminbox() initial_mu! with default mu0 is broken. Use this until it's fixed.
-    @static if v"2.0.1" <= pkgversion(Optim) < v"2.4.0"
-        args = ifelse(isempty(opt.args), (Optim.Fminbox(; mu0 = 1e-5),), opt.args)
-        result = Optim.optimize(f, g!, view(wb, :, 1), view(wb, :, 2), x0, args...;
-                                opt.kwargs...)
-    else
-        result = Optim.optimize(f, g!, view(wb, :, 1), view(wb, :, 2), x0, opt.args...;
-                                opt.kwargs...)
-    end
-    #! End: Optim.jl's Fminbox() initial_mu! with default mu0 is broken. Use this until it's fixed.
-    #! An infeasible view set is not caught here. `Optim.converged` is true on
-    #! `x_converged` or `f_converged` alone, and the dual of an infeasible set stops on one
-    #! of those: the minimiser runs away, the recovered probabilities collapse onto the
-    #! observation with the largest coefficient, and the solve is reported as converged
-    #! while the views are missed. The gradient of this dual is `B - A * y`, the primal
-    #! residual of the view set, so `Optim.g_converged` does separate the two. It is not
-    #! read here: it also refuses a solve that is correct and merely loose, so it would
-    #! need a tolerance on the residual, and that tolerance is a policy this library does
-    #! not set. The docstring states the failure and how to recognise it. See issue #572.
+    result = Optim.optimize(f, g!, view(wb, :, 1), view(wb, :, 2), x0,
+                            ep_dual_solver_args(opt.args, eltype(x0))...; opt.kwargs...)
+    #! `f` raises when a dual value proves that no posterior meets the rows. A solve that
+    #! stops before such a value is not caught here. `Optim.converged` is true on
+    #! `x_converged` or `f_converged` alone, and the dual of an infeasible set can stop on
+    #! one of those, with the probabilities on the observation of the largest coefficient.
+    #! The gradient of this dual is `B - A * y`, the primal residual of the view set, so
+    #! `Optim.g_converged` does separate the two. It is not read here: it also refuses a
+    #! solve that is correct and merely loose, so it would need a tolerance on the residual,
+    #! and that tolerance is a policy this library does not set. See issues #572 and #3269.
     @argcheck(Optim.converged(result),
               ErrorException("Entropy pooling optimisation failed. Relax the views, use different solver parameters, or use a different prior."))
     x = Optim.minimizer(result)

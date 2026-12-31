@@ -5,7 +5,7 @@ Reweights the observations of a prior so that its moments meet a set of views, a
 
 `MeucciEntropyPoolingPrior` is a low order prior estimator. It calculates the mean and the covariance of the asset returns with entropy pooling. It takes views on the mean, the value at risk, the conditional value at risk, the variance, the covariance, the correlation, the skewness and the kurtosis. It also takes prior weights and the configuration of the solvers.
 
-This estimator is the earlier of the two entropy pooling estimators of the library. The library keeps it because its CVaR route is a different algorithm, not a different formulation of the same problem. A CVaR view goes through the recursive algorithm of [meucciardiakeel2011](@citet). The search of this library finds the value at risk, and it solves the whole entropy pooling problem again at each candidate. For one view, [`ConditionalValueatRiskEntropyPooling`](@ref) configures that search. This route takes only equality CVaR views, with one asset in each view.
+This estimator is the earlier of the two entropy pooling estimators of the library. The library keeps it because its CVaR route is a different algorithm, not a different formulation of the same problem. A CVaR view goes through the recursive algorithm of [meucciardiakeel2011](@citet). The search of this library finds the value at risk, and it solves the whole entropy pooling problem again at each candidate. [`ConditionalValueatRiskNewtonEntropyPooling`](@ref) is the default search, for one view and for more. `ds_opt` sets another search for one view, and `dm_opt` for more than one. This route takes only equality CVaR views, with one asset in each view.
 
 A CVaR view group at `alpha = 1` states the posterior mean loss and needs no search. The estimator writes each view of the group as one linear row, as [`EntropyPoolingPrior`](@ref) does. Such a group takes `==`, `>=` and `<=`, several assets in each view, and a negative target.
 
@@ -19,27 +19,23 @@ A skewness, kurtosis or correlation view divides by the variance of an asset. A 
 
 A `prior(...)` reference in a skewness or kurtosis view reads the sample statistic under the observation weights of the prior of the stage. A view can apply a function to prior values, such as `A == sqrt(prior(A))`, as [`EntropyPoolingPrior`](@ref) states.
 
-!!! warning
+!!! warning "A view set that no posterior meets"
 
-    The estimator does not detect an infeasible view set. The entropy pooling solve and the CVaR search both miss it. The dual of an infeasible set is unbounded, so the minimiser does not stop at a finite point. The posterior puts almost all of its mass on one observation, and `Optim` reports the solve as converged. The residual of the CVaR search is small on such a posterior, so the search also reports success. [`entropy_pooling`](@ref) states the mechanism.
+    Two views can ask for opposite things. An example is a `sigma_views` row that decreases the variance of an asset, beside a `cvar_views` row that increases the tail loss of the same asset. The same pair on two different assets is feasible and solves correctly.
 
-    Read the result, not the flag. On such a result, `ens` is a small number against the number of observations, and one weight is near one. `kld` is large, and the posterior statistic of the view is far from its target. A frequent cause is two views that move one asset in opposite directions. An example is a `sigma_views` row that decreases the variance of an asset, beside a `cvar_views` row that increases the tail loss of the same asset. The same pair on two different assets is feasible and solves correctly, so the cause is the direction and not the pair.
+    With an [`OptimEntropyPooling`](@ref) as `opt`, [`entropy_pooling`](@ref) raises an `ErrorException` when a value of its dual proves that no posterior meets the rows. A set of rows that is almost feasible can stop before that proof. The posterior then has almost all of its mass on a few observations: `ens` is small, one weight is near one, and `kld` is large. To refuse an infeasible set of moment views before the solve, give `diagnose` a solver of linear programmes. [`ep_diagnose_views`](@ref) then decides with one linear programme for each stage whether the `mu_views`, `var_views`, `sigma_views`, `cov_views`, `sk_views`, `kt_views` and `rho_views` rows can hold together, and its error names the view fields. It also reads a `cvar_views` group at `alpha = 1`, which is a set of linear rows. It does not read the other `cvar_views`, because the CVaR search makes their rows only during the solve.
 
-    Sometimes the dual overflows before the search stops, and the view set raises an error instead of a result. On the staged route, the moment estimators get weights that are not finite, and they raise an `ArgumentError` that names Infs or NaNs. On the single-shot route, the CVaR search raises its own `ErrorException`. Neither error names the infeasibility, because both come from the same unbounded dual at a later point. The outcome of a view set is not stable, and a small change in the sequence of candidate value at risk levels can change it. Treat the three outcomes as one result, and read the views, not the message.
+    `on_infeasible` states what a set of `cvar_views` gives when the search finds no posterior that meets it. A search is not a proof. On 1500 random sets of two or three views, with targets from 0.7 to 1.3 times the prior value, the default search met every set but 12. An exact integer programme proved that 10 of the 12 have no posterior. The search does not find the posterior of the other 2, also with ten times the solves.
 
-    To refuse an infeasible set of moment views before the solve, give `diagnose` a solver of linear programmes. [`ep_diagnose_views`](@ref) then decides with one linear programme for each stage whether the `mu_views`, `var_views`, `sigma_views`, `cov_views`, `sk_views`, `kt_views` and `rho_views` rows can hold together, and its error names the view fields. It also reads a `cvar_views` group at `alpha = 1`, which is a set of linear rows. It does not read the other `cvar_views`, because the CVaR search makes their rows only during the solve.
+!!! note "How closely a conditional value at risk view holds"
 
-!!! warning "The search can miss a feasible view with no error"
+    The estimator reads the posterior of the search, and compares each searched view with its target. The default [`InfeasibleViewRefusal`](@ref) raises an error when a view misses its target by more than its `tol`. The unit is the worst loss of the asset. [`ep_search_tolerance`](@ref) gives the default: the default search on 1000 scenarios can miss by at most `4.8e-7`, and it missed by at most `9e-8` in every measured case. So no view is missed by more than `tol` with no error.
 
-    The CVaR search checks its own variable, not the view. The view is a constraint of an inner solve, and the search does not read how closely that solve meets it. With one view, `Roots.find_zero` finds the root of the posterior tail mass minus `alpha` over the candidate value at risk. It stops when that residual is small. With more than one view, the guard is `Optim.converged`, which accepts a solve that stopped on the step in `x` and not on stationarity. So a feasible view set can return a posterior that misses its target, with no error.
-
-    This result is different from the result of the warning above. `ens` is normal, `kld` is small, and only the statistic of the view misses its target. The size of the miss is a property of the run, not of the estimator, and the miss does not repeat. A case that meets its target closely in a process of its own can miss it by orders of magnitude after other cases in the same process. In one measurement, the residual also changed after an edit to a comment in this file. So the search is not the only cause, and the cause is not known.
-
-    Read the result, not the flag. Measure the posterior with [`ConditionalValueatRisk`](@ref) at the `alpha` of the view, and compare it with the target of the view. For a result that repeats, give a tighter `Optim.Options` in the `args` of the optimiser. [`OptimEntropyPooling`](@ref) shows the block. The library reads no tolerance on the residual, because a threshold that decides if a solve succeeded is a policy that this library does not set.
-
-    With more than one view, the default `dm_opt` stops when the candidate value at risk moves by less than `1e-4`. A target whose value at risk is below zero, or a view that lowers the CVaR beside a view that raises it, can then miss by more than `1e-5` relative. In one measurement on five pairs of views, the largest miss was `4.2e-5` relative under the default. Under `dm_opt = OptimEntropyPooling(; args = (Optim.Fminbox(), Optim.Options(; outer_x_abstol = 1e-6, x_abstol = 1e-6)))`, it was `1.1e-5`, at 3 to 9 times the time. On ten scenarios, a pair with an asset whose every loss is above zero missed by `1.7e-3` relative under the default, and by `5.5e-6` under the tighter rule. A tighter rule than `1e-6` gave no smaller miss, because the inner solves set the floor. For a smaller miss than that floor, give `opt` a tighter rule too.
+    The size does not depend on the unit of the returns, because the search divides the returns of each asset by its worst loss.
 
     A view whose target is within `sqrt(eps)` relative below the worst loss of its asset on the support is not searched. [`ep_cvar_views_setup`](@ref) writes it as a row that holds the CVaR at that worst loss. The miss is then at most `sqrt(eps)` times that worst loss, about `1.5e-8` relative for `Float64`. This holds with one view and with more.
+
+    The staged algorithms and every other view family add no such check. The stopping rule of `opt` sets how closely those rows hold.
 
 A field typed [`TD`](@ref) or [`TD_Option`](@ref) can hold a [`TimeDependent`](@ref) per-fold schedule in place of a static value. The fold loop of an optimiser that holds the estimator resolves each schedule at each fold. A fit with no fold sets each one to its static default, or to the `default` of its schedule, see [`reset_time_dependent_fields`](@ref). A schedule of `sets` has no static default, so it needs a `default` to reach a fit with no fold.
 
@@ -68,9 +64,10 @@ $(DocStringExtensions.FIELDS)
         cov_views::TD_Option{<:LinearConstraintEstimator} = nothing,
         rho_views::TD_Option{<:LinearConstraintEstimator} = nothing,
         sets::TD_Option{<:UniverseSets} = nothing,
-        ds_opt::Option{<:ConditionalValueatRiskEntropyPooling} = nothing,
-        dm_opt::Option{<:OptimEntropyPooling} = nothing,
+        ds_opt::Option{<:SingleCVaREP} = nothing,
+        dm_opt::Option{<:MultiCVaREP} = nothing,
         opt::NonCVaREP = OptimEntropyPooling(),
+        on_infeasible::AbstractInfeasibleViewAlgorithm = InfeasibleViewRefusal(),
         diagnose::Option{<:Slv_VecSlv} = nothing,
         w::Option{<:ScenarioProbabilities} = nothing,
         stages::AbstractEntropyPoolingAlgorithm = H1_EntropyPooling(),
@@ -124,61 +121,63 @@ julia> MeucciEntropyPoolingPrior(;
                                                                       val = ["A == 0.03",
                                                                              "B + C == 0.04"]))
 MeucciEntropyPoolingPrior
-           pe ┼ EmpiricalPrior
-              │           ce ┼ PortfolioOptimisersCovariance
-              │              │   ce ┼ Covariance
-              │              │      │          me ┼ SimpleExpectedReturns
-              │              │      │             │   w ┴ nothing
-              │              │      │          ce ┼ GeneralCovariance
-              │              │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-              │              │      │             │    w ┴ nothing
-              │              │      │   deviation ┼ FullDeviation()
-              │              │      │           w ┴ nothing
-              │              │   mp ┼ MatrixProcessing
-              │              │      │      pdm ┼ PositiveDefinite
-              │              │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-              │              │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
-              │              │      │       dn ┼ nothing
-              │              │      │       dt ┼ nothing
-              │              │      │   custom ┼ nothing
-              │              │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
-              │           me ┼ SimpleExpectedReturns
-              │              │   w ┴ nothing
-              │      horizon ┼ nothing
-              │   fill_limit ┼ nothing
-              │        x_src ┴ nothing
-     mu_views ┼ LinearConstraintEstimator
-              │   val ┼ Vector{String}: ["A == 0.03", "B + C == 0.04"]
-              │   key ┴ nothing
-    var_views ┼ nothing
-   cvar_views ┼ nothing
-  sigma_views ┼ nothing
-     sk_views ┼ nothing
-     kt_views ┼ nothing
-    cov_views ┼ nothing
-    rho_views ┼ nothing
-         sets ┼ UniverseSets
-              │     xkey ┼ String: "nx"
-              │    uxkey ┼ String: "ux"
-              │    tfkey ┼ String: "nf"
-              │   utfkey ┼ String: "uf"
-              │    cfkey ┼ String: "ncf"
-              │   ucfkey ┼ String: "ucf"
-              │    nikey ┼ String: "ni"
-              │     dict ┴ Dict{String, Vector{String}}: Dict("nx" => ["A", "B", "C"])
-       ds_opt ┼ nothing
-       dm_opt ┼ nothing
-          opt ┼ OptimEntropyPooling
-              │        args ┼ Tuple{}: ()
-              │      kwargs ┼ @NamedTuple{}: NamedTuple()
-              │          so ┼ Int64: 1
-              │   slack_pen ┼ Float64: 1000.0
-              │         alg ┼ ExpEntropyPooling()
-              │        norm ┴ nothing
-     diagnose ┼ nothing
-            w ┼ nothing
-       stages ┼ H1_EntropyPooling()
-        x_src ┴ nothing
+             pe ┼ EmpiricalPrior
+                │           ce ┼ PortfolioOptimisersCovariance
+                │              │   ce ┼ Covariance
+                │              │      │          me ┼ SimpleExpectedReturns
+                │              │      │             │   w ┴ nothing
+                │              │      │          ce ┼ GeneralCovariance
+                │              │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+                │              │      │             │    w ┴ nothing
+                │              │      │   deviation ┼ FullDeviation()
+                │              │      │           w ┴ nothing
+                │              │   mp ┼ MatrixProcessing
+                │              │      │      pdm ┼ PositiveDefinite
+                │              │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+                │              │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+                │              │      │       dn ┼ nothing
+                │              │      │       dt ┼ nothing
+                │              │      │   custom ┼ nothing
+                │              │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
+                │           me ┼ SimpleExpectedReturns
+                │              │   w ┴ nothing
+                │      horizon ┼ nothing
+                │   fill_limit ┼ nothing
+                │        x_src ┴ nothing
+       mu_views ┼ LinearConstraintEstimator
+                │   val ┼ Vector{String}: ["A == 0.03", "B + C == 0.04"]
+                │   key ┴ nothing
+      var_views ┼ nothing
+     cvar_views ┼ nothing
+    sigma_views ┼ nothing
+       sk_views ┼ nothing
+       kt_views ┼ nothing
+      cov_views ┼ nothing
+      rho_views ┼ nothing
+           sets ┼ UniverseSets
+                │     xkey ┼ String: "nx"
+                │    uxkey ┼ String: "ux"
+                │    tfkey ┼ String: "nf"
+                │   utfkey ┼ String: "uf"
+                │    cfkey ┼ String: "ncf"
+                │   ucfkey ┼ String: "ucf"
+                │    nikey ┼ String: "ni"
+                │     dict ┴ Dict{String, Vector{String}}: Dict("nx" => ["A", "B", "C"])
+         ds_opt ┼ nothing
+         dm_opt ┼ nothing
+            opt ┼ OptimEntropyPooling
+                │        args ┼ Tuple{}: ()
+                │      kwargs ┼ @NamedTuple{}: NamedTuple()
+                │          so ┼ Int64: 1
+                │   slack_pen ┼ Float64: 1000.0
+                │         alg ┼ ExpEntropyPooling()
+                │        norm ┴ nothing
+  on_infeasible ┼ InfeasibleViewRefusal
+                │   tol ┴ nothing
+       diagnose ┼ nothing
+              w ┼ nothing
+         stages ┼ H1_EntropyPooling()
+          x_src ┴ nothing
 ```
 
 ## The incremental fit
@@ -194,7 +193,9 @@ This prior has no exact incremental recursion, and it takes the online step by a
   - [`EmpiricalPrior`](@ref)
   - [`LinearConstraintEstimator`](@ref)
   - [`UniverseSets`](@ref)
+  - [`ConditionalValueatRiskNewtonEntropyPooling`](@ref)
   - [`ConditionalValueatRiskEntropyPooling`](@ref)
+  - [`AbstractInfeasibleViewAlgorithm`](@ref)
   - [`OptimEntropyPooling`](@ref)
   - [`JuMPEntropyPooling`](@ref)
   - [`AbstractEntropyPoolingAlgorithm`](@ref)
@@ -265,6 +266,10 @@ This prior has no exact incremental recursion, and it takes the online step by a
     """
     opt
     """
+    $(field_dict[:on_infeasible])
+    """
+    on_infeasible
+    """
     $(field_dict[:ep_diagnose])
     """
     diagnose
@@ -294,9 +299,10 @@ This prior has no exact incremental recursion, and it takes the online step by a
                                        cov_views::TD_Option{<:LinearConstraintEstimator},
                                        rho_views::TD_Option{<:LinearConstraintEstimator},
                                        sets::TD_Option{<:UniverseSets},
-                                       ds_opt::Option{<:ConditionalValueatRiskEntropyPooling},
-                                       dm_opt::Option{<:OptimEntropyPooling},
-                                       opt::NonCVaREP, diagnose::Option{<:Slv_VecSlv},
+                                       ds_opt::Option{<:SingleCVaREP},
+                                       dm_opt::Option{<:MultiCVaREP}, opt::NonCVaREP,
+                                       on_infeasible::AbstractInfeasibleViewAlgorithm,
+                                       diagnose::Option{<:Slv_VecSlv},
                                        w::Option{<:ScenarioProbabilities},
                                        stages::AbstractEntropyPoolingAlgorithm,
                                        cache::Option{<:AbstractPartialFitState},
@@ -331,17 +337,28 @@ This prior has no exact incremental recursion, and it takes the online step by a
         assert_time_dependent_substitution(MeucciEntropyPoolingPrior,
                                            (; pe, mu_views, var_views, cvar_views,
                                             sigma_views, sk_views, kt_views, cov_views,
-                                            rho_views, sets, ds_opt, dm_opt, opt, diagnose,
-                                            w, stages, cache, x_src),
+                                            rho_views, sets, ds_opt, dm_opt, opt,
+                                            on_infeasible, diagnose, w, stages, cache,
+                                            x_src),
                                            time_dependent_field_defaults(MeucciEntropyPoolingPrior))
         return new{typeof(pe), typeof(mu_views), typeof(var_views), typeof(cvar_views),
                    typeof(sigma_views), typeof(sk_views), typeof(kt_views),
                    typeof(cov_views), typeof(rho_views), typeof(sets), typeof(ds_opt),
-                   typeof(dm_opt), typeof(opt), typeof(diagnose), typeof(w), typeof(stages),
-                   typeof(cache), typeof(x_src)}(pe, mu_views, var_views, cvar_views,
-                                                 sigma_views, sk_views, kt_views, cov_views,
-                                                 rho_views, sets, ds_opt, dm_opt, opt,
-                                                 diagnose, w, stages, cache, x_src)
+                   typeof(dm_opt), typeof(opt), typeof(on_infeasible), typeof(diagnose),
+                   typeof(w), typeof(stages), typeof(cache), typeof(x_src)}(pe, mu_views,
+                                                                            var_views,
+                                                                            cvar_views,
+                                                                            sigma_views,
+                                                                            sk_views,
+                                                                            kt_views,
+                                                                            cov_views,
+                                                                            rho_views, sets,
+                                                                            ds_opt, dm_opt,
+                                                                            opt,
+                                                                            on_infeasible,
+                                                                            diagnose, w,
+                                                                            stages, cache,
+                                                                            x_src)
     end
 end
 function MeucciEntropyPoolingPrior(;
@@ -355,9 +372,10 @@ function MeucciEntropyPoolingPrior(;
                                    cov_views::TD_Option{<:LinearConstraintEstimator} = nothing,
                                    rho_views::TD_Option{<:LinearConstraintEstimator} = nothing,
                                    sets::TD_Option{<:UniverseSets} = nothing,
-                                   ds_opt::Option{<:ConditionalValueatRiskEntropyPooling} = nothing,
-                                   dm_opt::Option{<:OptimEntropyPooling} = nothing,
+                                   ds_opt::Option{<:SingleCVaREP} = nothing,
+                                   dm_opt::Option{<:MultiCVaREP} = nothing,
                                    opt::NonCVaREP = OptimEntropyPooling(),
+                                   on_infeasible::AbstractInfeasibleViewAlgorithm = InfeasibleViewRefusal(),
                                    diagnose::Option{<:Slv_VecSlv} = nothing,
                                    w::Option{<:ScenarioProbabilities} = nothing,
                                    stages::AbstractEntropyPoolingAlgorithm = H1_EntropyPooling(),
@@ -365,7 +383,8 @@ function MeucciEntropyPoolingPrior(;
                                    x_src::Option{<:AbstractReturnsSource} = nothing)::MeucciEntropyPoolingPrior
     return MeucciEntropyPoolingPrior(pe, mu_views, var_views, cvar_views, sigma_views,
                                      sk_views, kt_views, cov_views, rho_views, sets, ds_opt,
-                                     dm_opt, opt, diagnose, w, stages, cache, x_src)
+                                     dm_opt, opt, on_infeasible, diagnose, w, stages, cache,
+                                     x_src)
 end
 function time_dependent_field_defaults(::Type{<:MeucciEntropyPoolingPrior})::NamedTuple
     return (; sets = NoDefault())
@@ -383,7 +402,7 @@ The state in `cache` changes at each step of an incremental fit, and it is not p
 
 # Returns
 
-  - `fields::Tuple`: The field names to render, which is `(:pe, :mu_views, :var_views, :cvar_views, :sigma_views, :sk_views, :kt_views, :cov_views, :rho_views, :sets, :ds_opt, :dm_opt, :opt, :diagnose, :w, :stages, :x_src)`.
+  - `fields::Tuple`: The field names to render, which is `(:pe, :mu_views, :var_views, :cvar_views, :sigma_views, :sk_views, :kt_views, :cov_views, :rho_views, :sets, :ds_opt, :dm_opt, :opt, :on_infeasible, :diagnose, :w, :stages, :x_src)`.
 
 # Related
 
@@ -393,8 +412,8 @@ The state in `cache` changes at each step of an incremental fit, and it is not p
 """
 function show_fields(::MeucciEntropyPoolingPrior)
     return (:pe, :mu_views, :var_views, :cvar_views, :sigma_views, :sk_views, :kt_views,
-            :cov_views, :rho_views, :sets, :ds_opt, :dm_opt, :opt, :diagnose, :w, :stages,
-            :x_src)
+            :cov_views, :rho_views, :sets, :ds_opt, :dm_opt, :opt, :on_infeasible,
+            :diagnose, :w, :stages, :x_src)
 end
 # Expose `:me` and `:ce` from the embedded prior estimator `pe` for transparent access
 # (see [`@forward_properties`](@ref)).
@@ -432,11 +451,11 @@ $(DocStringExtensions.FIELDS)
 """
 @concrete struct ConditionalValueatRiskViewSearch
     """
-    `X`: The loss columns of the assets that the searched views name.
+    `X`: The return columns of the assets that the searched views name, each over the worst loss of its asset.
     """
     X
     """
-    `B`: The target of each searched view.
+    `B`: The target of each searched view, over the worst loss of its asset.
     """
     B
     """
@@ -444,13 +463,21 @@ $(DocStringExtensions.FIELDS)
     """
     alphas
     """
-    `d_opt`: The optimiser of the search, or `nothing` when no view needs a search.
+    `d_opt`: The search, or `nothing` when no view needs one.
     """
     d_opt
     """
     `edge`: The `(lhs, rhs)` block of the views at the edge, or `nothing` when no view is at the edge. A view is at the edge when its target is at least `1 - sqrt(eps)` times the worst loss of its asset on the support. Each row states `-sum(p[W]) <= -alpha`, where `W` holds the scenarios of that loss.
     """
     edge
+    """
+    `scale`: The worst loss on the support of the asset of each searched view. It is the unit of `X` and `B`.
+    """
+    scale
+    """
+    `names`: The name of the asset of each searched view.
+    """
+    names
 end
 """
     ep_mean_loss_views!(cvar_views::Nothing, args...; kwargs...)
@@ -550,8 +577,8 @@ end
 """
     ep_cvar_views_setup(cvar_views::CVV_VecCVV, pr::AbstractPriorResult,
                         sets::UniverseSets, w::ScenarioProbabilities,
-                        ds_opt::Option{<:ConditionalValueatRiskEntropyPooling},
-                        dm_opt::Option{<:OptimEntropyPooling}; strict::Bool = false,
+                        ds_opt::Option{<:SingleCVaREP},
+                        dm_opt::Option{<:MultiCVaREP}; strict::Bool = false,
                         ledger::Option{<:AbstractVector} = nothing) ->
         Option{<:ConditionalValueatRiskViewSearch}
 
@@ -596,8 +623,9 @@ Where:
  6. For each row of the block, add the asset that it names to `cols`, its target to `B` and its level to `alphas`. All the groups go into one search, because each level is only the divisor of the positive part of its own view.
  7. Read the worst realisation of every named asset on the support of `w` into `min_X`. Raise an error when a target is larger than it.
  8. Write each view whose target is at least `min_X * (1 - sqrt(eps))` as one row of the block `edge`. The row is `-sum(p[W]) <= -alpha`, where `W` holds the scenarios of the support at that loss. Keep the other views for the search.
- 9. Select the search `d_opt` from the number of kept views. No kept view takes `nothing`. One kept view takes `ds_opt`, or a default [`ConditionalValueatRiskEntropyPooling`](@ref). More than one kept view takes `dm_opt`, or a default [`OptimEntropyPooling`](@ref) over `Optim.Fminbox`.
-10. Return `nothing` when no group at a level below one states a view, so the stage uses the plain solve. Otherwise, return the loss columns `X`, the targets `B` and the levels `alphas` of the kept views, the search `d_opt` and the block `edge`.
+ 9. Divide the returns and the target of each kept view by the worst loss of its asset, `scale`. A search on these numbers does not depend on the unit of the returns.
+10. Select the search `d_opt` from the number of kept views. No kept view takes `nothing`. One kept view takes `ds_opt`, and more than one takes `dm_opt`. The default of both is [`ConditionalValueatRiskNewtonEntropyPooling`](@ref).
+11. Return `nothing` when no group at a level below one states a view, so the stage uses the plain solve. Otherwise, return the [`ConditionalValueatRiskViewSearch`](@ref) of the kept views.
 
 # Arguments
 
@@ -606,7 +634,7 @@ Where:
   - `sets`: Universe sets that map the asset names to indices.
   - `w`: Observation weights of the fit of `pr`. The `prior(...)` references resolve under these weights.
   - `ds_opt`: Search for one CVaR view, or `nothing` for the default.
-  - `dm_opt`: Optimiser for more than one CVaR view, or `nothing` for the default.
+  - `dm_opt`: Search for more than one CVaR view, or `nothing` for the default.
   - `strict`: If `true`, raise an error for an asset that the universe does not hold. If `false`, warn.
   - $(arg_dict[:ledger]) [`replace_group_by_assets`](@ref) and [`get_linear_constraints`](@ref) fill it.
 
@@ -620,7 +648,7 @@ Where:
 # Returns
 
   - `nothing`: No view needs a search. Every group is at `alpha = 1`, or `strict` is `false` and every row of the other groups dropped.
-  - `cvv::ConditionalValueatRiskViewSearch`: The search data, which holds the loss columns `X`, the targets `B` and the levels `alphas` of the searched views, the search `d_opt`, and the block `edge` of the views at the worst loss.
+  - `cvv::ConditionalValueatRiskViewSearch`: The search data, which holds the returns `X`, the targets `B` and the levels `alphas` of the searched views, the search `d_opt`, the block `edge` of the views at the worst loss, and the unit `scale` and the asset `names` of the searched views.
 
 # Related
 
@@ -628,6 +656,7 @@ Where:
   - [`ep_cvar_views_solve!`](@ref): runs the search that this function prepares.
   - [`replace_prior_views`](@ref): resolves the `prior(...)` reference of a target.
   - [`get_pr_value`](@ref): reads the prior conditional value at risk that the reference resolves to.
+  - [`ConditionalValueatRiskNewtonEntropyPooling`](@ref)
   - [`ConditionalValueatRiskEntropyPooling`](@ref)
   - [`OptimEntropyPooling`](@ref)
   - [`MeucciEntropyPoolingPrior`](@ref)
@@ -638,8 +667,8 @@ Where:
 """
 function ep_cvar_views_setup(cvar_views::CVV_VecCVV, pr::AbstractPriorResult,
                              sets::UniverseSets, w::ScenarioProbabilities,
-                             ds_opt::Option{<:ConditionalValueatRiskEntropyPooling},
-                             dm_opt::Option{<:OptimEntropyPooling}; strict::Bool = false,
+                             ds_opt::Option{<:SingleCVaREP}, dm_opt::Option{<:MultiCVaREP};
+                             strict::Bool = false,
                              ledger::Option{<:AbstractVector} = nothing)
     X0 = pr.X
     # Each group is parsed under its own significance level, because a `prior(...)`
@@ -723,24 +752,27 @@ function ep_cvar_views_setup(cvar_views::CVV_VecCVV, pr::AbstractPriorResult,
         nothing
     end
     keep = .!edge
-    X, B, alphas = view(X0, :, cols[keep]), B[keep], alphas[keep]
+    #! The search works in units of the worst loss of each asset. A change of the unit of the
+    #! returns then changes nothing in it: not a stopping rule, not the step of a numerical
+    #! gradient, which `Optim` keeps above `cbrt(eps)`, and not the one norm that divides the
+    #! rows of a block, which left the row of a bond beside a stock without weight. The worst
+    #! loss is above zero, because a target of zero or more is below it here. See issue #3269.
+    scale, names = min_X[keep], names_vector(sets.dict[sets.xkey])[cols[keep]]
+    X = view(X0, :, cols[keep]) ./ transpose(scale)
+    B, alphas = B[keep] ./ scale, alphas[keep]
     d_opt = if isempty(B)
         nothing
-    elseif isone(length(B))
-        ifelse(!isnothing(ds_opt), ds_opt, ConditionalValueatRiskEntropyPooling())
     else
-        ifelse(!isnothing(dm_opt), dm_opt,
-               OptimEntropyPooling(;
-                                   args = (Optim.Fminbox(),
-                                           Optim.Options(; outer_x_abstol = 1e-4,
-                                                         x_abstol = 1e-4))))
+        @something(ifelse(isone(length(B)), ds_opt, dm_opt),
+                   ConditionalValueatRiskNewtonEntropyPooling())
     end
-    return ConditionalValueatRiskViewSearch(X, B, alphas, d_opt, erows)
+    return ConditionalValueatRiskViewSearch(X, B, alphas, d_opt, erows, scale, names)
 end
 """
     ep_cvar_views_solve!(cvv::Nothing, epc::AbstractDict,
                          w::ScenarioProbabilities,
-                         opt::AbstractEntropyPoolingOptimiser)
+                         opt::AbstractEntropyPoolingOptimiser,
+                         alg::AbstractInfeasibleViewAlgorithm = InfeasibleViewRefusal())
 
 Solve the entropy pooling problem when the estimator has no CVaR view.
 
@@ -757,6 +789,7 @@ Solve the entropy pooling problem when the estimator has no CVaR view.
   - `epc`: Dictionary of entropy pooling constraints, which maps each key to an `(lhs, rhs)` pair.
   - `w`: Prior probability weights.
   - `opt`: Entropy pooling optimiser.
+  - `alg`: Rule for views that no posterior is found to meet. This method does not read it.
 
 # Returns
 
@@ -773,21 +806,21 @@ Solve the entropy pooling problem when the estimator has no CVaR view.
   - [`MeucciEntropyPoolingPrior`](@ref)
 """
 function ep_cvar_views_solve!(cvv::Nothing, epc::AbstractDict, w::ScenarioProbabilities,
-                              opt::AbstractEntropyPoolingOptimiser)
+                              opt::AbstractEntropyPoolingOptimiser,
+                              ::AbstractInfeasibleViewAlgorithm = InfeasibleViewRefusal())
     return entropy_pooling(w, epc, opt)
 end
 """
     ep_cvar_views_solve!(cvv::ConditionalValueatRiskViewSearch, epc::AbstractDict,
                          w::ScenarioProbabilities,
-                         opt::AbstractEntropyPoolingOptimiser)
+                         opt::AbstractEntropyPoolingOptimiser,
+                         alg::AbstractInfeasibleViewAlgorithm = InfeasibleViewRefusal())
 
 Solve the entropy pooling problem with conditional value at risk (CVaR) views.
 
-`ep_cvar_views_solve!` reads the targets, the levels, the search and the rows that [`ep_cvar_views_setup`](@ref) resolved. A view at the edge of [`ep_cvar_views_setup`](@ref) is a linear row, and every solve holds it. For the other views, it finds the posterior probability weights with a root search for one CVaR view, and with an optimisation for more than one. With no other view, it solves once. It parses nothing and resolves nothing, because the staged route calls it once for each stage, and every stage must read the same targets.
+`ep_cvar_views_solve!` reads the targets, the levels, the search and the rows that [`ep_cvar_views_setup`](@ref) resolved. A view at the edge of [`ep_cvar_views_setup`](@ref) is a linear row, and every solve holds it. For the other views, [`ep_cvar_posterior!`](@ref) searches for the value at risk of each view, and checks the posterior against the targets. With no other view, it solves once. It parses nothing and resolves nothing, because the staged route calls it once for each stage, and every stage must read the same targets.
 
 The search is over the value at risk levels `etas`, one for each searched view. A candidate is in `[lo, B]`, where `lo` is the lowest loss of its asset on the support. A target is not negative, but the value at risk is below zero when the posterior puts less than `alpha` on the losses above zero. This search is a continuous relaxation of the recursive algorithm, which searches over discrete tail sizes. It gets the same target, and it also takes more than one view.
-
-The bracket for one view stops a small distance inside `B`, at `B * (1 - sqrt(eps))`. At `B`, the constraint needs a posterior tail contribution of exactly zero. No posterior with all its weights above zero has such a contribution, so the problem at `B` is degenerate and its dual is unbounded. `Roots` evaluates the two ends of a bracket before it searches, so without the shrink each search for one view solves that problem once. The root is between about a third and two thirds of `B`, so the shrunk bracket holds it. The bracket starts at zero when the residual at zero is positive. Otherwise the root is at or below zero, and the bracket is `[lo, 0]`. When every loss of the asset on the support is above zero, `lo` is above zero, and the bracket starts at `lo`.
 
 # Mathematical definition
 
@@ -816,11 +849,9 @@ Where:
 
 # Algorithm
 
- 1. Read the loss columns `X`, the targets `B`, the levels `alphas`, the search `d_opt` and the block `edge` from `cvv`.
- 2. Delete the key `:cvar_ineq` from `epc`, and write `edge` under it when `edge` is not `nothing`. The key holds the rows of the views at the worst loss, the inequality of [`ep_cvar_views_setup`](@ref). When no view needs a search, solve `epc` once with [`entropy_pooling`](@ref), and return the result.
- 3. Define `func(etas)`. At the candidate `etas`, it writes the second line above into `epc` under the key `:cvar_eq`. It solves the whole constraint set with [`entropy_pooling`](@ref) into `wi`, and returns `wi` and the residual of the third line. For one view, the residual is the posterior tail mass minus `alpha`. For more than one view, it is the [`norm_error`](@ref) over the views of the posterior conditional value at risk minus the target.
- 4. Search for the value at risk `res`. For one view, calculate the residual of `func` at `z = max(0, lo)`. When it is positive, `Roots.find_zero` finds the root of the residual over `[z, B[1] * (1 - sqrt(eps))]`. Otherwise it finds the root over `[lo, z]`. The search reuses the residual at `z`, and solves no inner problem there again. For more than one view, `Optim.optimize` minimises the residual over the box `[lo, B]` from the start `0.5 * (max(lo, 0) + B)`, which is `0.5 * B` when `lo` is at or below zero. After the start, a trial point at which the inner solve fails, or a trial point outside the box, gets the residual `Inf`, and the line search rejects that point.
- 5. Call `func(res)` one more time, and return the posterior probability weights that it calculates.
+ 1. Delete the keys `:cvar_ineq` and `:cvar_eq` from `epc`, because `epc` keeps its rows between the stages. Write `edge` under `:cvar_ineq` when it is not `nothing`. The key holds the rows of the views at the worst loss, the inequality of [`ep_cvar_views_setup`](@ref).
+ 2. When no view needs a search, solve `epc` once with [`entropy_pooling`](@ref), and return the result.
+ 3. Otherwise, return the posterior of [`ep_cvar_posterior!`](@ref). At each candidate, the search writes the second line above into `epc` under the key `:cvar_eq`, and solves the whole constraint set.
 
 # Arguments
 
@@ -828,27 +859,26 @@ Where:
   - `epc`: Dictionary of entropy pooling constraints, which maps each key to an `(lhs, rhs)` pair.
   - `w`: Prior probability weights that the stage projects.
   - `opt`: Optimiser of each inner entropy pooling solve.
+  - `alg`: Rule for views that no posterior is found to meet together.
 
 # Validation
 
-  - Every candidate value at risk is in `[lo, B]`. A candidate outside the box raises a `DomainError`. With more than one view, the search rejects a trial point outside the box after the start, so that point does not raise.
-  - The search must succeed. When `Roots.find_zero` or `Optim.optimize` raises an error, this method raises an `ErrorException` that holds it. An inner [`entropy_pooling`](@ref) solve that fails at one point of the search for one view is such an error. With more than one view, the search rejects a trial point after the start at which the inner solve fails, so that failure does not raise. A failed inner solve at the start of the box raises. When `Optim.converged` reports that `Optim.optimize` failed, this method raises an `ErrorException`. A failed inner solve at the last call, at the minimiser, raises its own error.
-  - The method does not detect an infeasible view set. The residual of this search is the posterior tail mass minus `alpha`. A posterior with almost all of its mass on one observation has a small residual, but it can miss the view by a large amount. The warning of [`MeucciEntropyPoolingPrior`](@ref) states how to find such a result.
-  - The method does not detect a missed feasible view. The search reads its own residual, not how closely the inner [`entropy_pooling`](@ref) solve meets the constraint of the view. With more than one view, `Optim.converged` accepts a solve that stopped on the step in `x` and not on stationarity. The warning of [`MeucciEntropyPoolingPrior`](@ref) states the mechanism, the measured sizes, and how to read the result.
+  - Under an [`InfeasibleViewRefusal`](@ref), the search must succeed, and its posterior must meet every searched view within the `tol` of the rule. Otherwise, this method raises an `ErrorException`.
+  - An inner solve with no searched view that fails raises its own error under every rule.
 
 # Returns
 
-  - `pw::ScenarioProbabilities`: Posterior probability weights that meet the CVaR views, in the kind of `w`.
+  - `pw::ScenarioProbabilities`: Posterior probability weights, in the kind of `w`. They meet the CVaR views, or they are at the share of the line that a [`TargetLineFallback`](@ref) found.
 
 # Related
 
   - [`ep_cvar_views_setup`](@ref): resolves the targets that this search reads.
-  - [`ConditionalValueatRiskEntropyPooling`](@ref)
-  - [`OptimEntropyPooling`](@ref): its stopping rule sets how closely each inner solve meets the constraint that this search solves again. Its tip states the size of the miss.
+  - [`ep_cvar_posterior!`](@ref)
+  - [`ep_cvar_search!`](@ref)
+  - [`OptimEntropyPooling`](@ref): its stopping rule sets how closely each inner solve meets the constraint that this search solves again.
   - [`MeucciEntropyPoolingPrior`](@ref)
   - [`entropy_pooling`](@ref)
-  - [`norm_error`](@ref): scores the residual of a search over more than one view.
-  - [`ConditionalValueatRisk`](@ref): reads the posterior statistic that residual scores.
+  - [`ConditionalValueatRisk`](@ref): reads the statistic of a view from a posterior.
 
 # References
 
@@ -856,118 +886,19 @@ Where:
 """
 function ep_cvar_views_solve!(cvv::ConditionalValueatRiskViewSearch, epc::AbstractDict,
                               w::ScenarioProbabilities,
-                              opt::AbstractEntropyPoolingOptimiser)
-    (; X, B, alphas, d_opt, edge) = cvv
+                              opt::AbstractEntropyPoolingOptimiser,
+                              alg::AbstractInfeasibleViewAlgorithm = InfeasibleViewRefusal())
     #! The rows of the views at the worst loss hold at every candidate of the search. They
     #! are written again at each stage, because `epc` keeps its rows between the stages.
     delete!(epc, :cvar_ineq)
-    if !isnothing(edge)
-        add_ep_constraint!(epc, edge..., :cvar_ineq)
+    delete!(epc, :cvar_eq)
+    if !isnothing(cvv.edge)
+        add_ep_constraint!(epc, cvv.edge..., :cvar_ineq)
     end
-    N = length(B)
-    if iszero(N)
+    if isempty(cvv.B)
         return entropy_pooling(w, epc, opt)
     end
-    #! A non-negative target does not make a non-negative value at risk. When the posterior
-    #! puts less than `alpha` on the losses above zero, the value at risk is below zero, so a
-    #! candidate starts at the lowest loss on the support. See issue #2160.
-    lo = -vec(maximum(view(X, w .> zero(eltype(w)), :); dims = 1))
-    function func(etas)
-        delete!(epc, :cvar_eq)
-        @argcheck(all(lo .<= etas .<= B),
-                  DomainError(etas,
-                              "all elements of etas must be in [lo, B] where lo = $lo and B = $B"))
-        pos_part = max.(-X .- transpose(etas), zero(eltype(X)))
-        add_ep_constraint!(epc, transpose(pos_part ./ transpose(alphas)), B .- etas,
-                           :cvar_eq)
-        wi = entropy_pooling(w, epc, opt)
-        err = if N == 1
-            sum(wi[.!iszero.(pos_part)]) - alphas[1]
-        else
-            norm_error(d_opt.norm,
-                       [ConditionalValueatRisk(; alpha = alphas[i], w = wi)(view(X, :, i)) -
-                        B[i] for i in 1:N], N)
-        end
-        return wi, err
-    end
-    res = if N == 1
-        #! The constraint at `eta = B[1]` reads `E_p[(-x - eta)^+] / alpha = 0`, and the
-        #! positive part is non-zero on the observations worse than `-B[1]`, a non-empty set
-        #! under the guard in `ep_cvar_views_setup`. No interior posterior carries a tail
-        #! contribution of exactly zero, so the problem there is degenerate: its dual is
-        #! unbounded, and a tighter stopping rule only runs the dual further. `Roots`
-        #! evaluates both ends of a bracket, so every single-view search would run that
-        #! problem once. `sqrt(eps)` is the smallest shrink that bounds it. Over the twelve
-        #! cases of `test_12a_entropy_pooling.jl` two stopping rules stop the dual a factor
-        #! of 1.4 to 2.4 apart at `B[1]`, and still 1.2 to 1.9 apart at `B[1] * (1 - eps)`,
-        #! where at `B[1] * (1 - sqrt(eps))` they agree to four significant digits. The root
-        #! sits between 0.32 and 0.64 of `B[1]`, so the shrink does not move it. See issue
-        #! #574.
-        hi = B[1] * (one(eltype(B)) - sqrt(eps(eltype(B))))
-        #! The residual at `z` picks the bracket. A residual at or below zero puts at most
-        #! `alpha` on the losses above zero, so the root is in `[lo, 0]`. The closure reuses
-        #! that residual, so a root above zero costs no inner solve more than the bracket
-        #! `[0, hi]` did. When every loss of the support is above zero, `lo` is above zero,
-        #! and zero is outside the box, so `z` is `lo`. See issue #2160.
-        z = max(zero(eltype(B)), lo[1])
-        try
-            f0 = func([z])[2]
-            ab = ifelse(f0 > zero(f0), (z, hi), (lo[1], z))
-            [Roots.find_zero(x -> x == z ? f0 : func(x)[2], ab, d_opt.args...;
-                             d_opt.kwargs...)]
-        catch e
-            throw(ErrorException("CVaR entropy pooling optimisation failed. Relax the view, increase alpha, use different solver parameters, use VaR views instead, or use a different prior.\n$(e)"))
-        end
-    else
-        #! The line search of the outer solve probes trial values of `etas`, and the inner
-        #! dual can fail to converge at a trial point far from the start. The one CI red of
-        #! issue #2017 had another cause: the stale dual cache of issue #2031, which made an
-        #! inner solve fail at random. On the old cache, 2 of 240 fits of two CVaR views
-        #! raised and 134 moved. With the cache fixed, none did. This catch guards a trial
-        #! point at which the inner solve itself fails. A failed trial point answers `Inf`:
-        #! `HagerZhang` shrinks a step whose value or slope is not finite, so the search
-        #! moves on. Only the failure of the inner solve is caught, which every inner solver
-        #! raises as an `ErrorException`, and the `DomainError` of a point outside the box.
-        #! A failure before the first point that solves still
-        #! raises: the first point is the start, and with no finite value there `Fminbox`
-        #! raises an error about its barrier, and the message below would hold that error and
-        #! not the failure of the inner solve. The last call `func(res)` stays strict, so a
-        #! failure at the minimiser still raises.
-        #! `Roots.find_zero` of one view reads the sign of the residual, where `Inf` is a
-        #! wrong sign and not a rejected point, so that branch keeps the error. See issue
-        #! #2017.
-        solved = Ref(false)
-        #! The line search of `Fminbox` can also step out of the box after the start: on ten
-        #! scenarios, a trial point exceeded `B[1]` by 1e-4 of it, and the guard of `func`
-        #! raised its `DomainError`. Such a point is rejected as a failed inner solve is. See
-        #! issue #2160.
-        trial = function (x)
-            try
-                err = func(x)[2]
-                solved[] = true
-                return err
-            catch e
-                if !(solved[] && e isa Union{ErrorException, DomainError})
-                    rethrow()
-                end
-                return typemax(eltype(B))
-            end
-        end
-        res = try
-            #! The box starts at `lo` for the reason that the bracket of one view does. A box
-            #! from zero missed a view of a value at risk below zero with no error. The start
-            #! is the midpoint of `[max(lo, 0), B]`, which is `0.5 * B` when `lo` is at or
-            #! below zero, and inside the box when every loss of an asset is above zero.
-            Optim.optimize(trial, lo, B, 0.5 * (max.(lo, zero(eltype(lo))) .+ B),
-                           d_opt.args...; d_opt.kwargs...)
-        catch e
-            throw(ErrorException("CVaR entropy pooling optimisation failed. Relax the views, increase alpha, use different solver parameters, use VaR views instead, reduce the number of CVaR views, or use a different prior.\n$(e)"))
-        end
-        @argcheck(Optim.converged(res),
-                  ErrorException("CVaR entropy pooling optimisation failed. Relax the view, increase alpha, use different solver parameters, use VaR views instead, reduce the number of CVaR views, or use a different prior."))
-        Optim.minimizer(res)
-    end
-    return func(res)[1]
+    return ep_cvar_posterior!(alg, cvv, epc, w, opt)
 end
 """
     prior(pe::MeucciEntropyPoolingPrior, X::MatNum, F::Option{<:MatNum} = nothing,
@@ -1161,7 +1092,8 @@ function ep_prior(alg::StagedEP, pe::MeucciEntropyPoolingPrior, X::MatNum,
         # See the note at the same step in `EntropyPoolingPrior`'s staged `ep_prior` (#1649).
         ep_diagnose_views(pe.diagnose, w0, epc, AbstractEntropyPoolingTailView[], pe,
                           (:mu_views, :var_views, fcv...))
-        w1 = LinearAlgebra.normalize!(ep_cvar_views_solve!(cvv, epc, w0, pe.opt), 1)
+        w1 = LinearAlgebra.normalize!(ep_cvar_views_solve!(cvv, epc, w0, pe.opt,
+                                                           pe.on_infeasible), 1)
         pr = scenario_prior(pe.pe, w1, pr0, X, F, pnl; strict = strict, kwargs...,
                             cache_reg = true)
         vpr = ep_view_prior(imsk, pr, w0)
@@ -1184,7 +1116,8 @@ function ep_prior(alg::StagedEP, pe::MeucciEntropyPoolingPrior, X::MatNum,
             ws = ifelse(isa(alg, H1_EntropyPooling), w0, w1)
             ep_diagnose_views(pe.diagnose, ws, epc, AbstractEntropyPoolingTailView[], pe,
                               (:mu_views, :var_views, fcv..., :sigma_views, :cov_views))
-            w1 = LinearAlgebra.normalize!(ep_cvar_views_solve!(cvv, epc, ws, pe.opt), 1)
+            w1 = LinearAlgebra.normalize!(ep_cvar_views_solve!(cvv, epc, ws, pe.opt,
+                                                               pe.on_infeasible), 1)
             pr = scenario_prior(pe.pe, w1, pr0, X, F, pnl; strict = strict, kwargs...,
                                 cache_reg = true)
             vpr = ep_view_prior(imsk, pr, w0)
@@ -1218,7 +1151,8 @@ function ep_prior(alg::StagedEP, pe::MeucciEntropyPoolingPrior, X::MatNum,
             ep_diagnose_views(pe.diagnose, ws, epc, AbstractEntropyPoolingTailView[], pe,
                               (:mu_views, :var_views, fcv..., :sigma_views, :cov_views,
                                :sk_views, :kt_views, :rho_views))
-            w1 = LinearAlgebra.normalize!(ep_cvar_views_solve!(cvv, epc, ws, pe.opt), 1)
+            w1 = LinearAlgebra.normalize!(ep_cvar_views_solve!(cvv, epc, ws, pe.opt,
+                                                               pe.on_infeasible), 1)
             pr = scenario_prior(pe.pe, w1, pr0, X, F, pnl; strict = strict, kwargs...,
                                 cache_reg = true)
         end
@@ -1385,7 +1319,8 @@ function ep_prior(alg::H0_EntropyPooling, pe::MeucciEntropyPoolingPrior, X::MatN
         ep_diagnose_views(pe.diagnose, w0, epc, AbstractEntropyPoolingTailView[], pe,
                           (:mu_views, :var_views, fcv..., :sigma_views, :cov_views,
                            :sk_views, :kt_views, :rho_views))
-        w1 = LinearAlgebra.normalize!(ep_cvar_views_solve!(cvv, epc, w0, pe.opt), 1)
+        w1 = LinearAlgebra.normalize!(ep_cvar_views_solve!(cvv, epc, w0, pe.opt,
+                                                           pe.on_infeasible), 1)
         pr = scenario_prior(pe.pe, w1, pr0, X, F, pnl; strict = strict, kwargs...,
                             cache_reg = true)
     end

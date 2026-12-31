@@ -1796,29 +1796,27 @@ two helpers that recorded a miss as broken, and they are plain tests again.
     # not lower it. A multiplier of 1.005 asks almost nothing of the search and still misses
     # at that rate, so the demand is not what drives it. Neither the asset, nor the level, nor
     # the multiplier moves the rate, and twelve solves at that rate red about two runs in five.
-    # Two views take the multi-view branch, which searches a box rather than a bracket. A
-    # `dm_opt` reaches its own arm of that branch.
+    # Two views take the search of `dm_opt`: the default one, and one that minimises the misses
+    # in a box.
     two = ConditionalValueatRiskView(;
                                      views = LinearConstraintEstimator(;
                                                                        val = ["AAPL == 0.053",
                                                                               "XOM == 0.045"]))
-    for dm in (nothing,
-               OptimEntropyPooling(;
-                                   args = (PortfolioOptimisers.Optim.Fminbox(),
-                                           PortfolioOptimisers.Optim.Options(;
-                                                                             outer_x_abstol = 1e-4,
-                                                                             x_abstol = 1e-4))))
+    box = OptimEntropyPooling(;
+                              args = (PortfolioOptimisers.Optim.Fminbox(),
+                                      PortfolioOptimisers.Optim.Options(;
+                                                                        outer_x_abstol = 1e-4,
+                                                                        x_abstol = 1e-4)))
+    for (dm, rtol) in ((nothing, 1e-6), (box, 1e-4))
         # #573 measured this solve throwing, and both of its views missing, on the stale
         # cache of #2031.
         prt = prior(MeucciEntropyPoolingPrior(; sets = sets, dm_opt = dm, cvar_views = two),
                     rd)
-        # The box search stops at an `x_abstol` of 1e-4 on each `eta`, and the targets are
-        # near 0.05, so it holds the views to a few percent rather than to the 1e-9 the
-        # single-view bracket reaches. The tolerance states that bound, and it is still far
-        # tighter than the gap to the prior conditional value at risk, which is 0.049.
-        @test isapprox(ConditionalValueatRisk(; w = prt.w)(rd.X[:, 1]), 0.053, rtol = 5e-2)
-        @test isapprox(ConditionalValueatRisk(; w = prt.w)(rd.X[:, end]), 0.045,
-                       rtol = 5e-2)
+        # A miss above the `tol` of `InfeasibleViewRefusal` raises, so each search holds the
+        # views at least to that bound (#3269).
+        @test isapprox(ConditionalValueatRisk(; w = prt.w)(rd.X[:, 1]), 0.053; rtol = rtol)
+        @test isapprox(ConditionalValueatRisk(; w = prt.w)(rd.X[:, end]), 0.045;
+                       rtol = rtol)
         @test all(>(0), prt.w)
         # The posterior is not degenerate: the box search reached a real interior solution.
         @test prt.ens > 0.5 * size(rd.X, 1)
@@ -2042,54 +2040,24 @@ end
     @test 0.059 < ConditionalValueatRisk(; w = prop.w)(rd.X[:, 1]) < 0.08
 end
 
-# #572: an infeasible view set is never detected, and this testset pins what it gives instead.
-# `Optim` reports the runaway dual of an infeasible set as converged, because `x_converged`
-# or `f_converged` fires once the iterate stops moving. `Optim.g_converged` does separate the
-# two, because the gradient of this dual is the primal residual of the view set, but it also
-# refuses a solve that is correct and merely loose, so acting on it needs a tolerance on the
-# residual. The docstrings state the failure and the signs that name it. Change this testset
-# in the commit that changes that decision.
-#
-# #574 and #592: which of the three faces a route gives is not stable, so this testset asserts
-# the set of the three faces and not which one appears. The faces are a raise from the moment
-# estimators, which meet the non-finite weights of the runaway dual, a raise from the CVaR
-# search, which names the ways out, and a posterior that carries the weight of a handful of
-# observations. The search over an infeasible set is chaotic, so any perturbation of the
-# candidate sequence moves the face. #574 moved it by ending the single-view CVaR bracket at
-# `B * (1 - sqrt(eps))` rather than at `B`. #592 saw the CI host give a face that a developer
-# machine does not give, with no source change between the two runs, which is the class of
-# #414. None of the three faces reports the infeasibility, and the feasible control below
-# still solves, so the answer comes from the direction of the views and not from the shrink.
-@testset "MeucciEntropyPoolingPrior does not detect an infeasible view pair" begin
+# #572: an infeasible view set gave a posterior that carried the weight of a few observations, or
+# a raise that named another cause, because `Optim` reports the runaway dual of such a set as
+# converged. A value of the dual now proves that no posterior meets the rows (#3269), so the
+# search meets no candidate, and both routes raise its error.
+@testset "MeucciEntropyPoolingPrior refuses an infeasible view pair" begin
     cvv = ConditionalValueatRiskView(;
                                      views = LinearConstraintEstimator(;
                                                                        val = "AAPL == 0.07"))
     T0 = size(rd.X, 1)
     # The variance view shrinks AAPL while the CVaR view fattens AAPL's tail. No posterior
-    # carries both. `H2` is left out because it shares the staged route with `H1` and each run
-    # of this pair is slow.
+    # carries both. `H2` is left out because it shares the staged route with `H1`.
     mk = alg -> MeucciEntropyPoolingPrior(; sets = sets, stages = alg,
                                           sigma_views = LinearConstraintEstimator(;
                                                                                   val = "AAPL == 0.2*prior(AAPL)"),
                                           cvar_views = cvv)
     for alg in (H1_EntropyPooling(), H0_EntropyPooling())
-        face = try
-            prior(mk(alg), rd)
-        catch e
-            e
-        end
-        if isa(face, Exception)
-            # The moment estimators raise an `ArgumentError` on the non-finite weights, and
-            # the CVaR search raises an `ErrorException` of its own. The warnings of
-            # `EntropyPoolingPrior` and `MeucciEntropyPoolingPrior` name both raises.
-            @test isa(face, Union{ArgumentError, ErrorException})
-        else
-            # A posterior that comes back is degenerate. The runaway dual puts the weight of
-            # the sample on a few observations, so the posterior fails the two tests that the
-            # feasible control below passes.
-            @test face.ens < 0.5 * T0
-            @test maximum(face.w) > 0.05
-        end
+        @test_throws r"^CVaR entropy pooling optimisation failed\. The search" prior(mk(alg),
+                                                                                     rd)
     end
     # The same pair on two different assets is feasible and solves normally, so it is the
     # direction of the views and not the pairing.
@@ -2102,23 +2070,18 @@ end
     @test isapprox(ConditionalValueatRisk(; w = prok.w)(rd.X[:, 1]), 0.07, rtol = 1e-5)
 end
 
-# #573: a **feasible** view can be missed in silence, and this testset pins what that looks
-# like. The outer CVaR search root-finds the posterior tail mass and never reads how closely the
-# inner entropy pooling solve met the constraint that carries the view, so an inner solve that
-# stops early moves the root the search returns, and nothing raises. This is not the infeasible
-# answer the testset above pins: it is the other silent one. A loose `Optim.Options` reproduces
-# it on demand, with the same estimator and the same feasible view, and only the stopping rule
-# moved. The posterior comes back healthy by every sign the infeasible answer is degenerate by,
-# and the statistic the view named is the only thing that is short, so no reading of the weights
-# separates the two. Acting on the miss needs a tolerance on a residual, which is a policy this
-# library does not set, so the docstrings state the failure and the signs instead. Change this
-# testset in the commit that changes that decision.
-@testset "MeucciEntropyPoolingPrior misses a feasible CVaR view in silence" begin
+# #573: a feasible view could be missed with no error. A search never read how closely the inner
+# solve met the row that carries the view, so an inner solve that stopped early moved the root.
+# The posterior was healthy by every other sign: `ens`, `kld` and the largest weight. The prior
+# now compares the posterior with the target (#3269), and a loose `Optim.Options` raises. A
+# caller who accepts the miss states a `tol`, and this testset then reads the size of it.
+@testset "MeucciEntropyPoolingPrior does not miss a feasible CVaR view in silence" begin
     target, T0 = 0.07, size(rd.X, 1)
-    mkpe = opt -> MeucciEntropyPoolingPrior(; sets = sets, opt = opt,
-                                            cvar_views = ConditionalValueatRiskView(;
-                                                                                    views = LinearConstraintEstimator(;
-                                                                                                                      val = "AAPL == $target")))
+    mkpe = (opt; kwargs...) -> MeucciEntropyPoolingPrior(; sets = sets, opt = opt,
+                                                         kwargs...,
+                                                         cvar_views = ConditionalValueatRiskView(;
+                                                                                                 views = LinearConstraintEstimator(;
+                                                                                                                                   val = "AAPL == $target")))
     # Only the stopping rule separates the two runs. `Fminbox` carries its `mu0` because a
     # non-empty `args` replaces the one `entropy_pooling` supplies.
     loose = OptimEntropyPooling(;
@@ -2127,7 +2090,12 @@ end
                                                                           f_reltol = 1e-3,
                                                                           g_abstol = 1e-3,
                                                                           outer_x_abstol = 1e-3)))
-    prl = prior(mkpe(loose), rd)
+    @test_throws r"misses a view by" prior(mkpe(loose;
+                                                ds_opt = ConditionalValueatRiskEntropyPooling()),
+                                           rd)
+    @test_throws ErrorException prior(mkpe(loose), rd)
+    prl = prior(mkpe(loose; ds_opt = ConditionalValueatRiskEntropyPooling(),
+                     on_infeasible = InfeasibleViewRefusal(; tol = 1e-2)), rd)
     prt = prior(mkpe(EP_TIGHT), rd)
     cl = ConditionalValueatRisk(; w = prl.w)(rd.X[:, 1])
     ct = ConditionalValueatRisk(; w = prt.w)(rd.X[:, 1])
@@ -2135,12 +2103,11 @@ end
     # The view is feasible. Driven to stationarity the same view meets its target: the tight
     # run reads 2.2e-12 of it.
     @test isapprox(ct, target, rtol = 1e-5)
-    # The loose run raises nothing and misses, by 1.1e-2 relative as measured.
+    # The loose run misses, by 1.1e-2 relative as measured.
     @test !isapprox(cl, target, rtol = 1e-3)
     @test abs(cl - target) > 100 * abs(ct - target)
-    # It is a shortfall and not a collapse. The posterior passes both tests the degenerate
-    # answer above fails, and its divergence from the prior is the same order as the tight
-    # run's, so `ens`, `kld` and the largest weight all report a healthy solve.
+    # It is a shortfall and not a collapse. Its divergence from the prior is the same order as
+    # that of the tight run, so `ens`, `kld` and the largest weight all report a healthy solve.
     @test isapprox(cl, target, rtol = 5e-2)
     @test prl.ens > 0.9 * T0
     @test maximum(prl.w) < 0.05
@@ -3422,8 +3389,9 @@ end
                                                                                               mu_views = lce(["A == $v",
                                                                                                               "B == $v"]),
                                                                                               kw...)
-    # Without the check, the dual overflows and the fit fails in a consumer of the weights.
-    @test_throws ArgumentError prior(mk(EntropyPoolingPrior, 1.2; d = nothing), rds)
+    # Without the check, a value of the dual proves that no posterior meets the rows (#3269).
+    @test_throws r"No posterior meets every view" prior(mk(EntropyPoolingPrior, 1.2;
+                                                           d = nothing), rds)
     for EP in (EntropyPoolingPrior, MeucciEntropyPoolingPrior),
         alg in (H0_EntropyPooling(), H1_EntropyPooling())
 
@@ -4452,21 +4420,30 @@ end
     opt = OptimEntropyPooling(;
                               args = (Optim.Fminbox(; mu0 = 1e-5),
                                       Optim.Options(; iterations = 1, outer_iterations = 1)))
-    pe = MeucciEntropyPoolingPrior(; sets = sets, opt = opt, cvar_views = cv)
+    box = OptimEntropyPooling(; args = (Optim.Fminbox(),))
+    pe = MeucciEntropyPoolingPrior(; sets = sets, opt = opt, dm_opt = box, cvar_views = cv)
+    # The default search tries other candidates, and then states that none of them met the views.
+    @test_throws r"^CVaR entropy pooling optimisation failed\. The search" prior(MeucciEntropyPoolingPrior(;
+                                                                                                           sets = sets,
+                                                                                                           opt = opt,
+                                                                                                           cvar_views = cv),
+                                                                                 X)
     @test_throws r"^CVaR entropy pooling optimisation failed\..*\nErrorException\(\"Entropy pooling optimisation failed\."s prior(pe,
                                                                                                                                   X)
     # The default inner solve meets both views.
     pr = prior(MeucciEntropyPoolingPrior(; sets = sets, cvar_views = cv), X)
-    @test isapprox(ConditionalValueatRisk(; w = pr.w)(X[:, 1]), 0.05; rtol = 1e-3)
-    @test isapprox(ConditionalValueatRisk(; w = pr.w)(X[:, 2]), 0.06; rtol = 1e-3)
+    @test isapprox(ConditionalValueatRisk(; w = pr.w)(X[:, 1]), 0.05; rtol = 1e-6)
+    @test isapprox(ConditionalValueatRisk(; w = pr.w)(X[:, 2]), 0.06; rtol = 1e-6)
 end
 #=
 #2017: the line search of the multi-view CVaR search probes trial values of the value at risk,
 and at some of them the inner dual does not converge. Which points it probes moves with the
 rounding of the host, so the failure showed on one CI run only. `FailFarEP` makes such a point
 on every host: it raises `ex` when the posterior of a trial point misses a CVaR target by more
-than `tol`. At 0.003 that is one line-search probe of this view set, whose miss is 0.0036, and
-not the start, whose miss is 0.0025. At -1 it is every point, the start first.
+than `tol` of the worst loss of the asset, the unit of the search. At 0.021 that is one
+line-search probe of this view set, whose miss is 0.0217, and not the start, whose miss is
+0.0202. At -1 it is every
+point, the start first.
 =#
 struct FailFarEP{O, C, T, E} <: PortfolioOptimisers.AbstractEntropyPoolingOptimiser
     opt::O
@@ -4497,9 +4474,14 @@ end
                                                             views = LinearConstraintEstimator(;
                                                                                               val = ["AAPL == 0.053",
                                                                                                      "XOM == 0.045"])),
-                                 pr0, sets, w, nothing, nothing)
+                                 pr0, sets, w, nothing,
+                                 OptimEntropyPooling(;
+                                                     args = (PO.Optim.Fminbox(),
+                                                             PO.Optim.Options(;
+                                                                              outer_x_abstol = 1e-4,
+                                                                              x_abstol = 1e-4))))
     wref = PO.ep_cvar_views_solve!(cvv, epc(), w, OptimEntropyPooling())
-    ff = FailFarEP(OptimEntropyPooling(), cvv, 0.003,
+    ff = FailFarEP(OptimEntropyPooling(), cvv, 0.021,
                    ErrorException("Entropy pooling optimisation failed. Relax the views, use different solver parameters, or use a different prior."),
                    Ref(0))
     wff = PO.ep_cvar_views_solve!(cvv, epc(), w, ff)
@@ -4521,7 +4503,7 @@ end
                                                                                                                                      fs)
     @test fs.fails[] == 1
     # Only the failure of the inner solve is caught. Another error at the same probe raises.
-    fa = FailFarEP(OptimEntropyPooling(), cvv, 0.003, ArgumentError("not a solve failure"),
+    fa = FailFarEP(OptimEntropyPooling(), cvv, 0.021, ArgumentError("not a solve failure"),
                    Ref(0))
     @test_throws r"^CVaR entropy pooling optimisation failed\..*\nArgumentError\(\"not a solve failure\"\)"s PO.ep_cvar_views_solve!(cvv,
                                                                                                                                      epc(),

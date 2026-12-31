@@ -13,6 +13,10 @@ ExpEntropyPooling
 ConditionalValueatRiskEntropyPooling
 OptimEntropyPooling
 JuMPEntropyPooling
+ConditionalValueatRiskNewtonEntropyPooling
+PortfolioOptimisers.AbstractInfeasibleViewAlgorithm
+InfeasibleViewRefusal
+TargetLineFallback
 ```
 
 ## References

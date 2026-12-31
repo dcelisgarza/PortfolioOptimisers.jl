@@ -1,0 +1,394 @@
+#=
+The search for the value at risk of the conditional value at risk views of
+`MeucciEntropyPoolingPrior` (#3269).
+
+The search of more than one view stopped on an absolute number in the unit of the returns. Two
+views on returns of 1e-5 missed their targets by 10 % with no error, and a bond beside a stock
+is such a case. Each testset below reads the posterior itself: the conditional value at risk of
+each view, the divergence from the prior, or the value at risk.
+
+Every panel is synthetic. `cvar_panel` draws `N` assets of a volatility of 1 % with a common
+factor.
+=#
+const PO = PortfolioOptimisers
+const Optim = PO.Optim
+const Newton = ConditionalValueatRiskNewtonEntropyPooling
+# The search that minimises the misses. With no step tolerance `Optim` goes on for minutes.
+function miss_search(tol)
+    options = Optim.Options(; outer_x_abstol = tol, x_abstol = tol)
+    return OptimEntropyPooling(; args = (Optim.Fminbox(), options))
+end
+
+function cvar_panel(seed; T = 250, N = 2, rho = 0.6)
+    rng = StableRNG(seed)
+    f = randn(rng, T)
+    return (sqrt(rho) .* f .+ sqrt(1 - rho) .* randn(rng, T, N)) .* 0.01
+end
+uniform_weights(X) = pweights(fill(inv(size(X, 1)), size(X, 1)))
+function cvars_of(X, alphas, w = uniform_weights(X))
+    return [ConditionalValueatRisk(; alpha = a, w = w)(X[:, i])
+            for (i, a) in enumerate(alphas)]
+end
+worst_losses(X) = -vec(minimum(X; dims = 1))
+# The prior with one view on each column of `X`, at the levels `alphas` and the targets `B`.
+function view_prior(B, alphas; kwargs...)
+    names = string.('A' .+ (0:(length(B) - 1)))
+    cvar_views = [ConditionalValueatRiskView(; alpha = a,
+                                             views = LinearConstraintEstimator(;
+                                                                               val = "$n == $b"))
+                  for (n, b, a) in zip(names, B, alphas)]
+    return MeucciEntropyPoolingPrior(; sets = UniverseSets(; dict = Dict("nx" => names)),
+                                     cvar_views = cvar_views, kwargs...)
+end
+# The largest miss of the views, as a fraction of the worst loss of the asset.
+function view_miss(p, X, B, alphas)
+    return maximum(abs.(cvars_of(X, alphas, pweights(p ./ sum(p))) .- B) ./ worst_losses(X))
+end
+# The data of one search, in units of the worst loss, as the prior makes them.
+function search_problem(X, B, alphas; w = uniform_weights(X), opt = OptimEntropyPooling(),
+                        d_opt = Newton(), epc = Dict{Symbol, Tuple{PO.MatNum, PO.VecNum}}())
+    s = worst_losses(X)
+    names = string.('A' .+ (0:(length(B) - 1)))
+    cvv = PO.ConditionalValueatRiskViewSearch(X ./ transpose(s), B ./ s, float.(alphas),
+                                              d_opt, nothing, s, names)
+    return PO.ValueatRiskNewtonProblem(cvv, PO.ep_loss_order(cvv.X),
+                                       PO.ep_lowest_losses(cvv.X, w), epc, w, w ./ sum(w),
+                                       opt, sqrt(eps()))
+end
+function first_point(pb)
+    base = PO.ep_posterior_tails(pb.cvv, pb.ord, pb.q)
+    return PO.ep_newton_point(pb, PO.ep_newton_start(pb, base...))
+end
+divergence(pb, p) = StatsBase.kldivergence(p ./ sum(p), pb.q)
+
+@testset "The views hold, and the posterior does not depend on the unit of the returns" begin
+    X = cvar_panel(1; N = 3)
+    for (N, alphas) in
+        ((1, [0.05]), (2, [0.05, 0.05]), (3, [0.5, 0.5, 0.5]), (3, [0.05, 0.1, 0.5]))
+        Y = X[:, 1:N]
+        B = cvars_of(Y, alphas) .* [1.1, 1.05, 0.95][1:N]
+        pr = prior(view_prior(B, alphas), Y)
+        tol = PO.ep_search_tolerance(Newton(), Y)
+        @test view_miss(pr.w, Y, B, alphas) <= tol
+        for scale in (1e-3, 1e2)
+            prs = prior(view_prior(B .* scale, alphas), Y .* scale)
+            @test view_miss(prs.w, Y .* scale, B .* scale, alphas) <= tol
+            @test isapprox(prs.w, pr.w; rtol = 1e-6)
+        end
+    end
+end
+@testset "A bond beside a stock keeps both of its views" begin
+    X = cvar_panel(2; rho = 0.2) .* [1.0 1e-3]
+    alphas = [0.05, 0.05]
+    B = cvars_of(X, alphas) .* [1.15, 0.9]
+    pr = prior(view_prior(B, alphas), X)
+    @test view_miss(pr.w, X, B, alphas) <= PO.ep_search_tolerance(Newton(), X)
+    # Each row of a block has a norm of its own. With one norm for the block, the variance view
+    # of the bond missed by 24 %.
+    m, s2 = vec(mean(X; dims = 1)), vec(var(X; dims = 1, corrected = false))
+    val = ["A == $(1.2 * s2[1])", "B == $(0.8 * s2[2])"]
+    pv = prior(MeucciEntropyPoolingPrior(;
+                                         sets = UniverseSets(;
+                                                             dict = Dict("nx" => ["A", "B"])),
+                                         sigma_views = LinearConstraintEstimator(;
+                                                                                 val = val)),
+               X)
+    moved = [LinearAlgebra.dot(pv.w, (X[:, i] .- m[i]) .^ 2) for i in 1:2]
+    @test isapprox(moved, s2 .* [1.2, 0.8]; rtol = 1e-6)
+    @test isapprox(moved[2], 0.8 * s2[2]; rtol = 1e-6)
+end
+@testset "The search keeps its views at the edges of the losses" begin
+    # The value at risk is below zero when the posterior puts less than the level on the losses
+    # above zero, as a level of one half on assets with a high mean does.
+    X = cvar_panel(3) .+ 0.004
+    alphas = [0.5, 0.5]
+    B = cvars_of(X, alphas) .* [0.6, 0.8]
+    pr = prior(view_prior(B, alphas), X)
+    @test view_miss(pr.w, X, B, alphas) <= PO.ep_search_tolerance(Newton(), X)
+    @test ValueatRisk(; alpha = 0.5, w = pr.w)(X[:, 1]) < 0
+    # A view at the worst loss is a linear row beside the searched one.
+    alphas = [0.05, 0.05]
+    B = [worst_losses(X)[1], 1.05 * cvars_of(X, alphas)[2]]
+    pr = prior(view_prior(B, alphas), X)
+    @test view_miss(pr.w, X, B, alphas) <= PO.ep_search_tolerance(Newton(), X)
+    # The weights of the observations are the prior of the pooling, and a zero stays zero.
+    w = pweights(vcat(zeros(50), range(1, 3; length = 200)))
+    B = cvars_of(X, alphas, w) .* [1.1, 0.9]
+    pr = prior(view_prior(B, alphas; w = w), X)
+    @test view_miss(pr.w, X, B, alphas) <= PO.ep_search_tolerance(Newton(), X)
+    @test all(iszero, pr.w[1:50])
+end
+@testset "The posterior is the one of the smallest divergence" begin
+    # Two views that raise their values have one solution, so a tight search of the other kind
+    # finds the same posterior.
+    X = cvar_panel(4)
+    alphas = [0.05, 0.05]
+    B = cvars_of(X, alphas) .* [1.1, 1.15]
+    pr = prior(view_prior(B, alphas), X)
+    old = prior(view_prior(B, alphas; dm_opt = miss_search(1e-8)), X)
+    @test isapprox(pr.kld, old.kld; rtol = 1e-4)
+    # A view that lowers its value has a solution at more than one scenario. The search goes on
+    # from the first one to those beside it.
+    X = cvar_panel(27; T = 60, N = 1)
+    pb = search_problem(X, 0.8 .* cvars_of(X, [0.05]), [0.05])
+    first_sol, _ = PO.ep_newton_search(pb, first_point(pb), 50)
+    best, n = PO.ep_newton_descent(pb, first_sol, 50, 450)
+    @test PO.ep_lowering_views(pb, first_sol) == [1]
+    @test divergence(pb, best.probs) < 0.96 * divergence(pb, first_sol.probs)
+    # With no solve left, the descent keeps its point.
+    @test PO.ep_newton_descent(pb, first_sol, 50, 0) === (first_sol, 0)
+    # The solutions of two starts can be far apart, so `starts` compares them.
+    rng = StableRNG(268)
+    X = randn(rng, 60, 2) .* 0.01
+    p = exp.(1.5 .* randn(rng, 60))
+    alphas = [0.05, 0.1]
+    B = cvars_of(X, alphas, pweights(p ./ sum(p)))
+    kld(n) = prior(view_prior(B, alphas; dm_opt = Newton(; starts = n)), X).kld
+    @test kld(3) < 0.98 * kld(1)
+    @test isapprox(kld(3), kld(20); rtol = 1e-6)
+end
+@testset "A later start meets the views that the first one does not" begin
+    X = cvar_panel(4; T = 120)
+    alphas = [0.05, 0.05]
+    B = cvars_of(X, alphas) .* [1.2, 1.0]
+    @test_throws r"in 50 entropy pooling solves from 1 starts" prior(view_prior(B, alphas;
+                                                                                dm_opt = Newton(;
+                                                                                                max_iters = 50)),
+                                                                     X)
+    pr = prior(view_prior(B, alphas), X)
+    @test view_miss(pr.w, X, B, alphas) <= PO.ep_search_tolerance(Newton(), X)
+end
+@testset "Views that no posterior meets" begin
+    # The second asset is half of the first one, so its views ask for two different tails.
+    X = cvar_panel(5; N = 1) * [1.0 0.5]
+    alphas = [0.05, 0.05]
+    B = cvars_of(X, alphas) .* [1.1, 0.9]
+    @test_throws r"^CVaR entropy pooling optimisation failed\. The search" prior(view_prior(B,
+                                                                                            alphas),
+                                                                                 X)
+    # No share of that line is feasible but zero, so the posterior is the prior.
+    pr = @test_logs (:warn, r"goes the share") match_mode = :any prior(view_prior(B, alphas;
+                                                                                  on_infeasible = TargetLineFallback()),
+                                                                       X)
+    @test pr.kld < 1e-6
+    # A share between zero and one. Each conditional value at risk goes the same part of the
+    # way from the prior to its target.
+    X = cvar_panel(1; rho = 0.98)
+    c0 = cvars_of(X, alphas)
+    B = c0 .* [1.2, 0.8]
+    msg = r"goes the share 0\.52\d+ of the way .* A at 0\.05: 0\.0243\d+ of 0\.0264\d+; B at 0\.05: 0\.0198\d+ of 0\.0177\d+\."
+    pr = @test_logs (:warn, msg) match_mode = :any prior(view_prior(B, alphas;
+                                                                    on_infeasible = TargetLineFallback()),
+                                                         X)
+    shares = (cvars_of(X, alphas, pr.w) .- c0) ./ (B .- c0)
+    @test isapprox(shares[1], shares[2]; atol = 1e-4)
+    @test 0.5 < shares[1] < 0.55
+    # Views that hold give the same posterior under each rule.
+    B = c0 .* [1.05, 1.04]
+    @test prior(view_prior(B, alphas), X).w ==
+          prior(view_prior(B, alphas; on_infeasible = TargetLineFallback()), X).w
+end
+@testset "The line goes through values below zero" begin
+    # The base values are below zero and the targets are not, so a goal is below zero too.
+    X = cvar_panel(1; rho = 0.98) .+ 0.02
+    alphas = [0.5, 0.5]
+    c0 = cvars_of(X, alphas)
+    @test all(<(0), c0)
+    B = [0.0, 0.005]
+    for dm_opt in (Newton(), miss_search(1e-4))
+        rule = TargetLineFallback(; tol = 1e-2)
+        pr = prior(view_prior(B, alphas; dm_opt = dm_opt, on_infeasible = rule), X)
+        shares = (cvars_of(X, alphas, pr.w) .- c0) ./ (B .- c0)
+        @test isapprox(shares[1], shares[2]; atol = 5e-2)
+        @test 0.5 < shares[1] < 0.8
+    end
+end
+@testset "A search with a loose rule does not miss a view with no error" begin
+    X = cvar_panel(6)
+    alphas = [0.05, 0.05]
+    B = cvars_of(X, alphas) .* [1.1, 0.95]
+    loose = miss_search(1e-1)
+    @test_throws r"misses a view by .* of the worst loss of its asset" prior(view_prior(B,
+                                                                                        alphas;
+                                                                                        dm_opt = loose),
+                                                                             X)
+    pr = prior(view_prior(B, alphas; dm_opt = loose,
+                          on_infeasible = InfeasibleViewRefusal(; tol = 0.5)), X)
+    @test 1e-4 < view_miss(pr.w, X, B, alphas) < 0.5
+    # The root search of one view meets its view to the tolerance that the rule derives.
+    root = ConditionalValueatRiskEntropyPooling()
+    pr = prior(view_prior(B[1:1], alphas[1:1]; ds_opt = root), X[:, 1:1])
+    @test view_miss(pr.w, X[:, 1:1], B[1:1], alphas[1:1]) <= PO.ep_search_tolerance(root, X)
+    @test isapprox(pr.w, prior(view_prior(B[1:1], alphas[1:1]), X[:, 1:1]).w; rtol = 1e-5)
+end
+@testset "The tolerance of a search" begin
+    X = zeros(100, 2)
+    e = eps()
+    @test PO.ep_search_tolerance(Newton(), X) == 10 * sqrt(e)
+    @test PO.ep_search_tolerance(Newton(; tol = 1e-4), X) == 10 * 1e-4
+    @test PO.ep_search_tolerance(Newton(; tol = 1e-12), X) == 10 * sqrt(e)
+    @test isapprox(PO.ep_search_tolerance(ConditionalValueatRiskEntropyPooling(), X),
+                   10 * sqrt(e))
+    @test PO.ep_search_tolerance(OptimEntropyPooling(), X) == cbrt(e)
+    @test PO.ep_line_search(Newton(; tol = 1e-5, start_iters = 7)) ==
+          Newton(; tol = 1e-5, max_iters = 21, start_iters = 7)
+    root = ConditionalValueatRiskEntropyPooling()
+    @test PO.ep_line_search(root) === root
+end
+@testset "The response of the tail masses is their derivative" begin
+    X = cvar_panel(7)
+    alphas = [0.05, 0.1]
+    # The inner solve is tight, because the difference of two solves divides their errors by `h`.
+    options = Optim.Options(; x_abstol = 1e-12, f_reltol = 1e-14, g_abstol = 1e-12,
+                            outer_x_abstol = 1e-12, iterations = 10_000,
+                            outer_iterations = 50)
+    opt = OptimEntropyPooling(; args = (Optim.Fminbox(; mu0 = 1e-5), options))
+    pb = search_problem(X, cvars_of(X, alphas) .* [1.15, 0.9], alphas; opt = opt)
+    function finite_difference(pb, pt; h = 1e-5)
+        H = -pb.cvv.X .> transpose(pt.etas)
+        cols = map(eachindex(pt.etas)) do i
+            up, down = copy(pt.etas), copy(pt.etas)
+            up[i] += h
+            down[i] -= h
+            (transpose(H) * PO.ep_newton_point(pb, up).probs .-
+             transpose(H) * PO.ep_newton_point(pb, down).probs) ./ 2h
+        end
+        return reduce(hcat, cols)
+    end
+    function moved_point(pb)
+        base = PO.ep_posterior_tails(pb.cvv, pb.ord, pb.q)
+        return PO.ep_newton_point(pb, 0.97 .* PO.ep_newton_start(pb, base...))
+    end
+    pt = moved_point(pb)
+    mass, S = PO.ep_tail_response(pb, pt)
+    @test mass ≈ [sum(pt.probs[-pb.cvv.X[:, i] .> pt.etas[i]]) for i in 1:2]
+    @test isapprox(S, finite_difference(pb, pt); rtol = 1e-3)
+    # The first view raises its value and the second one lowers it.
+    @test PO.ep_lowering_views(pb, pt) == [2]
+    # The rows of the other views are in the response: an equality, an inequality that is
+    # active, and one that is not.
+    m = vec(mean(pb.cvv.X; dims = 1))
+    A = permutedims(pb.cvv.X)
+    PO.add_ep_constraint!(pb.epc, A[1:1, :] .^ 2, [mean(abs2, pb.cvv.X[:, 1]) * 1.05], :eq)
+    PO.add_ep_constraint!(pb.epc, A, [m[1] - 0.02, 1.0], :ineq)
+    pt = moved_point(pb)
+    # The multiplier of an active inequality has the error of the barrier of the inner solve.
+    @test isapprox(last(PO.ep_tail_response(pb, pt)), finite_difference(pb, pt);
+                   rtol = 1e-2)
+end
+@testset "A Newton step stops inside the box of the candidates" begin
+    # The first step of the search goes above the target of the second view, which is the upper
+    # end of its candidate. The search takes a shorter step, and the views hold.
+    X, alphas = cvar_panel(5; T = 60), [0.2, 0.5]
+    B = cvars_of(X, alphas) .* [1.3, 0.55]
+    pb = search_problem(X, B, alphas)
+    pt = first_point(pb)
+    @test any(pt.etas .+ PO.ep_newton_step(pb, pt) .>= pb.cvv.B)
+    new, _ = PO.ep_newton_trial(pb, pt, 50)
+    @test all(pb.lo .<= new.etas .< pb.cvv.B)
+    pr = prior(view_prior(B, alphas), X)
+    @test view_miss(pr.w, X, B, alphas) <= PO.ep_search_tolerance(Newton(), X)
+end
+
+@testset "A Newton step stays finite when two views are one" begin
+    # Two equal columns make the system singular. The step then goes to the values at risk.
+    X = cvar_panel(8; N = 1) * [1.0 1.0]
+    alphas = [0.05, 0.05]
+    pb = search_problem(X, cvars_of(X, alphas) .* 1.1, alphas)
+    pt = first_point(pb)
+    @test all(isfinite, PO.ep_newton_step(pb, pt))
+    B = cvars_of(X, alphas) .* 1.1
+    pr = prior(view_prior(B, alphas), X)
+    @test view_miss(pr.w, X, B, alphas) <= PO.ep_search_tolerance(Newton(), X)
+end
+@testset "A dual value proves that no posterior meets the rows" begin
+    # The mean of the first row is above its largest entry.
+    A = permutedims([0.0 1.0; 1.0 0.0; 0.5 0.5])
+    w = pweights([0.2, 0.3, 0.5])
+    for alg in (ExpEntropyPooling(), LogEntropyPooling())
+        opt = OptimEntropyPooling(; alg = alg)
+        solve(rows...) = begin
+            epc = Dict{Symbol, Tuple{PO.MatNum, PO.VecNum}}()
+            for (key, lhs, rhs) in rows
+                PO.add_ep_constraint!(epc, lhs, rhs, key)
+            end
+            PO.entropy_pooling(w, epc, opt)
+        end
+        msg = r"^Entropy pooling optimisation failed\. No posterior meets every view"
+        @test_throws msg solve((:eq, A[1:1, :], [1.2]))
+        @test_throws msg solve((:ineq, A[1:1, :], [-0.1]))
+        # Each inequality can hold, and the two cannot hold together.
+        @test_throws msg solve((:ineq, [A[1:1, :]; -A[1:1, :]], [0.3, -0.7]))
+        # A row that a slack relaxes is no contradiction, and the target near the largest
+        # entry of a row is none.
+        p = solve((:eq, A[1:1, :], [0.4]), (:feq, A[2:2, :], [5.0]))
+        @test isapprox(LinearAlgebra.dot(A[1, :], p), 0.4; atol = 1e-6)
+        p = solve((:eq, A[1:1, :], [0.99]))
+        @test isapprox(LinearAlgebra.dot(A[1, :], p), 0.99; atol = 1e-6)
+    end
+    # The proof needs a point of the box and a finite value.
+    B, wb = [1.0, 2.0], [0.0 Inf; -Inf Inf]
+    @test_throws ErrorException PO.ep_refuse_unattainable_rows(3.0, [1.0, 1.0], A, B, wb, w)
+    @test isnothing(PO.ep_refuse_unattainable_rows(1.0, [1.0, 1.0], A, B, wb, w))
+    @test isnothing(PO.ep_refuse_unattainable_rows(3.0, [-1.0, 1.0], A, B, wb, w))
+    @test isnothing(PO.ep_refuse_unattainable_rows(Inf, [1.0, 1.0], A, B, wb, w))
+end
+# An inner optimiser that raises `ex` after `n` solves.
+struct RaisingEP{O, E} <: PO.AbstractEntropyPoolingOptimiser
+    opt::O
+    ex::E
+    n::Int
+    count::Base.RefValue{Int}
+end
+function PO.entropy_pooling(w::PO.VecNum, epc::AbstractDict, o::RaisingEP)
+    o.count[] += 1
+    if o.count[] > o.n
+        throw(o.ex)
+    end
+    return PO.entropy_pooling(w, epc, o.opt)
+end
+@testset "Only the failure of an inner solve is a failed candidate" begin
+    X = cvar_panel(9)
+    alphas = [0.05, 0.05]
+    B = cvars_of(X, alphas) .* [1.1, 1.05]
+    failing(ex, n) = RaisingEP(OptimEntropyPooling(), ex, n, Ref(0))
+    solve(opt, rule) = begin
+        pb = search_problem(X, B, alphas)
+        PO.ep_cvar_posterior!(rule, pb.cvv, pb.epc, pb.w, opt)
+    end
+    @test_throws ArgumentError solve(failing(ArgumentError("x"), 1),
+                                     InfeasibleViewRefusal())
+    @test_throws ArgumentError solve(failing(ArgumentError("x"), 1), TargetLineFallback())
+    @test_throws r"found no posterior" solve(failing(ErrorException("x"), 1),
+                                             InfeasibleViewRefusal())
+    # The first solve holds no searched view. Its failure raises under each rule.
+    @test_throws ErrorException solve(failing(ErrorException("x"), 0), TargetLineFallback())
+    # When every solve of a trial fails, it ends at the step that no longer moves a candidate.
+    pt = first_point(search_problem(X, B, alphas))
+    pb = search_problem(X, B, alphas; opt = failing(ErrorException("x"), 0))
+    new, n = PO.ep_newton_trial(pb, pt, 1000)
+    @test isnothing(new)
+    @test 1 < n < 1000
+    # A target at the lowest loss leaves no candidate.
+    pb = search_problem(X, B, alphas)
+    cvv = PO.ConditionalValueatRiskViewSearch(pb.cvv.X, pb.lo, alphas, Newton(), nothing,
+                                              pb.cvv.scale, pb.cvv.names)
+    @test_throws r"in 0 entropy pooling solves from 0 starts" PO.ep_cvar_search!(Newton(),
+                                                                                 cvv,
+                                                                                 pb.epc,
+                                                                                 pb.w,
+                                                                                 pb.opt)
+    @test_throws DomainError PO.ep_cvar_rows!(pb.epc, pb.cvv, pb.lo, pb.lo .- 1)
+end
+@testset "The search and the rules validate their fields" begin
+    for kw in ((; tol = 0.0), (; tol = -1.0), (; tol = Inf), (; max_iters = 0),
+               (; start_iters = 0), (; starts = 0))
+        @test_throws DomainError Newton(; kw...)
+    end
+    for rule in (InfeasibleViewRefusal, TargetLineFallback)
+        @test isnothing(rule().tol)
+        @test_throws DomainError rule(; tol = 0.0)
+        @test_throws DomainError rule(; tol = Inf)
+    end
+    @test MeucciEntropyPoolingPrior().on_infeasible == InfeasibleViewRefusal()
+end
