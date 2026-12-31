@@ -1031,7 +1031,7 @@ It fills each gap with zero in its scenarios, see [`scenario_fill`](@ref). The s
 
 !!! warning
 
-    Two factors can have no fitted observation in common. Under [`DependentColumnDrop`](@ref), the dropped member of a family can move from one level to another, so the two levels are fitted at different observations. A step of `f_mp` that reads the values of the factor returns then has no sample for that pair. [`LoGo`](@ref) under a [`VariationOfInformationDistance`](@ref) gets a `NaN` distance, and raises a `DomainError`. Use a distance that reads the correlation matrix alone, or [`UnmaskedUnfittedReturn`](@ref), which reads the stated values as observations.
+    Two factors can have no fitted observation in common. An example is a level of a category whose assets delist before the first asset of another level lists. A step of `f_mp` that reads the values of the factor returns then has no sample for that pair. [`LoGo`](@ref) under a [`VariationOfInformationDistance`](@ref) gets a `NaN` distance, and raises a `DomainError`. Use a distance that reads the correlation matrix alone, or [`UnmaskedUnfittedReturn`](@ref), which reads the stated values as observations.
 
 # Related
 
@@ -1389,6 +1389,53 @@ function cross_sectional_panel_masks(::AssetPanel{<:Any, Nothing, Nothing})
 end
 function cross_sectional_panel_masks(pnl::AssetPanel)
     return pnl.amsk, pnl.emsk
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Return the assets that the benchmark of a Cross-Sectional Factor Prior holds at each observation, before the market capitalisation cuts any.
+
+A missing return changes no holding of the market. An active asset with no return keeps the membership of its last row with a return. A country with a holiday thus stays in the zero-sum condition of the next day, which reads the benchmark weights of the holiday. The rule reads past rows alone, so an online step gives the answer of the batch fit.
+
+# Algorithm
+
+ 1. Copy the rows of `kept`.
+ 2. At each later row, an asset with a finite return is a member when the estimation mask holds it.
+ 3. An active asset with no return takes its membership of the row before. An exclusion that the estimation mask states on the gap itself acts from the next row with a return. An asset that the estimation mask excluded at its last row with a return stays out.
+ 4. An asset with no return is no member when it is not active, or when no earlier row gives it a return.
+
+# Arguments
+
+  - $(arg_dict[:X]) It holds one observation per row.
+  - `amsk`: The active mask, `observations × assets`.
+  - `emsk`: The estimation mask, `observations × assets`.
+  - `kept`: The membership of the first rows of `X`, as an earlier step of the carry fold computed it, or `nothing`. The first of them can continue a gap that started before `X`.
+
+# Returns
+
+  - `members::BitMatrix`: The membership, `observations × assets`.
+
+# Related
+
+  - [`cross_sectional_benchmark_stage`](@ref)
+  - [`cross_sectional_cap_weights`](@ref)
+  - [`CrossSectionalCarryState`](@ref)
+"""
+function cross_sectional_benchmark_members(X::MatNum, amsk::AbstractMatrix{Bool},
+                                           emsk::AbstractMatrix{Bool},
+                                           kept::Option{<:AbstractMatrix{Bool}} = nothing)::BitMatrix
+    members = isfinite.(X) .& emsk
+    k = 0
+    if !isnothing(kept)
+        k = size(kept, 1)
+        members[1:k, :] = kept
+    end
+    for i in axes(X, 2), t in max(k + 1, 2):size(X, 1)
+        if amsk[t, i] && !isfinite(X[t, i])
+            members[t, i] = members[t - 1, i]
+        end
+    end
+    return members
 end
 """
     cross_sectional_cap_finite!(msk::BitMatrix, mcap::Nothing) -> nothing

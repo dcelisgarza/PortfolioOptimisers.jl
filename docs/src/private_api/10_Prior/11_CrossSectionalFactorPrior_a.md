@@ -1,5 +1,5 @@
 ```@meta
-Description = "Cross-Sectional Factor Prior (a), private API of PortfolioOptimisers.jl: SplitReturnForecast, CalibrationValues, ExposureSeries, BenchmarkSeries, …"
+Description = "Cross-Sectional Factor Prior (a), private API of PortfolioOptimisers.jl: SplitReturnForecast, CalibrationValues, ExposureSeries, Num_SpanShrinkCal, …"
 ```
 
 # Cross-Sectional Factor Prior (a): private API
@@ -10,7 +10,6 @@ Description = "Cross-Sectional Factor Prior (a), private API of PortfolioOptimis
 PortfolioOptimisers.SplitReturnForecast
 PortfolioOptimisers.CalibrationValues
 PortfolioOptimisers.ExposureSeries
-PortfolioOptimisers.BenchmarkSeries
 ```
 
 ## Functions
@@ -30,7 +29,6 @@ PortfolioOptimisers.cross_sectional_exposure_stage
 PortfolioOptimisers.cross_sectional_exposure_series
 PortfolioOptimisers.cross_sectional_history_observed
 PortfolioOptimisers.cross_sectional_observed_rebacked
-PortfolioOptimisers.cross_sectional_benchmark_stage
 PortfolioOptimisers.cross_sectional_pinned_families
 PortfolioOptimisers.cross_sectional_axis_pairs
 PortfolioOptimisers.show_fields(::CrossSectionalFactorPrior)

@@ -211,7 +211,7 @@ end
 
 Put a set of Return Forecast evaluations on the evaluation grid they share.
 
-Two members of the Return Forecast family rarely share a grid. A member that publishes its history is scorable from the first row of the block, and a member that the library refits along the grid scores only after its warm-up. The two grids start at different observations, and [`forecast_evaluation_summary`](@ref) refuses them on `idx`.
+Two members of the Return Forecast family rarely share a grid. A member that publishes its history has a forecast at the first row of the block, and a member that the library refits along the grid has one only after its warm-up. The two grids start at different observations, and [`forecast_evaluation_summary`](@ref) refuses them on `idx`.
 
 This verb changes the dates of each evaluation and nothing else. The dates of every evaluation are a run of stride `step` on the observation axis of the block, so under one `step` the shared grid starts at the latest first date and stops at or before the earliest last date. The grid starts at that latest first date, so a member whose own grid started earlier on another phase moves onto it. The verb keeps `alpha`, `y` and `umsk` as they are, so no statistic of an aligned Result reads a value that the caller did not hand in. The verb keeps a date of the common grid at which a member scores no asset, as [`forecast_evaluation_dates`](@ref) keeps one, and the statistics of that member are `NaN` there.
 

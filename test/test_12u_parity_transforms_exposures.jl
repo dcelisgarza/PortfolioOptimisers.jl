@@ -624,8 +624,8 @@ end
         @test relerr(csr.f) < 1e-9
         @test relerr(loadl("NearSingular", "Coef")) > 1e-4
         # Every member that solves the design itself stays near the exact answer. Measured
-        # 8.8e-11, and 2.4e-10 for the pseudo-inverse.
-        for alg in (UncheckedSolve(), RankDeficiencyRefusal(), MinimumNormSolve())
+        # 8.8e-11.
+        for alg in (UncheckedSolve(), RankDeficiencyRefusal())
             @test relerr(cross_sectional_regression(lin(; solve = alg), s.Z, s.X, s.W).f) <
                   1e-9
         end
@@ -636,17 +636,22 @@ end
         q = parity_cs_deficient()
         c = parity_cs_collinear()
         fit(alg, x) = cross_sectional_regression(lin(; solve = alg), x.Z, x.X, x.W).f
-        # A full-rank design: the four members agree. Measured maxrel 2.9e-15.
+        # A full-rank design: the three members agree. Measured maxrel 2.9e-15.
         f0 = fit(PseudoInverseFallback(), d)
-        for alg in (UncheckedSolve(), RankDeficiencyRefusal(), MinimumNormSolve())
+        for alg in (UncheckedSolve(), RankDeficiencyRefusal())
             @test parity_compare(fit(alg, d), f0; name = "Dense $(nameof(typeof(alg)))").ok
         end
-        # A rank-deficient design: the pseudo-inverse members agree exactly, and `\` returns the
-        # minimum-norm solution of a non-square design too. Measured maxrel 1.1e-15.
+        # A rank-deficient design: the two members give the answer of least norm, the one of the
+        # pseudo-inverse of the weighted design.
         for x in (q, c)
-            fm = fit(MinimumNormSolve(), x)
-            @test fit(PseudoInverseFallback(), x) == fm
-            @test parity_compare(fit(UncheckedSolve(), x), fm; name = "Unchecked").ok
+            fm = reduce(vcat, map(axes(x.X, 1)) do t
+                            sw = sqrt.(x.W[t, :])
+                            B = LinearAlgebra.pinv(sw .* x.Z[:, :, t]; rtol = 1e-10)
+                            return permutedims(B * (sw .* x.X[t, :]))
+                        end)
+            for alg in (PseudoInverseFallback(), UncheckedSolve())
+                @test parity_compare(fit(alg, x), fm; name = "$(nameof(typeof(alg)))").ok
+            end
         end
         # The refusal names the rank, and the other members of the family (#1625).
         err = try

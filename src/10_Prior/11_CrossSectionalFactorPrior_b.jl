@@ -98,13 +98,14 @@ function cross_sectional_live_factors(Z::Arr3Num, X::MatNum, W::MatNum)::BitVect
 end
 """
     cross_sectional_unfitted(rule::AbstractUnseenMemberRule, fcb::Option{<:FactorFamilyBasis},
-                             B::Arr3Num, W::MatNum, dc::Option{<:AbstractMatrix{Bool}})
-        -> BitMatrix
-    cross_sectional_unfitted(dd::ChangedDesign, W::MatNum) -> BitMatrix
+                             B::Arr3Num, W::MatNum) -> BitMatrix
+    cross_sectional_unfitted(ud::UnseenMemberDesignResult, W::MatNum) -> BitMatrix
 
 Mark each Unfitted Factor Return of the regression of a [`CrossSectionalFactorPrior`](@ref): each pair of observation and estimated factor whose return the fit states with no data.
 
-The fit of an observation regresses on its design, changed by the Unseen Member rule and by the columns that [`DependentColumnDrop`](@ref) dropped, and maps the coefficients to the factor returns with the composed change ``\\mathbf{C}_{t}``, as [`cross_sectional_dropped_design`](@ref) states. A coefficient reads data when its column of the design is not zero at a pair of positive weight. A factor return is unfitted when every coefficient that it reads reads no data. So a factor that no asset of the sample loads on, an Unseen Member under [`ZeroUnseenMember`](@ref) and a dropped column are unfitted, whatever value the solve gives them. A member that carries the zero-sum condition of an observation whose dropped member is unseen reads the other members, so it is fitted.
+The fit of an observation regresses on its design, changed by the Unseen Member rule, and maps the coefficients to the factor returns with the change ``\\mathbf{C}_{t}`` of [`unseen_member_design`](@ref). A coefficient reads data when its column of the design is not zero at a pair of positive weight. A factor return is unfitted when every coefficient that it reads reads no data. So a factor that no asset of the sample loads on and an Unseen Member under [`ZeroUnseenMember`](@ref) are unfitted, whatever value the solve gives them. A member that carries the zero-sum condition of an observation whose dropped member is unseen reads the other members, so it is fitted.
+
+A factor that [`DependentColumnDrop`](@ref) dropped as a combination of other factors is fitted too. Its return of zero and the returns of the other factors are one solution of the fit, and the fitted returns need them together. The covariance of the fitted returns reads the zero as an observation. A gap in its place makes that covariance depend on the dropped factor.
 
 # Mathematical definition
 
@@ -119,13 +120,13 @@ Where:
 
   - ``\\tilde{B}_{tij}``: Exposure of asset ``i`` to column ``j`` of the changed design of observation ``t``.
   - ``w_{ti}``: Regression weight of asset ``i`` at observation ``t``.
-  - ``\\mathbf{C}_{t}``: The composed change of observation ``t``, the identity when the design has none.
+  - ``\\mathbf{C}_{t}``: The change of observation ``t``, the identity when the design has none.
   - ``u_{tk}``: The mark of factor ``k`` at observation ``t``.
 
 # Algorithm
 
- 1. The method with a rule reduces `B` through `fcb` with [`reduce_exposures`](@ref), changes the design with [`unseen_member_design`](@ref) under `rule`, and drops the columns of `dc` with [`cross_sectional_dropped_design`](@ref), giving `dd`. The batch fit holds the design already, and calls the method over `dd`.
- 2. For each observation, mark each column of `dd.B` that is not zero at a pair of positive weight in `W`.
+ 1. The method with a rule reduces `B` through `fcb` with [`reduce_exposures`](@ref), and changes the design with [`unseen_member_design`](@ref) under `rule`, giving `ud`. The batch fit holds `ud` already, and calls the method over it.
+ 2. For each observation, mark each column of `ud.Z` that is not zero at a pair of positive weight in `W`.
  3. Read the change of the observation with [`unseen_member_change_at`](@ref). Without one, mark each factor whose own column has no data. With one, mark each factor whose row of the change reads only columns with no data.
 
 # Arguments
@@ -134,8 +135,7 @@ Where:
   - `fcb`: The Factor Family Basis of the rows of `B`, or `nothing`.
   - `B`: The lagged exposures of the estimated factors on the raw axis, `assets × factors × observations`.
   - `W`: Regression weights `observations × assets`.
-  - `dc`: The dropped-column mask of the fit, `observations × reduced factors`, or `nothing`.
-  - `dd`: The changed design of the fit and its composed changes.
+  - `ud`: The design of the fit and its changes, from [`unseen_member_design`](@ref).
 
 # Returns
 
@@ -145,24 +145,24 @@ Where:
 
   - [`CrossSectionalRegression`](@ref)
   - [`unfitted_factor_returns`](@ref)
-  - [`cross_sectional_dropped_design`](@ref)
+  - [`UnseenMemberDesignResult`](@ref)
   - [`unseen_member_design`](@ref)
 """
 function cross_sectional_unfitted(rule::AbstractUnseenMemberRule,
-                                  fcb::Option{<:FactorFamilyBasis}, B::Arr3Num, W::MatNum,
-                                  dc::Option{<:AbstractMatrix{Bool}})::BitMatrix
+                                  fcb::Option{<:FactorFamilyBasis}, B::Arr3Num,
+                                  W::MatNum)::BitMatrix
     ud = unseen_member_design(rule, fcb, B, reduce_exposures(fcb, B), W)
-    return cross_sectional_unfitted(cross_sectional_dropped_design(ud.Z, ud.P, dc), W)
+    return cross_sectional_unfitted(ud, W)
 end
-function cross_sectional_unfitted(dd::ChangedDesign, W::MatNum)::BitMatrix
-    B = dd.B
+function cross_sectional_unfitted(ud::UnseenMemberDesignResult, W::MatNum)::BitMatrix
+    B = ud.Z
     uf = falses(size(B, 3), size(B, 2))
     s = falses(size(B, 2))
     for t in axes(B, 3)
         for j in axes(B, 2)
             s[j] = any(i -> W[t, i] > zero(eltype(W)) && !iszero(B[i, j, t]), axes(B, 1))
         end
-        Pt = unseen_member_change_at(dd.P, t)
+        Pt = unseen_member_change_at(ud.P, t)
         for k in axes(B, 2)
             uf[t, k] = if isnothing(Pt)
                 !s[k]
@@ -429,6 +429,140 @@ function cross_sectional_live_regression(cre::AbstractCrossSectionalRegressionEs
                                                    dc = cross_sectional_live_dropped(csl.dc,
                                                                                      lv),
                                                    lv = lv), lv)
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+The masks, the benchmark weights and the rebuilt returns data of a [`CrossSectionalFactorPrior`](@ref).
+
+This type is an implementation detail and is not intended for direct use. [`cross_sectional_benchmark_stage`](@ref) makes it. [`cross_sectional_exposure_series`](@ref) and the forecast history of the carry fold read it.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Related
+
+  - [`cross_sectional_benchmark_stage`](@ref)
+  - [`ExposureSeries`](@ref)
+"""
+@concrete struct BenchmarkSeries
+    """
+    `amsk`: The active mask, `observations × assets`.
+    """
+    amsk
+    """
+    `emsk`: The estimation mask, `observations × assets`.
+    """
+    emsk
+    """
+    `members`: The membership of each asset in the benchmark, `observations × assets`, as [`cross_sectional_benchmark_members`](@ref) gives it.
+    """
+    members
+    """
+    `mcap`: The market capitalisation, or `nothing`.
+    """
+    mcap
+    """
+    `BW`: The benchmark weights, `observations × assets`.
+    """
+    BW
+    """
+    `rdb`: The returns data with the benchmark weights on its panel.
+    """
+    rdb
+    """
+    `Xu`: The returns that the universe and the warm-up read.
+    """
+    Xu
+end
+"""
+    cross_sectional_benchmark_stage(pe::CrossSectionalFactorPrior, X::MatNum,
+                                    F::Option{<:MatNum}, pnl::AssetPanel;
+                                    ne::Option{<:VecStr} = nothing,
+                                    E::Option{<:MatNum} = nothing,
+                                    iv::Option{<:MatNum} = nothing,
+                                    ivpa::Option{<:Num_VecNum} = nothing,
+                                    members::Option{<:AbstractMatrix{Bool}} = nothing)
+        -> BenchmarkSeries
+
+Rebuilds the returns data of a [`CrossSectionalFactorPrior`](@ref), and writes its benchmark weights onto the Asset Panel.
+
+[`cross_sectional_exposure_stage`](@ref) runs it first. The carry fold runs it on the rows that it carries, because each of its outputs is a value per row. The benchmark weights of a row read the market capitalisation of that row and the last return of each asset up to it. A gap can start before the first carried row, so the carry gives the membership of its carried rows in `members`.
+
+# Algorithm
+
+ 1. Rebuild the returns data that the Descriptors read, from `X`, `F`, `ne`, `E`, `pnl`, `iv` and `ivpa`. The names of the assets are the column numbers. Take the two universe masks off `pnl` with [`cross_sectional_panel_masks`](@ref).
+ 2. Take the returns `Xu` that the universe and the warm-up read: `X`, or the named net returns under `pe.lx`.
+ 3. Take the assets that the benchmark holds with [`cross_sectional_benchmark_members`](@ref). They are the assets of the estimation universe. An active asset with a missing return keeps the membership of its last row with a return.
+ 4. Build the benchmark weights `BW` with [`cross_sectional_cap_weights`](@ref), over those assets whose market capitalisation is finite. A benchmark power of zero reads no market capitalisation.
+ 5. Write `BW` onto a copy of the Asset Panel with [`cross_sectional_benchmark_returns`](@ref).
+
+# Arguments
+
+  - `pe`: Cross-Sectional Factor Prior estimator.
+  - $(arg_dict[:X]) It holds one observation per row.
+  - $(arg_dict[:F]) The steps do not read it. They write it onto the rebuilt returns data.
+  - `pnl`: Time-varying Asset Panel of the rows of `X`.
+  - `ne`: Names of the Exogenous Series.
+  - `E`: The Exogenous Series, one observation per row.
+  - `iv`: Implied volatilities, written onto the rebuilt returns data.
+  - `ivpa`: Implied-volatility risk-premium adjustment, written onto the rebuilt returns data.
+  - `members`: The benchmark membership of the first rows of `X`, or `nothing`.
+
+# Validation
+
+  - The rules of every verb the algorithm names.
+
+# Returns
+
+  - `st::BenchmarkSeries`: The masks, the membership and the weights of the benchmark, the market capitalisation, the rebuilt returns data and the returns that the universe reads.
+
+# Related
+
+  - [`cross_sectional_exposure_stage`](@ref)
+  - [`cross_sectional_benchmark_members`](@ref)
+  - [`cross_sectional_cap_weights`](@ref)
+  - [`cross_sectional_benchmark_returns`](@ref)
+"""
+function cross_sectional_benchmark_stage(pe::CrossSectionalFactorPrior, X::MatNum,
+                                         F::Option{<:MatNum}, pnl::AssetPanel;
+                                         ne::Option{<:VecStr} = nothing,
+                                         E::Option{<:MatNum} = nothing,
+                                         iv::Option{<:MatNum} = nothing,
+                                         ivpa::Option{<:Num_VecNum} = nothing,
+                                         members::Option{<:AbstractMatrix{Bool}} = nothing)
+    # Every Descriptor of the fit reads its Panel Fields off the returns data, so the
+    # returns data is rebuilt here rather than demanded from the caller: the panel is the
+    # one field of it a wrapping prior can forward, and no verb of the fit reads `nx`,
+    # `nb` or `B`. The Return Forecast can read `ts`, and the caller adds it for that
+    # forecast (`forecast_timestamps`).
+    #
+    # A `ReturnsResult` holds names for its returns, and neither a matrix nor a panel
+    # states any, so the names are the column numbers. They are read nowhere. Their length
+    # is: it is the asset axis `check_asset_panel` binds the panel to, which is the check
+    # this rebuild is worth making.
+    rd = ReturnsResult(; nx = string.(1:size(X, 2)), X = X,
+                       nf = isnothing(F) ? nothing : string.(1:size(F, 2)), F = F, ne = ne,
+                       E = E, iv = iv, ivpa = ivpa, pnl = pnl)
+    amsk, emsk = cross_sectional_panel_masks(pnl)
+    # The warm-up and the benchmark universe read the returns the caller stated: `X`, or the
+    # named net returns. The derived net returns hold the observed returns, so a gap in an
+    # observed series over the warm-up would otherwise move it. Neither reads the observed
+    # factors, so the benchmark weights are written before any member reads the panel: an
+    # observed member that wraps a composite reads them too.
+    Xu = isnothing(pe.lx) ? X : descriptor_field_values(rd, pe.lx)
+    mcap = if cross_sectional_needs_market_cap(pe.bp, pe.wa)
+        descriptor_field_values(rd, pe.mcap)
+    else
+        nothing
+    end
+    members = cross_sectional_benchmark_members(Xu, amsk, emsk, members)
+    bmsk = copy(members)
+    cross_sectional_cap_finite!(bmsk, mcap)
+    BW = cross_sectional_cap_weights(pe.bp, mcap, bmsk)
+    rdb = cross_sectional_benchmark_returns(rd, pe.bw, BW)
+    return BenchmarkSeries(amsk, emsk, members, mcap, BW, rdb, Xu)
 end
 """
     assert_cross_sectional_rows(st::ExposureSeries, lag::Integer)

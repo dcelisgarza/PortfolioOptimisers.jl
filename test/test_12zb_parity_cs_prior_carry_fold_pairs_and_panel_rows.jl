@@ -187,31 +187,31 @@ end
         sharpe = IdiosyncraticSharpeUnit()
         # Each fit equals the fit on the block with the cells set by hand. The oracle passes
         # here only because its residual is rounding noise (3.6e-16, variance 7.4e-33), and
-        # its fit reads that noise: its calibration is 1.629 in the return unit and 0.964 in
-        # the Sharpe unit. With the cells of asset 3 set to `NaN`, the oracle gives 1.874 and
-        # 0.445 (#1566), and these are the values below. So this is a deliberate difference
+        # its fit reads that noise: its calibration is 1.627 in the return unit and 0.394 in
+        # the Sharpe unit. With the cells of asset 3 set to `NaN`, the oracle gives 1.873 and
+        # 0.453 (#1566), and these are the values below. So this is a deliberate difference
         # from the oracle as it stands.
         # The oracle calibrates out of fold in its batch fit, so the comparison states
         # `KFold()`. The prequential default of #1575 treats the two blocks alike too. It
-        # gives -2.020 and -2.069 here: the two Passthrough scores anti-predict out of time.
-        calibs = Dict("return" => 1.8743201813934023, "sharpe" => 0.44520892743434026)
-        # The values of the prequential default, to the three decimals that ADR 0200 states.
-        pcalibs = Dict("return" => -2.020, "sharpe" => -2.069)
+        # gives -2.023 and -2.071 here: the two Passthrough scores anti-predict out of time.
+        calibs = Dict("return" => 1.873474891414523, "sharpe" => 0.45336653729099363)
+        # The values of the prequential default, to four decimals.
+        pcalibs = Dict("return" => -2.0226, "sharpe" => -2.0706)
         for (unit, uname) in ((IdiosyncraticReturnUnit(), "return"), (sharpe, "sharpe"))
             rfe = TargetReturnForecast(; scores = ds, half_life = 10.0, unit = unit,
                                        cv = KFold())
             a = return_forecast(rfe, pp, blk)
             b = return_forecast(rfe, pp, blk2)
             @test isequal(a.calib, b.calib)
-            # Measured maxrel 1.3e-15 (return) and 1.7e-14 (Sharpe).
-            @test parity_compare([a.calib], [calibs[uname]]; rtol = 1e-13,
+            # Measured maxrel 1.5e-13 (Sharpe), and less in the return unit.
+            @test parity_compare([a.calib], [calibs[uname]]; rtol = 1e-12,
                                  name = "calib $(uname)").ok
             @test same(a.mu, b.mu)
             rfe = TargetReturnForecast(; scores = ds, half_life = 10.0, unit = unit)
             a = return_forecast(rfe, pp, blk)
             b = return_forecast(rfe, pp, blk2)
             @test isequal(a.calib, b.calib)
-            @test isapprox(a.calib, pcalibs[uname]; atol = 5e-4)
+            @test isapprox(a.calib, pcalibs[uname]; atol = 1e-4)
             @test same(a.mu, b.mu)
             rfe = ExpWeightedReturnForecast(; scores = ds, unit = unit)
             a = return_forecast(rfe, pp, blk)

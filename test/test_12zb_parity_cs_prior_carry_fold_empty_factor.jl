@@ -158,8 +158,8 @@ end
         # block. It had a zero exposure at every pair of positive weight of each fitted
         # observation, so the step keeps every fitted output, gives the factor a return of zero
         # there, and folds the factor prior again. The batch fit solves those observations
-        # with a zero column, through the rank-deficient branch of `PseudoInverseFallback()`
-        # and `MinimumNormSolve()`, so the two agree to rounding: measured 8.2e-16 or better.
+        # with a zero column, through the rank-deficient branch of `PseudoInverseFallback()`,
+        # so the two agree to rounding: measured 8.2e-16 or better.
         # A target under `PseudoInverseFallback()` projects its answer onto the row space of
         # the weighted design, and agrees to rounding too (2.5e-16). `DependentColumnDrop()`
         # drops the zero column by its pivot and fits the columns of the step in their
@@ -168,7 +168,6 @@ end
         po.panel_field(rdz.pnl, "style1").vals[1:120, :] .= 0.0
         for unseen in (ZeroUnseenMember(), SolvedUnseenMember()),
             cre in (CrossSectionalLinearRegression(),
-                    CrossSectionalLinearRegression(; solve = MinimumNormSolve()),
                     CrossSectionalLinearRegression(; solve = DependentColumnDrop()),
                     CrossSectionalTargetRegression(),
                     CrossSectionalTargetRegression(; solve = DependentColumnDrop()),

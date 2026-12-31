@@ -161,7 +161,7 @@ The prior splits the latest forecast against the latest exposures, under the reg
 
  1. Read the reduced exposure history with [`reduce_exposures`](@ref), and keep the columns of the estimated factors, the columns of `cs.csfm.csr.f`.
  2. Fill `g`, `estimated factors × rows`, and `ap`, `rows × assets`, with `NaN`.
- 3. At each row of `cs.hist` that holds a finite forecast, split the row with [`cross_sectional_alpha_split`](@ref) under `cs.cre`, against the exposures of that row and the regression weights `cs.csfm.rw` of that row, and write the two parts.
+ 3. At each row of `cs.hist` that holds a finite forecast, split the row with [`cross_sectional_alpha_split`](@ref) under `cs.cre`, against the exposures of that row and the regression weights `cs.csfm.rw` of that row, and write the two parts. The split follows the Unseen Member rule `cs.csfm.unseen`, with the basis of that row from [`cross_sectional_split_basis`](@ref).
 
 # Arguments
 
@@ -181,6 +181,7 @@ The prior splits the latest forecast against the latest exposures, under the reg
 
   - [`ForecastSplitHistory`](@ref)
   - [`cross_sectional_alpha_split`](@ref)
+  - [`cross_sectional_split_basis`](@ref)
   - [`spanned_forecast_sample`](@ref)
   - [`orthogonal_forecast_pairs`](@ref)
   - [`forecast_history`](@ref)
@@ -198,6 +199,7 @@ function cross_sectional_split_history(cs::NamedTuple)
     @argcheck(size(Lh, 3) == Tb == size(rw, 1),
               DimensionMismatch("the Return Forecast history has $Tb rows, the exposure history $(size(Lh, 3)) and the regression weight history $(size(rw, 1)). The three must have one row per observation of the block."))
     Tf = promote_type(real(eltype(H)), real(eltype(Lh)), real(eltype(rw)))
+    est = estimated_factor_columns(csfm)
     g = fill(Tf(NaN), Ke, Tb)
     ap = fill(Tf(NaN), Tb, N)
     for t in 1:Tb
@@ -205,7 +207,10 @@ function cross_sectional_split_history(cs::NamedTuple)
             continue
         end
         sp = cross_sectional_alpha_split(cs.cre, view(H, t, :), view(Lh, :, 1:Ke, t),
-                                         view(rw, t, :))
+                                         view(rw, t, :), csfm.unseen,
+                                         cross_sectional_split_basis(csfm.fcb, t,
+                                                                     length(est)),
+                                         view(csfm.Ms, :, est, t))
         g[:, t] = sp.g
         ap[t, :] = sp.ap
     end

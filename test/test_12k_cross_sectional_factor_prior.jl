@@ -3128,7 +3128,12 @@ function csfp_oracle(pe, rd; alpha = nothing)
     Tn, N = size(X)
     amsk, emsk = PO.cross_sectional_panel_masks(rd.pnl)
     mcap = PO.panel_field_values(rd, pe.mcap)
-    bmsk = isfinite.(X) .& emsk .& isfinite.(mcap)
+    # A missing return keeps the membership of the last row with a return.
+    held = falses(Tn, N)
+    for i in 1:N, t in 1:Tn
+        held[t, i] = isfinite(X[t, i]) ? emsk[t, i] : t > 1 && amsk[t, i] && held[t - 1, i]
+    end
+    bmsk = held .& isfinite.(mcap)
     BW = PO.cross_sectional_cap_weights(pe.bp, mcap, bmsk)
     eh = PO.cross_sectional_exposure_history(pe.factors,
                                              PO.cross_sectional_benchmark_returns(rd, pe.bw,

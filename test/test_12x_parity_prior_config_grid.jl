@@ -63,8 +63,10 @@ function grid_check(pr, fix::AbstractString, c::AbstractString, rest)
     load(o) = parity_load("CrossSectionalFactorPrior", "Grid$(fix)$(c)", o)
     has(o) = o in grid_outputs(fix, c)
     nm = "$(fix) $(c)"
-    # Measured maxrel 5.5e-13 at most, on the large constrained families.
-    @test parity_compare(pr.mu[rest], vec(load("Mu"))[rest]; name = "$(nm) mu").ok
+    # Measured maxrel 1.1e-12 at most, on the mean nearest to zero of the large panel, and
+    # maxscaled 1.5e-16 there.
+    @test parity_compare(pr.mu[rest], vec(load("Mu"))[rest]; rtol = 1e-11,
+                         name = "$(nm) mu").ok
     @test parity_compare(pr.f_pr.mu, vec(load("FactorMu")); name = "$(nm) factor mu").ok
     if has("Alpha")
         # Measured maxrel 2.3e-13 at most.

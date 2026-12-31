@@ -5440,3 +5440,44 @@ prior(EntropyPoolingPrior(; sets, var_views), rd)
 The posterior moved before. With 250 continuous returns the change was small, 249.99 effective scenarios. With returns on a grid of 1 %, the same view gave 206 effective scenarios, and it moved the value at risk from 1 % to zero.
 
 A view whose target is between two observed losses gives the same numbers as before, and so does each view with `>=`.
+
+## From v0.85.7 to v0.86.0
+
+### [The rank, the benchmark and the forecast split of a cross-sectional fit](@id migration-next-cross-sectional-fit)
+
+**A cross-sectional solve algorithm of your own reads a `ScaledDesignQR`.** The regression calls `cross_sectional_solve(alg, A, y, t, F, ws)`. Before, `F` was the column-pivoted `QR` of the weighted design `A`. Now `F` is a `ScaledDesignQR`, which is public. Its field `norms` holds the norm of each column of `A`, and its field `qr` holds the column-pivoted `QR` of `A` with each column divided by its norm. So the rank does not depend on the unit of a factor. A method that solved with `F \ y` solves with `(F.qr \ y) ./ F.norms`, at full rank. A method that ignores `F` does not change. The same holds for the field `F` of the observation that `cross_sectional_target_solve` reads.
+
+**`cross_sectional_rank` takes the factorisation in the keyword `F`.** Before, it took the triangular factor in the keyword `R`. Write `cross_sectional_rank(A; F = F)` with the `F` of the solve, or `cross_sectional_rank(A)`. The tolerance now reads the larger dimension of the design, so a dependent factor in a large cross-section is no longer read as an independent one. An observation where that happened had factor returns of a size without meaning, and it now has the answer of its solve algorithm. Under `intercept = true`, a factor with the same exposure at every eligible asset is a multiple of the intercept, and the rank test now reads it as a dependent one at every observation.
+
+**`MinimumNormSolve` is gone.** Write `PseudoInverseFallback()`, or leave out `solve`, because `PseudoInverseFallback()` is its default. With one rank for each observation the two gave the same factor returns to rounding, and `MinimumNormSolve` took about four times as long. On a design that is almost dependent, `MinimumNormSolve` could drop a direction by a cutoff of its own. The rank test decides now.
+
+**The factor prior reads the return of a dropped factor.** `DependentColumnDrop` gives a factor that is a combination of other factors a return of zero. Before, the default `ufmask = MaskedUnfittedReturn()` read that zero as a gap. The covariance of the assets then depended on the factor that the fit dropped, and a plain `pe`, such as `EmpiricalPrior()`, stated no moment for it. Now the zero is an observation. With a constant exposure beside every level of a category, a sample or an exponentially weighted covariance of the assets equals the one of the default solve. The field `uf` of a `CrossSectionalRegression` marks no dropped factor, and `dc` marks it as before. A factor with no data, such as an industry after its last asset delists, stays a gap. The moments of a prior with `DependentColumnDrop` move, and those of a prior with another solve algorithm do not.
+
+**A regime-adjusted covariance can have another multiplier under `DependentColumnDrop`.** Under the default `regime_target = PortfolioTarget()`, the multiplier depends on the basis of the factor returns, and thus on the dropped factor. Write `regime_target = MahalanobisTarget()` in the covariance of `pe` for a multiplier that does not depend on it. It is one number when the fit drops the same factor at every observation, and the dropped member of a constrained family does not change it either. When the dropped factor changes with time, the multiplier can still differ.
+
+**`DependentColumnDrop` drops the later of two factors that tie.** Before, rounding chose one of them at each observation.
+
+**A holiday does not change a benchmark weight.** Before, a `CrossSectionalFactorPrior` gave a benchmark weight of zero to an asset with a missing return. Now an active asset with a missing return keeps the membership of its last row with a return. When every asset of an industry or a country had a holiday, the fit raised, or the factor returns of the next day were wrong. Now the next day has the factor returns of a panel with no gap. An exposure that reads the benchmark weights also moves, by a small amount, on a row with a missing return. To exclude an asset from the benchmark on its holiday, set the estimation mask to `false` at its last row with a return.
+
+**The split of a return forecast follows `unseen`.** Before, when no asset of an industry had a forecast, the factor mean, the resolved `lambda` and the expected returns depended on the member that the family drops. Now the split applies the rule `unseen` of the prior, as the factor regression does. Under the default `ZeroUnseenMember` that industry gets a coefficient of zero. Write `unseen = SolvedUnseenMember()` for the answer of before.
+
+## From v0.86.0 to v0.86.1
+
+### [The book and the dates of a forecast evaluation](@id migration-next-forecast-evaluation-dates)
+
+**A missing target moves no weight.** [`forecast_portfolio`](@ref) builds the book of a date from each asset with a finite forecast. Before, the book also needed a finite target. The target is the return after the date, so an asset left the book because a future return was missing, for example before a delisting. The other weights grew, and the turnover held two trades that no forecast asked for. No call changes. These figures move when an asset has a forecast and no target at an evaluation date:
+
+| Figure | Now |
+| --- | --- |
+| `w` and `turnover` of [`forecast_portfolio`](@ref) | No weight depends on the targets. A forecast that never changes makes no trade. The turnover stays `NaN` at a date with no return. |
+| `ret` of [`forecast_portfolio`](@ref) | A held asset with no target adds zero, as a held asset with a missing return does in the net returns of a portfolio. |
+| `spread` of [`forecast_quantile_spread`](@ref) | The forecasts alone choose the two tails. Each mean reads the targets that exist. A tail with no target gives `NaN`. |
+| A date with forecasts and no target | It gets the book of its forecasts. Before, it kept the book of the date before it. Its return stays `NaN`. |
+
+The book columns of [`forecast_evaluation_summary`](@ref), [`forecast_holding_period`](@ref) and [`forecast_decay`](@ref) move in the same way, and so do the figures that draw them. `min_count` still counts the assets with a forecast and a target. The information coefficients, the coverage and the calibration do not move. On 1000 dates and 50 assets with 2 % of the returns missing at random, the mean turnover of the `:rank` book was 0.696, and it is now 0.614, the value with no missing return.
+
+**A missing target at the start moves no evaluation date.** The dates of [`forecast_evaluation`](@ref) start at the first observation with a finite forecast. Before, they started at the first observation with a forecast and a target. With `step > 1`, one missing row of targets at the start then moved each date. Now the first date stays, and its statistics are `NaN`, as they are at an inner date with no target. The end is the last observation that the evaluation can score, as before.
+
+- Only an evaluation whose first forecast has no target for any asset moves. With `step = 1` it gains only the dates at the start that have no target.
+- Such a date has a coverage of zero, so it lowers `mean_coverage`, and `n_silenced` counts it. `mean_coverage_scored` leaves it out.
+- [`forecast_evaluation`](@ref) raises an [`IsEmptyError`](@ref) when no date has an asset with a forecast and a target. That can occur with `step > 1`, when each pair is between two dates. Write a smaller `step`, or drop the first rows of the two matrices, for the dates of before.
