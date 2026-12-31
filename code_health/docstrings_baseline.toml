@@ -18,7 +18,7 @@ commit = "b0bd54d7d67"
 "src/01_Base/01_DocstringDictionaries/05_ArgRiskMeasuresAndCosts.jl" = { long_sentence = 36, long_paragraph = 1, modal = 1, semicolon = 3, so_opener = 1, history = 1, private_word = 12, emdash = 7, words = 3602 }
 "src/01_Base/01_DocstringDictionaries/06_ArgOptimisation.jl" = { long_sentence = 40, long_paragraph = 1, semicolon = 3, so_opener = 2, history = 2, private_word = 2, words = 6865 }
 "src/01_Base/01_DocstringDictionaries/08_ValidationsAndReturns.jl" = { long_sentence = 3, so_opener = 1, private_word = 1, words = 1552 }
-"src/01_Base/01_DocstringDictionaries/09_MathDataAndMoments.jl" = { long_sentence = 1, private_word = 4, words = 2538 }
+"src/01_Base/01_DocstringDictionaries/09_MathDataAndMoments.jl" = { long_sentence = 1, private_word = 4, words = 2548 }
 "src/01_Base/01_DocstringDictionaries/10_MathPriorsAndNetworks.jl" = { long_sentence = 1, private_word = 1, words = 895 }
 "src/01_Base/01_DocstringDictionaries/11_MathRiskAndOptimisation.jl" = { long_sentence = 3, modal = 1, words = 3406 }
 "src/01_Base/02_TypeRoots.jl" = { long_sentence = 10, long_paragraph = 2, so_opener = 1, rationale = 1, summary_long = 3, words = 3632 }
@@ -155,14 +155,14 @@ commit = "b0bd54d7d67"
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/04_FixedWeightedReturnForecast.jl" = { long_sentence = 4, modal = 1, so_opener = 1, summary_link = 1, words = 1389 }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/05_ExpWeightedReturnForecast.jl" = { long_sentence = 15, so_opener = 1, summary_link = 2, words = 2417 }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/06_TargetReturnForecast.jl" = { long_sentence = 22, long_paragraph = 1, modal = 1, so_opener = 7, summary_link = 5, summary_long = 2, field_prose_repeat = 3, words = 6116 }
-"src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/07_ForecastEvaluation.jl" = { long_sentence = 22, long_paragraph = 1, modal = 3, so_opener = 3, rationale = 1, filler = 1, unknown_section = 4, words = 3041 }
+"src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/07_ForecastEvaluation.jl" = { long_sentence = 21, long_paragraph = 1, modal = 3, so_opener = 3, rationale = 1, filler = 1, unknown_section = 4, words = 3157 }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/08_ForecastHistory.jl" = { long_sentence = 6, so_opener = 2, notjust = 1, unknown_section = 1, words = 1138 }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/09_ForecastInformationCoefficient.jl" = { long_sentence = 11, long_paragraph = 1, modal = 1, so_opener = 1, unknown_section = 1, words = 2378 }
-"src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/10_ForecastPortfolios.jl" = { long_sentence = 11, long_paragraph = 1, modal = 4, so_opener = 1, notjust = 1, summary_long = 2, unknown_section = 1, words = 3614 }
+"src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/10_ForecastPortfolios.jl" = { long_sentence = 11, long_paragraph = 1, modal = 4, notjust = 1, summary_long = 2, unknown_section = 1, words = 3858 }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/11_ForecastFactorCorrelation.jl" = { long_sentence = 10, words = 1083 }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/12_ForecastForwardWindows.jl" = { long_sentence = 20, long_paragraph = 1, modal = 4, rationale = 1, unknown_section = 2, words = 3004 }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/13_ForecastCalibration.jl" = { long_sentence = 10, modal = 5, so_opener = 1, notjust = 1, bold_label = 1, summary_long = 2, unknown_section = 2, words = 2213 }
-"src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/14_ForecastSummary.jl" = { long_sentence = 28, modal = 3, so_opener = 3, private_word = 1, unknown_section = 6, words = 4756 }
+"src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/14_ForecastSummary.jl" = { long_sentence = 28, modal = 3, so_opener = 3, private_word = 1, unknown_section = 6, words = 4758 }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/15_TargetReturnForecastStep.jl" = { long_sentence = 8, long_paragraph = 1, so_opener = 2, summary_link = 3, summary_long = 1, field_prose_repeat = 2, words = 2016 }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/16_TargetForecastPaths.jl" = { long_sentence = 1, words = 1178 }
 "src/05_Moments/32_CrossSectionalFactorModel/08_CrossSectionalRegressionDiagnostics_a.jl" = { long_sentence = 29, modal = 1, so_opener = 3, private_word = 1, section_order = 1, words = 5521 }
