@@ -463,7 +463,8 @@ function calibration_series_matrix(::RelativeDrawdownSeries, X::AbstractMatrix{<
     return relative_drawdown_arr(X; dims = 1)
 end
 """
-    calibration_series_dispersion(series::AbstractCalibrationSeries, pr::AbstractPriorResult)
+    calibration_series_dispersion(series::AbstractCalibrationSeries, pr::AbstractPriorResult;
+                                  constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
 
 Returns the per-asset dispersion of the series that `series` names, one entry for each column of the sample.
 
@@ -471,7 +472,7 @@ A [`ReturnsSeries`](@ref) reads it from `pr.sigma`, as the square root of the di
 
 A drawdown series reads it from the **drawdown sample**, because a prior result states no moment of a drawdown. [`calibration_series_matrix`](@ref) makes the sample, and the dispersion is the sample standard deviation of each of its columns. [`radial_series_inputs`](@ref) reads its centre and its whitening factor from the drawdown sample for the same reason. `pr.sigma` is a moment of the returns, and no scaling of it gives a moment of a drawdown.
 
-A constant asset has a dispersion of exactly zero in each series. The drawdown of a constant gain is zero. The drawdown of a constant loss, such as cash at a negative rate, falls on a fixed path. That path has a sample standard deviation, but the asset has no sampling error, so the method gives zero.
+A constant asset has a dispersion of exactly zero in each series. The rule `constant` decides which asset is constant to round-off, with [`moving_return_mask`](@ref). So cash whose returns come from its prices is constant, and so is cash to which a shrunk covariance matrix gives a variance. The drawdown of a constant gain is zero. The drawdown of a constant loss, such as cash at a negative rate, falls on a fixed path. That path has a sample standard deviation, but the asset has no sampling error, so the method gives zero.
 
 A radius is a distance in the space of the scenarios that the model prices, so this vector gives the radius its units. [`ConcentrationRadius`](@ref) and [`DimensionalRateRadius`](@ref) average its entries that are not zero into one scale. [`DualNormRadius`](@ref) divides it by the square root of the count that the site prices and takes a norm of the result.
 
@@ -480,8 +481,8 @@ A radius is a distance in the space of the scenarios that the model prices, so t
 ```math
 \\begin{align}
 \\hat{s}_{i} &= \\begin{cases}
-\\sqrt{\\hat{\\mathbf{\\Sigma}}_{ii}} & \\textrm{for the returns series}\\\\
-0 & \\textrm{for a drawdown series of a constant return}\\\\
+0 & \\textrm{for a constant return}\\\\
+\\sqrt{\\hat{\\mathbf{\\Sigma}}_{ii}} & \\textrm{for the returns series of any other return}\\\\
 \\sqrt{\\dfrac{1}{T - 1} \\sum\\limits_{t=1}^{T} \\left(y_{ti} - \\bar{y}_{i}\\right)^{2}} & \\textrm{for any other drawdown series}
 \\end{cases}\\,.
 \\end{align}
@@ -499,6 +500,7 @@ Where:
 
   - `series`: The series that the slot owner prices.
   - `pr`: Prior result. A returns series reads its covariance matrix, and a drawdown series reads its sample.
+  - $(arg_dict[:constant_series])
 
 # Returns
 
@@ -515,33 +517,62 @@ Where:
   - [`moving_radius_scale`](@ref)
   - [`moving_return_mask`](@ref)
 """
-function calibration_series_dispersion(::ReturnsSeries, pr::AbstractPriorResult)
+function calibration_series_dispersion(::ReturnsSeries, pr::AbstractPriorResult;
+                                       constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     # The dispersion is that of the scenarios, which describe one period.
-    return sqrt.(LinearAlgebra.diag(one_period_moments(pr)[2]))
+    s = sqrt.(LinearAlgebra.diag(one_period_moments(pr)[2]))
+    return zero_constant_returns!(s, moving_return_mask(pr.X; constant = constant))
 end
 function calibration_series_dispersion(series::AbstractDrawdownSeries,
-                                       pr::AbstractPriorResult)
+                                       pr::AbstractPriorResult;
+                                       constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     s = vec(Statistics.std(calibration_series_matrix(series, pr.X); dims = 1))
-    p = moving_return_mask(pr.X)
-    if !isnothing(p)
-        s[.!p] .= zero(eltype(s))
-    end
+    return zero_constant_returns!(s, moving_return_mask(pr.X; constant = constant))
+end
+"""
+    zero_constant_returns!(s::AbstractVector, p::Option{<:AbstractVector{Bool}}) -> AbstractVector
+
+Set each entry of `s` whose asset does not move to zero, and return `s`.
+
+# Arguments
+
+  - `s`: One number for each asset.
+  - `p`: The mask of [`moving_return_mask`](@ref), or `nothing` when every asset moves.
+
+# Returns
+
+  - `s`: The argument.
+
+# Related
+
+  - [`calibration_series_dispersion`](@ref)
+  - [`moving_return_mask`](@ref)
+"""
+function zero_constant_returns!(s::AbstractVector, ::Nothing)
+    return s
+end
+function zero_constant_returns!(s::AbstractVector, p::AbstractVector{Bool})
+    s[.!p] .= zero(eltype(s))
     return s
 end
 """
-    moving_return_mask(X::MatNum) -> Option{BitVector}
+    moving_return_mask(X::MatNum;
+                       constant::AbstractConstantSeriesRule = PriceRatioRoundOff()) -> Option{BitVector}
 
 Return the mask of the columns of the returns matrix `X` that move, or `nothing` when every column moves.
+
+The returns of cash that come from its prices differ in their last digits. [`constant_to_round_off`](@ref) decides under `constant` which column is constant to round-off.
 
 A drawdown rule reads this mask of the returns, because the drawdown of a constant return can move. The drawdown of a constant loss, such as cash at a negative rate, falls on a fixed path. That path has a variance over the sample, but it has no sampling error and no tail. The asset is thus constant in each series.
 
 # Arguments
 
   - $(arg_dict[:X])
+  - $(arg_dict[:constant_series])
 
 # Returns
 
-  - `p::Option{BitVector}`: `true` for each column whose returns are not all equal. `nothing` when every entry is `true`. A column that holds a `NaN` counts as one that moves.
+  - `p::Option{BitVector}`: `true` for each column whose returns are not constant. `nothing` when every entry is `true`. A column that holds a `NaN` counts as one that moves.
 
 # Related
 
@@ -550,13 +581,15 @@ A drawdown rule reads this mask of the returns, because the drawdown of a consta
   - [`radial_series_inputs`](@ref)
   - [`positive_variance_mask`](@ref)
 """
-function moving_return_mask(X::MatNum)
-    flat(x) = all(==(first(x)), x)
+function moving_return_mask(X::MatNum;
+                            constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
+    flat(x) = constant_to_round_off(x, one(eltype(X)); constant = constant)
     return any(flat, eachcol(X)) ? .!flat.(eachcol(X)) : nothing
 end
 """
     moving_radius_scale(scale::Option{<:Number}, series::AbstractCalibrationSeries,
-                        pr::AbstractPriorResult) -> Tuple{Integer, Number}
+                        pr::AbstractPriorResult;
+                        constant::AbstractConstantSeriesRule = PriceRatioRoundOff()) -> Tuple{Integer, Number}
 
 Returns the dimension and the scale of an ambiguity radius over the columns of the series that move.
 
@@ -576,6 +609,7 @@ The series decides which columns move. The drawdown series of an asset that neve
   - `scale`: The scale that the rule states, or `nothing` to average the dispersion.
   - `series`: The series that the rule reads.
   - `pr`: Prior result. A returns series reads its covariance matrix, and a drawdown series reads its sample.
+  - $(arg_dict[:constant_series])
 
 # Returns
 
@@ -589,8 +623,9 @@ The series decides which columns move. The drawdown series of an asset that neve
   - [`ucs_dimension`](@ref)
 """
 function moving_radius_scale(scale::Option{<:Number}, series::AbstractCalibrationSeries,
-                             pr::AbstractPriorResult)
-    s = calibration_series_dispersion(series, pr)
+                             pr::AbstractPriorResult;
+                             constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
+    s = calibration_series_dispersion(series, pr; constant = constant)
     N = count(!iszero, s)
     scale = isnothing(scale) ? sum(s) / max(N, 1) : scale
     return iszero(N) ? (1, zero(scale)) : (N, scale)
@@ -1184,13 +1219,14 @@ function (alg::EntropyBudget)(::Symbol, pr::AbstractPriorResult, w, ::Any,
     return (lo + hi) / 2
 end
 """
-    hill_tail_pool(series::AbstractCalibrationSeries, X::MatNum, s::Integer) -> Vector
+    hill_tail_pool(series::AbstractCalibrationSeries, X::MatNum, s::Integer;
+                   constant::AbstractConstantSeriesRule = PriceRatioRoundOff()) -> Vector
 
 Returns the pool of standardised values of the columns of `X` that move, signed so that the end `s` is its lower tail.
 
 `series` names the series of each column, and [`calibration_series_vec`](@ref) makes it. The function centres each series and divides it by its sample standard deviation. A drawdown series has one entry for each observation, so each column adds `T` values under every marker.
 
-A constant series has no dispersion, so it has no standardised value and no tail. The pool leaves it out. The drawdown of a constant loss moves, but on a fixed path that has no tail. The pool therefore leaves out each column whose return is constant, also under a drawdown marker. A constant asset, such as cash, changes neither the pool nor the count that a rule takes from its length. The pool of a sample with only constant assets is empty.
+A constant series has no dispersion, so it has no standardised value and no tail. The pool leaves it out. The drawdown of a constant loss moves, but on a fixed path that has no tail. The pool therefore leaves out each column whose return is constant to round-off, also under a drawdown marker. A constant asset, such as cash, changes neither the pool nor the count that a rule takes from its length. The pool of a sample with only constant assets is empty.
 
 The pool has the element type of `X`. A rule reads `pr.X` from an [`AbstractPriorResult`](@ref), whose field types no signature states, and this function is the boundary where the type becomes concrete.
 
@@ -1207,6 +1243,7 @@ The pool has the element type of `X`. A rule reads `pr.X` from an [`AbstractPrio
   - `series`: The series of each column.
   - `X`: Returns matrix, `T × N`.
   - `s`: Sign of the end that the estimate reads. `1` reads the gain tail, and `-1` reads the loss tail.
+  - $(arg_dict[:constant_series])
 
 # Returns
 
@@ -1221,8 +1258,9 @@ The pool has the element type of `X`. A rule reads `pr.X` from an [`AbstractPrio
   - [`constant_row`](@ref)
   - [`moving_return_mask`](@ref)
 """
-function hill_tail_pool(series::AbstractCalibrationSeries, X::MatNum, s::Integer)
-    p = moving_return_mask(X)
+function hill_tail_pool(series::AbstractCalibrationSeries, X::MatNum, s::Integer;
+                        constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
+    p = moving_return_mask(X; constant = constant)
     cols = [calibration_series_vec(series, view(X, :, j))
             for j in axes(X, 2) if isnothing(p) || p[j]]
     filter!(col -> isnothing(constant_row(col)), cols)
@@ -1355,7 +1393,8 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     HillTailDecay(;
-        min_k::Integer = 30
+        min_k::Integer = 30,
+        constant::AbstractConstantSeriesRule = PriceRatioRoundOff()
     ) -> HillTailDecay
 
 Keywords correspond to the fields of the struct. The default `min_k = 30` is the floor of the count of order statistics that the estimate reads. The significance level and the series of the estimate are not fields of the rule. Both reach the rule in the [`CalibrationContext`](@ref) of the site.
@@ -1387,13 +1426,18 @@ Keywords correspond to the fields of the struct. The default `min_k = 30` is the
     $(field_dict[:cal_kmin])
     """
     min_k
-    function HillTailDecay(min_k::Integer)
+    """
+    $(field_dict[:constant_series])
+    """
+    constant
+    function HillTailDecay(min_k::Integer, constant::AbstractConstantSeriesRule)
         assert_gt0(min_k, :min_k)
-        return new{typeof(min_k)}(min_k)
+        return new{typeof(min_k), typeof(constant)}(min_k, constant)
     end
 end
-function HillTailDecay(; min_k::Integer = 30)
-    return HillTailDecay(min_k)
+function HillTailDecay(; min_k::Integer = 30,
+                       constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
+    return HillTailDecay(min_k, constant)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1489,7 +1533,7 @@ function (alg::HillTailDecay)(key::Symbol, pr::AbstractPriorResult, ::Any, ::Any
     # The sign puts the end the slot prices in the LOWER tail of the pool, and one estimator
     # then serves both ends. The series decides which ends there are to price.
     s = series_end_sign(ctx.series, key)
-    pool = hill_tail_pool(ctx.series, pr.X, s)
+    pool = hill_tail_pool(ctx.series, pr.X, s; constant = alg.constant)
     np = length(pool)
     @argcheck(np > 0,
               SingularFitError("Every $(nameof(typeof(ctx.series))) of the sample is constant or comes from a constant return, so `HillTailDecay` has no dispersion to standardise with and no tail to read. State a number in the slot, or give a sample in which one series moves."))
@@ -1663,7 +1707,8 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     RadialTailDecay(;
-        min_k::Integer = 30
+        min_k::Integer = 30,
+        constant::AbstractConstantSeriesRule = PriceRatioRoundOff()
     ) -> RadialTailDecay
 
 Keywords correspond to the fields of the struct. The default `min_k = 30` is the floor of the count of order statistics that the estimate reads. The significance level and the series of the estimate are not fields of the rule. Both reach the rule in the [`CalibrationContext`](@ref) of the site.
@@ -1695,16 +1740,54 @@ Keywords correspond to the fields of the struct. The default `min_k = 30` is the
     $(field_dict[:cal_kmin_rad])
     """
     min_k
-    function RadialTailDecay(min_k::Integer)
+    """
+    $(field_dict[:constant_series])
+    """
+    constant
+    function RadialTailDecay(min_k::Integer, constant::AbstractConstantSeriesRule)
         assert_gt0(min_k, :min_k)
-        return new{typeof(min_k)}(min_k)
+        return new{typeof(min_k), typeof(constant)}(min_k, constant)
     end
 end
-function RadialTailDecay(; min_k::Integer = 30)
-    return RadialTailDecay(min_k)
+function RadialTailDecay(; min_k::Integer = 30,
+                         constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
+    return RadialTailDecay(min_k, constant)
 end
 """
-    radial_series_inputs(series::AbstractCalibrationSeries, pr::AbstractPriorResult)
+    radial_moving_mask(series::AbstractCalibrationSeries, X::MatNum,
+                       constant::AbstractConstantSeriesRule) -> Option{BitVector}
+
+Return the mask of [`moving_return_mask`](@ref), and refuse a sample in which no asset moves.
+
+# Arguments
+
+  - `series`: The series that the slot owner prices. Only the message reads it.
+  - $(arg_dict[:X])
+  - $(arg_dict[:constant_series])
+
+# Validation
+
+  - The return of at least one asset must move. A failed check raises a [`SingularFitError`](@ref), so a solve over the rule falls back.
+
+# Returns
+
+  - `p::Option{BitVector}`: `true` for each column that moves, or `nothing` when every column moves.
+
+# Related
+
+  - [`radial_series_inputs`](@ref)
+  - [`moving_return_mask`](@ref)
+"""
+function radial_moving_mask(series::AbstractCalibrationSeries, X::MatNum,
+                            constant::AbstractConstantSeriesRule)
+    p = moving_return_mask(X; constant = constant)
+    @argcheck(isnothing(p) || any(p),
+              SingularFitError("Every asset of the sample has a constant return, so no $(nameof(typeof(series))) has a tail to read. State a number in the slot, or give a sample in which one asset moves."))
+    return p
+end
+"""
+    radial_series_inputs(series::AbstractCalibrationSeries, pr::AbstractPriorResult;
+                         constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
 
 Returns the sample, the centre and the whitening factor from which [`RadialTailDecay`](@ref) makes the radial series of `series`.
 
@@ -1712,16 +1795,17 @@ A [`ReturnsSeries`](@ref) reads the three from the prior result: `pr.X`, `pr.mu`
 
 A drawdown series reads the three from the **drawdown sample**, because a prior result states no moment of a drawdown. [`calibration_series_matrix`](@ref) makes the sample. The centre is the vector of column means of that sample, and the factor is the Cholesky factor of its covariance matrix. So all three come from the quantity that the measure prices. `pr.mu` and `pr.sigma` are not read, because they are the moments of the returns, and no scaling of them gives the moments of a drawdown.
 
-A column that does not move, such as cash at a constant return, has a variance of exactly zero. It has no shape and adds nothing to a distance, so [`moving_columns`](@ref) leaves it out of the three. The drawdown of a constant loss moves, but on a fixed path. A drawdown series therefore leaves out each column whose return is constant, with [`moving_return_mask`](@ref).
+A column that does not move, such as cash at a constant return, has no shape and adds nothing to a distance. Its variance is zero or only round-off, and a division by it makes a distance of round-off as large as a real one. Each series therefore leaves out each column whose return is constant to round-off, with [`moving_return_mask`](@ref). [`moving_columns`](@ref) then leaves out each column with a variance of zero, such as the drawdown of an asset that never falls.
 
 # Arguments
 
   - `series`: The series that the slot owner prices.
   - `pr`: Prior result. A returns series reads its sample and its moments, and a drawdown series reads its sample.
+  - $(arg_dict[:constant_series])
 
 # Validation
 
-  - For a drawdown series, the return of at least one asset must move. A failed check raises a [`SingularFitError`](@ref).
+  - The return of at least one asset must move. A failed check raises a [`SingularFitError`](@ref).
   - The covariance matrix of the columns of the drawdown sample that move must be positive definite. Two columns with the same path fail this check. A failed check of the window raises a [`SingularFitError`](@ref), so a solve over the rule falls back.
 
 # Returns
@@ -1740,19 +1824,20 @@ A column that does not move, such as cash at a constant return, has a variance o
   - [`radial_tail_index`](@ref)
   - [`whitening_factor`](@ref)
 """
-function radial_series_inputs(::ReturnsSeries, pr::AbstractPriorResult)
+function radial_series_inputs(series::ReturnsSeries, pr::AbstractPriorResult;
+                              constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
+    p = radial_moving_mask(series, pr.X, constant)
     # The scenarios describe one period, and `chol` factorises the covariance over the horizon.
     mu, sigma = one_period_moments(pr)
     chol = isnothing(pr.horizon) ? pr.chol : nothing
-    Y, mu, sigma, F = moving_columns(pr.X, mu, sigma, chol)
+    Y, mu, sigma, F = moving_columns(pr.X, mu, sigma, chol, p)
     return Y, mu, whitening_factor(sigma, F)
 end
-function radial_series_inputs(series::AbstractDrawdownSeries, pr::AbstractPriorResult)
+function radial_series_inputs(series::AbstractDrawdownSeries, pr::AbstractPriorResult;
+                              constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     # The drawdown of a constant loss moves on a fixed path, so its column leaves the sample
     # before the drawdown is made (#3136).
-    p = moving_return_mask(pr.X)
-    @argcheck(isnothing(p) || any(p),
-              SingularFitError("Every asset of the sample has a constant return, so no $(nameof(typeof(series))) has a tail to read. State a number in the slot, or give a sample in which one asset moves."))
+    p = radial_moving_mask(series, pr.X, constant)
     Y = calibration_series_matrix(series, isnothing(p) ? pr.X : pr.X[:, p])
     mu = vec(Statistics.mean(Y; dims = 1))
     # A prior result states the moments of the RETURNS, so the moments of the drawdown
@@ -1765,9 +1850,10 @@ function radial_series_inputs(series::AbstractDrawdownSeries, pr::AbstractPriorR
     return Y, mu, f.U
 end
 """
-    moving_columns(X::MatNum, mu::VecNum, sigma::MatNum, F::Option{<:MatNum})
+    moving_columns(X::MatNum, mu::VecNum, sigma::MatNum, F::Option{<:MatNum},
+                   q::Option{<:AbstractVector{Bool}} = nothing)
 
-Return the four arguments over the columns whose variance in `sigma` is not zero.
+Return the four arguments over the columns that `q` keeps and whose variance in `sigma` is not zero.
 
 # Arguments
 
@@ -1775,18 +1861,21 @@ Return the four arguments over the columns whose variance in `sigma` is not zero
   - `mu`: The centre of the columns.
   - $(arg_dict[:sigma])
   - `F`: Factor of `sigma` with one column for each asset, or `nothing`.
+  - `q`: The columns to keep, or `nothing` for every column.
 
 # Returns
 
-  - `(X, mu, sigma, F)`: The arguments themselves when no variance is zero, and copies of their columns otherwise.
+  - `(X, mu, sigma, F)`: The arguments themselves when every column stays, and copies of their columns otherwise.
 
 # Related
 
   - [`radial_series_inputs`](@ref)
   - [`positive_variance_mask`](@ref)
 """
-function moving_columns(X::MatNum, mu::VecNum, sigma::MatNum, F::Option{<:MatNum})
-    p = positive_variance_mask(sigma)
+function moving_columns(X::MatNum, mu::VecNum, sigma::MatNum, F::Option{<:MatNum},
+                        q::Option{<:AbstractVector{Bool}} = nothing)
+    v = positive_variance_mask(sigma)
+    p = isnothing(v) || isnothing(q) ? something(v, q, Some(nothing)) : v .& q
     if isnothing(p)
         return X, mu, sigma, F
     end
@@ -1886,7 +1975,7 @@ function (alg::RadialTailDecay)(::Symbol, pr::AbstractPriorResult, ::Any, ::Any,
               NoInvestableAssetError("`RadialTailDecay` reads the largest `k = ceil(alpha * T) = $k` of the $T radial distances, and `RadialTailDecay.min_k` puts the floor at $(alg.min_k). A Hill estimate over fewer order statistics moves from fold to fold for no reason in the data, and the deformation parameter moves with it. The radial series holds one entry per observation where the pool of `HillTailDecay` holds `N`, so the same floor binds harder here. Lengthen the sample, widen `alpha`, or lower `min_k` and take the noise."))
     @argcheck(k + 1 <= T,
               NoInvestableAssetError("`RadialTailDecay` needs $(k + 1) radial distances to form the estimate, and the series holds one per observation, which is $T. The count is `k = ceil(alpha * T)` at `alpha = $(ctx.alpha)`, so only a probability that takes the whole sample reaches this. Lower `alpha`."))
-    Y, mu, U = radial_series_inputs(ctx.series, pr)
+    Y, mu, U = radial_series_inputs(ctx.series, pr; constant = alg.constant)
     a = radial_tail_index(Y, mu, U, k)
     @argcheck(a > 1,
               SingularFitError("`RadialTailDecay` estimated a tail index of $a on the radial series of the $(nameof(typeof(ctx.series))), so `kappa = 1 / a` is $(inv(a)) and lies outside the (0, 1) the slot admits. An index of one or less is a tail with no finite mean, so no admissible deformation parameter reads it. The series is heavier-tailed than the measure can price."))

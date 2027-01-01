@@ -18,6 +18,7 @@ calibration_series
 calibration_series_vec
 calibration_series_matrix
 calibration_series_dispersion
+zero_constant_returns!
 effective_sample_size
 stated_sample_size
 scenario_sample_size
@@ -29,6 +30,7 @@ moving_columns
 moving_return_mask
 moving_radius_scale
 radial_tail_index
+radial_moving_mask
 radial_series_inputs
 ```
 

@@ -600,7 +600,7 @@ M_{\\mathrm{cor}}(i, j) &= \\frac{1}{\\sigma_{1, i}\\, \\sigma_{2, j}} \\frac{1}
 \\end{align}
 ```
 
-``M_{\\mathrm{cor}}(i, j)`` is zero when ``\\sigma_{1, i}`` or ``\\sigma_{2, j}`` is zero. Asset ``i`` claims a transfer to asset ``j \\neq i`` when ``\\mu_{2, i} \\geq \\mu_{2, j}`` and ``M_{\\mathrm{cor}}(i, j) > 0``. Every other claim is zero:
+``M_{\\mathrm{cor}}(i, j)`` is zero when ``\\sigma_{1, i}`` or ``\\sigma_{2, j}`` is zero, or is only the round-off of the returns, as it is for cash. The rule `constant` decides this. Asset ``i`` claims a transfer to asset ``j \\neq i`` when ``\\mu_{2, i} \\geq \\mu_{2, j}`` and ``M_{\\mathrm{cor}}(i, j) > 0``. Every other claim is zero:
 
 ```math
 \\begin{align}
@@ -647,7 +647,11 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    AntiCorrelation(; window::Integer = 5, proj::EuclideanProjection = EuclideanProjection()) -> AntiCorrelation
+    AntiCorrelation(;
+        window::Integer = 5,
+        proj::EuclideanProjection = EuclideanProjection(),
+        constant::AbstractConstantSeriesRule = PriceRatioRoundOff()
+    ) -> AntiCorrelation
 
 Keywords correspond to the struct's fields.
 
@@ -660,8 +664,9 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> AntiCorrelation()
 AntiCorrelation
-  window ┼ Int64: 5
-    proj ┴ EuclideanProjection()
+    window ┼ Int64: 5
+      proj ┼ EuclideanProjection()
+  constant ┴ PriceRatioRoundOff()
 ```
 
 # Related
@@ -687,14 +692,20 @@ AntiCorrelation
     $(field_dict[:proj])
     """
     proj
-    function AntiCorrelation(window::Integer, proj::EuclideanProjection)
+    """
+    $(field_dict[:constant_series])
+    """
+    constant
+    function AntiCorrelation(window::Integer, proj::EuclideanProjection,
+                             constant::AbstractConstantSeriesRule)
         @argcheck(window >= 2, DomainError(window, "window must be at least 2"))
-        return new{typeof(window), typeof(proj)}(window, proj)
+        return new{typeof(window), typeof(proj), typeof(constant)}(window, proj, constant)
     end
 end
 function AntiCorrelation(; window::Integer = 5,
-                         proj::EuclideanProjection = EuclideanProjection())::AntiCorrelation
-    return AntiCorrelation(window, proj)
+                         proj::EuclideanProjection = EuclideanProjection(),
+                         constant::AbstractConstantSeriesRule = PriceRatioRoundOff())::AntiCorrelation
+    return AntiCorrelation(window, proj, constant)
 end
 function rows_needed(alg::AntiCorrelation)
     return 2 * alg.window
@@ -704,12 +715,13 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Returns the lagged correlation of two consecutive windows of log price relatives, and the column means of the second window.
 
-Entry `(i, j)` is the correlation of column `i` of `L1` with column `j` of `L2`. The sample moments divide by the number of rows less one. An entry is zero when either column is constant. [`AntiCorrelation`](@ref) states the formula as ``M_{\\mathrm{cor}}``, and ranks the assets by the column means of the second window.
+Entry `(i, j)` is the correlation of column `i` of `L1` with column `j` of `L2`. The sample moments divide by the number of rows less one. An entry is zero when either column is constant to round-off, as [`constant_to_round_off`](@ref) decides. A log price relative is `log1p` of a return, which keeps the round-off of the return. [`AntiCorrelation`](@ref) states the formula as ``M_{\\mathrm{cor}}``, and ranks the assets by the column means of the second window.
 
 # Arguments
 
   - `L1`: Log price relatives of the first window, `rows × assets`.
   - `L2`: Log price relatives of the second window, with the same size as `L1`.
+  - $(arg_dict[:constant_series])
 
 # Returns
 
@@ -719,13 +731,20 @@ Entry `(i, j)` is the correlation of column `i` of `L1` with column `j` of `L2`.
 
   - [`AntiCorrelation`](@ref)
   - [`anticorrelation_claims`](@ref)
+  - [`constant_to_round_off`](@ref)
 """
-function lagged_window_correlation(L1::AbstractMatrix, L2::AbstractMatrix)
+function lagged_window_correlation(L1::AbstractMatrix, L2::AbstractMatrix;
+                                   constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     m1, m2 = sample_mean(L1), sample_mean(L2)
     mu2 = vec(m2)
     s1 = vec(Statistics.std(L1; dims = 1, mean = m1))
     s2 = vec(Statistics.std(L2; dims = 1, mean = m2))
     cov = transpose(L1 .- m1) * (L2 .- m2) ./ (size(L1, 1) - 1)
+    for (s, L) in ((s1, L1), (s2, L2)), j in eachindex(s)
+        if constant_to_round_off(view(L, :, j), one(eltype(L)); constant = constant)
+            s[j] = zero(eltype(s))
+        end
+    end
     scale = s1 * transpose(s2)
     cor = cov ./ scale
     for k in eachindex(cor, scale)
@@ -829,7 +848,8 @@ function online_update!(alg::AntiCorrelation, st::Option{<:AllocationIterateStat
         Rw = view(R, (T - 2 * wn + 1):T, :)
         L = log1p.(ifelse.(isfinite.(Rw), Rw, zero(eltype(Rw))))
         cor, mu2 = lagged_window_correlation(view(L, 1:wn, :),
-                                             view(L, (wn + 1):(2 * wn), :))
+                                             view(L, (wn + 1):(2 * wn), :);
+                                             constant = alg.constant)
         wealth_transfer(b, anticorrelation_claims(cor, mu2))
     end
     v = project(alg.proj, set, expand_investable_weights(imsk, q), wh, imsk, step)

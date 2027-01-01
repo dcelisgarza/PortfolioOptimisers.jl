@@ -189,7 +189,7 @@ commit = "496e8d49f9"
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/07_ForecastEvaluation.jl" = { cyc = 7, cog = 12, arg = 6, macros = [] }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/08_ForecastHistory.jl" = { cyc = 8, cog = 15, arg = 4, macros = [] }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/09_ForecastInformationCoefficient.jl" = { cyc = 7, cog = 11, arg = 8, macros = [] }
-"src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/10_ForecastPortfolios.jl" = { cyc = 8, cog = 14, arg = 6, macros = [] }
+"src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/10_ForecastPortfolios.jl" = { cyc = 7, cog = 12, arg = 6, macros = [] }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/11_ForecastFactorCorrelation.jl" = { cyc = 3, cog = 4, arg = 6, macros = [] }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/12_ForecastForwardWindows.jl" = { cyc = 7, cog = 12, arg = 21, macros = [] }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/13_ForecastCalibration.jl" = { cyc = 5, cog = 8, arg = 7, macros = [] }
@@ -197,11 +197,11 @@ commit = "496e8d49f9"
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/15_TargetReturnForecastStep.jl" = { cyc = 9, cog = 13, arg = 0, macros = [] }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/16_TargetForecastPaths.jl" = { cyc = 4, cog = 7, arg = 0, macros = [] }
 "src/05_Moments/32_CrossSectionalFactorModel/08_CrossSectionalRegressionDiagnostics_a.jl" = { cyc = 7, cog = 14, arg = 6, macros = [] }
-"src/05_Moments/32_CrossSectionalFactorModel/08_CrossSectionalRegressionDiagnostics_b.jl" = { cyc = 4, cog = 5, arg = 0, macros = [] }
+"src/05_Moments/32_CrossSectionalFactorModel/08_CrossSectionalRegressionDiagnostics_b.jl" = { cyc = 5, cog = 7, arg = 6, macros = [] }
 "src/05_Moments/32_CrossSectionalFactorModel/09_CrossSectionalExposureDiagnostics.jl" = { cyc = 8, cog = 10, arg = 5, macros = [] }
 "src/05_Moments/32_CrossSectionalFactorModel/10_FactorModelSummary.jl" = { cyc = 6, cog = 8, arg = 12, macros = [] }
-"src/05_Moments/32_CrossSectionalFactorModel/11_CrossSectionalIdiosyncraticDiagnostics.jl" = { cyc = 6, cog = 8, arg = 5, macros = [] }
-"src/05_Moments/32_CrossSectionalFactorModel/12_CrossSectionalExposureIC.jl" = { cyc = 6, cog = 11, arg = 10, macros = [] }
+"src/05_Moments/32_CrossSectionalFactorModel/11_CrossSectionalIdiosyncraticDiagnostics.jl" = { cyc = 7, cog = 8, arg = 5, macros = [] }
+"src/05_Moments/32_CrossSectionalFactorModel/12_CrossSectionalExposureIC.jl" = { cyc = 7, cog = 11, arg = 10, macros = [] }
 "src/05_Moments/32_CrossSectionalFactorModel/13_CrossSectionalFactorisation.jl" = { cyc = 5, cog = 8, arg = 5, macros = [] }
 "src/05_Moments/33_CoverageUniverse.jl" = { cyc = 7, cog = 12, arg = 9, macros = [] }
 "src/05_Moments/34_PriceLevelExpectedReturns.jl" = { cyc = 9, cog = 13, arg = 6, macros = [] }
@@ -338,7 +338,7 @@ commit = "496e8d49f9"
 "src/11_UncertaintySets/03_NormalUncertaintySets.jl" = { cyc = 4, cog = 5, arg = 10, macros = [] }
 "src/11_UncertaintySets/04_BootstrapUncertaintySets.jl" = { cyc = 3, cog = 4, arg = 11, macros = [] }
 "src/11_UncertaintySets/05_L1UncertaintySets.jl" = { cyc = 6, cog = 6, arg = 5, macros = [] }
-"src/11_UncertaintySets/06_CalibrationRules_a.jl" = { cyc = 3, cog = 4, arg = 6, macros = [] }
+"src/11_UncertaintySets/06_CalibrationRules_a.jl" = { cyc = 5, cog = 6, arg = 6, macros = [] }
 "src/11_UncertaintySets/06_CalibrationRules_b.jl" = { cyc = 3, cog = 3, arg = 6, macros = [] }
 "src/11_UncertaintySets/07_CompactUncertaintySets.jl" = { cyc = 2, cog = 2, arg = 5, macros = [] }
 "src/11_UncertaintySets/08_NormBallUncertaintySets.jl" = { cyc = 3, cog = 3, arg = 6, macros = [] }
@@ -373,10 +373,10 @@ commit = "496e8d49f9"
 "src/16_RiskMeasures/16_TrackingRiskMeasure.jl" = { cyc = 2, cog = 3, arg = 7, macros = ["@propagatable"] }
 "src/16_RiskMeasures/17_VarianceSkewKurtosis.jl" = { cyc = 2, cog = 2, arg = 5, macros = ["@propagatable"] }
 "src/16_RiskMeasures/18_GenericValueatRiskRange.jl" = { cyc = 5, cog = 7, arg = 5, macros = ["@propagatable"] }
-"src/16_RiskMeasures/19_RatioRiskMeasure.jl" = { cyc = 3, cog = 2, arg = 5, macros = ["@propagatable"] }
+"src/16_RiskMeasures/19_RatioRiskMeasure.jl" = { cyc = 3, cog = 2, arg = 6, macros = ["@propagatable"] }
 "src/16_RiskMeasures/20_EqualRiskMeasure.jl" = { cyc = 1, cog = 1, arg = 1, macros = [] }
 "src/16_RiskMeasures/21_MedianAbsoluteDeviationRisk.jl" = { cyc = 3, cog = 3, arg = 4, macros = ["@propagatable"] }
-"src/16_RiskMeasures/22_NonOptimisationRiskMeasures.jl" = { cyc = 3, cog = 2, arg = 5, macros = ["@propagatable"] }
+"src/16_RiskMeasures/22_NonOptimisationRiskMeasures.jl" = { cyc = 3, cog = 2, arg = 6, macros = ["@propagatable"] }
 "src/16_RiskMeasures/23_AdjustRiskContributions.jl" = { cyc = 3, cog = 3, arg = 4, macros = [] }
 "src/16_RiskMeasures/24_ExpectedRisk.jl" = { cyc = 3, cog = 4, arg = 10, macros = [] }
 "src/16_RiskMeasures/25_RiskMeasureTools.jl" = { cyc = 5, cog = 6, arg = 5, macros = [] }
@@ -499,9 +499,9 @@ commit = "496e8d49f9"
 "src/17_Optimisation/13_Blend/03_BlendPredictions.jl" = { cyc = 6, cog = 10, arg = 7, macros = [] }
 "src/17_Optimisation/14_LevelledWeightProgramme.jl" = { cyc = 9, cog = 11, arg = 10, macros = [] }
 "src/17_Optimisation/15_MovedWeightLevels.jl" = { cyc = 7, cog = 8, arg = 5, macros = [] }
-"src/18_ExpectedReturns/01_ExpectedReturns.jl" = { cyc = 3, cog = 4, arg = 9, macros = ["@propagatable"] }
+"src/18_ExpectedReturns/01_ExpectedReturns.jl" = { cyc = 3, cog = 4, arg = 10, macros = ["@propagatable"] }
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { cyc = 2, cog = 1, arg = 7, macros = [] }
-"src/18_ExpectedReturns/03_PerformanceSummary.jl" = { cyc = 8, cog = 10, arg = 30, macros = [] }
+"src/18_ExpectedReturns/03_PerformanceSummary.jl" = { cyc = 8, cog = 12, arg = 30, macros = [] }
 "src/18_ExpectedReturns/04_SharpeRatioInference.jl" = { cyc = 5, cog = 5, arg = 5, macros = [] }
 "src/18_ExpectedReturns/05_EffectiveTrials.jl" = { cyc = 5, cog = 8, arg = 5, macros = [] }
 "src/18_ExpectedReturns/06_DoubleBootstrap.jl" = { cyc = 7, cog = 10, arg = 10, macros = [] }

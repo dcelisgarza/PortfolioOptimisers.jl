@@ -1079,7 +1079,8 @@ function cross_sectional_regression_t_stat_exceedance_rate(csfm::CrossSectionalF
                                                              threshold = threshold)
 end
 """
-    cross_sectional_regression_score_parts(B::Arr3Num, f::MatNum, eps::MatNum, w::Option{<:MatNum})
+    cross_sectional_regression_score_parts(B::Arr3Num, f::MatNum, eps::MatNum, w::Option{<:MatNum};
+                                           constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
 
 Return the pieces every cross-sectional regression score is built from.
 
@@ -1092,7 +1093,7 @@ The mask of a score is the finiteness of the asset return, which the exposures, 
  1. Reconstruct the asset returns as the systematic part plus the residual.
  2. Mask a pair whose reconstructed return is not finite, and a pair whose weight is not positive.
  3. Normalise the weights of every observation to sum to one.
- 4. Take the weighted residual sum of squares, the weighted mean return and the weighted total sum of squares. Clamp the mean to the range of the returns inside the mask, so a constant cross-section has a total sum of squares of exactly zero.
+ 4. Take the weighted residual sum of squares, the weighted mean return and the weighted total sum of squares. A cross-section that is constant to round-off has a total sum of squares of exactly zero, as [`cross_sectional_weighted_score_sums`](@ref) states.
  5. Answer the coefficient of determination as one less the ratio of the two sums, and `NaN` where the total sum of squares is zero.
 
 # Arguments
@@ -1101,6 +1102,7 @@ The mask of a score is the finiteness of the asset return, which the exposures, 
   - `f`: Factor return matrix `observations × factors`, already lagged.
   - `eps`: Residual matrix `observations × assets`, already lagged.
   - `w`: Regression weight history `observations × assets`, or `nothing` for equal weights.
+  - $(arg_dict[:constant_series])
 
 # Validation
 
@@ -1122,7 +1124,8 @@ The mask of a score is the finiteness of the asset return, which the exposures, 
   - [`cross_sectional_regression_bic`](@ref)
 """
 function cross_sectional_regression_score_parts(B::Arr3Num, f::MatNum, eps::MatNum,
-                                                w::Option{<:MatNum})
+                                                w::Option{<:MatNum};
+                                                constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     N, K, T = size(B)
     @argcheck(!isempty(B), IsEmptyError("B cannot be empty"))
     @argcheck(size(f, 1) == T && size(f, 2) == K,
@@ -1139,7 +1142,8 @@ function cross_sectional_regression_score_parts(B::Arr3Num, f::MatNum, eps::MatN
     for t in 1:T
         q = view(Q, t, :)
         n[t] = cross_sectional_score_observation!(r, q, B, f, eps, u0, t)
-        rss[t], tss = cross_sectional_weighted_score_sums(r, q, eps, t)
+        rss[t], tss = cross_sectional_weighted_score_sums(r, q, eps, t, K;
+                                                          constant = constant)
         r2[t] = iszero(tss) ? Tf(NaN) : one(Tf) - rss[t] / tss
     end
     return n, rss, r2, Q
@@ -1267,11 +1271,22 @@ function cross_sectional_systematic_return(B::Arr3Num, f::MatNum, t::Integer, i:
     return sys
 end
 """
-    cross_sectional_weighted_score_sums(r::AbstractVector, q::AbstractVector, eps::MatNum, t::Integer)
+    cross_sectional_weighted_score_sums(r::AbstractVector, q::AbstractVector, eps::MatNum, t::Integer,
+                                        K::Integer;
+                                        constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
 
 Return the weighted residual and total sums of squares of one observation.
 
 The two sums are the numerator and the denominator of the coefficient of determination, and both read the weights [`cross_sectional_score_observation!`](@ref) normalised.
+
+A cross-section of equal returns has no variance to explain. The returns are rebuilt as a sum of `K` products and a residual, so equal returns differ in their last digits. [`is_round_off_spread`](@ref) decides under `constant` whether the returns are equal to round-off. The largest entry of the rebuilt sum is at most the largest absolute return plus twice the largest absolute residual. The count of its terms is the number of assets, plus `K`, plus one.
+
+# Algorithm
+
+ 1. Pass over the entries of positive weight once. Sum the weighted squared residuals into `rss` and the weighted returns into `mean`. Find the count `n`, the least and the greatest return, and the largest absolute residual `emax`.
+ 2. Clamp `mean` to the least and the greatest return.
+ 3. When the largest deviation from `mean` is round-off, return `rss` and a total of exactly zero.
+ 4. Otherwise, sum the weighted squared deviations from `mean` into `tss`, and return `rss` and `tss`.
 
 # Arguments
 
@@ -1279,6 +1294,8 @@ The two sums are the numerator and the denominator of the coefficient of determi
   - `q`: Normalised weights of the observation, zero outside the mask.
   - `eps`: Residual matrix `observations × assets`, already lagged.
   - `t`: Observation to read.
+  - `K`: Number of factors, which is the number of products in a rebuilt return.
+  - $(arg_dict[:constant_series])
 
 # Returns
 
@@ -1291,24 +1308,32 @@ The two sums are the numerator and the denominator of the coefficient of determi
   - [`cross_sectional_score_observation!`](@ref)
 """
 function cross_sectional_weighted_score_sums(r::AbstractVector, q::AbstractVector,
-                                             eps::MatNum, t::Integer)
+                                             eps::MatNum, t::Integer, K::Integer;
+                                             constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     Tf = eltype(r)
+    n = 0
+    emax = zero(Tf)
     rss = zero(Tf)
     mean = zero(Tf)
     lo = Tf(Inf)
     hi = Tf(-Inf)
     for i in eachindex(r)
         if q[i] > zero(Tf)
-            rss += q[i] * Tf(eps[t, i])^2
+            e = Tf(eps[t, i])
+            n += 1
+            emax = max(emax, abs(e))
+            rss += q[i] * e^2
             mean += q[i] * r[i]
             lo = min(lo, r[i])
             hi = max(hi, r[i])
         end
     end
-    # The clamp makes the mean of a constant cross-section exactly its common value, so its
-    # total sum of squares is exactly zero rather than a rounding residue.
     mean = clamp(mean, lo, hi)
     tss = zero(Tf)
+    if iszero(n) || is_round_off_spread(constant, max(hi - mean, mean - lo),
+                                        max(abs(lo), abs(hi)) + 2 * emax, one(Tf), n + K + 1)
+        return rss, tss
+    end
     for i in eachindex(r)
         if q[i] > zero(Tf)
             tss += q[i] * (r[i] - mean)^2
@@ -1357,161 +1382,6 @@ function cross_sectional_estimation_weights_only(w::MatNum, T::Integer, N::Integ
         u[t, i] = w[t, i] > zero(eltype(w)) ? Tf(w[t, i]) : zero(Tf)
     end
     return u
-end
-"""
-    cross_sectional_regression_r2(
-        B::Arr3Num,
-        f::MatNum,
-        eps::MatNum,
-        w::Option{<:MatNum} = nothing
-    ) -> Vector{<:Real}
-    cross_sectional_regression_r2(csfm::CrossSectionalFactorModel) -> Vector{<:Real}
-
-Return the weighted cross-sectional coefficient of determination, one entry per observation.
-
-The score says what share of the weighted cross-sectional variance of the returns the factors of that observation explain. The verb normalises the weights to sum to one, so an observation with many assets and an observation with few are on one scale.
-
-# Mathematical definition
-
-```math
-R^{2}_{t} = 1 - \\frac{\\sum_{i} q_{t,i} \\, \\varepsilon_{t,i}^{2}}
-                     {\\sum_{i} q_{t,i} \\, (r_{t,i} - \\bar{r}_{t})^{2}}
-```
-
-Where:
-
-  - ``q_{t,i}``: Regression weight of asset ``i`` at observation ``t``, normalised over the eligible assets to sum to one.
-  - ``\\varepsilon_{t,i}``: Residual of asset ``i`` at observation ``t``.
-  - ``r_{t,i}``: Return of asset ``i`` at observation ``t``, reconstructed as the systematic part plus the residual.
-  - ``\\bar{r}_{t}``: Weighted mean return of observation ``t``.
-
-# Arguments
-
-  - `B`: Exposure history `assets × factors × observations`, already lagged.
-  - `f`: Factor return matrix `observations × factors`, already lagged.
-  - `eps`: Residual matrix `observations × assets`, already lagged.
-  - `w`: Regression weight history `observations × assets`, or `nothing` for equal weights.
-  - `csfm`: A cross-sectional factor model block.
-
-# Validation
-
-  - `!isempty(B)`, and every history agrees with `B` on the axes it shares.
-  - On the block method, `csfm.Ms` and `csfm.csr` are not `nothing`.
-
-# Returns
-
-  - `r2::Vector{<:Real}`: One entry per observation, `NaN` where the weighted total sum of squares is zero, as it is for a cross-section of equal returns.
-
-# Examples
-
-```jldoctest
-julia> B = reshape([1.0, 1.0, -1.0, 1.0], 2, 2, 1);
-
-julia> cross_sectional_regression_r2(B, [1.0 1.0], [0.0 0.0])
-1-element Vector{Float64}:
- 1.0
-```
-
-# Related
-
-  - [`cross_sectional_regression_adjusted_r2`](@ref)
-  - [`cross_sectional_regression_aic`](@ref)
-  - [`cross_sectional_regression_bic`](@ref)
-  - [`CrossSectionalFactorModel`](@ref)
-"""
-function cross_sectional_regression_r2(B::Arr3Num, f::MatNum, eps::MatNum,
-                                       w::Option{<:MatNum} = nothing)
-    _, _, r2, _ = cross_sectional_regression_score_parts(B, f, eps, w)
-    return r2
-end
-function cross_sectional_regression_r2(csfm::CrossSectionalFactorModel)
-    data = cross_sectional_regression_data(csfm)
-    return cross_sectional_regression_r2(data.B, data.f, data.eps, data.w)
-end
-"""
-    cross_sectional_regression_adjusted_r2(
-        B::Arr3Num,
-        f::MatNum,
-        eps::MatNum,
-        w::Option{<:MatNum} = nothing;
-        k::Option{<:Integer} = nothing
-    ) -> Vector{<:Real}
-    cross_sectional_regression_adjusted_r2(
-        csfm::CrossSectionalFactorModel;
-        k::Option{<:Integer} = nothing
-    ) -> Vector{<:Real}
-
-Return the cross-sectional coefficient of determination adjusted for the regressor count, one entry per observation.
-
-The adjustment charges the score for every regressor, so a factor that explains nothing lowers it rather than leaving it flat. The adjusted score therefore never exceeds [`cross_sectional_regression_r2`](@ref), and it is the score to read when two designs of different sizes are compared.
-
-# Mathematical definition
-
-```math
-\\bar{R}^{2}_{t} = 1 - (1 - R^{2}_{t}) \\, \\frac{n_{t} - 1}{n_{t} - k_{t} - 1}
-```
-
-Where:
-
-  - ``R^{2}_{t}``: Coefficient of determination of observation ``t``, which [`cross_sectional_regression_r2`](@ref) defines.
-  - ``n_{t}``: Number of eligible assets at observation ``t``.
-  - ``k_{t}``: Effective number of regressors of observation ``t``.
-
-# Arguments
-
-  - `B`: Exposure history `assets × factors × observations`, already lagged.
-  - `f`: Factor return matrix `observations × factors`, already lagged.
-  - `eps`: Residual matrix `observations × assets`, already lagged.
-  - `w`: Regression weight history `observations × assets`, or `nothing` for equal weights.
-  - `k`: Effective number of regressors, or `nothing` for the rank of the design of each observation, which [`cross_sectional_score_regressors`](@ref) takes. The rank is what the fit spent: the factor count of the reduced axis on a full-rank observation, and less on a collinear one.
-  - `csfm`: A cross-sectional factor model block.
-
-# Validation
-
-  - `!isempty(B)`, and every history agrees with `B` on the axes it shares.
-  - On the block method, `csfm.Ms` and `csfm.csr` are not `nothing`.
-
-# Returns
-
-  - `adj::Vector{<:Real}`: One entry per observation, `NaN` where the eligible asset count does not exceed `k_t + 1`.
-
-# Examples
-
-```jldoctest
-julia> B = reshape([1.0, 1.0, 1.0, -1.0, 1.0, 0.0], 3, 2, 1);
-
-julia> cross_sectional_regression_adjusted_r2(B, [1.0 0.0], [0.0 0.0 0.0])
-1-element Vector{Float64}:
- NaN
-```
-
-# Related
-
-  - [`cross_sectional_regression_r2`](@ref)
-  - [`cross_sectional_regression_aic`](@ref)
-  - [`cross_sectional_regression_bic`](@ref)
-  - [`CrossSectionalFactorModel`](@ref)
-"""
-function cross_sectional_regression_adjusted_r2(B::Arr3Num, f::MatNum, eps::MatNum,
-                                                w::Option{<:MatNum} = nothing;
-                                                k::Option{<:Integer} = nothing)
-    n, _, r2, Q = cross_sectional_regression_score_parts(B, f, eps, w)
-    kt = cross_sectional_score_regressors(k, B, Q)
-    Tf = eltype(r2)
-    adj = Vector{Tf}(undef, length(r2))
-    for t in eachindex(adj)
-        adj[t] = if n[t] > kt[t] + 1
-            one(Tf) - (one(Tf) - r2[t]) * Tf(n[t] - 1) / Tf(n[t] - kt[t] - 1)
-        else
-            Tf(NaN)
-        end
-    end
-    return adj
-end
-function cross_sectional_regression_adjusted_r2(csfm::CrossSectionalFactorModel;
-                                                k::Option{<:Integer} = nothing)
-    data = cross_sectional_regression_data(csfm)
-    return cross_sectional_regression_adjusted_r2(data.B, data.f, data.eps, data.w; k = k)
 end
 """
     cross_sectional_regression_aic(
@@ -1678,6 +1548,5 @@ function cross_sectional_regression_bic(csfm::CrossSectionalFactorModel;
 end
 
 export cross_sectional_gram, cross_sectional_regression_t_stats,
-       cross_sectional_regression_t_stat_exceedance_rate, cross_sectional_regression_r2,
-       cross_sectional_regression_adjusted_r2, cross_sectional_regression_aic,
+       cross_sectional_regression_t_stat_exceedance_rate, cross_sectional_regression_aic,
        cross_sectional_regression_bic

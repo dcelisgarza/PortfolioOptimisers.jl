@@ -2035,8 +2035,12 @@ function plot_rolling_drawdowns end
 ## Cross-sectional regression diagnostics
 ## ────────────────────────────────────────────────────────────────────────────
 """
-    plot_cross_sectional_regression_r2(csfm::CrossSectionalFactorModel; kwargs...) -> Plot
-    plot_cross_sectional_regression_r2(pr::AbstractPriorResult; kwargs...) -> Plot
+    plot_cross_sectional_regression_r2(csfm::CrossSectionalFactorModel;
+                                       constant::AbstractConstantSeriesRule = PriceRatioRoundOff(),
+                                       kwargs...) -> Plot
+    plot_cross_sectional_regression_r2(pr::AbstractPriorResult;
+                                       constant::AbstractConstantSeriesRule = PriceRatioRoundOff(),
+                                       kwargs...) -> Plot
 
 Plot the weighted cross-sectional coefficient of determination of every cross-sectional fit.
 
@@ -2046,6 +2050,7 @@ The figure draws what [`cross_sectional_regression_r2`](@ref) returns and comput
 
   - `csfm`: A cross-sectional factor model block.
   - `pr`: A prior result whose `rr` is such a block.
+  - $(arg_dict[:constant_series])
   - `kwargs...`: Additional keyword arguments passed to the plotting backend.
 
 # Validation
@@ -2066,8 +2071,12 @@ The figure draws what [`cross_sectional_regression_r2`](@ref) returns and comput
 """
 function plot_cross_sectional_regression_r2 end
 """
-    plot_cross_sectional_regression_adjusted_r2(csfm::CrossSectionalFactorModel; kwargs...) -> Plot
-    plot_cross_sectional_regression_adjusted_r2(pr::AbstractPriorResult; kwargs...) -> Plot
+    plot_cross_sectional_regression_adjusted_r2(csfm::CrossSectionalFactorModel;
+                                                constant::AbstractConstantSeriesRule = PriceRatioRoundOff(),
+                                                kwargs...) -> Plot
+    plot_cross_sectional_regression_adjusted_r2(pr::AbstractPriorResult;
+                                                constant::AbstractConstantSeriesRule = PriceRatioRoundOff(),
+                                                kwargs...) -> Plot
 
 Plot the adjusted cross-sectional coefficient of determination of every cross-sectional fit.
 
@@ -2077,6 +2086,7 @@ The figure draws what [`cross_sectional_regression_adjusted_r2`](@ref) returns a
 
   - `csfm`: A cross-sectional factor model block.
   - `pr`: A prior result whose `rr` is such a block.
+  - $(arg_dict[:constant_series])
   - `kwargs...`: Additional keyword arguments passed to the plotting backend.
 
 # Validation

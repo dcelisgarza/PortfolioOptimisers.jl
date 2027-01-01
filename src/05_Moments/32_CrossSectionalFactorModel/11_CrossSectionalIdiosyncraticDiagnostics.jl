@@ -223,14 +223,15 @@ Where:
   - $(math_dict[:F_t_idio])
   - $(math_dict[:n_t_idio])
 
-A cross-section whose finite entries are all equal has ``m_{pt} = 0`` for every ``p``.
+A cross-section whose finite entries are equal to round-off has ``m_{pt} = 0`` for every ``p``. [`is_round_off_spread`](@ref) states the bound, which has the size of the entries, because a standardised return has no unit.
 
 # Algorithm
 
  1. Pass over row `t` of `z` once. Over the finite entries, find the count `n`, the sum `s`, the least entry `lo` and the greatest entry `hi`.
  2. When `n` is zero, return `NaN` for the three moments.
  3. Divide `s` by `n` and clamp the answer to `[lo, hi]`, giving the mean `m`. A mean of equal values can carry round-off, so without the clamp a constant cross-section would give a tiny positive `m2` in place of zero. With the clamp, `m` equals the common value exactly, and every deviation is zero.
- 4. Pass over row `t` again. Sum the second, third and fourth powers of the deviations from `m`, and divide each sum by `n`, giving `m2`, `m3` and `m4`.
+ 4. When the largest deviation from `m` is round-off, return zero for the three moments.
+ 5. Pass over row `t` again. Sum the second, third and fourth powers of the deviations from `m`, and divide each sum by `n`, giving `m2`, `m3` and `m4`.
 
 # Arguments
 
@@ -244,6 +245,7 @@ A cross-section whose finite entries are all equal has ``m_{pt} = 0`` for every 
 # Related
 
   - [`RowMoments`](@ref)
+  - [`is_round_off_spread`](@ref)
   - [`idio_calibration`](@ref)
   - [`idio_kurtosis`](@ref)
   - [`idio_skewness`](@ref)
@@ -269,6 +271,9 @@ function idio_row_moments(z::MatNum, t::Integer)::RowMoments
         return RowMoments(n, Tf(NaN), Tf(NaN), Tf(NaN))
     end
     m = clamp(s / n, lo, hi)
+    if is_round_off_spread(max(hi - m, m - lo), max(abs(lo), abs(hi)), n)
+        return RowMoments(n, zero(Tf), zero(Tf), zero(Tf))
+    end
     m2 = zero(Tf)
     m3 = zero(Tf)
     m4 = zero(Tf)

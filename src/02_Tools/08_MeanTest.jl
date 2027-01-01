@@ -1618,6 +1618,9 @@ Each public function that reads the spread of a return series takes the rule in 
   - [`multiple_testing_hurdle`](@ref), for each trial, by the field of its [`DoubleBootstrap`](@ref).
   - A realised [`factor_attribution`](@ref).
   - [`expected_ratio`](@ref), [`expected_risk_ret_ratio`](@ref), [`expected_sric`](@ref) and [`expected_risk_ret_sric`](@ref), and the ratio measures [`ExpectedReturnRiskRatio`](@ref), [`MeanReturnRiskRatio`](@ref), [`RiskRatio`](@ref) and [`NonOptimisationRiskRatio`](@ref), by their field.
+  - [`cross_sectional_regression_r2`](@ref), [`mean_cross_sectional_regression_r2`](@ref) and [`cross_sectional_regression_adjusted_r2`](@ref), for the returns of one observation.
+  - The calibration rules [`HillTailDecay`](@ref), [`RadialTailDecay`](@ref), [`ConcentrationRadius`](@ref), [`DimensionalRateRadius`](@ref) and [`DualNormRadius`](@ref), by their field.
+  - The online rules [`AntiCorrelation`](@ref) and [`CorrelationMatch`](@ref), by their field.
   - [`forecast_portfolio`](@ref), [`forecast_quantile_spread`](@ref) and [`forecast_evaluation_summary`](@ref).
   - [`forecast_holding_period`](@ref) and [`forecast_decay`](@ref).
 
@@ -1927,6 +1930,63 @@ function sample_mean_std(x::Union{VecNum, Iterators.Filter}, c::Number = zero(el
     flat = s > zero(s) &&
            is_round_off_spread(constant, max(hi - m, m - lo), max(abs(lo), abs(hi)), c, n)
     return m, flat ? zero(s) : s
+end
+"""
+    constant_to_round_off(x::VecNum, c::Number;
+                          constant::AbstractConstantSeriesRule = PriceRatioRoundOff()) -> Bool
+
+Return whether a series is constant to round-off, and leave a series that moves at its first entry that differs.
+
+The answer is the one of [`sample_mean_std`](@ref), without the standard deviation. A caller with many columns of which almost all move pays for two entries of each.
+
+# Algorithm
+
+ 1. Return `false` when `x` is empty.
+ 2. Compare each entry with the first one. Return `false` at the first distance that is more than four times the [`round_off_bound`](@ref) of the sum of the two absolute values. No series that is constant to round-off has such a distance.
+ 3. Take the mean of `x`, clamped to its least and its greatest entry. Return the answer of [`is_round_off_spread`](@ref) for the largest deviation from it.
+
+# Arguments
+
+  - `x`: The series.
+  - `c`: The size of the terms whose difference is an entry, as in [`sample_mean_std`](@ref).
+  - $(arg_dict[:constant_series])
+
+# Returns
+
+  - `flag::Bool`: `true` when the series is constant. It is `false` for a series with a `NaN`.
+
+# Examples
+
+```jldoctest
+julia> PortfolioOptimisers.constant_to_round_off([0.1 + 0.2, 0.3], 0)
+true
+
+julia> PortfolioOptimisers.constant_to_round_off([0.01, 0.02, 0.01], 1)
+false
+```
+
+# Related
+
+  - [`AbstractConstantSeriesRule`](@ref)
+  - [`round_off_bound`](@ref)
+  - [`is_round_off_spread`](@ref)
+  - [`sample_mean_std`](@ref)
+"""
+function constant_to_round_off(x::VecNum, c::Number;
+                               constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
+    n = length(x)
+    if iszero(n)
+        return false
+    end
+    x1 = first(x)
+    # Two entries of a constant series are at most twice its largest deviation apart. That
+    # deviation is at most twice the bound at the sum of the two sizes.
+    if any(v -> abs(v - x1) > 4 * round_off_bound(constant, abs(x1) + abs(v), c, n), x)
+        return false
+    end
+    lo, hi = extrema(x)
+    m = clamp(mean(x), lo, hi)
+    return is_round_off_spread(constant, max(hi - m, m - lo), max(abs(lo), abs(hi)), c, n)
 end
 """
     round_off_unit(::Type{T}) where {T <: Real} -> Real

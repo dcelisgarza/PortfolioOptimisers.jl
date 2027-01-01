@@ -1080,10 +1080,10 @@ const PR120 = prior(EmpiricalPrior(), randn(RNG, 120, 4))
     @test CountOf(25).val == 25
     @test RateSignificance(2).c == 2
     @test EntropyBudget(-1.3).target == -1.3
-    @test HillTailDecay(12).min_k == 12
-    @test RadialTailDecay(12).min_k == 12
-    @test fieldnames(HillTailDecay) == (:min_k,)
-    @test fieldnames(RadialTailDecay) == (:min_k,)
+    @test HillTailDecay(12, PriceRatioRoundOff()).min_k == 12
+    @test RadialTailDecay(12, PriceRatioRoundOff()).min_k == 12
+    @test fieldnames(HillTailDecay) == (:min_k, :constant)
+    @test fieldnames(RadialTailDecay) == (:min_k, :constant)
     @test fieldnames(EntropyBudget) == (:target,)
 
     # The series defaults to the returns, which is what every rule read before the marker

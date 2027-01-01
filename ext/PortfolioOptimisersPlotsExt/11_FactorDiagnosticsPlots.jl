@@ -35,8 +35,10 @@ function cross_sectional_diagnostic_series(vals::MatNum, labels::AbstractVector,
     return plt
 end
 function PortfolioOptimisers.plot_cross_sectional_regression_r2(csfm::PortfolioOptimisers.CrossSectionalFactorModel;
+                                                                constant::PortfolioOptimisers.AbstractConstantSeriesRule = PriceRatioRoundOff(),
                                                                 kwargs...)
-    return plot(PortfolioOptimisers.cross_sectional_regression_r2(csfm);
+    return plot(PortfolioOptimisers.cross_sectional_regression_r2(csfm;
+                                                                  constant = constant);
                 title = "Cross-Sectional Regression R²", xlabel = "Observation",
                 ylabel = "R²", legend = false, linewidth = 2, kwargs...)
 end
@@ -46,8 +48,10 @@ function PortfolioOptimisers.plot_cross_sectional_regression_r2(pr::PortfolioOpt
                                                                   kwargs...)
 end
 function PortfolioOptimisers.plot_cross_sectional_regression_adjusted_r2(csfm::PortfolioOptimisers.CrossSectionalFactorModel;
+                                                                         constant::PortfolioOptimisers.AbstractConstantSeriesRule = PriceRatioRoundOff(),
                                                                          kwargs...)
-    return plot(PortfolioOptimisers.cross_sectional_regression_adjusted_r2(csfm);
+    return plot(PortfolioOptimisers.cross_sectional_regression_adjusted_r2(csfm;
+                                                                           constant = constant);
                 title = "Cross-Sectional Regression Adjusted R²", xlabel = "Observation",
                 ylabel = "Adjusted R²", legend = false, linewidth = 2, kwargs...)
 end
