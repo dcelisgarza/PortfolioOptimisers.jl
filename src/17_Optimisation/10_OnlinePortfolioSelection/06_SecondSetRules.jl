@@ -328,7 +328,7 @@ end
 
 Returns the gain ``\\gamma_{t+1}``, the scale of the squared price relative in the update of the inverse belief covariance.
 
-The gain is ``2 \\lambda_{t+1} \\phi`` under [`VarianceUpdate`](@ref), and ``\\lambda_{t+1} \\phi / \\sqrt{U_t}`` under [`StandardDeviationUpdate`](@ref), which states ``\\sqrt{U_t}``.
+The gain is ``2 \\lambda_{t+1} \\phi`` under [`VarianceUpdate`](@ref), and ``\\lambda_{t+1} \\phi / \\sqrt{U_t}`` under [`StandardDeviationUpdate`](@ref), which states ``\\sqrt{U_t}``. The method writes ``1 / \\sqrt{U_t}`` as ``(t + \\sqrt{t^2 + 4 V_t}) / (2 V_t)`` with ``t = \\lambda_{t+1} \\phi V_t``. The form of the paper subtracts two almost equal numbers when ``\\lambda_{t+1}`` is large, and the belief is then not a number. The gain is zero at a variance of zero.
 
 # Arguments
 
@@ -351,8 +351,11 @@ function confidence_gain(::VarianceUpdate, lambda::Real, phi::Real, ::Real)
     return 2 * lambda * phi
 end
 function confidence_gain(::StandardDeviationUpdate, lambda::Real, phi::Real, V::Real)
-    u = (-lambda * phi * V + sqrt(lambda^2 * phi^2 * V^2 + 4 * V)) / 2
-    return lambda * phi / u
+    # `1 / u` of the paper, with no difference of two almost equal numbers: `4 V` is
+    # `hypot(t, 2 sqrt(V))^2 - t^2`.
+    t = lambda * phi * V
+    g = lambda * phi * (t + hypot(t, 2 * sqrt(V))) / (2 * V)
+    return iszero(V) ? zero(g) : g
 end
 """
 $(DocStringExtensions.TYPEDEF)

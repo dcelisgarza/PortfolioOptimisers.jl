@@ -210,6 +210,47 @@ end
         end
     end
 
+    @testset "Almost equal price relatives keep a finite belief (#3254)" begin
+        # The gain of the standard deviation formulation was a quotient by the difference of
+        # two almost equal numbers. It was `Inf`, and the belief was then `NaN`.
+        rng5 = StableRNG(32541)
+        fs = (VarianceUpdate(), StandardDeviationUpdate())
+        for T in (Float64, Float32), f in fs, spread in (1e-8, 1e-6, 1e-4, 3e-4, 1e-2),
+            na in (3, 10, 100), _ in 1:20
+
+            x = T.(1 .+ spread .* randn(rng5, na))
+            s = rand(rng5, T, na) .+ T(0.1)
+            s ./= na * sum(s)
+            u = rand(rng5, T, na)
+            u ./= sum(u)
+            rule = ConfidenceWeightedMeanReversion(; formulation = f)
+            set = po.resolve_allocation_set(BoundedAllocationSet(), na, false, T)
+            st, _ = po.online_update!(rule,
+                                      po.ConfidenceWeightedMeanReversionState(1, copy(s),
+                                                                              u), u, x,
+                                      nothing, set)
+            @test all(v -> isfinite(v) && v > 0, st.sigma)
+            V = dot(s, x .^ 2)
+            _, d = po.belief_dispersion(s, x)
+            lam = po.confidence_step(f, V, 2, d, dot(u, x), T(0.5))
+            # The gain of the paper in `BigFloat`.
+            k = setprecision(BigFloat, 512) do
+                l, bV, bx = big(lam), big(V), big.(x)
+                g = if f isa VarianceUpdate
+                    4 * l
+                else
+                    2 * l / ((-2 * l * bV + sqrt(4 * l^2 * bV^2 + 4 * bV)) / 2)
+                end
+                k = inv.(inv.(big.(s)) .+ g .* bx .^ 2)
+                return T.(k ./ (na * sum(k)))
+            end
+            @test st.sigma ≈ k rtol = 64 * eps(T)
+        end
+        # A variance of zero gives no gain, as does a multiplier of zero.
+        @test po.confidence_gain(StandardDeviationUpdate(), 0.0, 2, 0.0) === 0.0
+        @test po.confidence_gain(StandardDeviationUpdate(), 0.0f0, 2, 0.5f0) === 0.0f0
+    end
+
     @testset "Anti-correlation" begin
         # The paper's transfer written out with loops, on the last 2w rows of log relatives.
         # The helper's locals carry their own names: an assignment to `T` or `N` in a nested
