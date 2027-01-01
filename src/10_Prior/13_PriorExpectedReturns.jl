@@ -401,8 +401,9 @@ end
 function Statistics.mean(me::PriorExpectedReturns; kwargs...)
     return reshape(one_period_mean(prior(me.pe; kwargs...)), 1, :)
 end
-# The mean is the `mu` of the prior, over one period, so it is worth the count that the prior states for its
-# mean. A pooling prior knows that count only after its fit, so these methods fit the prior.
+# The mean is the `mu` of the prior, over one period, so it is worth the count that the prior
+# states for its mean. A pooling prior knows that count only after its fit, so these methods
+# fit the prior.
 # An `EmpiricalPrior` reads the count from its own fit through `mean_with_count`.
 function effective_observation_count(me::PriorExpectedReturns, X::MatNum; kwargs...)
     return moment_observation_count(prior(me.pe, X, nothing, nothing; kwargs...), 1)

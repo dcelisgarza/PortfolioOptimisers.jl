@@ -787,7 +787,7 @@ Gives the covariance over one period that a Black-Litterman posterior states in 
 # Algorithm
 
  1. With no `horizon`, return `nothing`, because the posterior describes one period.
- 2. For views over one period, take `posterior_sigma`. For views over the horizon, take it to one period with [`compounded_posterior`](@ref) at the exponent `1 / horizon`. A posterior over the horizon with no image over one period gives `nothing`, and [`one_period_prior`](@ref) then raises the error that names the entry.
+ 2. For views over one period, take `posterior_sigma`. For views over the horizon, take it to one period with [`compounded_posterior`](@ref) at the exponent `1 / horizon`. A posterior over the horizon with no image over one period gives `nothing`. In that case [`compounded_posterior`](@ref) raises a [`SingularFitError`](@ref), which the method catches, so the fit of the prior still gives its posterior over the horizon. [`one_period_prior`](@ref) then raises the error that names the entry.
  3. Process the matrix with `mp`, as the posterior with no horizon is processed.
 
 # Arguments
