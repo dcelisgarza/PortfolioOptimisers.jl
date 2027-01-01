@@ -246,6 +246,7 @@ $(DocStringExtensions.FIELDS)
         constant::AbstractConstantViewRule = EqualVarianceConstants(),
         rf::TD{<:Number} = 0.0,
         tau::TD_Option{<:Number} = nothing,
+        view_period::AbstractViewPeriod = OnePeriodViews(),
         x_src::Option{<:AbstractReturnsSource} = nothing
     ) -> BlackLittermanPrior
 
@@ -264,6 +265,10 @@ The views update the **assets**. The estimator forwards the full result of the w
     When the wrapped prior has a factor block, `pr.f_pr` describes the **prior** factor distribution, but `pr.mu` is a **posterior** asset mean, so `pr.mu != pr.rr.M * pr.f_pr.mu + pr.rr.b`. The block is still true as a *structure*, because the regression uses data that Black-Litterman does not change. But as a *distribution* it does not agree with the asset block. The estimator has no better block to report: the views update the assets, so the estimator does not compute a posterior factor distribution.
 
     The other members are different. [`FactorBlackLittermanPrior`](@ref) and [`BayesianBlackLittermanPrior`](@ref) apply their views to the factors and report the posterior factor block. When the wrapped prior has no `horizon`, `mu == rr.M * f_pr.mu + rr.b` holds exactly for both. [`AugmentedBlackLittermanPrior`](@ref) also reports a posterior factor block, but its blocks do not agree, for a different reason that its own warning states.
+
+## The period of the views
+
+When the wrapped prior has a `horizon`, its moments describe the compounded returns over that horizon. `view_period` states the period of the views and of `rf`. [`OnePeriodViews`](@ref), the default, updates the one-period image of the moments, and [`compounded_posterior`](@ref) takes the posterior to the horizon. [`HorizonViews`](@ref) updates the moments over the horizon.
 
 ## Validation
 
@@ -298,72 +303,73 @@ julia> BlackLittermanPrior(;
                            views = LinearConstraintEstimator(;
                                                              val = ["A == 0.03", "B + C == 0.04"]))
 BlackLittermanPrior
-          pe ┼ EmpiricalPrior
-             │           ce ┼ PortfolioOptimisersCovariance
-             │              │   ce ┼ Covariance
-             │              │      │          me ┼ SimpleExpectedReturns
-             │              │      │             │   w ┴ nothing
-             │              │      │          ce ┼ GeneralCovariance
-             │              │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-             │              │      │             │    w ┴ nothing
-             │              │      │   deviation ┼ FullDeviation()
-             │              │      │           w ┴ nothing
-             │              │   mp ┼ MatrixProcessing
-             │              │      │      pdm ┼ PositiveDefinite
-             │              │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-             │              │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
-             │              │      │       dn ┼ nothing
-             │              │      │       dt ┼ nothing
-             │              │      │   custom ┼ nothing
-             │              │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
-             │           me ┼ EquilibriumExpectedReturns
-             │              │   ce ┼ PortfolioOptimisersCovariance
-             │              │      │   ce ┼ Covariance
-             │              │      │      │          me ┼ SimpleExpectedReturns
-             │              │      │      │             │   w ┴ nothing
-             │              │      │      │          ce ┼ GeneralCovariance
-             │              │      │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-             │              │      │      │             │    w ┴ nothing
-             │              │      │      │   deviation ┼ FullDeviation()
-             │              │      │      │           w ┴ nothing
-             │              │      │   mp ┼ MatrixProcessing
-             │              │      │      │      pdm ┼ PositiveDefinite
-             │              │      │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-             │              │      │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
-             │              │      │      │       dn ┼ nothing
-             │              │      │      │       dt ┼ nothing
-             │              │      │      │   custom ┼ nothing
-             │              │      │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
-             │              │    w ┼ nothing
-             │              │    l ┴ Int64: 1
-             │      horizon ┼ nothing
-             │   fill_limit ┼ nothing
-             │        x_src ┴ nothing
-          mp ┼ MatrixProcessing
-             │      pdm ┼ PositiveDefinite
-             │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-             │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
-             │       dn ┼ nothing
-             │       dt ┼ nothing
-             │   custom ┼ nothing
-             │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
-       views ┼ LinearConstraintEstimator
-             │   val ┼ Vector{String}: ["A == 0.03", "B + C == 0.04"]
-             │   key ┴ nothing
-        sets ┼ UniverseSets
-             │     xkey ┼ String: "nx"
-             │    uxkey ┼ String: "ux"
-             │    tfkey ┼ String: "nf"
-             │   utfkey ┼ String: "uf"
-             │    cfkey ┼ String: "ncf"
-             │   ucfkey ┼ String: "ucf"
-             │    nikey ┼ String: "ni"
-             │     dict ┴ Dict{String, Vector{String}}: Dict("nx" => ["A", "B", "C"])
-  views_conf ┼ nothing
-    constant ┼ EqualVarianceConstants()
-          rf ┼ Float64: 0.0
-         tau ┼ nothing
-       x_src ┴ nothing
+           pe ┼ EmpiricalPrior
+              │           ce ┼ PortfolioOptimisersCovariance
+              │              │   ce ┼ Covariance
+              │              │      │          me ┼ SimpleExpectedReturns
+              │              │      │             │   w ┴ nothing
+              │              │      │          ce ┼ GeneralCovariance
+              │              │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+              │              │      │             │    w ┴ nothing
+              │              │      │   deviation ┼ FullDeviation()
+              │              │      │           w ┴ nothing
+              │              │   mp ┼ MatrixProcessing
+              │              │      │      pdm ┼ PositiveDefinite
+              │              │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+              │              │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+              │              │      │       dn ┼ nothing
+              │              │      │       dt ┼ nothing
+              │              │      │   custom ┼ nothing
+              │              │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
+              │           me ┼ EquilibriumExpectedReturns
+              │              │   ce ┼ PortfolioOptimisersCovariance
+              │              │      │   ce ┼ Covariance
+              │              │      │      │          me ┼ SimpleExpectedReturns
+              │              │      │      │             │   w ┴ nothing
+              │              │      │      │          ce ┼ GeneralCovariance
+              │              │      │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+              │              │      │      │             │    w ┴ nothing
+              │              │      │      │   deviation ┼ FullDeviation()
+              │              │      │      │           w ┴ nothing
+              │              │      │   mp ┼ MatrixProcessing
+              │              │      │      │      pdm ┼ PositiveDefinite
+              │              │      │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+              │              │      │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+              │              │      │      │       dn ┼ nothing
+              │              │      │      │       dt ┼ nothing
+              │              │      │      │   custom ┼ nothing
+              │              │      │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
+              │              │    w ┼ nothing
+              │              │    l ┴ Int64: 1
+              │      horizon ┼ nothing
+              │   fill_limit ┼ nothing
+              │        x_src ┴ nothing
+           mp ┼ MatrixProcessing
+              │      pdm ┼ PositiveDefinite
+              │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+              │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+              │       dn ┼ nothing
+              │       dt ┼ nothing
+              │   custom ┼ nothing
+              │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
+        views ┼ LinearConstraintEstimator
+              │   val ┼ Vector{String}: ["A == 0.03", "B + C == 0.04"]
+              │   key ┴ nothing
+         sets ┼ UniverseSets
+              │     xkey ┼ String: "nx"
+              │    uxkey ┼ String: "ux"
+              │    tfkey ┼ String: "nf"
+              │   utfkey ┼ String: "uf"
+              │    cfkey ┼ String: "ncf"
+              │   ucfkey ┼ String: "ucf"
+              │    nikey ┼ String: "ni"
+              │     dict ┴ Dict{String, Vector{String}}: Dict("nx" => ["A", "B", "C"])
+   views_conf ┼ nothing
+     constant ┼ EqualVarianceConstants()
+           rf ┼ Float64: 0.0
+          tau ┼ nothing
+  view_period ┼ OnePeriodViews()
+        x_src ┴ nothing
 ```
 
 # Related
@@ -421,6 +427,10 @@ BlackLittermanPrior
     """
     tau
     """
+    $(field_dict[:view_period])
+    """
+    view_period
+    """
     $(field_dict[:x_src_pe])
     """
     x_src
@@ -429,21 +439,19 @@ BlackLittermanPrior
                                  sets::TD_Option{<:UniverseSets},
                                  views_conf::TD_Option{<:Num_VecNum},
                                  constant::AbstractConstantViewRule, rf::TD{<:Number},
-                                 tau::TD_Option{<:Number},
+                                 tau::TD_Option{<:Number}, view_period::AbstractViewPeriod,
                                  x_src::Option{<:AbstractReturnsSource})
         assert_returns_source(x_src, DATA_RETURNS_SOURCES, :BlackLittermanPrior)
         assert_inner_reader(pe, :pe, :BlackLittermanPrior)
         assert_bl(views, sets, views_conf, constant, tau)
         assert_time_dependent_substitution(BlackLittermanPrior,
                                            (; pe, mp, views, sets, views_conf, constant, rf,
-                                            tau, x_src),
+                                            tau, view_period, x_src),
                                            time_dependent_field_defaults(BlackLittermanPrior))
         return new{typeof(pe), typeof(mp), typeof(views), typeof(sets), typeof(views_conf),
-                   typeof(constant), typeof(rf), typeof(tau), typeof(x_src)}(pe, mp, views,
-                                                                             sets,
-                                                                             views_conf,
-                                                                             constant, rf,
-                                                                             tau, x_src)
+                   typeof(constant), typeof(rf), typeof(tau), typeof(view_period),
+                   typeof(x_src)}(pe, mp, views, sets, views_conf, constant, rf, tau,
+                                  view_period, x_src)
     end
 end
 function BlackLittermanPrior(;
@@ -454,8 +462,10 @@ function BlackLittermanPrior(;
                              views_conf::TD_Option{<:Num_VecNum} = nothing,
                              constant::AbstractConstantViewRule = EqualVarianceConstants(),
                              rf::TD{<:Number} = 0.0, tau::TD_Option{<:Number} = nothing,
+                             view_period::AbstractViewPeriod = OnePeriodViews(),
                              x_src::Option{<:AbstractReturnsSource} = nothing)::BlackLittermanPrior
-    return BlackLittermanPrior(pe, mp, views, sets, views_conf, constant, rf, tau, x_src)
+    return BlackLittermanPrior(pe, mp, views, sets, views_conf, constant, rf, tau,
+                               view_period, x_src)
 end
 function time_dependent_field_defaults(::Type{<:BlackLittermanPrior})::NamedTuple
     return (; views = NoDefault(), sets = NoDefault(), rf = 0.0)
@@ -1259,6 +1269,7 @@ function vanilla_posteriors(tau::Number, prior_mu::VecNum, prior_sigma::MatNum,
 end
 """
     apply_rf(rf::Number, mu::VecNum)
+    apply_rf(rf::Nothing, mu::VecNum)
 
 Add the risk-free rate to a Black-Litterman mean.
 
@@ -1272,18 +1283,18 @@ The four members keep three rules:
 
 Each member calls it at one site:
 
-  - [`BlackLittermanPrior`](@ref) and [`BayesianBlackLittermanPrior`](@ref) have no equilibrium branch, so they have no mean to convert. They add the rate to the posterior asset mean as the last step, and `rf` shifts the result.
+  - [`BlackLittermanPrior`](@ref) and [`BayesianBlackLittermanPrior`](@ref) have no equilibrium branch, so they have no mean to convert. They add the rate to the posterior asset mean, and `rf` shifts the result. When the views describe one period of a horizon, the rate does too. It then joins the mean over one period, and the two compound together.
   - [`FactorBlackLittermanPrior`](@ref) and [`AugmentedBlackLittermanPrior`](@ref) call it on the equilibrium mean, and only when `l` is not `nothing`. When `l` is `nothing`, they do not read `rf`, and it has no effect on the result.
 
 A measurement shows that the estimator adds the rate once. Two [`BlackLittermanPrior`](@ref) fits over one ``200 \\times 3`` sample, with different `rf` and no other difference, give posterior means whose difference is `rf` in each entry, to the last bit. At `rf = 0.03` the difference is `[0.03, 0.03, 0.03]`, and `max|diff - rf|` is `0.0`.
 
 # Algorithm
 
- 1. Add `rf` to every entry of `mu`, and return the result. The input is not modified.
+ 1. Add `rf` to every entry of `mu`, and return the result. The input is not modified. When `rf` is `nothing`, return `mu` itself.
 
 # Arguments
 
-  - `rf`: Risk-free rate.
+  - `rf`: Risk-free rate over the period of `mu`, or `nothing` when the caller adds the rate elsewhere, see [`view_period_rate`](@ref).
   - `mu`: Expected returns vector. It is a posterior asset mean for the two members with no equilibrium branch, and a prior equilibrium mean for the two members that have one.
 
 # Returns
@@ -1301,6 +1312,9 @@ A measurement shows that the estimator adds the rate once. Two [`BlackLittermanP
 """
 function apply_rf(rf::Number, mu::VecNum)
     return mu .+ rf
+end
+function apply_rf(::Nothing, mu::VecNum)
+    return mu
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1432,9 +1446,9 @@ Where:
  3. Fit the wrapped prior `pe.pe` on `(X, F)`. The result is `prior_model`.
  4. When `prior_model` prices no asset, see [`prices_no_asset`](@ref), no view applies. Return `prior_model` through [`forward_prior`](@ref) with `chol = nothing`, the `NaN` estimate of the wrapped prior. Otherwise, derive the Investable Mask and the reduced view universe with [`investable_views`](@ref). Refuse a precomputed view matrix over a universe with a departed asset, with [`assert_bl_precomputed_universe`](@ref).
  5. View the fitted prior at the mask with [`investable_prior`](@ref), and read `posterior_X`, `prior_mu` and `prior_sigma` from *that* result.
- 6. Assemble the views and their uncertainty with [`bl_preroll`](@ref), over the reduced `prior_sigma`, with `T` equal to the number of rows of `prior_model.X`. The result is `P`, `Q`, `tau` and `omega`, or `nothing` when no view is left. The axis keeps its default, `:xkey`, because these views update the assets.
+ 6. Take the moments to the period of the views with [`view_prior`](@ref). Assemble the views and their uncertainty with [`bl_preroll`](@ref), over the reduced `prior_sigma`, with the count of the mean from [`view_mean_count`](@ref). The result is `P`, `Q`, `tau` and `omega`, or `nothing` when no view is left. The axis keeps its default, `:xkey`, because these views update the assets.
  7. Move the views on constants alone into `prior_mu` with [`constant_view_update`](@ref), and run the master equations over the other views with [`vanilla_posteriors`](@ref). The result is `posterior_mu` and `posterior_sigma` over the investable assets.
- 8. Add `pe.rf` to `posterior_mu` with [`apply_rf`](@ref). This is the one site that adds it.
+ 8. Add `pe.rf` to `posterior_mu` with [`apply_rf`](@ref). This is the one site that adds it. Take the posterior to the horizon of the wrapped prior with [`compounded_posterior`](@ref). The covariance over one period goes into `one_period_sigma`, see [`one_period_posterior`](@ref).
  9. Process `posterior_sigma` in place with [`sample_matrix_processing!`](@ref), under `pe.mp`, `posterior_X` and the count of the covariance of the wrapped prior from [`moment_observation_count`](@ref). Do this before the expansion, because a factorisation exists only for the reduced block.
 10. Report the departures once with [`announce_bl_departures`](@ref).
 11. Write both posteriors back onto the full asset universe with [`expand_moment`](@ref), so a non-investable asset carries `NaN` in `mu` and on the diagonal of `sigma`.
@@ -1526,8 +1540,8 @@ This function holds each step of the estimator after the wrapped prior gives its
  1. When `prior_model` prices no asset, see [`prices_no_asset`](@ref), no view applies. Return `prior_model` through [`forward_prior`](@ref) with `chol = nothing`, the `NaN` estimate of the wrapped prior. Otherwise, derive the Investable Mask and the reduced view universe with [`investable_views`](@ref). A view is a dense linear form over the asset axis, so one departed asset makes each entry of `omega` `NaN`.
  2. Refuse a precomputed view matrix over a universe with a departed asset, with [`assert_bl_precomputed_universe`](@ref).
  3. View the prior result at the mask with [`investable_prior`](@ref), and read `posterior_X`, `prior_mu` and `prior_sigma` from it.
- 4. Assemble `P`, `Q`, `tau` and `omega` with [`bl_preroll`](@ref). Its `T` is the number of rows of `prior_model.X`.
- 5. Move the views on constants alone into the prior mean with [`constant_view_update`](@ref), under the rule `pe.constant`. Run the update of the other views with [`vanilla_posteriors`](@ref), and add `pe.rf` once with [`apply_rf`](@ref).
+ 4. Take the moments to the period of `pe.view_period` with [`view_prior`](@ref). Assemble `P`, `Q`, `tau` and `omega` with [`bl_preroll`](@ref). Its `T` is the count of the prior mean over that period, from [`view_mean_count`](@ref).
+ 5. Move the views on constants alone into the prior mean with [`constant_view_update`](@ref), under the rule `pe.constant`. Run the update of the other views with [`vanilla_posteriors`](@ref), and add `pe.rf` once with [`apply_rf`](@ref). Take the posterior to the horizon with [`compounded_posterior`](@ref). The covariance over one period goes into `one_period_sigma`, see [`one_period_posterior`](@ref).
  6. Process the reduced covariance with [`sample_matrix_processing!`](@ref), at the count of the covariance of the wrapped prior, before the expansion, because a frame with `NaN` entries has no factorisation.
  7. Report the departures once with [`announce_bl_departures`](@ref).
  8. Expand both moments to the universe of the caller with [`expand_moment`](@ref).
@@ -1565,14 +1579,18 @@ function bl_posterior(pe::BlackLittermanPrior, prior_model::AbstractPriorResult,
     # columns, and the expansion below is what puts the answer back on the caller's universe.
     imsk, vsets, ni = investable_views(prior_model, pe.sets)
     assert_bl_precomputed_universe(pe.sets, prior_model)
-    vpr = investable_prior(imsk, prior_model)
+    # The views describe the period that `pe.view_period` states, so the update reads the
+    # moments over that period, and `k` takes the posterior to the horizon (#3265).
+    k = horizon_exponent(pe.view_period, prior_model.horizon)
+    ipr = investable_prior(imsk, prior_model)
+    vpr = view_prior(k, ipr)
     posterior_X, prior_mu, prior_sigma = vpr.X, vpr.mu, vpr.sigma
     ledger = String[]
     # The default `tau` is one over the count of the prior mean, which the prior states in
     # `eoc`, and not one over the rows that it carries (#1893).
-    blp = bl_preroll(pe.views, vsets, pe.views_conf, prior_sigma, pe.tau,
-                     moment_observation_count(prior_model, 1), eltype(posterior_X), strict;
-                     ledger = ledger)
+    T = view_mean_count(k, prior_model.horizon, moment_observation_count(prior_model, 1))
+    blp = bl_preroll(pe.views, vsets, pe.views_conf, prior_sigma, pe.tau, T,
+                     eltype(posterior_X), strict; ledger = ledger)
     # A view on constants alone has no variance to solve against, so it moves the prior mean
     # before the update (#2973).
     blp, prior_mu = constant_view_update(positive_variance_mask(prior_sigma), blp, prior_mu,
@@ -1584,13 +1602,22 @@ function bl_posterior(pe::BlackLittermanPrior, prior_model::AbstractPriorResult,
     # expected returns this estimator returns. `prior_model.mu` is the wrapped prior's own
     # answer and is used as it stands, so a rate that prior applied internally is left alone.
     posterior_mu = apply_rf(pe.rf, posterior_mu)
+    # The error of the mean is the same number in each period, so the two parts of the
+    # covariance compound apart, and the result states the covariance over one period too.
+    process_sigma = process_covariance(k, ipr, prior_sigma)
+    nxi = asset_names_at(nx, imsk)
+    one_period_sigma = one_period_posterior(pe.mp, k, prior_model.horizon, posterior_mu,
+                                            process_sigma, posterior_sigma, posterior_X,
+                                            moment_observation_count(prior_model, 2);
+                                            nx = nxi, kwargs...)
+    posterior_mu, posterior_sigma = compounded_posterior(k, posterior_mu, process_sigma,
+                                                         posterior_sigma)
     # Processed on the reduced covariance, before the expansion: `posdef!` and the denoise
     # and detone steps all read every entry, and a `NaN` frame has no factorisation. The
     # posterior is assembled from the moments of the prior, so the denoiser reads the count of
     # its covariance (#1893).
     sample_matrix_processing!(pe.mp, posterior_sigma, posterior_X,
-                              moment_observation_count(prior_model, 2);
-                              nx = asset_names_at(nx, imsk), kwargs...)
+                              moment_observation_count(prior_model, 2); nx = nxi, kwargs...)
     announce_bl_departures(ni, ledger, String[], isnothing(blp))
     # The expansion. The contract is that a prior result lives on the FULL asset universe
     # with a `NaN` in `mu` and on the diagonal of `sigma` for an asset that is not
@@ -1609,7 +1636,8 @@ function bl_posterior(pe::BlackLittermanPrior, prior_model::AbstractPriorResult,
     # `rr` is structural — the regression of `X` on `F`, over data Black-Litterman does not
     # modify — and the factor block `f_pr` travels with it.
     return forward_prior(prior_model; mu = posterior_mu, sigma = posterior_sigma,
-                         chol = nothing)
+                         chol = nothing,
+                         one_period_sigma = expand_moment(one_period_sigma, imsk))
 end
 
 function factor_residual_config(pe::BlackLittermanPrior)

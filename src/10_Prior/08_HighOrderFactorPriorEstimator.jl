@@ -184,7 +184,7 @@ The prior processes the lifted cokurtosis with this estimator. Under `rsd = true
 
 # Interfaces
 
-A subtype of [`AbstractCokurtosisEstimator`](@ref) that goes into a [`HighOrderFactorPriorEstimator`](@ref) adds a method of this verb. The method returns `nothing` when the subtype needs no processing. The prior then does not process the lifted cokurtosis, and does not repair the sum. The constructor of the prior calls `assert_cokurtosis_processor` on `kte`.
+A subtype of [`AbstractCokurtosisEstimator`](@ref) that goes into a [`HighOrderFactorPriorEstimator`](@ref) adds a method of this verb. The method returns `nothing` when the subtype needs no processing. The prior then does not process the lifted cokurtosis, and does not repair the sum. The constructor of the prior calls `assert_cokurtosis_processor` on `kte`. A [`HighOrderPriorEstimator`](@ref) needs the method too, when its prior has a `horizon`. It repairs the cokurtosis over the horizon with the same estimator.
 
 # Algorithm
 
@@ -215,7 +215,7 @@ The method that Julia selects is the algorithm.
   - [`HighOrderFactorPriorEstimator`](@ref)
 """
 function cokurtosis_processor(kte::AbstractCokurtosisEstimator)
-    return throw(ArgumentError("`cokurtosis_processor` is not defined for `$(nameof(typeof(kte)))`. A HighOrderFactorPriorEstimator processes the cokurtosis that it lifts under the matrix processing estimator of `kte`, and under rsd = true it repairs the sum with the residual cokurtosis. Add a method `PortfolioOptimisers.cokurtosis_processor(kte::$(nameof(typeof(kte))))` that returns an `AbstractMatrixProcessingEstimator`, or `nothing` to skip the processing and the repair."))
+    return throw(ArgumentError("`cokurtosis_processor` is not defined for `$(nameof(typeof(kte)))`. A HighOrderFactorPriorEstimator processes the cokurtosis that it lifts under the matrix processing estimator of `kte`, and under rsd = true it repairs the sum with the residual cokurtosis. Each high order prior with a `horizon` repairs the compounded cokurtosis. Add a method `PortfolioOptimisers.cokurtosis_processor(kte::$(nameof(typeof(kte))))` that returns an `AbstractMatrixProcessingEstimator`, or `nothing` to skip the processing and the repair."))
 end
 function cokurtosis_processor(kte::Cokurtosis)
     return kte.mp
@@ -719,7 +719,7 @@ Where:
  8. Under `pe.rsd`, when step 3 gave a `posterior_kt`, read the declaration of the residual block of the wrapped estimator with [`factor_residual_config`](@ref). Check its shape with [`assert_factor_residual_config`](@ref).
  9. Get the systematic covariance `sigma` from `rpr.sigma`. A `nothing` declaration, or a declaration whose `rsd` is `false`, means that the wrapped estimator added no residual block. Then `sigma` is `rpr.sigma` with no change. Otherwise, read the block with [`idiosyncratic_variances`](@ref) of `rpr.rr`, and call it `err_sigma`. These are the residual variances that the wrapped estimator added, under the weights of its own fit. Subtract the diagonal matrix of `err_sigma` from `rpr.sigma`, as [`systematic_covariance`](@ref) states. The residuals describe one period, so a `rpr` with a `horizon` first goes to one period.
 10. Under `pe.rsd`, add [`cokurtosis_residuals`](@ref)`(sigma, err, me, pe.ex)` to `posterior_kt`. `me` comes from [`cokurtosis_expected_returns`](@ref)`(pe.kte)`. Repair the sum with [`posdef!`](@ref), under the estimator that [`matrix_processing_posdef`](@ref) gives for the processor of step 3.
-11. When step 4 gave a `posterior_sk`, compute `posterior_V` from it with [`negative_spectral_coskewness`](@ref), at the count `T_sk`. `V` then describes the corrected coskewness, and not the projected coskewness.
+11. When step 4 gave a `posterior_sk`, compute `posterior_V` from it with [`negative_spectral_coskewness`](@ref), at the count `T_sk`. `V` then describes the corrected coskewness, and not the projected coskewness. When `pr` has a `horizon`, take the asset co-moments and the factor co-moments to it with [`horizon_comoments`](@ref). When they do not compound, return the `NaN` estimate with a warning that names the cause.
 12. Expand `posterior_kt`, `posterior_sk` and `posterior_V` to the full asset universe with [`expand_moment`](@ref). The entries outside the investable block are `NaN`. The method expands `V` and does not compute it again, because `V` is a spectral value of the cut coskewness, and the full frame holds no cut returns. A `nothing` mask needs no branch of its own. For a `nothing` mask, [`expand_moment`](@ref) returns the block with no change, for each count of arguments.
 13. Build the nested factor prior result `f_pr` over `pr.f_pr`, from the factor moments of steps 3 to 5. When `f_kt` and `f_sk` are both `nothing`, `f_pr` is `nothing`. Steps 2 and 12 do not change the factor block, because the mask is on the asset axis and these co-moments are on the factor axis.
 14. Build the asset [`HighOrderPrior`](@ref) with its keyword constructor, over the **full** `pr` and not the cut `rpr`, because every prior result covers the full asset universe. Both it and `f_pr` state the counts `(T_sk, T_kt)` of step 3 in `eoc`.
@@ -740,6 +740,7 @@ The order of steps 9 and 10 is necessary. [`cokurtosis_residuals`](@ref) reads t
 
   - `dims in (1, 2)`.
   - The prior result of `pe.pe` must hold a regression result when it prices an asset, see [`assert_prior_regression`](@ref).
+  - With a `horizon`, the rule of [`assert_compoundable_comoment`](@ref) on `pe.ske` and `pe.kte`.
   - The wrapped estimator must declare its residual block with a method of [`factor_residual_config`](@ref). The verb has no default. For an estimator with no method, it throws an `ArgumentError`, and it does not read as *no residual block*. [`assert_factor_residual_config`](@ref) checks the shape of the declaration. It throws an `ArgumentError` when the declaration is not `nothing` and not a `NamedTuple` that holds `ve`, `pdm` and `rsd`. These two errors occur only when `pe.rsd` is `true` and a cokurtosis is present.
 
 # Returns
@@ -919,16 +920,23 @@ function prior(pe::HighOrderFactorPriorEstimator, X::MatNum, F::MatNum,
                         posterior_kt)
             end
         end
+        if !isnothing(f_sk)
+            posterior_V = negative_spectral_coskewness(posterior_sk, posterior_X,
+                                                       coskewness_processor(pe.ske), T_sk)
+        end
+        # The factor and the residual co-moments describe one period, and the low order
+        # blocks describe the horizon of `pr`, so the co-moments compound to it (#3267).
+        posterior_sk, posterior_kt, posterior_V = horizon_comoments(rpr, pe.ske, pe.kte,
+                                                                    posterior_sk,
+                                                                    posterior_kt,
+                                                                    posterior_V, T_sk)
+        f_sk, f_kt, f_V = horizon_comoments(pr.f_pr, pe.ske, pe.kte, f_sk, f_kt, f_V, T_sk)
     catch e
         if !(isa(e, SingularFitError))
             rethrow()
         end
         return high_order_no_asset_prior("HighOrderFactorPriorEstimator", e.msg, @log_id(),
                                          pr)
-    end
-    if !isnothing(f_sk)
-        posterior_V = negative_spectral_coskewness(posterior_sk, posterior_X,
-                                                   coskewness_processor(pe.ske), T_sk)
     end
     # The expansion, the second half of the contract. Every asset-side co-moment goes back
     # into a `NaN` frame of the full width through the same [`expand_moment`](@ref) the
@@ -1016,7 +1024,7 @@ The residuals, the co-moments and the residual variances describe one period. Th
 # Algorithm
 
  1. When `cfg` is `nothing`, or when `cfg.rsd` is `false`, the wrapped estimator added no residual block. Return the one-period image of `rpr.sigma` with [`one_period_moments`](@ref), or `rpr.sigma` itself when `rpr.horizon` is `nothing`.
- 2. Otherwise, take `rpr.sigma` to the period of the lift with [`one_period_exponent`](@ref) of `cfg.horizon_lift`. Read the residual variances with [`idiosyncratic_variances`](@ref) of `rpr.rr`, on the scale of [`lift_residual`](@ref). They are the variances that the wrapped estimator added, under the weights of its own fit.
+ 2. Otherwise, take `rpr.sigma` to the period of the lift with [`one_period_exponent`](@ref) of `cfg.horizon_lift`. A result that states `one_period_sigma` gives the covariance over one period itself, and steps 2 and 3 then run over one period. Read the residual variances with [`idiosyncratic_variances`](@ref) of `rpr.rr`, on the scale of [`lift_residual`](@ref). They are the variances that the wrapped estimator added, under the weights of its own fit.
  3. Subtract the diagonal matrix of these variances. When a variance is larger than the diagonal entry that matches it, the subtraction gives a negative variance. Then warn, and keep the covariance whole. This happens when the covariance of the wrapped estimator does not hold the block, such as a posterior that shrinks the sum of the lift.
  4. When the period of the lift is the horizon, as under [`ScaledHorizonLift`](@ref), take the result to one period.
  5. Repair the result with [`posdef!`](@ref) under `cfg.pdm`.
@@ -1044,9 +1052,13 @@ function systematic_covariance(cfg::ResidualBlockConfiguration, rpr::AbstractPri
     if !cfg.rsd
         return systematic_covariance(nothing, rpr)
     end
-    horizon = rpr.horizon
+    # A posterior that states its covariance over one period gives it with no exponent, so the
+    # block comes off over one period too.
+    one_period_sigma = stated_one_period_covariance(rpr)
+    horizon = isnothing(one_period_sigma) ? rpr.horizon : nothing
     k = one_period_exponent(cfg.horizon_lift, horizon)
-    mu, sigma = compounded_moments(rpr.mu, rpr.sigma, k)
+    sigma = isnothing(one_period_sigma) ? rpr.sigma : copy(one_period_sigma)
+    mu, sigma = compounded_moments(rpr.mu, sigma, k)
     # The block comes off as the prior added it, from the loadings result. A variance of the
     # residuals under `cfg.ve` read the weights of the configuration, not the weights of the
     # fit: a caller's `w` on an entropy pooling prior, or the pooled weights of an opinion

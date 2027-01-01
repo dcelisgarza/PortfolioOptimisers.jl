@@ -733,7 +733,7 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    FactorPriorMoments(; X, mu, sigma, w, ens, eoc, kld, ow, pc, horizon) -> FactorPriorMoments
+    FactorPriorMoments(; X, mu, sigma, w, ens, eoc, kld, ow, pc, horizon, one_period_sigma) -> FactorPriorMoments
 
 Keywords correspond to the struct's fields. [`rebuild_struct`](@ref) calls this form when [`cross_sectional_kept_cache`](@ref) replaces `pc`.
 
@@ -783,10 +783,15 @@ Keywords correspond to the struct's fields. [`rebuild_struct`](@ref) calls this 
     $(field_dict[:horizon_pr])
     """
     horizon
+    """
+    $(field_dict[:one_period_sigma])
+    """
+    one_period_sigma
 end
-function FactorPriorMoments(; X, mu, sigma, w, ens, eoc, kld, ow, pc,
-                            horizon)::FactorPriorMoments
-    return FactorPriorMoments(X, mu, sigma, w, ens, eoc, kld, ow, pc, horizon)
+function FactorPriorMoments(; X, mu, sigma, w, ens, eoc, kld, ow, pc, horizon,
+                            one_period_sigma)::FactorPriorMoments
+    return FactorPriorMoments(X, mu, sigma, w, ens, eoc, kld, ow, pc, horizon,
+                              one_period_sigma)
 end
 """
     cross_sectional_no_asset_prior(msg::AbstractString, id, X::MatNum; kwargs...) -> LowOrderPrior

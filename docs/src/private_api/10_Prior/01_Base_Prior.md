@@ -15,6 +15,7 @@ assert_prior_regression
 prior_regression_remedy
 prior_field_values
 prior_result_property_pool
+assert_bound_field
 bound_field_is_stale
 PortfolioOptimisers.field_states_nothing
 PortfolioOptimisers.assert_moment_counts
@@ -29,9 +30,7 @@ PortfolioOptimisers.prices_no_asset
 PortfolioOptimisers.reads_factor_returns
 PortfolioOptimisers.shared_series_record
 PortfolioOptimisers.assert_shared_series_gaps
-PortfolioOptimisers.assert_pool_cache
 PortfolioOptimisers.shared_series_kept_rows
 PortfolioOptimisers.prior_data_rows
 PortfolioOptimisers.map_row_positions
-PortfolioOptimisers.kept_row_positions
 ```

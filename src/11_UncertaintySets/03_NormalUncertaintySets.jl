@@ -454,8 +454,9 @@ function horizon_mean_slope(horizon::Number, mu::VecNum)
     return h .* (one(TE) .+ mu) .^ ((h - one(TE)) / h)
 end
 """
-    mean_error_scale(horizon::Nothing, mu::VecNum, sigma::MatNum) -> MatNum
-    mean_error_scale(horizon::Number, mu::VecNum, sigma::MatNum) -> MatNum
+    mean_error_scale(pr::AbstractPriorResult) -> MatNum
+    mean_error_scale(horizon::Nothing, pr::AbstractPriorResult) -> MatNum
+    mean_error_scale(horizon::Number, pr::AbstractPriorResult) -> MatNum
 
 Gives the matrix whose quotient by the count of the mean is the asymptotic covariance of the mean.
 
@@ -473,31 +474,32 @@ Where:
 
   - ``\\mathbf{E}``: The answer.
   - ``\\boldsymbol{J}``: The slopes from [`horizon_mean_slope`](@ref).
-  - ``\\mathbf{\\Sigma}_{1}``: The one-period image of the covariance, from [`compounded_moments`](@ref).
+  - ``\\mathbf{\\Sigma}_{1}``: The covariance over one period, from [`one_period_moments`](@ref).
 
 # Arguments
 
-  - `horizon`: The horizon of the prior result, or `nothing`.
-  - `mu`: The mean of the prior result.
-  - `sigma`: The covariance of the prior result.
+  - `horizon`: The horizon of `pr`, or `nothing`.
+  - $(arg_dict[:pr])
 
 # Returns
 
-  - `E::MatNum`: The matrix, which is `sigma` itself with no `horizon`.
+  - `E::MatNum`: The matrix, which is `pr.sigma` itself with no `horizon`.
 
 # Related
 
   - [`horizon_mean_slope`](@ref)
   - [`mu_asymptotic_cov`](@ref)
-  - [`compounded_moments`](@ref)
+  - [`one_period_moments`](@ref)
 """
-function mean_error_scale(::Nothing, ::VecNum, sigma::MatNum)
-    return sigma
+function mean_error_scale(pr::AbstractPriorResult)
+    return mean_error_scale(pr.horizon, pr)
 end
-function mean_error_scale(horizon::Number, mu::VecNum, sigma::MatNum)
-    k = one_period_exponent(CompoundedHorizonLift(), horizon)
-    j = horizon_mean_slope(horizon, mu)
-    _, sigma_1 = compounded_moments(mu, sigma, k)
+function mean_error_scale(::Nothing, pr::AbstractPriorResult)
+    return pr.sigma
+end
+function mean_error_scale(horizon::Number, pr::AbstractPriorResult)
+    j = horizon_mean_slope(horizon, pr.mu)
+    _, sigma_1 = one_period_moments(pr)
     return j .* sigma_1 .* transpose(j)
 end
 """
@@ -932,7 +934,7 @@ The returned `alpha` is half of `ue.alpha`, and the ellipsoidal route does not h
 """
 function normal_box_preamble(ue::NormalUncertaintySet, pr::AbstractPriorResult, k::Integer)
     T = choose_scaling_parameter(ue, pr, k)
-    scale = isone(k) ? mean_error_scale(pr.horizon, pr.mu, pr.sigma) : pr.sigma
+    scale = isone(k) ? mean_error_scale(pr) : pr.sigma
     return T, mu_asymptotic_cov(ue.pdm, scale, T), ue.alpha * 0.5
 end
 """
@@ -1409,7 +1411,7 @@ function ucs(ue::NormalUncertaintySet{Nothing,
     (; mu, sigma) = prr
     N = size(prr.X, 2)
     T = choose_scaling_parameter(ue, prr, 1)
-    sigma_mu = mu_asymptotic_cov(ue.pdm, mean_error_scale(prr.horizon, prr.mu, sigma), T)
+    sigma_mu = mu_asymptotic_cov(ue.pdm, mean_error_scale(prr), T)
     Ts, sigma_mu_s = normal_sigma_scaling(ue, prr, sigma, T, sigma_mu)
     rng = resolve_rng(ue.rng, ue.seed)
     X_mu = normal_mu_error_sample(ue, rng, mu, sigma_mu)
@@ -1495,7 +1497,7 @@ function ucs(ue::NormalUncertaintySet{Nothing,
     imsk, prr, _ = investable_ucs_reduction(pr, rd)
     sigma = prr.sigma
     T = choose_scaling_parameter(ue, prr, 1)
-    sigma_mu = mu_asymptotic_cov(ue.pdm, mean_error_scale(prr.horizon, prr.mu, sigma), T)
+    sigma_mu = mu_asymptotic_cov(ue.pdm, mean_error_scale(prr), T)
     Ts, sigma_mu_s = normal_sigma_scaling(ue, prr, sigma, T, sigma_mu)
     sigma_sigma = normal_sigma_shape(ue, sigma_mu_s, sigma, Ts)
     mu_set, sigma_set = ellipsoidal_set(ue.shape, ue.alpha, nothing, sigma_mu,
@@ -1569,7 +1571,7 @@ function mu_ucs(ue::NormalUncertaintySet{Nothing,
     imsk, prr, _ = investable_ucs_reduction(pr, rd)
     (; mu, sigma) = prr
     T = choose_scaling_parameter(ue, prr, 1)
-    sigma_mu = mu_asymptotic_cov(ue.pdm, mean_error_scale(prr.horizon, prr.mu, sigma), T)
+    sigma_mu = mu_asymptotic_cov(ue.pdm, mean_error_scale(prr), T)
     rng = resolve_rng(ue.rng, ue.seed)
     X_mu = normal_mu_error_sample(ue, rng, mu, sigma_mu)
     set = ellipsoidal_set(ue.shape, ue.alpha, X_mu, sigma_mu, MuUncertaintySetClass(),
@@ -1639,7 +1641,7 @@ function mu_ucs(ue::NormalUncertaintySet{Nothing,
     imsk, prr, _ = investable_ucs_reduction(pr, rd)
     sigma = prr.sigma
     T = choose_scaling_parameter(ue, prr, 1)
-    sigma_mu = mu_asymptotic_cov(ue.pdm, mean_error_scale(prr.horizon, prr.mu, sigma), T)
+    sigma_mu = mu_asymptotic_cov(ue.pdm, mean_error_scale(prr), T)
     set = ellipsoidal_set(ue.shape, ue.alpha, nothing, sigma_mu, MuUncertaintySetClass(),
                           prr.mu)
     return expand_investable_ucs(set, imsk, pr)
@@ -1858,7 +1860,7 @@ function ucs(ue::NormalUncertaintySet{Nothing,
     (; mu, sigma) = prr
     N = size(prr.X, 2)
     T = choose_scaling_parameter(ue, prr, 1)
-    sigma_mu = mu_asymptotic_cov(ue.pdm, mean_error_scale(prr.horizon, prr.mu, sigma), T)
+    sigma_mu = mu_asymptotic_cov(ue.pdm, mean_error_scale(prr), T)
     Ts, sigma_mu_s = normal_sigma_scaling(ue, prr, sigma, T, sigma_mu)
     rng = resolve_rng(ue.rng, ue.seed)
     X_mu = normal_mu_error_sample(ue, rng, mu, sigma_mu)
@@ -1929,7 +1931,7 @@ function ucs(ue::NormalUncertaintySet{Nothing,
     imsk, prr, _ = investable_ucs_reduction(pr, rd)
     sigma = prr.sigma
     T = choose_scaling_parameter(ue, prr, 1)
-    sigma_mu = mu_asymptotic_cov(ue.pdm, mean_error_scale(prr.horizon, prr.mu, sigma), T)
+    sigma_mu = mu_asymptotic_cov(ue.pdm, mean_error_scale(prr), T)
     Ts, sigma_mu_s = normal_sigma_scaling(ue, prr, sigma, T, sigma_mu)
     sigma_sigma = normal_sigma_shape(ue, sigma_mu_s, sigma, Ts)
     mu_set, sigma_set = norm_ball_set(ue.shape, ue.alpha, nothing, sigma_mu,
@@ -1993,7 +1995,7 @@ function mu_ucs(ue::NormalUncertaintySet{Nothing,
     imsk, prr, _ = investable_ucs_reduction(pr, rd)
     (; mu, sigma) = prr
     T = choose_scaling_parameter(ue, prr, 1)
-    sigma_mu = mu_asymptotic_cov(ue.pdm, mean_error_scale(prr.horizon, prr.mu, sigma), T)
+    sigma_mu = mu_asymptotic_cov(ue.pdm, mean_error_scale(prr), T)
     rng = resolve_rng(ue.rng, ue.seed)
     X_mu = normal_mu_error_sample(ue, rng, mu, sigma_mu)
     set = norm_ball_set(ue.shape, ue.alpha, X_mu, sigma_mu, MuUncertaintySetClass(), prr.mu)
@@ -2052,7 +2054,7 @@ function mu_ucs(ue::NormalUncertaintySet{Nothing,
     imsk, prr, _ = investable_ucs_reduction(pr, rd)
     sigma = prr.sigma
     T = choose_scaling_parameter(ue, prr, 1)
-    sigma_mu = mu_asymptotic_cov(ue.pdm, mean_error_scale(prr.horizon, prr.mu, sigma), T)
+    sigma_mu = mu_asymptotic_cov(ue.pdm, mean_error_scale(prr), T)
     set = norm_ball_set(ue.shape, ue.alpha, nothing, sigma_mu, MuUncertaintySetClass(),
                         prr.mu)
     return expand_investable_ucs(set, imsk, pr)

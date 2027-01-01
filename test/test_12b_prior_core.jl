@@ -2829,8 +2829,16 @@ end
         lines = code_lines(joinpath(src, "10_Prior", "05_BlackLitterman", file))
         reads = filter(l -> occursin("pe.rf", l), lines)
         @test length(reads) == 1
-        # The one read goes through the verb; none is hand-written arithmetic.
-        @test all(l -> occursin("apply_rf(pe.rf", l), reads)
+        # The one read goes through the verb; none is hand-written arithmetic. The Bayesian
+        # member asks first at which of its two sites the rate goes in, and each site is the
+        # verb.
+        bbl = startswith(file, "03")
+        @test all(l -> occursin(bbl ? "view_period_rate(k_h, pe.rf)" : "apply_rf(pe.rf", l),
+                  reads)
+        # The file of the first member declares the verb too, and a declaration is no use.
+        uses = filter(l -> occursin("apply_rf(", l) && !startswith(strip(l), "function"),
+                      lines)
+        @test length(uses) == (bbl ? 2 : 1)
         # No member writes the equilibrium mean itself.
         @test isempty(filter(l -> occursin("pe.l *", l), lines))
     end
@@ -2839,7 +2847,8 @@ end
     # reads is the one the equilibrium branch adds.
     aug = code_lines(joinpath(src, "10_Prior", "05_BlackLitterman",
                               "05_AugmentedBlackLittermanPrior.jl"))
-    @test count(l -> occursin("lift_residual(pe.horizon_lift, horizon, b)", l), aug) == 1
+    @test count(l -> occursin("lift_residual(pe.horizon_lift, view_horizon, b)", l), aug) ==
+          1
     # The kernel carries no rate of its own: the master equations, and the two methods on the
     # view system and on no view.
     kernel = code_lines(joinpath(src, "10_Prior", "05_BlackLitterman",
@@ -2847,9 +2856,9 @@ end
     decls = filter(l -> occursin("function vanilla_posteriors(", l), kernel)
     @test length(decls) == 3
     @test all(d -> !occursin("rf", d), decls)
-    # The one verb is declared once, in the file that owns the family's kernel, and the
-    # subtraction it used to pair with is gone from the library entirely.
-    @test count(l -> occursin("function apply_rf(", l), kernel) == 1
+    # The one verb is declared in the file that owns the family's kernel, for a rate and for
+    # no rate, and the subtraction it used to pair with is gone from the library entirely.
+    @test count(l -> occursin("function apply_rf(", l), kernel) == 2
     @test !isdefined(PortfolioOptimisers, :remove_rf)
     # `equilibrium_mu` owns `l * sigma * w` and its equal-weight fallback.
     owner = code_lines(joinpath(src, "05_Moments", "16_EquilibriumExpectedReturns.jl"))
@@ -2977,7 +2986,8 @@ end
     pool = PortfolioOptimisers.prior_result_property_pool()
     @test pool ==
           [:X, :o_X, :mu, :sigma, :chol, :w, :ens, :eoc, :kld, :ow, :rr, :f_pr, :x_src,
-           :ss_gaps, :pc, :horizon, :pr, :kt, :D2, :L2, :S2, :sk, :V, :skmp]
+           :ss_gaps, :pc, :horizon, :one_period_sigma, :pr, :kt, :D2, :L2, :S2, :sk, :V,
+           :skmp]
     @test allunique(pool)
     # `eoc` and `f_pr` are fields of both carriers, so the concatenation is not already
     # unique.
@@ -3997,9 +4007,9 @@ end
     @test !(HighOrderPriorEstimator <: PO.AbstractHighOrderPriorEstimator_Factor)
     @test HighOrderFactorPriorEstimator <: PO.AbstractHighOrderPriorEstimator_Factor
     @test hasmethod(prior, Tuple{HighOrderPriorEstimator, Matrix{Float64}})
-    # `forward_prior` says that a hand-written constructor call names sixteen fields, and
-    # `LowOrderPrior` says that its six flat names cover sixteen fields.
-    @test fieldcount(LowOrderPrior) == 16
+    # `forward_prior` says that a hand-written constructor call names seventeen fields, and
+    # `LowOrderPrior` says that its six flat names cover seventeen fields.
+    @test fieldcount(LowOrderPrior) == 17
     # The pool holds field names only, so no computed property is in it.
     pool = PO.prior_result_property_pool()
     for k in (:f_mu, :f_sigma, :f_kt, :f_V, :original_X)

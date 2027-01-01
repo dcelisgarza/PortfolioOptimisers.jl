@@ -3929,7 +3929,8 @@ end
 @testset "The refit keeps the cache of a pool in the factor slot (#2097)" begin
     PO = PortfolioOptimisers
     fm(pc) = PO.FactorPriorMoments(zeros(2, 1), zeros(1), zeros(1, 1), nothing, nothing,
-                                   (nothing, nothing), nothing, nothing, pc, nothing)
+                                   (nothing, nothing), nothing, nothing, pc, nothing,
+                                   nothing)
     # A factor prior that carries a cache keeps it, and the record passes through unchanged.
     kept = fm((; tag = 1))
     @test PO.cross_sectional_kept_cache(kept, nothing) === kept

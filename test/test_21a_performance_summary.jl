@@ -435,7 +435,7 @@ end
         T, N = size(ER_PR.X)
         @test (T, N) == (60, 4)
         sr = expected_ratio(rks, rts, ER_W, ER_PR; sca = SumScalariser(), rf = 0.001)
-        pen = PO.sric_penalty(sr, ER_PR)
+        pen = PO.sric_penalty(sr, ER_PR, 1)
         @test pen == N / (T * sr)
         sric = expected_sric(rks, rts, ER_W, ER_PR; sca = SumScalariser(), rf = 0.001)
         @test sric == sr - pen

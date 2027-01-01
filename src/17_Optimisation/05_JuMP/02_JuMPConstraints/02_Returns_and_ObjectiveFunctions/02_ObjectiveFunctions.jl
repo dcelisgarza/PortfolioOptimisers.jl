@@ -61,6 +61,9 @@ Where:
 The coefficient multiplies the whole risk, with no factor of one half. A caller who ports a
 ``\\tfrac{\\lambda}{2}`` convention halves their own ``\\lambda``.
 
+Under a prior with a `horizon`, the return and the risk have one period. It is the horizon for a
+risk of the moments, and one period of the data for a risk of the scenarios.
+
 # Fields
 
 $(DocStringExtensions.FIELDS)
@@ -257,6 +260,11 @@ it the reward-to-variability ratio. The ratio reads the aggregate return. Its nu
 whatever number of terms built it, so `rf` is one rate on that expression. A term that is not
 in return units leaves the numerator through `settings.rte = false`, not through a rate of its
 own.
+
+Under a prior with a `horizon`, the numerator has the period of the risk. A risk of the moments,
+such as a variance, gives a return over the horizon, and `rf` is a rate over the horizon. A risk
+of the scenarios gives a return over one period, and `rf` is a rate over one period. A bound on a
+return term stands alone, so it keeps the mean over the horizon.
 
 The model solves the ratio in homogenised weights, and [`set_max_ratio_return_constraints!`](@ref)
 picks one of two normalisations for it. In the risk form, every row of the model holds at

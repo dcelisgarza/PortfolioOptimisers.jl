@@ -32,6 +32,7 @@ $(DocStringExtensions.FIELDS)
         tau::TD_Option{<:Number} = nothing,
         mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot(),
         horizon_lift::AbstractHorizonLift = CompoundedHorizonLift(),
+        view_period::AbstractViewPeriod = OnePeriodViews(),
         cache::Option{<:AbstractPartialFitState} = nothing,
         x_src::Option{<:AbstractReturnsSource} = nothing
     ) -> FactorBlackLittermanPrior
@@ -43,7 +44,7 @@ Keywords correspond to the struct's fields.
 This estimator **lifts** a prior on the factor axis onto the asset axis, and it reconstructs `X` as `F * transpose(M) .+ transpose(b)`. It builds its prior result directly, and it does not forward a prior along its own axis. A posterior field still replaces the prior field of the same name, and a structural field still forwards whole. In this member of the Black-Litterman family, the views *change* the factor block. The views apply to the factor distribution, and the asset moments are its projection.
 
   - The factor block `f_pr` is the **posterior** factor distribution, processed by `f_mp`. The estimator drops its `chol`, because the posterior covariance replaces the covariance that `chol` factorises. Its `w` and the diagnostics of that weighting forward with no change.
-  - `mu` and `sigma` are that block projected through the loadings. So the returned prior result is **internally consistent**: `mu == rr.M * f_pr.mu + rr.b` holds for all values of `rf` when `horizon` is `nothing`. With a `horizon`, the projection is the lift that `horizon_lift` states. When the rate reaches the result, it is inside `f_pr.mu`. When `rsd` is `true`, `sigma` also gets a residual block.
+  - `mu` and `sigma` are that block projected through the loadings. So the returned prior result is **internally consistent**: `mu == rr.M * f_pr.mu + rr.b` holds for all values of `rf` when `horizon` is `nothing`. With a `horizon`, the projection is the lift that `horizon_lift` states, and [`AbstractViewPeriod`](@ref) states the period of the views and of `rf`. When the rate reaches the result, it is inside `f_pr.mu`. When `rsd` is `true`, `sigma` also gets a residual block.
   - `w` is the `w` of the factor prior, and it is on the correct axis. This estimator wraps only a factor prior, and `posterior_X` has the same rows as `F`. No other weighting exists.
 
 [`BayesianBlackLittermanPrior`](@ref) also satisfies the identity exactly. [`BlackLittermanPrior`](@ref) and [`AugmentedBlackLittermanPrior`](@ref) do not. See their warnings.
@@ -172,6 +173,7 @@ FactorBlackLittermanPrior
            tau ┼ nothing
       mtx_sqrt ┼ EigenFallbackSquareRoot()
   horizon_lift ┼ CompoundedHorizonLift()
+   view_period ┼ OnePeriodViews()
          x_src ┴ nothing
 ```
 
@@ -264,6 +266,10 @@ This prior has no exact incremental recursion, and it takes the online step by a
     """
     horizon_lift
     """
+    $(field_dict[:view_period])
+    """
+    view_period
+    """
     $(field_dict[:pfcache])
     """
     @fprop @vprop cache
@@ -283,6 +289,7 @@ This prior has no exact incremental recursion, and it takes the online step by a
                                        l::Option{<:Number}, tau::TD_Option{<:Number},
                                        mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm},
                                        horizon_lift::AbstractHorizonLift,
+                                       view_period::AbstractViewPeriod,
                                        cache::Option{<:AbstractPartialFitState},
                                        x_src::Option{<:AbstractReturnsSource})
         assert_returns_source(x_src, DATA_RETURNS_SOURCES, :FactorBlackLittermanPrior)
@@ -297,29 +304,16 @@ This prior has no exact incremental recursion, and it takes the online step by a
         assert_time_dependent_substitution(FactorBlackLittermanPrior,
                                            (; pe, f_mp, mp, re, ve, rsd, views, sets,
                                             views_conf, constant, w, rf, l, tau, mtx_sqrt,
-                                            horizon_lift, cache, x_src),
+                                            horizon_lift, view_period, cache, x_src),
                                            time_dependent_field_defaults(FactorBlackLittermanPrior))
         return new{typeof(pe), typeof(f_mp), typeof(mp), typeof(re), typeof(ve),
                    typeof(rsd), typeof(views), typeof(sets), typeof(views_conf),
                    typeof(constant), typeof(w), typeof(rf), typeof(l), typeof(tau),
-                   typeof(mtx_sqrt), typeof(horizon_lift), typeof(cache), typeof(x_src)}(pe,
-                                                                                         f_mp,
-                                                                                         mp,
-                                                                                         re,
-                                                                                         ve,
-                                                                                         rsd,
-                                                                                         views,
-                                                                                         sets,
-                                                                                         views_conf,
-                                                                                         constant,
-                                                                                         w,
-                                                                                         rf,
-                                                                                         l,
-                                                                                         tau,
-                                                                                         mtx_sqrt,
-                                                                                         horizon_lift,
-                                                                                         cache,
-                                                                                         x_src)
+                   typeof(mtx_sqrt), typeof(horizon_lift), typeof(view_period),
+                   typeof(cache), typeof(x_src)}(pe, f_mp, mp, re, ve, rsd, views, sets,
+                                                 views_conf, constant, w, rf, l, tau,
+                                                 mtx_sqrt, horizon_lift, view_period, cache,
+                                                 x_src)
     end
 end
 function FactorBlackLittermanPrior(;
@@ -337,11 +331,12 @@ function FactorBlackLittermanPrior(;
                                    tau::TD_Option{<:Number} = nothing,
                                    mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot(),
                                    horizon_lift::AbstractHorizonLift = CompoundedHorizonLift(),
+                                   view_period::AbstractViewPeriod = OnePeriodViews(),
                                    cache::Option{<:AbstractPartialFitState} = nothing,
                                    x_src::Option{<:AbstractReturnsSource} = nothing)::FactorBlackLittermanPrior
     return FactorBlackLittermanPrior(pe, f_mp, mp, re, ve, rsd, views, sets, views_conf,
-                                     constant, w, rf, l, tau, mtx_sqrt, horizon_lift, cache,
-                                     x_src)
+                                     constant, w, rf, l, tau, mtx_sqrt, horizon_lift,
+                                     view_period, cache, x_src)
 end
 function time_dependent_field_defaults(::Type{<:FactorBlackLittermanPrior})::NamedTuple
     return (; views = NoDefault(), sets = NoDefault(), rf = 0.0)
@@ -359,7 +354,7 @@ The state in `cache` changes at each step of an incremental fit, and it is not p
 
 # Returns
 
-  - `fields::Tuple`: The field names to render, which is `(:pe, :f_mp, :mp, :re, :ve, :rsd, :views, :sets, :views_conf, :constant, :w, :rf, :l, :tau, :mtx_sqrt, :horizon_lift, :x_src)`.
+  - `fields::Tuple`: The field names to render, which is `(:pe, :f_mp, :mp, :re, :ve, :rsd, :views, :sets, :views_conf, :constant, :w, :rf, :l, :tau, :mtx_sqrt, :horizon_lift, :view_period, :x_src)`.
 
 # Related
 
@@ -369,7 +364,7 @@ The state in `cache` changes at each step of an incremental fit, and it is not p
 """
 function show_fields(::FactorBlackLittermanPrior)
     return (:pe, :f_mp, :mp, :re, :ve, :rsd, :views, :sets, :views_conf, :constant, :w, :rf,
-            :l, :tau, :mtx_sqrt, :horizon_lift, :x_src)
+            :l, :tau, :mtx_sqrt, :horizon_lift, :view_period, :x_src)
 end
 # Expose `:me` and `:ce` from the embedded prior estimator `pe` for transparent access
 # (see [`@forward_properties`](@ref)).
@@ -421,7 +416,9 @@ Where:
   - ``\\tau``: Scaling parameter, `1/T` by default.
   - ``r_{f}``: Risk-free rate. [`apply_rf`](@ref) adds it once, to the equilibrium factor mean. So it is inside ``\\hat{\\boldsymbol{\\mu}}_{f,BL}`` when `pe.l` is set, and it is absent when `pe.l` is `nothing`.
 
-The factor moments are the Black-Litterman posterior of [`vanilla_posteriors`](@ref) over the factor axis. ``\\mathbf{P}`` has ``K`` columns, and ``\\mathbf{\\Sigma}_f`` is the covariance of the factor prior. A direct call of [`vanilla_posteriors`](@ref) on the factor prior and on the `P`, `Q` and `omega` of [`bl_preroll`](@ref) gives `pr.f_pr.mu` and `pr.f_pr.sigma`. The two lifted forms above give `pr.mu` and `pr.sigma` for both values of `rsd` when `pe.pe` has no horizon. With a horizon, the lift reads the posterior factor moments over the period that `pe.horizon_lift` states, see [`AbstractHorizonLift`](@ref). The returned `chol` is a factor of the returned covariance, so the residual block is in both.
+The factor moments are the Black-Litterman posterior of [`vanilla_posteriors`](@ref) over the factor axis. ``\\mathbf{P}`` has ``K`` columns, and ``\\mathbf{\\Sigma}_f`` is the covariance of the factor prior. A direct call of [`vanilla_posteriors`](@ref) on the factor prior and on the `P`, `Q` and `omega` of [`bl_preroll`](@ref) gives `pr.f_pr.mu` and `pr.f_pr.sigma`. The two lifted forms above give `pr.mu` and `pr.sigma` for both values of `rsd` when `pe.pe` has no horizon. The returned `chol` is a factor of the returned covariance, so the residual block is in both.
+
+With a horizon, the update reads the factor moments over the period that `pe.view_period` states, and [`compounded_posterior`](@ref) takes the posterior to the horizon. The lift then reads it over the period that `pe.horizon_lift` states, see [`AbstractHorizonLift`](@ref).
 
 The rate reaches the result through the factors, and only on one branch. When `pe.l` is set, the equilibrium mean is a risk premium. [`apply_rf`](@ref) adds the rate to it before the update, and this gives a total factor return. The blend and the lift then carry all of that factor mean, with the rate in it. Let ``\\mathbf{G} = \\tau\\mathbf{\\Sigma}_f\\mathbf{P}^\\intercal(\\mathbf{P}\\tau\\mathbf{\\Sigma}_f\\mathbf{P}^\\intercal + \\mathbf{\\Omega})^{-1}`` be the update gain, and let ``\\mathbf{1}`` be the vector of ones. Against the same estimator at ``r_f = 0``, the result moves by:
 
@@ -439,10 +436,10 @@ The shift is linear in ``r_f``, and it depends on the views through ``\\mathbf{G
  2. When `pe.views` resolves names, check the declared factor axis against the width of `F` with [`factor_universe`](@ref). A precomputed [`BlackLittermanViews`](@ref) resolves no name, so step 6 checks its width instead.
  3. Reduce `X` to the assets that the fit can use, with [`coverage_reduction`](@ref) under `pnl`. The results are the mask and `Xi`. This member wraps a *factor* prior, so it has no prior result on the asset axis to give an Investable Mask. The reduction reads the gaps from the returns. When the caller gives `amsk`, the reduction reads it in place of the active mask of `pnl`.
  4. Fit the wrapped prior `pe.pe` on `F` alone. The result is `f_prior`. Read `prior_mu` and `prior_sigma` from it. The type bound of `pe` is a bound for asset priors, but this step gives it the factor matrix. `strict` and `cache_reg` reach it, as in [`FactorPrior`](@ref). So the prior stores the cache that a refit under new scenario weights reads from `f_pr`. No other keyword reaches it, because the other keywords describe the asset axis. When `f_prior` prices no factor, see [`prices_no_asset`](@ref), return [`factor_no_asset_prior`](@ref) of `f_prior` and the oriented `X`, and skip the steps below. No view applies to such a factor prior.
- 5. Regress `Xi` on `F` under `pe.re` with [`factor_determined_fit`](@ref), as [`FactorPrior`](@ref) does. The results are the regression result `rr` and the reconstructed returns `posterior_X`, at the assets whose moments the factor moments determine. When the regression cannot fit the window, or when it determines no asset, return [`factor_no_asset_prior`](@ref) of `f_prior` and the oriented `X`. Otherwise cut `prior_mu`, `prior_sigma` and the loadings to the ready factors of [`ready_factor_mask`](@ref). [`bl_ready_preroll`](@ref) drops a view that reads a factor that is not ready, and the fit reports the drop once.
- 6. Make the views and their uncertainty with [`bl_ready_preroll`](@ref), over `prior_sigma` and the count of the factor mean from [`moment_observation_count`](@ref). The result is `blp`. The axis is `:tfkey`, so a departed asset drops no view row. The list `fdrops` takes each row that a factor with no moment drops.
+ 5. Regress `Xi` on `F` under `pe.re` with [`factor_determined_fit`](@ref), as [`FactorPrior`](@ref) does. The results are the regression result `rr` and the reconstructed returns `posterior_X`, at the assets whose moments the factor moments determine. When the regression cannot fit the window, or when it determines no asset, return [`factor_no_asset_prior`](@ref) of `f_prior` and the oriented `X`. Otherwise take the factor moments to the period of the views with [`view_prior`](@ref). Cut `prior_mu`, `prior_sigma` and the loadings to the ready factors of [`ready_factor_mask`](@ref). [`bl_ready_preroll`](@ref) drops a view that reads a factor that is not ready, and the fit reports the drop once.
+ 6. Make the views and their uncertainty with [`bl_ready_preroll`](@ref), over `prior_sigma` and the count of the factor mean from [`view_mean_count`](@ref). The result is `blp`. The axis is `:tfkey`, so a departed asset drops no view row. The list `fdrops` takes each row that a factor with no moment drops.
  7. Put the prior mean on the total-return scale of the views. The result is `prior_total_mu`. When `pe.l` is set, it is the equilibrium mean of [`equilibrium_mu`](@ref) plus `pe.rf` from [`apply_rf`](@ref). The equilibrium mean is a risk premium, and it reads `pe.w` sliced to the reduced axis by [`investable_weights_view`](@ref). When `pe.l` is `nothing`, it is `prior_mu`, which is on that scale already.
- 8. Move the views on constant factors alone into that mean with [`constant_view_update`](@ref), under the rule `pe.constant`. Run the master equations over the other views with [`vanilla_posteriors`](@ref). The result is the posterior factor pair. When no view row is left, it gives back `prior_total_mu` and the factor prior covariance. Step 10 lifts them as it lifts a posterior pair.
+ 8. Move the views on constant factors alone into that mean with [`constant_view_update`](@ref), under the rule `pe.constant`. Run the master equations over the other views with [`vanilla_posteriors`](@ref). The result is the posterior factor pair. When no view row is left, it gives back `prior_total_mu` and the factor prior covariance. Take the pair to the horizon of the factor prior with [`compounded_posterior`](@ref). The covariance over one period goes into `one_period_sigma`, see [`one_period_posterior`](@ref). A second [`factor_lift`](@ref) takes that covariance to the assets. Step 10 lifts them as it lifts a posterior pair.
  9. Process the posterior factor covariance in place with [`sample_matrix_processing!`](@ref) under `pe.f_mp`. It reads the columns of `F` at the ready factors and the count of the factor covariance from [`moment_observation_count`](@ref). Write the posterior factor pair back onto the whole factor axis with [`expand_moment`](@ref), with `NaN` at each factor that is not ready.
 10. Lift the posterior factor pair onto the reduced assets with [`factor_lift`](@ref), with the same count. The results are `mu`, `sigma`, `chol`, `esigma`, `edof` and `ediv`. [`FactorPrior`](@ref) applies the same lift, to different factor moments. The lift adds the residual block when `pe.rsd` is `true`. It takes the square root of the posterior factor covariance for `chol` under `pe.mtx_sqrt`, and it processes `sigma` under `pe.mp`. When the residual variances of the lift cannot fit the window, the lift warns and returns `nothing`. Return [`factor_no_asset_prior`](@ref) of `f_prior` and the oriented `X` then, as in step 5.
 11. Write `esigma`, `edof` and `ediv` onto `rr` with [`set_idiosyncratic_covariance`](@ref). Under `pe.rsd = true`, the fields hold the residual variances that the lift measured and their counts. Under `pe.rsd = false`, `esigma` and `ediv` hold `nothing`, because the lift added no residual block.
@@ -471,6 +468,7 @@ The shift is linear in ``r_f``, and it depends on the views through ``\\mathbf{G
   - If `pe.views` is a [`LinearConstraintEstimator`](@ref), `haskey(pe.sets.dict, pe.sets.tfkey)` and `length(pe.sets.dict[pe.sets.tfkey]) == size(F, 2)`, both through [`factor_universe`](@ref).
   - A factor prior that prices no factor is not refused. A factor prior in its warm-up is one, and so is a factor prior over a window of one row. Step 4 then gives the `NaN` estimate.
   - A regression or a residual variance that cannot fit the values of the window is not refused. Observation weights with no entry above zero over the window are one cause, see [`fit_observation_weights`](@ref). The fit raises a [`SingularFitError`](@ref), and steps 5 and 10 give the `NaN` estimate with a warning that names the cause.
+  - Factor moments at a horizon that have no image over one period, or a posterior that does not compound to the horizon, are not refused. They give the same estimate, see [`warned_singular_fit`](@ref).
 
 `pe.w` has no named check. When `pe.l` is set, a `pe.w` with a length other than `size(X, 2)` raises a bare `DimensionMismatch` from the product in [`equilibrium_mu`](@ref). When `pe.l` is `nothing`, no step reads `pe.w`.
 
@@ -538,7 +536,16 @@ function prior(pe::FactorBlackLittermanPrior, X::MatNum, F::MatNum,
         return factor_no_asset_prior(f_prior, X)
     end
     rr, Xi, posterior_X, imsk = fd
-    rdy, fmsk, rf_prior = ready_factor_view(f_prior)
+    # The views describe the period that `pe.view_period` states, so the update reads the
+    # factor moments over that period, and `k_h` takes the posterior to the horizon (#3265).
+    # Moments with no image over that period give the `NaN` estimate, as in the lift.
+    k_h = horizon_exponent(pe.view_period, f_prior.horizon)
+    vf_prior = warned_singular_fit(view_prior, "FactorBlackLittermanPrior", @log_id(), k_h,
+                                   f_prior)
+    if isnothing(vf_prior)
+        return factor_no_asset_prior(f_prior, X)
+    end
+    rdy, fmsk, rf_prior = ready_factor_view(vf_prior)
     prior_mu, prior_sigma = rf_prior.mu, rf_prior.sigma
     M = reduce_columns(rr.M, fmsk)
     # `pe.sets` goes through unreduced and unminted for the reason
@@ -548,9 +555,9 @@ function prior(pe::FactorBlackLittermanPrior, X::MatNum, F::MatNum,
     # The default `tau` is one over the count of the factor mean, and the denoisers below read
     # the count of the factor covariance, which the factor prior states (#1893).
     fdrops = String[]
-    blp = bl_ready_preroll(pe.views, pe.sets, pe.views_conf, f_prior.sigma, pe.tau,
-                           moment_observation_count(f_prior, 1), eltype(posterior_X),
-                           strict, rdy; fdrops = fdrops)
+    T = view_mean_count(k_h, f_prior.horizon, moment_observation_count(f_prior, 1))
+    blp = bl_ready_preroll(pe.views, pe.sets, pe.views_conf, vf_prior.sigma, pe.tau, T,
+                           eltype(posterior_X), strict, rdy; fdrops = fdrops)
     T_sigma = moment_observation_count(f_prior, 2)
     # `pe.l` replaces the factor prior's own mean with an equilibrium one implied by the asset
     # weights `pe.w`. The expression and its equal-weight fallback belong to
@@ -568,14 +575,14 @@ function prior(pe::FactorBlackLittermanPrior, X::MatNum, F::MatNum,
     # sliced to the same axis `M` now sits on. Without that it meets a narrower `M` and the
     # product raises a bare `DimensionMismatch` that names no asset.
     #
-    # At a horizon, the equilibrium mean reads the covariance of the factors and the assets at
-    # that horizon, as `horizon_lift` states it.
+    # The equilibrium mean describes the period of the views. Views over the horizon read the
+    # covariance of the factors and the assets at that horizon, as `horizon_lift` states it.
     prior_total_mu = if !isnothing(pe.l)
-        k = one_period_exponent(pe.horizon_lift, f_prior.horizon)
+        k = one_period_exponent(pe.horizon_lift, vf_prior.horizon)
         a_mu = isnothing(k) ? rr.b : M * compounded_mean(prior_mu, k) + rr.b
         apply_rf(pe.rf,
                  equilibrium_mu(pe.l,
-                                factor_asset_covariance(k, f_prior.horizon, prior_mu,
+                                factor_asset_covariance(k, vf_prior.horizon, prior_mu,
                                                         prior_sigma, M, a_mu),
                                 investable_weights_view(imsk, pe.w)))
     else
@@ -594,11 +601,25 @@ function prior(pe::FactorBlackLittermanPrior, X::MatNum, F::MatNum,
                                                prior_total_mu, pe.constant, pe.sets, :tfkey;
                                                msk = rdy, strict = strict)
     f_posterior_mu, f_posterior_sigma = vanilla_posteriors(blp, prior_total_mu, prior_sigma)
-    sample_matrix_processing!(pe.f_mp, f_posterior_sigma, reduce_columns(F, fmsk), T_sigma)
+    # The error of the mean is the same number in each period, so the two parts of the
+    # covariance compound apart, and the result states the covariance over one period too.
+    process_sigma = process_covariance(k_h, investable_prior(fmsk, f_prior), prior_sigma)
+    Fr = reduce_columns(F, fmsk)
+    f_one_period_sigma = one_period_posterior(pe.f_mp, k_h, f_prior.horizon, f_posterior_mu,
+                                              process_sigma, f_posterior_sigma, Fr, T_sigma)
+    f_posterior = warned_singular_fit(compounded_posterior, "FactorBlackLittermanPrior",
+                                      @log_id(), k_h, f_posterior_mu, process_sigma,
+                                      f_posterior_sigma)
+    if isnothing(f_posterior)
+        return factor_no_asset_prior(f_prior, X)
+    end
+    f_posterior_mu, f_posterior_sigma = f_posterior
+    sample_matrix_processing!(pe.f_mp, f_posterior_sigma, Fr, T_sigma)
     # The posterior states no moment for a factor that the prior does not state, so the
     # factor block keeps the whole factor axis, with `NaN` at that factor.
     f_posterior_mu = expand_moment(f_posterior_mu, fmsk, 1)
     f_posterior_sigma = expand_moment(f_posterior_sigma, fmsk)
+    f_one_period_sigma = expand_moment(f_one_period_sigma, fmsk)
     # Reconstruct the posteriors using the black litterman adjusted factor statistics. The lift
     # is the same one `FactorPrior` applies; only the factor moments handed to it differ. Its
     # residual variances read the observation weights of `pe.ve`, so they give the same
@@ -611,6 +632,16 @@ function prior(pe::FactorBlackLittermanPrior, X::MatNum, F::MatNum,
         return factor_no_asset_prior(f_prior, X)
     end
     (; mu, sigma, chol, esigma, edof, ediv) = lift
+    one_period_sigma = if isnothing(f_one_period_sigma)
+        nothing
+    else
+        lifted_covariance(factor_lift(pe.mp, pe.ve, pe.rsd, rr,
+                                      compounded_mean(f_posterior_mu, inv(f_prior.horizon)),
+                                      f_one_period_sigma, Xi, posterior_X,
+                                      "FactorBlackLittermanPrior", @log_id(), T_sigma;
+                                      mtx_sqrt = pe.mtx_sqrt, nx = asset_names_at(nx, imsk),
+                                      kwargs...))
+    end
     # The lift already measured the residual variances, so the block carries them instead of
     # making every consumer recompute them from the reconstruction error. Under `rsd = false`
     # the lift added no residual block and `esigma` is `nothing`, which is what the field then
@@ -628,7 +659,7 @@ function prior(pe::FactorBlackLittermanPrior, X::MatNum, F::MatNum,
     # supersedes the factor prior's covariance (see [`forward_prior`](@ref)); everything else
     # the factor prior carried — its `w` and that weighting's diagnostics — is forwarded.
     f_pr = forward_prior(f_prior; mu = f_posterior_mu, sigma = f_posterior_sigma,
-                         chol = nothing)
+                         chol = nothing, one_period_sigma = f_one_period_sigma)
     announce_bl_departures(investable_universe_names(pe.sets, imsk), String[], fdrops,
                            isnothing(blp))
     # The expansion, onto the caller's own universe. Everything the lift produced is on the
@@ -660,7 +691,8 @@ function prior(pe::FactorBlackLittermanPrior, X::MatNum, F::MatNum,
     return LowOrderPrior(; X = posterior_X, o_X = scenario_window(n, X), mu = mu,
                          sigma = sigma, chol = chol, w = f_prior.w, ens = f_prior.ens,
                          eoc = f_prior.eoc, kld = f_prior.kld, ow = f_prior.ow, rr = rr,
-                         f_pr = f_pr, horizon = f_prior.horizon)
+                         f_pr = f_pr, horizon = f_prior.horizon,
+                         one_period_sigma = expand_moment(one_period_sigma, imsk))
 end
 function factor_residual_config(pe::FactorBlackLittermanPrior)
     return ResidualBlockConfiguration(pe.ve,

@@ -2130,6 +2130,38 @@ function set_row_key(re::Regression, idx::Option{<:VecInt},
                       ts = ts)
 end
 """
+    kept_row_positions(rows::Nothing, pos::Option{<:VecInt})
+    kept_row_positions(rows::VecInt, pos::Nothing)
+    kept_row_positions(rows::VecInt, pos::VecInt)
+
+Return the observation of each position among the kept rows.
+
+Kept row `k` is observation `rows[k]`. When `rows` is `nothing`, the fit kept every observation, so the positions are the observations. When `pos` is `nothing`, there is nothing to map.
+
+# Arguments
+
+  - `rows`: The kept observations, or `nothing` when the fit kept every observation.
+  - `pos`: The positions among the kept rows, or `nothing`.
+
+# Returns
+
+  - `idx::Option{<:VecInt}`: `rows[pos]`, `pos` itself when `rows` is `nothing`, or `nothing` when `pos` is `nothing`.
+
+# Related
+
+  - [`map_row_positions`](@ref)
+  - [`buffer_kept_rows`](@ref)
+"""
+function kept_row_positions(::Nothing, pos::Option{<:VecInt})
+    return pos
+end
+function kept_row_positions(::VecInt, ::Nothing)
+    return nothing
+end
+function kept_row_positions(rows::VecInt, pos::VecInt)
+    return rows[pos]
+end
+"""
     regression(re::Regression, args...)
 
 Return the regression result unchanged.

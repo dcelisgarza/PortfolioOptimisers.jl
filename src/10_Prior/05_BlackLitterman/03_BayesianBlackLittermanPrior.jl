@@ -30,6 +30,7 @@ $(DocStringExtensions.FIELDS)
         rf::TD{<:Number} = 0.0,
         tau::TD_Option{<:Number} = nothing,
         horizon_lift::AbstractHorizonLift = CompoundedHorizonLift(),
+        view_period::AbstractViewPeriod = OnePeriodViews(),
         cache::Option{<:AbstractPartialFitState} = nothing,
         x_src::Option{<:AbstractReturnsSource} = nothing
     ) -> BayesianBlackLittermanPrior
@@ -47,6 +48,18 @@ The estimator applies the views to the **factors**, and the views reach the asse
 Both blocks are posterior, so the returned prior result is **internally consistent**: `mu == rr.M * f_pr.mu + rr.b + rf` holds when `horizon` is `nothing`. At the default `rf = 0.0`, this is the plain identity. On a `250 × 5` sample over three factors at `rf = 0.03`, the largest difference between the two sides is `1.4e-17`. [`FactorBlackLittermanPrior`](@ref) satisfies the identity too, for the same reason. The other two members do not. See the warnings on [`BlackLittermanPrior`](@ref) and [`AugmentedBlackLittermanPrior`](@ref).
 
 With a `horizon`, the projection is the lift that `horizon_lift` states.
+
+## The period of the views
+
+When the wrapped prior has a `horizon`, `view_period` states the period of the views and of `rf`. [`OnePeriodViews`](@ref), the default, updates the one-period image of the factor moments, and the posterior factor moments then compound to the horizon. [`HorizonViews`](@ref) updates the factor moments over the horizon.
+
+The posterior factor covariance is the covariance of the factor returns. Each period takes a new draw from it, and it compounds as a covariance of returns does. The moments over the horizon are right under that meaning alone. Under one draw that holds for the whole horizon, the covariance over the horizon is much larger than the one of this prior. The other three members keep the error of the mean apart, see [`compounded_posterior`](@ref).
+
+!!! warning
+
+    The update weighs the view uncertainty against the covariance of the factor returns, which holds no `tau`. In this member alone, `tau` then moves the posterior mean under the default view uncertainty. The default `tau` is `1/T` for each `view_period`, and not `horizon/T` as in the other three members.
+
+    The view uncertainty and the covariance of the factor returns then grow with the horizon at one rate. The posterior of an opinion over the horizon is then close to the posterior of the same opinion over one period. The gap grows with the horizon, because the update is linear and compounding is not. [`OnePeriodViews`](@ref) is the exact form for an opinion over one period.
 
 !!! warning
 
@@ -203,6 +216,7 @@ BayesianBlackLittermanPrior
             rf ┼ Float64: 0.0
            tau ┼ nothing
   horizon_lift ┼ CompoundedHorizonLift()
+   view_period ┼ OnePeriodViews()
          x_src ┴ nothing
 ```
 
@@ -271,6 +285,10 @@ This prior has no exact incremental recursion, and it takes the online step by a
     """
     horizon_lift
     """
+    $(field_dict[:view_period])
+    """
+    view_period
+    """
     $(field_dict[:pfcache])
     """
     @fprop @vprop cache
@@ -287,6 +305,7 @@ This prior has no exact incremental recursion, and it takes the online step by a
                                          constant::AbstractConstantViewRule,
                                          rf::TD{<:Number}, tau::TD_Option{<:Number},
                                          horizon_lift::AbstractHorizonLift,
+                                         view_period::AbstractViewPeriod,
                                          cache::Option{<:AbstractPartialFitState},
                                          x_src::Option{<:AbstractReturnsSource})
         assert_returns_source(x_src, DATA_RETURNS_SOURCES, :BayesianBlackLittermanPrior)
@@ -294,15 +313,24 @@ This prior has no exact incremental recursion, and it takes the online step by a
         assert_bl(views, sets, views_conf, constant, tau)
         assert_time_dependent_substitution(BayesianBlackLittermanPrior,
                                            (; pe, f_mp, mp, views, sets, views_conf,
-                                            constant, rf, tau, horizon_lift, cache, x_src),
+                                            constant, rf, tau, horizon_lift, view_period,
+                                            cache, x_src),
                                            time_dependent_field_defaults(BayesianBlackLittermanPrior))
         return new{typeof(pe), typeof(f_mp), typeof(mp), typeof(views), typeof(sets),
                    typeof(views_conf), typeof(constant), typeof(rf), typeof(tau),
-                   typeof(horizon_lift), typeof(cache), typeof(x_src)}(pe, f_mp, mp, views,
-                                                                       sets, views_conf,
-                                                                       constant, rf, tau,
-                                                                       horizon_lift, cache,
-                                                                       x_src)
+                   typeof(horizon_lift), typeof(view_period), typeof(cache), typeof(x_src)}(pe,
+                                                                                            f_mp,
+                                                                                            mp,
+                                                                                            views,
+                                                                                            sets,
+                                                                                            views_conf,
+                                                                                            constant,
+                                                                                            rf,
+                                                                                            tau,
+                                                                                            horizon_lift,
+                                                                                            view_period,
+                                                                                            cache,
+                                                                                            x_src)
     end
 end
 function BayesianBlackLittermanPrior(;
@@ -318,10 +346,11 @@ function BayesianBlackLittermanPrior(;
                                      rf::TD{<:Number} = 0.0,
                                      tau::TD_Option{<:Number} = nothing,
                                      horizon_lift::AbstractHorizonLift = CompoundedHorizonLift(),
+                                     view_period::AbstractViewPeriod = OnePeriodViews(),
                                      cache::Option{<:AbstractPartialFitState} = nothing,
                                      x_src::Option{<:AbstractReturnsSource} = nothing)::BayesianBlackLittermanPrior
     return BayesianBlackLittermanPrior(pe, f_mp, mp, views, sets, views_conf, constant, rf,
-                                       tau, horizon_lift, cache, x_src)
+                                       tau, horizon_lift, view_period, cache, x_src)
 end
 function time_dependent_field_defaults(::Type{<:BayesianBlackLittermanPrior})::NamedTuple
     return (; views = NoDefault(), sets = NoDefault(), rf = 0.0)
@@ -339,7 +368,7 @@ The state in `cache` changes at each step of an incremental fit, and it is not p
 
 # Returns
 
-  - `fields::Tuple`: The field names to render, which is `(:pe, :f_mp, :mp, :views, :sets, :views_conf, :constant, :rf, :tau, :horizon_lift, :x_src)`.
+  - `fields::Tuple`: The field names to render, which is `(:pe, :f_mp, :mp, :views, :sets, :views_conf, :constant, :rf, :tau, :horizon_lift, :view_period, :x_src)`.
 
 # Related
 
@@ -349,7 +378,7 @@ The state in `cache` changes at each step of an incremental fit, and it is not p
 """
 function show_fields(::BayesianBlackLittermanPrior)
     return (:pe, :f_mp, :mp, :views, :sets, :views_conf, :constant, :rf, :tau,
-            :horizon_lift, :x_src)
+            :horizon_lift, :view_period, :x_src)
 end
 # Expose `:me` and `:ce` from the embedded prior estimator `pe` for transparent access
 # (see [`@forward_properties`](@ref)).
@@ -440,17 +469,17 @@ The estimator checks the width of ``\\mathbf{P}``. A precomputed [`BlackLitterma
  3. Fit the wrapped prior `pe.pe` on `(X, F)`. The result is `prior_result`. [`bbl_posterior`](@ref) does the rest of this step and steps 4 to 16. So the refit of [`scenario_prior`](@ref) under new scenario weights uses the same code to blend the views into the refit `prior_result`. When `prior_result` prices no asset, see [`prices_no_asset`](@ref), no view applies. Return `prior_result` through [`forward_prior`](@ref) with `chol = nothing`, the `NaN` estimate of the wrapped prior. Otherwise, check that `prior_result` carries a regression with [`assert_prior_regression`](@ref).
  4. Find the Investable Mask with [`investable_mask`](@ref), and view the fitted prior at the mask with [`investable_prior`](@ref). This step uses the mask alone, not [`investable_views`](@ref). The views apply to the factors, so this member needs no Non-Investable Axis and reads no asset universe.
  5. Read `posterior_X`, `f_pr` and `rr` from the *reduced* prior. Refuse an `rr` that states a re-based Factor Family through [`has_family_rebasis`](@ref). Cut the factor moments of `f_pr` and the loadings to the ready factors of [`ready_factor_mask`](@ref). A [`FactorPrior`](@ref) over a factor prior that states no moment for some factors gives `NaN` at each asset that loads on them. The investable assets thus load on the ready factors alone. [`bl_ready_preroll`](@ref) drops a view that reads a factor that is not ready, and the fit reports the drop once.
- 6. Make the views and their uncertainty with [`bl_ready_preroll`](@ref), over the **factor** prior covariance and the count of the factor mean from [`moment_observation_count`](@ref). Read `P`, `Q` and `omega` from the result with [`bl_view_block`](@ref). The axis is `:tfkey`, because these views apply to the factors. A view set with no row left gives a `0 × K` block. The steps below then give the moments of the factor model of this member, and these are *not* the moments of the wrapped prior. See the note under `bl_view_block`.
+ 6. Make the views and their uncertainty with [`bl_ready_preroll`](@ref), over the **factor** prior covariance and the count of the factor mean from [`moment_observation_count`](@ref). The covariance describes the period of `pe.view_period`, see [`view_prior`](@ref). Read `P`, `Q` and `omega` from the result with [`bl_view_block`](@ref). The axis is `:tfkey`, because these views apply to the factors. A view set with no row left gives a `0 × K` block. The steps below then give the moments of the factor model of this member, and these are *not* the moments of the wrapped prior. See the note under `bl_view_block`.
  7. Move the views on constant factors alone into the factor mean with [`constant_view_update`](@ref), under the rule `pe.constant`. Take the constant factors out of the update with [`moving_factor_view`](@ref). A factor of zero variance has no precision, and its mean is known. Build the posterior factor precision ``\\mathbf{H}`` as `sigma_hat`.
  8. Solve `sigma_hat` against the sum of the two precision-weighted means. The result is `mu_hat`, the posterior factor mean ``\\bar{\\boldsymbol{\\Pi}}_f`` of the factors that step 7 keeps.
- 9. Invert `sigma_hat` for the posterior factor covariance ``\\bar{\\mathbf{\\Sigma}}_f``. Build the posterior asset covariance `posterior_sigma` from it, the loadings and the covariance of the reduced prior, in the form with no inverse of `prior_sigma`. Build the posterior asset mean from the loadings and `mu_hat`, and add `rr.b`. When `prior_result` has a `horizon`, do this step over the period that `pe.horizon_lift` states, with the parts that [`lift_part`](@ref) picks.
+ 9. Invert `sigma_hat` for the posterior factor covariance ``\\bar{\\mathbf{\\Sigma}}_f``. Build the posterior asset covariance `posterior_sigma` from it, the loadings and the covariance of the reduced prior, in the form with no inverse of `prior_sigma`. Build the posterior asset mean from the loadings and `mu_hat`, and add `rr.b`. [`restore_constant_factors`](@ref) puts the constant factors back into the factor pair, with the mean of step 7 and a zero variance. When `prior_result` has a `horizon`, take the factor pair to it with [`compounded_moments`](@ref). Do this step over the period that `pe.horizon_lift` states, with the parts that [`lift_part`](@ref) picks. A rate over one period joins `rr.b`, see [`view_period_rate`](@ref).
 10. Process `posterior_sigma` in place with [`sample_matrix_processing!`](@ref), under `pe.mp`, `posterior_X` and the count of the covariance of the prior from [`moment_observation_count`](@ref). This step comes after the mean of step 9, so `pe.mp` does not change the mean.
-11. Take the two moments to the horizon of `prior_result` with [`repaired_compounded_moments`](@ref), which repairs the covariance under `pe.mp`, and add `pe.rf` to the mean with [`apply_rf`](@ref). This is the one site that adds the rate.
-12. Put the constant factors back into the pair of steps 8 and 9 with [`restore_constant_factors`](@ref), with the mean of step 7 and a zero variance. Process the covariance in place under `pe.f_mp`, the columns of `F` at the ready factors and the count of the factor covariance. Write the posterior factor pair back onto the whole factor axis with [`expand_moment`](@ref), with `NaN` at each factor that is not ready.
+11. Take the two moments to the horizon of `prior_result` with [`repaired_compounded_moments`](@ref), which repairs the covariance under `pe.mp`. Add `pe.rf` to the mean with [`apply_rf`](@ref), when step 9 did not add it.
+12. Process the covariance in place under `pe.f_mp`, the columns of `F` at the ready factors and the count of the factor covariance. Write the posterior factor pair back onto the whole factor axis with [`expand_moment`](@ref), with `NaN` at each factor that is not ready.
 13. Forward the factor block with [`forward_prior`](@ref). Replace `mu` and `sigma` with the posterior factor pair, and drop `chol`. Do not expand the block, because the reduction did not change the factor axis.
 14. Announce the departures once with [`announce_bl_departures`](@ref). [`investable_universe_names`](@ref) gives their names.
 15. Write both asset posteriors back onto the full asset universe with [`expand_moment`](@ref). A non-investable asset then carries `NaN` in `mu` and on the diagonal of `sigma`.
-16. Forward all of `prior_result` with [`forward_prior`](@ref). Replace `mu` and `sigma` with the expanded asset pair, drop `chol`, and replace `f_pr` with the block of step 13.
+16. Forward all of `prior_result` with [`forward_prior`](@ref). Replace `mu` and `sigma` with the expanded asset pair, state `one_period_sigma` with [`bbl_one_period_covariance`](@ref), drop `chol`, and replace `f_pr` with the block of step 13.
 
 # Arguments
 
@@ -599,17 +628,24 @@ function bbl_posterior(pe::BayesianBlackLittermanPrior, prior_result::AbstractPr
     # the others alone, which the investable cut above keeps. Their loadings on the other
     # factors are zero, so the update runs over the ready factors, and a view that reads
     # another factor is dropped (#2598).
-    rdy, fmsk, rfpr = ready_factor_view(f_pr)
+    # The views describe the period that `pe.view_period` states, so the update reads the
+    # factor moments over that period, and `k_h` takes the posterior to the horizon (#3265).
+    horizon = prior_result.horizon
+    k_h = horizon_exponent(pe.view_period, horizon)
+    vf_pr = view_prior(k_h, f_pr)
+    rdy, fmsk, rfpr = ready_factor_view(vf_pr)
     f_mu, f_sigma = rfpr.mu, rfpr.sigma
     # `pe.sets` goes through unreduced and unminted: the views resolve against `tfkey`, and
     # the reduction took asset columns, which that universe does not describe. `fdrops`
     # takes the rows that a factor with no moment drops, and no row for a departed asset.
     # The default `tau` is one over the count of the factor mean, which the factor prior
-    # states, and not one over the rows of `F` (#1893).
+    # states, and not one over the rows of `F` (#1893). The update weighs a view against the
+    # covariance of the returns, which grows with the horizon as the view uncertainty does, so
+    # the count does not read the horizon.
     fdrops = String[]
-    blp = bl_ready_preroll(pe.views, pe.sets, pe.views_conf, f_pr.sigma, pe.tau,
-                           moment_observation_count(f_pr, 1), eltype(posterior_X), strict,
-                           rdy; fdrops = fdrops)
+    T = moment_observation_count(f_pr, 1)
+    blp = bl_ready_preroll(pe.views, pe.sets, pe.views_conf, vf_pr.sigma, pe.tau, T,
+                           eltype(posterior_X), strict, rdy; fdrops = fdrops)
     # A view set with no row left takes an empty block rather than the prior pair, and this
     # is the one member where that is the *right* answer rather than a stacking convenience.
     # The update below is a precision sum — `sigma_hat = inv(f_sigma) + P'Ω⁻¹P` — so a
@@ -631,24 +667,31 @@ function bbl_posterior(pe::BayesianBlackLittermanPrior, prior_result::AbstractPr
     # The update inverts the covariance of the factors, and a constant factor has none to
     # invert (#2869). Its mean is known, so it moves to the constants of the two equations.
     # The intercepts describe one period, and `lift_residual` states them on the scale on which
-    # this member adds them to the factor means.
-    hl, horizon = pe.horizon_lift, prior_result.horizon
-    Mr, br = reduce_columns(rr.M, fmsk), lift_residual(hl, horizon, rr.b)
+    # this member adds them to the factor means. `pe.rf` describes the period of the views, so
+    # over one period it joins the intercepts, and the asset moments compound with it.
+    hl = pe.horizon_lift
+    b_rf, h_rf = view_period_rate(k_h, pe.rf)
+    Mr, br = reduce_columns(rr.M, fmsk), lift_residual(hl, horizon, apply_rf(b_rf, rr.b))
     v_mu, v_sigma, P, Q, M, b = moving_factor_view(mv, f_mu, f_sigma, P, Q, Mr, br)
     sigma_hat = v_sigma \ LinearAlgebra.I + transpose(P) * (omega \ P)
     mu_hat = sigma_hat \ (v_sigma \ v_mu + transpose(P) * (omega \ Q))
     f_posterior_sigma = sigma_hat \ LinearAlgebra.I
     r_mu, r_sigma = restore_constant_factors(mv, f_mu, mu_hat, f_posterior_sigma)
+    r_mu, r_sigma = compounded_moments(r_mu, r_sigma, k_h)
     # The closed form of the predictive moments inverts no asset covariance, which has no
     # inverse over a constant asset (#2975).
     k = one_period_exponent(hl, horizon)
-    M, b = lift_part(k, M, Mr), lift_part(k, b, br)
-    lift_mu = lift_part(k, mu_hat, r_mu)
+    M, b = lift_part(horizon, M, Mr), lift_part(horizon, b, br)
+    lift_mu = lift_part(horizon, mu_hat, r_mu)
     lift_sigma = compounded_covariance(lift_mu, lift_mu,
-                                       lift_part(k, f_posterior_sigma, r_sigma), k)
+                                       lift_part(horizon, f_posterior_sigma, r_sigma), k)
     posterior_sigma = compounded_covariance(vpr.mu, vpr.mu, vpr.sigma, k) +
                       M * lift_sigma * transpose(M)
     posterior_mu = M * compounded_mean(lift_mu, k) + b
+    one_period_sigma = bbl_one_period_covariance(stated_one_period_covariance(vpr), pe.mp,
+                                                 horizon, Mr, r_mu, r_sigma, posterior_X,
+                                                 moment_observation_count(prior_result, 2);
+                                                 nx = asset_names_at(nx, imsk), kwargs...)
     # The mean reads the unprocessed covariance, as in the other three members, so `pe.mp`
     # changes the covariance alone and `mu == rr.M * f_pr.mu + rr.b + rf` holds under it
     # with no horizon.
@@ -661,10 +704,11 @@ function bbl_posterior(pe::BayesianBlackLittermanPrior, prior_result::AbstractPr
                                                                                  horizon),
                                                                 pe.mp, posterior_mu,
                                                                 posterior_sigma)
-    # `pe.rf` is applied here and only here (see [`apply_rf`](@ref)): once, on the asset
-    # expected returns this estimator returns. The wrapped prior's moments are used as they
-    # stand, so a rate that prior applied internally is left alone.
-    posterior_mu = apply_rf(pe.rf, posterior_mu)
+    # `pe.rf` is applied once (see [`apply_rf`](@ref)): here, on the asset expected returns
+    # this estimator returns, or beside the intercepts when it describes one period of a
+    # horizon. The wrapped prior's moments are used as they stand, so a rate that prior
+    # applied internally is left alone.
+    posterior_mu = apply_rf(h_rf, posterior_mu)
     # The views land on the *factors*, so `mu_hat` and `sigma_hat` are the posterior factor
     # moments — `sigma_hat` is a precision (`inv(f_sigma) + P'Ω⁻¹P`), so the covariance is its
     # inverse. Reporting them rather than the prior ones is what makes this prior result
@@ -683,7 +727,8 @@ function bbl_posterior(pe::BayesianBlackLittermanPrior, prior_result::AbstractPr
     # `chol` is the factor block's only drop — `f_posterior_sigma` supersedes the covariance it
     # factorises. The views do not touch the observation axis, so the factor prior's `w` and
     # that weighting's diagnostics forward untouched (ADR 0046).
-    posterior_fpr = forward_prior(f_pr; mu = r_mu, sigma = r_sigma, chol = nothing)
+    posterior_fpr = forward_prior(f_pr; mu = r_mu, sigma = r_sigma, chol = nothing,
+                                  one_period_sigma = nothing)
     announce_bl_departures(investable_universe_names(pe.sets, imsk), String[], fdrops,
                            isnothing(blp))
     # The expansion, onto the caller's own universe: a prior result lives on the FULL asset
@@ -700,19 +745,71 @@ function bbl_posterior(pe::BayesianBlackLittermanPrior, prior_result::AbstractPr
     # regression is over data the views do not modify — so the factor block it projects is now
     # the posterior one.
     return forward_prior(prior_result; mu = posterior_mu, sigma = posterior_sigma,
-                         chol = nothing, f_pr = posterior_fpr)
+                         chol = nothing,
+                         one_period_sigma = expand_moment(one_period_sigma, imsk),
+                         f_pr = posterior_fpr)
 end
 """
-    lift_part(k::Nothing, moving, whole)
-    lift_part(k::Number, moving, whole)
+    bbl_one_period_covariance(one_period_sigma::Nothing, args...; kwargs...) -> Nothing
+    bbl_one_period_covariance(one_period_sigma::MatNum, mp::AbstractMatrixProcessingEstimator,
+                              horizon::Number, M::MatNum, f_mu::VecNum, f_sigma::MatNum,
+                              X::MatNum, T::Number; kwargs...) -> MatNum
 
-Picks the part of a factor model that a [`BayesianBlackLittermanPrior`](@ref) lifts onto the assets.
+Gives the covariance over one period that a [`BayesianBlackLittermanPrior`](@ref) states in `one_period_sigma`.
 
-[`moving_factor_view`](@ref) leaves out the factors that do not move, and puts their part into the intercepts. Each factor compounds to a horizon, a constant one too, so a lift over one period reads the model of every ready factor.
+The posterior covariance of this prior is the covariance of the wrapped prior plus the part of the factors. The part of the factors is new in each period, so it compounds whole. The wrapped prior can be a Black-Litterman posterior, or a factor model over one. It then holds the error of a mean, which is the same number in each period, and it states its own covariance over one period. The sum of the two parts over one period is the answer.
+
+# Algorithm
+
+ 1. Return `nothing` when the wrapped prior states no covariance over one period. The covariance over the horizon then gives the one over one period.
+ 2. Take the factor covariance to one period with [`compounded_covariance`](@ref), put it on the assets with `M`, and add the matrix of the wrapped prior.
+ 3. Process the sum with `mp`, as the posterior covariance is processed.
 
 # Arguments
 
-  - `k`: The exponent of [`one_period_exponent`](@ref), or `nothing`.
+  - `one_period_sigma`: The covariance over one period that the wrapped prior states, or `nothing`.
+  - `mp`: The matrix processing of the posterior covariance.
+  - `horizon`: The horizon of the wrapped prior.
+  - `M`: The loadings of the ready factors.
+  - `f_mu`, `f_sigma`: The posterior factor moments over the horizon.
+  - `X`: The returns that the matrix processing reads.
+  - `T`: The number of observations of the covariance.
+  - `kwargs...`: Keyword arguments of [`sample_matrix_processing!`](@ref).
+
+# Returns
+
+  - `one_period_sigma::Option{<:MatNum}`: The covariance over one period, or `nothing`.
+
+# Related
+
+  - [`bbl_posterior`](@ref)
+  - [`stated_one_period_covariance`](@ref)
+  - [`one_period_posterior`](@ref)
+"""
+function bbl_one_period_covariance(::Nothing, args...; kwargs...)
+    return nothing
+end
+function bbl_one_period_covariance(one_period_sigma::MatNum,
+                                   mp::AbstractMatrixProcessingEstimator, horizon::Number,
+                                   M::MatNum, f_mu::VecNum, f_sigma::MatNum, X::MatNum,
+                                   T::Number; kwargs...)
+    k = one_period_exponent(CompoundedHorizonLift(), horizon)
+    sigma = one_period_sigma +
+            M * compounded_covariance(f_mu, f_mu, f_sigma, k) * transpose(M)
+    sample_matrix_processing!(mp, sigma, X, T; kwargs...)
+    return sigma
+end
+"""
+    lift_part(horizon::Nothing, moving, whole)
+    lift_part(horizon::Number, moving, whole)
+
+Picks the part of a factor model that a [`BayesianBlackLittermanPrior`](@ref) lifts onto the assets.
+
+[`moving_factor_view`](@ref) leaves out the factors that do not move, and puts their part into the intercepts. Each factor compounds to a horizon, a constant one too, so a lift with a horizon reads the model of every ready factor.
+
+# Arguments
+
+  - `horizon`: The horizon of the wrapped prior result, or `nothing`.
   - `moving`: The loadings, the intercepts or a moment over the factors that move.
   - `whole`: The same part over every ready factor.
 

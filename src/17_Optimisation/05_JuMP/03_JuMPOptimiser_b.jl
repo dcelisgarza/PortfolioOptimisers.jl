@@ -689,3 +689,295 @@ function ucs_risk_measure(est::AbstractRiskJuMPOptimisationEstimator, rd, pr)
         rebuild_struct(est, (; opt = opt, r = r))
     end
 end
+"""
+    joint_period_objective(est::AbstractRiskJuMPOptimisationEstimator) -> Bool
+
+State whether the objective of a head joins its return expression and its risk expression.
+
+[`MaximumRatio`](@ref) and [`MaximumUtility`](@ref) join them. Each other objective reads one of the two expressions, and a risk budget has no objective of its own.
+
+# Related
+
+  - [`joint_period_head`](@ref)
+  - [`MaximumRatio`](@ref)
+  - [`MaximumUtility`](@ref)
+"""
+function joint_period_objective(est::AbstractRiskJuMPOptimisationEstimator)
+    return isa(est.obj, Union{MaximumRatio, MaximumUtility})
+end
+"""
+    states_risk_bound(r::AbstractRiskMeasure) -> Bool
+    states_risk_bound(r::GenericValueatRiskRange) -> Bool
+
+State whether a measure holds an upper bound, on itself or on a tail of its range.
+
+# Related
+
+  - [`joint_period_head`](@ref)
+  - [`RiskMeasureSettings`](@ref)
+"""
+function states_risk_bound(r::AbstractRiskMeasure)
+    return !isnothing(r.settings.ub)
+end
+function states_risk_bound(r::GenericValueatRiskRange)
+    return any(x -> !isnothing(x.settings.ub), (r, r.loss, r.gain))
+end
+"""
+    joint_period_head(est::AbstractRiskJuMPOptimisationEstimator, attrs::ResolvedJuMPOptimiser,
+                      rd::Option{<:ReturnsResult}) -> Tuple
+    joint_period_head(horizon::Nothing, est, attrs, rd) -> Tuple
+    joint_period_head(horizon::Number, est, attrs, rd) -> Tuple
+
+Give each quantity that the objective of a head joins the same period.
+
+The moments of a prior with a `horizon` describe the horizon, and its scenarios describe one period. An objective can join a part that reads the moments with a part that reads the scenarios. The parts that read the moments then take them over one period. A sum of measures joins its terms, and a sum of return terms does too. [`MaximumRatio`](@ref) and [`MaximumUtility`](@ref) also join the risk with the return.
+
+A bound of a term stands alone, so it keeps the moments over the horizon. The function moves such a bound to a second term, which is not in the objective.
+
+# Algorithm
+
+ 1. Read the parts of the prior that the risk and the return of the objective read, with [`prior_reads`](@ref). A term outside the objective reads nothing here.
+ 2. When [`joint_period_objective`](@ref) is `true`, join the two answers.
+ 3. Return `est` and `attrs` when no part joins the moments with the scenarios.
+ 4. Resolve each measure of the moments in the objective against [`one_period_prior`](@ref), with its uncertainty set.
+ 5. Do the same for each [`ArithmeticReturn`](@ref) in the objective.
+ 6. Add one term for each bound of the terms of steps 4 and 5, after the terms of the caller. The term holds the moments over the horizon and the bound, and it is not in the objective.
+
+# Arguments
+
+  - `horizon`: The horizon of `attrs.pr`, or `nothing`.
+  - `est`: The head, on the reduced universe.
+  - `attrs`: The resolved bundle of the head.
+  - $(arg_dict[:rd])
+
+# Returns
+
+  - `(est', attrs')::Tuple`: The head with its measures, and the bundle with its return terms. Both are the inputs when the prior has no horizon.
+
+# Related
+
+  - [`prior_reads`](@ref)
+  - [`joint_period_return`](@ref)
+  - [`joint_period_measure`](@ref)
+  - [`one_period_prior`](@ref)
+"""
+function joint_period_head(est::AbstractRiskJuMPOptimisationEstimator,
+                           attrs::ResolvedJuMPOptimiser, rd::Option{<:ReturnsResult})
+    return joint_period_head(attrs.pr.horizon, est, attrs, rd)
+end
+function joint_period_head(::Nothing, est::AbstractRiskJuMPOptimisationEstimator,
+                           attrs::ResolvedJuMPOptimiser, ::Option{<:ReturnsResult})
+    return est, attrs
+end
+function joint_period_head(horizon::Number, est::AbstractRiskJuMPOptimisationEstimator,
+                           attrs::ResolvedJuMPOptimiser, rd::Option{<:ReturnsResult})
+    rs = isa(est.r, AbstractVector) ? est.r : [unit_scale_risk_measure(est.r)]
+    risk_reads = prior_reads(filter(r -> r.settings.rke, rs))
+    ret_reads = prior_reads(est.opt.ret)
+    # The parts that the two sides of the objective read from each other.
+    joined = joint_period_objective(est) ? risk_reads .| ret_reads : (false, false)
+    scenarios = last(risk_reads) || last(joined)
+    flags = [takes_one_period(r, scenarios) for r in rs]
+    move_ret = first(ret_reads) && (last(ret_reads) || last(joined))
+    if !(any(flags) || move_ret)
+        return est, attrs
+    end
+    pr1 = one_period_prior(horizon, attrs.pr)
+    if any(flags)
+        r = joint_period_measures(est, rs, flags, rd, attrs.pr, pr1)
+        est = rebuild_struct(est, (; r = r))
+    end
+    if move_ret
+        ret = joint_period_returns(est.opt.ret, attrs.ret, rd, attrs.pr, pr1)
+        attrs = rebuild_struct(attrs, (; ret = ret))
+    end
+    return est, attrs
+end
+"""
+    takes_one_period(r::AbstractRiskMeasure, scenarios::Bool) -> Bool
+
+State whether a measure of a head takes its moments over one period.
+
+A measure of the moments takes them over one period when it is in the objective and the objective reads the scenarios. A composite can read both parts by itself, and it then does so outside the objective too.
+
+# Arguments
+
+  - $(arg_dict[:r])
+  - `scenarios`: Whether the objective reads the scenarios.
+
+# Related
+
+  - [`joint_period_head`](@ref)
+  - [`prior_reads`](@ref)
+"""
+function takes_one_period(r::AbstractRiskMeasure, scenarios::Bool)
+    moments, own = prior_reads(r)
+    return moments && (own || (scenarios && r.settings.rke))
+end
+"""
+    joint_period_measures(est::AbstractRiskJuMPOptimisationEstimator, rs::VecRM, flags::AbstractVector{Bool},
+                          rd::Option{<:ReturnsResult}, pr::AbstractPriorResult,
+                          pr1::AbstractPriorResult) -> RM_VecRM
+
+Resolve the marked measures of a head over one period, and keep each bound of the moments over the horizon.
+
+A slot that the caller filled from `pr` takes the moment over one period, as in [`resolve_risk_inputs`](@ref). The term of a bound keeps the slot of the caller.
+
+# Arguments
+
+  - `est`: The head. The function reads its measure and its solver.
+  - `rs`: The measures of the head, as a vector.
+  - `flags`: `true` for a measure that takes its moments over one period.
+  - $(arg_dict[:rd])
+  - $(arg_dict[:pr])
+  - `pr1`: The prior over one period.
+
+# Returns
+
+  - `r'::RM_VecRM`: One measure when the head holds one and no bound needs a term. Otherwise the vector of the measures, and then the terms of the bounds.
+
+# Related
+
+  - [`joint_period_head`](@ref)
+  - [`joint_period_measure`](@ref)
+"""
+function joint_period_measures(est::AbstractRiskJuMPOptimisationEstimator, rs::VecRM,
+                               flags::AbstractVector{Bool}, rd::Option{<:ReturnsResult},
+                               pr::AbstractPriorResult, pr1::AbstractPriorResult)
+    terms = AbstractRiskMeasure[]
+    bounds = AbstractRiskMeasure[]
+    for (r, flag) in zip(rs, flags)
+        if !flag
+            push!(terms, r)
+            continue
+        end
+        r1 = resolve_ucs_measure(release_moments(r, pr), pr1, est.opt.slv, rd)
+        if last(prior_reads(r)) || !states_risk_bound(r)
+            push!(terms, r1)
+        else
+            push!(terms, no_bounds_risk_measure(r1))
+            push!(bounds, no_risk_expr_risk_measure(bound_term_measure(r)))
+        end
+    end
+    return if isempty(bounds) && !isa(est.r, AbstractVector)
+        # A model reads no scale of a lone measure, and the result holds the one of the caller.
+        rebuild_struct(only(terms), (; settings = est.r.settings))
+    else
+        vcat(terms, bounds)
+    end
+end
+"""
+    bound_term_measure(r::AbstractRiskMeasure) -> AbstractRiskMeasure
+    bound_term_measure(r::Variance) -> Variance
+
+Take away what the term over one period states already from a measure that bounds the horizon.
+
+The risk contribution rows of a [`Variance`](@ref) belong to the term over one period. This term holds no `rc`, and the model states those rows once.
+
+# Arguments
+
+  - `r`: Risk measure of the caller, with an upper bound.
+
+# Returns
+
+  - `r'::AbstractRiskMeasure`: The measure of the bound. The caller takes its risk expression away.
+
+# Related
+
+  - [`joint_period_measures`](@ref)
+  - [`no_risk_expr_risk_measure`](@ref)
+"""
+function bound_term_measure(r::AbstractRiskMeasure)
+    return r
+end
+function bound_term_measure(r::Variance)
+    return rebuild_struct(r, (; rc = nothing))
+end
+"""
+    joint_period_measure(own::AbstractRiskMeasure, r::AbstractRiskMeasure) -> AbstractRiskMeasure
+    joint_period_measure(own::AbstractRiskMeasure, r::VecRM) -> AbstractRiskMeasure
+    joint_period_measure(own::VecRM, r::VecRM) -> VecRM
+
+Give the measures that a result reports, from the measures of its model.
+
+[`joint_period_head`](@ref) can add a term for the bound of a measure. The value of a vector of measures is the sum of each entry, so a result without this step counts such a measure two times. The function drops the added terms, and gives each measure that lost its bound the settings of the caller.
+
+# Arguments
+
+  - `own`: The measures that the caller gave to the head.
+  - `r`: The measures of the model.
+
+# Returns
+
+  - `r'::RM_VecRM`: The measures of the result, one for each measure of the caller.
+
+# Related
+
+  - [`joint_period_head`](@ref)
+"""
+function joint_period_measure(::AbstractRiskMeasure, r::AbstractRiskMeasure)
+    return r
+end
+function joint_period_measure(own::AbstractRiskMeasure, r::VecRM)
+    return rebuild_struct(first(r), (; settings = own.settings))
+end
+function joint_period_measure(own::VecRM, r::VecRM)
+    return if length(own) == length(r)
+        r
+    else
+        [rebuild_struct(ri, (; settings = owni.settings)) for (owni, ri) in zip(own, r)]
+    end
+end
+"""
+    joint_period_returns(ret::JRE_VecJRE, reth::JRE_VecJRE, rd::Option{<:ReturnsResult},
+                         pr::AbstractPriorResult, pr1::AbstractPriorResult) -> JRE_VecJRE
+
+Resolve the arithmetic return terms of an objective over one period, and keep each bound over the horizon.
+
+# Arguments
+
+  - `ret`: The return terms of the head.
+  - `reth`: The same terms, resolved over the horizon.
+  - $(arg_dict[:rd])
+  - $(arg_dict[:pr])
+  - `pr1`: The prior over one period.
+
+# Returns
+
+  - `ret'::JRE_VecJRE`: One term when the head holds one and it has no bound. Otherwise the vector of the terms, and then the terms of the bounds.
+
+# Related
+
+  - [`joint_period_head`](@ref)
+  - [`joint_period_return`](@ref)
+"""
+function joint_period_returns(ret::AbstractJuMPReturnsEstimator,
+                              reth::AbstractJuMPReturnsEstimator,
+                              rd::Option{<:ReturnsResult}, pr::AbstractPriorResult,
+                              pr1::AbstractPriorResult)
+    terms = joint_period_returns([unit_scale_returns_estimator(ret)],
+                                 [unit_scale_returns_estimator(reth)], rd, pr, pr1)
+    # A model reads no scale of a lone term, and the result holds the one of the caller.
+    return if length(terms) == 1
+        rebuild_struct(only(terms), (; settings = ret.settings))
+    else
+        terms
+    end
+end
+function joint_period_returns(rets::VecJRE, reths::VecJRE, rd::Option{<:ReturnsResult},
+                              pr::AbstractPriorResult, pr1::AbstractPriorResult)
+    terms = AbstractJuMPReturnsEstimator[]
+    bounds = AbstractJuMPReturnsEstimator[]
+    for (ret, reth) in zip(rets, reths)
+        if !(ret.settings.rte && first(prior_reads(ret)))
+            push!(terms, reth)
+            continue
+        end
+        ret1 = joint_period_return(ucs_returns_estimator(ret, rd, pr1), pr, pr1)
+        push!(terms, no_bounds_returns_estimator(ret1))
+        if !isnothing(ret.settings.lb)
+            push!(bounds, no_return_expr_returns_estimator(reth))
+        end
+    end
+    return vcat(terms, bounds)
+end
