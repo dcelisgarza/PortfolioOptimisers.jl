@@ -290,7 +290,7 @@ function infinite_range_limit(r::AbstractRangeRiskMeasure, x::VecNum, v::Number)
     b = gain(-s)
     #! The signs inside one tail can cancel, as `-Inf` and `Inf` do at the level one. The tail is
     #! then only rounding, so the scale comes from the tails of the sizes. See issue #3258.
-    m = -abs.(s)
+    m = .-abs.(s)
     lim = budget_rounding(length(x), v, x, sel(w_loss, x), sel(w_gain, x))
     if abs(a + b) > lim * (abs(loss(m)) + abs(gain(m)))
         return oftype(v, copysign(Inf, a + b))
