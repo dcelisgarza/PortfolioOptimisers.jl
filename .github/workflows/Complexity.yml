@@ -24,7 +24,6 @@ on:
       - map-*
       - dev-*
       - agents/**
-    tags: ["*"]
   workflow_dispatch:
   pull_request:
 

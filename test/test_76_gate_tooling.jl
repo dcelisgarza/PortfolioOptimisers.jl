@@ -2227,6 +2227,17 @@ end
         ST = SweepTriageSeam
         @test occursin("(" * join(prefixes, '|') * ")-", ST.AFTER_TARGET.pattern)
     end
+    @testset "a release tag runs Docs alone" begin
+        #=
+        A tag names a commit of `main`, where each push workflow ran already. The second runs held
+        the machines, and the tag of the next release waited for them (#3296).
+        =#
+        root = joinpath(@__DIR__, "..", ".github", "workflows")
+        tagged = [file
+                  for file in readdir(root)
+                  if occursin(r"^ +tags(-ignore)?:"m, read(joinpath(root, file), String))]
+        @test tagged == ["Docs.yml"]
+    end
     @testset "lands_on.sh refuses a sweep ticket on its own branch when main has no file" begin
         #=
         A sweep sub-issue starts its branch from `main` (#2772), so `main` must have the file that

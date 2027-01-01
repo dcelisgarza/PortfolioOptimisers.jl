@@ -14,7 +14,6 @@ on:
       - map-*
       - dev-*
       - agents/**
-    tags: ["*"]
   pull_request:
 
 concurrency:
