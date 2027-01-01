@@ -1194,8 +1194,11 @@ function cross_sectional_moment_prior(pe::CrossSectionalFactorPrior,
     # factor moments. The lift reads the moments over the period of `horizon_lift` (#3249).
     hl, horizon = pe.horizon_lift, f_pr.horizon
     kh = horizon_exponent(hl, horizon)
+    # The lift compounds what it reads, so it takes the root of the covariance over the
+    # horizon, and not the covariance over one period that a posterior states.
     f_pr1, f_prl = try
-        one_period_factor_moments(f_pr, horizon), one_period_factor_moments(f_pr, kh)
+        one_period_factor_moments(f_pr, horizon),
+        one_period_factor_moments(rebuild_struct(f_pr, (; one_period_sigma = nothing)), kh)
     catch err
         return cross_sectional_no_asset_prior(err, @log_id(), f_pr, Xs, oX)
     end
@@ -1234,25 +1237,28 @@ function cross_sectional_moment_prior(pe::CrossSectionalFactorPrior,
     # count of that covariance (#1893). A block with no square root, such as an indefinite
     # one, gives the `NaN` estimate with its cause, as a scatter that cannot fit does
     # (#2739).
-    lift, (fac_mu, fac_sigma) = try
+    lift, (fac_mu, fac_sigma), (one_period_sigma, fac_one_period_sigma) = try
         lift1 = cross_sectional_lift(pe.srep, pe.mp, L, f_mu, f_prl.sigma,
                                      lift_residual(hl, horizon, csfm.esigma), idx, Xs,
                                      something(f_pr.eoc[2], prior_row_count(f_pr));
                                      mtx_sqrt = pe.mtx_sqrt, kwargs...)
         cross_sectional_compounded_lift(kh, pe.mp, pe.mtx_sqrt,
                                         lift1.mu + lift_residual(hl, horizon, rr.b), lift1,
-                                        idx), compounded_moments(ex.mu, ex.sigma, kh)
+                                        idx), compounded_moments(ex.mu, ex.sigma, kh),
+        cross_sectional_one_period(f_pr.one_period_sigma, pe, csfm, f_pr1, L, idx, Xs;
+                                   kwargs...)
     catch err
         return cross_sectional_no_asset_prior(err, @log_id(), f_pr, Xs, oX)
     end
     fX = something(csfm.fr, cross_sectional_factor_returns(csfm))
     fac = LowOrderPrior(; X = fX[rs, :], mu = fac_mu, sigma = fac_sigma, w = f_pr.w,
                         ens = f_pr.ens, eoc = f_pr.eoc, kld = f_pr.kld, ow = f_pr.ow,
-                        pc = f_pr.pc, horizon = horizon)
+                        pc = f_pr.pc, horizon = horizon,
+                        one_period_sigma = fac_one_period_sigma)
     return LowOrderPrior(; X = Xs, o_X = oX, mu = lift.mu, sigma = lift.sigma,
                          chol = lift.chol, w = f_pr.w, ens = f_pr.ens, eoc = f_pr.eoc,
                          kld = f_pr.kld, ow = f_pr.ow, rr = rr, f_pr = fac,
-                         horizon = horizon)
+                         horizon = horizon, one_period_sigma = one_period_sigma)
 end
 """
     cross_sectional_stored_cache(csfm::CrossSectionalFactorModel, cache_reg::Bool,

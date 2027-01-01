@@ -439,7 +439,7 @@ The shift is linear in ``r_f``, and it depends on the views through ``\\mathbf{G
  5. Regress `Xi` on `F` under `pe.re` with [`factor_determined_fit`](@ref), as [`FactorPrior`](@ref) does. The results are the regression result `rr` and the reconstructed returns `posterior_X`, at the assets whose moments the factor moments determine. When the regression cannot fit the window, or when it determines no asset, return [`factor_no_asset_prior`](@ref) of `f_prior` and the oriented `X`. Otherwise take the factor moments to the period of the views with [`view_prior`](@ref). Cut `prior_mu`, `prior_sigma` and the loadings to the ready factors of [`ready_factor_mask`](@ref). [`bl_ready_preroll`](@ref) drops a view that reads a factor that is not ready, and the fit reports the drop once.
  6. Make the views and their uncertainty with [`bl_ready_preroll`](@ref), over `prior_sigma` and the count of the factor mean from [`view_mean_count`](@ref). The result is `blp`. The axis is `:tfkey`, so a departed asset drops no view row. The list `fdrops` takes each row that a factor with no moment drops.
  7. Put the prior mean on the total-return scale of the views. The result is `prior_total_mu`. When `pe.l` is set, it is the equilibrium mean of [`equilibrium_mu`](@ref) plus `pe.rf` from [`apply_rf`](@ref). The equilibrium mean is a risk premium, and it reads `pe.w` sliced to the reduced axis by [`investable_weights_view`](@ref). When `pe.l` is `nothing`, it is `prior_mu`, which is on that scale already.
- 8. Move the views on constant factors alone into that mean with [`constant_view_update`](@ref), under the rule `pe.constant`. Run the master equations over the other views with [`vanilla_posteriors`](@ref). The result is the posterior factor pair. When no view row is left, it gives back `prior_total_mu` and the factor prior covariance. Take the pair to the horizon of the factor prior with [`compounded_posterior`](@ref). Step 10 lifts them as it lifts a posterior pair.
+ 8. Move the views on constant factors alone into that mean with [`constant_view_update`](@ref), under the rule `pe.constant`. Run the master equations over the other views with [`vanilla_posteriors`](@ref). The result is the posterior factor pair. When no view row is left, it gives back `prior_total_mu` and the factor prior covariance. Take the pair to the horizon of the factor prior with [`compounded_posterior`](@ref). The covariance over one period goes into `one_period_sigma`, see [`one_period_posterior`](@ref). A second [`factor_lift`](@ref) takes that covariance to the assets. Step 10 lifts them as it lifts a posterior pair.
  9. Process the posterior factor covariance in place with [`sample_matrix_processing!`](@ref) under `pe.f_mp`. It reads the columns of `F` at the ready factors and the count of the factor covariance from [`moment_observation_count`](@ref). Write the posterior factor pair back onto the whole factor axis with [`expand_moment`](@ref), with `NaN` at each factor that is not ready.
 10. Lift the posterior factor pair onto the reduced assets with [`factor_lift`](@ref), with the same count. The results are `mu`, `sigma`, `chol`, `esigma`, `edof` and `ediv`. [`FactorPrior`](@ref) applies the same lift, to different factor moments. The lift adds the residual block when `pe.rsd` is `true`. It takes the square root of the posterior factor covariance for `chol` under `pe.mtx_sqrt`, and it processes `sigma` under `pe.mp`. When the residual variances of the lift cannot fit the window, the lift warns and returns `nothing`. Return [`factor_no_asset_prior`](@ref) of `f_prior` and the oriented `X` then, as in step 5.
 11. Write `esigma`, `edof` and `ediv` onto `rr` with [`set_idiosyncratic_covariance`](@ref). Under `pe.rsd = true`, the fields hold the residual variances that the lift measured and their counts. Under `pe.rsd = false`, `esigma` and `ediv` hold `nothing`, because the lift added no residual block.
@@ -601,18 +601,25 @@ function prior(pe::FactorBlackLittermanPrior, X::MatNum, F::MatNum,
                                                prior_total_mu, pe.constant, pe.sets, :tfkey;
                                                msk = rdy, strict = strict)
     f_posterior_mu, f_posterior_sigma = vanilla_posteriors(blp, prior_total_mu, prior_sigma)
+    # The error of the mean is the same number in each period, so the two parts of the
+    # covariance compound apart, and the result states the covariance over one period too.
+    process_sigma = process_covariance(k_h, investable_prior(fmsk, f_prior), prior_sigma)
+    Fr = reduce_columns(F, fmsk)
+    f_one_period_sigma = one_period_posterior(pe.f_mp, k_h, f_prior.horizon, f_posterior_mu,
+                                              process_sigma, f_posterior_sigma, Fr, T_sigma)
     f_posterior = warned_singular_fit(compounded_posterior, "FactorBlackLittermanPrior",
-                                      @log_id(), k_h, f_posterior_mu, prior_sigma,
+                                      @log_id(), k_h, f_posterior_mu, process_sigma,
                                       f_posterior_sigma)
     if isnothing(f_posterior)
         return factor_no_asset_prior(f_prior, X)
     end
     f_posterior_mu, f_posterior_sigma = f_posterior
-    sample_matrix_processing!(pe.f_mp, f_posterior_sigma, reduce_columns(F, fmsk), T_sigma)
+    sample_matrix_processing!(pe.f_mp, f_posterior_sigma, Fr, T_sigma)
     # The posterior states no moment for a factor that the prior does not state, so the
     # factor block keeps the whole factor axis, with `NaN` at that factor.
     f_posterior_mu = expand_moment(f_posterior_mu, fmsk, 1)
     f_posterior_sigma = expand_moment(f_posterior_sigma, fmsk)
+    f_one_period_sigma = expand_moment(f_one_period_sigma, fmsk)
     # Reconstruct the posteriors using the black litterman adjusted factor statistics. The lift
     # is the same one `FactorPrior` applies; only the factor moments handed to it differ. Its
     # residual variances read the observation weights of `pe.ve`, so they give the same
@@ -625,6 +632,16 @@ function prior(pe::FactorBlackLittermanPrior, X::MatNum, F::MatNum,
         return factor_no_asset_prior(f_prior, X)
     end
     (; mu, sigma, chol, esigma, edof, ediv) = lift
+    one_period_sigma = if isnothing(f_one_period_sigma)
+        nothing
+    else
+        lifted_covariance(factor_lift(pe.mp, pe.ve, pe.rsd, rr,
+                                      compounded_mean(f_posterior_mu, inv(f_prior.horizon)),
+                                      f_one_period_sigma, Xi, posterior_X,
+                                      "FactorBlackLittermanPrior", @log_id(), T_sigma;
+                                      mtx_sqrt = pe.mtx_sqrt, nx = asset_names_at(nx, imsk),
+                                      kwargs...))
+    end
     # The lift already measured the residual variances, so the block carries them instead of
     # making every consumer recompute them from the reconstruction error. Under `rsd = false`
     # the lift added no residual block and `esigma` is `nothing`, which is what the field then
@@ -642,7 +659,7 @@ function prior(pe::FactorBlackLittermanPrior, X::MatNum, F::MatNum,
     # supersedes the factor prior's covariance (see [`forward_prior`](@ref)); everything else
     # the factor prior carried — its `w` and that weighting's diagnostics — is forwarded.
     f_pr = forward_prior(f_prior; mu = f_posterior_mu, sigma = f_posterior_sigma,
-                         chol = nothing)
+                         chol = nothing, one_period_sigma = f_one_period_sigma)
     announce_bl_departures(investable_universe_names(pe.sets, imsk), String[], fdrops,
                            isnothing(blp))
     # The expansion, onto the caller's own universe. Everything the lift produced is on the
@@ -674,7 +691,8 @@ function prior(pe::FactorBlackLittermanPrior, X::MatNum, F::MatNum,
     return LowOrderPrior(; X = posterior_X, o_X = scenario_window(n, X), mu = mu,
                          sigma = sigma, chol = chol, w = f_prior.w, ens = f_prior.ens,
                          eoc = f_prior.eoc, kld = f_prior.kld, ow = f_prior.ow, rr = rr,
-                         f_pr = f_pr, horizon = f_prior.horizon)
+                         f_pr = f_pr, horizon = f_prior.horizon,
+                         one_period_sigma = expand_moment(one_period_sigma, imsk))
 end
 function factor_residual_config(pe::FactorBlackLittermanPrior)
     return ResidualBlockConfiguration(pe.ve,

@@ -53,7 +53,7 @@ With a `horizon`, the projection is the lift that `horizon_lift` states.
 
 When the wrapped prior has a `horizon`, `view_period` states the period of the views and of `rf`. [`OnePeriodViews`](@ref), the default, updates the one-period image of the factor moments, and the posterior factor moments then compound to the horizon. [`HorizonViews`](@ref) updates the factor moments over the horizon.
 
-The posterior factor covariance is the covariance of the factor returns. Each period takes a new draw from it, and it compounds as a covariance of returns does. The other three members keep the error of the mean apart, see [`compounded_posterior`](@ref).
+The posterior factor covariance is the covariance of the factor returns. Each period takes a new draw from it, and it compounds as a covariance of returns does. The moments over the horizon are right under that meaning alone. Under one draw that holds for the whole horizon, the covariance over the horizon is much larger than the one of this prior. The other three members keep the error of the mean apart, see [`compounded_posterior`](@ref).
 
 !!! warning
 
@@ -723,7 +723,8 @@ function bbl_posterior(pe::BayesianBlackLittermanPrior, prior_result::AbstractPr
     # `chol` is the factor block's only drop — `f_posterior_sigma` supersedes the covariance it
     # factorises. The views do not touch the observation axis, so the factor prior's `w` and
     # that weighting's diagnostics forward untouched (ADR 0046).
-    posterior_fpr = forward_prior(f_pr; mu = r_mu, sigma = r_sigma, chol = nothing)
+    posterior_fpr = forward_prior(f_pr; mu = r_mu, sigma = r_sigma, chol = nothing,
+                                  one_period_sigma = nothing)
     announce_bl_departures(investable_universe_names(pe.sets, imsk), String[], fdrops,
                            isnothing(blp))
     # The expansion, onto the caller's own universe: a prior result lives on the FULL asset
@@ -740,7 +741,7 @@ function bbl_posterior(pe::BayesianBlackLittermanPrior, prior_result::AbstractPr
     # regression is over data the views do not modify — so the factor block it projects is now
     # the posterior one.
     return forward_prior(prior_result; mu = posterior_mu, sigma = posterior_sigma,
-                         chol = nothing, f_pr = posterior_fpr)
+                         chol = nothing, one_period_sigma = nothing, f_pr = posterior_fpr)
 end
 """
     lift_part(horizon::Nothing, moving, whole)

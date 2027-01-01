@@ -17,6 +17,7 @@ ResidualBlockConfiguration
 ```@docs
 factor_reconstruction
 factor_lift
+lifted_covariance
 PortfolioOptimisers.factor_covariance_root
 PortfolioOptimisers.ready_factor_mask
 PortfolioOptimisers.determined_asset_mask

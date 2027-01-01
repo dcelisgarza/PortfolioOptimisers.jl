@@ -1131,6 +1131,43 @@ function pool_sample(X1::MatNum, X::MatNum, F::Option{<:MatNum}, pnl::Option{<:A
            windowed_keywords(win, 1; kwargs...)
 end
 """
+    assert_pool_cache(pc::Nothing, T::Integer)
+    assert_pool_cache(pc::NamedTuple, T::Integer)
+
+Check the cache of an opinion pool against the scenarios of the [`LowOrderPrior`](@ref) that carries it.
+
+The pooled weights of the cache weigh the scenarios of the result, so the weights and the rows of the cache match the rows of the result.
+
+# Arguments
+
+  - `pc`: The cache of the pool, `(; X, w, pe)` with the cache of `pe` in `pe`, or `nothing`.
+  - `T`: The number of scenarios of the result.
+
+# Validation
+
+  - `length(pc.w) == T`. Raises a `DimensionMismatch` otherwise.
+  - `size(pc.X, 1) == T` when `pc.X` is a matrix. Raises a `DimensionMismatch` otherwise.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`LowOrderPrior`](@ref)
+  - [`opinion_pooling_cache`](@ref)
+"""
+function assert_pool_cache(::Nothing, ::Integer)::Nothing
+    return nothing
+end
+function assert_pool_cache(pc::NamedTuple, T::Integer)::Nothing
+    @argcheck(length(pc.w) == T,
+              DimensionMismatch("length(pc.w) ($(length(pc.w))) must match size(X, 1) ($T): the pooled weights weigh the scenarios of the result"))
+    @argcheck(isnothing(pc.X) || size(pc.X, 1) == T,
+              DimensionMismatch("pc.X ($(size(pc.X, 1)) rows) must have the rows of X ($T)"))
+    return nothing
+end
+"""
     opinion_pooling_cache(pr::Option{<:AbstractPriorResult})
     opinion_pooling_cache(pr::LowOrderPrior)
     opinion_pooling_cache(res::Option{<:AbstractPriorResult}, pc::Option{<:NamedTuple})

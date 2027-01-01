@@ -1448,7 +1448,7 @@ Where:
  5. View the fitted prior at the mask with [`investable_prior`](@ref), and read `posterior_X`, `prior_mu` and `prior_sigma` from *that* result.
  6. Take the moments to the period of the views with [`view_prior`](@ref). Assemble the views and their uncertainty with [`bl_preroll`](@ref), over the reduced `prior_sigma`, with the count of the mean from [`view_mean_count`](@ref). The result is `P`, `Q`, `tau` and `omega`, or `nothing` when no view is left. The axis keeps its default, `:xkey`, because these views update the assets.
  7. Move the views on constants alone into `prior_mu` with [`constant_view_update`](@ref), and run the master equations over the other views with [`vanilla_posteriors`](@ref). The result is `posterior_mu` and `posterior_sigma` over the investable assets.
- 8. Add `pe.rf` to `posterior_mu` with [`apply_rf`](@ref). This is the one site that adds it. Take the posterior to the horizon of the wrapped prior with [`compounded_posterior`](@ref).
+ 8. Add `pe.rf` to `posterior_mu` with [`apply_rf`](@ref). This is the one site that adds it. Take the posterior to the horizon of the wrapped prior with [`compounded_posterior`](@ref). The covariance over one period goes into `one_period_sigma`, see [`one_period_posterior`](@ref).
  9. Process `posterior_sigma` in place with [`sample_matrix_processing!`](@ref), under `pe.mp`, `posterior_X` and the count of the covariance of the wrapped prior from [`moment_observation_count`](@ref). Do this before the expansion, because a factorisation exists only for the reduced block.
 10. Report the departures once with [`announce_bl_departures`](@ref).
 11. Write both posteriors back onto the full asset universe with [`expand_moment`](@ref), so a non-investable asset carries `NaN` in `mu` and on the diagonal of `sigma`.
@@ -1541,7 +1541,7 @@ This function holds each step of the estimator after the wrapped prior gives its
  2. Refuse a precomputed view matrix over a universe with a departed asset, with [`assert_bl_precomputed_universe`](@ref).
  3. View the prior result at the mask with [`investable_prior`](@ref), and read `posterior_X`, `prior_mu` and `prior_sigma` from it.
  4. Take the moments to the period of `pe.view_period` with [`view_prior`](@ref). Assemble `P`, `Q`, `tau` and `omega` with [`bl_preroll`](@ref). Its `T` is the count of the prior mean over that period, from [`view_mean_count`](@ref).
- 5. Move the views on constants alone into the prior mean with [`constant_view_update`](@ref), under the rule `pe.constant`. Run the update of the other views with [`vanilla_posteriors`](@ref), and add `pe.rf` once with [`apply_rf`](@ref). Take the posterior to the horizon with [`compounded_posterior`](@ref).
+ 5. Move the views on constants alone into the prior mean with [`constant_view_update`](@ref), under the rule `pe.constant`. Run the update of the other views with [`vanilla_posteriors`](@ref), and add `pe.rf` once with [`apply_rf`](@ref). Take the posterior to the horizon with [`compounded_posterior`](@ref). The covariance over one period goes into `one_period_sigma`, see [`one_period_posterior`](@ref).
  6. Process the reduced covariance with [`sample_matrix_processing!`](@ref), at the count of the covariance of the wrapped prior, before the expansion, because a frame with `NaN` entries has no factorisation.
  7. Report the departures once with [`announce_bl_departures`](@ref).
  8. Expand both moments to the universe of the caller with [`expand_moment`](@ref).
@@ -1582,7 +1582,8 @@ function bl_posterior(pe::BlackLittermanPrior, prior_model::AbstractPriorResult,
     # The views describe the period that `pe.view_period` states, so the update reads the
     # moments over that period, and `k` takes the posterior to the horizon (#3265).
     k = horizon_exponent(pe.view_period, prior_model.horizon)
-    vpr = view_prior(k, investable_prior(imsk, prior_model))
+    ipr = investable_prior(imsk, prior_model)
+    vpr = view_prior(k, ipr)
     posterior_X, prior_mu, prior_sigma = vpr.X, vpr.mu, vpr.sigma
     ledger = String[]
     # The default `tau` is one over the count of the prior mean, which the prior states in
@@ -1601,15 +1602,22 @@ function bl_posterior(pe::BlackLittermanPrior, prior_model::AbstractPriorResult,
     # expected returns this estimator returns. `prior_model.mu` is the wrapped prior's own
     # answer and is used as it stands, so a rate that prior applied internally is left alone.
     posterior_mu = apply_rf(pe.rf, posterior_mu)
-    posterior_mu, posterior_sigma = compounded_posterior(k, posterior_mu, prior_sigma,
+    # The error of the mean is the same number in each period, so the two parts of the
+    # covariance compound apart, and the result states the covariance over one period too.
+    process_sigma = process_covariance(k, ipr, prior_sigma)
+    nxi = asset_names_at(nx, imsk)
+    one_period_sigma = one_period_posterior(pe.mp, k, prior_model.horizon, posterior_mu,
+                                            process_sigma, posterior_sigma, posterior_X,
+                                            moment_observation_count(prior_model, 2);
+                                            nx = nxi, kwargs...)
+    posterior_mu, posterior_sigma = compounded_posterior(k, posterior_mu, process_sigma,
                                                          posterior_sigma)
     # Processed on the reduced covariance, before the expansion: `posdef!` and the denoise
     # and detone steps all read every entry, and a `NaN` frame has no factorisation. The
     # posterior is assembled from the moments of the prior, so the denoiser reads the count of
     # its covariance (#1893).
     sample_matrix_processing!(pe.mp, posterior_sigma, posterior_X,
-                              moment_observation_count(prior_model, 2);
-                              nx = asset_names_at(nx, imsk), kwargs...)
+                              moment_observation_count(prior_model, 2); nx = nxi, kwargs...)
     announce_bl_departures(ni, ledger, String[], isnothing(blp))
     # The expansion. The contract is that a prior result lives on the FULL asset universe
     # with a `NaN` in `mu` and on the diagonal of `sigma` for an asset that is not
@@ -1628,7 +1636,8 @@ function bl_posterior(pe::BlackLittermanPrior, prior_model::AbstractPriorResult,
     # `rr` is structural — the regression of `X` on `F`, over data Black-Litterman does not
     # modify — and the factor block `f_pr` travels with it.
     return forward_prior(prior_model; mu = posterior_mu, sigma = posterior_sigma,
-                         chol = nothing)
+                         chol = nothing,
+                         one_period_sigma = expand_moment(one_period_sigma, imsk))
 end
 
 function factor_residual_config(pe::BlackLittermanPrior)

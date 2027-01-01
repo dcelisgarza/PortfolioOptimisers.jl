@@ -30,7 +30,11 @@ BlackLittermanPrior(; pe = EmpiricalPrior(; horizon = 252), sets = sets,
 
 **A view that states the loss of the whole investment over one period raises a [`SingularFitError`](@ref).** Such a mean has no compounded return. A solve of [`optimise`](@ref) then runs its fallback chain. A [`FactorBlackLittermanPrior`](@ref) gives the `NaN` estimate with a warning.
 
-**A constructor call by position changes.** Each of the four priors has the new field `view_period`. It comes after `tau` in a [`BlackLittermanPrior`](@ref), and after `horizon_lift` in the others. A call with keywords does not change.
+**A constructor call by position changes.** Each of the four priors has the new field `view_period`. It comes after `tau` in a [`BlackLittermanPrior`](@ref), and after `horizon_lift` in the others. A [`LowOrderPrior`](@ref) has the new last field `one_period_sigma`, so a call by position takes one more argument. A call with keywords does not change.
+
+**A posterior states its covariance over one period.** The covariance of a Black-Litterman posterior holds the error of its mean, which is the same number in each period. It does not compound as the covariance of new returns does, so the moments over the horizon alone do not give the covariance over one period back. The result now holds it in `one_period_sigma`, with the horizon. Each reader that joins the moments and the scenarios takes it: an entropy pooling prior, a co-moment, and a ratio or a sum with a risk of the scenarios. So their answers over a posterior do not change with the horizon. The field is `nothing` for each other prior.
+
+When you replace `sigma` in such a result with [`forward_prior`](@ref), name `one_period_sigma` too. Pass `nothing` when your covariance compounds as the one of new returns.
 
 **[`PriorExpectedReturns`](@ref) gives a mean over one period.** This changes an adapter whose prior has a `horizon`. Before, the answer was the mean over the horizon. An outer [`EmpiricalPrior`](@ref) then put a yearly mean beside a daily covariance, with no error. Now the answer describes one period, as the answer of each other expected returns estimator does. To get both moments over a horizon, give the `horizon` to the outer prior:
 

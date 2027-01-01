@@ -2986,7 +2986,8 @@ end
     pool = PortfolioOptimisers.prior_result_property_pool()
     @test pool ==
           [:X, :o_X, :mu, :sigma, :chol, :w, :ens, :eoc, :kld, :ow, :rr, :f_pr, :x_src,
-           :ss_gaps, :pc, :horizon, :pr, :kt, :D2, :L2, :S2, :sk, :V, :skmp]
+           :ss_gaps, :pc, :horizon, :one_period_sigma, :pr, :kt, :D2, :L2, :S2, :sk, :V,
+           :skmp]
     @test allunique(pool)
     # `eoc` and `f_pr` are fields of both carriers, so the concatenation is not already
     # unique.
@@ -4006,9 +4007,9 @@ end
     @test !(HighOrderPriorEstimator <: PO.AbstractHighOrderPriorEstimator_Factor)
     @test HighOrderFactorPriorEstimator <: PO.AbstractHighOrderPriorEstimator_Factor
     @test hasmethod(prior, Tuple{HighOrderPriorEstimator, Matrix{Float64}})
-    # `forward_prior` says that a hand-written constructor call names sixteen fields, and
-    # `LowOrderPrior` says that its six flat names cover sixteen fields.
-    @test fieldcount(LowOrderPrior) == 16
+    # `forward_prior` says that a hand-written constructor call names seventeen fields, and
+    # `LowOrderPrior` says that its six flat names cover seventeen fields.
+    @test fieldcount(LowOrderPrior) == 17
     # The pool holds field names only, so no computed property is in it.
     pool = PO.prior_result_property_pool()
     for k in (:f_mu, :f_sigma, :f_kt, :f_V, :original_X)

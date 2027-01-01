@@ -13,4 +13,6 @@ PortfolioOptimisers.view_prior
 PortfolioOptimisers.view_mean_count
 PortfolioOptimisers.view_period_rate
 PortfolioOptimisers.compounded_posterior
+PortfolioOptimisers.process_covariance
+PortfolioOptimisers.one_period_posterior
 ```

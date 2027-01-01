@@ -619,7 +619,7 @@ When `pe.tau` is `nothing`, the blending parameter is `1/T`, where `T` is the sm
  9. Build ``\\boldsymbol{\\Sigma}_{aug}`` with [`joint_prior_covariance`](@ref). Its off-diagonal blocks are the cross-covariance ``\\mathbf{M}\\boldsymbol{\\Sigma}_f`` of the factor model and its transpose, over the period of the views.
 10. Put the stacked prior mean on the total-return scale of the views. The result is `aug_prior_mu`. When `pe.l` is `nothing`, it stacks the wrapped means, which are on that scale already. When `pe.l` is set, it is the equilibrium mean of [`equilibrium_mu`](@ref), plus `pe.rf` from [`apply_rf`](@ref), plus `rr.b` on the asset half through [`shifted_mean`](@ref). The equilibrium mean is a risk premium, and it reads `pe.w` sliced to the reduced axis by [`investable_weights_view`](@ref).
 11. Move the views on constants alone into `aug_prior_mu` with [`joint_constant_view_update`](@ref). Stack ``\\mathbf{P}_{aug}`` of the other views block-diagonally, and stack ``\\boldsymbol{q}_{aug}`` and ``\\boldsymbol{\\Omega}_{aug}`` to match. The asset rows are above the factor rows.
-12. Run the master equations with [`vanilla_posteriors`](@ref) over the augmented space. The result is the augmented posterior pair. When **neither** half has a view row left, [`vanilla_posteriors`](@ref) gives back the joint prior. The master equations with an empty ``\\mathbf{P}_{aug}`` add ``\\tau\\boldsymbol{\\Sigma}_{aug}``, and that makes the joint covariance wider with no view to cause it. Take the pair to the horizon of the two priors with [`compounded_posterior`](@ref).
+12. Run the master equations with [`vanilla_posteriors`](@ref) over the augmented space. The result is the augmented posterior pair. When **neither** half has a view row left, [`vanilla_posteriors`](@ref) gives back the joint prior. The master equations with an empty ``\\mathbf{P}_{aug}`` add ``\\tau\\boldsymbol{\\Sigma}_{aug}``, and that makes the joint covariance wider with no view to cause it. Take the pair to the horizon of the two priors with [`compounded_posterior`](@ref). The covariance over one period goes into `one_period_sigma`, see [`one_period_posterior`](@ref).
 13. Process the augmented posterior covariance in place with [`sample_matrix_processing!`](@ref) under `pe.mp`. It reads `posterior_X` beside the columns of `F` at the ready factors, and the smaller of the counts of the two prior covariances.
 14. Truncate the asset half from `1:N`. Add nothing to it. The intercept and the rate went into the prior mean at step 10, and the update is affine in that mean.
 15. Let `n` be the smaller of the row counts of `a_prior.X` and `f_prior.X`. A Scenario Cap in one nested prior keeps only the last rows of its own returns. The two blocks of the result must describe the same observations, so the result keeps the last `n` rows. Cut the nested prior with more rows with [`scenario_tail`](@ref). It refuses to cut a prior that carries weights, and it gives the count of the moments in `eoc`. With no cap, `n` is the count of all observations, and the step cuts nothing. The fit of the moments used every observation, so the cut changes no moment.
@@ -683,7 +683,8 @@ function prior(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
     Na = length(a_prior.mu)
     @return_no_asset_estimate(f_prior,
                               forward_prior(a_prior; mu = fill(nan, Na),
-                                            sigma = fill(nan, Na, Na), chol = nothing))
+                                            sigma = fill(nan, Na, Na), chol = nothing,
+                                            one_period_sigma = nothing))
     # The regression of the assets that the asset prior prices on the factors. Only the
     # reconstruction is shared with `FactorPrior`: the asset moments here come out of the
     # augmented system, not out of a lift.
@@ -713,7 +714,8 @@ function prior(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
     # The views describe the period that `pe.view_period` states, so the joint system holds
     # the moments over that period, and `k_h` takes the posterior to the horizon (#3265).
     k_h = horizon_exponent(pe.view_period, horizon)
-    vapr = view_prior(k_h, investable_prior(imsk, d_prior))
+    i_prior = investable_prior(imsk, d_prior)
+    vapr = view_prior(k_h, i_prior)
     view_horizon = vapr.horizon
     a_prior_mu, a_prior_sigma = vapr.mu, vapr.sigma
     # The joint system holds the ready factors alone. The determined assets load on no other
@@ -819,10 +821,19 @@ function prior(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
     else
         vanilla_posteriors(tau, aug_prior_mu, aug_prior_sigma, aug_omega, aug_P, aug_Q)
     end
+    # The error of the mean is the same number in each period, so the two parts of the
+    # covariance compound apart, and the result states the covariance over one period too.
+    aug_process_sigma = joint_process_covariance(k, k_h, i_prior,
+                                                 investable_prior(fmsk, f_prior), vapr,
+                                                 rf_prior, M, aug_prior_sigma)
+    aug_X = hcat(posterior_X, Fr)
+    aug_one_period_sigma = one_period_posterior(pe.mp, k_h, horizon, aug_posterior_mu,
+                                                aug_process_sigma, aug_posterior_sigma,
+                                                aug_X, T_sigma)
     aug_posterior_mu, aug_posterior_sigma = compounded_posterior(k_h, aug_posterior_mu,
-                                                                 aug_prior_sigma,
+                                                                 aug_process_sigma,
                                                                  aug_posterior_sigma)
-    sample_matrix_processing!(pe.mp, aug_posterior_sigma, hcat(posterior_X, Fr), T_sigma)
+    sample_matrix_processing!(pe.mp, aug_posterior_sigma, aug_X, T_sigma)
     # Nothing is added here. `aug_prior_mu` reached the update on the scale this estimator
     # returns, and the update is affine in it, so the asset half comes off that scale with
     # the intercept and the rate already in it. Truncation is the whole of the step.
@@ -851,7 +862,8 @@ function prior(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
     # factor block keeps the whole factor axis, with `NaN` at that factor.
     f_pr = forward_prior(f_kept; mu = expand_moment(aug_posterior_mu[f_idx], fmsk, 1),
                          sigma = expand_moment(aug_posterior_sigma[f_idx, f_idx], fmsk),
-                         chol = nothing)
+                         chol = nothing,
+                         one_period_sigma = joint_block(aug_one_period_sigma, f_idx, fmsk))
     # The cache of the opinion pool comes from `a_prior` only: `f_prior` is fit on the
     # factors, so its cache holds factor returns and does not describe this asset axis.
     #
@@ -878,7 +890,8 @@ function prior(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
                          sigma = expand_moment(posterior_sigma, imsk), w = a_kept.w,
                          ens = a_kept.ens, eoc = a_kept.eoc, kld = a_kept.kld,
                          ow = a_kept.ow, rr = expand_regression(rr, imsk), f_pr = f_pr,
-                         pc = opinion_pooling_cache(a_kept), horizon = horizon)
+                         pc = opinion_pooling_cache(a_kept), horizon = horizon,
+                         one_period_sigma = joint_block(aug_one_period_sigma, 1:N, imsk))
 end
 """
     joint_prior_covariance(k::Nothing, a_pr::AbstractPriorResult, f_pr::AbstractPriorResult,
@@ -929,6 +942,75 @@ function joint_prior_covariance(k::Number, a_pr::AbstractPriorResult,
     C = factor_asset_covariance(k, a_pr.horizon, f_pr.mu, f_pr.sigma, M,
                                 compounded_mean(a_pr.mu, k))
     return hcat(vcat(a_pr.sigma, C), vcat(transpose(C), f_pr.sigma))
+end
+"""
+    joint_process_covariance(k::Option{<:Number}, k_h::Option{<:Number}, a_base::AbstractPriorResult,
+                             f_base::AbstractPriorResult, a_pr::AbstractPriorResult,
+                             f_pr::AbstractPriorResult, M::MatNum, sigma::MatNum) -> MatNum
+
+Gives the part of the joint covariance of an [`AugmentedBlackLittermanPrior`](@ref) that describes returns that are new in each period.
+
+The joint covariance is the answer itself when no nested prior states an `one_period_sigma`. Otherwise, the function takes the two blocks from [`process_covariance`](@ref), and builds the joint covariance from them with [`joint_prior_covariance`](@ref).
+
+# Arguments
+
+  - `k`: The exponent of [`one_period_exponent`](@ref), or `nothing`.
+  - `k_h`: The exponent of [`horizon_exponent`](@ref).
+  - `a_base`: The asset prior result, at the investable assets.
+  - `f_base`: The factor prior result, at the ready factors.
+  - `a_pr`: The image of `a_base` over the period of the views.
+  - `f_pr`: The image of `f_base` over the period of the views.
+  - `M`: The loadings of these assets on these factors.
+  - `sigma`: The joint covariance over the period of the views.
+
+# Returns
+
+  - `sigma::MatNum`: The joint covariance of the new returns.
+
+# Related
+
+  - [`compounded_posterior`](@ref)
+  - [`process_covariance`](@ref)
+"""
+function joint_process_covariance(k::Option{<:Number}, k_h::Option{<:Number},
+                                  a_base::AbstractPriorResult, f_base::AbstractPriorResult,
+                                  a_pr::AbstractPriorResult, f_pr::AbstractPriorResult,
+                                  M::MatNum, sigma::MatNum)
+    a_sigma = process_covariance(k_h, a_base, a_pr.sigma)
+    f_sigma = process_covariance(k_h, f_base, f_pr.sigma)
+    if a_sigma === a_pr.sigma && f_sigma === f_pr.sigma
+        return sigma
+    end
+    a_new = forward_prior(a_pr; sigma = a_sigma, chol = nothing, one_period_sigma = nothing)
+    f_new = forward_prior(f_pr; sigma = f_sigma, chol = nothing, one_period_sigma = nothing)
+    return joint_prior_covariance(k, a_new, f_new, M)
+end
+"""
+    joint_block(sigma::Nothing, idx, msk) -> Nothing
+    joint_block(sigma::MatNum, idx::AbstractVector{<:Integer}, msk::Option{BitVector}) -> MatNum
+
+Gives one block of the joint covariance over one period, on the full axis of the block.
+
+# Arguments
+
+  - `sigma`: The joint covariance, or `nothing` for a prior with no horizon.
+  - `idx`: The positions of the block.
+  - `msk`: The mask of the block on its full axis, or `nothing`.
+
+# Returns
+
+  - `block::Option{<:MatNum}`: The block, with `NaN` outside the mask, or `nothing`.
+
+# Related
+
+  - [`AugmentedBlackLittermanPrior`](@ref)
+  - [`expand_moment`](@ref)
+"""
+function joint_block(::Nothing, ::AbstractVector{<:Integer}, ::Option{BitVector})
+    return nothing
+end
+function joint_block(sigma::MatNum, idx::AbstractVector{<:Integer}, msk::Option{BitVector})
+    return expand_moment(sigma[idx, idx], msk)
 end
 """
     determined_prior(pr::AbstractPriorResult, dmsk::Nothing) -> AbstractPriorResult

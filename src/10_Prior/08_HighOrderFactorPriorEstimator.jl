@@ -1024,7 +1024,7 @@ The residuals, the co-moments and the residual variances describe one period. Th
 # Algorithm
 
  1. When `cfg` is `nothing`, or when `cfg.rsd` is `false`, the wrapped estimator added no residual block. Return the one-period image of `rpr.sigma` with [`one_period_moments`](@ref), or `rpr.sigma` itself when `rpr.horizon` is `nothing`.
- 2. Otherwise, take `rpr.sigma` to the period of the lift with [`one_period_exponent`](@ref) of `cfg.horizon_lift`. Read the residual variances with [`idiosyncratic_variances`](@ref) of `rpr.rr`, on the scale of [`lift_residual`](@ref). They are the variances that the wrapped estimator added, under the weights of its own fit.
+ 2. Otherwise, take `rpr.sigma` to the period of the lift with [`one_period_exponent`](@ref) of `cfg.horizon_lift`. A result that states `one_period_sigma` gives the covariance over one period itself, and steps 2 and 3 then run over one period. Read the residual variances with [`idiosyncratic_variances`](@ref) of `rpr.rr`, on the scale of [`lift_residual`](@ref). They are the variances that the wrapped estimator added, under the weights of its own fit.
  3. Subtract the diagonal matrix of these variances. When a variance is larger than the diagonal entry that matches it, the subtraction gives a negative variance. Then warn, and keep the covariance whole. This happens when the covariance of the wrapped estimator does not hold the block, such as a posterior that shrinks the sum of the lift.
  4. When the period of the lift is the horizon, as under [`ScaledHorizonLift`](@ref), take the result to one period.
  5. Repair the result with [`posdef!`](@ref) under `cfg.pdm`.
@@ -1052,9 +1052,13 @@ function systematic_covariance(cfg::ResidualBlockConfiguration, rpr::AbstractPri
     if !cfg.rsd
         return systematic_covariance(nothing, rpr)
     end
-    horizon = rpr.horizon
+    # A posterior that states its covariance over one period gives it with no exponent, so the
+    # block comes off over one period too.
+    one_period_sigma = stated_one_period_covariance(rpr)
+    horizon = isnothing(one_period_sigma) ? rpr.horizon : nothing
     k = one_period_exponent(cfg.horizon_lift, horizon)
-    mu, sigma = compounded_moments(rpr.mu, rpr.sigma, k)
+    sigma = isnothing(one_period_sigma) ? rpr.sigma : copy(one_period_sigma)
+    mu, sigma = compounded_moments(rpr.mu, sigma, k)
     # The block comes off as the prior added it, from the loadings result. A variance of the
     # residuals under `cfg.ve` read the weights of the configuration, not the weights of the
     # fit: a caller's `w` on an entropy pooling prior, or the pooled weights of an opinion

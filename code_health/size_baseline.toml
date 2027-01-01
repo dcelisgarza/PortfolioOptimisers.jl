@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.6"
 julia_syntax = "1.0.2"
-commit = "a631feaad7"
+commit = "cf0c939ef6"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 144 }
@@ -29,7 +29,7 @@ commit = "a631feaad7"
 "ext/PortfolioOptimisersPlotsExt/PortfolioOptimisersPlotsExt.jl" = { code = 44 }
 "src/01_Base/01_DocstringDictionaries/01_Tables.jl" = { code = 17 }
 "src/01_Base/01_DocstringDictionaries/02_ArgDataAndMoments.jl" = { code = 313 }
-"src/01_Base/01_DocstringDictionaries/03_ArgPriorsAndUncertaintySets.jl" = { code = 151 }
+"src/01_Base/01_DocstringDictionaries/03_ArgPriorsAndUncertaintySets.jl" = { code = 152 }
 "src/01_Base/01_DocstringDictionaries/04_ArgPhylogenyAndConstraints.jl" = { code = 174 }
 "src/01_Base/01_DocstringDictionaries/05_ArgRiskMeasuresAndCosts.jl" = { code = 120 }
 "src/01_Base/01_DocstringDictionaries/06_ArgOptimisation.jl" = { code = 290 }
@@ -128,7 +128,7 @@ commit = "a631feaad7"
 "src/05_Moments/17_ExcessExpectedReturns.jl" = { code = 21 }
 "src/05_Moments/18_Coskewness.jl" = { code = 144 }
 "src/05_Moments/19_Cokurtosis.jl" = { code = 101 }
-"src/05_Moments/20_Base_Regression.jl" = { code = 357 }
+"src/05_Moments/20_Base_Regression.jl" = { code = 367 }
 "src/05_Moments/21_TimeSeriesRegression/01_StepwiseRegression.jl" = { code = 413 }
 "src/05_Moments/21_TimeSeriesRegression/02_DimensionReductionRegression.jl" = { code = 196 }
 "src/05_Moments/21_TimeSeriesRegression/03_TargetRegression.jl" = { code = 42 }
@@ -295,15 +295,15 @@ commit = "a631feaad7"
 "src/09_ConstraintGeneration/10_LotUnitConstraintGeneration.jl" = { code = 44 }
 "src/09_ConstraintGeneration/11_ConcentrationLimitGeneration.jl" = { code = 161 }
 "src/09_ConstraintGeneration/12_PositionConstraintGeneration.jl" = { code = 88 }
-"src/10_Prior/01_Base_Prior.jl" = { code = 500 }
-"src/10_Prior/02_EmpiricalPrior.jl" = { code = 349 }
-"src/10_Prior/03_FactorPrior.jl" = { code = 271 }
+"src/10_Prior/01_Base_Prior.jl" = { code = 496 }
+"src/10_Prior/02_EmpiricalPrior.jl" = { code = 381 }
+"src/10_Prior/03_FactorPrior.jl" = { code = 313 }
 "src/10_Prior/04_HighOrderPrior.jl" = { code = 435 }
-"src/10_Prior/05_BlackLitterman/01_BlackLittermanViewsGeneration.jl" = { code = 182 }
-"src/10_Prior/05_BlackLitterman/02_BlackLittermanPrior.jl" = { code = 345 }
-"src/10_Prior/05_BlackLitterman/03_BayesianBlackLittermanPrior.jl" = { code = 191 }
-"src/10_Prior/05_BlackLitterman/04_FactorBlackLittermanPrior.jl" = { code = 181 }
-"src/10_Prior/05_BlackLitterman/05_AugmentedBlackLittermanPrior.jl" = { code = 261 }
+"src/10_Prior/05_BlackLitterman/01_BlackLittermanViewsGeneration.jl" = { code = 225 }
+"src/10_Prior/05_BlackLitterman/02_BlackLittermanPrior.jl" = { code = 352 }
+"src/10_Prior/05_BlackLitterman/03_BayesianBlackLittermanPrior.jl" = { code = 192 }
+"src/10_Prior/05_BlackLitterman/04_FactorBlackLittermanPrior.jl" = { code = 197 }
+"src/10_Prior/05_BlackLitterman/05_AugmentedBlackLittermanPrior.jl" = { code = 291 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/01_EntropyPoolingAlgorithms.jl" = { code = 141 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/02_EntropyPoolingMeanViews.jl" = { code = 273 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/03_EntropyPoolingViewTypes.jl" = { code = 193 }
@@ -315,12 +315,12 @@ commit = "a631feaad7"
 "src/10_Prior/06_EntropyPooling/03_EntropyPoolingPrior_b.jl" = { code = 477 }
 "src/10_Prior/06_EntropyPooling/03_EntropyPoolingPrior_c.jl" = { code = 493 }
 "src/10_Prior/06_EntropyPooling/04_ConditionalValueatRiskViewSearch.jl" = { code = 397 }
-"src/10_Prior/07_OpinionPoolingPrior.jl" = { code = 203 }
-"src/10_Prior/08_HighOrderFactorPriorEstimator.jl" = { code = 329 }
+"src/10_Prior/07_OpinionPoolingPrior.jl" = { code = 381 }
+"src/10_Prior/08_HighOrderFactorPriorEstimator.jl" = { code = 346 }
 "src/10_Prior/09_AssetPanelEstimators.jl" = { code = 406 }
-"src/10_Prior/10_Base_CrossSectionalFactorPrior.jl" = { code = 488 }
+"src/10_Prior/10_Base_CrossSectionalFactorPrior.jl" = { code = 495 }
 "src/10_Prior/11_CrossSectionalFactorPrior_a.jl" = { code = 468 }
-"src/10_Prior/11_CrossSectionalFactorPrior_b.jl" = { code = 195 }
+"src/10_Prior/11_CrossSectionalFactorPrior_b.jl" = { code = 265 }
 "src/10_Prior/12_PriorPartialFit_a.jl" = { code = 497 }
 "src/10_Prior/12_PriorPartialFit_b.jl" = { code = 474 }
 "src/10_Prior/13_PriorExpectedReturns.jl" = { code = 303 }
@@ -330,7 +330,7 @@ commit = "a631feaad7"
 "src/10_Prior/16_CrossSectionalForecastHistoryCarry.jl" = { code = 496 }
 "src/10_Prior/17_CrossSectionalCalibrationRules.jl" = { code = 368 }
 "src/10_Prior/18_CrossSectionalCarryHistories.jl" = { code = 321 }
-"src/10_Prior/19_PriorScenarios_a.jl" = { code = 495 }
+"src/10_Prior/19_PriorScenarios_a.jl" = { code = 497 }
 "src/10_Prior/19_PriorScenarios_b.jl" = { code = 92 }
 "src/10_Prior/20_PriorReturnsSource.jl" = { code = 351 }
 "src/10_Prior/21_HorizonComoments.jl" = { code = 140 }

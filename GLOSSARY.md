@@ -768,7 +768,7 @@ The step from the factor axis to the asset axis. It fits the loadings, rebuilds 
 *Avoid*: calling it a **Forward**, which passes a wrapped Result along its own axis and does not cross axes.
 
 **View Period**
-The period of the returns that the views and the risk-free rate of a Black-Litterman prior describe, when the prior that it wraps has a horizon. It is the field `view_period` of each of the four priors, and a member of the family `AbstractViewPeriod`. The default `OnePeriodViews` states one period of the data, as a view of an entropy pooling prior does, and the posterior compounds to the horizon. `HorizonViews` states the whole horizon, for an opinion such as a yearly difference of two returns.
+The period of the returns that the views and the risk-free rate of a Black-Litterman prior describe, when the prior that it wraps has a horizon. It is the field `view_period` of each of the four priors, and a member of the family `AbstractViewPeriod`. The default `OnePeriodViews` states one period of the data, as a view of an entropy pooling prior does, and the posterior compounds to the horizon. `HorizonViews` states the whole horizon, for an opinion such as a yearly difference of two returns. The posterior states its covariance over one period in `one_period_sigma`, because the error of its mean is the same number in each period and the covariance over the horizon does not give it back.
 *Avoid*: using it for the step between two folds, which is the rebalancing period of a cross-validation scheme.
 
 **Joint Period**

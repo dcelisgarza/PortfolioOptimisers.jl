@@ -673,7 +673,7 @@ With no error, the covariance is the one of [`compounded_covariance`](@ref). Ove
 
   - `k`: The exponent of [`horizon_exponent`](@ref), or `nothing` to return `mu` and `posterior_sigma` themselves.
   - `mu`: The posterior mean over one period, with the risk-free rate.
-  - `prior_sigma`: The covariance that the views updated.
+  - `prior_sigma`: The covariance that the views updated, without the error of the mean that it can hold, from [`process_covariance`](@ref).
   - `posterior_sigma`: The posterior covariance, before its matrix processing.
 
 # Validation
@@ -705,6 +705,127 @@ function compounded_posterior(k::Number, mu::VecNum, prior_sigma::MatNum,
     sigma_k = a .* transpose(a) .* expm1.(e .* log1p.(r) .+ e^2 .* log1p.(c))
     assert_finite_horizon(k, sigma_k)
     return mu_k, sigma_k
+end
+"""
+    process_covariance(k::Option{<:Number}, pr::AbstractPriorResult, sigma::MatNum) -> MatNum
+    process_covariance(one_period_sigma::Nothing, k, pr, sigma) -> MatNum
+    process_covariance(one_period_sigma::MatNum, k, pr, sigma) -> MatNum
+
+Gives the part of a prior covariance that describes returns that are new in each period.
+
+[`compounded_posterior`](@ref) compounds that part apart from the error of the mean. A prior that is a Black-Litterman posterior itself holds both parts, and its `one_period_sigma` tells them apart.
+
+# Mathematical definition
+
+Let ``\\ell_{1}`` and ``\\ell_{h}`` be the logarithms of one plus the relative covariance over one period and over ``h`` periods. The new returns add ``s`` and the error adds ``c`` over one period:
+
+```math
+\\begin{align}
+\\ell_{1} &= s + c\\,, \\\\
+\\ell_{h} &= h s + h^2 c\\,, \\\\
+s &= \\ell_{1} - \\frac{\\ell_{h} - h \\ell_{1}}{h^2 - h}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\ell_{1}``, ``\\ell_{h}``: ``\\log(1 + \\Sigma_{ij} / (g_i g_j))`` over one period and over the horizon, with the mean gross returns ``g`` of the same period.
+  - ``s``, ``c``: The parts of the new returns and of the error of the mean.
+  - ``h``: The horizon of `pr`.
+
+# Arguments
+
+  - `one_period_sigma`: The covariance over one period that `pr` states, or `nothing`.
+  - `k`: The exponent of [`horizon_exponent`](@ref).
+  - $(arg_dict[:pr])
+  - `sigma`: The covariance of `pr` over the period of the views.
+
+# Returns
+
+  - `sigma::MatNum`: The covariance of the new returns, over the period of the views. It is the argument for a prior that states no `one_period_sigma`, and for a horizon of one period.
+
+# Related
+
+  - [`compounded_posterior`](@ref)
+  - [`stated_one_period_covariance`](@ref)
+"""
+function process_covariance(k::Option{<:Number}, pr::AbstractPriorResult, sigma::MatNum)
+    return process_covariance(stated_one_period_covariance(pr), k, pr, sigma)
+end
+function process_covariance(::Nothing, ::Option{<:Number}, ::AbstractPriorResult,
+                            sigma::MatNum)
+    return sigma
+end
+function process_covariance(one_period_sigma::MatNum, k::Option{<:Number},
+                            pr::AbstractPriorResult, sigma::MatNum)
+    h = pr.horizon
+    if isone(h)
+        return sigma
+    end
+    mu = one_period_mean(pr)
+    l1 = log1p.(gross_return_covariance(mu, mu, one_period_sigma))
+    lh = log1p.(gross_return_covariance(pr.mu, pr.mu, pr.sigma))
+    s = l1 .- (lh .- h .* l1) ./ (h^2 - h)
+    mu, s = isnothing(k) ? (pr.mu, h .* s) : (mu, s)
+    return (one(eltype(mu)) .+ mu) .* transpose(one(eltype(mu)) .+ mu) .* expm1.(s)
+end
+"""
+    one_period_posterior(mp::AbstractMatrixProcessingEstimator, k::Option{<:Number},
+                         horizon::Option{<:Number}, mu::VecNum, process_sigma::MatNum,
+                         posterior_sigma::MatNum, X::MatNum, T::Number;
+                         kwargs...) -> Option{<:MatNum}
+
+Gives the covariance over one period that a Black-Litterman posterior states in `one_period_sigma`.
+
+# Algorithm
+
+ 1. With no `horizon`, return `nothing`, because the posterior describes one period.
+ 2. For views over one period, take `posterior_sigma`. For views over the horizon, take it to one period with [`compounded_posterior`](@ref) at the exponent `1 / horizon`. A posterior over the horizon with no image over one period gives `nothing`, and [`one_period_prior`](@ref) then raises the error that names the entry.
+ 3. Process the matrix with `mp`, as the posterior with no horizon is processed.
+
+# Arguments
+
+  - `mp`: The matrix processing of the posterior covariance.
+  - `k`: The exponent of [`horizon_exponent`](@ref).
+  - `horizon`: The horizon of the prior, or `nothing`.
+  - `mu`: The posterior mean, over the period of the views.
+  - `process_sigma`: The answer of [`process_covariance`](@ref).
+  - `posterior_sigma`: The posterior covariance over the period of the views, before its matrix processing.
+  - `X`: The returns that the matrix processing reads.
+  - `T`: The number of observations of the covariance.
+  - `kwargs...`: Keyword arguments of [`sample_matrix_processing!`](@ref).
+
+# Returns
+
+  - `one_period_sigma::Option{<:MatNum}`: The covariance over one period, or `nothing`.
+
+# Related
+
+  - [`compounded_posterior`](@ref)
+  - [`LowOrderPrior`](@ref)
+"""
+function one_period_posterior(::AbstractMatrixProcessingEstimator, ::Option{<:Number},
+                              ::Nothing, ::VecNum, ::MatNum, ::MatNum, ::MatNum, ::Number;
+                              kwargs...)
+    return nothing
+end
+function one_period_posterior(mp::AbstractMatrixProcessingEstimator, k::Option{<:Number},
+                              horizon::Number, mu::VecNum, process_sigma::MatNum,
+                              posterior_sigma::MatNum, X::MatNum, T::Number; kwargs...)
+    one_period_sigma = if isnothing(k)
+        try
+            compounded_posterior(inv(horizon), mu, process_sigma, posterior_sigma)[2]
+        catch e
+            if !(isa(e, SingularFitError))
+                rethrow()
+            end
+            return nothing
+        end
+    else
+        copy(posterior_sigma)
+    end
+    sample_matrix_processing!(mp, one_period_sigma, X, T; kwargs...)
+    return one_period_sigma
 end
 
 public AbstractViewPeriod

@@ -836,6 +836,31 @@ function factor_lift(mp::AbstractMatrixProcessingEstimator,
                                esigma, edof, ediv)
 end
 """
+    lifted_covariance(lift::Nothing) -> Nothing
+    lifted_covariance(lift::LiftedFactorMoments) -> MatNum
+
+Gives the covariance of a [`factor_lift`](@ref), for the field `one_period_sigma` of a prior result.
+
+# Arguments
+
+  - `lift`: The answer of the lift. It is `nothing` when the residual variances cannot fit the window.
+
+# Returns
+
+  - `sigma::Option{<:MatNum}`: The covariance of the assets, or `nothing`.
+
+# Related
+
+  - [`factor_lift`](@ref)
+  - [`stated_one_period_covariance`](@ref)
+"""
+function lifted_covariance(::Nothing)
+    return nothing
+end
+function lifted_covariance(lift::LiftedFactorMoments)
+    return lift.sigma
+end
+"""
     factor_covariance_root(mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm},
                            f_sigma::MatNum, rdy::AbstractVector{Bool}) -> MatNum
 
@@ -1196,6 +1221,16 @@ function prior(pe::FactorPrior, X::MatNum, F::MatNum, pnl::Option{<:AssetPanel} 
         return factor_no_asset_prior(f_prior, X)
     end
     (; mu, sigma, chol, esigma, edof, ediv) = lift
+    f_one_period_sigma = stated_one_period_covariance(f_prior)
+    one_period_sigma = if isnothing(f_one_period_sigma)
+        nothing
+    else
+        lifted_covariance(factor_lift(pe.mp, pe.ve, pe.rsd, rr, one_period_mean(f_prior),
+                                      f_one_period_sigma, Xc, posterior_X, "FactorPrior",
+                                      @log_id(), moment_observation_count(f_prior, 2);
+                                      mtx_sqrt = pe.mtx_sqrt, nx = asset_names_at(nx, cmsk),
+                                      kwargs...))
+    end
     # The lift already measured the residual variances, so the block carries them instead of
     # making every consumer recompute them from the reconstruction error. Under `rsd = false`
     # the lift added no residual block and `esigma` is `nothing`, which is what the field then
@@ -1227,7 +1262,8 @@ function prior(pe::FactorPrior, X::MatNum, F::MatNum, pnl::Option{<:AssetPanel} 
                          chol = expand_columns(chol, cmsk), w = f_prior.w,
                          ens = f_prior.ens, eoc = f_prior.eoc, kld = f_prior.kld,
                          ow = f_prior.ow, rr = expand_regression(rr, cmsk), f_pr = f_prior,
-                         horizon = f_prior.horizon)
+                         horizon = f_prior.horizon,
+                         one_period_sigma = expand_moment(one_period_sigma, cmsk))
 end
 """
     prior(pe::FactorPrior, rd::ReturnsResult; strict::Bool = false, dims::Int = 1,

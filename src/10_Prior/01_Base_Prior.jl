@@ -72,22 +72,23 @@ julia> function PortfolioOptimisers.prior(pe::MyPriorEstimator, X::PortfolioOpti
 
 julia> prior(MyPriorEstimator(), [0.01 0.02; 0.03 0.04])
 LowOrderPrior
-        X ┼ 2×2 Matrix{Float64}
-      o_X ┼ nothing
-       mu ┼ Vector{Float64}: [0.02, 0.03]
-    sigma ┼ 2×2 Matrix{Float64}
-     chol ┼ nothing
-        w ┼ nothing
-      ens ┼ nothing
-      eoc ┼ Tuple{Nothing, Nothing}: (nothing, nothing)
-      kld ┼ nothing
-       ow ┼ nothing
-       rr ┼ nothing
-     f_pr ┼ nothing
-    x_src ┼ nothing
-  ss_gaps ┼ nothing
-       pc ┼ nothing
-  horizon ┴ nothing
+                 X ┼ 2×2 Matrix{Float64}
+               o_X ┼ nothing
+                mu ┼ Vector{Float64}: [0.02, 0.03]
+             sigma ┼ 2×2 Matrix{Float64}
+              chol ┼ nothing
+                 w ┼ nothing
+               ens ┼ nothing
+               eoc ┼ Tuple{Nothing, Nothing}: (nothing, nothing)
+               kld ┼ nothing
+                ow ┼ nothing
+                rr ┼ nothing
+              f_pr ┼ nothing
+             x_src ┼ nothing
+           ss_gaps ┼ nothing
+                pc ┼ nothing
+           horizon ┼ nothing
+  one_period_sigma ┴ nothing
 ```
 
 # Related
@@ -621,7 +622,7 @@ Forward a wrapped prior result, and name only the fields that the wrapper estima
 
 This function applies the composition rule of the prior results. A wrapper forwards a field when the value stays correct. It drops a field only when the forwarded value would state something false. The docstring of the estimator names every field that it drops.
 
-The default is to forward, and the caller writes nothing for it. A wrapper cannot return fewer fields than the result that it wraps by mistake. The call site names every change. A new value is `field = value`, and a drop is `field = nothing`. A search of the source finds every drop. A hand-written call to the constructor names all sixteen fields of a [`LowOrderPrior`](@ref), and does not show which of them it changes.
+The default is to forward, and the caller writes nothing for it. A wrapper cannot return fewer fields than the result that it wraps by mistake. The call site names every change. A new value is `field = value`, and a drop is `field = nothing`. A search of the source finds every drop. A hand-written call to the constructor names all seventeen fields of a [`LowOrderPrior`](@ref), and does not show which of them it changes.
 
 The rebuild goes through the keyword constructor of `pr`, see [`reconstruct_prior`](@ref). Every `@argcheck` runs, and a forward that leaves the result inconsistent raises the same error as a hand-written constructor call. A caller can name only a field of `pr`. A forwarded or computed property is a view of a nested value, so a value for it can mean only a value for the field that holds it.
 
@@ -645,7 +646,7 @@ The constructor checks the rest. `rr` and `f_pr` must be given together or not a
 
  1. Collect the keyword overrides into the named tuple `patch`. When `patch` is empty, return `pr` itself, because a forward that changes nothing rebuilds nothing.
  2. Compare the names of `patch` with the fields of `typeof(pr)`. Call the names that are not fields `extra`. When `extra` is not empty, raise an `ArgumentError` that names the fields of `pr`.
- 3. Enforce the binding of `chol` to `sigma`. When `patch` names `sigma` and not `chol`, and [`bound_field_is_stale`](@ref) says that `pr` holds a `chol`, raise a [`ConflictingArgumentError`](@ref).
+ 3. Enforce the binding of `chol` to `sigma`. When `patch` names `sigma` and not `chol`, and [`bound_field_is_stale`](@ref) says that `pr` holds a `chol`, raise a [`ConflictingArgumentError`](@ref). Do the same for `one_period_sigma`. [`assert_bound_field`](@ref) makes each check.
  4. Enforce the binding of `o_X` to `rr` with the same three tests. A failure raises the second [`ConflictingArgumentError`](@ref).
  5. Enforce the binding of `ens`, `eoc`, `kld` and `ow` to `w`. When `patch` names `w`, collect into `stale` each of the four that `patch` does not name and that `pr` holds. Raise when `stale` is not empty.
  6. Rebuild `pr` through [`reconstruct_prior`](@ref). It applies `patch` to the fields that [`prior_field_values`](@ref) reads and calls the keyword constructor, so every `@argcheck` of `typeof(pr)` runs on the result.
@@ -657,7 +658,7 @@ The constructor checks the rest. `rr` and `f_pr` must be given together or not a
 
 # Validation
 
-  - When `overrides` names `sigma`, it also names `chol`, unless `pr.chol` is `nothing`.
+  - When `overrides` names `sigma`, it also names `chol` and `one_period_sigma`, unless `pr` holds `nothing` in them.
   - When `overrides` names `w`, it also names each of `ens`, `eoc`, `kld` and `ow` that `pr` states.
   - When `overrides` names `rr`, it also names `o_X`, unless `pr.o_X` is `nothing`.
   - Every name in `overrides` is a field of `typeof(pr)`.
@@ -704,12 +705,12 @@ function forward_prior(pr::AbstractPriorResult; overrides...)::AbstractPriorResu
     extra = filter(sym -> sym ∉ fnames, propertynames(patch))
     @argcheck(isempty(extra),
               ArgumentError("$(extra) cannot be forwarded onto a $(nameof(typeof(pr))), whose fields are $(fnames). A forwarded or computed property is a view of a nested value; name the field holding that value instead."))
-    if haskey(patch, :sigma) && !haskey(patch, :chol) && bound_field_is_stale(pr, :chol)
-        throw(ConflictingArgumentError("forwarding `chol` past a change to `sigma` would state something false: `chol` takes precedence over `sigma` at every consumer, so a stale factor makes the optimisation silently ignore the updated covariance. Pass `chol = nothing` to drop it, or a factor rebuilt from the new `sigma`."))
-    end
-    if haskey(patch, :rr) && !haskey(patch, :o_X) && bound_field_is_stale(pr, :o_X)
-        throw(ConflictingArgumentError("forwarding `o_X` past a change to `rr` would state something false: `o_X` says `X` is a reconstruction, and `rr` is what records the projection that produced it. Dropping the factor block drops the original with it. Pass `o_X` explicitly — `nothing` to drop it, or the matrix it should now name"))
-    end
+    assert_bound_field(pr, patch, :sigma, :chol,
+                       "forwarding `chol` past a change to `sigma` would state something false: `chol` takes precedence over `sigma` at every consumer, so a stale factor makes the optimisation silently ignore the updated covariance. Pass `chol = nothing` to drop it, or a factor rebuilt from the new `sigma`.")
+    assert_bound_field(pr, patch, :sigma, :one_period_sigma,
+                       "forwarding `one_period_sigma` past a change to `sigma` would state something false: `one_period_sigma` is the covariance over one period of the same posterior. Pass `one_period_sigma = nothing`, or the covariance over one period that matches the new `sigma`.")
+    assert_bound_field(pr, patch, :rr, :o_X,
+                       "forwarding `o_X` past a change to `rr` would state something false: `o_X` says `X` is a reconstruction, and `rr` is what records the projection that produced it. Dropping the factor block drops the original with it. Pass `o_X` explicitly — `nothing` to drop it, or the matrix it should now name")
     if haskey(patch, :w)
         stale = filter(sym -> !haskey(patch, sym) && bound_field_is_stale(pr, sym),
                        (:ens, :eoc, :kld, :ow))
@@ -717,6 +718,40 @@ function forward_prior(pr::AbstractPriorResult; overrides...)::AbstractPriorResu
                   ConflictingArgumentError("forwarding $(stale) past a change to `w` would state something false: they are diagnostics of the weights they were computed with, and diagnostics follow their weights. Pass each as `nothing` to drop it, or a value recomputed alongside the new `w`."))
     end
     return reconstruct_prior(pr, patch)
+end
+"""
+    assert_bound_field(pr::AbstractPriorResult, patch::NamedTuple, source::Symbol, bound::Symbol,
+                       msg::AbstractString) -> Nothing
+
+Refuse a forward that changes one field of a prior result and keeps a field that follows it.
+
+# Arguments
+
+  - $(arg_dict[:pr])
+  - `patch`: The overrides of [`forward_prior`](@ref).
+  - `source`: The name of the field that the other one follows.
+  - `bound`: The name of the field that follows it.
+  - `msg`: The message of the error.
+
+# Validation
+
+  - When `patch` names `source`, it also names `bound`, unless [`bound_field_is_stale`](@ref) gives `false`. Raises a [`ConflictingArgumentError`](@ref) otherwise.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`forward_prior`](@ref)
+  - [`bound_field_is_stale`](@ref)
+"""
+function assert_bound_field(pr::AbstractPriorResult, patch::NamedTuple, source::Symbol,
+                            bound::Symbol, msg::AbstractString)::Nothing
+    if haskey(patch, source) && !haskey(patch, bound) && bound_field_is_stale(pr, bound)
+        throw(ConflictingArgumentError(msg))
+    end
+    return nothing
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -880,7 +915,8 @@ $(DocStringExtensions.FIELDS)
         x_src::Option{<:AbstractReturnsSource} = nothing,
         ss_gaps::Option{<:AbstractVector{Bool}} = nothing,
         pc::Option{<:NamedTuple} = nothing,
-        horizon::Option{<:Number} = nothing
+        horizon::Option{<:Number} = nothing,
+        one_period_sigma::Option{<:MatNum} = nothing
     ) -> LowOrderPrior
 
 Keywords correspond to the struct's fields.
@@ -901,7 +937,7 @@ The flat names read the nested block, so code written for the old shape still wo
 
 Read the factor block as `pr.f_pr.mu`. The flat names with the `f_` prefix stay so that code written for the old shape still works. They also help where a read must return a value or `nothing` with no branch.
 
-The flat names do not cover the block, and the set does not grow. There are six flat names for sixteen fields. `f_pr.X`, the factor returns matrix, has no flat name, and neither have `f_pr.chol`, `f_pr.eoc` and `f_pr.rr`. The set has six names here, and seven on [`HighOrderPrior`](@ref). A field added to `LowOrderPrior` later is available as `pr.f_pr.<name>`, and gets no flat name, so no field needs an edit in two places.
+The flat names do not cover the block, and the set does not grow. There are six flat names for seventeen fields. `f_pr.X`, the factor returns matrix, has no flat name, and neither have `f_pr.chol`, `f_pr.eoc` and `f_pr.rr`. The set has six names here, and seven on [`HighOrderPrior`](@ref). A field added to `LowOrderPrior` later is available as `pr.f_pr.<name>`, and gets no flat name, so no field needs an edit in two places.
 
 The two reads are different when there is no factor block. `pr.f_mu` returns `nothing`, but `pr.f_pr.mu` raises an error, because `f_pr` is `nothing`. First check the block with [`assert_prior_regression`](@ref), and then read through `f_pr`. The check reads `rr` only, which is enough, because `rr` and `f_pr` are present together or not at all.
 
@@ -941,6 +977,8 @@ A reader that holds the returns data that the prior read pairs its rows with the
 
 `horizon` states the number of periods over which `mu` and `sigma` compound. It is `nothing` when the moments are those of the rows of `X`. An [`EmpiricalPrior`](@ref) with a `horizon` writes it, and each prior that wraps that result forwards it. `X`, `rr.b` and `rr.esigma` always describe one period, so a reader that combines them with `mu` or `sigma` reads this field first. The factor block states the same horizon as the assets.
 
+`one_period_sigma` is the covariance of the assets over one period. It is `nothing` when the covariance of independent periods compounds to `sigma`, because `mu`, `sigma` and `horizon` then give it. A Black-Litterman posterior holds the error of its mean, which is the same number in each period. Its covariance does not compound as the one of independent periods, so the posterior states `one_period_sigma`. Read it through [`one_period_moments`](@ref), which gives the covariance over one period in each case.
+
 ## Validation
 
   - `X`, `mu`, and `sigma` must be non-empty.
@@ -958,6 +996,7 @@ A reader that holds the returns data that the prior read pairs its rows with the
   - The rules of [`assert_shared_series_gaps`](@ref) on `ss_gaps`.
   - If `pc` is not `nothing`, `length(pc.w) == size(X, 1)`, and `size(pc.X, 1) == size(X, 1)` when `pc.X` is a matrix, through [`assert_pool_cache`](@ref).
   - If `horizon` is not `nothing`, `horizon > 0`.
+  - If `one_period_sigma` is not `nothing`, `horizon` is not `nothing`, and `one_period_sigma` has the size of `sigma`.
   - If the factor block is present, `f_pr.horizon` equals `horizon`. Raises an `ArgumentError`.
 
 ## View parameters
@@ -966,7 +1005,7 @@ A reader that holds the returns data that the prior read pairs its rows with the
 
   - It reads no argument after `i`. It takes and ignores more positional arguments.
   - `rr` recurses through [`port_opt_view`](@ref) with `i`, which cuts the loadings on their asset axis.
-  - `X`, `o_X`, `mu`, `sigma` and `chol` are cut to `i` on the asset axis. `o_X` takes the same cut as `X`, so the original returns of a subproblem are the returns of the caller for the assets of that subproblem.
+  - `X`, `o_X`, `mu`, `sigma`, `one_period_sigma` and `chol` are cut to `i` on the asset axis. `o_X` takes the same cut as `X`, so the original returns of a subproblem are the returns of the caller for the assets of that subproblem.
   - `w`, `ens`, `eoc`, `kld` and `ow` pass through unchanged. They are on the observation axis, and `i` indexes assets.
   - `f_pr` passes through unchanged, because it is a distribution over factors and not over assets. The view thus keeps `rr` and `f_pr` together, as the rule of the factor block requires.
   - `ss_gaps` passes through unchanged. It is on the observation axis.
@@ -979,22 +1018,23 @@ A reader that holds the returns data that the prior read pairs its rows with the
 julia> LowOrderPrior(; X = [0.01 0.02; 0.03 0.04], mu = [0.02, 0.03],
                      sigma = [0.0001 0.0002; 0.0002 0.0003])
 LowOrderPrior
-        X ┼ 2×2 Matrix{Float64}
-      o_X ┼ nothing
-       mu ┼ Vector{Float64}: [0.02, 0.03]
-    sigma ┼ 2×2 Matrix{Float64}
-     chol ┼ nothing
-        w ┼ nothing
-      ens ┼ nothing
-      eoc ┼ Tuple{Nothing, Nothing}: (nothing, nothing)
-      kld ┼ nothing
-       ow ┼ nothing
-       rr ┼ nothing
-     f_pr ┼ nothing
-    x_src ┼ nothing
-  ss_gaps ┼ nothing
-       pc ┼ nothing
-  horizon ┴ nothing
+                 X ┼ 2×2 Matrix{Float64}
+               o_X ┼ nothing
+                mu ┼ Vector{Float64}: [0.02, 0.03]
+             sigma ┼ 2×2 Matrix{Float64}
+              chol ┼ nothing
+                 w ┼ nothing
+               ens ┼ nothing
+               eoc ┼ Tuple{Nothing, Nothing}: (nothing, nothing)
+               kld ┼ nothing
+                ow ┼ nothing
+                rr ┼ nothing
+              f_pr ┼ nothing
+             x_src ┼ nothing
+           ss_gaps ┼ nothing
+                pc ┼ nothing
+           horizon ┼ nothing
+  one_period_sigma ┴ nothing
 ```
 
 # Related
@@ -1072,6 +1112,10 @@ LowOrderPrior
     $(field_dict[:horizon_pr])
     """
     horizon
+    """
+    $(field_dict[:one_period_sigma])
+    """
+    one_period_sigma
     function LowOrderPrior(X::MatNum, o_X::Option{<:MatNum}, mu::VecNum, sigma::MatNum,
                            chol::Option{<:MatNum}, w::Option{<:ObsWeights},
                            ens::Option{<:Number},
@@ -1081,7 +1125,8 @@ LowOrderPrior
                            f_pr::Option{<:LowOrderPrior},
                            x_src::Option{<:AbstractReturnsSource},
                            ss_gaps::Option{<:AbstractVector{Bool}},
-                           pc::Option{<:NamedTuple}, horizon::Option{<:Number})
+                           pc::Option{<:NamedTuple}, horizon::Option{<:Number},
+                           one_period_sigma::Option{<:MatNum})
         @argcheck(!isempty(X), IsEmptyError("X cannot be empty"))
         @argcheck(!isempty(mu), IsEmptyError("mu cannot be empty"))
         @argcheck(!isempty(sigma), IsEmptyError("sigma cannot be empty"))
@@ -1141,6 +1186,7 @@ LowOrderPrior
         assert_shared_series_gaps(ss_gaps, size(X, 1))
         assert_pool_cache(pc, size(X, 1))
         assert_nonempty_gt0_finite_val(horizon, :horizon)
+        assert_one_period_covariance(one_period_sigma, sigma, horizon)
         # A type parameter whose `nothing` a value decides would make the type of the result
         # a guess for inference (#2186). So `eoc` and `ss_gaps` have declared types, as the
         # children of a `ClusterNode` have: `new` converts each count to the element type of
@@ -1148,47 +1194,12 @@ LowOrderPrior
         # `(nothing, nothing)` saves no byte: the field is a pointer, because its declared type
         # is not concrete, and `(nothing, nothing)` is a singleton (#2763).
         TE = promote_type(eltype(mu), eltype(sigma))
-        ps = (X, o_X, mu, sigma, chol, w, ens, kld, ow, rr, f_pr, x_src, pc, horizon)
+        ps = (X, o_X, mu, sigma, chol, w, ens, kld, ow, rr, f_pr, x_src, pc, horizon,
+              one_period_sigma)
         return new{TE, map(typeof, ps)...}(X, o_X, mu, sigma, chol, w, ens, eoc, kld, ow,
-                                           rr, f_pr, x_src, ss_gaps, pc, horizon)
+                                           rr, f_pr, x_src, ss_gaps, pc, horizon,
+                                           one_period_sigma)
     end
-end
-"""
-    assert_pool_cache(pc::Nothing, T::Integer)
-    assert_pool_cache(pc::NamedTuple, T::Integer)
-
-Check the cache of an opinion pool against the scenarios of the [`LowOrderPrior`](@ref) that carries it.
-
-The pooled weights of the cache weigh the scenarios of the result, so the weights and the rows of the cache match the rows of the result.
-
-# Arguments
-
-  - `pc`: The cache of the pool, `(; X, w, pe)` with the cache of `pe` in `pe`, or `nothing`.
-  - `T`: The number of scenarios of the result.
-
-# Validation
-
-  - `length(pc.w) == T`. Raises a `DimensionMismatch` otherwise.
-  - `size(pc.X, 1) == T` when `pc.X` is a matrix. Raises a `DimensionMismatch` otherwise.
-
-# Returns
-
-  - `nothing`.
-
-# Related
-
-  - [`LowOrderPrior`](@ref)
-  - [`opinion_pooling_cache`](@ref)
-"""
-function assert_pool_cache(::Nothing, ::Integer)::Nothing
-    return nothing
-end
-function assert_pool_cache(pc::NamedTuple, T::Integer)::Nothing
-    @argcheck(length(pc.w) == T,
-              DimensionMismatch("length(pc.w) ($(length(pc.w))) must match size(X, 1) ($T): the pooled weights weigh the scenarios of the result"))
-    @argcheck(isnothing(pc.X) || size(pc.X, 1) == T,
-              DimensionMismatch("pc.X ($(size(pc.X, 1)) rows) must have the rows of X ($T)"))
-    return nothing
 end
 function LowOrderPrior(; X::MatNum, o_X::Option{<:MatNum} = nothing, mu::VecNum,
                        sigma::MatNum, chol::Option{<:MatNum} = nothing,
@@ -1200,9 +1211,10 @@ function LowOrderPrior(; X::MatNum, o_X::Option{<:MatNum} = nothing, mu::VecNum,
                        x_src::Option{<:AbstractReturnsSource} = nothing,
                        ss_gaps::Option{<:AbstractVector{Bool}} = nothing,
                        pc::Option{<:NamedTuple} = nothing,
-                       horizon::Option{<:Number} = nothing)::LowOrderPrior
+                       horizon::Option{<:Number} = nothing,
+                       one_period_sigma::Option{<:MatNum} = nothing)::LowOrderPrior
     return LowOrderPrior(X, o_X, mu, sigma, chol, w, ens, eoc, kld, ow, rr, f_pr, x_src,
-                         ss_gaps, pc, horizon)
+                         ss_gaps, pc, horizon, one_period_sigma)
 end
 """
     assert_moment_counts(eoc::Tuple) -> Nothing
@@ -1317,7 +1329,7 @@ The view forwards the factor block with no cut, because `i` indexes assets and `
 
  1. Cut the Cholesky factor to `i` on its column axis. Call it `chol`. A prior result that holds none keeps `nothing`.
  2. Cut the original returns matrix to `i` on its asset axis. Call it `o_X`. A prior result that holds none keeps `nothing`. `o_X` takes the same cut as `X` in the next step, because the two have the same observations and the same assets.
- 3. Rebuild the prior result through its keyword constructor. Cut `X` and `mu` to `i`, and `sigma` to `i` on both axes. Take `chol` and `o_X` from the two steps above. Recurse `rr` through [`port_opt_view`](@ref) with `i`. Forward `w`, `ens`, `eoc`, `kld`, `ow`, `f_pr`, `x_src`, `ss_gaps` and `horizon` unchanged, and drop `pc`. Every `@argcheck` of the constructor thus runs on the view.
+ 3. Rebuild the prior result through its keyword constructor. Cut `X` and `mu` to `i`, and `sigma` and `one_period_sigma` to `i` on both axes. Take `chol` and `o_X` from the two steps above. Recurse `rr` through [`port_opt_view`](@ref) with `i`. Forward `w`, `ens`, `eoc`, `kld`, `ow`, `f_pr`, `x_src`, `ss_gaps` and `horizon` unchanged, and drop `pc`. Every `@argcheck` of the constructor thus runs on the view.
 
 # Arguments
 
@@ -1343,7 +1355,9 @@ function port_opt_view(pr::LowOrderPrior, i, args...)::LowOrderPrior
                          sigma = view(pr.sigma, i, i), chol = chol, w = pr.w, ens = pr.ens,
                          eoc = pr.eoc, kld = pr.kld, ow = pr.ow,
                          rr = port_opt_view(pr.rr, i), f_pr = pr.f_pr, x_src = pr.x_src,
-                         ss_gaps = pr.ss_gaps, horizon = pr.horizon)
+                         ss_gaps = pr.ss_gaps, horizon = pr.horizon,
+                         one_period_sigma = nothing_scalar_array_view(pr.one_period_sigma,
+                                                                      i))
 end
 """
     investable_mask(pr::AbstractPriorResult)::Option{BitVector}
@@ -1737,23 +1751,24 @@ julia> HighOrderPrior(;
                       S2 = PortfolioOptimisers.summation_matrix(2), sk = rand(2, 4),
                       V = rand(2, 2))
 HighOrderPrior
-    pr ┼ LowOrderPrior
-       │         X ┼ 2×2 Matrix{Float64}
-       │       o_X ┼ nothing
-       │        mu ┼ Vector{Float64}: [0.02, 0.03]
-       │     sigma ┼ 2×2 Matrix{Float64}
-       │      chol ┼ nothing
-       │         w ┼ nothing
-       │       ens ┼ nothing
-       │       eoc ┼ Tuple{Nothing, Nothing}: (nothing, nothing)
-       │       kld ┼ nothing
-       │        ow ┼ nothing
-       │        rr ┼ nothing
-       │      f_pr ┼ nothing
-       │     x_src ┼ nothing
-       │   ss_gaps ┼ nothing
-       │        pc ┼ nothing
-       │   horizon ┴ nothing
+       │  LowOrderPrior
+       │                  X ┼ 2×2 Matrix{Float64}
+       │                o_X ┼ nothing
+       │                 mu ┼ Vector{Float64}: [0.02, 0.03]
+       │              sigma ┼ 2×2 Matrix{Float64}
+       │               chol ┼ nothing
+       │                  w ┼ nothing
+       │                ens ┼ nothing
+       │                eoc ┼ Tuple{Nothing, Nothing}: (nothing, nothing)
+       │                kld ┼ nothing
+       │                 ow ┼ nothing
+       │                 rr ┼ nothing
+       │               f_pr ┼ nothing
+       │              x_src ┼ nothing
+       │            ss_gaps ┼ nothing
+       │                 pc ┼ nothing
+       │            horizon ┼ nothing
+       │   one_period_sigma ┴ nothing
     kt ┼ 4×4 Matrix{Float64}
     D2 ┼ 4×3 SparseArrays.SparseMatrixCSC{Int64, Int64}
     L2 ┼ 3×4 SparseArrays.SparseMatrixCSC{Int64, Int64}
@@ -2264,38 +2279,6 @@ function map_row_positions(rr::CrossSectionalFactorModel, rows::VecInt)
     fields = NamedTuple{names}(map(k -> getfield(rr, k), names))
     return CrossSectionalFactorModel(; fields...,
                                      idx = kept_row_positions(rows, getfield(rr, :idx)))
-end
-"""
-    kept_row_positions(rows::Nothing, pos::Option{<:VecInt})
-    kept_row_positions(rows::VecInt, pos::Nothing)
-    kept_row_positions(rows::VecInt, pos::VecInt)
-
-Return the observation of each position among the kept rows.
-
-Kept row `k` is observation `rows[k]`. When `rows` is `nothing`, the fit kept every observation, so the positions are the observations. When `pos` is `nothing`, there is nothing to map.
-
-# Arguments
-
-  - `rows`: The kept observations, or `nothing` when the fit kept every observation.
-  - `pos`: The positions among the kept rows, or `nothing`.
-
-# Returns
-
-  - `idx::Option{<:VecInt}`: `rows[pos]`, `pos` itself when `rows` is `nothing`, or `nothing` when `pos` is `nothing`.
-
-# Related
-
-  - [`map_row_positions`](@ref)
-  - [`buffer_kept_rows`](@ref)
-"""
-function kept_row_positions(::Nothing, pos::Option{<:VecInt})
-    return pos
-end
-function kept_row_positions(::VecInt, ::Nothing)
-    return nothing
-end
-function kept_row_positions(rows::VecInt, pos::VecInt)
-    return rows[pos]
 end
 export prior, LowOrderPrior, HighOrderPrior
 public forward_prior, AbstractPriorEstimator, AbstractPriorResult, reconstruct_prior,

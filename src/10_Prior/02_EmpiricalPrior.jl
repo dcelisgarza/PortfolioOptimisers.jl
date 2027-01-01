@@ -827,7 +827,7 @@ The scenarios `X` and the loadings block of a prior result describe one period u
 
 # Returns
 
-  - `(mu, sigma)::Tuple{VecNum, MatNum}`: The fields of `pr` themselves with no `horizon`, and the answer of [`compounded_moments`](@ref) at the exponent `1 / horizon` otherwise.
+  - `(mu, sigma)::Tuple{VecNum, MatNum}`: The fields of `pr` themselves with no `horizon`. Otherwise the answer of [`compounded_mean`](@ref) at the exponent `1 / horizon`, and the one of [`one_period_covariance`](@ref).
 
 # Related
 
@@ -837,7 +837,110 @@ The scenarios `X` and the loadings block of a prior result describe one period u
 """
 function one_period_moments(pr::AbstractPriorResult)
     k = one_period_exponent(CompoundedHorizonLift(), pr.horizon)
-    return compounded_moments(pr.mu, pr.sigma, k)
+    return compounded_mean(pr.mu, k), one_period_covariance(pr, pr.mu, pr.sigma, k)
+end
+"""
+    one_period_covariance(pr::AbstractPriorResult, mu::VecNum, sigma::MatNum, k::Option{<:Number}) -> MatNum
+    one_period_covariance(one_period_sigma::MatNum, mu, sigma, k) -> MatNum
+    one_period_covariance(one_period_sigma::Nothing, mu, sigma, k) -> MatNum
+
+Gives the covariance over one period of a prior result.
+
+A result whose covariance does not compound as the one of independent periods states it in `one_period_sigma`, and the function returns that matrix. Each other covariance goes to one period with [`compounded_covariance`](@ref).
+
+# Arguments
+
+  - $(arg_dict[:pr])
+  - `one_period_sigma`: The stated covariance over one period, or `nothing`.
+  - `mu`: The mean over the horizon.
+  - `sigma`: The covariance over the horizon.
+  - `k`: The exponent of [`one_period_exponent`](@ref), or `nothing`.
+
+# Returns
+
+  - `sigma::MatNum`: The covariance over one period.
+
+# Related
+
+  - [`one_period_moments`](@ref)
+  - [`stated_one_period_covariance`](@ref)
+"""
+function one_period_covariance(pr::AbstractPriorResult, mu::VecNum, sigma::MatNum,
+                               k::Option{<:Number})
+    return one_period_covariance(stated_one_period_covariance(pr), mu, sigma, k)
+end
+function one_period_covariance(one_period_sigma::MatNum, ::VecNum, ::MatNum,
+                               ::Option{<:Number})
+    return one_period_sigma
+end
+function one_period_covariance(::Nothing, mu::VecNum, sigma::MatNum, k::Option{<:Number})
+    return compounded_covariance(mu, mu, sigma, k)
+end
+"""
+    stated_one_period_covariance(pr::AbstractPriorResult) -> Option{<:MatNum}
+
+Gives the covariance over one period that a prior result states, or `nothing`.
+
+A [`LowOrderPrior`](@ref) holds it in `one_period_sigma`, and a [`HighOrderPrior`](@ref) in its low order result. Each other result states none, so its covariance compounds as the one of independent periods.
+
+# Arguments
+
+  - $(arg_dict[:pr])
+
+# Returns
+
+  - `one_period_sigma::Option{<:MatNum}`: The stated matrix, or `nothing`.
+
+# Related
+
+  - [`one_period_covariance`](@ref)
+  - [`LowOrderPrior`](@ref)
+"""
+function stated_one_period_covariance(::AbstractPriorResult)
+    return nothing
+end
+function stated_one_period_covariance(pr::LowOrderPrior)
+    return pr.one_period_sigma
+end
+function stated_one_period_covariance(pr::HighOrderPrior)
+    return stated_one_period_covariance(pr.pr)
+end
+"""
+    assert_one_period_covariance(one_period_sigma::Nothing, sigma::MatNum, horizon::Option{<:Number}) -> Nothing
+    assert_one_period_covariance(one_period_sigma::MatNum, sigma::MatNum, horizon::Option{<:Number}) -> Nothing
+
+Check the covariance over one period that a [`LowOrderPrior`](@ref) states.
+
+# Arguments
+
+  - `one_period_sigma`: The covariance over one period, or `nothing`.
+  - `sigma`: The covariance of the result.
+  - `horizon`: The horizon of the result, or `nothing`.
+
+# Validation
+
+  - `horizon` is not `nothing`. Raises an `IsNothingError` otherwise, because `sigma` is then the covariance over one period.
+  - `one_period_sigma` has the size of `sigma`. Raises a `DimensionMismatch` otherwise.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`LowOrderPrior`](@ref)
+  - [`one_period_covariance`](@ref)
+"""
+function assert_one_period_covariance(::Nothing, ::MatNum, ::Option{<:Number})::Nothing
+    return nothing
+end
+function assert_one_period_covariance(one_period_sigma::MatNum, sigma::MatNum,
+                                      horizon::Option{<:Number})::Nothing
+    @argcheck(!isnothing(horizon),
+              IsNothingError("one_period_sigma is the covariance over one period of a prior with a horizon, and horizon is nothing. With no horizon, sigma is that covariance"))
+    @argcheck(size(one_period_sigma) == size(sigma),
+              DimensionMismatch("size(one_period_sigma) ($(size(one_period_sigma))) must match size(sigma) ($(size(sigma)))"))
+    return nothing
 end
 """
     one_period_mean(pr::AbstractPriorResult) -> VecNum
@@ -881,7 +984,7 @@ The method for one argument reads the `horizon` of `pr` and calls the method for
 
  1. Return `pr` itself when it states no `horizon`, and `nothing` for no prior result.
  2. Otherwise, take the asset moments from [`one_period_moments`](@ref), and apply this function to the factor block `f_pr`.
- 3. Rebuild the result with [`forward_prior`](@ref), with a `horizon` and a `chol` of `nothing`, because `chol` factorises the covariance over the horizon.
+ 3. Rebuild the result with [`forward_prior`](@ref), with a `horizon`, a `chol` and an `one_period_sigma` of `nothing`, because `chol` factorises the covariance over the horizon.
  4. For a [`HighOrderPrior`](@ref), apply steps 1 to 3 to the low order result. Then take the co-moments of the assets and of the factor block to one period with [`one_period_comoments`](@ref).
 
 # Arguments
@@ -911,7 +1014,8 @@ end
 function one_period_prior(::Number, pr::AbstractPriorResult)
     mu, sigma = one_period_moments(pr)
     return forward_prior(pr; mu = mu, sigma = sigma, chol = nothing,
-                         f_pr = one_period_prior(pr.f_pr), horizon = nothing)
+                         f_pr = one_period_prior(pr.f_pr), horizon = nothing,
+                         one_period_sigma = nothing)
 end
 """
     shifted_mean(k::Nothing, horizon::Option{<:Number}, mu::VecNum, d::VecNum) -> VecNum

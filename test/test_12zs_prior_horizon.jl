@@ -868,6 +868,32 @@ end
                                           pe = EmpiricalPrior(; me = low, horizon = 21)),
                 pan)
     @test all(isnan, bad.mu) && bad.horizon == 21
+    # A posterior over the factors states its covariance over one period, and so do the assets.
+    sets = UniverseSets(; dict = Dict("nx" => ["market", "size", "value"]))
+    vs = LinearConstraintEstimator(; val = ["size == 0.0002"])
+    for lv in ([1, 3, 4], [1, 2, 3, 4])
+        names = if lv == [1, 3, 4]
+            sets
+        else
+            UniverseSets(; dict = Dict("nx" => ["f$k" for k in 1:7]))
+        end
+        v = lv == [1, 3, 4] ? vs : LinearConstraintEstimator(; val = ["f6 == 0.0002"])
+        po(h) = prior(CrossSectionalFactorPrior(; factors = fs[lv],
+                                                pe = BlackLittermanPrior(; pe = ph_emp(h),
+                                                                         sets = names,
+                                                                         views = v,
+                                                                         tau = 0.05)), pan)
+        one = PO.one_period_prior(po(1))
+        i = findall(isfinite, diag(one.sigma))
+        for h in (21, 252)
+            pr = po(h)
+            q = PO.one_period_prior(pr)
+            @test q.sigma[i, i] ≈ one.sigma[i, i] rtol = 1e-8
+            @test isequal(isfinite.(q.sigma), isfinite.(one.sigma))
+            @test isapprox(q.f_pr.sigma, one.f_pr.sigma; rtol = 1e-8, nans = true)
+            @test ph_rel(ph_root(pr.mu, pr.sigma, h)[2][i, i], one.sigma[i, i]) > 0.05
+        end
+    end
 end
 
 @testset "The uncertainty of the mean grows with the horizon" begin
@@ -1037,6 +1063,82 @@ end
     @test PO.compounded_posterior(1, mu, s, 1.5s)[2] ≈ 1.5s
     @test_throws PO.SingularFitError PO.compounded_posterior(21, mu, s, s .- 2)
     @test_throws PO.SingularFitError PO.compounded_posterior(10^7, mu, s, 2s)
+end
+
+@testset "A posterior states its covariance over one period" begin
+    fac = UniverseSets(; dict = Dict("nx" => ph_nf))
+    fb(h) = BlackLittermanPrior(; pe = ph_emp(h), sets = fac, views = PH_VIEW, tau = 0.05)
+    nested(h) = BlackLittermanPrior(; pe = ph_bl(h; tau = 0.05), sets = ph_sets,
+                                    views = LinearConstraintEstimator(;
+                                                                      val = ["A2 == 0.0004"]))
+    cases = ((h -> ph_bl(h; tau = 0.05), nothing), (h -> ph_fbl(h; tau = 0.05), PHF),
+             (h -> ph_fbl(h; tau = 0.05, horizon_lift = ScaledHorizonLift()), PHF),
+             (h -> ph_aug(h; tau = 0.05), PHF), (h -> FactorPrior(; pe = fb(h)), PHF),
+             (nested, nothing))
+    for (f, F) in cases
+        fit(h) = isnothing(F) ? prior(f(h), PHX) : prior(f(h), PHX, F)
+        @test isnothing(fit(nothing).one_period_sigma)
+        one = PO.one_period_prior(fit(1))
+        # The posterior over one period is the one of a prior with no horizon, apart from the
+        # log-normal law of the horizon.
+        @test ph_rel(one.sigma, fit(nothing).sigma) < 2e-3
+        for h in (21, 252)
+            pr = fit(h)
+            q = PO.one_period_prior(pr)
+            @test q.sigma ≈ one.sigma rtol = 1e-10
+            @test isnothing(q.one_period_sigma)
+            # The covariance of new returns alone is not the one of the posterior.
+            @test ph_rel(ph_root(pr.mu, pr.sigma, h)[2], one.sigma) > 0.05
+            if !isnothing(F)
+                @test q.f_pr.sigma ≈ one.f_pr.sigma rtol = 1e-10
+            end
+            i = [3, 1]
+            @test PO.one_period_moments(PO.port_opt_view(pr, i))[2] == q.sigma[i, i]
+            # A quantity that joins the scenarios reads it.
+            r = [StandardDeviation(), ConditionalValueatRisk()]
+            w = fill(1 / PHN, PHN)
+            @test expected_risk(r, w, pr) ≈ expected_risk(r, w, fit(1)) rtol = 1e-8
+        end
+    end
+    # A posterior under a posterior compounds the new returns once, and the whole error of its
+    # mean as one number.
+    S, q = prior(ph_emp(1), PHX).sigma, prior(nested(1), PHX)
+    for h in (21, 252)
+        pr = prior(nested(h), PHX)
+        @test all(isapprox.(PO.compounded_posterior(h, q.mu, S, q.sigma), (pr.mu, pr.sigma);
+                            rtol = 1e-8))
+        b = prior(ph_bl(h; tau = 0.05), PHX)
+        @test PO.process_covariance(h, b, b.one_period_sigma) ≈ S rtol = 1e-8
+        # Over the horizon, the same returns compound about the posterior mean.
+        mu = PO.one_period_mean(b)
+        @test PO.process_covariance(nothing, b, b.sigma) ≈
+              PO.compounded_covariance(mu, mu, S, h) rtol = 1e-8
+    end
+    # Views over the horizon give the covariance over one period through the same two parts.
+    hv = (; view_period = HorizonViews(), tau = 0.05)
+    pr = prior(ph_bl(252; q = 0.05, hv...), PHX)
+    S1 = PO.compounded_covariance(pr.mu, pr.mu, prior(ph_emp(252), PHX).sigma, 1 / 252)
+    @test PO.compounded_posterior(252, PO.one_period_mean(pr), S1, pr.one_period_sigma)[2] ≈
+          pr.sigma rtol = 1e-8
+    # A loss of more than the whole investment has no image over one period.
+    loss = LinearConstraintEstimator(; val = ["A1 == -3"])
+    bl = BlackLittermanPrior(; pe = ph_emp(21), views = loss, views_conf = [1 - 1e-6],
+                             sets = ph_sets, view_period = HorizonViews())
+    @test isnothing(prior(bl, PHX).one_period_sigma)
+    # The high order priors read it: the residual block comes off over one period.
+    ho(h) = prior(HighOrderFactorPriorEstimator(; pe = ph_fbl(h; tau = 0.05)), PHX, PHF)
+    a, b = PO.one_period_prior(ho(252)), PO.one_period_prior(ho(1))
+    @test a.kt ≈ b.kt rtol = 1e-6
+    @test a.sk ≈ b.sk rtol = 1e-8
+    # The field follows `sigma`, and it needs a horizon and the size of `sigma`.
+    pr = prior(ph_bl(21), PHX)
+    @test_throws PO.ConflictingArgumentError PO.forward_prior(pr; sigma = 2 * pr.sigma,
+                                                              chol = nothing)
+    @test isnothing(PO.forward_prior(pr; sigma = 2 * pr.sigma, one_period_sigma = nothing).one_period_sigma)
+    lo(; k...) = LowOrderPrior(; X = PHX, mu = pr.mu, sigma = pr.sigma,
+                               one_period_sigma = pr.one_period_sigma, k...)
+    @test_throws PO.IsNothingError lo()
+    @test_throws DimensionMismatch lo(; horizon = 21, one_period_sigma = ones(2, 2))
 end
 
 @testset "The rate and the equilibrium mean describe the period of the views" begin
