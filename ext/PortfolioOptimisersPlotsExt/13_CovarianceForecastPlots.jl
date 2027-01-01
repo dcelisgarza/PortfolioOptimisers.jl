@@ -3,9 +3,9 @@
 ## ────────────────────────────────────────────────────────────────────────────
 # Each figure is the rolling form of `covariance_forecast_summary`. Point t reads the scored
 # steps of its window, with the weights that the summary gives them. So a window as wide as
-# the run ends at the value of the summary. A step with no active asset adds nothing to a
-# window, and a step at which a test portfolio holds no active asset adds nothing to the series
-# of that portfolio. A window with no scored step is `NaN`, and the figure leaves it blank.
+# the run ends at the value of the summary. A step with no asset to score adds nothing to a
+# window, and a step at which a test portfolio has no reading adds nothing to the series of
+# that portfolio. A window with no scored step is `NaN`, and the figure leaves it blank.
 # The library gives the per-step statistics and their weights through `target_dof`,
 # `target_step_dof`, `covariance_step_weights`, `covariance_diagonal_mean`,
 # `covariance_exceedance` and `portfolio_scored_steps`. This file computes only the windows,
@@ -29,11 +29,11 @@ const COVARIANCE_CALIBRATION_LABELS = (; mahalanobis = "Mahalanobis Ratio",
 
 Return the window of each point of a rolling series, as a pair of the point and its range of steps.
 
-Point `t` reads the scored steps in its range `r`. Under `scored_steps = false`, the range of point `t` is `(t - window + 1):t`, so the first `window - 1` points have no window. Under `scored_steps = true`, the range spans the last `window` scored steps up to `t`. So it spans a step with no active asset, and only a scored step has a point.
+Point `t` reads the scored steps in its range `r`. Under `scored_steps = false`, the range of point `t` is `(t - window + 1):t`, so the first `window - 1` points have no window. Under `scored_steps = true`, the range spans the last `window` scored steps up to `t`. So it spans a step with no asset to score, and only a scored step has a point.
 
 # Arguments
 
-  - `scored`: Whether each step of the evaluation has at least one active asset.
+  - `scored`: Whether each step of the evaluation has at least one scored asset.
   - `window`: Number of steps in the window, or number of scored steps under `scored_steps = true`.
   - `scored_steps`: Whether the window counts the scored steps alone.
 
@@ -222,7 +222,7 @@ Refuse an evaluation with no scored step, because it has nothing to draw.
 
 # Arguments
 
-  - `scored`: Whether each step of the evaluation has at least one active asset.
+  - `scored`: Whether each step of the evaluation has at least one scored asset.
 
 # Validation
 
@@ -239,7 +239,7 @@ Refuse an evaluation with no scored step, because it has nothing to draw.
 """
 function covariance_plot_check_scored(scored::AbstractVector{Bool})
     if !any(scored)
-        throw(PortfolioOptimisers.IsEmptyError("the evaluation scored no step: every step had no active asset, so there is nothing to draw."))
+        throw(PortfolioOptimisers.IsEmptyError("the evaluation scored no step: no step had an asset to score, so there is nothing to draw."))
     end
     return nothing
 end
@@ -343,7 +343,7 @@ The mean skips each step of `r` that `scored` leaves out. A window with no score
 
   - `v`: The statistic, one entry per step.
   - `omega`: The weight of each step, or `nothing` for the weight one, as `covariance_step_weight` reads it.
-  - `scored`: Whether each step counts. For a statistic of the assets, a step counts when it has at least one active asset. For the column of a test portfolio, it counts when the portfolio has a reading.
+  - `scored`: Whether each step counts. For a statistic of the assets, a step counts when it has at least one scored asset. For the column of a test portfolio, it counts when the portfolio has a reading.
   - `r`: The range of steps of the window.
   - `nan`: The `NaN` of the element type of the series.
 
@@ -383,7 +383,7 @@ The bias statistic of [`plot_covariance_calibration`](@ref) is this deviation of
 # Arguments
 
   - `v`: The statistic, one entry per step.
-  - `scored`: Whether each step counts. For a statistic of the assets, a step counts when it has at least one active asset. For the column of a test portfolio, it counts when the portfolio has a reading.
+  - `scored`: Whether each step counts. For a statistic of the assets, a step counts when it has at least one scored asset. For the column of a test portfolio, it counts when the portfolio has a reading.
   - `r`: The range of steps of the window.
   - `nan`: The `NaN` of the element type of the series.
 
@@ -454,7 +454,7 @@ Each point is the `covariance_window_mean` of its window, and a point with no wi
 
   - `v`: The statistic, one entry per step.
   - `omega`: The weight of each step, or `nothing` for the weight one.
-  - `scored`: Whether each step counts. For a statistic of the assets, a step counts when it has at least one active asset. For the column of a test portfolio, it counts when the portfolio has a reading.
+  - `scored`: Whether each step counts. For a statistic of the assets, a step counts when it has at least one scored asset. For the column of a test portfolio, it counts when the portfolio has a reading.
   - `wins`: The windows, from `covariance_windows`.
 
 # Returns
@@ -482,7 +482,7 @@ Each point is the `covariance_window_std` of its window, and a point with no win
 # Arguments
 
   - `v`: The statistic, one entry per step.
-  - `scored`: Whether each step counts. For a statistic of the assets, a step counts when it has at least one active asset. For the column of a test portfolio, it counts when the portfolio has a reading.
+  - `scored`: Whether each step counts. For a statistic of the assets, a step counts when it has at least one scored asset. For the column of a test portfolio, it counts when the portfolio has a reading.
   - `wins`: The windows, from `covariance_windows`.
 
 # Returns
@@ -511,7 +511,7 @@ Each point reads the portfolios with at least `least` steps in its window, throu
 # Arguments
 
   - `f`: The rolling series of one column, called as `f(v, k)` with the column `v` and its mask of steps `k`.
-  - `n_valid`: The number of active assets at each step.
+  - `n_valid`: The number of scored assets at each step.
   - `V`: The per-step statistic of each test portfolio, one row per step and one column per portfolio.
   - `wins`: The windows, from `covariance_windows`.
   - `least`: The number of steps that a point of one series needs, `2` for a standard deviation and `1` for a mean.
@@ -601,7 +601,7 @@ end
 
 Return the rolling mean of the portfolio QLIKE loss of an evaluation, with its band.
 
-The mean weights each step by one, and a portfolio reads the steps at which it holds an active asset. `covariance_portfolio_line` reduces the series of the test portfolios to one line and its band.
+The mean weights each step by one, and a portfolio reads the steps at which it has a reading. `covariance_portfolio_line` reduces the series of the test portfolios to one line and its band.
 
 # Arguments
 

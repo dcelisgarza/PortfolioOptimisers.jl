@@ -1430,6 +1430,32 @@ end
         @test covariance_forecast_step(si, Z3, c3, ws, RealisedCovariance()).n_valid == 0
     end
 
+    @testset "Moves of a constant asset that cancel (#3124)" begin
+        # Under `HorizonReturn`, the realised matrix of moves that sum to zero is zero. The
+        # diagonal ratio keeps its `Inf`, so the warning of the evaluation names the asset.
+        s = covariance_forecast_step(zeros(1, 1), [0.25; -0.25;;], [0.0], nothing,
+                                     HorizonReturn())
+        @test s.mahalanobis_ratio == Inf && s.qlike == Inf
+        @test s.diagonal_ratio == [Inf]
+        # The centred returns sum to -4e-20, which is round-off and has no sign.
+        for Z in ([3e-4; 1e-4;;], [0.25; -0.25;;])
+            c = [Z[1] == 0.25 ? 0.0 : 2e-4]
+            s = covariance_forecast_step(zeros(1, 1), Z, c, nothing, RealisedCovariance())
+            @test isnan(only(s.standardised_return))
+            @test only(s.portfolio_qlike) == Inf
+        end
+        # A hedge of two accounts whose moves cancel at each row has no reading.
+        Z = [3e-4 3e-4; 1e-4 1e-4; 4e-4 4e-4]
+        s = covariance_forecast_step(zeros(2, 2), Z, [2e-4, 2e-4],
+                                     [[0.5, -0.5], [0.5, 0.5]], RealisedCovariance())
+        @test isnan(s.standardised_return[1]) && isnan(s.portfolio_qlike[1])
+        @test s.standardised_return[2] == Inf && s.portfolio_qlike[2] == Inf
+        # The figures keep the type of the returns.
+        s = covariance_forecast_step(zeros(Float32, 1, 1), Float32[3.0f-4; 1.0f-4;;],
+                                     Float32[2.0f-4], nothing, RealisedCovariance())
+        @test isnan(only(s.standardised_return)) && eltype(s.portfolio_qlike) == Float32
+    end
+
     @testset "An evaluation with cash scores the other assets (#3124)" begin
         q = 97.31 .* (1 + big(1e-4)) .^ (0:T)
         cash = Float64.(q[2:end]) ./ Float64.(q[1:(end - 1)]) .- 1
@@ -1475,6 +1501,17 @@ end
                                                                                                              nothing,
                                                                                                              [7])
         @test isnothing(@test_logs po.warn_moving_constant_assets([1.0 NaN], nothing, [7]))
+        # Cash that moves and moves back has returns that sum to zero, so the standardised
+        # return is `0 / 0`. The summary still reads the `Inf` of the portfolio QLIKE.
+        x = zeros(T)
+        x[plain.test_idx[3][1:2]] = [2e-2, -2e-2]
+        rdz = ReturnsResult(; nx = [nx; "CASH"], X = [X x], ts = ts)
+        e = @test_logs (:warn, r"CASH at step 3") match_mode = :any cfe(Covariance(), rdz,
+                                                                        batch_cv;
+                                                                        w = [[zeros(N);
+                                                                              1.0]])
+        @test isnan(e.standardised_return[3]) && e.portfolio_qlike[3] == Inf
+        @test covariance_forecast_summary(e).portfolio_qlike_mean == Inf
         # The Result holds the rule, so the re-projection reads it again.
         wide = cfe(Covariance(), rdm, batch_cv; w = [[zeros(N); 1.0]],
                    store_forecasts = true, constant = WideConstantRule())

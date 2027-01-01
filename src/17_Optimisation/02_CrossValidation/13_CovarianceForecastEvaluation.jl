@@ -15,14 +15,14 @@ In order to implement a new concrete type that works seamlessly with the library
 ## Required method name
 
   - `realised_target(target::AbstractRealisedTarget, Zc::MatNum) -> Tuple{MatNum, AbstractMatrix{<:Integer}}`: Return the realised matrix of the centred test rows, and the count of rows over which each of its cells was formed.
-  - `target_dof(target::AbstractRealisedTarget, n::Integer, h::Integer) -> Integer`: Return the degrees of freedom of the step's Mahalanobis statistic under a Gaussian null, for `n` active assets and a horizon of `h`.
+  - `target_dof(target::AbstractRealisedTarget, n::Integer, h::Integer) -> Integer`: Return the degrees of freedom of the step's Mahalanobis statistic under a Gaussian null, for `n` scored assets and a horizon of `h`.
   - `target_step_dof(target::AbstractRealisedTarget, h::Integer) -> Integer`: Return the degrees of freedom of one asset's, or one portfolio's, step ratio under a Gaussian null.
 
 ### Arguments
 
   - `target`: The concrete subtype instance.
   - `Zc`: The centred test rows, `observations × assets`. A cell that an asset did not trade is non-finite.
-  - `n`: The number of active assets at the step.
+  - `n`: The number of scored assets at the step.
   - `h`: The horizon of the step.
 
 ### Returns
@@ -185,7 +185,7 @@ The statistic is the trace of the whitened realised matrix. Under [`RealisedCova
 # Arguments
 
   - `target`: The realised quantity.
-  - `n`: The number of active assets at the step.
+  - `n`: The number of scored assets at the step.
   - `h`: The horizon of the step.
 
 # Returns
@@ -723,7 +723,7 @@ $(DocStringExtensions.TYPEDEF)
 
 The diagnostics of one step of a covariance forecast evaluation, from [`covariance_forecast_step`](@ref).
 
-[`covariance_forecast_evaluation`](@ref) collects one Result for each step into a [`CovarianceForecastEvaluationResult`](@ref), and [`covariance_forecast_portfolio`](@ref) reads the two portfolio fields of each step. A caller who holds forecasts of their own reads the same fields. A step with no active asset is unscored: `n_valid` is `0` and every diagnostic is `NaN`.
+[`covariance_forecast_evaluation`](@ref) collects one Result for each step into a [`CovarianceForecastEvaluationResult`](@ref), and [`covariance_forecast_portfolio`](@ref) reads the two portfolio fields of each step. A caller who holds forecasts of their own reads the same fields. A step with no asset to score is unscored: `n_valid` is `0` and every diagnostic is `NaN`.
 
 # Fields
 
@@ -776,7 +776,7 @@ The positional constructor checks the values. The keyword constructor takes each
     """
     frobenius
     """
-    Standardised return of each test portfolio, one entry per portfolio. `NaN` for a portfolio that holds no scored asset, and infinite for one that holds only constant assets and moves.
+    Standardised return of each test portfolio, one entry per portfolio. `NaN` for a portfolio that holds no scored asset. A portfolio that holds only constant assets and moves has an infinite one, and `NaN` when its summed return is zero to round-off.
     """
     standardised_return
     """
