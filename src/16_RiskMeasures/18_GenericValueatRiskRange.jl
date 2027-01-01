@@ -90,7 +90,7 @@ at the two corner portfolios.
 
 The first method computes the range of a portfolio returns vector `x` as `loss(x) + gain(-x)`.
 
-When the two tails are infinite, the method returns the limit of the range as the infinite returns grow, from [`infinite_range_limit`](@ref). The second method reads the net returns of `w` and calls the first one when the two tails read a returns vector.
+When the two tails are infinite, the method returns the limit of the range as the infinite returns grow, from [`infinite_range_limit`](@ref). The second method reads the net returns of `w` and calls the first one when the two tails read a returns vector. Otherwise it returns the limit from [`infinite_robust_range_limit`](@ref).
 
 A [`ValueatRisk`](@ref) tail with [`DistributionValueatRisk`](@ref) reads the portfolio weights and the moments of the prior, not a returns vector. A [`DistributionallyRobustConditionalValueatRisk`](@ref) tail reads the weights and the scenario matrix. The second method gives the loss tail the input of its [`risk_input_kind`](@ref) through [`expected_risk`](@ref). It values the gain tail with [`gain_tail_risk`](@ref). A tail of the returns reads the net returns `x` of `w` in the loss tail and `-x` in the gain tail. A robust tail also reads `X .+ 1` in the loss tail and `1 .- X` in the gain tail, as the model builds them.
 
@@ -328,6 +328,105 @@ function tail_with_weights(r::AbstractRiskMeasure, x::VecNum)
 end
 function tail_with_weights(r::WorstRealisation, ::VecNum)
     return r, nothing
+end
+"""
+    infinite_robust_range_limit(r::GenericValueatRiskRange, w::VecNum, x::VecNum, v::Number)
+        -> Number
+
+Return the limit of a range that has a distributionally robust tail, when its two tails are infinite.
+
+The rule is the rule of [`infinite_range_limit`](@ref). The infinite returns of the series grow together, and the sign of the growth of the range is the sign of the infinity. [`tail_growth`](@ref) gives the growth of each tail.
+
+When the growth is zero, the infinite parts of the two tails cancel. A robust tail does not keep its value when an infinite return moves to a finite size. Its ball can also move that return. The function thus has no finite value to give, and it returns `NaN`.
+
+# Algorithm
+
+ 1. When no return is infinite, return `v`. The infinity then comes from a tail that is infinite on each sample, such as a robust tail with a short at the level zero.
+ 2. Add the growth of the loss tail on the signs of the infinite returns and the growth of the gain tail on the negated signs.
+ 3. When the size of the sum is above its rounding, return the infinity of its sign. The rounding is [`budget_rounding`](@ref) of the number of returns, times the sum of the two growths on losses of the sizes of the signs.
+ 4. Otherwise, return `NaN`.
+
+# Arguments
+
+  - `r`: The range.
+  - `w`: Portfolio weights, ``N \\times 1``.
+  - `x`: Net returns of `w`, ``T \\times 1``.
+  - `v`: The sum of the two tails. It gives the type of the result.
+
+# Returns
+
+  - `v::Number`: The limit of the range, or `NaN` when the infinite parts cancel.
+
+# Related
+
+  - [`infinite_range_limit`](@ref)
+  - [`tail_growth`](@ref)
+  - [`GenericValueatRiskRange`](@ref)
+  - [`DistributionallyRobustConditionalValueatRisk`](@ref)
+"""
+function infinite_robust_range_limit(r::GenericValueatRiskRange, w::VecNum, x::VecNum,
+                                     v::Number)
+    if !any(isinf, x)
+        return v
+    end
+    s = map(y -> isinf(y) ? sign(y) : zero(y), x)
+    g = tail_growth(r.loss, w, x, s) + tail_growth(r.gain, w, -x, -s)
+    if isinf(g)
+        return oftype(v, g)
+    end
+    # The signs inside one tail can cancel, so the scale comes from the tails of the sizes.
+    m = .-abs.(s)
+    lim = budget_rounding(length(x), v, x)
+    a = tail_growth(r.loss, w, x, m) + tail_growth(r.gain, w, -x, m)
+    #! The infinite parts cancel at a zero growth, and the exact limit has no form yet. See
+    #! issue #3284.
+    return oftype(v, abs(g) > lim * a ? copysign(Inf, g) : NaN)
+end
+"""
+    tail_growth(r::AbstractRiskMeasure, w::VecNum, x::VecNum, s::VecNum) -> Number
+    tail_growth(r::ValueatRisk{<:Any, <:Any, <:Any, <:DistributionValueatRisk}, w::VecNum,
+                x::VecNum, s::VecNum) -> Number
+    tail_growth(r::DistributionallyRobustConditionalValueatRisk, w::VecNum, x::VecNum,
+                s::VecNum) -> Number
+
+Return the growth of a tail of a range for each unit of the size of the infinite returns.
+
+  - A tail that reads a returns vector is positively homogeneous, so its growth is its value on the signs.
+  - A [`ValueatRisk`](@ref) with [`DistributionValueatRisk`](@ref) reads the moments of the prior and not the returns, so its growth is zero.
+  - The ball of a [`DistributionallyRobustConditionalValueatRisk`](@ref) adds at most a constant to the value of the sample, as [`infinite_robust_tail_risk`](@ref) states. Its growth is thus the mean loss of the signs plus `l` times their Conditional Value-at-Risk. At the level zero, a ball with a positive radius moves the tail to the corner of its support, which does not grow. The growth is then the mean loss alone, and a short position makes the value infinite on each sample.
+
+# Arguments
+
+  - `r`: Tail measure of a range.
+  - `w`: Portfolio weights, ``N \\times 1``.
+  - `x`: Series that the tail reads, which gives the observation weights.
+  - `s`: Signs of the infinite entries of the series, with zero at each finite entry.
+
+# Returns
+
+  - `g::Number`: The growth.
+
+# Related
+
+  - [`infinite_robust_range_limit`](@ref)
+  - [`tail_with_weights`](@ref)
+  - [`infinite_robust_tail_risk`](@ref)
+"""
+function tail_growth(r::AbstractRiskMeasure, ::VecNum, x::VecNum, s::VecNum)
+    return first(tail_with_weights(r, x))(s)
+end
+function tail_growth(::ValueatRisk{<:Any, <:Any, <:Any, <:DistributionValueatRisk},
+                     ::VecNum, ::VecNum, s::VecNum)
+    return zero(eltype(s))
+end
+function tail_growth(r::DistributionallyRobustConditionalValueatRisk, w::VecNum, x::VecNum,
+                     s::VecNum)
+    ow = checked_observation_weights(r.w, x)
+    g = ConditionalValueatRisk(; alpha = one(r.alpha), w = ow)(s)
+    if iszero(r.alpha) && r.r > zero(r.r)
+        return holds_short(w) ? oftype(g, Inf) : g
+    end
+    return g + r.l * ConditionalValueatRisk(; alpha = r.alpha, w = ow)(s)
 end
 """
     range_tail_risk(r::AbstractRiskMeasure, w::VecNum, x::VecNum,
@@ -677,7 +776,12 @@ function (r::GenericValueatRiskRange)(w::VecNum, X::MatNum, fees::Option{<:Fees}
     end
     loss = expected_risk(risk_input_kind(r.loss), r.loss, w, X, fees)
     gain = gain_tail_risk(r.gain, w, X, fees)
-    return loss + gain
+    v = loss + gain
+    return if isinf(loss) && isinf(gain)
+        infinite_robust_range_limit(r, w, calc_net_returns(w, X, fees), v)
+    else
+        v
+    end
 end
 # Expected-risk input kind — see `risk_input_kind`. The kind follows the tails: a range whose
 # tails both read a return series reads the net returns, and a range with a tail that reads
