@@ -594,13 +594,18 @@ end
     ho(h; k...) = prior(HighOrderFactorPriorEstimator(; pe = ph_fp(h; k...)), PHX, PHF)
     q = ho(nothing)
     for h in (21, 252)
-        # The co-moments describe one period, so they do not move with the horizon.
+        # The correction reads one period, so the image over one period does not move.
         pr = ho(h)
         @test pr.horizon == h
-        @test ph_rel(pr.kt, q.kt) < 1e-3
-        @test pr.sk ≈ q.sk
+        one = PO.one_period_prior(pr)
+        @test ph_rel(one.kt, q.kt) < 1e-3
+        @test one.sk ≈ q.sk
+        @test one.V ≈ q.V
+        @test one.f_pr.kt ≈ q.f_pr.kt
+        @test one.f_pr.pr === one.pr.f_pr
     end
-    @test ph_rel(ho(21; horizon_lift = ScaledHorizonLift()).kt, q.kt) < 0.01
+    @test ph_rel(PO.one_period_prior(ho(21; horizon_lift = ScaledHorizonLift())).kt, q.kt) <
+          0.01
     # A wrapped prior that added no block states its covariance over one period.
     cfg(rsd, hl) = PO.ResidualBlockConfiguration(SimpleVariance(), PositiveDefinite(), rsd,
                                                  hl)
@@ -614,6 +619,118 @@ end
                            chol = nothing)
     s = PO.systematic_covariance(cfg(true, CompoundedHorizonLift()), low)
     @test isapprox(s, ph_root(low.mu, low.sigma, 21)[2]; rtol = 1e-6)
+end
+
+# Three assets with a skewed law on five outcomes, so that every path of `h` periods can be
+# listed and no moment has a sampling error.
+const PH_ATOMS = [0.02 0.01 -0.03; -0.06 0.02 0.01; 0.01 -0.05 0.02; 0.03 0.03 0.04;
+                  -0.01 0.0 -0.02]
+const PH_PROBS = [0.3, 0.1, 0.15, 0.25, 0.2]
+# The mean, the covariance, the coskewness and the square cokurtosis of a discrete law.
+function ph_law_moments(x, p)
+    mu = x' * p
+    z = x .- mu'
+    zz = reduce(hcat, [z[:, a] .* z for a in axes(z, 2)])
+    return mu, z' * (p .* z), z' * (p .* zz), zz' * (p .* zz)
+end
+function ph_path_law(x, p, h)
+    g, q = ones(eltype(x), 1, size(x, 2)), ones(eltype(p), 1)
+    for _ in 1:h
+        g = reduce(vcat, [g .* (1 .+ x[i, :])' for i in axes(x, 1)])
+        q = reduce(vcat, [q .* p[i] for i in eachindex(p)])
+    end
+    return g .- 1, q
+end
+function ph_comoments(a, b, k; sk = a[3], kt = a[4], X = PH_ATOMS, w = pweights(PH_PROBS))
+    return PO.compounded_comoments(a[1:2], b[1:2], k, sk, kt, X, w)
+end
+
+@testset "The co-moments compound as every path does" begin
+    a = ph_law_moments(PH_ATOMS, PH_PROBS)
+    for h in (1, 2, 5)
+        b = ph_law_moments(ph_path_law(PH_ATOMS, PH_PROBS, h)...)
+        @test ph_comoments(a, b, h)[1] ≈ b[3] rtol = 1e-10
+        @test ph_comoments(a, b, h)[2] ≈ b[4] rtol = 1e-10
+        # The inverse gives the moments of one period, and a prior with no coskewness reads it
+        # from the scenarios.
+        @test ph_comoments(b, a, 1 // h; sk = b[3], kt = b[4])[1] ≈ a[3] rtol = 1e-10
+        @test ph_comoments(b, a, 1 // h; sk = b[3], kt = b[4])[2] ≈ a[4] rtol = 1e-10
+        none = ph_comoments(a, b, h; sk = nothing)
+        @test isnothing(none[1])
+        @test none[2] ≈ b[4] rtol = 1e-10
+        @test isnothing(ph_comoments(a, b, h; kt = nothing)[2])
+        @test ph_comoments(a, b, h; sk = nothing, kt = nothing) === (nothing, nothing)
+    end
+    # Small returns keep their digits: the powers of the raw moments in `BigFloat` are the
+    # reference, and the same powers in `Float64` hold no digit of the fourth moment.
+    x = big.(PH_ATOMS) ./ 200
+    p = big.(PH_PROBS)
+    ab = ph_law_moments(x, p)
+    af = map(z -> Float64.(z), ab)
+    bb = ph_law_moments(ph_path_law(x, p, 4)...)
+    c = PO.compounded_comoments(af[1:2], PO.compounded_moments(af[1], af[2], 4), 4, af[3],
+                                af[4], Float64.(x), pweights(PH_PROBS))
+    @test c[1] ≈ bb[3] rtol = 1e-10
+    @test c[2] ≈ bb[4] rtol = 1e-9
+    # A raw moment that is not above zero has no power.
+    bad = copy(a[4])
+    bad[1, 1] = -2
+    @test_throws PO.SingularFitError ph_comoments(a, a, 2; kt = bad)
+    # A moment outside the range of its type is refused.
+    @test_throws PO.SingularFitError ph_comoments(a, (fill(1e200, 3), a[2]), 2)
+end
+
+@testset "A high order prior states every moment over the horizon" begin
+    ho(h; k...) = prior(HighOrderPriorEstimator(; pe = ph_emp(h), k...), PHX)
+    q = ho(nothing)
+    for h in (21, 252)
+        pr = ho(h)
+        for i in 1:PHN
+            ii = (i - 1) * PHN + i
+            kurt = pr.kt[ii, ii] / pr.sigma[i, i]^2
+            skew = pr.sk[i, ii] / pr.sigma[i, i]^(3 / 2)
+            # No law has a kurtosis below one plus the square of its skewness.
+            @test kurt > 1 + skew^2
+            # The log-normal law of `h` independent periods is close, because the excess
+            # kurtosis and the skewness of one period fall with `h`.
+            v = pr.sigma[i, i] / (1 + pr.mu[i])^2
+            @test isapprox(skew, sqrt(v) * (3 + v); atol = 0.1)
+            @test isapprox(kurt, 3 + 16v + 15v^2 + 6v^3 + v^4; rtol = 0.05)
+        end
+        @test issymmetric(pr.kt)
+        @test isposdef(pr.S2 * pr.kt * pr.S2')
+        one = PO.one_period_prior(pr)
+        @test isnothing(one.horizon)
+        @test one.kt ≈ q.kt rtol = 1e-10
+        @test one.sk ≈ q.sk rtol = 1e-10
+        @test one.V ≈ q.V rtol = 1e-10
+        # Each co-moment alone gives the same answer, and the two routes of a fit too.
+        @test ho(h; ske = nothing).kt ≈ pr.kt rtol = 1e-10
+        @test ho(h; kte = nothing).sk ≈ pr.sk
+    end
+    # A coskewness with a negative skew keeps a spectral part over the horizon.
+    S = PHX .- 0.02 .* (PHX .< -0.02)
+    pr = prior(HighOrderPriorEstimator(; pe = ph_emp(21)), S)
+    @test pr.V ≈ PO.negative_spectral_coskewness(pr.sk, pr.X, pr.skmp)
+    @test tr(pr.V) > 0
+    # A downside co-moment of one period does not determine the one of the horizon.
+    dd = DownsideDeviation()
+    for k in
+        ((; ske = Coskewness(; deviation = dd)), (; kte = Cokurtosis(; deviation = dd)),
+         (; ske = WindowedCoskewness(; ske = Coskewness(; deviation = dd))),
+         (; kte = WindowedCokurtosis(; kte = Cokurtosis(; deviation = dd))))
+        @test_throws ArgumentError ho(21; k...)
+        @test isnothing(ho(nothing; k...).horizon)
+    end
+    # Co-moments that do not compound give the `NaN` estimate with their cause.
+    me = CustomValueExpectedReturns(; val = fill(3.0, PHN))
+    bad = @test_logs (:warn, r"does not compound") match_mode = :any prior(HighOrderPriorEstimator(;
+                                                                                                   pe = ph_emp(21),
+                                                                                                   ske = Coskewness(;
+                                                                                                                    me = me)),
+                                                                           PHX)
+    @test all(isnan, bad.mu)
+    @test isnothing(bad.kt)
 end
 
 @testset "The attribution of a prior reads one period" begin
@@ -1081,6 +1198,39 @@ end
         end
         hrp(p) = HierarchicalRiskParity(; opt = HierarchicalOptimiser(; pe = p), r = rs)
         @test optimise(hrp(pr)).w ≈ optimise(hrp(pr1)).w
+    end
+end
+
+@testset "A co-moment has the period of the quantity that reads it" begin
+    w, ret, cvar = PH_RATIO_W, ArithmeticReturn(), ConditionalValueatRisk()
+    pe = HighOrderPriorEstimator(; pe = ph_emp(nothing))
+    q = prior(pe, PH_RATIO_X)
+    ho(h) = PO.assemble_high_order_prior(pe, ph_ratio_prior(h), q.kt, q.sk, q.V)
+    pr1 = ho(1)
+    ww = kron(w, w)
+    rs = (Kurtosis(), Skewness(), NegativeSkewness(), VarianceSkewKurtosis())
+    for h in (21, 252)
+        pr = ho(h)
+        # A ratio of the moments has both parts over the horizon.
+        rk, rt, _ = expected_risk_ret_ratio(Kurtosis(), ret, w, pr)
+        @test rt ≈ dot(w, pr.mu)
+        @test rk ≈ sqrt(dot(ww, pr.kt, ww))
+        # A quantity that also reads the scenarios takes the co-moments over one period.
+        for r in rs, other in (cvar, MaximumDrawdown())
+            @test expected_risk([r, other], w, pr) ≈ expected_risk([r, other], w, pr1)
+            @test expected_ratio([r, other], ret, w, pr) ≈
+                  expected_ratio([r, other], ret, w, pr1)
+        end
+        for r in rs
+            @test expected_ratio(r, LogarithmicReturn(), w, pr) ≈
+                  expected_ratio(r, LogarithmicReturn(), w, pr1)
+        end
+        r = [Kurtosis(), cvar]
+        res = optimise(MeanRisk(; r = r, opt = ph_ratio_opt(pr)))
+        res1 = optimise(MeanRisk(; r = r, opt = ph_ratio_opt(pr1)))
+        @test isapprox(res.w, res1.w; atol = 1e-3)
+        @test isa(optimise(MeanRisk(; r = Kurtosis(), obj = MaximumRatio(),
+                                    opt = ph_ratio_opt(pr))).retcode, OptimisationSuccess)
     end
 end
 

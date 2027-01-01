@@ -1681,6 +1681,10 @@ $(DocStringExtensions.FIELDS)
 
 Keywords correspond to the struct's fields.
 
+## The period of the moments
+
+When `pr` has a `horizon`, the co-moments describe the returns over it, as `mu` and `sigma` do. The scenarios `X` describe one period. [`one_period_prior`](@ref) gives a result whose moments all describe one period.
+
 ## The counts of the moments
 
 The field `eoc` holds the effective number of observations of the coskewness and of the cokurtosis. The property `pr.eoc` reads four counts. The first two are the `eoc` of `pr`, the counts of `mu` and `sigma`. So `pr.eoc[k]` is the count of moment `k` on both result types, and [`moment_observation_count`](@ref) reads it. A read of the field itself, with `getfield`, gives the pair. [`reconstruct_prior`](@ref) reads the fields so, and keeps the pair.

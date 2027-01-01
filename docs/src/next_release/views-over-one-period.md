@@ -1,5 +1,5 @@
 ```@meta
-Description = "Black-Litterman views and the ratios of a scenario risk describe one period of the data when the prior has a horizon."
+Description = "Black-Litterman views and the ratios of a scenario risk describe one period of the data when the prior has a horizon, and the co-moments describe the horizon."
 ```
 
 # [The period of a Black-Litterman view](@id migration-next-views-over-one-period)
@@ -55,6 +55,11 @@ rf1 = (1 + rf)^(1 / 252) - 1     # 0.000117 for each day
 MeanRisk(; r = ConditionalValueatRisk(), obj = MaximumRatio(; rf = rf1), opt = opt)
 MeanRisk(; r = Variance(), obj = MaximumRatio(; rf = rf), opt = opt)
 ```
+
+**The co-moments of a high order prior describe the horizon.** This changes a [`HighOrderPriorEstimator`](@ref) and a [`HighOrderFactorPriorEstimator`](@ref) over a prior with a `horizon`. Before, `kt`, `sk` and `V` described one period, beside a covariance over the horizon. At 252 days the kurtosis of one asset was 0.000024, and no law has a kurtosis below one. It is now 4.05. So a [`Kurtosis`](@ref), a [`NegativeSkewness`](@ref), a [`Skewness`](@ref) or a [`VarianceSkewKurtosis`](@ref) has the period of a variance, and a bound on it is a bound over the horizon:
+
+- Compounding adds a positive skewness. Over a long horizon, the negative spectral coskewness `V` can be zero, and a [`NegativeSkewness`](@ref) alone then ranks no portfolio. Use a shorter horizon for it.
+- A co-moment estimator with [`DownsideDeviation`](@ref) raises an `ArgumentError` when the prior has a `horizon`. A downside co-moment over one period does not determine the one over the horizon. Use [`FullDeviation`](@ref), or remove the `horizon`.
 
 **The coefficient `l` of a utility changes its meaning with the return.** With a risk of the scenarios, both parts now describe one period. State `l` as you do for a prior with no horizon.
 

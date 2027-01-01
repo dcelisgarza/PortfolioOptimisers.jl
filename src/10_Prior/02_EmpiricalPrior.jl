@@ -882,6 +882,7 @@ The method for one argument reads the `horizon` of `pr` and calls the method for
  1. Return `pr` itself when it states no `horizon`, and `nothing` for no prior result.
  2. Otherwise, take the asset moments from [`one_period_moments`](@ref), and apply this function to the factor block `f_pr`.
  3. Rebuild the result with [`forward_prior`](@ref), with a `horizon` and a `chol` of `nothing`, because `chol` factorises the covariance over the horizon.
+ 4. For a [`HighOrderPrior`](@ref), apply steps 1 to 3 to the low order result. Then take the co-moments of the assets and of the factor block to one period with [`one_period_comoments`](@ref).
 
 # Arguments
 
