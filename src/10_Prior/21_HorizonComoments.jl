@@ -382,17 +382,16 @@ function horizon_comoments(horizon::Number, pr::AbstractPriorResult, ske, kte,
     return sk, kt, V
 end
 """
-    one_period_comoments(pr::Nothing, pr1::Nothing) -> Nothing
     one_period_comoments(pr::HighOrderPrior, pr1::AbstractPriorResult;
                          f_pr::Option{<:HighOrderPrior} = nothing) -> HighOrderPrior
 
 Gives a high order prior result over one period, from its low order result over one period.
 
-It is the inverse of [`horizon_comoments`](@ref). [`one_period_prior`](@ref) calls it for the assets and for the factor block.
+It is the inverse of [`horizon_comoments`](@ref). [`one_period_prior`](@ref) calls it for the assets and for the factor block. For a cokurtosis with no coskewness, the function takes the coskewness of the scenarios to the horizon first, as the compounding of the cokurtosis read it.
 
 # Arguments
 
-  - `pr`: The high order prior result at a horizon, or `nothing`.
+  - `pr`: The high order prior result at a horizon.
   - `pr1`: Its low order result over one period, from [`one_period_prior`](@ref).
   - `f_pr`: The factor block of the answer.
 
@@ -402,21 +401,26 @@ It is the inverse of [`horizon_comoments`](@ref). [`one_period_prior`](@ref) cal
 
 # Returns
 
-  - `pr::Option{<:HighOrderPrior}`: The high order prior result over one period. `V` comes from the coskewness of the answer, under the `skmp` of `pr`.
+  - `pr::HighOrderPrior`: The high order prior result over one period. `V` comes from the coskewness of the answer, under the `skmp` of `pr`.
 
 # Related
 
   - [`one_period_prior`](@ref)
   - [`compounded_comoments`](@ref)
 """
-function one_period_comoments(::Nothing, ::Nothing)
-    return nothing
-end
 function one_period_comoments(pr::HighOrderPrior, pr1::AbstractPriorResult;
                               f_pr::Option{<:HighOrderPrior} = nothing)
     k = one_period_exponent(CompoundedHorizonLift(), pr.horizon)
-    sk, kt = compounded_comoments((pr.mu, pr.sigma), (pr1.mu, pr1.sigma), k, pr.sk, pr.kt,
-                                  pr1.X, pr1.w)
+    m, m1 = (pr.mu, pr.sigma), (pr1.mu, pr1.sigma)
+    if isnothing(pr.sk) && !isnothing(pr.kt)
+        # The cokurtosis over the horizon holds the coskewness of the scenarios, so the way
+        # back takes the one over the horizon too.
+        s1 = scenario_coskewness(pr1.X, pr1.w)
+        sk = compounded_comoments(m1, m, pr.horizon, s1, nothing, pr1.X, pr1.w)[1]
+        kt = compounded_comoments(m, m1, k, sk, pr.kt, pr1.X, pr1.w)[2]
+        return forward_prior(pr; pr = pr1, kt = kt, f_pr = f_pr)
+    end
+    sk, kt = compounded_comoments(m, m1, k, pr.sk, pr.kt, pr1.X, pr1.w)
     V = if isnothing(sk)
         nothing
     else

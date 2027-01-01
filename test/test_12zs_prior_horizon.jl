@@ -706,6 +706,9 @@ end
         @test one.V ≈ q.V rtol = 1e-10
         # Each co-moment alone gives the same answer, and the two routes of a fit too.
         @test ho(h; ske = nothing).kt ≈ pr.kt rtol = 1e-10
+        bare = PO.one_period_prior(ho(h; ske = nothing))
+        @test isnothing(bare.sk) && isnothing(bare.V)
+        @test bare.kt ≈ PO.one_period_prior(pr).kt rtol = 1e-8
         @test ho(h; kte = nothing).sk ≈ pr.sk
     end
     # A coskewness with a negative skew keeps a spectral part over the horizon.
