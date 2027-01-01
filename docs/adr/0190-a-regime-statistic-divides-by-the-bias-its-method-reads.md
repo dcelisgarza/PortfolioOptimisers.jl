@@ -635,3 +635,44 @@ count of the gate, and `hac_floor`.
    of an earlier oracle that is wrong, and the oracle does not hold them now.
 
 A path with no lags holds no HAC state, and its numbers do not move.
+
+## Amendment (2026-12-31)
+
+**The dimension of the Mahalanobis statistic is the rank of the block (#3256).** The squared
+distance has one direction for each independent column. The gate `K > n + 3`, the bias factor, the
+variance noise and the regime method all read the count of the assets, so an asset whose returns
+are an exact combination of the others made each multiplier too small: 0.855, 0.872 and 0.833 in
+place of 1.012, 1.011 and 1.015 for three factors and their sum. They now read the rank ``r``,
+and the target scores ``r`` independent assets. The squared distance does not depend on the
+basis, so each set gives the same multiplier.
+
+1. **The rank has one owner, `regime_scored_columns`.** A Cholesky factor screens the block, with
+   pivot shares against ``\sqrt{\tau}``. A block of full rank then costs that one factor, which the
+   statistic reads. Where a share is smaller, the eigenvalues of the block with a unit diagonal
+   count the directions above ``\tau = n (h + n) \epsilon``, with ``h`` the effective count of the
+   observations. The tolerance comes from the size and the precision of the data, and it is not a
+   field. Pivot shares alone were tried first: a column that is a small difference of large
+   columns left a share 3100 times the tolerance.
+2. **The separate correlation path keeps a plain second moment.** Each of its rows is divided by
+   the volatilities of its time, so a dependent column is not dependent in the block, and no
+   pivot is near zero. `RegimeAdjustedCovarianceState` holds `moment` for the rank test, for
+   `MahalanobisTarget` with a regime method on that path alone. The other option scored all the
+   columns and divided by the rank. Its squared distance read 1.11 to 1.32 where that of an
+   independent set read 1.03 to 1.26, so it was not calibrated.
+3. **An observation out of the span of the block takes no update under a debias rule.** It has a
+   direction that no observation before it had, as in a block that is too young.
+   `debias = nothing` scores it, as it scores every row.
+4. **One direction is enough (#3261).** The target needed two assets, a rule of the first port.
+   The bias factor is exact at one asset, and the statistic is then the one of
+   `PortfolioTarget()`: the two multipliers agree to 1e-10 in the three methods and on both
+   paths. `min_active_assets` has no method for the target now.
+
+**The default factor covariance of `CrossSectionalFactorPrior` takes `MahalanobisTarget()`
+(#3261).** Its block holds factor returns, whose count is small beside the half-life, and the
+portfolio that a `PortfolioTarget()` reads depends on the member that a family basis drops. On
+independent normal returns the two targets read a mean multiplier of one, and the spread of the
+Mahalanobis multiplier is 2 to 6 times smaller. After a change of the volatility by a factor of
+1.5 it follows at the same speed, with a smaller root mean square error at 5, 10 and 20 factors
+and about the same error at 50. The default of `RegimeAdjustedExpWeightedCovariance` stays
+`PortfolioTarget()`: a block of assets can hold more assets than observations, and the gate is
+then closed.
