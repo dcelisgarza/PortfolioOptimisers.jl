@@ -102,7 +102,7 @@ commit = "b0bd54d7d67"
 "src/05_Moments/18_Coskewness.jl" = { long_sentence = 4, long_paragraph = 2, so_opener = 4, rationale = 1, private_word = 3, words = 2957 }
 "src/05_Moments/19_Cokurtosis.jl" = { long_sentence = 1, so_opener = 3, rationale = 1, words = 1442 }
 "src/05_Moments/20_Base_Regression.jl" = { long_sentence = 39, long_paragraph = 2, so_opener = 12, rationale = 2, history = 1, notjust = 1, summary_long = 1, words = 10579 }
-"src/05_Moments/21_TimeSeriesRegression/01_StepwiseRegression.jl" = { long_sentence = 38, long_paragraph = 2, so_opener = 12, unknown_section = 1, words = 5809 }
+"src/05_Moments/21_TimeSeriesRegression/01_StepwiseRegression.jl" = { long_sentence = 37, long_paragraph = 2, so_opener = 12, unknown_section = 1, words = 6313 }
 "src/05_Moments/21_TimeSeriesRegression/02_DimensionReductionRegression.jl" = { long_sentence = 10, long_paragraph = 3, so_opener = 11, rationale = 1, summary_link = 1, summary_long = 1, unknown_section = 1, words = 4063 }
 "src/05_Moments/22_ImpliedVolatility.jl" = { long_sentence = 5, so_opener = 12, rationale = 2, private_word = 1, summary_long = 2, words = 5408 }
 "src/05_Moments/23_CorrelationCovariance.jl" = { private_word = 1, words = 450 }
@@ -197,10 +197,10 @@ commit = "b0bd54d7d67"
 "src/06_Distance/07_BlendDistance.jl" = { long_sentence = 16, so_opener = 8, private_word = 1, summary_link = 2, summary_long = 1, unknown_section = 1, words = 2954 }
 "src/07_JuMPModelOptimisation.jl" = { long_sentence = 1, so_opener = 2, words = 1236 }
 "src/08_Phylogeny/01_Base_Phylogeny.jl" = { long_sentence = 9, modal = 1, so_opener = 15, rationale = 3, private_word = 1, unknown_section = 21, words = 5756 }
-"src/08_Phylogeny/02_Clusters.jl" = { long_sentence = 7, modal = 2, so_opener = 5, summary_long = 2, unknown_section = 6, words = 4559 }
-"src/08_Phylogeny/03_Hierarchical_a.jl" = { long_sentence = 19, long_paragraph = 2, modal = 5, so_opener = 1, unknown_section = 4, words = 4364 }
+"src/08_Phylogeny/02_Clusters.jl" = { long_sentence = 7, modal = 2, so_opener = 5, summary_long = 2, unknown_section = 6, words = 4675 }
+"src/08_Phylogeny/03_Hierarchical_a.jl" = { long_sentence = 18, long_paragraph = 2, modal = 5, so_opener = 1, unknown_section = 4, words = 4401 }
 "src/08_Phylogeny/03_Hierarchical_b.jl" = { long_sentence = 18, long_paragraph = 1, so_opener = 2, words = 2757 }
-"src/08_Phylogeny/04_NonHierarchicalClustering.jl" = { long_sentence = 3, modal = 2, unknown_section = 2, words = 1279 }
+"src/08_Phylogeny/04_NonHierarchicalClustering.jl" = { long_sentence = 3, modal = 2, unknown_section = 2, words = 1287 }
 "src/08_Phylogeny/06_DBHT/02_PMFG.jl" = { modal = 1, so_opener = 2, unknown_section = 4, words = 1274 }
 "src/08_Phylogeny/06_DBHT/03_GraphTraversal.jl" = { long_sentence = 2, words = 922 }
 "src/08_Phylogeny/06_DBHT/04_CliqueHierarchy.jl" = { long_sentence = 2, so_opener = 1, words = 1948 }
@@ -328,7 +328,7 @@ commit = "b0bd54d7d67"
 "src/17_Optimisation/02_CrossValidation/01_Base_CrossValidation_a.jl" = { long_sentence = 38, long_paragraph = 1, modal = 4, so_opener = 2, rationale = 1, summary_link = 1, summary_long = 1, unknown_section = 1, words = 5879 }
 "src/17_Optimisation/02_CrossValidation/01_Base_CrossValidation_b.jl" = { long_sentence = 32, modal = 3, semicolon = 2, so_opener = 2, rationale = 2, private_word = 9, summary_link = 1, unknown_section = 2, words = 4450 }
 "src/17_Optimisation/02_CrossValidation/02_KFold.jl" = { long_sentence = 4, modal = 3, aivocab = 1, summary_link = 1, words = 661 }
-"src/17_Optimisation/02_CrossValidation/03_Combinatorial.jl" = { long_sentence = 10, modal = 3, aivocab = 1, summary_link = 1, summary_long = 2, words = 1575 }
+"src/17_Optimisation/02_CrossValidation/03_Combinatorial.jl" = { long_sentence = 9, modal = 3, aivocab = 1, summary_link = 1, summary_long = 2, words = 1917 }
 "src/17_Optimisation/02_CrossValidation/04_WalkForward.jl" = { long_sentence = 36, modal = 4, semicolon = 6, so_opener = 2, rationale = 1, history = 2, emdash = 1, summary_link = 1, summary_long = 3, words = 5054 }
 "src/17_Optimisation/02_CrossValidation/05_MultipleRandomised.jl" = { long_sentence = 11, modal = 2, semicolon = 1, emdash = 1, summary_link = 1, words = 2208 }
 "src/17_Optimisation/02_CrossValidation/07_Scoring.jl" = { long_sentence = 9, modal = 1, so_opener = 4, summary_long = 2, unknown_section = 1, words = 2814 }

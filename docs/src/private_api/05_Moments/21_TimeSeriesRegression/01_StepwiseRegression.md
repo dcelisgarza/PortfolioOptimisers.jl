@@ -1,5 +1,5 @@
 ```@meta
-Description = "Stepwise Regression, private API of PortfolioOptimisers.jl: _regression, add_best_factor_after_pval_failure!, get_forward_reg_incl_excl!, …"
+Description = "Stepwise Regression, private API of PortfolioOptimisers.jl: _regression, add_best_factor_after_pval_failure!, factor_pvalues, get_forward_reg_incl_excl!, …"
 ```
 
 # Stepwise Regression: private API
@@ -10,6 +10,7 @@ _regression(re::StepwiseRegression{<:MinMaxValStepwiseRegressionCriterion, <:For
 _regression(re::StepwiseRegression{<:PValue, <:BackwardElimination}, x::VecNum, F::MatNum)
 _regression(re::StepwiseRegression{<:MinMaxValStepwiseRegressionCriterion, <:BackwardElimination}, x::VecNum, F::MatNum)
 add_best_factor_after_pval_failure!
+factor_pvalues
 get_forward_reg_incl_excl!
 get_backward_reg_incl!
 saturated_set_pval_removal

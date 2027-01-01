@@ -133,7 +133,7 @@ The `SecondOrderDifference` and `SilhouetteScore` methods cluster the distance m
 
 # No validity test
 
-[`valid_k_clusters`](@ref) has no counterpart here. It rejects a count at which the dendrogram has no valid cut. A flat partition has no dendrogram, so each method takes the `argmax` of the scores as it is.
+[`valid_k_clusters`](@ref) has no counterpart here. It rejects a count at which the dendrogram has no valid cut. A flat partition has no dendrogram, so each method takes the count of [`best_scored_count`](@ref) as it is.
 
 The dispersion under [`SecondOrderDifference`](@ref) is also a different quantity from the dispersion of the hierarchical branch. Here it is `onc.k.measure` applied to the per-point costs of k-means, and not to the pairwise distances inside each cluster. The vector of costs has one entry per asset at every count, so a cluster of two assets never reduces it to one value. These are the dispersions at the counts 2 to 6 on a universe of 20 assets with two pairs of near-copies:
 
@@ -149,15 +149,15 @@ The `Integer` method runs these steps.
  3. Cluster `D` once at `k` into `res` with [`get_k_clusters_from_alg`](@ref).
  4. Return `res` and `k`.
 
-The `SecondOrderDifference` and `SilhouetteScore` methods run the steps that their own algorithm types state, with one difference. No dendrogram rejects a count, so each method takes the `argmax` as it is. Each method then returns `cluster_lvls[k]`, the run that it made at the selected count, together with `k`. It does not run the algorithm again.
+The `SecondOrderDifference` and `SilhouetteScore` methods run the steps that their own algorithm types state, with one difference. No dendrogram rejects a count, so each method takes the count of [`best_scored_count`](@ref) as it is. Each method then returns `cluster_lvls[k]`, the run that it made at the selected count, together with `k`. It does not run the algorithm again.
 
 # Arguments
 
   - `onc`: The estimator of the number of clusters.
 
       + `onc::OptimalNumberClusters{<:Any, <:Integer}`: Takes the stated `k`, lowered to the ceiling.
-      + `onc::OptimalNumberClusters{<:Any, <:SecondOrderDifference}`: Scores each count by the second-order difference of `onc.k.measure` applied to the per-point costs of the run at that count, and takes the `argmax`.
-      + `onc::OptimalNumberClusters{<:Any, <:SilhouetteScore}`: Scores each count by `onc.k.measure` applied to the vector of per-asset silhouettes, and takes the `argmax`.
+      + `onc::OptimalNumberClusters{<:Any, <:SecondOrderDifference}`: Scores each count by the second-order difference of `onc.k.measure` applied to the per-point costs of the run at that count. It then takes the count of [`best_scored_count`](@ref).
+      + `onc::OptimalNumberClusters{<:Any, <:SilhouetteScore}`: Scores each count by `onc.k.measure` applied to the vector of per-asset silhouettes. It then takes the count of [`best_scored_count`](@ref).
 
   - `alg`: The non-hierarchical clustering algorithm, for example [`KMeansAlgorithm`](@ref).
 
@@ -175,6 +175,7 @@ The method returns the two as a tuple. The hierarchical methods of the same name
   - [`OptimalNumberClusters`](@ref)
   - [`KMeansAlgorithm`](@ref)
   - [`get_k_clusters_from_alg`](@ref)
+  - [`best_scored_count`](@ref)
 """
 function optimal_number_clusters(onc::OptimalNumberClusters{<:Any, <:Integer},
                                  alg::AbstractNonHierarchicalClusteringAlgorithm, D::MatNum)
@@ -208,7 +209,7 @@ function optimal_number_clusters(onc::OptimalNumberClusters{<:Any, <:SecondOrder
         gaps = @views W_list[1:(end - 2)] .+ W_list[3:end] .- 2 .* W_list[2:(end - 1)]
         # Under `centre` the difference at `i` names `i + 1`. A shift and not a `typemin`
         # in front, because a `pushfirst!` costs the default path 32 bytes (measured).
-        (all(!isfinite, gaps) ? length(gaps) : argmax(gaps)) + centre
+        best_scored_count(gaps) + centre
     else
         # `c1 <= 2` when `N <= 2`, or when the ceiling is `1` under `centre`.
         max_k
@@ -226,7 +227,7 @@ function optimal_number_clusters(onc::OptimalNumberClusters{<:Any, <:SilhouetteS
         sl = Clustering.silhouettes(cluster_lvls[i], D)
         W_list[i] = vector_to_scalar_measure(measure_alg, sl)
     end
-    k = all(!isfinite, W_list) ? length(W_list) : argmax(W_list)
+    k = best_scored_count(W_list)
     return cluster_lvls[k], k
 end
 """

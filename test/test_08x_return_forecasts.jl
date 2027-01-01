@@ -1875,7 +1875,12 @@ end
                                                                cv = c), rd4, b4).calib
                 # The panel has `2 (T4 - 1)` samples: 8, 10 and 12.
                 smp4 = ReturnsResult(; nx = ["sample"], X = zeros(2 * (T4 - 1), 1))
-                @test any(isempty, split(cv, smp4).train_idx) == !finite
+                # `split` refuses the counts whose training sets the purge empties.
+                if finite
+                    @test all(!isempty, split(cv, smp4).train_idx)
+                else
+                    @test_throws DomainError split(cv, smp4)
+                end
                 @test isfinite(fit4(cv)) == finite
                 # The same folds with no purge give a slope at every count.
                 @test isfinite(fit4(CombinatorialCrossValidation(; n_folds = 4,

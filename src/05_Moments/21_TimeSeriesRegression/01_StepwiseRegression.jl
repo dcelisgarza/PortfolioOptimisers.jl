@@ -80,6 +80,8 @@ Shrinks the factor set from full, removing the factor whose removal most improve
 
 At each step the algorithm fits one model per included factor, each model without that factor, and removes the factor whose reduced model scores best. It stops when no removal improves on the score of the set that it holds. The starting score is the score of the full model, not [`regression_threshold`](@ref). Under [`PValue`](@ref) the step removes the factor with the largest p-value while a p-value exceeds `t`.
 
+Under [`PValue`](@ref) a factor that is a linear combination of the others has no p-value, and a constant factor has none. Such a factor cannot pass the test, and the search removes it first.
+
 When the full model and every model of one removal leave no residual, as on an asset with no more observations than factors, every candidate ties at the worst score, and no score ranks a removal. A model of one removal that leaves a residual and scores `NaN` or the worst score, as under `:r2` on a constant response, ranks none either. The asset then takes the factor set of [`ForwardSelection`](@ref) under the same criterion and target, and [`stepwise_search`](@ref) warns and names the asset.
 
 Under a [`MinMaxValStepwiseRegressionCriterion`](@ref) the selection can be empty. When each removal improves the score, the search removes every factor. The asset then gets an intercept-only model, and its row of the loadings matrix is all zeros. [`stepwise_factor_set`](@ref) warns and names the asset when the search selects no factor. The two methods that run the steps state them: `_regression(::StepwiseRegression{<:PValue, <:BackwardElimination}, ::VecNum, ::MatNum)` and `_regression(::StepwiseRegression{<:MinMaxValStepwiseRegressionCriterion, <:BackwardElimination}, ::VecNum, ::MatNum)`.
@@ -308,6 +310,48 @@ function assert_stepwise_regression(crit::Union{MaxValStepwiseRegressionCriterio
     return nothing
 end
 """
+    factor_pvalues(tgt::AbstractRegressionTarget, fri, f1::MatNum, x::VecNum)
+
+Returns the p-value of each factor coefficient of a fit whose design holds the column of ones first.
+
+`GLM` fits a rank-deficient design through a pivoted factorisation, and a column that the pivot drops has a p-value of `NaN`. The pivot takes the largest column first. A constant factor of ``2`` is larger than the column of ones, and the pivot then drops the column of ones. The p-value of that factor is the test of the intercept, not of a factor.
+
+In that case the function fits again with each factor less its mean. That design spans the same models, and the p-value of every other factor does not change. The column of ones is orthogonal to the centred factors. The pivot then drops a factor and not the column of ones.
+
+# Algorithm
+
+ 1. Read the p-values of `fri`, the intercept first.
+ 2. When the intercept has a p-value of `NaN`, subtract its mean from each factor column of `f1`. Fit `tgt` again, and read the p-values of that fit.
+ 3. Return the p-values without the one of the intercept.
+
+# Arguments
+
+  - `tgt`: Regression target that fits each candidate model.
+  - `fri`: The fit of `tgt` to `f1` and `x`.
+  - `f1`: The design of the fit, with the column of ones first, `observations × parameters`.
+  - `x`: Response vector, `observations × 1`.
+
+# Returns
+
+  - `pvals::VecNum`: The p-value of each factor of `f1`, in the order of its columns. A factor that depends on the others has a `NaN`.
+
+# Related
+
+  - [`StepwiseRegression`](@ref)
+  - [`PValue`](@ref)
+  - [`add_best_factor_after_pval_failure!`](@ref)
+  - [`saturated_set_pval_removal`](@ref)
+"""
+function factor_pvalues(tgt::AbstractRegressionTarget, fri, f1::MatNum, x::VecNum)
+    pvals = StatsAPI.coeftable(fri).cols[4]
+    if isnan(pvals[1])
+        F = view(f1, :, 2:size(f1, 2))
+        fc = [view(f1, :, 1) F .- Statistics.mean(F; dims = 1)]
+        pvals = StatsAPI.coeftable(StatsAPI.fit(tgt, fc, x)).cols[4]
+    end
+    return pvals[2:end]
+end
+"""
     add_best_factor_after_pval_failure!(tgt::AbstractRegressionTarget,
                                         included::VecInt, F::MatNum,
                                         x::VecNum)
@@ -321,7 +365,7 @@ A p-value that is `NaN` never wins, because `best_pval > NaN` is `false`. When e
 # Algorithm
 
  1. Return at once when `included` is not empty.
- 2. For each factor `i` of `F`, fit `tgt` to an intercept column and column `i`. Skip the factor when the fit is a Saturated Fit. Otherwise read the p-value of column `i`, and call it `test_pval`.
+ 2. For each factor `i` of `F`, fit `tgt` to an intercept column and column `i`. Skip the factor when the fit is a Saturated Fit. Otherwise read the p-value of column `i` with [`factor_pvalues`](@ref), and call it `test_pval`.
  3. Keep the smallest `test_pval` of step 2 as `best_pval`, and its factor as `new_factor`.
  4. Return when step 3 kept no factor, because every p-value is `NaN` or every fit is saturated.
  5. Warn, and name `new_factor` and `best_pval`.
@@ -360,7 +404,7 @@ function add_best_factor_after_pval_failure!(tgt::AbstractRegressionTarget,
         if is_saturated_fit(fri, f1)
             continue
         end
-        new_pvals = StatsAPI.coeftable(fri).cols[4][2:end]
+        new_pvals = factor_pvalues(tgt, fri, f1, x)
         idx = searchsortedfirst(factors, i)
         test_pval = new_pvals[idx]
         if best_pval > test_pval
@@ -389,7 +433,7 @@ A candidate is admissible only when it leaves a residual and each factor coeffic
  1. Set `included` empty and `val` to zero, so the loop runs at least once.
  2. While `val` does not exceed `re.crit.alpha`, do steps 3 to 6.
  3. Take the factors that `included` does not hold, and call them `excluded`.
- 4. For each `i` of `excluded`, fit `re.target` to an intercept column and the columns `[included; i]`, and read the p-value of column `i`. Call it `test_pval`. Keep `i` as `new_factor` when `test_pval` is the smallest so far, no p-value of that candidate model exceeds `re.crit.alpha`, and [`is_saturated_fit`](@ref) does not flag the fit. Keep the p-values of that model as `pvals`.
+ 4. For each `i` of `excluded`, fit `re.target` to an intercept column and the columns `[included; i]`, and read the p-value of column `i` with [`factor_pvalues`](@ref). Call it `test_pval`. Keep `i` as `new_factor` when `test_pval` is the smallest so far, no p-value of that candidate model exceeds `re.crit.alpha`, and [`is_saturated_fit`](@ref) does not flag the fit. Keep the p-values of that model as `pvals`.
  5. Stop the loop when step 4 kept no factor. Otherwise push `new_factor` onto `included`.
  6. Set `val` to the largest entry of `pvals`.
  7. Call [`add_best_factor_after_pval_failure!`](@ref), which acts only when `included` is still empty.
@@ -426,7 +470,7 @@ function _regression(re::StepwiseRegression{<:PValue, <:ForwardSelection}, x::Ve
             factors = [included; i]
             f1 = [ovec view(F, :, factors)]
             fri = StatsAPI.fit(re.target, f1, x)
-            new_pvals = StatsAPI.coeftable(fri).cols[4][2:end]
+            new_pvals = factor_pvalues(re.target, fri, f1, x)
             idx = findfirst(x -> x == i, factors)
             test_pval = new_pvals[idx]
             if best_pval > test_pval &&
@@ -600,7 +644,7 @@ A Saturated Fit has no p-value, so the p-values of the full set cannot name the 
 
  1. Set `best_val` to the largest value of the element type of `x`, and `removed` to `0`.
  2. For each factor `j` of `F`, fit `tgt` to an intercept column and the other columns of `F`. Skip `j` when the fit is a Saturated Fit.
- 3. Read the largest p-value of the factor coefficients of that fit, or zero when the set holds no factor. When it is smaller than `best_val`, keep it as `best_val` and `j` as `removed`.
+ 3. Read the largest p-value of the factor coefficients of that fit with [`factor_pvalues`](@ref), or zero when the set holds no factor. When it is smaller than `best_val`, keep it as `best_val` and `j` as `removed`.
  4. Return `removed`.
 
 # Arguments
@@ -634,7 +678,7 @@ function saturated_set_pval_removal(tgt::AbstractRegressionTarget, x::VecNum, F:
         if is_saturated_fit(fri, f1)
             continue
         end
-        pvals = StatsAPI.coeftable(fri).cols[4][2:end]
+        pvals = factor_pvalues(tgt, fri, f1, x)
         val = maximum(pvals; init = zero(eltype(pvals)))
         if best_val > val
             best_val = val
@@ -649,13 +693,15 @@ end
 
 Shrinks a factor set from full, and removes the factor of largest p-value while a p-value exceeds the threshold.
 
+A factor that is a linear combination of the others, such as a copy or a sum, has a p-value of `NaN`. A constant factor has one too. A factor with no p-value cannot pass the test of the criterion, and the method removes it before every factor that has one.
+
 A Saturated Fit, which [`is_saturated_fit`](@ref) flags, has no p-value. So when the full set leaves no residual, the method takes its first removal from [`saturated_set_pval_removal`](@ref), which ranks the sets of one removal that leave a residual. When no such set exists, or each such set has a p-value of `NaN`, no p-value can rank a removal, and the method returns `nothing`. [`stepwise_search`](@ref) then runs the forward search of the same criterion and warns.
 
 # Algorithm
 
  1. Set `included` to every factor index and `excluded` empty. Fit `re.target` to an intercept column and every column of `F`.
  2. When step 1 gives a Saturated Fit, take the factor of [`saturated_set_pval_removal`](@ref). Return `nothing` when it names no factor. Otherwise push it onto `excluded`, set `included` to the other factors, and fit `re.target` to an intercept column and the columns `included`.
- 3. Read the p-values of the factor coefficients of the last fit, and set `val` to the largest of them, or to zero when `included` is empty. While `val` exceeds `re.crit.alpha`, do steps 4 to 6.
+ 3. Read the p-values of the factor coefficients of the last fit with [`factor_pvalues`](@ref), and set `val` to the largest of them. It is zero when `included` is empty, and a `NaN` ranks as the largest. While `val` is not at or below `re.crit.alpha`, do steps 4 to 6.
  4. Set `included` to the factors that `excluded` does not hold. Stop the loop when `included` is empty.
  5. Fit `re.target` to an intercept column and the columns `included`, and read the p-values of the factor coefficients. Call them `pvals`.
  6. Set `val` to the largest entry of `pvals`, and push the factor of that entry onto `excluded`. Only step 4 reads `excluded`, so the push has an effect only when step 3 runs the loop again. The push of the last iteration does not change the result.
@@ -678,6 +724,7 @@ A Saturated Fit, which [`is_saturated_fit`](@ref) flags, has no p-value. So when
   - [`BackwardElimination`](@ref)
   - [`add_best_factor_after_pval_failure!`](@ref)
   - [`saturated_set_pval_removal`](@ref)
+  - [`factor_pvalues`](@ref)
 """
 function _regression(re::StepwiseRegression{<:PValue, <:BackwardElimination}, x::VecNum,
                      F::MatNum)
@@ -694,18 +741,20 @@ function _regression(re::StepwiseRegression{<:PValue, <:BackwardElimination}, x:
         end
         push!(excluded, removed)
         included = setdiff(indices, excluded)
-        fri = StatsAPI.fit(re.target, [ovec view(F, :, included)], x)
+        f1 = [ovec view(F, :, included)]
+        fri = StatsAPI.fit(re.target, f1, x)
     end
-    pvals = StatsAPI.coeftable(fri).cols[4][2:end]
+    pvals = factor_pvalues(re.target, fri, f1, x)
     val = maximum(pvals; init = zero(eltype(pvals)))
-    while val > re.crit.alpha
+    # A `NaN` is not at or below the threshold, and `findmax` returns the first `NaN`.
+    while !(val <= re.crit.alpha)
         included = setdiff(indices, excluded)
         if isempty(included)
             break
         end
         f1 = [ovec view(F, :, included)]
         fri = StatsAPI.fit(re.target, f1, x)
-        pvals = StatsAPI.coeftable(fri).cols[4][2:end]
+        pvals = factor_pvalues(re.target, fri, f1, x)
         val, idx = findmax(pvals)
         push!(excluded, included[idx])
     end

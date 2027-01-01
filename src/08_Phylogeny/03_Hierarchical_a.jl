@@ -824,25 +824,50 @@ function validate_k_value(res::Clustering.Hclust, nodes::VecClN, k::Integer)
     return true
 end
 """
+    best_scored_count(arr::VecNum)
+
+Take the number of clusters with the highest score, and leave out each count that has no score.
+
+`argmax` returns the position of the first `NaN`, whatever the finite scores are. This function ranks a `NaN` below every finite score.
+
+# Arguments
+
+  - `arr`: The score of each candidate number of clusters. Entry `k` is the score of `k` clusters.
+
+# Returns
+
+  - `k::Integer`: The position of the largest entry of `arr` that is not `NaN`, the first one of a tie. It is `length(arr)` when no entry of `arr` is finite.
+
+# Related
+
+  - [`valid_k_clusters`](@ref)
+  - [`optimal_number_clusters`](@ref)
+"""
+function best_scored_count(arr::VecNum)
+    return if all(!isfinite, arr)
+        length(arr)
+    else
+        last(findmax(x -> isnan(x) ? typemin(x) : x, arr))
+    end
+end
+"""
     valid_k_clusters(res::Hclust, arr::VecNum)
 
 Take the number of clusters with the highest score at which the dendrogram has a valid cut.
 
-The candidate is `argmax(arr)`, or `length(arr)` when no entry of `arr` is finite. When [`validate_k_value`](@ref) rejects a candidate, the function sets its score to `typemin(eltype(arr))` and takes the next candidate. When a rejection leaves no finite entry, the answer is `1`.
+[`best_scored_count`](@ref) gives the candidate. When [`validate_k_value`](@ref) rejects a candidate, the function sets its score to `typemin(eltype(arr))` and takes the next candidate. When a rejection leaves no finite entry, the answer is `1`.
 
-!!! warning
-
-    The function does not check the scores, and it does not reject a `NaN`. In an array that holds a `NaN`, `argmax` returns the index of the first `NaN`, whatever the real scores are. An array of `NaN` alone has no finite entry, so it takes the `length(arr)` branch, and the answer is `1` when the tree rejects that candidate. The default measure of [`SecondOrderDifference`](@ref) gives no `NaN` for a cluster of two assets. The standard deviation of one value is undefined, so the measure divides by one, and the cluster contributes its one pairwise distance.
+A cut with no score is not a candidate, so a `NaN` never wins against a finite score. The dispersion of a cut is `NaN` under a [`VarianceValue`](@ref) or a [`StandardDeviationValue`](@ref) when one of its clusters holds two assets. Such a cluster has one pairwise distance, and one value has no variance.
 
 # Algorithm
 
  1. Rebuild the tree and order its nodes from the tallest into `nodes`, with [`tall_first_nodes`](@ref).
- 2. Take the candidate `k`. It is `argmax(arr)`, or `length(arr)` when no entry of `arr` is finite.
+ 2. Take the candidate `k` of [`best_scored_count`](@ref). It is `length(arr)` when no entry of `arr` is finite.
  3. Ask [`validate_k_value`](@ref) whether the tree has a valid cut at `k`, and return `k` when it has.
  4. Return `1` when step 3 rejected `k` and no entry of `arr` is finite. A non-finite entry set to `typemin` stays non-finite, so step 2 would offer the same candidate again.
  5. Write `typemin(eltype(arr))` into `arr[k]` and repeat from step 2.
 
-The loop ends after at most `length(arr)` rejections. Step 5 sets a rejected entry to `typemin`, so `argmax` does not offer it again while a finite entry is left. When no finite entry is left, step 2 takes the `length(arr)` branch, and step 4 answers `1` if the tree rejects it. A dendrogram with distinct heights rejects no candidate, so there the first candidate is the answer.
+The loop ends after at most `length(arr)` rejections. Step 5 sets a rejected entry to `typemin`, so step 2 does not offer it again while a finite entry is left. When no finite entry is left, step 2 takes the `length(arr)` branch, and step 4 answers `1` if the tree rejects it. A dendrogram with distinct heights rejects no candidate, so there the first candidate is the answer.
 
 # Arguments
 
@@ -855,13 +880,14 @@ The loop ends after at most `length(arr)` rejections. Step 5 sets a rejected ent
 
 # Related
 
+  - [`best_scored_count`](@ref)
   - [`validate_k_value`](@ref)
   - [`optimal_number_clusters`](@ref)
 """
 function valid_k_clusters(res::Clustering.Hclust, arr::VecNum)
     nodes = tall_first_nodes(res)
     while true
-        k = all(!isfinite, arr) ? length(arr) : argmax(arr)
+        k = best_scored_count(arr)
         if validate_k_value(res, nodes, k)
             return k
             # No entry is finite, so `k` was `length(arr)` and blanking it changes nothing.

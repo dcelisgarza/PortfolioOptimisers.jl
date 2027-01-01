@@ -312,7 +312,7 @@ The three definitions can select three different counts. On the sample `randn(St
  3. Set `W_list[1]` to `typemin` when `central` is `false`, so that the difference at ``i = 1`` cannot win. When `central` is `true`, reduce the cut into one cluster to its dispersion instead.
  4. Reduce every cut from ``2`` to `c1` to one dispersion with `measure`, and write it into `W_list`. On the hierarchical branch, `measure` runs once for each cluster over the pairwise distances of that cluster, and the method sums the results. On the non-hierarchical branch, `measure` runs once over the per-point costs of the k-means run.
  5. Take the second-order difference of `W_list`. The result is `gaps`. When `central` is `true`, put `typemin` before its first entry. The entry at position ``c`` is then the score of the count ``c``. If `c1` is ``2`` or less, there is no such difference, and both branches return the ceiling. This happens when ``N \\leq 2``, and when the ceiling is ``1`` and `central` is `true`.
- 6. Select the count. The hierarchical branch gives the scores to [`valid_k_clusters`](@ref). That function moves down from the largest entry until the dendrogram accepts the count. The non-hierarchical branch has no dendrogram to reject a count, so it takes the `argmax` of the scores. If no entry of the scores is finite, both branches take the length of the score array in place of the `argmax`.
+ 6. Select the count. The hierarchical branch gives the scores to [`valid_k_clusters`](@ref). That function moves down from the largest entry until the dendrogram accepts the count. The non-hierarchical branch has no dendrogram to reject a count, so it takes the largest entry of the scores. A count whose score is `NaN` is not a candidate on either branch. If no entry of the scores is finite, both branches take the length of the score array.
 
 # Fields
 
@@ -431,7 +431,7 @@ The reduction runs over one vector of length ``N``, not over one cluster at a ti
  3. Set `W_list[1]` to `typemin`, so that a single cluster cannot win.
  4. Calculate the silhouettes of the assets for every cut from ``2`` to `c1` with `Clustering.silhouettes`. The result for one cut is `sl`, with one entry for each asset.
  5. Reduce each `sl` to one score with `measure`, and write it into `W_list`.
- 6. Select the count. The hierarchical branch gives `W_list` to [`valid_k_clusters`](@ref). That function moves down from the largest entry until the dendrogram accepts the count. The non-hierarchical branch has no dendrogram to reject a count, so it takes the `argmax` of `W_list`. If no entry of the scores is finite, both branches take the length of the score array in place of the `argmax`.
+ 6. Select the count. The hierarchical branch gives `W_list` to [`valid_k_clusters`](@ref). That function moves down from the largest entry until the dendrogram accepts the count. The non-hierarchical branch has no dendrogram to reject a count, so it takes the largest entry of `W_list`. A count whose score is `NaN` is not a candidate on either branch. If no entry of the scores is finite, both branches take the length of the score array.
 
 # Fields
 
