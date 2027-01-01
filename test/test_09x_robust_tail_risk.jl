@@ -527,3 +527,152 @@ end
                                 opt = JuMPOptimiser(; slv = _clr2781)), rd).retcode,
               OptimisationSuccess)
 end
+
+# Issue #3282. The dual multiplies an infinite row by a multiplier of zero, so an infinite gain
+# gave NaN. An infinite loss is at an infinite distance from the support, and the refusal asked
+# for a radius of at least `Inf`.
+@testset "An infinite return in the robust tail measures" begin
+    drc(a; kw...) = DistributionallyRobustConditionalValueatRisk(; alpha = a, kw...)
+    drd(a; kw...) = DistributionallyRobustConditionalDrawdownatRisk(; alpha = a, kw...)
+    drr(a; kw...) = DistributionallyRobustConditionalValueatRiskRange(; alpha = a, kw...)
+    gain(r, w, X) = PO.gain_tail_risk(r, w, X, nothing)
+    refused(f) =
+        try
+            f()
+            nothing
+        catch e
+            e
+        end
+    G = [-0.02 0.01; 0.01 0.02; 0.03 -0.01; Inf 0.03; -0.01 0.02]
+    L = copy(G)
+    L[4, 1] = -Inf
+    long = [0.6, 0.4]
+    short = [-0.6, 1.6]
+    big_gain(M) = [isinf(v) ? M : v for v in G]
+    levels = (0, 0.05, 0.5, 0.9, 1)
+    for a in levels, radius in (0.0, 0.02, 0.5)
+        r = drc(a; r = radius)
+        # The mean loss falls without bound at a gain, and a short makes it a loss.
+        @test r([1.0], G[:, 1:1]) == r(long, G) == -Inf
+        @test r(short, G) == Inf
+        # The gain tail reads the negated returns, where the infinite loss is the gain.
+        @test gain(r, long, L) == -Inf
+        @test gain(r, short, L) == Inf
+        # A finite return shows the sign of the limit, and the size of the ball does not.
+        @test r(long, big_gain(1e9)) < -1e7 && r(short, big_gain(1e9)) > 1e7
+        # An infinite loss has no value at any radius, and the error names it.
+        for f in (() -> r(long, L), () -> r(short, L), () -> gain(r, long, G),
+                  () -> drd(a; r = radius)(long, L), () -> drr(a; r_a = radius)(long, L),
+                  () -> drr(a; r_b = radius)(long, G))
+            err = refused(f)
+            @test err isa SingularFitError
+            @test occursin("observation 4 and asset 1 is infinite", err.msg)
+            @test occursin("a ball of any radius holds no distribution", err.msg)
+            @test !occursin("Give a radius", err.msg)
+        end
+        # The drawdowns of an infinite gain are finite, so a long position has a value.
+        d = drd(a; r = radius)
+        @test isapprox(d(long, G), d(long, big_gain(1e6)); atol = 1e-8)
+        @test d(short, G) == Inf
+        # An infinite value has no plan.
+        for (q, w, X) in ((r, long, G), (r, short, G), (d, short, G))
+            @test isnothing(PO.worst_case_distribution(q, w, X, nothing))
+        end
+    end
+    # With both signs in the series, no gain offsets the infinite loss.
+    M = [0.01 0.0; Inf 0.01; 0.02 Inf; 0.03 0.01]
+    @test drc(0.5)([1.5, -0.5], M) == drc(1)([0.5, -0.5], M) == Inf
+    # A short position at the level zero has an infinite value on each sample.
+    @test drc(0)([1.5, -0.5], [0.01 0.0; Inf 0.01; 0.02 0.01]) == Inf
+    # A NaN return stays NaN.
+    Gn = copy(G)
+    Gn[2, 2] = NaN
+    @test isnan(drc(0.5)(long, Gn)) && isnan(drd(0.5)(long, Gn))
+    @test isnothing(PO.worst_case_distribution(drc(0.5), long, Gn, nothing))
+    @test drc(0.5f0; l = 1.0f0, r = 0.02f0)(Float32.(long), Float32.(G)) === -Inf32
+
+    # An observation of zero weight does not enter. The value, the plan and the contributions
+    # are those of the other observations.
+    ow = pweights([1.0, 2, 1, 0, 1])
+    keep = [1, 2, 3, 5]
+    Gz = copy(G)
+    Gz[4, 1] = NaN
+    for a in levels, X in (G, L, Gz), radius in (0.0, 0.02)
+        for (q, qk, w) in
+            ((drc(a; r = radius, w = ow), drc(a; r = radius, w = ow[keep]), long),
+             (drr(a; w = ow), drr(a; w = ow[keep]), long),
+             (drc(a; r = radius, w = ow), drc(a; r = radius, w = ow[keep]), short))
+            v = qk(w, X[keep, :])
+            @test isequal(q(w, X), v) || isapprox(q(w, X), v; rtol = 1e-12)
+            if isfinite(v)
+                rc = risk_contribution(q, w, X)
+                @test isapprox(rc, risk_contribution(qk, w, X[keep, :]); rtol = 1e-8)
+                @test isapprox(sum(rc), v; rtol = 1e-8)
+            else
+                @test isnothing(PO.worst_case_distribution(q, w, X, nothing))
+            end
+        end
+    end
+    # An infinite drawdown in the last observation alone, which has zero weight.
+    Ld = L[[1, 2, 3, 5, 4], :]
+    od = pweights([1.0, 2, 1, 1, 0])
+    for a in levels
+        v = drd(a; w = od[1:4])(long, Ld[1:4, :])
+        @test isapprox(drd(a; w = od)(long, Ld), v; rtol = 1e-12)
+        @test isapprox(sum(risk_contribution(drd(a; w = od), long, Ld)), v; rtol = 1e-8)
+        # A short position has a finite drawdown there, beside the infinite one of the asset.
+        v = drd(a; r = 0, w = od[1:4])(short, Ld[1:4, :])
+        @test isapprox(drd(a; r = 0, w = od)(short, Ld), v; rtol = 1e-12)
+        @test isapprox(sum(risk_contribution(drd(a; r = 0, w = od), short, Ld)), v;
+                       rtol = 1e-8)
+    end
+    # The refusal names the observation in the sample, and not in the observations with weight.
+    Lz = copy(L)
+    Lz[1, 2] = -Inf
+    err = refused(() -> drc(0.5; w = pweights([0.0, 1, 1, 1, 1]))(long, Lz))
+    @test err isa SingularFitError && occursin("observation 4 and asset 1", err.msg)
+    Lz[4, 1] = -1.5
+    err = refused(() -> drc(0.5; r = 1e-3, w = pweights([0.0, 1, 1, 1, 1]))(long, Lz))
+    @test err isa SingularFitError && occursin("observation 4 and asset 1", err.msg)
+    @test occursin("Give a radius of at least 0.125", err.msg)
+end
+
+@testset "A generic range with a robust tail and an infinite return" begin
+    drc(a; kw...) = DistributionallyRobustConditionalValueatRisk(; alpha = a, kw...)
+    two(l, g) = GenericValueatRiskRange(; loss = l, gain = g)
+    va(a) = ValueatRisk(; alpha = a)
+    cv(a) = ConditionalValueatRisk(; alpha = a)
+    G = reshape([-0.02, 0.01, 0.03, 0.02, Inf], :, 1)
+    L = replace(G, Inf => -Inf)
+    w = [1.0]
+    for (X, rg) in ((G, two), (L, (d, o) -> two(o, d)))
+        # The robust tail falls by the share 1/5 and by its part of the tail, and the other
+        # tail rises by its part of the infinite return.
+        @test rg(drc(0.5), cv(0.05))(w, X) == Inf
+        @test rg(drc(0.5), cv(0.9))(w, X) == rg(drc(0.5), va(0.05))(w, X) == Inf
+        @test rg(drc(1), cv(0.9))(w, X) == rg(drc(1; l = 0.5), cv(1))(w, X) == -Inf
+        @test rg(drc(0.9), va(0.9))(w, X) == -Inf
+        # At the level zero the tail term of a ball reads the corner of the support.
+        @test rg(drc(0), cv(0.9))(w, X) == Inf
+        # The infinite parts cancel, and the value has no form here.
+        @test isnan(rg(drc(0.5), cv(1))(w, X)) && isnan(rg(drc(0), cv(1))(w, X))
+        # The sign is the sign at a large finite return.
+        for a in (0, 0.5, 0.9, 1), o in (cv(0.05), cv(0.5), va(0.05)), l in (0.3, 2.0)
+            r = rg(drc(a; l = l), o)
+            @test r(w, X) == copysign(Inf, r(w, clamp.(X, -1e9, 1e9)))
+        end
+    end
+    # A robust tail that is infinite on each sample keeps the range infinite.
+    X = [0.01 0.0; Inf 0.01; 0.02 0.01]
+    @test two(drc(0), cv(1))([1.5, -0.5], X) == Inf
+    @test two(cv(1), drc(0))([1.5, -0.5], replace(X, Inf => -Inf)) == Inf
+    @test two(drc(0), drc(0))([1.5, -0.5], X[[1, 3], :]) == Inf
+    # An infinite return in both tails that are robust is outside one support.
+    @test_throws SingularFitError two(drc(0.5), drc(0.5))(w, G)
+    # A tail that reads the moments does not grow.
+    dist = ValueatRisk(;
+                       formulation = DistributionValueatRisk(; mu = [0.01],
+                                                             sigma = [0.04;;]))
+    @test PO.tail_growth(dist, w, vec(G), sign.(vec(G))) == 0
+    @test two(drc(0.5), dist)(w, G) == -Inf
+end

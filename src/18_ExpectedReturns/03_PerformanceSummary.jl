@@ -459,7 +459,7 @@ Every method checks its keywords with [`SummaryOptions`](@ref) first, so no figu
  3. Annualise `m` and `s`, to get `ann_ret` and `ann_vol`.
  4. Annualise `m - rf`, to get `ann_ex`. Divide `ann_ex` by `ann_vol`, to get `sharpe`. When `ann_vol` is not positive, `sharpe` is `NaN`.
  5. Subtract `rf` from each entry of `ret`, and set every positive difference to zero. Square the entries, average them over all `T` periods, annualise, and take the square root, to get the downside deviation `ddev`. Divide `ann_ex` by `ddev`, to get `sortino`. When `ddev` is not positive, `sortino` is `NaN`.
- 6. Build the cumulative wealth series with [`cumulative_returns`](@ref), and take its drawdown path with [`drawdowns`](@ref). Read `max_dd`, the minimum of that path. Divide `ann_ret` by the absolute value of `max_dd`, to get `calmar`. When `max_dd` is not negative, `calmar` is `NaN`.
+ 6. Take the drawdown path of the series with [`drawdowns`](@ref). Read `max_dd`, the minimum of that path. Divide `ann_ret` by the absolute value of `max_dd`, to get `calmar`. When `max_dd` is not negative, `calmar` is `NaN`.
  7. Compute [`ConditionalValueatRisk`](@ref) at `alpha` on `ret` with [`realised_risk`](@ref), and change its sign, to get `cvar_val` in return space.
  8. Make the Sharpe ratio per period `sr_p`, from `m - rf` and `s`. Correct its variance `var_sr` for the sample skewness and the sample excess kurtosis of `ret`. Annualise the square root, to get `sharpe_se`. When `var_sr` is not positive, `sharpe_se` is `NaN`.
  9. Compute the three excess statistics with [`excess_statistics`](@ref). With a `benchmark`, the function checks its length and takes `e = ret - benchmark`. It annualises the mean and the standard deviation of `e`, read as in step 2 at the scale of `ret` and `benchmark`, to get `excess_return` and `tracking_error`. It divides them, to get `information_ratio`, which is `NaN` when `tracking_error` is not positive. With no benchmark, all three are `NaN`.
@@ -516,7 +516,6 @@ Every keyword other than `names` is one value for the whole call, so the entries
   - [`forecast_evaluation_summary`](@ref)
   - [`calc_net_returns`](@ref)
   - [`filter_held_gaps`](@ref)
-  - [`cumulative_returns`](@ref)
   - [`drawdowns`](@ref)
   - [`calc_turnover`](@ref)
   - [`held_path_turnover`](@ref)
@@ -872,9 +871,7 @@ function summarise_entries(e::SummaryEntry, opts::SummaryOptions)::PerformanceSu
     neg_ret = min.(ret .- opts.rf, zero(eltype(ret)))
     ddev = sqrt(mean(abs2, neg_ret) * ann)
     sortino = ddev > zero(ddev) ? ann_ex / ddev : oftype(one(ann_ex) / one(ddev), NaN)
-    cret = cumulative_returns(ret, compound)
-    dd_series = drawdowns(cret, compound; cumulative = true)
-    max_dd = minimum(dd_series)
+    max_dd = minimum(drawdowns(ret, compound))
     calmar = if max_dd < zero(max_dd)
         ann_ret / abs(max_dd)
     else
