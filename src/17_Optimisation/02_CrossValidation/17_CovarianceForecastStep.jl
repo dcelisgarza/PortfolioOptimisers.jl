@@ -69,7 +69,7 @@ A step with no active asset has nothing to score: no asset has both a forecast a
  7. Read the Frobenius loss `frob` over the cells with a positive count, and the diagonal ratio `d` of each active asset. `d` is `NaN` outside `a`, and `Inf` at each constant asset that moves, also when [`HorizonReturn`](@ref) sums its moves to zero.
  8. Replace each non-finite cell of `Zc` with zero, giving `Zf`, and sum each column of `Zf`, giving `R`.
  9. Resolve the test portfolios over `a` through [`resolve_forecast_weights`](@ref), giving `ws`.
-10. For each portfolio, read the standardised return `b` from `R`, and the portfolio QLIKE `pq` from the per-row portfolio returns `Zf * wk`. At a variance of zero, the portfolio holds constant assets alone, and [`constant_portfolio_scores`](@ref) reads the two figures.
+10. For each portfolio, read the standardised return `b` from `R`, and the portfolio QLIKE `pq` from the per-row portfolio returns `Zf * wk`, through [`portfolio_forecast_scores`](@ref).
 
 # Arguments
 
@@ -135,9 +135,7 @@ function covariance_forecast_step(sigma::MatNum, Z::MatNum, c::VecNum,
     d[a] .= LinearAlgebra.diag(S) ./ (LinearAlgebra.diag(H) .* LinearAlgebra.diag(sa))
     # Under `HorizonReturn`, the moves of a constant asset can sum to zero, and its ratio
     # is then `0 / 0`.
-    if !(isnothing(fixed))
-        (d[a[last(fixed)]] .= Inf)
-    end
+    d[a[moving_assets(fixed)]] .= Inf
     fin = isfinite.(Zc)
     Zf = ifelse.(fin, Zc, zero(eltype(Zc)))
     R = vec(sum(Zf; dims = 1))
@@ -145,49 +143,49 @@ function covariance_forecast_step(sigma::MatNum, Z::MatNum, c::VecNum,
     b = Vector{typeof(m)}(undef, length(ws))
     pq = Vector{typeof(m)}(undef, length(ws))
     for (k, wk) in enumerate(ws)
-        v = LinearAlgebra.dot(wk, seff, wk)
-        if iszero(v)
-            b[k], pq[k] = constant_portfolio_scores(wk, Zf, ca, constant)
-        else
-            b[k] = LinearAlgebra.dot(wk, R) / sqrt(v)
-            pq[k] = log(v) + sum(abs2, Zf * wk) / v
-        end
+        b[k], pq[k] = portfolio_forecast_scores(wk, seff, R, Zf, ca, constant)
     end
     return CovarianceForecastStepResult(n, m, d, qlike, frob, b, pq)
 end
 """
-    constant_portfolio_scores(w::VecNum, Z::MatNum, c::VecNum,
+    portfolio_forecast_scores(w::VecNum, seff::MatNum, R::VecNum, Z::MatNum, c::VecNum,
                               constant::AbstractConstantSeriesRule) -> Tuple{Number, Number}
 
-Return the standardised return and the QLIKE loss of a test portfolio that holds constant assets alone.
+Return the standardised return and the QLIKE loss of one test portfolio at a step.
 
-This function is an implementation detail and is not intended for direct use. Such a portfolio has a forecast variance of zero, so each figure is a quotient by zero. A return of the portfolio that is only the round-off of its positions reads as zero, as when the moves of two cash accounts cancel. The bound of one row is [`round_off_bound`](@ref) of the size ``\\sum_i \\lvert w_i \\rvert (\\lvert c_i \\rvert + \\max_s \\lvert z_{s,i} \\rvert)``, and the sum of ``h`` rows has ``h`` times that bound.
+This function is an implementation detail and is not intended for direct use. A forecast variance of zero means that the portfolio holds constant assets alone, and each figure is then a quotient by zero. A return of the portfolio that is only the round-off of its positions reads as zero, as when the moves of two cash accounts cancel. The bound of one row is [`round_off_bound`](@ref) of the size ``\\sum_i \\lvert w_i \\rvert (\\lvert c_i \\rvert + \\max_s \\lvert z_{s,i} \\rvert)``, and the sum of ``h`` rows has ``h`` times that bound.
 
 # Arguments
 
   - `w`: The weights of the portfolio over the active assets.
+  - `seff`: `H .* sa`, the forecast weighted by the pairwise counts.
+  - `R`: The summed centred return of each active asset.
   - `Z`: The centred test rows of the active assets, `observations × na`, with a zero at each cell that did not trade.
   - `c`: The location of the active assets, `na × 1`.
   - $(arg_dict[:constant_series])
 
 # Returns
 
-  - `(b, q)::Tuple{Number, Number}`: The standardised return and the QLIKE loss. `b` is infinite with the sign of the summed return, and `NaN` when that sum is round-off. `q` is `Inf` when a row of the portfolio moves, and `NaN` when none does.
+  - `(b, q)::Tuple{Number, Number}`: The standardised return and the QLIKE loss. At a variance of zero, `b` is infinite with the sign of the summed return, and `NaN` when that sum is round-off. `q` is then `Inf` when a row of the portfolio moves, and `NaN` when none does.
 
 # Related
 
   - [`covariance_forecast_step`](@ref)
   - [`constant_forecast_assets!`](@ref)
 """
-function constant_portfolio_scores(w::VecNum, Z::MatNum, c::VecNum,
+function portfolio_forecast_scores(w::VecNum, seff::MatNum, R::VecNum, Z::MatNum, c::VecNum,
                                    constant::AbstractConstantSeriesRule)
-    h = size(Z, 1)
+    v = LinearAlgebra.dot(w, seff, w)
     y = Z * w
+    if !iszero(v)
+        return LinearAlgebra.dot(w, R) / sqrt(v), log(v) + sum(abs2, y) / v
+    end
+    h = size(Z, 1)
     T = float(eltype(y))
     a = sum(i -> abs(w[i]) * (abs(c[i]) + maximum(abs, view(Z, :, i))), eachindex(w))
     d = round_off_bound(constant, T(a), one(T), h)
-    s = sum(y)
-    b = abs(s) <= h * d ? T(NaN) : s / zero(T)
+    e = sum(y)
+    b = abs(e) <= h * d ? T(NaN) : e / zero(T)
     q = all(x -> abs(x) <= d, y) ? T(NaN) : T(Inf)
     return b, q
 end
@@ -251,6 +249,28 @@ function constant_forecast_assets!(sa::MatNum, Zc::MatNum, ca::VecNum,
     end
     return findall(!, flat), moving
 end
+"""
+    moving_assets(::Nothing) -> UnitRange{Int}
+    moving_assets(fixed::Tuple{VecInt, VecInt}) -> VecInt
+
+Return the positions of the constant assets that move, from the answer of [`constant_forecast_assets!`](@ref).
+
+This function is an implementation detail and is not intended for direct use.
+
+# Arguments
+
+  - `fixed`: The answer of [`constant_forecast_assets!`](@ref).
+
+# Returns
+
+  - `moving::AbstractVector{Int}`: The positions. It is empty when no asset is constant.
+
+# Related
+
+  - [`covariance_forecast_step`](@ref)
+"""
+moving_assets(::Nothing) = 1:0
+moving_assets(fixed::Tuple{VecInt, VecInt}) = last(fixed)
 """
     forecast_matrix_scores(fixed::Option{<:Tuple{VecInt, VecInt}}, sa::MatNum, seff::MatNum,
                            S::MatNum, H::MatNum, h::Integer)
