@@ -404,3 +404,38 @@ keep working. An error there would find each gap, but it would break each such e
 suite finds a gap of the library in its place: a census lists the two estimators for which the
 sample mean is right, `RankOneCovariance` and `DistanceCovariance`, and each other one needs a
 method.
+
+## Amendment (2027-01-01, #3124)
+
+**A constant asset does not leave the step unscored.** A forecast with a variance of zero has no
+factor, so a universe with cash gave `n_valid = 0` at every step. `posdef!` keeps the zero row of a
+constant asset, so no step of the estimator helped.
+
+The forecast of such an asset states one value, its location. Two cases follow, by the ruling of
+2026-12-25:
+
+- The finite test returns agree with the location. The kernel scores the block of the other
+  assets. `n_valid` counts the block, and the degrees of freedom of the calibration test read that
+  count. `diagonal_ratio` is `NaN` at the asset.
+- A test return differs from the location. The forecast gives it a density of zero, so
+  `mahalanobis_ratio`, `qlike` and the `diagonal_ratio` of the asset are `Inf`. The asset is in
+  `n_valid`, so the step stays scored when no other asset is active. The evaluation warns with the
+  asset and the step.
+
+A variance and a distance from the location are zero to round-off under the Constant Series Rule
+`constant`, a keyword of the kernel and of the evaluation. The Result holds the rule, so a
+re-projection of the stored forecasts reads the same one.
+
+A test portfolio is still divided by its gross exposure over the active assets, and a constant
+asset is active. So the scale of a portfolio does not depend on which of two compared forecasts
+gives cash a variance. Inverse volatility gives a constant asset a weight of zero. A portfolio of
+constant assets alone has no reading when they agree, and the gap of the amendment of 2026-12-22
+then has this second cause. When one moves, its `portfolio_qlike` is `Inf`, and its
+`standardised_return` is infinite with the sign of the return (ruled 2027-01-01). Moves that sum to
+zero, to round-off, have no sign, so the `standardised_return` is `NaN` there, and the `Inf` of the
+QLIKE stays in the summary.
+
+The mean of `covariance_diagonal_mean` leaves out `NaN` alone, where it left out each value that
+was not finite, so it keeps the `Inf`.
+
+The kernel is in `src/17_Optimisation/02_CrossValidation/17_CovarianceForecastStep.jl`.
