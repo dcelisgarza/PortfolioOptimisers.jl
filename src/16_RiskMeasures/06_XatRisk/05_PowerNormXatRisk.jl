@@ -660,6 +660,8 @@ $(val_dict[:counterpart_tails])
 
 Computes the PNVaR Range of a portfolio returns vector `x` with two calls of [`PRM`](@ref). The functor needs no solver.
 
+When the two tails are infinite, the functor returns the limit of the range as the infinite returns grow, from [`infinite_range_limit`](@ref).
+
 ## Arguments
 
   - `x::VecNum`: Portfolio returns vector.
@@ -795,8 +797,10 @@ function range_tails(r::PowerNormValueatRiskRange)
                                            p = slot_value(r, Val(:p_b)), w = r.w))
 end
 function (r::PowerNormValueatRiskRange)(x::VecNum)
-    return PRM(x, slot_value(r, Val(:alpha)), slot_value(r, Val(:p_a)), r.w) +
-           PRM(-x, slot_value(r, Val(:beta)), slot_value(r, Val(:p_b)), r.w)
+    loss = PRM(x, slot_value(r, Val(:alpha)), slot_value(r, Val(:p_a)), r.w)
+    gain = PRM(-x, slot_value(r, Val(:beta)), slot_value(r, Val(:p_b)), r.w)
+    v = loss + gain
+    return isinf(loss) && isinf(gain) ? infinite_range_limit(r, x, v) : v
 end
 """
 $(DocStringExtensions.TYPEDEF)

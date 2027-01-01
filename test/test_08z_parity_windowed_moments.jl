@@ -432,7 +432,9 @@ end
     # 6.0e-16 and horizon diagonal 6.3e-16, one to three ulps, so each takes `1e-14`. The
     # horizon mu is `exp(h mu + h sigma_ii / 2) - 1`: the subtraction of one leaves an error of
     # an ulp of one, maxabs 2.2e-16, which is maxrel 2.1e-12 on a mean near zero. It takes an
-    # absolute tolerance of a few ulps of one.
+    # absolute tolerance of a few ulps of one. The horizon diagonal takes the same one: the
+    # oracle subtracts one in `exp(h sigma_ii) - 1`, and the library reads `expm1` since #3249,
+    # which has no such error. Measured on 2027-01-01: maxabs 1.1e-16, maxrel 9.2e-14.
     fx = parity_small_panel()
     X, am = fx.rd.X, fx.rd.pnl.amsk
     T, N = size(X)
@@ -476,7 +478,7 @@ end
                                      rtol = 1e-14, name = "$c raw cov $b").ok
             else
                 @test parity_compare(LinearAlgebra.diag(pr.sigma), LinearAlgebra.diag(Ob);
-                                     rtol = 1e-14, name = "$c diag sigma $b").ok
+                                     rtol = 1e-14, atol = 1e-15, name = "$c diag sigma $b").ok
             end
         end
     end

@@ -199,7 +199,7 @@ Where:
 
 # Algorithm
 
- 1. Sort the positions of `key` with a stable sort, giving `p`.
+ 1. Sort the positions of `key` with a stable sort, giving `p`. A negative zero sorts as a zero, because the two are equal keys.
  2. Walk `p` in runs. Under `:average`, a run holds every entry of one key. Under `:ordinal`, a run holds one entry.
  3. Write the mean position of the run to each entry of the run that is in the mask. Leave `NaN` at each entry outside it.
 
@@ -246,7 +246,8 @@ function cross_sectional_ranks(key::AbstractVector, valid::AbstractVector{Bool},
               ConflictingArgumentError("ties must be :average or :ordinal, got :$(ties)"))
     Tf = real(eltype(key))
     N = length(key)
-    p = sortperm(key)
+    # The sort puts `-0.0` before `0.0`, which are equal keys. The sum makes each zero positive.
+    p = sortperm(key .+ zero(eltype(key)))
     # `NaN` is written at a masked entry alone, so a key type that holds no `NaN`, such as a
     # `Rational`, ranks a cross-section with no mask.
     r = Vector{Tf}(undef, N)

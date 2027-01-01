@@ -171,7 +171,7 @@ Where:
 # Arguments
 
   - `dd::VecNum`: Drawdown series, every entry ``\\leq 0``. The function does not write it.
-  - `w`: Resolved observation weights, or `nothing` for the index without weights.
+  - `w`: Resolved observation weights, or `nothing` for the index without weights. An observation of zero weight does not enter, also when its drawdown is not finite.
 
 # Returns
 
@@ -185,12 +185,18 @@ Where:
   - [`absolute_drawdown_vec`](@ref)
   - [`relative_drawdown_vec`](@ref)
   - [`checked_observation_weights`](@ref)
+  - [`worst_case_dot`](@ref)
 """
 function ulcer_index(dd::VecNum, ::Nothing)
     return LinearAlgebra.norm(dd, 2) / sqrt(length(dd))
 end
 function ulcer_index(dd::VecNum, w::VecNum)
-    return sqrt(sum(t -> w[t] * dd[t]^2, axes(dd, 1)) / sum(w))
+    s = sum(t -> w[t] * dd[t]^2, axes(dd, 1))
+    if isnan(s)
+        # A drawdown of `-Inf` at an observation of zero weight has no term.
+        s = worst_case_dot(w, abs2.(dd))
+    end
+    return sqrt(s / sum(w))
 end
 function (r::UlcerIndex)(x::VecNum)
     return ulcer_index(absolute_drawdown_vec(x), checked_observation_weights(r.w, x))

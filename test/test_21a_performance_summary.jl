@@ -1261,3 +1261,13 @@ end
     @test only(PO.entry_list(e, "a")).name == "a"
     @test only(PO.entry_list(e, "a")).ret === e.ret
 end
+
+# Issue #3281: the summary read the drawdown of the cumulative series, which is NaN after a
+# return of +Inf.
+@testset "The drawdown of a series with an infinite gain" begin
+    ret = [-0.02, 0.01, Inf, -0.1, 0.02]
+    for compound in (false, true)
+        @test isapprox(performance_summary(ret; compound = compound).max_drawdown, -0.1;
+                       atol = 1e-15)
+    end
+end

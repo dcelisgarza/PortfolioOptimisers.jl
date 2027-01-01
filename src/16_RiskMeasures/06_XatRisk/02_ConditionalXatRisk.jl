@@ -320,6 +320,10 @@ A scenario with a return below -100 % lies outside the support. A move from it t
 
 When ``r < \\bar{d}``, no distribution on the support lies in the ball, and the measure has no value. The JuMP build and the functor then raise a [`SingularFitError`](@ref) that names the farthest observation and asset. The distance is a value of the window, so a solve of [`optimise`](@ref) catches the error, and its fallback chain runs. [`robust_tail_support_distance`](@ref) derives the projection.
 
+An infinite return of a scenario with positive weight has the value of its limit. An infinite loss of an asset is at an infinite distance from the support. The measure then has no value at any radius, and the error names that return.
+
+An infinite gain of an asset is inside the support. The measure is then ``-\\infty``, because its mean loss falls without bound. It is ``+\\infty`` when a short position turns such a gain into an infinite loss of the portfolio. [`infinite_robust_tail_risk`](@ref) derives the two limits. A return that is not finite in a scenario of zero weight does not enter.
+
 Where:
 
   - ``\\mathrm{DR\\text{-}CVaR}_{\\alpha, l, r}(\\boldsymbol{w})``: Distributionally Robust CVaR.
@@ -799,6 +803,8 @@ $(val_dict[:counterpart_tails])
 
 Computes the robust value of the definition at the weights `w`, the sum of the robust values of the two tails, each with [`robust_tail_risk`](@ref). The lower tail reads the net returns ``\\boldsymbol{x}`` of `w` and `X .+ 1`. The upper tail reads ``-\\boldsymbol{x}`` and `1 .- X`, as the JuMP formulation builds it. The value equals the risk expression of a JuMP optimisation at the same weights.
 
+An infinite loss of an asset is outside the support of the ball of the lower tail. An infinite gain is outside that of the upper tail. The functor then raises a [`SingularFitError`](@ref) that names the return, unless its scenario has zero weight.
+
 The robust value reads the weights and the scenario matrix, and a return series carries neither. The measure declares [`WeightsReturnsFeesInput`](@ref), and it has no functor on a return series.
 
 ## Arguments
@@ -1234,6 +1240,8 @@ Three consequences follow.
   - The rows read ``d_{t}(\\boldsymbol{w})``, and the robust premium reads the linear function ``-\\boldsymbol{w}^{\\intercal} \\mathbf{D}_{t}``. For long-only weights ``d_{t}(\\boldsymbol{w}) \\leq -\\boldsymbol{w}^{\\intercal} \\mathbf{D}_{t}``, with equality when every asset with a positive weight has its peak in the same period as the portfolio.
   - The sample lies inside the support when no asset's cumulative return falls more than one below its running peak. Otherwise the measure projects the asset drawdowns onto the support, with the radius ``r - \\bar{d}``, and refuses ``r < \\bar{d}``, as [`DistributionallyRobustConditionalValueatRisk`](@ref) does.
 
+An infinite gain of an asset gives it the drawdowns of the limit in [`absolute_drawdown_limit!`](@ref). They are finite, so a long position has a finite measure. A short position in the asset has an infinite drawdown, and the measure is then ``+\\infty``. An infinite loss of an asset is an infinite drawdown, at an infinite distance from the support. The measure refuses it at each radius.
+
 At ``\\alpha = 1`` the loss is linear, and the measure is ``1 + l`` times the worst mean loss of the ball. [`robust_mean_loss`](@ref) gives it in closed form.
 
 At ``\\alpha = 0`` the measure is the limit of the program as ``\\alpha`` falls, with the three cases of [`DistributionallyRobustConditionalValueatRisk`](@ref). The tail term is the largest ``d_{t}(\\boldsymbol{w}) + \\boldsymbol{w}^{\\intercal} (\\mathbf{D}_{t} + \\boldsymbol{1})`` over the periods with positive weight. A short position has no finite value when ``r > \\bar{d}``. The model then holds each weight at zero or above, also for a measure with `rke = false` and no bound, which no objective reads.
@@ -1592,11 +1600,11 @@ end
 
 Return the value of a [`ConditionalValueatRiskRange`](@ref) that the sum of its two tails does not give as a finite number.
 
-A return that enters both tails has the difference of its two tail probabilities as its coefficient. Two infinite tails of opposite sign add to `NaN`. The range is a sum over the returns with these coefficients. An infinite return with the coefficient zero has no term in it. When both levels are one, each tail holds the whole sample, so every coefficient is zero.
+A return that enters both tails has the difference of its two tail probabilities as its coefficient. Two infinite tails of opposite sign add to `NaN`. The range is a sum over the returns with these coefficients. An infinite return with the coefficient zero has no term in it. When both levels are one, each tail holds the whole sample, so every coefficient is zero. When every return is equal, the coefficients sum to zero, and the range is zero.
 
 # Algorithm
 
- 1. Take the losses and the probabilities of the observations of positive weight with [`positive_weight_losses`](@ref).
+ 1. Take the losses and the probabilities of the observations of positive weight with [`positive_weight_losses`](@ref). When the losses are equal, return zero.
  2. Subtract the [`tail_probabilities`](@ref) of the gains at `beta` from those of the losses at `alpha`.
  3. Return the sum of the products of the differences and the losses with [`infinite_term_sum`](@ref).
 
@@ -1618,6 +1626,9 @@ A return that enters both tails has the difference of its two tail probabilities
 """
 function infinite_tail_range(x::VecNum, r::ConditionalValueatRiskRange, w::Option{<:VecNum})
     L, pr = positive_weight_losses(x, w)
+    if all(==(first(L)), L)
+        return zero(eltype(pr)) * zero(eltype(L))
+    end
     q = tail_probabilities(L, pr, slot_value(r, Val(:alpha))) -
         tail_probabilities(-L, pr, slot_value(r, Val(:beta)))
     return infinite_term_sum(q, L)
@@ -1704,7 +1715,7 @@ end
 
 Return the sum of the products of the masses `q` and the losses `L`, when a loss can be infinite.
 
-An entry with the mass zero has no term. A term of ``+\\infty`` is an infinite loss with a mass, and it makes the sum ``+\\infty`` whatever the other terms are, because no gain offsets it.
+The infinite losses of one sign grow together, so they are one term, with the sum of their masses. A term with the mass zero is none. A sum of masses is zero when its size is at most [`budget_rounding`](@ref) of the number of the masses, times the sum of their sizes. A term of ``+\\infty`` is an infinite loss with a mass, and it makes the sum ``+\\infty`` whatever the other terms are, because no gain offsets it.
 
 # Arguments
 
@@ -1720,20 +1731,27 @@ An entry with the mass zero has no term. A term of ``+\\infty`` is an infinite l
   - [`infinite_tail_loss`](@ref)
   - [`infinite_tail_range`](@ref)
   - [`owa_risk`](@ref)
+  - [`budget_rounding`](@ref)
 """
 function infinite_term_sum(q::VecNum, L::VecNum)
     v = zero(eltype(q)) * zero(eltype(L))
     if any(isnan, L)
         return oftype(v, NaN)
     end
-    worst = false
     for (m, y) in zip(q, L)
-        if iszero(m)
-            continue
+        if isfinite(y)
+            v += m * y
         end
-        a = m * y
-        worst |= a == Inf
-        v += a
+    end
+    lim = budget_rounding(length(q), q)
+    worst = false
+    for y in (Inf, -Inf)
+        m = sum((q[i] for i in eachindex(q, L) if L[i] == y); init = zero(eltype(q)))
+        a = sum((abs(q[i]) for i in eachindex(q, L) if L[i] == y); init = zero(eltype(q)))
+        if abs(m) > lim * a
+            worst |= m * y == Inf
+            v += m * y
+        end
     end
     return worst ? oftype(v, Inf) : v
 end

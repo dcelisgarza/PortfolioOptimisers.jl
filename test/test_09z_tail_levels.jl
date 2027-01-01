@@ -395,3 +395,153 @@ end
     lm = OrderedWeightsArray(; owa = LinearMoment(; k = 2), w = pweights([2.0, 1, 1, 1, 1]))
     @test lm(top) == Inf
 end
+
+# Issue #3258. A range added a tail of +Inf and a tail of -Inf, and gave NaN. Its value is the
+# limit as the infinite returns grow together.
+@testset "A range of two infinite tails is its limit" begin
+    PO = PortfolioOptimisers
+    var(a, w = nothing) = ValueatRisk(; alpha = a, w = w)
+    cvar(a, w = nothing) = ConditionalValueatRisk(; alpha = a, w = w)
+    evar(a, w = nothing) = EntropicValueatRisk(; alpha = a, w = w)
+    rlvar(a, w = nothing) = RelativisticValueatRisk(; alpha = a, w = w)
+    pnvar(a, w = nothing) = PowerNormValueatRisk(; alpha = a, w = w)
+    two(l, g) = GenericValueatRiskRange(; loss = l, gain = g)
+    # The coherent ranges, each with the generic range of the same two tails.
+    coherent = ((a, b, w) -> ConditionalValueatRiskRange(; alpha = a, beta = b, w = w),
+                (a, b, w) -> two(cvar(a, w), cvar(b, w)),
+                (a, b, w) -> EntropicValueatRiskRange(; alpha = a, beta = b, w = w),
+                (a, b, w) -> two(evar(a, w), evar(b, w)),
+                (a, b, w) -> RelativisticValueatRiskRange(; alpha = a, beta = b, w = w),
+                (a, b, w) -> two(rlvar(a, w), rlvar(b, w)),
+                (a, b, w) -> PowerNormValueatRiskRange(; alpha = a, beta = b, w = w),
+                (a, b, w) -> two(pnvar(a, w), pnvar(b, w)))
+    quantile_ranges = ((a, b, w) -> ValueatRiskRange(; alpha = a, beta = b, w = w),
+                       (a, b, w) -> two(var(a, w), var(b, w)))
+    lo = [-Inf, -0.03, 0.01, 0.02, 0.03]
+    hi = [-0.02, 0.01, 0.03, 0.02, Inf]
+    mix = [-Inf, 0.01, 0.03, 0.02, Inf]
+    w1 = pweights([2.0, 1, 1, 1, 2])
+    zero_range(v) = isapprox(v, 0; atol = 1e-15)
+    for f in coherent, w in (nothing, w1)
+        # The loss tail has more of an infinite loss than the gain tail, at each level below one.
+        for x in (lo, hi, mix), (a, b) in ((0.9, 0.9), (0.05, 0.9), (0.9, 0.05), (1, 0.9))
+            @test f(a, b, w)(x) == Inf
+        end
+        # At the level one each tail is the mean, so no return has a coefficient.
+        for x in (lo, hi, mix)
+            @test zero_range(f(1, 1, w)(x))
+        end
+    end
+    for f in quantile_ranges, w in (nothing, w1)
+        # The two tails read the same return, and then a finite one and an infinite one.
+        @test f(0.05, 0.9, w)(lo) === f(0.9, 0.05, w)(hi) === 0.0
+        @test f(0.9, 0.9, w)(lo) == f(0.9, 0.9, w)(hi) == -Inf
+        @test f(0.05, 0.05, w)(mix) == Inf
+        @test f(0.9, 0.9, w)(mix) == -Inf
+    end
+    # The range of equal returns is zero, also when they are infinite.
+    for x in (fill(Inf, 3), fill(-Inf, 3)),
+        (a, b) in ((0.5, 0.9), (0.9, 0.5), (1, 1), (0, 0))
+
+        for f in (coherent..., quantile_ranges...), w in (nothing, pweights([1.0, 2, 3]))
+            @test f(a, b, w)(x) == 0
+        end
+        @test two(WorstRealisation(), WorstRealisation())(x) == Range()(x) == 0
+        @test OrderedWeightsArrayRange()(x) == OrderedWeightsArray(; owa = owa_gmd)(x) == 0
+    end
+    @test Range()(lo) == Range()(hi) == Range()(mix) == Inf
+    # Two tails of different kinds. The entropic tail holds the infinite loss in part, and the
+    # quantile holds it in full.
+    for l in (cvar(0.9), evar(0.9), rlvar(0.9), pnvar(0.9))
+        @test two(l, var(0.9))(lo) == -Inf
+        @test two(l, cvar(0.9))(lo) == Inf
+        # A tail at a level of at most the share of the infinite loss holds it in full too.
+        @test two(typeof(l).name.wrapper(; alpha = 0.2), var(0.9))(lo) === 0.0
+    end
+    @test two(var(0.9), evar(0.05))(hi) == two(var(0.9), WorstRealisation())(hi) === 0.0
+    # The share is a sum of probabilities, and the level can miss it by the rounding.
+    for T in 3:40, k in 1:(T - 1), l in (cvar, evar)
+        x = [fill(-Inf, k); 0.001 .* (1:(T - k))]
+        w = pweights(fill(0.1, T))
+        @test zero_range(two(l(k / T), var((T - k) / T + 1 / (2T)))(x))
+        @test zero_range(two(l(k / T, w), var((T - k) / T + 1 / (2T), w))(x))
+    end
+    # An infinite part that cancels leaves the finite returns, when the weights of the tails
+    # differ: the coefficients are the difference of the probabilities.
+    wl = pweights([1.0, 3, 1, 1, 2])
+    wg = pweights([1.0, 1, 2, 3, 1])
+    d = -0.03 * -2 + 0.01 * 1 + 0.02 * 2 - 0.03 * 1
+    for l in (cvar, evar, rlvar, pnvar)
+        @test isapprox(two(l(1, wl), l(1, wg))(lo), d / 8; atol = 1e-15)
+    end
+    # A NaN return has no order. One of zero weight does not enter.
+    w0 = pweights([1.0, 1, 1, 1, 0])
+    xn = [-Inf, -0.03, 0.01, 0.02, NaN]
+    for f in (coherent..., quantile_ranges...)
+        @test isnan(f(0.05, 0.9, nothing)(xn))
+        @test isequal(f(0.05, 0.9, w0)(xn), f(0.05, 0.9, w0)(lo))
+        # At the level one a coherent range is zero up to its rounding.
+        a, b = f(1, 1, w0)(xn), f(1, 1, w0)(lo)
+        @test f in coherent ? zero_range(a) && zero_range(b) : isequal(a, b)
+    end
+    # At the level one the two signs cancel inside each tail, and the tail is its own rounding.
+    for T in 4:14,
+        w in (nothing, pweights(fill(0.1, T)), pweights(0.1 .* (1 .+ (1:T) .% 3)))
+
+        x = collect(0.001 .* (1:T) .- 0.003)
+        x[1], x[4] = -Inf, Inf
+        for f in coherent
+            @test zero_range(f(1, 1, w)(x))
+        end
+    end
+    # A tail of a small share is not rounding, whatever the other returns are.
+    @test two(cvar(0.5), cvar(1))([-Inf, 0.01, 0.02]) == Inf
+    wt = pweights([1e-20, 1, 1])
+    @test two(cvar(0.5, wt), cvar(1, wt))([-Inf, 0.01, 0.02]) == Inf
+    # The two quantiles read the infinite loss, and not the NaN.
+    @test isnan(ValueatRiskRange(; alpha = 0.05, beta = 0.5)([-Inf, 0.01, NaN]))
+    @test isnan(two(var(0.05), var(0.5))([-Inf, 0.01, NaN]))
+    # The type of the data stays.
+    @test EntropicValueatRiskRange(; alpha = 0.9f0)(Float32.(lo)) === Inf32
+    @test ValueatRiskRange(; alpha = 0.05f0, beta = 0.9f0)(Float32.(lo)) === 0.0f0
+    # The value on the weights, and the contributions: zero where the value is zero.
+    X = [lo [0.01, 0.02, -0.01, 0.03, -0.02]]
+    wp = [0.6, 0.4]
+    @test two(cvar(0.9), cvar(0.9))(wp, X) == two(evar(0.9), cvar(0.9))(wp, X) == Inf
+    @test two(cvar(0.9), var(0.9))(wp, X) == -Inf
+    for r in
+        (EntropicValueatRiskRange(; alpha = 1), RelativisticValueatRiskRange(; alpha = 1),
+         PowerNormValueatRiskRange(; alpha = 1), two(cvar(1), cvar(1)),
+         two(evar(1), evar(1)), two(evar(0.2), var(0.9)),
+         ValueatRiskRange(; alpha = 0.05, beta = 0.9))
+        @test all(isapprox.(risk_contribution(r, wp, X), 0; atol = 1e-10))
+    end
+    for r in (EntropicValueatRiskRange(; alpha = 0.5), two(evar(0.5), evar(0.5)))
+        @test risk_contribution(r, [1.0], fill(Inf, 3, 1)) == [0.0]
+    end
+end
+
+# A dynamic weight takes its values from the returns, and not from the series of the limit.
+struct TailSizeWeights <: PortfolioOptimisers.AbstractDynamicWeights end
+function PortfolioOptimisers.get_observation_weights(::TailSizeWeights,
+                                                     x::PortfolioOptimisers.VecNum;
+                                                     kwargs...)
+    return pweights([v == -Inf ? 1.0 : 1.0 + (v < 0) for v in x])
+end
+@testset "The limit of a range keeps the dynamic weights of the returns" begin
+    x = [-Inf, -0.03, 0.01, 0.02, 0.03]
+    ws = pweights([1.0, 2, 1, 1, 1])
+    # The infinite loss has the share 1/6 of the returns, and 1/8 of the negated returns. The
+    # two tails of a Value-at-Risk range read the weights of the returns.
+    for (a, b) in ((0.05, 0.86), (0.05, 0.9), (0.9, 0.9), (0.2, 0.2))
+        @test ValueatRiskRange(; alpha = a, beta = b, w = TailSizeWeights())(x) ===
+              ValueatRiskRange(; alpha = a, beta = b, w = ws)(x)
+    end
+    @test ValueatRiskRange(; alpha = 0.05, beta = 0.86, w = TailSizeWeights())(x) === 0.0
+    # The weights of the signs give the share 1/3, and the level 0.2 is below it.
+    @test GenericValueatRiskRange(;
+                                  loss = EntropicValueatRisk(; alpha = 0.2,
+                                                             w = TailSizeWeights()),
+                                  gain = ValueatRisk(; alpha = 0.9, w = TailSizeWeights()))(x) ==
+          -Inf
+end

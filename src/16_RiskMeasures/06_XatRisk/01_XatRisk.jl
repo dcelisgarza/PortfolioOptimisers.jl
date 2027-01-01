@@ -939,7 +939,7 @@ $(val_dict[:counterpart_tails])
     (r::ValueatRiskRange)(x::VecNum)
     (r::ValueatRiskRange{<:Any, <:Any, <:Any, <:Any, <:DistributionValueatRisk})(w::VecNum, X, fees)
 
-`formulation` selects the quantity, as it does for [`ValueatRisk`](@ref). The first method computes the sum of the two empirical tail quantiles of a portfolio returns vector, and leaves `x` unchanged. The second computes the parametric range that [`DistributionValueatRisk`](@ref) states. It does not read `X` and `fees`.
+`formulation` selects the quantity, as it does for [`ValueatRisk`](@ref). The first method computes the sum of the two empirical tail quantiles of a portfolio returns vector, and leaves `x` unchanged. When the two tails are infinite, it returns the limit of the range as the infinite returns grow, from [`infinite_range_limit`](@ref). The second computes the parametric range that [`DistributionValueatRisk`](@ref) states. It does not read `X` and `fees`.
 
 ## Arguments
 
@@ -1089,7 +1089,12 @@ function (r::ValueatRiskRange{<:Any, <:Any, <:Any, <:Any, <:MIPValueatRisk})(x::
     loss = empirical_value_at_risk(isnothing(w) ? copy(x) : x, slot_value(r, Val(:alpha)),
                                    s, w)
     gain = empirical_value_at_risk(-x, slot_value(r, Val(:beta)), s, w)
-    return loss + gain
+    v = loss + gain
+    # The two tails read the same weights `w`, so the limit reads them too.
+    if isinf(loss) && isinf(gain)
+        return infinite_range_limit(rebuild_struct(r, (; w = w)), x, v)
+    end
+    return v
 end
 # The parametric twin of the two functors above. The model's two legs share one mean term,
 # which cancels in their difference, so the range is the spread of the two z-scores over one
@@ -1302,12 +1307,15 @@ Where:
 
 The running peak starts at ``c_0 = 0``, so each drawdown is relative to the initial portfolio value, not to the first observation.
 
+An infinite return has the drawdown series of its limit, which [`absolute_drawdown_limit!`](@ref) states. After a return of `NaN`, each drawdown is `NaN`.
+
 # Algorithm
 
  1. Allocate `dd`, of the same length and element type as `x`.
  2. Set the cumulative return `cs` and the running peak `peak` to zero.
  3. For each observation, add it to `cs`, raise `peak` to `cs` when `cs` is larger, and store `cs - peak` in `dd`.
- 4. Return `dd`.
+ 4. When the last `cs` is not finite, [`absolute_drawdown_limit!`](@ref) writes the series again. A return is then not finite, or the sum of finite returns is above the largest number of the type. In the second case the drawdown stays `NaN`. A cumulative return that is not finite stays so, thus one check of the last value is sufficient.
+ 5. Return `dd`.
 
 # Arguments
 
@@ -1319,6 +1327,7 @@ The running peak starts at ``c_0 = 0``, so each drawdown is relative to the init
 
 # Related
 
+  - [`absolute_drawdown_limit!`](@ref)
   - [`absolute_drawdown_arr`](@ref)
   - [`DrawdownatRisk`](@ref)
 """
@@ -1330,6 +1339,83 @@ function absolute_drawdown_vec(x::VecNum)
         cs += xi
         peak = ifelse(cs > peak, cs, peak)
         dd[idx] = cs - peak
+    end
+    return isfinite(cs) ? dd : absolute_drawdown_limit!(dd, x)
+end
+"""
+    absolute_drawdown_limit!(dd::VecNum, x::VecNum) -> VecNum
+
+Write the uncompounded drawdown series of a return series that has an infinite return.
+
+The cumulative return and its peak are both ``+\\infty`` after an infinite gain, and their difference is `NaN`. Each drawdown is the limit as the infinite returns grow together without bound.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+x_t(M) &= \\begin{cases} M \\operatorname{sign}(x_t) & \\lvert x_t \\rvert = \\infty\\,, \\\\ x_t & \\text{otherwise}\\,, \\end{cases} \\\\
+c_t(M) &= M k_t + f_t\\,, \\quad K_t = \\max_{0 \\leq s \\leq t} k_s\\,, \\\\
+d_t &= \\lim_{M \\to \\infty} \\left( c_t(M) - \\max_{0 \\leq s \\leq t} c_s(M) \\right) = \\begin{cases} f_t - \\underset{s \\leq t\\,:\\, k_s = K_t}{\\max} f_s & k_t = K_t\\,, \\\\ -\\infty & k_t < K_t\\,. \\end{cases}
+\\end{align}
+```
+
+Where:
+
+  - $(math_dict[:xret])
+  - ``M``: Size of the infinite returns.
+  - ``c_t(M)``: Cumulative simple portfolio return at period ``t``, with ``c_0(M) = 0``.
+  - ``k_t``: Number of infinite gains less the number of infinite losses, up to period ``t``.
+  - ``f_t``: Sum of the finite returns up to period ``t``.
+  - ``K_t``: Largest ``k_s`` up to period ``t``.
+  - $(math_dict[:dtdd])
+
+An infinite gain at a peak has the drawdown zero, and the sum and the peak start again after it. An infinite loss has the drawdown ``-\\infty``, and an equal number of infinite gains ends it.
+
+# Algorithm
+
+ 1. Set `gap`, the value ``k_t - K_t``, to zero. Set the finite sum `f` and its peak `peak` to zero.
+ 2. For each observation, move `gap` by the sign of an infinite return, or add a finite return to `f`.
+ 3. When `gap` is above zero, the return makes a new ``K_t``. Set `gap`, `f` and `peak` to zero.
+ 4. When `gap` is zero, raise `peak` to `f` when `f` is larger, and store `f - peak`. When `gap` is below zero, store ``-\\infty``.
+ 5. At a return of `NaN`, store `NaN` in each entry that is left.
+
+# Arguments
+
+  - `dd::VecNum`: Drawdown series. The function writes each entry.
+  - `x::VecNum`: Return series.
+
+# Returns
+
+  - `dd::VecNum`: The drawdown series of the limit, with every entry ``\\leq 0`` or `NaN`.
+
+# Related
+
+  - [`absolute_drawdown_vec`](@ref)
+  - [`relative_drawdown_limit!`](@ref)
+  - [`infinite_range_limit`](@ref): the same limit for a range measure.
+"""
+function absolute_drawdown_limit!(dd::VecNum, x::VecNum)
+    f = peak = zero(eltype(dd))
+    gap = 0
+    for (idx, xi) in pairs(x)
+        if isnan(xi)
+            dd[idx:end] .= oftype(f, NaN)
+            break
+        elseif isinf(xi)
+            gap += xi > zero(xi) ? 1 : -1
+        else
+            f += xi
+        end
+        if gap > 0
+            gap = 0
+            f = peak = zero(f)
+        end
+        if iszero(gap)
+            peak = ifelse(f > peak, f, peak)
+            dd[idx] = f - peak
+        else
+            dd[idx] = oftype(f, -Inf)
+        end
     end
     return dd
 end
@@ -1604,12 +1690,15 @@ Where:
 
 The running peak starts at ``C_0 = 1``, so each drawdown is relative to the initial portfolio value, not to the first observation.
 
+An infinite return has the drawdown series of its limit, which [`relative_drawdown_limit!`](@ref) states. After a return of `NaN`, each drawdown is `NaN`.
+
 # Algorithm
 
  1. Allocate `dd`, of the same length and element type as `x`.
  2. Set the compounded wealth `cp` and the running peak `peak` to one.
  3. For each observation, multiply `cp` by one plus the return, raise `peak` to `cp` when `cp` is larger, and store `cp / peak - 1` in `dd`.
- 4. Return `dd`.
+ 4. When the last `cp` is not finite, [`relative_drawdown_limit!`](@ref) writes the series again. A return is then not finite, or the wealth of finite returns is above the largest number of the type. In the second case the drawdown stays `NaN`. A wealth that is not finite stays so, thus one check of the last value is sufficient.
+ 5. Return `dd`.
 
 # Arguments
 
@@ -1621,6 +1710,7 @@ The running peak starts at ``C_0 = 1``, so each drawdown is relative to the init
 
 # Related
 
+  - [`relative_drawdown_limit!`](@ref)
   - [`absolute_drawdown_vec`](@ref)
   - [`relative_drawdown_arr`](@ref)
 """
@@ -1633,6 +1723,164 @@ function relative_drawdown_vec(x::VecNum)
         peak = ifelse(cp > peak, cp, peak)
         dd[idx] = cp / peak - one(peak)
     end
+    return isfinite(cp) ? dd : relative_drawdown_limit!(dd, x)
+end
+"""
+    relative_drawdown_limit!(dd::VecNum, x::VecNum) -> VecNum
+
+Write the compounded drawdown series of a return series that has an infinite return.
+
+The wealth and its peak are both ``+\\infty`` after an infinite gain, and their ratio is `NaN`. Each drawdown is the limit as the infinite returns grow together without bound.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+C_t(M) &= \\prod_{s=1}^{t} (1 + x_s(M)) = M^{n_t} \\left(F_t + \\mathcal{O}(M^{-1})\\right)\\,, \\quad N_t = \\underset{s \\leq t\\,:\\, F_s > 0}{\\max} n_s\\,, \\\\
+rd_t &= \\lim_{M \\to \\infty} \\left( \\frac{C_t(M)}{\\underset{0 \\leq s \\leq t}{\\max} C_s(M)} - 1 \\right) = \\begin{cases} \\dfrac{F_t}{\\underset{s \\leq t\\,:\\, n_s = N_t}{\\max} F_s} - 1 & n_t = N_t\\,, \\\\ -1 & n_t > N_t\\,,\\; F_t = 0\\,, \\\\ -\\infty & n_t > N_t\\,,\\; F_t < 0\\,. \\end{cases}
+\\end{align}
+```
+
+Where:
+
+  - $(math_dict[:xret])
+  - ``x_t(M)``: The return, with each infinite return at the size ``M``, as in [`absolute_drawdown_limit!`](@ref).
+  - ``M``: Size of the infinite returns.
+  - ``C_t(M)``: Compound wealth process at period ``t``, with ``C_0(M) = 1``.
+  - ``n_t``: Number of infinite returns up to period ``t``, of both signs.
+  - ``F_t``: Product of ``1 + x_s`` over the finite returns and of the signs of the infinite returns, up to period ``t``.
+  - ``N_t``: Power of ``M`` in the peak of the wealth, with ``n_0 = 0`` and ``F_0 = 1``.
+  - $(math_dict[:rdt])
+
+An infinite gain at a positive wealth has the drawdown zero, and the wealth and the peak start again at one after it. An infinite loss makes a positive wealth negative, and the drawdown is ``-\\infty``. An infinite gain after it multiplies the negative wealth, and the drawdown stays ``-\\infty``. This differs from the uncompounded series.
+
+A second factor below zero makes the wealth positive again, as it does in a finite series. The wealth is then a new peak. A wealth of zero stays at zero, with the drawdown ``-1``.
+
+# Algorithm
+
+ 1. Set the product `f` and its peak `peak` to one. Set `above`, the condition ``n_t > N_t``, to `false`.
+ 2. For each observation, multiply `f` by one plus a finite return. At an infinite return, multiply `f` by its sign and set `above` to `true`.
+ 3. When `above` is `true` and `f` is above zero, the wealth is a new peak. Set `f` and `peak` to one, and `above` to `false`.
+ 4. Raise `peak` to `f` when `f` is larger. Store ``-\\infty`` when `above` is `true` and `f` is below zero. Otherwise, store `f / peak - 1`, which is ``-1`` when `f` is zero.
+ 5. At a return of `NaN`, store `NaN` in each entry that is left.
+
+# Arguments
+
+  - `dd::VecNum`: Drawdown series. The function writes each entry.
+  - `x::VecNum`: Return series.
+
+# Returns
+
+  - `dd::VecNum`: The drawdown series of the limit, with every entry ``\\leq 0`` or `NaN`.
+
+# Related
+
+  - [`relative_drawdown_vec`](@ref)
+  - [`absolute_drawdown_limit!`](@ref)
+"""
+function relative_drawdown_limit!(dd::VecNum, x::VecNum)
+    f = peak = one(eltype(dd))
+    above = false
+    for (idx, xi) in pairs(x)
+        if isnan(xi)
+            dd[idx:end] .= oftype(f, NaN)
+            break
+        end
+        above |= isinf(xi)
+        f *= isinf(xi) ? sign(xi) : xi + one(f)
+        if above && f > zero(f)
+            above = false
+            f = peak = one(f)
+        end
+        peak = max(f, peak)
+        dd[idx] = above && f < zero(f) ? oftype(f, -Inf) : f / peak - one(f)
+    end
+    return dd
+end
+"""
+    infinite_return_drawdowns!(D::ArrNum, limit!, X::ArrNum, cumulative::Bool, dims::Int)
+        -> ArrNum
+
+Write the drawdown series of each slice of `X` that has an infinite entry.
+
+An array function takes the cumulative series and its running peak. After an infinite gain both are infinite, and the drawdown is `NaN`. The function gives such a slice the series of its limit. The other slices keep their entries.
+
+# Algorithm
+
+ 1. Take the sum of `D`. No entry of `D` is above zero, so the sum is `NaN` only when an entry is `NaN`. When it is not `NaN`, return `D`. An array of finite entries pays this sum alone.
+ 2. For each slice along `dims` whose sum is `NaN`, write the limit of the slice of `X` in `D`. The function `limit!` gives it for a series of returns, and [`infinite_peak_drawdown!`](@ref) for a cumulative series.
+
+# Arguments
+
+  - `D::ArrNum`: Drawdown array of `X`. The function changes it in place.
+  - `limit!`: The limit of a series of returns, [`absolute_drawdown_limit!`](@ref) or [`relative_drawdown_limit!`](@ref).
+  - `X::ArrNum`: Returns array, or cumulative returns array when `cumulative` is `true`.
+  - `cumulative::Bool`: Whether `X` is a cumulative series.
+  - $(arg_dict[:dims])
+
+# Returns
+
+  - `D::ArrNum`: The drawdown array.
+
+# Related
+
+  - [`absolute_drawdown_arr`](@ref)
+  - [`relative_drawdown_arr`](@ref)
+  - [`absolute_drawdown_limit!`](@ref)
+  - [`relative_drawdown_limit!`](@ref)
+  - [`infinite_peak_drawdown!`](@ref)
+"""
+function infinite_return_drawdowns!(D::ArrNum, limit!, X::ArrNum, cumulative::Bool,
+                                    dims::Int)
+    if !isnan(sum(D))
+        return D
+    end
+    write! = cumulative ? infinite_peak_drawdown! : limit!
+    # Three dimensions, before `dims`, `dims` and after it, hold the slices of every array.
+    shape = (prod(k -> size(X, k), 1:(dims - 1); init = 1), size(X, dims), :)
+    Ds = reshape(D, shape)
+    Xs = reshape(X, shape)
+    for j in axes(Ds, 3), i in axes(Ds, 1)
+        d = view(Ds, i, :, j)
+        if isnan(sum(d))
+            write!(d, view(Xs, i, :, j))
+        end
+    end
+    return D
+end
+"""
+    infinite_peak_drawdown!(dd::VecNum, c::VecNum) -> VecNum
+
+Write the drawdown of the first infinite peak of a cumulative series.
+
+The first entry of `Inf` is a new peak, so its drawdown is zero. A cumulative series stays at `Inf` after it, or becomes `NaN`. It does not hold the returns after the infinite gain, so each later drawdown is `NaN`. The rule is one rule for the uncompounded and the compounded series.
+
+# Algorithm
+
+ 1. Find the first entry of `c` that is `Inf` or `NaN`. When there is none, or when it is `NaN`, return `dd`. The running peak has given `NaN` to each entry from a `NaN` onwards.
+ 2. Store zero at that entry, and `NaN` at each entry after it.
+
+# Arguments
+
+  - `dd::VecNum`: Drawdown series of `c`. The function changes it in place.
+  - `c::VecNum`: Cumulative series.
+
+# Returns
+
+  - `dd::VecNum`: The drawdown series.
+
+# Related
+
+  - [`infinite_return_drawdowns!`](@ref)
+  - [`drawdowns`](@ref)
+"""
+function infinite_peak_drawdown!(dd::VecNum, c::VecNum)
+    i = findfirst(x -> isnan(x) || x == Inf, c)
+    if isnothing(i) || isnan(c[i])
+        return dd
+    end
+    dd[i] = zero(eltype(dd))
+    dd[(i + 1):end] .= eltype(dd)(NaN)
     return dd
 end
 function (r::RelativeDrawdownatRisk)(x::VecNum)

@@ -190,6 +190,8 @@ Where:
   - $(math_dict[:T])
   - $(math_dict[:N])
 
+An infinite return has the value of its limit, which [`infinite_robust_tail_risk`](@ref) states.
+
 # Algorithm
 
  1. Read the probabilities `p` of the observations from the observation weights of `r`, with [`checked_observation_weights`](@ref).
@@ -198,6 +200,7 @@ Where:
  4. Evaluate `d` at ``\\lambda_{0}``. A slope that is not below zero makes ``\\lambda_{0}`` the minimiser, so return its value.
  5. Evaluate `d` at ``\\lambda_{1}``. A slope of zero returns the value at ``\\lambda_{1}``.
  6. Otherwise the two slopes bracket the minimiser. Return the minimum of [`convex_line_minimum`](@ref) over the bracket.
+ 7. When the value is not finite, return [`infinite_robust_tail_risk`](@ref). An observation that is not finite always gives such a value, so a finite sample pays this check alone.
 
 The method is exact. Each step of [`convex_line_minimum`](@ref) ends at the minimum, or it moves one end of the bracket. The new end has a slope of ``g`` that neither end had. ``g`` has a finite number of pieces, so the steps end. A value agrees with the JuMP expression of the measure at the same weights to the rounding of the arithmetic.
 
@@ -211,15 +214,16 @@ The method is exact. Each step of [`convex_line_minimum`](@ref) ends at the mini
 
 # Validation
 
-  - [`robust_tail_support_distance`](@ref) raises a [`SingularFitError`](@ref) when the radius `r.r` is below the mean distance of the sample to the support. The ball then holds no distribution on the support. The error names the observation and the asset that lie farthest outside the support.
+  - [`robust_tail_support_distance`](@ref) raises a [`SingularFitError`](@ref) when the radius `r.r` is below the mean distance of the sample to the support. The ball then holds no distribution on the support. The error names the observation and the asset that lie farthest outside the support. An infinite scenario outside the support is at an infinite distance, so the function refuses it at each radius.
 
 # Returns
 
-  - `rk::Number`: The value of the programme. It is infinite at the level zero for a short position.
+  - `rk::Number`: The value of the programme. It is infinite at the level zero for a short position, and for an infinite return of positive weight.
 
 # Related
 
   - [`robust_tail_value`](@ref)
+  - [`infinite_robust_tail_risk`](@ref)
   - [`RobustTailDual`](@ref)
   - [`robust_tail_support_distance`](@ref)
   - [`convex_line_minimum`](@ref)
@@ -238,15 +242,98 @@ function robust_tail_risk(r::AbstractRiskMeasure, y::VecNum, w::VecNum, M::MatNu
     ow = checked_observation_weights(r.w, y)
     p = robust_tail_probabilities(r, ow, y, w, M)
     T = eltype(p)
-    if any(x -> s * x < -1, M)
+    rk = if any(x -> s * x < -1, M)
         # The projection onto the support moves each row to `max.(A, 0)`, and the series by
         # the weights times the distance of each entry, `-min.(A, 0)`.
         A = one(T) .+ s .* M
         dbar = robust_tail_support_distance(r.r, A, ow)
-        return robust_tail_value(r, y - min.(A, zero(T)) * w, w, max.(A, zero(T)), one(T),
-                                 zero(T), r.r - dbar, p)
+        robust_tail_value(r, y - min.(A, zero(T)) * w, w, max.(A, zero(T)), one(T), zero(T),
+                          r.r - dbar, p)
+    else
+        robust_tail_value(r, y, w, M, s, one(T), r.r, p)
     end
-    return robust_tail_value(r, y, w, M, s, one(T), r.r, p)
+    return isfinite(rk) ? rk : infinite_robust_tail_risk(rk, r, ow, y, w, M, s)
+end
+"""
+    infinite_robust_tail_risk(rk::Number, r::AbstractRiskMeasure, ow, y::VecNum, w::VecNum,
+                              M::MatNum, s::Number) -> Number
+
+Return the value of [`robust_tail_risk`](@ref) on a sample whose value `rk` is not finite.
+
+An observation of zero weight has no probability, so its value does not enter. For the other observations, the value is the limit as the infinite returns grow without bound.
+
+# Mathematical definition
+
+The loss of the measure has the modulus ``(1 + l / \\alpha) \\lVert \\boldsymbol{w} \\rVert_{\\infty}`` in the 1-norm of a scenario, for ``\\alpha > 0``. The ball moves the sample by a mean distance of at most ``r``. On a sample inside the support, the value is thus at most a constant above the value of the sample itself:
+
+```math
+\\begin{align}
+\\rho_{0}(\\boldsymbol{y}) &= -\\sum_{t=1}^{T} p_{t} y_{t} + l \\, \\mathrm{CVaR}_{\\alpha}(\\boldsymbol{y})\\,, \\\\
+\\rho_{0}(\\boldsymbol{y}) &\\leq \\rho(\\boldsymbol{w}) \\leq \\rho_{0}(\\boldsymbol{y}) + r \\left(1 + \\frac{l}{\\alpha}\\right) \\lVert \\boldsymbol{w} \\rVert_{\\infty}\\,.
+\\end{align}
+```
+
+Both bounds have one limit when a return of the series becomes infinite. An infinite loss makes ``\\rho_{0}`` infinite. Without one, an infinite gain makes the mean loss ``-\\infty``, and no loss of the tail offsets it. At ``\\alpha = 0`` the worst mean loss of [`robust_mean_loss`](@ref) has the same limits, and the tail term of [`robust_worst_case_value`](@ref) does not fall.
+
+Where:
+
+  - ``\\rho(\\boldsymbol{w})``: Value of the robust tail programme.
+  - ``\\rho_{0}(\\boldsymbol{y})``: Value of the programme on the sample alone, at the radius zero.
+  - $(math_dict[:w_port])
+  - ``\\boldsymbol{y}``: Series that the rows read, ``T \\times 1``.
+  - ``p_{t}``: Probability of observation ``t``.
+  - $(math_dict[:alpha_rm])
+  - $(math_dict[:l_ek])
+  - $(math_dict[:cal_r_radius])
+  - $(math_dict[:T])
+
+An infinite loss has the limit ``+\\infty`` also beside an infinite gain, as in [`infinite_term_sum`](@ref), because no gain offsets it.
+
+# Algorithm
+
+ 1. When an observation has zero weight, return [`robust_tail_risk`](@ref) of the observations with positive weight.
+ 2. When `rk` is ``+\\infty``, return it. It is the value at the level zero for a short position.
+ 3. When an entry of the series is `NaN`, return `rk`, which is `NaN`.
+ 4. Return ``+\\infty`` when an entry of the series is ``-\\infty``, and ``-\\infty`` when an entry is ``+\\infty``. Otherwise, return `rk`.
+
+# Arguments
+
+  - `rk::Number`: The value that the programme gave, `NaN` or infinite.
+  - `r::AbstractRiskMeasure`: The robust measure.
+  - `ow`: The checked observation weights, or `nothing` for none.
+  - `y::VecNum`: Series that the rows read, ``T \\times 1``.
+  - `w::VecNum`: Portfolio weights, ``N \\times 1``.
+  - `M::MatNum`: Matrix of the transport cost, ``T \\times N``.
+  - `s::Number`: Sign of `M` in the ambiguity matrix.
+
+# Validation
+
+  - [`robust_tail_support_distance`](@ref) raises a [`SingularFitError`](@ref) for a scenario of positive weight that lies too far outside the support, as [`robust_tail_risk`](@ref) states.
+
+# Returns
+
+  - `rk::Number`: The value. It is finite when each observation that is not finite has zero weight.
+
+# Related
+
+  - [`robust_tail_risk`](@ref)
+  - [`infinite_tail_loss`](@ref)
+  - [`robust_tail_support_distance`](@ref)
+"""
+function infinite_robust_tail_risk(rk::Number, r::AbstractRiskMeasure, ow, y::VecNum,
+                                   w::VecNum, M::MatNum, s::Number)
+    rows = positive_weight_rows(ow, length(y))
+    if length(rows) < length(y)
+        return robust_tail_risk(rebuild_struct(r, (; w = ow[rows])), y[rows], w, M[rows, :],
+                                s)
+    end
+    if rk == Inf || any(isnan, y)
+        return rk
+    end
+    if any(==(-Inf), y)
+        return oftype(rk, Inf)
+    end
+    return any(==(Inf), y) ? oftype(rk, -Inf) : rk
 end
 """
     robust_tail_probabilities(r::AbstractRiskMeasure, ow, y::VecNum, w::VecNum, M::MatNum) -> Vector
@@ -534,6 +621,7 @@ Where:
 
 # Validation
 
+  - ``\\bar{d}`` is finite. An infinite entry of `A` below zero, which an infinite loss of an asset gives, is at an infinite distance from the support. No radius reaches it, and the [`SingularFitError`](@ref) names the infinite scenario by its observation and its asset. In the gain tail of a range, an infinite gain gives such an entry.
   - `radius >= dbar`. Otherwise it raises a [`SingularFitError`](@ref) that names `radius` and ``\\bar{d}``. It also names the entry that lies farthest outside the support, by its observation and its asset, among the observations with a positive weight. The distance is a value of the window, so a solve of [`optimise`](@ref) catches the error, and its fallback chain runs, see [`covered_solve`](@ref).
 
 # Returns
@@ -554,10 +642,17 @@ Where:
 function robust_tail_support_distance(radius::Number, A::AbstractMatrix, ow)
     dist = vec(sum(x -> max(-x, zero(x)), A; dims = 2))
     dbar = isnothing(ow) ? Statistics.mean(dist) : Statistics.mean(dist, ow)
+    if isnan(dbar) && !isnothing(ow)
+        # An infinite distance at an observation of zero weight has no term.
+        dbar = worst_case_dot(ow, dist) / sum(ow)
+    end
     if radius < dbar
         rows = isnothing(ow) ? axes(A, 1) : findall(x -> x > zero(x), ow)
         k = argmin(view(A, rows, :))
         t, j = rows[k[1]], k[2]
+        if isinf(A[t, j])
+            throw(SingularFitError("the scenario of observation $(t) and asset $(j) is infinite, and it lies outside the support of the Wasserstein ball: its entry of the ambiguity matrix is $(A[t, j]). Its distance to the support is infinite. So a ball of any radius holds no distribution on the support, and the robust value does not exist. An infinite loss of an asset gives such a scenario, and an infinite gain does in the gain tail of a range. Correct the return, or give its observation the weight zero."))
+        end
         # The distance is a value of the window, so a solve reads the error as the failure of
         # the window, and its fallback chain runs (#2708, #2741).
         throw(SingularFitError("the radius r = $(radius) of the Wasserstein ball is below $(dbar), the mean 1-norm distance of the scenarios to the support of the ball, so the ball holds no distribution on the support and the robust value does not exist. The entry of observation $(t) and asset $(j) lies farthest outside the support: its entry of the ambiguity matrix, one plus the scenario, is $(A[t, j]). Give a radius of at least $(dbar), or correct the observation."))
@@ -686,7 +781,9 @@ Each step evaluates `f` where the two lines of support of the ends cross. If the
 
 The steps are finite on a piecewise-linear function. A step that does not end gives a slope that neither end had, and `f` has a finite number of pieces. A bound on the count of pieces, `max_iters`, thus bounds the steps. [`robust_tail_piece_bound`](@ref) gives it for the dual of [`robust_tail_risk`](@ref).
 
-The loop also ends when the crossing point is not strictly inside the bracket. The rounding of the arithmetic can cause that case. The value returned is the least value that `f` took. A loop that takes `max_iters` steps and does not end warns once. The function then has more pieces than `max_iters` states, and the value can be above the minimum.
+The loop also ends when the crossing point is not strictly inside the bracket. The rounding of the arithmetic can cause that case. The value returned is the least value that `f` took.
+
+No value of `f` is below the crossing of the lines of the last bracket. After `max_iters` steps, the function thus compares its value with that crossing. It warns once when the crossing is inside the bracket and below the value by more than the rounding. The function `f` then has more pieces than `max_iters` states, and the value can be above the minimum. The rounding can add a step to a loop that is at the minimum, and such a loop does not warn.
 
 # Arguments
 
@@ -708,8 +805,9 @@ The loop also ends when the crossing point is not strictly inside the bracket. T
 function convex_line_minimum(f, lo::Number, g_lo::Number, s_lo::Number, hi::Number,
                              g_hi::Number, s_hi::Number, max_iters::Integer)
     best = min(g_lo, g_hi)
-    for i in 1:max_iters
-        x = (g_hi - g_lo + s_lo * lo - s_hi * hi) / (s_lo - s_hi)
+    tol = 8 * eps(typeof(best))
+    x = (g_hi - g_lo + s_lo * lo - s_hi * hi) / (s_lo - s_hi)
+    for _ in 1:max_iters
         if !(lo < x < hi)
             break
         end
@@ -718,16 +816,22 @@ function convex_line_minimum(f, lo::Number, g_lo::Number, s_lo::Number, hi::Numb
         best = min(best, gx)
         if iszero(sx)
             return best, x, sx, x, sx
-        elseif gx - m <= 8 * eps(typeof(gx)) * max(abs(gx), abs(m))
-            break
-        elseif i == max_iters
-            @warn("The cutting plane took $max_iters steps and did not end, so the function has more pieces than the bound states, and the value can be above its minimum.",
-                  maxlog = log_limit(:warn), _id = @log_id())
+        elseif gx - m <= tol * max(abs(gx), abs(m))
+            return best, lo, s_lo, hi, s_hi
         elseif sx < 0
             lo, g_lo, s_lo = x, gx, sx
         else
             hi, g_hi, s_hi = x, gx, sx
         end
+        x = (g_hi - g_lo + s_lo * lo - s_hi * hi) / (s_lo - s_hi)
+    end
+    # The rounding can add a step to a search that is at the minimum. No value is below the
+    # crossing of the last two lines, so the search ended when `best` is at it, to the rounding
+    # of the values and of the lines.
+    m = g_lo + s_lo * (x - lo)
+    if lo < x < hi && best - m > tol * max(abs(best), abs(m), abs(s_lo * x), abs(s_hi * x))
+        @warn("The cutting plane took $max_iters steps and did not end, so the function has more pieces than the bound states, and the value can be above its minimum.",
+              maxlog = log_limit(:warn), _id = @log_id())
     end
     return best, lo, s_lo, hi, s_hi
 end
@@ -793,6 +897,8 @@ The second method takes a sample inside the support of the ball, as [`robust_tai
 
 # Algorithm
 
+The first method returns [`infinite_robust_tail_plan`](@ref) when an entry of the series is not finite. Beside a finite series, an entry of `M` is infinite only in a drawdown outside the support, at an observation of zero weight. The method thus reads the entries of `M` in that case alone. Otherwise:
+
  1. On a sample outside the support, take the projected sample and its radius, as [`robust_tail_risk`](@ref) does. The series of the projection is ``\\boldsymbol{y} - \\min(\\mathbf{A}, 0) \\boldsymbol{w}``, so its plan on the sample has the transport ``\\boldsymbol{\\kappa} + \\min(\\mathbf{A}, 0)^{\\intercal} \\boldsymbol{m}``.
  2. At the level one, the masses are ``(1 + l) \\boldsymbol{p}``, and the transport is ``1 + l`` times [`robust_mean_transport`](@ref).
  3. At the level zero, return [`robust_worst_case_plan`](@ref).
@@ -815,11 +921,12 @@ The second method takes a sample inside the support of the ball, as [`robust_tai
 
 # Returns
 
-  - `plan::Option{RobustTailPlan}`: The plan, or `nothing` when the value is infinite.
+  - `plan::Option{RobustTailPlan}`: The plan, or `nothing` when the value is infinite or `NaN`.
 
 # Related
 
   - [`robust_tail_risk`](@ref)
+  - [`infinite_robust_tail_risk`](@ref)
   - [`RobustTailPlan`](@ref)
   - [`robust_mean_transport`](@ref)
   - [`robust_worst_case_plan`](@ref)
@@ -828,6 +935,9 @@ The second method takes a sample inside the support of the ball, as [`robust_tai
 function robust_tail_plan(r::AbstractRiskMeasure, y::VecNum, w::VecNum, M::MatNum,
                           s::Number)
     ow = checked_observation_weights(r.w, y)
+    if !all(isfinite, y)
+        return infinite_robust_tail_plan(r, ow, y, w, M, s)
+    end
     p = robust_tail_probabilities(r, ow, y, w, M)
     T = eltype(p)
     if !any(x -> s * x < -1, M)
@@ -835,6 +945,9 @@ function robust_tail_plan(r::AbstractRiskMeasure, y::VecNum, w::VecNum, M::MatNu
     end
     A = one(T) .+ s .* M
     dbar = robust_tail_support_distance(r.r, A, ow)
+    if !all(isfinite, A)
+        return infinite_robust_tail_plan(r, ow, y, w, M, s)
+    end
     below = min.(A, zero(T))
     plan = robust_tail_plan(r, y - below * w, w, max.(A, zero(T)), one(T), zero(T),
                             r.r - dbar, p)
@@ -856,6 +969,51 @@ function robust_tail_plan(r::AbstractRiskMeasure, y::VecNum, w::VecNum, M::MatNu
         return robust_worst_case_plan(r.l, y, w, M, s, c, radius, p)
     end
     return robust_tail_dual_plan(robust_tail_dual(r, y, w, M, s, c, radius, p))
+end
+"""
+    infinite_robust_tail_plan(r::AbstractRiskMeasure, ow, y::VecNum, w::VecNum, M::MatNum,
+                              s::Number) -> Option{RobustTailPlan}
+
+Return the [`RobustTailPlan`](@ref) of a sample with an entry that is not finite.
+
+An observation of zero weight has no probability. The plan is thus the plan of the other observations, with the mass zero at that observation. [`worst_case_dot`](@ref) gives a mass of zero no term. When an observation of positive weight is not finite, the value of [`infinite_robust_tail_risk`](@ref) is not finite, and it has no plan.
+
+# Arguments
+
+  - `r::AbstractRiskMeasure`: The robust measure.
+  - `ow`: The checked observation weights, or `nothing` for none.
+  - `y::VecNum`: Series that the rows read, ``T \\times 1``.
+  - `w::VecNum`: Portfolio weights, ``N \\times 1``.
+  - `M::MatNum`: Matrix of the transport cost, ``T \\times N``.
+  - `s::Number`: Sign of `M` in the ambiguity matrix.
+
+# Validation
+
+  - [`robust_tail_support_distance`](@ref) raises a [`SingularFitError`](@ref) when the observations of positive weight lie too far outside the support.
+
+# Returns
+
+  - `plan::Option{RobustTailPlan}`: The plan, or `nothing` when the value is not finite.
+
+# Related
+
+  - [`robust_tail_plan`](@ref)
+  - [`infinite_robust_tail_risk`](@ref)
+  - [`expand_positive_weight_rows`](@ref)
+"""
+function infinite_robust_tail_plan(r::AbstractRiskMeasure, ow, y::VecNum, w::VecNum,
+                                   M::MatNum, s::Number)
+    rows = positive_weight_rows(ow, length(y))
+    if length(rows) == length(y)
+        return nothing
+    end
+    plan = robust_tail_plan(rebuild_struct(r, (; w = ow[rows])), y[rows], w, M[rows, :], s)
+    return if isnothing(plan)
+        nothing
+    else
+        RobustTailPlan(expand_positive_weight_rows(plan.masses, rows, length(y)),
+                       plan.transport)
+    end
 end
 """
     ambiguity_moment(M::MatNum, s::Number, c::Number, u::VecNum) -> VecNum

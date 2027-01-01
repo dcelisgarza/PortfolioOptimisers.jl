@@ -5,7 +5,7 @@
 julia = "1.13.6"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "9a1bc8e987"
+commit = "5a829f4fe3"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { cyc = 7, cog = 6, arg = 5, macros = [] }
@@ -352,26 +352,26 @@ commit = "9a1bc8e987"
 "src/16_RiskMeasures/03_MomentRiskMeasures.jl" = { cyc = 3, cog = 3, arg = 5, macros = ["@propagatable"] }
 "src/16_RiskMeasures/04_Kurtosis.jl" = { cyc = 3, cog = 2, arg = 5, macros = [] }
 "src/16_RiskMeasures/05_NegativeSkewness.jl" = { cyc = 4, cog = 6, arg = 7, macros = [] }
-"src/16_RiskMeasures/06_XatRisk/01_XatRisk.jl" = { cyc = 5, cog = 4, arg = 6, macros = ["@propagatable"] }
-"src/16_RiskMeasures/06_XatRisk/02_ConditionalXatRisk.jl" = { cyc = 6, cog = 6, arg = 9, macros = ["@propagatable"] }
+"src/16_RiskMeasures/06_XatRisk/01_XatRisk.jl" = { cyc = 8, cog = 14, arg = 6, macros = ["@propagatable"] }
+"src/16_RiskMeasures/06_XatRisk/02_ConditionalXatRisk.jl" = { cyc = 7, cog = 9, arg = 9, macros = ["@propagatable"] }
 "src/16_RiskMeasures/06_XatRisk/03_EntropicXatRisk.jl" = { cyc = 5, cog = 4, arg = 5, macros = ["@propagatable"] }
 "src/16_RiskMeasures/06_XatRisk/04_RelativisticXatRisk.jl" = { cyc = 7, cog = 6, arg = 6, macros = ["@propagatable"] }
 "src/16_RiskMeasures/06_XatRisk/05_PowerNormXatRisk.jl" = { cyc = 5, cog = 5, arg = 7, macros = ["@propagatable"] }
-"src/16_RiskMeasures/06_XatRisk/06_RobustConditionalXatRisk.jl" = { cyc = 7, cog = 9, arg = 8, macros = [] }
+"src/16_RiskMeasures/06_XatRisk/06_RobustConditionalXatRisk.jl" = { cyc = 8, cog = 10, arg = 8, macros = [] }
 "src/16_RiskMeasures/07_OWARiskMeasures_a.jl" = { cyc = 3, cog = 3, arg = 7, macros = [] }
 "src/16_RiskMeasures/07_OWARiskMeasures_b.jl" = { cyc = 4, cog = 8, arg = 5, macros = ["@propagatable"] }
 "src/16_RiskMeasures/07_OWARiskMeasures_c.jl" = { cyc = 4, cog = 4, arg = 5, macros = [] }
 "src/16_RiskMeasures/08_AverageDrawdown.jl" = { cyc = 1, cog = 1, arg = 2, macros = ["@propagatable"] }
-"src/16_RiskMeasures/09_UlcerIndex.jl" = { cyc = 1, cog = 1, arg = 2, macros = ["@propagatable"] }
+"src/16_RiskMeasures/09_UlcerIndex.jl" = { cyc = 2, cog = 1, arg = 2, macros = ["@propagatable"] }
 "src/16_RiskMeasures/10_MaximumDrawdown.jl" = { cyc = 1, cog = 1, arg = 1, macros = [] }
 "src/16_RiskMeasures/11_BrownianDistanceVariance.jl" = { cyc = 3, cog = 3, arg = 4, macros = ["@propagatable"] }
 "src/16_RiskMeasures/12_WorstRealisation.jl" = { cyc = 1, cog = 1, arg = 1, macros = [] }
 "src/16_RiskMeasures/13_NoRisk.jl" = { cyc = 4, cog = 4, arg = 1, macros = [] }
-"src/16_RiskMeasures/14_Range.jl" = { cyc = 1, cog = 1, arg = 1, macros = [] }
+"src/16_RiskMeasures/14_Range.jl" = { cyc = 2, cog = 2, arg = 1, macros = [] }
 "src/16_RiskMeasures/15_TurnoverRiskMeasure.jl" = { cyc = 2, cog = 2, arg = 3, macros = ["@propagatable"] }
 "src/16_RiskMeasures/16_TrackingRiskMeasure.jl" = { cyc = 2, cog = 3, arg = 7, macros = ["@propagatable"] }
 "src/16_RiskMeasures/17_VarianceSkewKurtosis.jl" = { cyc = 2, cog = 2, arg = 5, macros = ["@propagatable"] }
-"src/16_RiskMeasures/18_GenericValueatRiskRange.jl" = { cyc = 1, cog = 1, arg = 5, macros = ["@propagatable"] }
+"src/16_RiskMeasures/18_GenericValueatRiskRange.jl" = { cyc = 5, cog = 7, arg = 5, macros = ["@propagatable"] }
 "src/16_RiskMeasures/19_RatioRiskMeasure.jl" = { cyc = 3, cog = 2, arg = 5, macros = ["@propagatable"] }
 "src/16_RiskMeasures/20_EqualRiskMeasure.jl" = { cyc = 1, cog = 1, arg = 1, macros = [] }
 "src/16_RiskMeasures/21_MedianAbsoluteDeviationRisk.jl" = { cyc = 3, cog = 3, arg = 4, macros = ["@propagatable"] }
