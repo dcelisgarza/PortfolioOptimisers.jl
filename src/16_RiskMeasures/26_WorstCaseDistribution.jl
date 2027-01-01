@@ -712,6 +712,11 @@ function worst_case_risk(r::GenericValueatRiskRange, x::VecNum, q::Tuple)
     v = tail_worst_case_risk(q[1], r.loss, x) + tail_worst_case_risk(q[2], r.gain, -x)
     return isfinite(v) ? v : r(x)
 end
+# With no distribution in either tail the value is that of the range, where the level of the
+# returns cancels with no rounding.
+function worst_case_risk(r::GenericValueatRiskRange, x::VecNum, ::Tuple{Nothing, Nothing})
+    return r(x)
+end
 """
     tail_worst_case_risk(q::Nothing, r::AbstractBaseRiskMeasure, x::VecNum) -> Number
     tail_worst_case_risk(q::VecNum, r::AbstractBaseRiskMeasure, x::VecNum) -> Number

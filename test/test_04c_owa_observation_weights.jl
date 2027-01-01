@@ -377,11 +377,14 @@ using PortfolioOptimisers, StatsBase, Clarabel, Test, StableRNGs, LinearAlgebra,
     end
     @testset "Two ends of rational numbers are one end only when they are equal (#3161)" begin
         z = 0 // 1
-        a = PO.OrderedWeightsArrayDistortion(z, [1 // 2, 1 // 1], [1 // 1, 2 // 1], z, z)
-        b = PO.OrderedWeightsArrayDistortion(z, [1 // 3, 1 // 1], [3 // 1, 5 // 1], z, z)
+        a = PO.OrderedWeightsArrayDistortion(z, [1 // 2, 1 // 1], [1 // 1, 2 // 1], z, z,
+                                             3 // 2)
+        b = PO.OrderedWeightsArrayDistortion(z, [1 // 3, 1 // 1], [3 // 1, 5 // 1], z, z,
+                                             13 // 3)
         d = a - b
         @test d.u == [1 // 3, 1 // 2, 1 // 1] && eltype(d.u) == Rational{Int}
         @test d.s == [-2, -4, -3]
+        @test d.total == sum(d.s .* diff([0; d.u])) == -17 // 6
     end
     @testset "Distortion" begin
         d = PO.owa_distortion(OrderedWeightsArrayTailGini(; alpha = 0.3, a_sim = 5), aw, T,

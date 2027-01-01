@@ -413,7 +413,7 @@ Where:
 """
 function brownian_distance_distortion(X::VecNum_MatNum)
     q = 2 * one(eltype(X))
-    return OrderedWeightsArrayDistortion(q, [one(q)], [zero(q)], zero(q), zero(q))
+    return OrderedWeightsArrayDistortion(q, [one(q)], [zero(q)], zero(q), zero(q), zero(q))
 end
 """
     brownian_distance_variance(x::VecNum, ::Nothing)
