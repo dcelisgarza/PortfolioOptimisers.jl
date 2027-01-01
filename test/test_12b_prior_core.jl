@@ -2835,7 +2835,10 @@ end
         bbl = startswith(file, "03")
         @test all(l -> occursin(bbl ? "view_period_rate(k_h, pe.rf)" : "apply_rf(pe.rf", l),
                   reads)
-        @test count(l -> occursin("apply_rf(", l), lines) == (bbl ? 2 : 1)
+        # The file of the first member declares the verb too, and a declaration is no use.
+        uses = filter(l -> occursin("apply_rf(", l) && !startswith(strip(l), "function"),
+                      lines)
+        @test length(uses) == (bbl ? 2 : 1)
         # No member writes the equilibrium mean itself.
         @test isempty(filter(l -> occursin("pe.l *", l), lines))
     end

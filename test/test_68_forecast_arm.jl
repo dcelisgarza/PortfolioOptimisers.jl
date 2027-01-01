@@ -475,8 +475,9 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
             # The form with no data reads a folded prior, and the count comes with the mean.
             fme = partial_fit!(me, R)
             @test maxerr(vec(mean(fme)), lognormal) < 1e-14
-            mu, T = po.mean_with_count(fme)
-            @test mu == vec(mean(fme)) && T == size(R, 1)
+            # A new name for the count: `T` is the row count that the later testsets index with.
+            fmu, count_mu = po.mean_with_count(fme)
+            @test fmu == vec(mean(fme)) && count_mu == size(R, 1)
             # An outer prior puts the mean beside its covariance, and its own horizon takes
             # the two together. The mean has the scale of the one of the sample.
             p = prior(EmpiricalPrior(; me = me), R)
