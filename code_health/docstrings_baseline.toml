@@ -12,7 +12,7 @@ commit = "b0bd54d7d67"
 [file]
 "ext/PortfolioOptimisersPlotsExt/13_CovarianceForecastPlots.jl" = { so_opener = 3, related_unlinked = 47, words = 2473 }
 "src/01_Base/01_DocstringDictionaries/01_Tables.jl" = { long_sentence = 1, private_word = 1, notjust = 1, words = 823 }
-"src/01_Base/01_DocstringDictionaries/02_ArgDataAndMoments.jl" = { long_sentence = 30, long_paragraph = 2, modal = 2, so_opener = 1, words = 8035 }
+"src/01_Base/01_DocstringDictionaries/02_ArgDataAndMoments.jl" = { long_sentence = 30, long_paragraph = 2, modal = 2, so_opener = 1, words = 8243 }
 "src/01_Base/01_DocstringDictionaries/03_ArgPriorsAndUncertaintySets.jl" = { long_sentence = 21, long_paragraph = 5, words = 4980 }
 "src/01_Base/01_DocstringDictionaries/04_ArgPhylogenyAndConstraints.jl" = { long_sentence = 28, long_paragraph = 3, semicolon = 1, history = 1, emdash = 3, words = 4522 }
 "src/01_Base/01_DocstringDictionaries/05_ArgRiskMeasuresAndCosts.jl" = { long_sentence = 36, long_paragraph = 1, modal = 1, semicolon = 3, so_opener = 1, history = 1, private_word = 12, emdash = 7, words = 3751 }
@@ -257,7 +257,7 @@ commit = "b0bd54d7d67"
 "src/10_Prior/08_HighOrderFactorPriorEstimator.jl" = { long_sentence = 5, long_paragraph = 2, so_opener = 4, rationale = 1, private_word = 3, words = 4186 }
 "src/10_Prior/09_AssetPanelEstimators.jl" = { long_sentence = 41, long_paragraph = 1, so_opener = 8, private_word = 4, unknown_section = 10, words = 7216 }
 "src/10_Prior/10_Base_CrossSectionalFactorPrior.jl" = { long_sentence = 37, long_paragraph = 1, modal = 5, so_opener = 3, filler = 3, summary_link = 3, summary_long = 7, words = 7822 }
-"src/10_Prior/11_CrossSectionalFactorPrior_a.jl" = { long_sentence = 83, long_paragraph = 3, modal = 6, semicolon = 23, so_opener = 6, private_word = 9, filler = 2, summary_link = 3, summary_long = 2, field_prose_repeat = 8, words = 11637 }
+"src/10_Prior/11_CrossSectionalFactorPrior_a.jl" = { long_sentence = 83, long_paragraph = 3, modal = 6, semicolon = 23, so_opener = 6, private_word = 9, filler = 2, summary_link = 3, summary_long = 2, field_prose_repeat = 8, words = 11732 }
 "src/10_Prior/11_CrossSectionalFactorPrior_b.jl" = { long_sentence = 20, semicolon = 3, so_opener = 3, private_word = 1, summary_link = 1, field_prose_repeat = 5, words = 3946 }
 "src/10_Prior/12_PriorPartialFit_a.jl" = { long_sentence = 37, long_paragraph = 3, modal = 4, so_opener = 10, rationale = 1, private_word = 25, words = 9314 }
 "src/10_Prior/12_PriorPartialFit_b.jl" = { long_sentence = 25, modal = 1, so_opener = 5, rationale = 1, words = 6813 }
