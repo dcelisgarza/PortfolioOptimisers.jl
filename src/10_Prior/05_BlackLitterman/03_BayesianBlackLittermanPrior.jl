@@ -57,7 +57,9 @@ The posterior factor covariance is the covariance of the factor returns. Each pe
 
 !!! warning
 
-    The update weighs the view uncertainty against the covariance of the factor returns, which holds no `tau`. In this member alone, `tau` then moves the posterior mean under the default view uncertainty. Under [`HorizonViews`](@ref) the default `tau` is `horizon/T`, so a view has less weight over a long horizon. With 1500 observations, the weight of a view is 0.999 over one period and 0.856 over 252 periods. State `tau` to choose the weight.
+    The update weighs the view uncertainty against the covariance of the factor returns, which holds no `tau`. In this member alone, `tau` then moves the posterior mean under the default view uncertainty. The default `tau` is `1/T` for each `view_period`, and not `horizon/T` as in the other three members.
+
+    The view uncertainty and the covariance of the factor returns then grow with the horizon at one rate. The posterior of an opinion over the horizon is then close to the posterior of the same opinion over one period. The gap grows with the horizon, because the update is linear and compounding is not. [`OnePeriodViews`](@ref) is the exact form for an opinion over one period.
 
 !!! warning
 
@@ -467,7 +469,7 @@ The estimator checks the width of ``\\mathbf{P}``. A precomputed [`BlackLitterma
  3. Fit the wrapped prior `pe.pe` on `(X, F)`. The result is `prior_result`. [`bbl_posterior`](@ref) does the rest of this step and steps 4 to 16. So the refit of [`scenario_prior`](@ref) under new scenario weights uses the same code to blend the views into the refit `prior_result`. When `prior_result` prices no asset, see [`prices_no_asset`](@ref), no view applies. Return `prior_result` through [`forward_prior`](@ref) with `chol = nothing`, the `NaN` estimate of the wrapped prior. Otherwise, check that `prior_result` carries a regression with [`assert_prior_regression`](@ref).
  4. Find the Investable Mask with [`investable_mask`](@ref), and view the fitted prior at the mask with [`investable_prior`](@ref). This step uses the mask alone, not [`investable_views`](@ref). The views apply to the factors, so this member needs no Non-Investable Axis and reads no asset universe.
  5. Read `posterior_X`, `f_pr` and `rr` from the *reduced* prior. Refuse an `rr` that states a re-based Factor Family through [`has_family_rebasis`](@ref). Cut the factor moments of `f_pr` and the loadings to the ready factors of [`ready_factor_mask`](@ref). A [`FactorPrior`](@ref) over a factor prior that states no moment for some factors gives `NaN` at each asset that loads on them. The investable assets thus load on the ready factors alone. [`bl_ready_preroll`](@ref) drops a view that reads a factor that is not ready, and the fit reports the drop once.
- 6. Make the views and their uncertainty with [`bl_ready_preroll`](@ref), over the **factor** prior covariance and the count of the factor mean from [`moment_observation_count`](@ref). Both describe the period of `pe.view_period`, see [`view_prior`](@ref) and [`view_mean_count`](@ref). Read `P`, `Q` and `omega` from the result with [`bl_view_block`](@ref). The axis is `:tfkey`, because these views apply to the factors. A view set with no row left gives a `0 × K` block. The steps below then give the moments of the factor model of this member, and these are *not* the moments of the wrapped prior. See the note under `bl_view_block`.
+ 6. Make the views and their uncertainty with [`bl_ready_preroll`](@ref), over the **factor** prior covariance and the count of the factor mean from [`moment_observation_count`](@ref). The covariance describes the period of `pe.view_period`, see [`view_prior`](@ref). Read `P`, `Q` and `omega` from the result with [`bl_view_block`](@ref). The axis is `:tfkey`, because these views apply to the factors. A view set with no row left gives a `0 × K` block. The steps below then give the moments of the factor model of this member, and these are *not* the moments of the wrapped prior. See the note under `bl_view_block`.
  7. Move the views on constant factors alone into the factor mean with [`constant_view_update`](@ref), under the rule `pe.constant`. Take the constant factors out of the update with [`moving_factor_view`](@ref). A factor of zero variance has no precision, and its mean is known. Build the posterior factor precision ``\\mathbf{H}`` as `sigma_hat`.
  8. Solve `sigma_hat` against the sum of the two precision-weighted means. The result is `mu_hat`, the posterior factor mean ``\\bar{\\boldsymbol{\\Pi}}_f`` of the factors that step 7 keeps.
  9. Invert `sigma_hat` for the posterior factor covariance ``\\bar{\\mathbf{\\Sigma}}_f``. Build the posterior asset covariance `posterior_sigma` from it, the loadings and the covariance of the reduced prior, in the form with no inverse of `prior_sigma`. Build the posterior asset mean from the loadings and `mu_hat`, and add `rr.b`. [`restore_constant_factors`](@ref) puts the constant factors back into the factor pair, with the mean of step 7 and a zero variance. When `prior_result` has a `horizon`, take the factor pair to it with [`compounded_moments`](@ref). Do this step over the period that `pe.horizon_lift` states, with the parts that [`lift_part`](@ref) picks. A rate over one period joins `rr.b`, see [`view_period_rate`](@ref).
@@ -637,9 +639,11 @@ function bbl_posterior(pe::BayesianBlackLittermanPrior, prior_result::AbstractPr
     # the reduction took asset columns, which that universe does not describe. `fdrops`
     # takes the rows that a factor with no moment drops, and no row for a departed asset.
     # The default `tau` is one over the count of the factor mean, which the factor prior
-    # states, and not one over the rows of `F` (#1893).
+    # states, and not one over the rows of `F` (#1893). The update weighs a view against the
+    # covariance of the returns, which grows with the horizon as the view uncertainty does, so
+    # the count does not read the horizon.
     fdrops = String[]
-    T = view_mean_count(k_h, horizon, moment_observation_count(f_pr, 1))
+    T = moment_observation_count(f_pr, 1)
     blp = bl_ready_preroll(pe.views, pe.sets, pe.views_conf, vf_pr.sigma, pe.tau, T,
                            eltype(posterior_X), strict, rdy; fdrops = fdrops)
     # A view set with no row left takes an empty block rather than the prior pair, and this

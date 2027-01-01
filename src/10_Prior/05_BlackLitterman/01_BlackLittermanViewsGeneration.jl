@@ -501,7 +501,7 @@ Each view describes the whole horizon of the prior.
 
 Use it for an opinion such as "A beats B by 5 % this year", with yearly moments from a horizon of 252 days: `"A - B == 0.05"`. The update reads the moments over the horizon, and `rf` is a rate over the horizon.
 
-The mean over ``h`` periods has an error of about ``h`` times the error over one period, and the covariance grows with ``h`` alone. The default `tau` of a prior with these views is thus ``h / T`` in place of ``1 / T``, with ``T`` the number of observations. A `tau` of the caller does not change. The form ``h / T`` is of first order in the returns of one period.
+The mean over ``h`` periods has an error of about ``h`` times the error over one period, and the covariance grows with ``h`` alone. The default `tau` of a prior with these views is thus ``h / T`` in place of ``1 / T``, with ``T`` the number of observations. A `tau` of the caller does not change. The form ``h / T`` is of first order in the returns of one period. A [`BayesianBlackLittermanPrior`](@ref) keeps ``1 / T``, because it weighs each view against the covariance of the returns and not against the error of the mean.
 
 An entropy pooling prior has no such option. A difference of two compounded means is not linear in the probabilities. A view on a tail or on a higher moment over a horizon has no exact form over one period.
 
@@ -649,12 +649,12 @@ The posterior covariance of [`vanilla_posteriors`](@ref) is a sum of two parts. 
 
 # Mathematical definition
 
-The error scales the mean gross return of each period by one factor, log-normal, whose covariance over one period is ``\\mathbf{E}``. Then:
+The error scales the mean gross return of each period by one factor, log-normal and independent of the returns of the period. It adds ``\\mathbf{E}`` to their covariance. Then:
 
 ```math
 \\begin{align}
 \\hat{\\mu}_{k, i} &= g_i^k - 1\\,, \\\\
-\\hat{\\Sigma}_{k, ij} &= g_i^k g_j^k \\left(\\left(1 + \\frac{\\Sigma_{ij}}{g_i g_j}\\right)^{k} \\left(1 + \\frac{E_{ij}}{g_i g_j}\\right)^{k^2} - 1\\right)\\,, \\\\
+\\hat{\\Sigma}_{k, ij} &= g_i^k g_j^k \\left(\\left(1 + \\frac{\\Sigma_{ij}}{g_i g_j}\\right)^{k} \\left(1 + \\frac{E_{ij}}{g_i g_j + \\Sigma_{ij}}\\right)^{k^2} - 1\\right)\\,, \\\\
 \\mathbf{E} &= \\hat{\\mathbf{\\Sigma}} - \\mathbf{\\Sigma}\\,, \\quad g_i = 1 + \\hat{\\mu}_i\\,.
 \\end{align}
 ```
@@ -667,7 +667,7 @@ Where:
   - ``k``: Number of periods.
   - ``\\hat{\\boldsymbol{\\mu}}_k``, ``\\hat{\\mathbf{\\Sigma}}_k``: Posterior mean and posterior covariance over the horizon.
 
-With no error, the covariance is the one of [`compounded_covariance`](@ref). The mean is the compounded posterior mean, as in each other prior of the library. It leaves out the small growth that an uncertain mean adds to a compounded return.
+With no error, the covariance is the one of [`compounded_covariance`](@ref). Over one period, with ``k = 1``, the covariance is the posterior covariance itself. The mean is the compounded posterior mean, as in each other prior of the library. It leaves out the small growth that an uncertain mean adds to a compounded return.
 
 # Arguments
 
@@ -698,7 +698,8 @@ function compounded_posterior(k::Number, mu::VecNum, prior_sigma::MatNum,
                               posterior_sigma::MatNum)
     mu_k = compounded_mean(mu, k)
     r = gross_return_covariance(mu, mu, prior_sigma)
-    c = gross_return_covariance(mu, mu, posterior_sigma - prior_sigma)
+    # The error over the second moment of the returns, so one period gives the posterior.
+    c = (gross_return_covariance(mu, mu, posterior_sigma) .- r) ./ (1 .+ r)
     e = convert(promote_type(eltype(mu), eltype(r), eltype(c)), k)
     a = exp.(e .* log1p.(mu))
     sigma_k = a .* transpose(a) .* expm1.(e .* log1p.(r) .+ e^2 .* log1p.(c))

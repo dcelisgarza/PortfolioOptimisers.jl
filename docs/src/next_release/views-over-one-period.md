@@ -24,7 +24,9 @@ BlackLittermanPrior(; pe = EmpiricalPrior(; horizon = 252), sets = sets,
                     view_period = HorizonViews())
 ```
 
-**The default `tau` of views over the horizon is now `h / T`.** Before, it was `1 / T`, with `T` the number of observations. The mean over `h` periods has an error of about `h` times the error over one period, and the covariance grows with `h` alone. So `1 / T` made the error of the mean too small. State `tau = 1 / T` to get the result of before. In a [`BayesianBlackLittermanPrior`](@ref), `tau` also sets the weight of a view, so `h / T` gives a view less weight over a long horizon.
+**The default `tau` of views over the horizon is now `h / T`.** Before, it was `1 / T`, with `T` the number of observations. The mean over `h` periods has an error of about `h` times the error over one period, and the covariance grows with `h` alone. So `1 / T` made the error of the mean too small. State `tau = 1 / T` to get the result of before. The default of a [`BayesianBlackLittermanPrior`](@ref) stays `1 / T`, because that prior weighs a view against the covariance of the returns.
+
+**A `tau` that you state now scales the error of a mean over one period.** This changes a [`BlackLittermanPrior`](@ref), a [`FactorBlackLittermanPrior`](@ref) and an [`AugmentedBlackLittermanPrior`](@ref) over a prior with a `horizon`. The error of the mean grows with the square of the horizon, so the same `tau` adds more variance than before. With a daily variance of 0.0001, a horizon of 252 days, `tau = 0.05` and a view of low confidence, the variance over the horizon goes from 0.027 to 0.41. To keep about the same variance, divide the old `tau` by `h`. This is the first-order form.
 
 **A view that states the loss of the whole investment over one period raises a [`SingularFitError`](@ref).** Such a mean has no compounded return. A solve of [`optimise`](@ref) then runs its fallback chain. A [`FactorBlackLittermanPrior`](@ref) gives the `NaN` estimate with a warning.
 

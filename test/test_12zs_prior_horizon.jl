@@ -1033,6 +1033,8 @@ end
     @test all(PO.compounded_posterior(21, mu, s, copy(s)) .≈
               PO.compounded_moments(mu, s, 21))
     @test PO.compounded_posterior(nothing, mu, s, s) === (mu, s)
+    # One period is the posterior itself, also with a large error of the mean.
+    @test PO.compounded_posterior(1, mu, s, 1.5s)[2] ≈ 1.5s
     @test_throws PO.SingularFitError PO.compounded_posterior(21, mu, s, s .- 2)
     @test_throws PO.SingularFitError PO.compounded_posterior(10^7, mu, s, 2s)
 end
@@ -1091,11 +1093,23 @@ end
             @test isapprox(u.f_pr.mu, v.f_pr.mu; rtol = 0.03)
             @test ph_rel(u.sigma, v.sigma) < 0.06
         end
-        # The Bayesian member weighs the view against the covariance of the returns, so the
-        # same `tau` gives the same weight.
+        # The Bayesian member weighs the view against the covariance of the returns, so its
+        # default `tau` is one over the count in both periods. The update is linear and
+        # compounding is not, so the two ways to state one opinion differ by the curvature
+        # of the gross return of the view, and `h / T` is outside of it.
         u = prior(ph_bbl(h), PHX, PHF)
-        v = PO.rebuild_struct(ph_bbl(h), (; views = ph_hview(h), tau = 1 / PHT, hv...))
-        @test isapprox(u.mu, prior(v, PHX, PHF).mu; rtol = 0.02)
+        bb(; k...) = prior(PO.rebuild_struct(ph_bbl(h),
+                                             (; views = ph_hview(h), hv..., k...)), PHX,
+                           PHF)
+        v, v_h = bb(), bb(; tau = h / PHT)
+        @test v.mu == bb(; tau = 1 / PHT).mu
+        curve = (1 + 0.0004)^(2h) - 1
+        gap(x) = abs(x.f_pr.mu[1] - u.f_pr.mu[1]) / u.f_pr.mu[1]
+        off(x) = abs(x.f_pr.sigma[1, 1] / u.f_pr.sigma[1, 1] - 1)
+        @test gap(v) < curve^2 / 2
+        @test gap(v_h) > 5 * gap(v)
+        @test off(v) < curve
+        @test off(v_h) > 10 > curve
         # The joint system over the horizon reads the rule of the lift.
         for hl in PH_RULES
             @test all(isfinite, prior(ph_aug(h; horizon_lift = hl, hv...), PHX, PHF).sigma)
