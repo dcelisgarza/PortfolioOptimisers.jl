@@ -14,7 +14,6 @@ on:
       - map-*
       - dev-*
       - agents/**
-    tags: ["*"]
   workflow_dispatch:
 
 # The caller sets the ceiling for `ReusableTest.yml`, which builds and tests, and reads the results
@@ -26,7 +25,7 @@ permissions:
 # A push to a branch other than `main` cancels the run of its old head, because a merge reads the
 # new head alone.
 # A manual run gives no `- push` check, so it does not cancel the push run. Every other run has a group
-# of its own, so no run of `main` or of a tag replaces another. ADR 0220.
+# of its own, so no run of `main` replaces another. ADR 0220.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') && github.ref || github.run_id }}
   cancel-in-progress: true

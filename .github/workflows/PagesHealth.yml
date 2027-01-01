@@ -5,12 +5,15 @@ name: Pages health
 # `gh-pages` past the limit, and every `pages-build-deployment` run failed for two days before
 # anyone saw it. This job makes the failure visible, and it warns before the limit is reached.
 #
-# It fails when the latest completed `pages-build-deployment` run failed, or when the expanded size
-# of `gh-pages` passes 8 GiB. Pages expands a symbolic link to a directory into a full copy of that
-# directory, and Documenter writes one link per version alias, so the check counts every link as a
-# copy of its target. It reads the tree through the GitHub API, which reports the size of every
-# blob, so it downloads none of the site. `.github/pages_health.py` holds the logic, and a person
-# can run it locally with `gh` logged in.
+# It fails when the newest `pages-build-deployment` run that ended, and that no newer one replaced,
+# did not succeed, when the site has waited for a deployment for longer than `PAGES_WAIT_HOURS`, or
+# when the expanded size of `gh-pages` passes 8 GiB. GitHub cancels a deployment that waits or runs
+# when a newer one comes, so a cancelled run with a newer run after it is no failure (#3292). Pages
+# expands a symbolic link to a directory into a full copy of that directory, and Documenter writes
+# one link per version alias, so the check counts every link as a copy of its target. It reads the
+# tree through the GitHub API, which reports the size of every blob, so it downloads none of the
+# site. `.github/pages_health.py` holds the logic, and a person can run it locally with `gh` logged
+# in.
 #
 # The check caps nothing. `DocPreviewCleanup.yml` does: it keeps the newest patch of each of the
 # newest minor series and the previews of the open pull requests updated last, and it deletes the
@@ -43,8 +46,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           sparse-checkout: .github
+      - name: Test the rule for the deployments
+        run: python3 -m doctest .github/pages_health.py
       - name: Check the Pages site
         run: python3 .github/pages_health.py "${GITHUB_REPOSITORY}"
         env:
           GH_TOKEN: ${{ github.token }}
           PAGES_LIMIT_GIB: "8"
+          PAGES_WAIT_HOURS: "24"
