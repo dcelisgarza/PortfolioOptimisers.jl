@@ -181,7 +181,7 @@ function portfolio_forecast_scores(w::VecNum, seff::MatNum, R::VecNum, Z::MatNum
         return LinearAlgebra.dot(w, R) / sqrt(v), log(v) + sum(abs2, y) / v
     end
     h = size(Z, 1)
-    T = float(eltype(y))
+    T = eltype(y)
     a = sum(i -> abs(w[i]) * (abs(c[i]) + maximum(abs, view(Z, :, i))), eachindex(w))
     d = round_off_bound(constant, T(a), one(T), h)
     e = sum(y)
@@ -225,7 +225,7 @@ This function is an implementation detail and is not intended for direct use. A 
 function constant_forecast_assets!(sa::MatNum, Zc::MatNum, ca::VecNum,
                                    constant::AbstractConstantSeriesRule)
     h = size(Zc, 1)
-    T = float(eltype(Zc))
+    T = eltype(Zc)
     v = LinearAlgebra.diag(sa)
     flat = map(eachindex(v)) do i
         d2 = abs2(round_off_bound(constant, T(abs(ca[i])), one(T), h))
@@ -313,7 +313,7 @@ function forecast_matrix_scores(fixed::Tuple{VecInt, VecInt}, sa::MatNum, seff::
                                 S::MatNum, H::MatNum, h::Integer)
     p, moving = fixed
     moves = length(moving)
-    inf = float(promote_type(eltype(seff), eltype(S)))(Inf)
+    inf = promote_type(eltype(seff), eltype(S))(Inf)
     if isempty(p)
         return iszero(moves) ? nothing : (moves, inf, inf)
     end

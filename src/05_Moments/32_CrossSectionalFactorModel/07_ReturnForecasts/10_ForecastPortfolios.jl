@@ -582,7 +582,7 @@ function forecast_portfolio_weights(alpha::AbstractMatrix{<:Real},
               ConflictingArgumentError("book must be :rank or :zscore, got :$(kind)"))
     N = size(alpha, 2)
     w = zeros(Tf, length(dates), N)
-    Ta = float(eltype(alpha))
+    Ta = float_if_integer(eltype(alpha))
     key = Vector{Tf}(undef, N)
     valid = Vector{Bool}(undef, N)
     for (k, t) in enumerate(dates)

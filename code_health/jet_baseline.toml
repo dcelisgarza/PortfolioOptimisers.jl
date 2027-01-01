@@ -387,6 +387,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/16_RiskMeasures/24_ExpectedRisk.jl" = { raw = 0, reviewed = 0 }
 "src/16_RiskMeasures/25_RiskMeasureTools.jl" = { raw = 0, reviewed = 0 }
 "src/16_RiskMeasures/26_WorstCaseDistribution.jl" = { raw = 0, reviewed = 0 }
+"src/16_RiskMeasures/27_RiskRoundOff.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/01_Base_Optimisation/01_OptimisationTypes.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/01_Base_Optimisation/02_PipeRouting.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/01_Base_Optimisation/03_TimeDependent.jl" = { raw = 0, reviewed = 0 }
@@ -412,6 +413,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/17_Optimisation/02_CrossValidation/14_CovarianceForecastSummary.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/02_CrossValidation/15_Resume.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/02_CrossValidation/16_LogWealthRegret.jl" = { raw = 8, reviewed = 0 }
+"src/17_Optimisation/02_CrossValidation/17_CovarianceForecastStep.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/03_NaiveOptimisation.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/04_Hierarchical/01_Base_ClusteringOptimisation.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/04_Hierarchical/02_HierarchicalRiskParity.jl" = { raw = 0, reviewed = 0 }
@@ -918,6 +920,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/16_RiskMeasures/24_ExpectedRisk.jl" = { raw = 0, reviewed = 0 }
 "src/16_RiskMeasures/25_RiskMeasureTools.jl" = { raw = 0, reviewed = 0 }
 "src/16_RiskMeasures/26_WorstCaseDistribution.jl" = { raw = 0, reviewed = 0 }
+"src/16_RiskMeasures/27_RiskRoundOff.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/01_Base_Optimisation/01_OptimisationTypes.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/01_Base_Optimisation/02_PipeRouting.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/01_Base_Optimisation/03_TimeDependent.jl" = { raw = 0, reviewed = 0 }
@@ -943,6 +946,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/17_Optimisation/02_CrossValidation/14_CovarianceForecastSummary.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/02_CrossValidation/15_Resume.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/02_CrossValidation/16_LogWealthRegret.jl" = { raw = 0, reviewed = 0 }
+"src/17_Optimisation/02_CrossValidation/17_CovarianceForecastStep.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/03_NaiveOptimisation.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/04_Hierarchical/01_Base_ClusteringOptimisation.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/04_Hierarchical/02_HierarchicalRiskParity.jl" = { raw = 0, reviewed = 0 }
@@ -1449,6 +1453,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/16_RiskMeasures/24_ExpectedRisk.jl" = { raw = 0, reviewed = 0 }
 "src/16_RiskMeasures/25_RiskMeasureTools.jl" = { raw = 0, reviewed = 0 }
 "src/16_RiskMeasures/26_WorstCaseDistribution.jl" = { raw = 0, reviewed = 0 }
+"src/16_RiskMeasures/27_RiskRoundOff.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/01_Base_Optimisation/01_OptimisationTypes.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/01_Base_Optimisation/02_PipeRouting.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/01_Base_Optimisation/03_TimeDependent.jl" = { raw = 0, reviewed = 0 }
@@ -1474,6 +1479,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/17_Optimisation/02_CrossValidation/14_CovarianceForecastSummary.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/02_CrossValidation/15_Resume.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/02_CrossValidation/16_LogWealthRegret.jl" = { raw = 0, reviewed = 0 }
+"src/17_Optimisation/02_CrossValidation/17_CovarianceForecastStep.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/03_NaiveOptimisation.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/04_Hierarchical/01_Base_ClusteringOptimisation.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/04_Hierarchical/02_HierarchicalRiskParity.jl" = { raw = 0, reviewed = 0 }
@@ -1980,6 +1986,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/16_RiskMeasures/24_ExpectedRisk.jl" = { raw = 0, reviewed = 0 }
 "src/16_RiskMeasures/25_RiskMeasureTools.jl" = { raw = 0, reviewed = 0 }
 "src/16_RiskMeasures/26_WorstCaseDistribution.jl" = { raw = 0, reviewed = 0 }
+"src/16_RiskMeasures/27_RiskRoundOff.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/01_Base_Optimisation/01_OptimisationTypes.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/01_Base_Optimisation/02_PipeRouting.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/01_Base_Optimisation/03_TimeDependent.jl" = { raw = 0, reviewed = 0 }
@@ -2005,6 +2012,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/17_Optimisation/02_CrossValidation/14_CovarianceForecastSummary.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/02_CrossValidation/15_Resume.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/02_CrossValidation/16_LogWealthRegret.jl" = { raw = 0, reviewed = 0 }
+"src/17_Optimisation/02_CrossValidation/17_CovarianceForecastStep.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/03_NaiveOptimisation.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/04_Hierarchical/01_Base_ClusteringOptimisation.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/04_Hierarchical/02_HierarchicalRiskParity.jl" = { raw = 0, reviewed = 0 }

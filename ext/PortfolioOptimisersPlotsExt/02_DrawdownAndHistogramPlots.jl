@@ -98,7 +98,7 @@ end
 # difference from 100 has the decimals of the tail, and the rounding removes the last digits
 # of the subtraction.
 function confidence_percent(alpha::Number)
-    tail = round(100 * float(alpha); sigdigits = 6)
+    tail = round(100 * alpha; sigdigits = 6)
     if iszero(tail)
         return 100 - tail
     end

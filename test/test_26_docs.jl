@@ -1612,6 +1612,9 @@ in the sense of `CODING_STANDARDS.md`.
     @testset "two math_dict keys do not state one quantity" begin
         recorded = [# The observation SETS of a pair, against the SCORES read off them.
                     "concordant" => [:CDN_sb, :pqu_sb],
+                    # A quadratic form of a price relative under a belief, against the
+                    # standard deviation of the Sharpe ratios of a set of trials.
+                    "dispersion" => [:D_t_cw, :sigma_sr_trials],
                     # One quantity under two glyphs, ``s_{c1}`` and ``s_c``. A merge
                     # candidate: the entropy pooling optimiser states its own scale.
                     "constraint scale" => [:ep_sc1, :sc_scale],

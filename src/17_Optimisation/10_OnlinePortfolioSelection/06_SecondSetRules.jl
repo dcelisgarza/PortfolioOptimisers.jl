@@ -18,7 +18,7 @@ To implement a new formulation, subtype `AbstractConfidenceUpdate` and implement
   - `formulation`: The formulation.
   - `V`: ``V_t``, the variance of the belief along the price relative.
   - `phi`: ``\\phi``, the confidence quantile.
-  - `d`: ``D_t``, the dispersion of the price relative under the belief, from [`belief_dispersion`](@ref).
+  - `d`: ``D_t``, the dispersion of the price relative under the belief, from `belief_dispersion`.
   - `M`: ``M_t``, the gross return of the allocation over the period.
   - `eps`: ``\\epsilon``, the reversion threshold.
 
@@ -119,7 +119,7 @@ Where:
 
 The root makes the constraint hold with equality at the mean step and at the full rank-one update ``\\Sigma_{t+1}^{-1} = \\Sigma_t^{-1} + \\gamma_{t+1} \\boldsymbol{x}_t \\boldsymbol{x}_t^\\intercal``. The rule then keeps the diagonal of that update. The dispersion ``D_t`` is a sum of squares, so ``a \\geq 0``. When the constraint holds at the current belief, ``c \\geq 0`` and ``b \\geq 0``, so no root is positive and ``\\lambda_{t+1} = 0``.
 
-The quadratic is Equation 5 of [li2011cwmr](@cite) with ``M_t`` in place of ``\\log M_t``, which [li2013cwmr](@cite) follow. The papers write ``D_t`` as ``V_t - \\bar{x}_t W_t``, with ``W_t = \\boldsymbol{x}_t^\\intercal \\Sigma_t \\boldsymbol{1}``. That form subtracts two numbers that are almost equal when the price relatives are, and the sum of squares does not.
+The quadratic is Equation 5 of [li2011cwmr](@cite) with ``M_t`` in place of ``\\log M_t``, which [li2013cwmr](@cite) follow. [li2011cwmr](@citet) and [li2013cwmr](@citet) write ``D_t`` as ``V_t - \\bar{x}_t W_t``, with ``W_t = \\boldsymbol{x}_t^\\intercal \\Sigma_t \\boldsymbol{1}``. That form subtracts two numbers that are almost equal when the price relatives are, and the sum of squares does not.
 
 # Examples
 
@@ -188,7 +188,7 @@ Where:
 
 The root makes the constraint hold with equality at the mean step and at the full rank-one update ``\\Sigma_{t+1}^{-1} = \\Sigma_t^{-1} + \\gamma_{t+1} \\boldsymbol{x}_t \\boldsymbol{x}_t^\\intercal``, and ``\\sqrt{U_t}`` is the standard deviation of that update along ``\\boldsymbol{x}_t``. The rule then keeps the diagonal of that update. The dispersion ``D_t`` is a sum of squares, so ``a \\geq 0``. When the constraint holds at the current belief, ``\\epsilon - M_t \\geq \\phi \\sqrt{V_t}``, so ``c \\geq 0`` and ``b \\geq 0``, no root is positive and ``\\lambda_{t+1} = 0``.
 
-The quadratic and ``\\sqrt{U_t}`` are Equation 7 and Proposition 2 of [li2011cwmr](@cite) with ``M_t`` in place of ``\\log M_t``, which [li2013cwmr](@cite) follow. The papers write ``D_t`` as ``V_t - \\bar{x}_t W_t``, with ``W_t = \\boldsymbol{x}_t^\\intercal \\Sigma_t \\boldsymbol{1}``. That form subtracts two numbers that are almost equal when the price relatives are, and the sum of squares does not.
+The quadratic and ``\\sqrt{U_t}`` are Equation 7 and Proposition 2 of [li2011cwmr](@cite) with ``M_t`` in place of ``\\log M_t``, which [li2013cwmr](@cite) follow. [li2011cwmr](@citet) and [li2013cwmr](@citet) write ``D_t`` as ``V_t - \\bar{x}_t W_t``, with ``W_t = \\boldsymbol{x}_t^\\intercal \\Sigma_t \\boldsymbol{1}``. That form subtracts two numbers that are almost equal when the price relatives are, and the sum of squares does not.
 
 # Examples
 
@@ -328,7 +328,7 @@ end
 
 Returns the gain ``\\gamma_{t+1}``, the scale of the squared price relative in the update of the inverse belief covariance.
 
-The gain is ``2 \\lambda_{t+1} \\phi`` under [`VarianceUpdate`](@ref), and ``\\lambda_{t+1} \\phi / \\sqrt{U_t}`` under [`StandardDeviationUpdate`](@ref), which states ``\\sqrt{U_t}``. The method writes ``1 / \\sqrt{U_t}`` as ``(t + \\sqrt{t^2 + 4 V_t}) / (2 V_t)`` with ``t = \\lambda_{t+1} \\phi V_t``. The form of the paper subtracts two almost equal numbers when ``\\lambda_{t+1}`` is large, and the belief is then not a number. The gain is zero at a variance of zero.
+The gain is ``2 \\lambda_{t+1} \\phi`` under [`VarianceUpdate`](@ref), and ``\\lambda_{t+1} \\phi / \\sqrt{U_t}`` under [`StandardDeviationUpdate`](@ref), which states ``\\sqrt{U_t}``. The method writes ``1 / \\sqrt{U_t}`` as ``(t + \\sqrt{t^2 + 4 V_t}) / (2 V_t)`` with ``t = \\lambda_{t+1} \\phi V_t``. The form of [li2011cwmr](@citet) subtracts two almost equal numbers when ``\\lambda_{t+1}`` is large, and the belief is then not a number. The gain is zero at a variance of zero.
 
 # Arguments
 
