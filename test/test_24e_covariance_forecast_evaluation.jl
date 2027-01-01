@@ -24,6 +24,12 @@ struct NoLocationCovariance <: PortfolioOptimisers.AbstractCovarianceEstimator e
 struct UnreadStateCovariance{T} <: PortfolioOptimisers.AbstractCovarianceEstimator
     cache::T
 end
+# A rule under which an asset moves only when its return is far from its location.
+struct WideConstantRule <: PortfolioOptimisers.AbstractConstantSeriesRule end
+function PortfolioOptimisers.round_off_bound(::WideConstantRule, a::Number, ::Number,
+                                             ::Integer)
+    return oftype(a, 4e-3)
+end
 @testset "Covariance forecast evaluation: one verb through the fold loop" begin
     using Test, PortfolioOptimisers, StableRNGs, Statistics, StatsBase, Dates, LinearAlgebra
     po = PortfolioOptimisers
@@ -668,7 +674,7 @@ end
                                                   [s.frobenius for s in steps],
                                                   stack(:standardised_return),
                                                   stack(:portfolio_qlike), W, nothing,
-                                                  nothing)
+                                                  nothing, PriceRatioRoundOff())
         # Measured maxrel 1.8e-16.
         @test parity_compare(cfer.mahalanobis_ratio,
                              [0.978852966148661, 0.4653960403261437, 0.011680925757934219,
@@ -726,7 +732,8 @@ end
                                                  cfer.n_valid, cfer.mahalanobis_ratio,
                                                  cfer.diagonal_ratio, cfer.qlike,
                                                  cfer.frobenius, cfer.standardised_return,
-                                                 cfer.portfolio_qlike, W, nothing, nothing)
+                                                 cfer.portfolio_qlike, W, nothing, nothing,
+                                                 PriceRatioRoundOff())
         sr = covariance_forecast_summary(cfr; alpha = 0.1, levels = (0.5,))
         @test isapprox(sr.mahalanobis_band_ub, 1 + 1.6448536269514722 * sqrt(2 / (12M));
                        rtol = 1e-12)
@@ -917,7 +924,7 @@ end
                                                       [x.frobenius for x in ss],
                                                       stk(:standardised_return),
                                                       stk(:portfolio_qlike), W, nothing,
-                                                      nothing)
+                                                      nothing, PriceRatioRoundOff())
         end
         bias = (:bias_statistic, :bias_p5, :bias_p25, :bias_p75, :bias_p95)
         a = evaluation(W)
@@ -1319,5 +1326,159 @@ end
         @test_throws DomainError bad(:n_steps, [0, 3])
         @test_throws DomainError bad(:exceedance, fill(2.0, 2, 2))
         @test_throws DomainError bad(:mahalanobis_band_lb, s.mahalanobis_band_ub .+ 1)
+    end
+
+    @testset "A constant asset leaves the block of the other assets (#3124)" begin
+        sd = [0.01 0.004; 0.004 0.02] ./ 100
+        sig3 = [sd[1, 1] 0 sd[1, 2]; 0 0 0; sd[2, 1] 0 sd[2, 2]]
+        Z2 = [0.01 -0.02; 0.003 0.011; -0.012 0.004]
+        c2 = [1e-3, -2e-3]
+        r = 2e-4
+        withcash(x) = [Z2[:, 1] x Z2[:, 2]]
+        c3 = [c2[1], r, c2[2]]
+        W2 = [[0.5, 0.5], [0.3, -0.7]]
+        W3 = [[0.5, 0.0, 0.5], [0.3, 0.0, -0.7]]
+        # Cash whose returns come from its prices agrees with its rate to the last digits only.
+        p = 97.31 .* (1 + big(r)) .^ (0:3)
+        cash = Float64.(p[2:end]) ./ Float64.(p[1:(end - 1)]) .- 1
+        @test !all(==(r), cash)
+        for target in (RealisedCovariance(), HorizonReturn()), x in (fill(r, 3), cash)
+            s2 = covariance_forecast_step(sd, Z2, c2, W2, target)
+            s3 = covariance_forecast_step(sig3, withcash(x), c3, W3, target)
+            @test s3.n_valid == 2
+            @test s3.mahalanobis_ratio == s2.mahalanobis_ratio
+            @test s3.qlike == s2.qlike && s3.frobenius == s2.frobenius
+            @test s3.diagonal_ratio[[1, 3]] == s2.diagonal_ratio
+            @test isnan(s3.diagonal_ratio[2])
+            @test s3.standardised_return ≈ s2.standardised_return
+            @test s3.portfolio_qlike ≈ s2.portfolio_qlike
+            # Inverse volatility leaves the constant out.
+            i2 = covariance_forecast_step(sd, Z2, c2, nothing, target)
+            i3 = covariance_forecast_step(sig3, withcash(x), c3, nothing, target)
+            @test i3.standardised_return ≈ i2.standardised_return
+            @test i3.portfolio_qlike ≈ i2.portfolio_qlike
+            # A portfolio keeps its weight in cash, so its gross exposure is that of a
+            # forecast that gives cash a variance. Cash alone has no reading.
+            g3 = covariance_forecast_step(sig3, withcash(x), c3,
+                                          [[0.25, 0.5, 0.25], [0.0, 1, 0]], target)
+            @test g3.standardised_return[1] ≈ s2.standardised_return[1]
+            @test g3.portfolio_qlike[1] ≈ s2.portfolio_qlike[1] - 2 * log(2)
+            @test isnan(g3.standardised_return[2]) && isnan(g3.portfolio_qlike[2])
+        end
+        # A forecast that the returns of cash from prices give has a variance of round-off.
+        eps3 = copy(sig3)
+        eps3[2, 2] = 1e-34
+        eps3[1, 2] = eps3[2, 1] = 1e-20
+        sr = covariance_forecast_step(eps3, withcash(cash), c3, W3, RealisedCovariance())
+        @test sr.n_valid == 2
+        @test sr.qlike ==
+              covariance_forecast_step(sd, Z2, c2, W2, RealisedCovariance()).qlike
+        # A gap in the row of cash is no move.
+        sg = covariance_forecast_step(sig3, withcash([r, NaN, r]), c3, W3,
+                                      RealisedCovariance())
+        @test sg.n_valid == 2 && isfinite(sg.qlike)
+        # Only cash, which agrees: nothing to score.
+        s0 = covariance_forecast_step(zeros(1, 1), fill(r, 3, 1), [r], nothing,
+                                      RealisedCovariance())
+        @test s0.n_valid == 0 && isnan(s0.qlike) && isnan(s0.frobenius)
+        @test isnan(only(s0.standardised_return))
+        # A covariance that no zero variance allows is indefinite, and so is a block.
+        bad = copy(sig3)
+        bad[1, 2] = bad[2, 1] = 1e-5
+        for S in (bad, [1e-4 0 1; 0 0 0; 1 0 1e-4])
+            sb = @test_logs (:warn, r"is not positive definite") match_mode = :any covariance_forecast_step(S,
+                                                                                                            withcash(fill(r,
+                                                                                                                          3)),
+                                                                                                            c3,
+                                                                                                            W3,
+                                                                                                            RealisedCovariance())
+            @test sb.n_valid == 0 && isnan(sb.qlike)
+        end
+        # Float32 returns allow the round-off of Float32.
+        z32 = Float32.(withcash(fill(r, 3)))
+        z32[2, 2] = nextfloat(z32[2, 2], 3)
+        s32 = covariance_forecast_step(Float32.(sig3), z32, Float32.(c3), W3,
+                                       RealisedCovariance())
+        @test s32.n_valid == 2 && s32.qlike isa Float32
+    end
+
+    @testset "A constant asset that moves has an infinite loss (#3124)" begin
+        sig3 = [1e-4 0 2e-5; 0 0 0; 2e-5 0 2e-4]
+        Z3 = [0.01 2e-4 -0.02; 0.003 2e-4 0.011; -0.012 -3e-3 0.004]
+        c3 = [1e-3, 2e-4, -2e-3]
+        ws = [[0.5, 0.0, 0.5], [0.0, 1, 0], [0.0, -1, 0], [0.4, 0.2, 0.4]]
+        s = covariance_forecast_step(sig3, Z3, c3, ws, RealisedCovariance())
+        @test s.n_valid == 3
+        @test s.mahalanobis_ratio == Inf && s.qlike == Inf
+        @test s.diagonal_ratio[2] == Inf && all(isfinite, s.diagonal_ratio[[1, 3]])
+        @test isfinite(s.frobenius)
+        @test s.standardised_return[2:3] == [-Inf, Inf]
+        @test s.portfolio_qlike[2:3] == [Inf, Inf]
+        @test all(isfinite, s.standardised_return[[1, 4]])
+        @test all(isfinite, s.portfolio_qlike[[1, 4]])
+        # Only cash, and it moves. The step is scored, so the summary keeps the `Inf`.
+        s1 = covariance_forecast_step(zeros(1, 1), Z3[:, 2:2], [2e-4], nothing,
+                                      RealisedCovariance())
+        @test s1.n_valid == 1 && s1.mahalanobis_ratio == Inf && s1.qlike == Inf
+        # The rule of the caller decides what agrees.
+        loose = covariance_forecast_step(sig3, Z3, c3, ws, RealisedCovariance();
+                                         constant = WideConstantRule())
+        @test loose.n_valid == 2 && isfinite(loose.qlike)
+        # An indefinite block has no score, with a constant that moves too.
+        si = copy(sig3)
+        si[1, 3] = si[3, 1] = 1
+        @test covariance_forecast_step(si, Z3, c3, ws, RealisedCovariance()).n_valid == 0
+    end
+
+    @testset "An evaluation with cash scores the other assets (#3124)" begin
+        q = 97.31 .* (1 + big(1e-4)) .^ (0:T)
+        cash = Float64.(q[2:end]) ./ Float64.(q[1:(end - 1)]) .- 1
+        @test !allequal(cash)
+        cases = (fill(1e-4, T), cash)
+        wp = [fill(1 / N, N)]
+        wc = [[fill(1 / N, N); 0.0]]
+        plain = cfe(Covariance(), rd, batch_cv; w = wp)
+        for x in cases, cv in (batch_cv, online_cv)
+            rdc = ReturnsResult(; nx = [nx; "CASH"], X = [X x], ts = ts)
+            e = @test_logs cfe(Covariance(), rdc, cv; w = wc, store_forecasts = true)
+            @test e.n_valid == plain.n_valid
+            @test all(isnan, e.diagonal_ratio[:, end])
+            for f in (:mahalanobis_ratio, :qlike, :frobenius, :standardised_return,
+                      :portfolio_qlike)
+                @test getfield(e, f) ≈ getfield(plain, f) rtol = 1e-9
+            end
+            @test covariance_forecast_summary(e).mahalanobis_mean ≈
+                  covariance_forecast_summary(plain).mahalanobis_mean
+            @test isequal(covariance_forecast_portfolio(e, rdc, wc).portfolio_qlike,
+                          e.portfolio_qlike)
+        end
+        # Cash pays another rate at two steps of the evaluation.
+        x = fill(1e-4, T)
+        cut = first(plain.test_idx[3])
+        x[cut] = 2e-4
+        rdm = ReturnsResult(; nx = [nx; "CASH"], X = [X x], ts = ts)
+        e = @test_logs (:warn, Regex("CASH at step 3 \\($(ts[cut])\\)")) match_mode = :any cfe(Covariance(),
+                                                                                               rdm,
+                                                                                               batch_cv;
+                                                                                               w = [[zeros(N);
+                                                                                                     1.0]],
+                                                                                               store_forecasts = true)
+        @test e.mahalanobis_ratio[3] == Inf && e.qlike[3] == Inf
+        @test findall(isinf, e.qlike) == [3]
+        @test e.portfolio_qlike[3] == Inf && all(isnan, e.portfolio_qlike[1:2])
+        @test po.portfolio_scored_steps(e.n_valid, e.portfolio_qlike[:, 1])[1:3] ==
+              [0, 0, 1]
+        s = covariance_forecast_summary(e)
+        @test s.mahalanobis_mean == Inf && s.qlike_mean == Inf && s.diagonal_mean == Inf
+        # With no names, the warning gives the position of the asset.
+        @test_logs (:warn, r"zero and its return moves.*: 2 at step 1 \(7\)") po.warn_moving_constant_assets([1.0 Inf],
+                                                                                                             nothing,
+                                                                                                             [7])
+        @test isnothing(@test_logs po.warn_moving_constant_assets([1.0 NaN], nothing, [7]))
+        # The Result holds the rule, so the re-projection reads it again.
+        wide = cfe(Covariance(), rdm, batch_cv; w = [[zeros(N); 1.0]],
+                   store_forecasts = true, constant = WideConstantRule())
+        @test wide.constant === WideConstantRule() && all(isfinite, wide.qlike)
+        @test all(isnan, covariance_forecast_portfolio(wide, rdm, wide.w).portfolio_qlike)
     end
 end

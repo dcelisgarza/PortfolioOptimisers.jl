@@ -1950,7 +1950,7 @@ const CATALOGUE = [Section("Core abstractions",
                                 :AbstractSubsetSizeEstimator),
                             Cap(:AbstractWindowSizeEstimator),
                             Section("Covariance forecast evaluation",
-                                    [Prose("[`covariance_forecast_evaluation`](@ref) scores the forecast of a covariance estimator, or of a prior, against the returns realised after it. It steps through a walk-forward. With a scheme that refits, each step refits the estimator, and with an online walk-forward, each step updates it. The evaluation centres the test rows on the location that the estimator forecasts, and it keeps the diagnostics of each step. The summary, the comparison and the re-projection are then functions of one result."),
+                                    [Prose("[`covariance_forecast_evaluation`](@ref) scores the forecast of a covariance estimator, or of a prior, against the returns realised after it. It steps through a walk-forward. With a scheme that refits, each step refits the estimator, and with an online walk-forward, each step updates it. The evaluation centres the test rows on the location that the estimator forecasts, and it keeps the diagnostics of each step. A constant asset, such as cash, has a forecast variance of zero, and a step then scores the other assets. The summary, the comparison and the re-projection are then functions of one result."),
                                      Group(Cap(:covariance_forecast_evaluation),
                                            [Cap(:CovarianceForecastEvaluationResult),
                                             Cap(:covariance_forecast_step;

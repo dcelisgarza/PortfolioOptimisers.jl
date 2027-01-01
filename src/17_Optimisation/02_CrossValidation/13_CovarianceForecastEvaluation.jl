@@ -756,19 +756,19 @@ The positional constructor checks the values. The keyword constructor takes each
 """
 @concrete struct CovarianceForecastStepResult <: AbstractResult
     """
-    Count of the active assets of the step, the assets with a finite forecast variance, a finite location and at least one finite test return. `0` for an unscored step.
+    Count of the assets that the step scores. They are the active assets, which have a finite forecast variance, a finite location and at least one finite test return, without each constant asset whose test returns agree with its location. `0` for an unscored step.
     """
     n_valid
     """
-    Mahalanobis ratio of the step. The target is one.
+    Mahalanobis ratio of the step. The target is one. `Inf` when an asset with a forecast variance of zero moves.
     """
     mahalanobis_ratio
     """
-    Diagonal ratio of each asset, `assets × 1`, and `NaN` outside the active assets. The target is one.
+    Diagonal ratio of each asset, `assets × 1`, and `NaN` outside the scored assets. The target is one. `Inf` at an asset with a forecast variance of zero that moves.
     """
     diagonal_ratio
     """
-    QLIKE loss of the step. Only a difference between two forecasts says which forecast is better.
+    QLIKE loss of the step. Only a difference between two forecasts says which forecast is better. `Inf` when an asset with a forecast variance of zero moves.
     """
     qlike
     """
@@ -776,11 +776,11 @@ The positional constructor checks the values. The keyword constructor takes each
     """
     frobenius
     """
-    Standardised return of each test portfolio, one entry per portfolio. `NaN` for a portfolio that holds no active asset.
+    Standardised return of each test portfolio, one entry per portfolio. `NaN` for a portfolio that holds no scored asset, and infinite for one that holds only constant assets and moves.
     """
     standardised_return
     """
-    QLIKE loss of the variance of each test portfolio at a gross exposure of one, one entry per portfolio. `NaN` for a portfolio that holds no active asset.
+    QLIKE loss of the variance of each test portfolio at a gross exposure of one, one entry per portfolio. `NaN` for a portfolio that holds no scored asset, and `Inf` for one that holds only constant assets and moves.
     """
     portfolio_qlike
     function CovarianceForecastStepResult(n_valid::Integer, mahalanobis_ratio::Number,
@@ -807,267 +807,6 @@ function CovarianceForecastStepResult(; n_valid::Integer, mahalanobis_ratio::Num
                                       portfolio_qlike::VecNum)::CovarianceForecastStepResult
     return CovarianceForecastStepResult(n_valid, mahalanobis_ratio, diagonal_ratio, qlike,
                                         frobenius, standardised_return, portfolio_qlike)
-end
-"""
-    covariance_forecast_step(sigma::MatNum, Z::MatNum, c::VecNum, w::Option{<:VecNum_VecVecNum}, target::AbstractRealisedTarget) -> CovarianceForecastStepResult
-
-Score one covariance forecast against the returns realised after it.
-
-This is the per-step kernel of [`covariance_forecast_evaluation`](@ref). It takes bare arrays, so a caller who holds forecasts of their own can build the same Result by hand. The kernel reads the forecast on the assets that are active at the step, and centres the test rows on the location of the forecast. It then forms the realised matrix through the target and returns the diagnostics of the step in a [`CovarianceForecastStepResult`](@ref). Four diagnostics read the forecast without a portfolio, and two more come once per test portfolio.
-
-# Mathematical definition
-
-```math
-\\begin{align}
-\\mathbf{H}_{ij} &= \\left\\lvert \\{ s : z_{t+s,i},\\, z_{t+s,j} \\text{ finite} \\} \\right\\rvert\\,, \\\\
-m_t &= \\frac{\\operatorname{tr}\\left(\\left(\\mathbf{H} \\odot \\hat{\\mathbf{\\Sigma}}_t\\right)^{-1} \\mathbf{S}_t\\right)}{N}\\,, \\\\
-d_{t,i} &= \\frac{(\\mathbf{S}_t)_{ii}}{\\mathbf{H}_{ii}\\, (\\hat{\\mathbf{\\Sigma}}_t)_{ii}}\\,, \\\\
-L^{\\mathrm{QLIKE}}_t &= h \\log\\left|\\hat{\\mathbf{\\Sigma}}_t\\right| + N h\\, m_t\\,, \\\\
-L^{\\mathrm{F}}_t &= \\sum_{i,j : \\mathbf{H}_{ij} > 0} \\left(\\frac{(\\mathbf{S}_t)_{ij}}{\\mathbf{H}_{ij}} - (\\hat{\\mathbf{\\Sigma}}_t)_{ij}\\right)^2\\,, \\\\
-b_t &= \\frac{\\boldsymbol{w}^\\intercal \\boldsymbol{R}_t}{\\sqrt{\\boldsymbol{w}^\\intercal \\left(\\mathbf{H} \\odot \\hat{\\mathbf{\\Sigma}}_t\\right) \\boldsymbol{w}}}\\,, \\\\
-L^{\\mathrm{P}}_t &= \\log\\left(\\boldsymbol{w}^\\intercal \\left(\\mathbf{H} \\odot \\hat{\\mathbf{\\Sigma}}_t\\right) \\boldsymbol{w}\\right) + \\frac{\\sum_{s=1}^{h} (\\boldsymbol{w}^\\intercal \\boldsymbol{z}_{t+s})^2}{\\boldsymbol{w}^\\intercal \\left(\\mathbf{H} \\odot \\hat{\\mathbf{\\Sigma}}_t\\right) \\boldsymbol{w}}\\,.
-\\end{align}
-```
-
-Where:
-
-  - ``\\mathbf{H}``: Pairwise count of the finite test observations of each pair of assets.
-  - $(math_dict[:Sigma_hat_t])
-  - $(math_dict[:S_t_realised])
-  - $(math_dict[:h_step])
-  - $(math_dict[:N])
-  - ``m_t``: Mahalanobis ratio of step ``t``.
-  - ``d_{t,i}``: Diagonal ratio of asset ``i`` at step ``t``.
-  - ``L^{\\mathrm{QLIKE}}_t``: QLIKE loss of step ``t``.
-  - ``L^{\\mathrm{F}}_t``: Frobenius loss of step ``t``.
-  - ``b_t``: Standardised return of the test portfolio at step ``t``.
-  - ``L^{\\mathrm{P}}_t``: QLIKE loss of the test portfolio's variance at step ``t``.
-  - ``\\boldsymbol{R}_t``: Return earned over the horizon of step ``t``, summed over the finite observations of each asset.
-  - ``\\boldsymbol{z}_{t+s}``: Centred return of observation ``t + s``, zero at a cell the asset did not trade.
-  - $(math_dict[:w_port])
-
-With no gap in the test window ``\\mathbf{H} = h \\mathbf{1}\\mathbf{1}^\\intercal``, and the forms reduce to ``m_t = \\operatorname{tr}(\\hat{\\mathbf{\\Sigma}}_t^{-1} \\mathbf{S}_t) / (N h)``, ``d_{t,i} = (\\mathbf{S}_t)_{ii} / (h (\\hat{\\mathbf{\\Sigma}}_t)_{ii})``, ``L^{\\mathrm{QLIKE}}_t = h \\log|\\hat{\\mathbf{\\Sigma}}_t| + \\operatorname{tr}(\\hat{\\mathbf{\\Sigma}}_t^{-1} \\mathbf{S}_t)``, ``L^{\\mathrm{F}}_t = \\lVert \\mathbf{S}_t / h - \\hat{\\mathbf{\\Sigma}}_t \\rVert_F^2`` and ``b_t = \\boldsymbol{w}^\\intercal \\boldsymbol{R}_t / \\sqrt{h\\, \\boldsymbol{w}^\\intercal \\hat{\\mathbf{\\Sigma}}_t \\boldsymbol{w}}``.
-
-When the forecast is the true covariance, ``\\mathbb{E}[m_t] = \\mathbb{E}[d_{t,i}] = 1``, and ``b_t`` has mean zero and variance one, for every distribution of the returns. These moments hold under a gap too, because the count scales each cell of the forecast. With no gap and under Gaussian returns, ``m_t`` times its degrees of freedom is chi-squared on them ([`target_dof`](@ref)). A ratio above one means that the forecast under-predicts the dispersion, in the metric of the forecast, and a ratio below one means that it over-predicts it.
-
-Under [`RealisedCovariance`](@ref), ``L^{\\mathrm{QLIKE}}_t`` is ``-2`` times the Gaussian log-likelihood of the returns of the step under the forecast, up to a constant. Under [`HorizonReturn`](@ref) at ``h > 1`` it is not a log-likelihood, but it has the same expectation. ``L^{\\mathrm{F}}_t`` is the squared distance of the forecast from the per-cell proxy. With no gap, the true covariance minimises the expected value of each loss under any conditionally unbiased proxy. So either loss ranks two forecasts on the proxy as it would rank them on the truth. Under a gap this holds for ``L^{\\mathrm{F}}_t`` only, and the expected ``L^{\\mathrm{QLIKE}}_t`` can be lower at a forecast that is not the truth. The level of neither loss is a calibration reading on its own.
-
-``L^{\\mathrm{P}}_t`` is the univariate QLIKE of the variance of the portfolio. It reads the per-row portfolio returns, whichever target formed ``\\mathbf{S}_t``.
-
-The weights ``\\boldsymbol{w}`` are those of a test portfolio over the active assets, divided by their gross exposure ``\\sum_i \\lvert w_i \\rvert``. A positive scale ``s`` does not change ``b_t``, and it adds ``2 \\log s`` to ``L^{\\mathrm{P}}_t``. A test portfolio that holds no active asset has no scale, so its ``b_t`` and ``L^{\\mathrm{P}}_t`` are `NaN` at that step, and the step stays scored.
-
-A step with no active asset has nothing to score: no asset has both a forecast and a realised return. That is valid input, for example a test window on a market holiday or a forecast still in its warm-up, so the kernel does not refuse it. It returns the step unscored, with `n_valid = 0` and every diagnostic `NaN`. A forecast that is not positive definite has no factor, so it has no score either, and the step is unscored with a warning. The step keeps its place, so each step of an evaluation stays the step of its fold, and the summary and the comparison read the scored steps only.
-
-# Algorithm
-
- 1. Find the active subset `a`, the assets whose forecast variance and location are finite and which have at least one finite test return. For an empty subset, return the unscored step of [`unscored_forecast_step`](@ref).
- 2. Take the forecast on the active subset, giving `sa = sigma[a, a]`.
- 3. Centre the test rows of `a` on `c[a]`, giving `Zc`. A non-finite cell stays non-finite.
- 4. Form `(S, H)` through [`realised_target`](@ref), and the effective forecast `seff = H .* sa`.
- 5. Factor `sa` by Cholesky, giving `ch`, and compute `trace`, the trace of `seff⁻¹ S`, through [`forecast_factor_trace`](@ref).
- 6. When a factorisation fails, return the unscored step of [`unscored_forecast_step`](@ref).
- 7. Read the Mahalanobis ratio `m` and the QLIKE loss `qlike` from `ch` and `trace`, the Frobenius loss `frob` over the cells with a positive count, and the diagonal ratio `d` of each active asset. `d` is `NaN` outside `a`.
- 8. Replace each non-finite cell of `Zc` with zero, giving `Zf`, and sum each column of `Zf`, giving `R`.
- 9. Resolve the test portfolios over `a` through [`resolve_forecast_weights`](@ref), giving `ws`.
-10. For each portfolio, read the standardised return `b` from `R`, and the portfolio QLIKE `pq` from the per-row portfolio returns `Zf * wk`.
-
-# Arguments
-
-  - `sigma`: The forecast, `assets × assets`. A `NaN` diagonal marks an inactive asset.
-  - `Z`: The test rows, `observations × assets`. A non-finite cell is an observation that the asset did not trade.
-  - `c`: The location the forecast is about, `assets × 1`.
-  - `w`: The test portfolios on the full universe: `nothing` for inverse volatility over the active subset, a vector for one portfolio, a vector of vectors for several. Each is divided by its gross exposure over the active subset.
-  - `target`: The realised quantity.
-
-# Validation
-
-  - `sigma` is square and `Z`, `c` and every portfolio of `w` have its width. A `DimensionMismatch` is thrown otherwise.
-  - The forecast on the active subset is not refused when it is not positive definite. A covariance estimator need not give a positive semidefinite matrix, such as a `DistanceCovariance` on a short window. The step is then unscored, with a warning that names the smallest eigenvalue, as for a fit that cannot fit the window.
-
-# Returns
-
-  - `step::CovarianceForecastStepResult`: The diagnostics of the step. `n_valid` is the count of active assets. `mahalanobis_ratio`, `qlike` and `frobenius` are scalars, `diagonal_ratio` is `assets × 1`, and `standardised_return` and `portfolio_qlike` hold one entry per portfolio. A step with no active asset is unscored: `n_valid` is `0` and every diagnostic is `NaN`.
-
-# Related
-
-  - [`covariance_forecast_evaluation`](@ref)
-  - [`CovarianceForecastEvaluationResult`](@ref)
-  - [`realised_target`](@ref)
-  - [`resolve_forecast_weights`](@ref)
-  - [`forecast_factor_trace`](@ref)
-  - [`unscored_forecast_step`](@ref)
-  - [`forecast_location`](@ref)
-"""
-function covariance_forecast_step(sigma::MatNum, Z::MatNum, c::VecNum,
-                                  w::Option{<:VecNum_VecVecNum},
-                                  target::AbstractRealisedTarget)
-    N = size(sigma, 1)
-    @argcheck(size(sigma, 2) == N && size(Z, 2) == N && length(c) == N,
-              DimensionMismatch("the forecast is $(size(sigma, 1)) × $(size(sigma, 2)), the test rows have $(size(Z, 2)) columns and the location $(length(c)) entries; all three must share one asset axis."))
-    a = findall(isfinite.(LinearAlgebra.diag(sigma)) .& isfinite.(c) .&
-                vec(any(isfinite, Z; dims = 1)))
-    if isempty(a)
-        return unscored_forecast_step(sigma, Z, c, w, a)
-    end
-    h = size(Z, 1)
-    na = length(a)
-    sa = sigma[a, a]
-    Zc = Z[:, a] .- transpose(c[a])
-    S, H = realised_target(target, Zc)
-    seff = H .* sa
-    ft = forecast_factor_trace(sa, seff, S, H)
-    if isnothing(ft)
-        return unscored_forecast_step(sigma, Z, c, w, a)
-    end
-    ch, trace = ft
-    m = trace / na
-    qlike = h * LinearAlgebra.logdet(ch) + h * trace
-    frob = zero(m)
-    for j in axes(S, 2), i in axes(S, 1)
-        if H[i, j] > 0
-            frob += abs2(S[i, j] / H[i, j] - sa[i, j])
-        end
-    end
-    d = fill(convert(typeof(m), NaN), N)
-    d[a] .= LinearAlgebra.diag(S) ./ (LinearAlgebra.diag(H) .* LinearAlgebra.diag(sa))
-    fin = isfinite.(Zc)
-    Zf = ifelse.(fin, Zc, zero(eltype(Zc)))
-    R = vec(sum(Zf; dims = 1))
-    ws = resolve_forecast_weights(w, a, sa, N)
-    b = Vector{typeof(m)}(undef, length(ws))
-    pq = Vector{typeof(m)}(undef, length(ws))
-    for (k, wk) in enumerate(ws)
-        v = LinearAlgebra.dot(wk, seff, wk)
-        b[k] = LinearAlgebra.dot(wk, R) / sqrt(v)
-        pq[k] = log(v) + sum(abs2, Zf * wk) / v
-    end
-    return CovarianceForecastStepResult(na, m, d, qlike, frob, b, pq)
-end
-"""
-    forecast_factor_trace(sa::MatNum, seff::MatNum, S::MatNum, H::MatNum)
-        -> Option{Tuple{LinearAlgebra.Cholesky, Number}}
-
-Factors the forecast of a step, and returns the factor with the trace of ``(\\mathbf{H} \\odot \\hat{\\mathbf{\\Sigma}}_t)^{-1} \\mathbf{S}_t``.
-
-This function is an implementation detail and is not intended for direct use. When every entry of `H` is equal, the factor of `sa` also gives the trace. Otherwise the function factors `seff` too. A forecast that is not positive definite has no factor and no score, as a fit that cannot fit the window has none. The function then warns with the smallest eigenvalue of `sa`, and returns `nothing`, so [`covariance_forecast_step`](@ref) leaves the step unscored.
-
-# Arguments
-
-  - `sa`: The forecast on the active assets, `na × na`.
-  - `seff`: `H .* sa`, the forecast weighted by the pairwise counts.
-  - `S`: The realised matrix of the target, `na × na`.
-  - `H`: The pairwise count of the finite test observations, `na × na`.
-
-# Returns
-
-  - `(ch, trace)::Tuple`: The Cholesky factor of `sa`, and the trace.
-  - `nothing`: The forecast, or the weighted forecast, has no Cholesky factor.
-
-# Related
-
-  - [`covariance_forecast_step`](@ref)
-  - [`unscored_forecast_step`](@ref)
-"""
-function forecast_factor_trace(sa::MatNum, seff::MatNum, S::MatNum, H::MatNum)
-    ch = LinearAlgebra.cholesky(LinearAlgebra.Symmetric(sa); check = false)
-    h11 = H[1, 1]
-    even = all(==(h11), H)
-    che = even ? ch : LinearAlgebra.cholesky(LinearAlgebra.Symmetric(seff); check = false)
-    # `H` is a Gram matrix with a positive diagonal, so `seff` is positive definite when `sa`
-    # is, up to rounding (#2748).
-    if !all(LinearAlgebra.issuccess, (ch, che))
-        @warn("The forecast of the step is not positive definite, so the step is unscored: the smallest eigenvalue of the $(size(sa, 1)) × $(size(sa, 2)) forecast on the active assets is $(LinearAlgebra.eigmin(LinearAlgebra.Symmetric(sa))). A covariance estimator need not give a positive semidefinite matrix, such as a `DistanceCovariance` on a short window. Give the estimator a step that makes the matrix positive definite, such as a `PortfolioOptimisersCovariance` wrapper with its default matrix processing.",
-              maxlog = log_limit(:warn), _id = @log_id())
-        return nothing
-    end
-    trace = even ? LinearAlgebra.tr(ch \ S) / h11 : LinearAlgebra.tr(che \ S)
-    return ch, trace
-end
-"""
-    unscored_forecast_step(sigma::MatNum, Z::MatNum, c::VecNum,
-                           w::Option{<:VecNum_VecVecNum}, a::VecInt)
-        -> CovarianceForecastStepResult
-
-Returns the step that [`covariance_forecast_step`](@ref) leaves unscored.
-
-This function is an implementation detail and is not intended for direct use. A step has no score when no asset is active, or when the forecast on the active assets is not positive definite. The step keeps its place, so each step of an evaluation stays the step of its fold, and the summary reads the scored steps alone. `n_valid` is `0`, and every diagnostic is `NaN`. A stated portfolio still passes through [`resolve_forecast_weights`](@ref), so a portfolio of the wrong width is refused at every step. Inverse volatility is one portfolio, and the count does not read the forecast, which can hold a negative variance.
-
-# Arguments
-
-  - `sigma`: The forecast, `assets × assets`.
-  - `Z`: The test rows, `observations × assets`.
-  - `c`: The location of the forecast, `assets × 1`.
-  - `w`: The test portfolios on the full universe, as [`covariance_forecast_step`](@ref) takes them.
-  - `a`: The active subset.
-
-# Returns
-
-  - `step::CovarianceForecastStepResult`: The unscored step.
-
-# Related
-
-  - [`covariance_forecast_step`](@ref)
-  - [`CovarianceForecastStepResult`](@ref)
-  - [`resolve_forecast_weights`](@ref)
-"""
-function unscored_forecast_step(sigma::MatNum, Z::MatNum, c::VecNum,
-                                w::Option{<:VecNum_VecVecNum}, a::VecInt)
-    N = size(sigma, 1)
-    # Inverse volatility is one portfolio, and an indefinite forecast can hold a negative
-    # variance, so the count does not read the forecast.
-    P = isnothing(w) ? 1 : length(resolve_forecast_weights(w, a, sigma[a, a], N))
-    nan = promote_type(real(eltype(sigma)), real(eltype(Z)), real(eltype(c)))(NaN)
-    return CovarianceForecastStepResult(0, nan, fill(nan, N), nan, nan, fill(nan, P),
-                                        fill(nan, P))
-end
-"""
-    resolve_forecast_weights(w::Nothing, a::VecInt, sa::MatNum, N::Integer)
-    resolve_forecast_weights(w::VecNum, a::VecInt, sa::MatNum, N::Integer,
-                             k::Option{<:Integer} = nothing)
-    resolve_forecast_weights(w::VecVecNum, a::VecInt, sa::MatNum, N::Integer)
-
-Resolve the test portfolios of a step over its active subset.
-
-`nothing` means inverse volatility, recomputed from the forecast of the step over the active assets, ``w_i \\propto 1 / \\sqrt{(\\hat{\\mathbf{\\Sigma}}_t)_{ii}}``. It keeps the most volatile asset from dominating the reading. A vector is one static portfolio, and a vector of vectors is several. The method cuts each portfolio to the active subset and divides it by its gross exposure there, ``\\sum_i \\lvert w_i \\rvert``. So the weight of a delisted asset moves to the remaining assets, in proportion to their weights. The gross exposure is positive for each portfolio that is not all zeros. With it, a dollar-neutral portfolio has a scale, and a net short portfolio keeps its sign. A portfolio that holds no active asset has a gross exposure of zero. Its weights are then `NaN`, and so are its two diagnostics.
-
-# Arguments
-
-  - `w`: The test portfolios on the full universe, or `nothing`.
-  - `a`: The active subset.
-  - `sa`: The forecast on the active subset.
-  - `N`: The width of the universe.
-  - `k`: The position of the portfolio in a vector of portfolios, or `nothing` for a portfolio that stands alone. Only the error messages read it.
-
-# Validation
-
-  - Every portfolio has `N` entries. A `DimensionMismatch` that names the portfolio is thrown otherwise.
-  - Every entry of a portfolio is finite, also at an asset that is not active. An [`IsNonFiniteError`](@ref) that names the portfolio and its first bad asset is thrown otherwise. A `NaN` diagnostic at a scored step then means that the portfolio holds no active asset.
-
-# Returns
-
-  - `ws::Vector{<:VecNum}`: One weights vector per portfolio, each over `a`, with a gross exposure of one.
-
-# Related
-
-  - [`covariance_forecast_step`](@ref)
-"""
-function resolve_forecast_weights(::Nothing, ::VecInt, sa::MatNum, ::Integer)
-    iv = inv.(sqrt.(LinearAlgebra.diag(sa)))
-    return [iv ./ sum(iv)]
-end
-function resolve_forecast_weights(w::VecNum, a::VecInt, ::MatNum, N::Integer,
-                                  k::Option{<:Integer} = nothing)
-    # A message is built on a failure alone, so the name of the portfolio costs a valid one
-    # nothing.
-    @argcheck(length(w) == N,
-              DimensionMismatch("the test portfolio `$(isnothing(k) ? "w" : "w[$k]")` has $(length(w)) weights and the universe $(N) assets; a portfolio is given on the full universe and cut to the active subset per step."))
-    @argcheck(all(isfinite, w),
-              IsNonFiniteError("every weight of the test portfolio `$(isnothing(k) ? "w" : "w[$k]")` must be finite, and the weight of asset $(findfirst(!isfinite, w)) is not. Give a weight of zero to an asset that the portfolio does not hold."))
-    wa = w[a]
-    return [wa ./ sum(abs, wa)]
-end
-function resolve_forecast_weights(w::VecVecNum, a::VecInt, sa::MatNum, N::Integer)
-    return [only(resolve_forecast_weights(w[k], a, sa, N, k)) for k in eachindex(w)]
 end
 """
     partial_fit!(ce::AbstractCovarianceEstimator, rd::ReturnsResult)
@@ -1295,7 +1034,7 @@ $(DocStringExtensions.FIELDS)
 
     CovarianceForecastEvaluationResult(
         dates, test_idx, horizon, target, x_src, n_valid, mahalanobis_ratio, diagonal_ratio,
-        qlike, frobenius, standardised_return, portfolio_qlike, w, sigma, location
+        qlike, frobenius, standardised_return, portfolio_qlike, w, sigma, location, constant
     ) -> CovarianceForecastEvaluationResult
 
 The arguments correspond to the fields of the struct, in the order of their declaration. The type is a Result, which [`covariance_forecast_evaluation`](@ref) builds and a caller reads. It has no keyword constructor, and it validates nothing of its own. The bound of `x_src` admits an [`AbstractReturnsSource`](@ref) alone, so a positional `Bool` builds no Result.
@@ -1330,19 +1069,19 @@ The arguments correspond to the fields of the struct, in the order of their decl
     """
     x_src <: AbstractReturnsSource
     """
-    Number of active assets at each step, one entry per step. An active asset has a finite forecast variance, a finite location and at least one finite test return. A step with no active asset is unscored: its count is `0` and every diagnostic of the step is `NaN`.
+    Number of assets that each step scores, one entry per step. An active asset has a finite forecast variance, a finite location and at least one finite test return. A constant asset whose test returns agree with its location is not in the count. A step with no such asset is unscored: its count is `0` and every diagnostic of the step is `NaN`.
     """
     n_valid
     """
-    Mahalanobis ratio of each step, one entry per step. Its target value is one.
+    Mahalanobis ratio of each step, one entry per step. Its target value is one. It is `Inf` at a step at which an asset with a forecast variance of zero moves.
     """
     mahalanobis_ratio
     """
-    Diagonal ratio of each asset at each step, `steps × assets`, and `NaN` where the asset was not active. Its target value is one.
+    Diagonal ratio of each asset at each step, `steps × assets`, and `NaN` where the step does not score the asset. Its target value is one. `Inf` marks an asset with a forecast variance of zero that moves.
     """
     diagonal_ratio
     """
-    QLIKE loss of each step, one entry per step. Lower is better, and only the difference between two forecasts is a reading.
+    QLIKE loss of each step, one entry per step. Lower is better, and only the difference between two forecasts is a reading. It is `Inf` where the Mahalanobis ratio is.
     """
     qlike
     """
@@ -1369,13 +1108,55 @@ The arguments correspond to the fields of the struct, in the order of their decl
     Location that the evaluation centred each forecast on, one `assets × 1` vector per step, or `nothing` unless `store_forecasts = true`.
     """
     location
+    """
+    Constant Series Rule that the evaluation read for an asset with a forecast variance of zero. [`covariance_forecast_portfolio`](@ref) reads it again.
+    """
+    constant <: AbstractConstantSeriesRule
+end
+"""
+    warn_moving_constant_assets(d::MatNum, nx::Option{<:AbstractVector}, dates::AbstractVector)
+        -> Nothing
+
+Warn of each asset whose forecast variance is zero and whose test returns move.
+
+This function is an implementation detail and is not intended for direct use. Such a step has an infinite Mahalanobis ratio and an infinite QLIKE loss, so the means of the evaluation are infinite too. The diagonal ratio is `Inf` at those assets alone. The warning names each asset with its steps, and it logs at most `log_limit(:warn)` times.
+
+# Arguments
+
+  - `d`: The diagonal ratios, `steps × assets`.
+  - `nx`: The names of the assets, or `nothing` to name an asset by its position.
+  - `dates`: The label of each step.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`covariance_forecast_evaluation`](@ref)
+  - [`covariance_forecast_step`](@ref)
+"""
+function warn_moving_constant_assets(d::MatNum, nx::Option{<:AbstractVector},
+                                     dates::AbstractVector)::Nothing
+    js = findall(any(isinf, view(d, :, j)) for j in axes(d, 2))
+    if isempty(js)
+        return nothing
+    end
+    where_moved = map(js) do j
+        ts = findall(isinf, view(d, :, j))
+        return "$(isnothing(nx) ? j : nx[j]) at step $(join(("$t ($(dates[t]))" for t in ts), ", "))"
+    end
+    @warn("The forecast variance of an asset is zero and its return moves, so the Mahalanobis ratio and the QLIKE loss of the step are infinite: $(join(where_moved, "; ")). The asset was constant in the training window. Leave it out of the universe, or give the estimator a shrinkage that gives it a variance.",
+          maxlog = log_limit(:warn), _id = @log_id())
+    return nothing
 end
 """
     covariance_forecast_evaluation(est::Union{AbstractCovarianceEstimator, AbstractPriorEstimator, Online},
                                    rd::ReturnsResult, cv::WFCVER; w::Option{<:VecNum_VecVecNum} = nothing,
                                    target::AbstractRealisedTarget = RealisedCovariance(),
                                    store_forecasts::Bool = false,
-                                   x_src::Option{<:AbstractReturnsSource} = nothing) -> CovarianceForecastEvaluationResult
+                                   x_src::Option{<:AbstractReturnsSource} = nothing,
+                                   constant::AbstractConstantSeriesRule = PriceRatioRoundOff()) -> CovarianceForecastEvaluationResult
     covariance_forecast_evaluation(est::StatsBase.CovarianceEstimator, rd::ReturnsResult, cv::WFCVER; kwargs...) -> CovarianceForecastEvaluationResult
 
 Evaluate a covariance forecast out of sample over a walk-forward, in batch or online.
@@ -1403,7 +1184,8 @@ The verb reads a covariance estimator of another package as the [`GeneralCovaria
  4. Run [`fold_loop`](@ref) over the `n` folds of `rdb`, giving `steps`. At each fold, read `(sigma, c)` through [`forecast_moments`](@ref) and score the test rows through [`covariance_forecast_step`](@ref). When `store_forecasts = true`, add copies of `sigma` and `c` to the step record, because an online state writes its location in place.
  5. Stack the diagonal ratios, the standardised returns and the portfolio QLIKE losses of the steps into the matrices `d`, `b` and `pq`, one row per step.
  6. Label each step with the timestamp of its first test row, or with the index of that row when `rd.ts` is `nothing`, giving `dates`.
- 7. Build the Result from the columns, the horizons `length.(test_idx)`, `target`, the frame that the verb read and `w`. The frame is `x_src`, or [`DataSource`](@ref) when `x_src` is `nothing`.
+ 7. Warn of each asset with a forecast variance of zero that moves, through [`warn_moving_constant_assets`](@ref).
+ 8. Build the Result from the columns, the horizons `length.(test_idx)`, `target`, the frame that the verb read and `w`. The frame is `x_src`, or [`DataSource`](@ref) when `x_src` is `nothing`.
 
 # Arguments
 
@@ -1414,6 +1196,7 @@ The verb reads a covariance estimator of another package as the [`GeneralCovaria
   - `target`: The realised quantity that the evaluation judges the forecasts against.
   - `store_forecasts`: Whether to keep the forecast and the location of every step in the Result, for [`covariance_forecast_portfolio`](@ref).
   - $(arg_dict[:x_src_cfe])
+  - $(arg_dict[:constant_series]) [`covariance_forecast_step`](@ref) reads it for an asset whose forecast variance is zero to round-off.
 
 # Validation
 
@@ -1433,6 +1216,7 @@ The verb reads a covariance estimator of another package as the [`GeneralCovaria
 
   - [`CovarianceForecastEvaluationResult`](@ref)
   - [`covariance_forecast_step`](@ref)
+  - [`warn_moving_constant_assets`](@ref)
   - [`covariance_forecast_summary`](@ref)
   - [`covariance_forecast_comparison`](@ref)
   - [`covariance_forecast_portfolio`](@ref)
@@ -1450,7 +1234,8 @@ function covariance_forecast_evaluation(est::Union{AbstractCovarianceEstimator,
                                         w::Option{<:VecNum_VecVecNum} = nothing,
                                         target::AbstractRealisedTarget = RealisedCovariance(),
                                         store_forecasts::Bool = false,
-                                        x_src::Option{<:AbstractReturnsSource} = nothing)
+                                        x_src::Option{<:AbstractReturnsSource} = nothing,
+                                        constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     assert_returns_source(x_src, DATA_RETURNS_SOURCES, :covariance_forecast_evaluation)
     assert_inner_reader(est, :est, :covariance_forecast_evaluation)
     @argcheck(!isnothing(rd.X), IsNothingError("rd.X cannot be nothing"))
@@ -1470,7 +1255,8 @@ function covariance_forecast_evaluation(est::Union{AbstractCovarianceEstimator,
     folds, _ = fold_loop(est, n, FLoops.SequentialEx(), Tuple; rd = rdb,
                          train_idx = train_idx, test_idx = test_idx, cv = cv) do fold
         sigma, c = forecast_moments(fold.est, fold.rd, fold.train)
-        step = covariance_forecast_step(sigma, view(fold.rd.X, fold.test, :), c, w, target)
+        step = covariance_forecast_step(sigma, view(fold.rd.X, fold.test, :), c, w, target;
+                                        constant = constant)
         # An online state updates its location in place, so a stored step keeps a copy.
         return if store_forecasts
             (step, copy(sigma), copy(c))
@@ -1492,6 +1278,7 @@ function covariance_forecast_evaluation(est::Union{AbstractCovarianceEstimator,
     end
     firsts = [first(t) for t in test_idx]
     dates = isnothing(rd.ts) ? firsts : rd.ts[firsts]
+    warn_moving_constant_assets(d, rd.nx, dates)
     return CovarianceForecastEvaluationResult(dates, test_idx,
                                               [length(t) for t in test_idx], target,
                                               something(x_src, DataSource()),
@@ -1507,7 +1294,7 @@ function covariance_forecast_evaluation(est::Union{AbstractCovarianceEstimator,
                                                   [f[3] for f in folds]
                                               else
                                                   nothing
-                                              end)
+                                              end, constant)
 end
 function covariance_forecast_evaluation(est::StatsBase.CovarianceEstimator,
                                         rd::ReturnsResult, cv::WFCVER; kwargs...)
@@ -1515,9 +1302,8 @@ function covariance_forecast_evaluation(est::StatsBase.CovarianceEstimator,
                                           kwargs...)
 end
 
-export RealisedCovariance, HorizonReturn, covariance_forecast_step,
-       CovarianceForecastStepResult, covariance_forecast_evaluation,
-       CovarianceForecastEvaluationResult
+export RealisedCovariance, HorizonReturn, CovarianceForecastStepResult,
+       covariance_forecast_evaluation, CovarianceForecastEvaluationResult
 # The names that a type of a user extends (ADR 0154).
 public AbstractRealisedTarget, realised_target, target_dof, target_step_dof,
        forecast_location

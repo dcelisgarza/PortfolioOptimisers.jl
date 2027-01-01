@@ -11,7 +11,6 @@ RealisedCovariance
 HorizonReturn
 CovarianceForecastEvaluationResult
 CovarianceForecastStepResult
-covariance_forecast_step
 PortfolioOptimisers.partial_fit!(ce::PortfolioOptimisers.AbstractCovarianceEstimator, rd::ReturnsResult)
 covariance_forecast_evaluation
 PortfolioOptimisers.AbstractRealisedTarget

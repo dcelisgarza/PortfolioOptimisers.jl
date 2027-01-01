@@ -661,11 +661,11 @@ end
 
 Whether each step of a covariance forecast evaluation has a reading of one test portfolio.
 
-A test portfolio has no reading at an unscored step, nor at a scored step where it holds no active asset. Its diagnostic is `NaN` there. `NaN` has no other meaning, because [`resolve_forecast_weights`](@ref) refuses a portfolio with an entry that is not finite. Each portfolio has its own mask, so a gap of one portfolio removes no step of another. The mask keeps an infinite diagnostic, which is a defect of the forecast and not a missing reading. [`covariance_forecast_summary`](@ref), [`covariance_forecast_comparison`](@ref), [`plot_covariance_calibration`](@ref) and [`plot_covariance_qlike`](@ref) read the mask.
+A test portfolio has no reading at an unscored step, nor at a scored step where it holds no active asset, or holds only constant assets that agree with their locations. Its diagnostic is `NaN` there. `NaN` has no other meaning, because [`resolve_forecast_weights`](@ref) refuses a portfolio with an entry that is not finite. Each portfolio has its own mask, so a gap of one portfolio removes no step of another. The mask keeps an infinite diagnostic, which is a defect of the forecast and not a missing reading. A portfolio of constant assets that move has one. [`covariance_forecast_summary`](@ref), [`covariance_forecast_comparison`](@ref), [`plot_covariance_calibration`](@ref) and [`plot_covariance_qlike`](@ref) read the mask.
 
 # Arguments
 
-  - `n_valid`: The number of active assets at each step.
+  - `n_valid`: The number of scored assets at each step.
   - `v`: The standardised return or the QLIKE loss of the portfolio, one entry per step.
 
 # Returns
@@ -722,7 +722,7 @@ Take a statistic over the steps of each test portfolio, and select the portfolio
 # Arguments
 
   - `f`: The statistic, called as `f(A; dims = 1)`, such as `Statistics.std` or `Statistics.mean`.
-  - `n_valid`: The number of active assets at each step.
+  - `n_valid`: The number of scored assets at each step.
   - `V`: The diagnostic of each test portfolio, `steps × portfolios`.
   - `least`: The number of steps that `f` needs.
 
@@ -782,7 +782,7 @@ end
 
 Mean of the diagonal ratio over the active assets of each step of a covariance forecast evaluation.
 
-The diagonal ratio of an asset that was not active at a step is `NaN`, so the mean reads the finite entries of the row alone. A step with no active asset has no finite entry, and its mean is `NaN`. [`covariance_forecast_summary`](@ref) reads the mean of the scored steps, and [`plot_covariance_calibration`](@ref) reads its rolling form.
+The diagonal ratio of an asset that a step does not score is `NaN`, so the mean reads the other entries of the row. A step with no scored asset has no such entry, and its mean is `NaN`. An asset with a forecast variance of zero that moves has a ratio of `Inf`, and so has the mean. [`covariance_forecast_summary`](@ref) reads the mean of the scored steps, and [`plot_covariance_calibration`](@ref) reads its rolling form.
 
 # Arguments
 
@@ -800,7 +800,7 @@ The diagonal ratio of an asset that was not active at a step is `NaN`, so the me
 """
 function covariance_diagonal_mean(cfer::CovarianceForecastEvaluationResult)
     d = cfer.diagonal_ratio
-    return [Statistics.mean(filter(isfinite, view(d, t, :))) for t in axes(d, 1)]
+    return [Statistics.mean(filter(!isnan, view(d, t, :))) for t in axes(d, 1)]
 end
 """
     covariance_exceedance(cfer::CovarianceForecastEvaluationResult, q::Real)
@@ -1114,7 +1114,7 @@ The test rows are read in the frame of the evaluation, `cfer.x_src`, because a f
  1. Drop the observations with a gap in a Shared Series with [`shared_series_view`](@ref) under `cfer.x_src`, as the evaluation dropped them before it split the folds.
  2. Read the returns in the frame of the evaluation with [`benchmark_relative_returns`](@ref) under `cfer.x_src`, giving `X`.
  3. For each step, read the stored forecast and location, and the test rows `X[cfer.test_idx[i], :]`.
- 4. Score them on `w` with the target of the evaluation, through [`covariance_forecast_step`](@ref).
+ 4. Score them on `w` with the target and the Constant Series Rule of the evaluation, through [`covariance_forecast_step`](@ref).
  5. Put the standardised returns and the portfolio QLIKE losses of the step in its row of each matrix.
 
 # Arguments
@@ -1150,7 +1150,8 @@ function covariance_forecast_portfolio(cfer::CovarianceForecastEvaluationResult,
     # same gaps of a Shared Series before it indexes.
     X = benchmark_relative_returns(shared_series_view(rd, cfer.x_src, false), cfer.x_src)
     steps = [covariance_forecast_step(cfer.sigma[i], view(X, cfer.test_idx[i], :),
-                                      cfer.location[i], w, cfer.target)
+                                      cfer.location[i], w, cfer.target;
+                                      constant = cfer.constant)
              for i in eachindex(cfer.sigma)]
     P = length(steps[1].standardised_return)
     b = Matrix{eltype(steps[1].standardised_return)}(undef, length(steps), P)
