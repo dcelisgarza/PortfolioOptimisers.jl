@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.6"
 julia_syntax = "1.0.2"
-commit = "c76d3bf106"
+commit = "0d22411be6"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 144 }
@@ -380,7 +380,7 @@ commit = "c76d3bf106"
 "src/16_RiskMeasures/22_NonOptimisationRiskMeasures.jl" = { code = 144 }
 "src/16_RiskMeasures/23_AdjustRiskContributions.jl" = { code = 258 }
 "src/16_RiskMeasures/24_ExpectedRisk.jl" = { code = 500 }
-"src/16_RiskMeasures/25_RiskMeasureTools.jl" = { code = 213 }
+"src/16_RiskMeasures/25_RiskMeasureTools.jl" = { code = 212 }
 "src/16_RiskMeasures/26_WorstCaseDistribution.jl" = { code = 284 }
 "src/17_Optimisation/01_Base_Optimisation/01_OptimisationTypes.jl" = { code = 136 }
 "src/17_Optimisation/01_Base_Optimisation/02_PipeRouting.jl" = { code = 72 }

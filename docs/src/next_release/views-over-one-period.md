@@ -8,11 +8,11 @@ Description = "Black-Litterman views and the ratios of a scenario risk describe 
 
 Before, each view met the prior moments over the horizon. So a view of a daily return changed its meaning when the horizon changed, and an entropy pooling prior read the same view as a daily one. Now the update reads the moments over one period, and the posterior compounds to the horizon. The risk-free rate `rf` is a rate over one period too. This applies to [`BlackLittermanPrior`](@ref), [`BayesianBlackLittermanPrior`](@ref), [`FactorBlackLittermanPrior`](@ref) and [`AugmentedBlackLittermanPrior`](@ref).
 
-There are two ways to keep an opinion over the horizon. Convert the number to one period, with the relation `(1 + q)^(1 / h) - 1` for a view of one asset:
+There are two ways to keep an opinion over the horizon. Convert the number to one period, with the relation `(1 + q)^(1 / h) - 1` for a view of one asset. A return of 10 % over 252 days is 0.000378 for each day:
 
 ```julia
-q = 0.10                       # A returns 10 % over 252 days
-q1 = (1 + q)^(1 / 252) - 1     # 0.000378 for each day
+q = 0.10
+q1 = (1 + q)^(1 / 252) - 1
 views = LinearConstraintEstimator(; val = ["A == $q1"])
 ```
 
@@ -53,11 +53,11 @@ The same rule holds for each quantity that joins the two parts of a prior:
 - A ratio of a [`LogarithmicReturn`](@ref) and a variance. Its variance describes one period.
 - A vector of measures such as `[StandardDeviation(), ConditionalValueatRisk()]`, and a [`RiskRatio`](@ref) of two such measures.
 
-**The risk-free rate of a ratio has the period of its return.** State `rf` over one period for a risk of the scenarios, and over the horizon for a variance:
+**The risk-free rate of a ratio has the period of its return.** State `rf` over one period for a risk of the scenarios, and over the horizon for a variance. A rate of 3 % over 252 days is 0.000117 for each day:
 
 ```julia
-rf = 0.03                        # 3 % over 252 days
-rf1 = (1 + rf)^(1 / 252) - 1     # 0.000117 for each day
+rf = 0.03
+rf1 = (1 + rf)^(1 / 252) - 1
 MeanRisk(; r = ConditionalValueatRisk(), obj = MaximumRatio(; rf = rf1), opt = opt)
 MeanRisk(; r = Variance(), obj = MaximumRatio(; rf = rf), opt = opt)
 ```
@@ -75,8 +75,8 @@ MeanRisk(; r = Variance(), obj = MaximumRatio(; rf = rf), opt = opt)
 
 **The penalty of a SRIC counts horizons.** This changes [`expected_sric`](@ref) and [`expected_risk_ret_sric`](@ref) for a ratio of the moments of a prior with a `horizon`. A sample of `T` periods holds `T / h` observations of a ratio over `h` periods, so the penalty is now `h` times larger. At 252 days and 1500 observations, the SRIC of one book goes from 2.018 to 1.355.
 
-**An estimator of your own can need a method of [`PortfolioOptimisers.prior_reads`](@ref).** This is for a subtype of `AbstractJuMPReturnsEstimator`, and for a composite measure with no [`risk_input_kind`](@ref), under a prior with a `horizon`. The method states whether your type reads the moments and the scenarios of the prior. With no method, the call raises an error:
+**An estimator of your own can need a method of [`PortfolioOptimisers.prior_reads`](@ref).** This is for a subtype of `AbstractJuMPReturnsEstimator`, and for a composite measure with no [`risk_input_kind`](@ref), under a prior with a `horizon`. The method states whether your type reads the moments and the scenarios of the prior. With no method, the call raises an error. This type reads the moments alone:
 
 ```julia
-PortfolioOptimisers.prior_reads(::MyReturn) = (true, false)   # the moments alone
+PortfolioOptimisers.prior_reads(::MyReturn) = (true, false)
 ```

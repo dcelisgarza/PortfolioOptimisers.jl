@@ -717,6 +717,8 @@ end
         @test isnothing(bare.sk) && isnothing(bare.V)
         @test bare.kt ≈ PO.one_period_prior(pr).kt rtol = 1e-8
         @test ho(h; kte = nothing).sk ≈ pr.sk
+        none = PO.one_period_prior(ho(h; ske = nothing, kte = nothing))
+        @test isnothing(none.kt) && isnothing(none.V) && isnothing(none.horizon)
     end
     # A coskewness with a negative skew keeps a spectral part over the horizon.
     S = PHX .- 0.02 .* (PHX .< -0.02)
@@ -1198,8 +1200,12 @@ end
     # A result of a caller and a lift with no answer state no covariance.
     @test isnothing(PO.stated_one_period_covariance(PHOwnPrior()))
     @test isnothing(PO.lifted_covariance(nothing))
+    # An error that is not a fit that fails keeps its type and gives no estimate.
+    @test_throws ErrorException PO.warned_singular_fit(() -> error("own"), "own", :own)
     # The high order priors read it: the residual block comes off over one period.
     ho(h) = prior(HighOrderFactorPriorEstimator(; pe = ph_fbl(h; tau = 0.05)), PHX, PHF)
+    high = ho(21)
+    @test PO.one_period_moments(high)[2] === high.pr.one_period_sigma
     a, b = PO.one_period_prior(ho(252)), PO.one_period_prior(ho(1))
     @test a.kt ≈ b.kt rtol = 1e-6
     @test a.sk ≈ b.sk rtol = 1e-8
@@ -1494,6 +1500,10 @@ end
         sr = expected_ratio(cvar, lr, PH_RATIO_W, pr)
         @test expected_sric(cvar, lr, PH_RATIO_W, pr) ≈ sr - PHN / (PHT * sr)
     end
+    # With no horizon each period is one observation.
+    pr = ph_ratio_prior(nothing)
+    sr = expected_ratio(sd, ArithmeticReturn(), PH_RATIO_W, pr)
+    @test expected_sric(sd, ArithmeticReturn(), PH_RATIO_W, pr) == sr - PHN / (PHT * sr)
 end
 
 @testset "A term that moves keeps its settings and its rows" begin
@@ -1517,20 +1527,24 @@ end
     @test rows(pr) == rows(ph_ratio_prior(nothing))
 end
 
-struct PHOwnMeasure <: PO.AbstractNonOptimisationRiskMeasure end
+# It needs an argument, so that a census of the measures that a call with no arguments builds
+# does not find it when the two files share a process.
+struct PHOwnMeasure <: PO.AbstractNonOptimisationRiskMeasure
+    name::Symbol
+end
 struct PHOwnReturn <: PO.AbstractJuMPReturnsEstimator
     settings::JuMPReturnsSettings
 end
 @testset "An estimator of a user states the parts that it reads" begin
     pr, ret = ph_ratio_prior(21), PHOwnReturn(JuMPReturnsSettings())
-    @test PO.joint_period_prior(ph_ratio_prior(nothing), PHOwnMeasure(), ret).horizon ===
+    @test PO.joint_period_prior(ph_ratio_prior(nothing), PHOwnMeasure(:own), ret).horizon ===
           nothing
-    @test_throws ArgumentError PO.joint_period_prior(pr, PHOwnMeasure())
+    @test_throws ArgumentError PO.joint_period_prior(pr, PHOwnMeasure(:own))
     @test_throws MethodError PO.joint_period_prior(pr, ret)
     PO.prior_reads(::PHOwnMeasure) = (true, false)
     PO.prior_reads(::PHOwnReturn) = (false, true)
-    @test Base.invokelatest(PO.joint_period_prior, pr, PHOwnMeasure()) === pr
-    @test isnothing(Base.invokelatest(PO.joint_period_prior, pr, PHOwnMeasure(), ret).horizon)
+    @test Base.invokelatest(PO.joint_period_prior, pr, PHOwnMeasure(:own)) === pr
+    @test isnothing(Base.invokelatest(PO.joint_period_prior, pr, PHOwnMeasure(:own), ret).horizon)
 end
 
 @testset "A bound alone keeps the horizon" begin

@@ -582,23 +582,22 @@ Empty the slots of one object that hold a moment of `pr`, for [`release_moments`
   - [`rebuild_struct`](@ref)
 """
 function release_moment_slots(x, pr::AbstractPriorResult)
-    names = Symbol[]
-    vals = Any[]
-    for name in fieldnames(typeof(x))
-        val = getfield(x, name)
-        new = if name in PRIOR_MOMENT_SLOTS &&
-                 hasproperty(pr, name) &&
-                 val == getproperty(pr, name)
+    names = fieldnames(typeof(x))
+    vals = map(name -> getfield(x, name), names)
+    released = map(names, vals) do name, val
+        return if name in PRIOR_MOMENT_SLOTS &&
+                  hasproperty(pr, name) &&
+                  val == getproperty(pr, name)
             nothing
         else
             release_moments(val, pr)
         end
-        if new !== val
-            push!(names, name)
-            push!(vals, new)
-        end
     end
-    return isempty(names) ? x : rebuild_struct(x, NamedTuple{(names...,)}(vals))
+    return if all(splat(===), zip(released, vals))
+        x
+    else
+        rebuild_struct(x, NamedTuple{names}(released))
+    end
 end
 """
     holds_moments(x) -> Bool

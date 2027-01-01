@@ -483,11 +483,12 @@ end
                (ce -> ShrunkExpectedReturns(; ce = ce), nothing),
                (ce -> ShrunkExpectedReturns(; me = rob(ce), ce = ce), nothing),
                (ce -> PriorExpectedReturns(; pe = EmpiricalPrior(; me = rob(ce))), c),
-               # The mean at a horizon reads the variances of `ce`.
+               # The mean of a prior with a horizon reads the variances of `ce`. The adapter
+               # takes it to one period, so the two exponents are those of one period.
                (ce -> of_prior(EmpiricalPrior(; ce = ce, horizon = 5)),
-                expm1.(5 .* column_means(L) .+ 2.5 .* diag(scatter_about(L, lc)))),
+                expm1.(column_means(L) .+ 0.5 .* diag(scatter_about(L, lc)))),
                (ce -> of_prior(EmpiricalPrior(; me = rob(ce), ce = ce, horizon = 5)),
-                expm1.(5 .* lc .+ 2.5 .* diag(scatter_about(L, lc)))),
+                expm1.(lc .+ 0.5 .* diag(scatter_about(L, lc)))),
                # The mean of these priors comes from the prior that they hold.
                (ce -> of_prior(HighOrderPriorEstimator(; pe = centred(ce))), c),
                (ce -> of_prior(BlackLittermanPrior(; pe = EmpiricalPrior(; ce = ce),

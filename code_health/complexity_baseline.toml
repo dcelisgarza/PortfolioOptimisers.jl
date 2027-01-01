@@ -5,7 +5,7 @@
 julia = "1.13.6"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "c76d3bf106"
+commit = "0d22411be6"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { cyc = 7, cog = 6, arg = 5, macros = [] }
@@ -332,7 +332,7 @@ commit = "c76d3bf106"
 "src/10_Prior/19_PriorScenarios_a.jl" = { cyc = 10, cog = 7, arg = 10, macros = [] }
 "src/10_Prior/19_PriorScenarios_b.jl" = { cyc = 10, cog = 13, arg = 7, macros = [] }
 "src/10_Prior/20_PriorReturnsSource.jl" = { cyc = 6, cog = 7, arg = 7, macros = [] }
-"src/10_Prior/21_HorizonComoments.jl" = { cyc = 4, cog = 5, arg = 8, macros = [] }
+"src/10_Prior/21_HorizonComoments.jl" = { cyc = 4, cog = 6, arg = 8, macros = [] }
 "src/11_UncertaintySets/01_Base_UncertaintySets.jl" = { cyc = 3, cog = 3, arg = 7, macros = [] }
 "src/11_UncertaintySets/02_DeltaUncertaintySets.jl" = { cyc = 1, cog = 1, arg = 5, macros = [] }
 "src/11_UncertaintySets/03_NormalUncertaintySets.jl" = { cyc = 4, cog = 5, arg = 10, macros = [] }
@@ -379,7 +379,7 @@ commit = "c76d3bf106"
 "src/16_RiskMeasures/22_NonOptimisationRiskMeasures.jl" = { cyc = 3, cog = 2, arg = 5, macros = ["@propagatable"] }
 "src/16_RiskMeasures/23_AdjustRiskContributions.jl" = { cyc = 3, cog = 3, arg = 4, macros = [] }
 "src/16_RiskMeasures/24_ExpectedRisk.jl" = { cyc = 3, cog = 4, arg = 10, macros = [] }
-"src/16_RiskMeasures/25_RiskMeasureTools.jl" = { cyc = 7, cog = 9, arg = 5, macros = [] }
+"src/16_RiskMeasures/25_RiskMeasureTools.jl" = { cyc = 5, cog = 6, arg = 5, macros = [] }
 "src/16_RiskMeasures/26_WorstCaseDistribution.jl" = { cyc = 3, cog = 3, arg = 7, macros = [] }
 "src/17_Optimisation/01_Base_Optimisation/01_OptimisationTypes.jl" = { cyc = 4, cog = 3, arg = 4, macros = [] }
 "src/17_Optimisation/01_Base_Optimisation/02_PipeRouting.jl" = { cyc = 4, cog = 7, arg = 3, macros = [] }

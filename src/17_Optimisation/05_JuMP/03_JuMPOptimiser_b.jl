@@ -851,7 +851,7 @@ function joint_period_measures(est::AbstractRiskJuMPOptimisationEstimator, rs::V
             push!(terms, r1)
         else
             push!(terms, no_bounds_risk_measure(r1))
-            push!(bounds, bound_term_measure(r))
+            push!(bounds, no_risk_expr_risk_measure(bound_term_measure(r)))
         end
     end
     return if isempty(bounds) && !isa(est.r, AbstractVector)
@@ -865,9 +865,9 @@ end
     bound_term_measure(r::AbstractRiskMeasure) -> AbstractRiskMeasure
     bound_term_measure(r::Variance) -> Variance
 
-Give the term that states the upper bound of a measure over the horizon, and nothing else.
+Take away what the term over one period states already from a measure that bounds the horizon.
 
-The term adds nothing to the risk expression. The risk contribution rows of a [`Variance`](@ref) belong to the term over one period. This term holds no `rc`, and the model states those rows once.
+The risk contribution rows of a [`Variance`](@ref) belong to the term over one period. This term holds no `rc`, and the model states those rows once.
 
 # Arguments
 
@@ -875,7 +875,7 @@ The term adds nothing to the risk expression. The risk contribution rows of a [`
 
 # Returns
 
-  - `r'::AbstractRiskMeasure`: The term of the bound.
+  - `r'::AbstractRiskMeasure`: The measure of the bound. The caller takes its risk expression away.
 
 # Related
 
@@ -883,10 +883,10 @@ The term adds nothing to the risk expression. The risk contribution rows of a [`
   - [`no_risk_expr_risk_measure`](@ref)
 """
 function bound_term_measure(r::AbstractRiskMeasure)
-    return no_risk_expr_risk_measure(r)
+    return r
 end
 function bound_term_measure(r::Variance)
-    return rebuild_struct(no_risk_expr_risk_measure(r), (; rc = nothing))
+    return rebuild_struct(r, (; rc = nothing))
 end
 """
     joint_period_measure(own::AbstractRiskMeasure, r::AbstractRiskMeasure) -> AbstractRiskMeasure
