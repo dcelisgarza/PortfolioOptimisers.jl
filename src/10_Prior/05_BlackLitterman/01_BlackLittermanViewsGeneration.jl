@@ -448,4 +448,263 @@ function assert_bl_views_conf(views_conf::Num_VecNum, views::BlackLittermanViews
     return nothing
 end
 
-export black_litterman_views, BlackLittermanViews
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Abstract supertype of the periods that the views of a Black-Litterman prior can describe.
+
+An [`EmpiricalPrior`](@ref) with a `horizon` states moments of the compounded returns over that horizon. The views of a Black-Litterman prior over it can describe one period of the data, or the whole horizon. The field `view_period` of each Black-Litterman prior states which. A prior with no horizon does not read it.
+
+The period also holds for the risk-free rate `rf` and for the equilibrium mean, because the update compares them with the views.
+
+# Related
+
+  - [`OnePeriodViews`](@ref)
+  - [`HorizonViews`](@ref)
+  - [`BlackLittermanPrior`](@ref)
+  - [`BayesianBlackLittermanPrior`](@ref)
+  - [`FactorBlackLittermanPrior`](@ref)
+  - [`AugmentedBlackLittermanPrior`](@ref)
+"""
+abstract type AbstractViewPeriod <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Each view describes one period of the data, and the posterior compounds to the horizon.
+
+This is the default of each Black-Litterman prior, and the meaning that a view has in an entropy pooling prior. With daily returns and a horizon of 252, the view `"A - B == 0.0002"` is a difference of `0.0002` for each day. The update reads the one-period image of the prior moments. A view does not change when the horizon changes.
+
+The default `tau` is one over the number of observations, which is the variance of the mean over one period.
+
+# Constructors
+
+    OnePeriodViews() -> OnePeriodViews
+
+# Examples
+
+```jldoctest
+julia> OnePeriodViews()
+OnePeriodViews()
+```
+
+# Related
+
+  - [`AbstractViewPeriod`](@ref)
+  - [`HorizonViews`](@ref)
+  - [`compounded_posterior`](@ref)
+"""
+struct OnePeriodViews <: AbstractViewPeriod end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Each view describes the whole horizon of the prior.
+
+Use it for an opinion such as "A beats B by 5 % this year", with yearly moments from a horizon of 252 days: `"A - B == 0.05"`. The update reads the moments over the horizon, and `rf` is a rate over the horizon.
+
+The mean over ``h`` periods has an error of about ``h`` times the error over one period, and the covariance grows with ``h`` alone. The default `tau` of a prior with these views is thus ``h / T`` in place of ``1 / T``, with ``T`` the number of observations. A `tau` of the caller does not change. The form ``h / T`` is of first order in the returns of one period.
+
+An entropy pooling prior has no such option. A difference of two compounded means is not linear in the probabilities. A view on a tail or on a higher moment over a horizon has no exact form over one period.
+
+# Constructors
+
+    HorizonViews() -> HorizonViews
+
+# Examples
+
+```jldoctest
+julia> HorizonViews()
+HorizonViews()
+```
+
+# Related
+
+  - [`AbstractViewPeriod`](@ref)
+  - [`OnePeriodViews`](@ref)
+  - [`view_mean_count`](@ref)
+"""
+struct HorizonViews <: AbstractViewPeriod end
+"""
+    horizon_exponent(vp::AbstractViewPeriod, horizon::Nothing) -> Nothing
+    horizon_exponent(vp::OnePeriodViews, horizon::Number) -> Number
+    horizon_exponent(vp::HorizonViews, horizon::Number) -> Nothing
+
+Gives the exponent that takes a Black-Litterman posterior from the period of its views to the horizon.
+
+[`view_prior`](@ref), [`view_mean_count`](@ref), [`view_period_rate`](@ref) and [`compounded_posterior`](@ref) read the exponent. `nothing` leaves the moments as they are.
+
+# Arguments
+
+  - `vp`: The period of the views.
+  - `horizon`: The horizon that the wrapped prior result states, or `nothing`.
+
+# Returns
+
+  - `k::Option{<:Number}`: `horizon` under [`OnePeriodViews`](@ref). `nothing` under [`HorizonViews`](@ref), and for no horizon.
+
+# Related
+
+  - [`AbstractViewPeriod`](@ref)
+  - [`AbstractHorizonLift`](@ref)
+"""
+function horizon_exponent(::AbstractViewPeriod, ::Nothing)
+    return nothing
+end
+function horizon_exponent(::OnePeriodViews, horizon::Number)
+    return horizon
+end
+function horizon_exponent(::HorizonViews, ::Number)
+    return nothing
+end
+"""
+    view_prior(k::Nothing, pr::AbstractPriorResult) -> AbstractPriorResult
+    view_prior(k::Number, pr::AbstractPriorResult) -> AbstractPriorResult
+
+Gives the prior result whose moments describe the period of the Black-Litterman views.
+
+# Arguments
+
+  - `k`: The exponent of [`horizon_exponent`](@ref).
+  - $(arg_dict[:pr])
+
+# Returns
+
+  - `pr::AbstractPriorResult`: The argument itself for `k = nothing`, and the answer of [`one_period_prior`](@ref) otherwise.
+
+# Related
+
+  - [`AbstractViewPeriod`](@ref)
+  - [`one_period_prior`](@ref)
+"""
+function view_prior(::Nothing, pr::AbstractPriorResult)
+    return pr
+end
+function view_prior(::Number, pr::AbstractPriorResult)
+    return one_period_prior(pr)
+end
+"""
+    view_mean_count(k::Option{<:Number}, horizon::Option{<:Number}, T::Number) -> Number
+
+Gives the number of observations of the prior mean over the period of the Black-Litterman views.
+
+[`bl_preroll`](@ref) takes one over this number as the default `tau`. A sample of ``T`` periods holds ``T / h`` horizons of ``h`` periods, so views over the horizon read ``T / h``.
+
+# Arguments
+
+  - `k`: The exponent of [`horizon_exponent`](@ref).
+  - `horizon`: The horizon of the wrapped prior result, or `nothing`.
+  - `T`: The number of observations of the prior mean, in periods of the data.
+
+# Returns
+
+  - `T::Number`: `T / horizon` for views over the horizon, and `T` otherwise.
+
+# Related
+
+  - [`HorizonViews`](@ref)
+  - [`bl_preroll`](@ref)
+"""
+function view_mean_count(::Option{<:Number}, ::Option{<:Number}, T::Number)
+    return T
+end
+function view_mean_count(::Nothing, horizon::Number, T::Number)
+    return T / horizon
+end
+"""
+    view_period_rate(k::Nothing, rf::Number) -> Tuple{Nothing, Number}
+    view_period_rate(k::Number, rf::Number) -> Tuple{Number, Nothing}
+
+Gives the risk-free rate at the one place where a [`BayesianBlackLittermanPrior`](@ref) adds it.
+
+A rate over one period of a horizon joins the intercepts of the regression, so the asset moments compound with it. Each other rate joins the asset mean of the result.
+
+# Arguments
+
+  - `k`: The exponent of [`horizon_exponent`](@ref).
+  - `rf`: The risk-free rate, over the period of the views.
+
+# Returns
+
+  - `(b_rf, mu_rf)::Tuple`: The rate that joins the intercepts, and the rate that joins the asset mean of the result. One of them is `nothing`.
+
+# Related
+
+  - [`apply_rf`](@ref)
+  - [`AbstractViewPeriod`](@ref)
+"""
+function view_period_rate(::Nothing, rf::Number)
+    return nothing, rf
+end
+function view_period_rate(::Number, rf::Number)
+    return rf, nothing
+end
+"""
+    compounded_posterior(k::Nothing, mu::VecNum, prior_sigma::MatNum,
+                         posterior_sigma::MatNum) -> Tuple{VecNum, MatNum}
+    compounded_posterior(k::Number, mu::VecNum, prior_sigma::MatNum,
+                         posterior_sigma::MatNum) -> Tuple{VecNum, MatNum}
+
+Takes a Black-Litterman posterior from one period to the horizon.
+
+The posterior covariance of [`vanilla_posteriors`](@ref) is a sum of two parts. The prior covariance describes returns that are new in each period. The rest is the variance of the error of the posterior mean. That error is the same number in each period of the horizon, so its variance grows with ``k^2``, and the variance of the returns grows with ``k``. The function thus compounds the two parts apart. Over 252 periods and a sample of 1500, the whole posterior covariance compounded as new returns gives a variance that is 14 % too small.
+
+# Mathematical definition
+
+The error scales the mean gross return of each period by one factor, log-normal, whose covariance over one period is ``\\mathbf{E}``. Then:
+
+```math
+\\begin{align}
+\\hat{\\mu}_{k, i} &= g_i^k - 1\\,, \\\\
+\\hat{\\Sigma}_{k, ij} &= g_i^k g_j^k \\left(\\left(1 + \\frac{\\Sigma_{ij}}{g_i g_j}\\right)^{k} \\left(1 + \\frac{E_{ij}}{g_i g_j}\\right)^{k^2} - 1\\right)\\,, \\\\
+\\mathbf{E} &= \\hat{\\mathbf{\\Sigma}} - \\mathbf{\\Sigma}\\,, \\quad g_i = 1 + \\hat{\\mu}_i\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\hat{\\boldsymbol{\\mu}}``, ``\\hat{\\mathbf{\\Sigma}}``: Posterior mean and posterior covariance over one period.
+  - ``\\mathbf{\\Sigma}``: Prior covariance over one period.
+  - ``\\mathbf{E}``: Covariance of the error of the posterior mean.
+  - ``k``: Number of periods.
+  - ``\\hat{\\boldsymbol{\\mu}}_k``, ``\\hat{\\mathbf{\\Sigma}}_k``: Posterior mean and posterior covariance over the horizon.
+
+With no error, the covariance is the one of [`compounded_covariance`](@ref). The mean is the compounded posterior mean, as in each other prior of the library. It leaves out the small growth that an uncertain mean adds to a compounded return.
+
+# Arguments
+
+  - `k`: The exponent of [`horizon_exponent`](@ref), or `nothing` to return `mu` and `posterior_sigma` themselves.
+  - `mu`: The posterior mean over one period, with the risk-free rate.
+  - `prior_sigma`: The covariance that the views updated.
+  - `posterior_sigma`: The posterior covariance, before its matrix processing.
+
+# Validation
+
+  - The rules of [`compounded_mean`](@ref) on `mu`, and those of [`gross_return_covariance`](@ref) on the two parts of the covariance.
+  - The rules of [`assert_finite_horizon`](@ref) on the answer.
+
+# Returns
+
+  - `(mu_k, sigma_k)::Tuple{VecNum, MatNum}`: The posterior moments at the horizon.
+
+# Related
+
+  - [`AbstractViewPeriod`](@ref)
+  - [`compounded_moments`](@ref)
+  - [`vanilla_posteriors`](@ref)
+"""
+function compounded_posterior(::Nothing, mu::VecNum, ::MatNum, posterior_sigma::MatNum)
+    return mu, posterior_sigma
+end
+function compounded_posterior(k::Number, mu::VecNum, prior_sigma::MatNum,
+                              posterior_sigma::MatNum)
+    mu_k = compounded_mean(mu, k)
+    r = gross_return_covariance(mu, mu, prior_sigma)
+    c = gross_return_covariance(mu, mu, posterior_sigma - prior_sigma)
+    e = convert(promote_type(eltype(mu), eltype(r), eltype(c)), k)
+    a = exp.(e .* log1p.(mu))
+    sigma_k = a .* transpose(a) .* expm1.(e .* log1p.(r) .+ e^2 .* log1p.(c))
+    assert_finite_horizon(k, sigma_k)
+    return mu_k, sigma_k
+end
+
+public AbstractViewPeriod
+export black_litterman_views, BlackLittermanViews, OnePeriodViews, HorizonViews

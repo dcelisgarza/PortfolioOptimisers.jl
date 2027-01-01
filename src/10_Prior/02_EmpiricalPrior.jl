@@ -716,13 +716,41 @@ end
 function compounded_covariance(mu_a::VecNum, mu_b::VecNum, sigma::MatNum, k::Number)
     assert_compoundable_mean(mu_a)
     assert_compoundable_mean(mu_b)
+    r = gross_return_covariance(mu_a, mu_b, sigma)
+    g, sigma_k = compounded_covariance_entries(mu_a, mu_b, r, k)
+    assert_finite_horizon(k, g, sigma_k)
+    return sigma_k
+end
+"""
+    gross_return_covariance(mu_a::VecNum, mu_b::VecNum, sigma::MatNum) -> MatNum
+
+Gives a covariance over the product of the mean gross returns of its row and its column.
+
+# Arguments
+
+  - `mu_a`: The means of the rows of `sigma`, each above `-1` or `NaN`.
+  - `mu_b`: The means of the columns of `sigma`, each above `-1` or `NaN`.
+  - `sigma`: The covariance.
+
+# Validation
+
+  - Every entry of the answer that is not `NaN` is above `-1`, so each second moment of the gross returns is above zero. Raises a [`SingularFitError`](@ref) otherwise.
+
+# Returns
+
+  - `r::MatNum`: The ratios, ``\\Sigma_{ij} / \\left((1 + \\mu_{a, i})(1 + \\mu_{b, j})\\right)``.
+
+# Related
+
+  - [`compounded_covariance`](@ref)
+  - [`compounded_posterior`](@ref)
+"""
+function gross_return_covariance(mu_a::VecNum, mu_b::VecNum, sigma::MatNum)
     r = sigma ./ ((one(eltype(mu_a)) .+ mu_a) .* transpose(one(eltype(mu_b)) .+ mu_b))
     i = findfirst(<=(-one(eltype(r))), r)
     @argcheck(isnothing(i),
               SingularFitError("entry $(Tuple(i)) of the covariance of the returns is $(sigma[i]), which gives a second moment of the gross returns that is not above zero, so it does not compound to another horizon. Check the views and the covariance estimator of the prior, or remove the horizon"))
-    g, sigma_k = compounded_covariance_entries(mu_a, mu_b, r, k)
-    assert_finite_horizon(k, g, sigma_k)
-    return sigma_k
+    return r
 end
 """
     compounded_covariance_entries(mu_a::VecNum, mu_b::VecNum, r::MatNum, k::Number)
@@ -1452,6 +1480,41 @@ function warn_no_asset_prior(name::AbstractString, msg::AbstractString, id)::Not
     @warn("$(name) prices no asset of the window, and returns the `NaN` estimate: $(rstrip(msg, '.')). A solve over this prior fails, and its fallback chain runs.",
           maxlog = log_limit(:warn), _id = id)
     return nothing
+end
+"""
+    warned_singular_fit(f, name::AbstractString, id, args...)
+
+Call `f(args...)`, and give `nothing` with a warning when the values of the window give no answer.
+
+A factor prior then returns its `NaN` estimate. Each other error surfaces.
+
+# Arguments
+
+  - `f`: The function.
+  - `name`: The name of the prior, which starts the warning.
+  - `id`: The identifier of the caller, from `@log_id()`.
+  - `args...`: The arguments of `f`.
+
+# Returns
+
+  - The answer of `f`, or `nothing` when `f` raises a [`SingularFitError`](@ref). The warning is the one of [`warn_no_asset_prior`](@ref).
+
+# Related
+
+  - [`warn_no_asset_prior`](@ref)
+  - [`FactorBlackLittermanPrior`](@ref)
+  - [`SingularFitError`](@ref)
+"""
+function warned_singular_fit(f, name::AbstractString, id, args...)
+    return try
+        f(args...)
+    catch err
+        if !(isa(err, SingularFitError))
+            rethrow()
+        end
+        warn_no_asset_prior(name, err.msg, id)
+        nothing
+    end
 end
 """
     @return_no_asset_estimate(inner, estimate = forward_prior(inner; chol = nothing))

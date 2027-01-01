@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.6"
 julia_syntax = "1.0.2"
-commit = "bfe5768dc1"
+commit = "d59d7f43e7"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 144 }
@@ -296,14 +296,14 @@ commit = "bfe5768dc1"
 "src/09_ConstraintGeneration/11_ConcentrationLimitGeneration.jl" = { code = 161 }
 "src/09_ConstraintGeneration/12_PositionConstraintGeneration.jl" = { code = 88 }
 "src/10_Prior/01_Base_Prior.jl" = { code = 500 }
-"src/10_Prior/02_EmpiricalPrior.jl" = { code = 179 }
+"src/10_Prior/02_EmpiricalPrior.jl" = { code = 349 }
 "src/10_Prior/03_FactorPrior.jl" = { code = 271 }
 "src/10_Prior/04_HighOrderPrior.jl" = { code = 435 }
-"src/10_Prior/05_BlackLitterman/01_BlackLittermanViewsGeneration.jl" = { code = 134 }
-"src/10_Prior/05_BlackLitterman/02_BlackLittermanPrior.jl" = { code = 338 }
-"src/10_Prior/05_BlackLitterman/03_BayesianBlackLittermanPrior.jl" = { code = 151 }
-"src/10_Prior/05_BlackLitterman/04_FactorBlackLittermanPrior.jl" = { code = 155 }
-"src/10_Prior/05_BlackLitterman/05_AugmentedBlackLittermanPrior.jl" = { code = 229 }
+"src/10_Prior/05_BlackLitterman/01_BlackLittermanViewsGeneration.jl" = { code = 182 }
+"src/10_Prior/05_BlackLitterman/02_BlackLittermanPrior.jl" = { code = 345 }
+"src/10_Prior/05_BlackLitterman/03_BayesianBlackLittermanPrior.jl" = { code = 191 }
+"src/10_Prior/05_BlackLitterman/04_FactorBlackLittermanPrior.jl" = { code = 181 }
+"src/10_Prior/05_BlackLitterman/05_AugmentedBlackLittermanPrior.jl" = { code = 261 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/01_EntropyPoolingAlgorithms.jl" = { code = 141 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/02_EntropyPoolingMeanViews.jl" = { code = 273 }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/03_EntropyPoolingViewTypes.jl" = { code = 193 }

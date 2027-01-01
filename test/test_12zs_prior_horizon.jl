@@ -48,21 +48,23 @@ const ph_sets = UniverseSets(; dict = Dict("nx" => ph_nx, "nf" => ph_nf))
 const PH_RULES = (CompoundedHorizonLift(), ScaledHorizonLift())
 
 ph_emp(h) = EmpiricalPrior(; horizon = h)
-ph_view(h) = LinearConstraintEstimator(; val = ["F1 == $(something(h, 1) * 0.0004)"])
-ph_aview(h) = LinearConstraintEstimator(; val = ["A1 == $(something(h, 1) * 0.0005)"])
+# A view describes one period, so no horizon changes it.
+const PH_VIEW = LinearConstraintEstimator(; val = ["F1 == 0.0004"])
+const PH_AVIEW = LinearConstraintEstimator(; val = ["A1 == 0.0005"])
 ph_fp(h; k...) = FactorPrior(; pe = ph_emp(h), k...)
 function ph_fbl(h; k...)
-    return FactorBlackLittermanPrior(; pe = ph_emp(h), sets = ph_sets, views = ph_view(h),
+    return FactorBlackLittermanPrior(; pe = ph_emp(h), sets = ph_sets, views = PH_VIEW,
                                      k...)
 end
-function ph_bbl(h; k...)
-    return BayesianBlackLittermanPrior(; pe = ph_fp(h; k...), sets = ph_sets,
-                                       views = ph_view(h), k...)
+function ph_bbl(h; horizon_lift = CompoundedHorizonLift(), k...)
+    return BayesianBlackLittermanPrior(; pe = ph_fp(h; horizon_lift = horizon_lift),
+                                       sets = ph_sets, views = PH_VIEW,
+                                       horizon_lift = horizon_lift, k...)
 end
 function ph_aug(h; k...)
     return AugmentedBlackLittermanPrior(; a_pe = ph_emp(h), f_pe = ph_emp(h),
-                                        sets = ph_sets, a_views = ph_aview(h),
-                                        f_views = ph_view(h), k...)
+                                        sets = ph_sets, a_views = PH_AVIEW,
+                                        f_views = PH_VIEW, k...)
 end
 const PH_PRIORS = (ph_fp, ph_fbl, ph_bbl, ph_aug)
 
@@ -193,18 +195,23 @@ end
         mu, sigma = ph_compound(mu1, M * fS * M' + D, h)
         @test isapprox(pr.mu, mu; rtol = 1e-9)
         @test isapprox(pr.sigma, sigma; rtol = 1e-9)
-        if isempty(kw)
+        if f === ph_fp
             # The empirical prior of the assets reads the same rows with no factor model.
-            q = prior(f === ph_fp ? ph_emp(h) : ph_emp(h), PHX)
-            r = diag(pr.sigma) ./ diag(q.sigma)
+            r = diag(pr.sigma) ./ diag(prior(ph_emp(h), PHX).sigma)
             @test all(x -> isapprox(x, 1; atol = 0.02), r)
         end
     end
-    # The joint covariance of the augmented prior takes its asset block from the asset prior.
+    # A posterior adds the variance of the error of its mean. The error is the same number in
+    # each period, so its share of the variance grows with the horizon.
     for h in (21, 252)
-        pr = prior(ph_aug(h), PHX, PHF)
-        q = prior(ph_emp(h), PHX)
-        @test all(x -> isapprox(x, 1; atol = 0.02), diag(pr.sigma) ./ diag(q.sigma))
+        for (f, g) in ((h -> prior(ph_fbl(h), PHX, PHF).f_pr, h -> prior(ph_emp(h), PHF)),
+                       (h -> prior(ph_aug(h), PHX, PHF), h -> prior(ph_emp(h), PHX)))
+            # The variance of a gross return in units of its squared mean.
+            v(p) = diag(p.sigma) ./ (1 .+ p.mu) .^ 2
+            e(h) = v(f(h)) ./ v(g(h)) .- 1
+            @test all(x -> x > 0, e(1))
+            @test isapprox(e(h), h .* e(1); rtol = 0.1)
+        end
         # The Bayesian posterior holds the covariance of the prior and of the views, over one
         # period, so its ratio to the one-period answer does not depend on the horizon.
         r(h) = diag(prior(ph_bbl(h), PHX, PHF).sigma) ./ diag(prior(ph_emp(h), PHX).sigma)
@@ -357,7 +364,7 @@ end
     sets = UniverseSets(; dict = Dict("nx" => ph_nx, "nf" => ["F1"]))
     bbl(pdm) = prior(BayesianBlackLittermanPrior(; pe = ph_fp(0.5; rsd = false),
                                                  mp = MatrixProcessing(; pdm = pdm),
-                                                 sets = sets, views = ph_view(0.5)), x, f)
+                                                 sets = sets, views = PH_VIEW), x, f)
     low(p) = eigmin(Symmetric(p.sigma)) / eigmax(Symmetric(p.sigma))
     @test low(bbl(nothing)) < -PHN * eps()
     @test low(bbl(PositiveDefinite())) > -PHN * eps()
@@ -368,24 +375,29 @@ end
 
 @testset "The augmented prior refuses two horizons" begin
     pe = AugmentedBlackLittermanPrior(; a_pe = ph_emp(21), f_pe = ph_emp(5), sets = ph_sets,
-                                      a_views = ph_aview(21), f_views = ph_view(5))
+                                      a_views = PH_AVIEW, f_views = PH_VIEW)
     @test_throws "horizon 21" prior(pe, PHX, PHF)
     pe = AugmentedBlackLittermanPrior(; a_pe = ph_emp(nothing), f_pe = ph_emp(5),
-                                      sets = ph_sets, a_views = ph_aview(1),
-                                      f_views = ph_view(5))
+                                      sets = ph_sets, a_views = PH_AVIEW, f_views = PH_VIEW)
     @test_throws ArgumentError prior(pe, PHX, PHF)
     # The intercept reaches the equilibrium mean over one period.
     for h in (nothing, 21)
         p, q = prior(ph_aug(h; l = 2.0), PHX, PHF), prior(ph_aug(h), PHX, PHF)
-        @test p.sigma ≈ q.sigma
+        # The covariance of a compounded return grows with its gross return, so the two means
+        # give two covariances over a horizon.
+        g(x) = (1 .+ x.mu) * (1 .+ x.mu)'
+        @test isapprox(p.sigma ./ g(p), q.sigma ./ g(q); rtol = isnothing(h) ? 0.005 : 0.01)
         @test all(isfinite, p.mu)
     end
     # A constant factor in a view moves the asset mean over the horizon.
     F0 = hcat(PHF, fill(0.0001, PHT))
     sets = UniverseSets(; dict = Dict("nx" => ph_nx, "nf" => [ph_nf; "F4"]))
     pe = AugmentedBlackLittermanPrior(; a_pe = ph_emp(21), f_pe = ph_emp(21), sets = sets,
-                                      a_views = ph_aview(21), f_views = ph_view(21))
+                                      a_views = PH_AVIEW, f_views = PH_VIEW)
     @test isapprox(prior(pe, PHX, F0).mu, prior(ph_aug(21), PHX, PHF).mu; rtol = 1e-6)
+    pe = PO.rebuild_struct(pe, (; view_period = HorizonViews()))
+    q = prior(ph_aug(21; view_period = HorizonViews()), PHX, PHF)
+    @test isapprox(prior(pe, PHX, F0).mu, q.mu; rtol = 1e-6)
 end
 
 @testset "Moments that do not compound are refused" begin
@@ -409,18 +421,38 @@ end
     pr = @test_logs (:warn, r"loss of the whole investment") match_mode = :any prior(ph_fp(21),
                                                                                      X, PHF)
     @test all(isnan, pr.mu) && pr.horizon == 21
-    # A view over the horizon can state such a loss of a factor. A factor prior over these
-    # moments gives the `NaN` estimate, and a solve runs its fallback chain.
+    # A view can state such a loss of a factor. A factor prior over these moments gives the
+    # `NaN` estimate, and a solve runs its fallback chain.
     loss = LinearConstraintEstimator(; val = ["F1 == -3"])
-    bl = BlackLittermanPrior(; pe = ph_emp(21), views = loss, views_conf = [1 - 1e-6],
-                             sets = UniverseSets(; dict = Dict("nx" => ph_nf)))
-    @test prior(bl, PHF).mu[1] < -1
-    @test all(isnan, prior(FactorPrior(; pe = bl), PHX, PHF).mu)
-    bbl = BayesianBlackLittermanPrior(; pe = ph_fp(21), sets = ph_sets, views = loss,
-                                      views_conf = [1 - 1e-6])
-    @test_throws PO.SingularFitError prior(bbl, PHX, PHF)
+    bl(vp) = BlackLittermanPrior(; pe = ph_emp(21), views = loss, views_conf = [1 - 1e-6],
+                                 sets = UniverseSets(; dict = Dict("nx" => ph_nf)),
+                                 view_period = vp)
+    @test prior(bl(HorizonViews()), PHF).mu[1] < -1
+    @test_throws PO.SingularFitError prior(bl(OnePeriodViews()), PHF)
+    @test all(isnan, prior(FactorPrior(; pe = bl(HorizonViews())), PHX, PHF).mu)
+    bbl(vp) = BayesianBlackLittermanPrior(; pe = ph_fp(21), sets = ph_sets, views = loss,
+                                          views_conf = [1 - 1e-6], view_period = vp)
+    for vp in (OnePeriodViews(), HorizonViews())
+        @test_throws PO.SingularFitError prior(bbl(vp), PHX, PHF)
+    end
+    # The factor member gives the `NaN` estimate and names the cause.
+    fbl = FactorBlackLittermanPrior(; pe = ph_emp(21), sets = ph_sets, views = loss,
+                                    views_conf = [1 - 1e-6])
+    pr = @test_logs (:warn, r"loss of the whole investment") match_mode = :any prior(fbl,
+                                                                                     PHX,
+                                                                                     PHF)
+    @test all(isnan, pr.mu) && pr.horizon == 21
+    # A factor prior over the horizon that has no image over one period does the same.
+    fbl = FactorBlackLittermanPrior(; pe = bl(HorizonViews()), sets = ph_sets,
+                                    views = PH_VIEW)
+    pr = @test_logs (:warn, r"loss of the whole investment") match_mode = :any prior(fbl,
+                                                                                     PHX,
+                                                                                     PHF)
+    @test all(isnan, pr.mu) && pr.horizon == 21
     rd = ReturnsResult(; nx = ph_nx, X = PHX, nf = ph_nf, F = PHF)
-    for pe in (FactorPrior(; pe = bl), bbl)
+    for pe in
+        (FactorPrior(; pe = bl(HorizonViews())), FactorPrior(; pe = bl(OnePeriodViews())),
+         bbl(OnePeriodViews()))
         res = optimise(InverseVolatility(; pe = pe, fb = EqualWeighted()), rd)
         @test res.w ≈ fill(1 / PHN, PHN)
     end
@@ -490,7 +522,7 @@ end
     # A solve over such a mean runs its fallback chain.
     loss = LinearConstraintEstimator(; val = ["A1 == -3"])
     bl = BlackLittermanPrior(; pe = ph_emp(21), views = loss, views_conf = [1 - 1e-6],
-                             sets = ph_sets)
+                             sets = ph_sets, view_period = HorizonViews())
     @test prior(bl, PHX).mu[1] < -1
     for opt in (MeanRisk(; r = LowOrderMoment(), opt = JuMPOptimiser(; pe = bl, slv = slv),
                          fb = EqualWeighted()),
@@ -625,7 +657,7 @@ end
     for h in (nothing, 21)
         bl = BlackLittermanPrior(; pe = EmpiricalPrior(; me = me, horizon = h),
                                  sets = UniverseSets(; dict = Dict("nx" => ph_nf)),
-                                 views = ph_view(h))
+                                 views = PH_VIEW)
         pe = FactorPrior(; pe = bl)
         pr = prior(pe, PHX, PHF)
         @test PO.prior_forecast_location(pe, pr, rd) === pr.mu
@@ -807,4 +839,164 @@ end
     bare = PO.rebuild_struct(pr.rr, (; esigma = nothing))
     @test PO.horizon_residual_block(21, pr, bare) === bare
     @test PO.mean_error_block(21, pr, bare) === bare
+end
+
+# The member over the assets alone. A view is written out in full here, because the equality
+# of the two routes needs one over the horizon.
+function ph_bl(h; q = 0.0005, k...)
+    return BlackLittermanPrior(; pe = ph_emp(h), sets = ph_sets,
+                               views = LinearConstraintEstimator(; val = ["A1 == $q"]),
+                               k...)
+end
+# The view over one period that `PH_VIEW` states, over `h` periods.
+ph_hview(h) = LinearConstraintEstimator(; val = ["F1 == $((1 + 0.0004)^h - 1)"])
+# The returns of `n` paths of `h` periods. `E` is the covariance of the error of the mean, which
+# a path draws one time, and `S` is the covariance of the returns, which it draws each period.
+function ph_paths(mu, E, S, h; n = 40_000, seed = 11)
+    root(A) = (e = eigen(Symmetric(A)); e.vectors * Diagonal(sqrt.(max.(e.values, 0))))
+    rng = StableRNG(seed)
+    LE, LS = root(E), root(S)
+    N = length(mu)
+    e = mu .+ LE * randn(rng, N, n)
+    G = ones(N, n)
+    for _ in 1:h
+        G .*= 1 .+ e .+ LS * randn(rng, N, n)
+    end
+    return vec(mean(G; dims = 2)) .- 1, cov(G; dims = 2)
+end
+
+@testset "A view describes one period of a horizon" begin
+    # A horizon of one period states the moments that each longer horizon compounds.
+    q0 = prior(ph_bl(1), PHX)
+    fq0 = prior(ph_fbl(1), PHX, PHF)
+    gq0 = prior(ph_aug(1), PHX, PHF)
+    bq0 = prior(ph_bbl(1), PHX, PHF)
+    for h in (21, 252)
+        # The mean of each member is the compounded one-period posterior mean.
+        for (pr, q) in ((prior(ph_bl(h), PHX), q0), (prior(ph_fbl(h), PHX, PHF), fq0),
+                        (prior(ph_bbl(h), PHX, PHF), bq0), (prior(ph_aug(h), PHX, PHF), gq0))
+            @test isapprox(pr.mu, (1 .+ q.mu) .^ h .- 1; rtol = 1e-8)
+            @test isnothing(pr.f_pr) ||
+                  isapprox(pr.f_pr.mu, (1 .+ q.f_pr.mu) .^ h .- 1; rtol = 1e-8)
+        end
+        # The Bayesian member holds a covariance of returns alone.
+        pr = prior(ph_bbl(h), PHX, PHF)
+        @test isapprox(pr.f_pr.sigma, ph_compound(bq0.f_pr.mu, bq0.f_pr.sigma, h)[2];
+                       rtol = 1e-8)
+    end
+    # The horizon reached the prior moments and not the view, so a view of 0.0005 for one day
+    # met a mean over a year and took the mean of the asset down to it.
+    m = prior(ph_emp(252), PHX).mu[1]
+    @test abs(prior(ph_bl(252; view_period = HorizonViews(), tau = 1 / PHT), PHX).mu[1] - m) >
+          0.2 * abs(m)
+end
+
+@testset "The posterior compounds as simulated paths do" begin
+    # The error of the posterior mean is one draw for the whole path. Returns with the whole
+    # posterior covariance in each period would give a variance 14 % too small at 252.
+    sigma = prior(EmpiricalPrior(), PHX).sigma
+    for h in (21, 252)
+        one = prior(ph_bl(nothing; mp = MatrixProcessing(; pdm = nothing)), PHX)
+        E = one.sigma - sigma
+        pr = prior(ph_bl(h), PHX)
+        m, S = ph_paths(one.mu, E, sigma, h)
+        # The mean leaves out the growth that an uncertain mean adds, below 3 % of a standard
+        # deviation.
+        @test maximum(abs.(pr.mu - m) ./ sqrt.(diag(S))) < 0.03
+        # The sampling error of a variance over 40 000 paths is below 1 %, and more in the
+        # tail of a year.
+        @test all(x -> isapprox(x, 1; atol = 0.04), diag(pr.sigma) ./ diag(S))
+        @test ph_rel(pr.sigma, S) < 0.04
+        whole = ph_compound(one.mu, one.sigma, h)[2]
+        @test ph_rel(whole, S) > (h == 21 ? 0.01 : 0.1)
+    end
+    # The kernel: no error gives the covariance of new returns, and no exponent gives back the
+    # arguments.
+    mu, s = [0.001, 0.002], [4e-4 1e-4; 1e-4 9e-4]
+    @test all(PO.compounded_posterior(21, mu, s, copy(s)) .≈
+              PO.compounded_moments(mu, s, 21))
+    @test PO.compounded_posterior(nothing, mu, s, s) === (mu, s)
+    @test_throws PO.SingularFitError PO.compounded_posterior(21, mu, s, s .- 2)
+    @test_throws PO.SingularFitError PO.compounded_posterior(10^7, mu, s, 2s)
+end
+
+@testset "The rate and the equilibrium mean describe the period of the views" begin
+    rf = 2e-4
+    for h in (21, 252)
+        # With no equilibrium mean, the rate joins the posterior mean over one period.
+        for (f, F) in ((ph_bl, nothing), (ph_bbl, PHF))
+            q = prior(f(1; rf = rf), PHX, F)
+            @test isapprox(prior(f(h; rf = rf), PHX, F).mu, (1 .+ q.mu) .^ h .- 1;
+                           rtol = 1e-8)
+            # A rate over the horizon shifts the mean over the horizon.
+            a, b = [prior(f(h; rf = r, view_period = HorizonViews()), PHX, F).mu
+                    for r in (0.0, 0.05)]
+            @test b ≈ a .+ 0.05
+        end
+        # An equilibrium mean is `l * sigma * w` over one period, and the rate joins it before
+        # the update.
+        for f in (ph_fbl, ph_aug)
+            q = prior(f(1; l = 2.0, rf = rf), PHX, PHF)
+            pr = prior(f(h; l = 2.0, rf = rf), PHX, PHF)
+            @test isapprox(pr.mu, (1 .+ q.mu) .^ h .- 1; rtol = 1e-8)
+            @test isapprox(pr.f_pr.mu, (1 .+ q.f_pr.mu) .^ h .- 1; rtol = 1e-8)
+        end
+    end
+end
+
+@testset "Views over the horizon are an option" begin
+    for h in (21, 252)
+        hv = (; view_period = HorizonViews())
+        # The mean over `h` periods has `h` times the relative error of the mean over one.
+        q = prior(ph_bl(h; q = 0.05, hv...), PHX)
+        @test q.mu == prior(ph_bl(h; q = 0.05, tau = 1 / (PHT / h), hv...), PHX).mu
+        @test q.sigma == prior(ph_bl(h; q = 0.05, tau = 1 / (PHT / h), hv...), PHX).sigma
+        # The `tau` of a caller does not change, and it scales the error of the mean.
+        p = prior(ph_emp(h), PHX).sigma
+        a = prior(ph_bl(h; q = 0.05, tau = 1 / PHT, hv...), PHX)
+        @test isapprox(q.sigma - p, h .* (a.sigma - p); rtol = 1e-6)
+        # One opinion stated over each period gives the same mean to first order.
+        u = prior(ph_bl(h), PHX)
+        v = prior(ph_bl(h; q = (1 + 0.0005)^h - 1, hv...), PHX)
+        @test isapprox(u.mu[1], v.mu[1]; rtol = 0.02)
+        @test isapprox(u.sigma[1, 1], v.sigma[1, 1]; rtol = 0.06)
+        for f in (ph_fbl, ph_aug)
+            u = prior(f(h), PHX, PHF)
+            kw = if f === ph_fbl
+                (; views = ph_hview(h))
+            else
+                (; f_views = ph_hview(h),
+                 a_views = LinearConstraintEstimator(;
+                                                     val = ["A1 == $((1 + 0.0005)^h - 1)"]))
+            end
+            v = prior(PO.rebuild_struct(f(h), (; kw..., hv...)), PHX, PHF)
+            @test isapprox(u.mu, v.mu; rtol = 0.03)
+            @test isapprox(u.f_pr.mu, v.f_pr.mu; rtol = 0.03)
+            @test ph_rel(u.sigma, v.sigma) < 0.06
+        end
+        # The Bayesian member weighs the view against the covariance of the returns, so the
+        # same `tau` gives the same weight.
+        u = prior(ph_bbl(h), PHX, PHF)
+        v = PO.rebuild_struct(ph_bbl(h), (; views = ph_hview(h), tau = 1 / PHT, hv...))
+        @test isapprox(u.mu, prior(v, PHX, PHF).mu; rtol = 0.02)
+        # The joint system over the horizon reads the rule of the lift.
+        for hl in PH_RULES
+            @test all(isfinite, prior(ph_aug(h; horizon_lift = hl, hv...), PHX, PHF).sigma)
+        end
+        x, y = [prior(ph_aug(h; l = 2.0, horizon_lift = hl), PHX, PHF) for hl in PH_RULES]
+        @test isequal(x.mu, y.mu) && isequal(x.sigma, y.sigma)
+    end
+    # With no horizon the two periods are one, to the last bit.
+    for (f, F) in ((ph_bl, nothing), (ph_fbl, PHF), (ph_bbl, PHF), (ph_aug, PHF))
+        a, b = [prior(f(nothing; view_period = vp), PHX, F)
+                for vp in (OnePeriodViews(), HorizonViews())]
+        @test isequal(a.mu, b.mu) && isequal(a.sigma, b.sigma)
+        # The uncertainty of a view follows its confidence on each route.
+        for vp in (OnePeriodViews(), HorizonViews())
+            f === ph_aug && continue
+            lo, hi = [prior(f(21; view_period = vp, views_conf = [c]), PHX, F)
+                      for c in (0.01, 0.99)]
+            @test !isapprox(lo.mu, hi.mu; rtol = 1e-4)
+        end
+    end
 end

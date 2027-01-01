@@ -12,6 +12,7 @@ PortfolioOptimisers.compounded_mean
 PortfolioOptimisers.assert_compoundable_mean
 PortfolioOptimisers.compounded_covariance
 PortfolioOptimisers.compounded_covariance_entries
+PortfolioOptimisers.gross_return_covariance
 PortfolioOptimisers.compounded_lift
 PortfolioOptimisers.repaired_compounded_moments
 PortfolioOptimisers.compounded_moments
@@ -26,5 +27,6 @@ PortfolioOptimisers.buffer_refit_members
 PortfolioOptimisers.no_asset_prior
 PortfolioOptimisers.warned_no_asset_prior
 PortfolioOptimisers.warn_no_asset_prior
+PortfolioOptimisers.warned_singular_fit
 PortfolioOptimisers.@return_no_asset_estimate
 ```
