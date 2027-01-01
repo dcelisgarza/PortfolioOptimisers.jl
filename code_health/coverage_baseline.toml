@@ -380,6 +380,7 @@ commit = "391be5e"
 "src/16_RiskMeasures/24_ExpectedRisk.jl" = { lines = 259, misses = 0 }
 "src/16_RiskMeasures/25_RiskMeasureTools.jl" = { lines = 62, misses = 0 }
 "src/16_RiskMeasures/26_WorstCaseDistribution.jl" = { lines = 95, misses = 0 }
+"src/16_RiskMeasures/27_RiskRoundOff.jl" = { lines = 56, misses = 0 }
 "src/17_Optimisation/01_Base_Optimisation/01_OptimisationTypes.jl" = { lines = 46, misses = 0 }
 "src/17_Optimisation/01_Base_Optimisation/02_PipeRouting.jl" = { lines = 32, misses = 0 }
 "src/17_Optimisation/01_Base_Optimisation/03_TimeDependent.jl" = { lines = 258, misses = 0 }
@@ -405,6 +406,7 @@ commit = "391be5e"
 "src/17_Optimisation/02_CrossValidation/14_CovarianceForecastSummary.jl" = { lines = 171, misses = 0 }
 "src/17_Optimisation/02_CrossValidation/15_Resume.jl" = { lines = 91, misses = 0 }
 "src/17_Optimisation/02_CrossValidation/16_LogWealthRegret.jl" = { lines = 165, misses = 0 }
+"src/17_Optimisation/02_CrossValidation/17_CovarianceForecastStep.jl" = { lines = 110, misses = 0 }
 "src/17_Optimisation/03_NaiveOptimisation.jl" = { lines = 191, misses = 1 }
 "src/17_Optimisation/04_Hierarchical/01_Base_ClusteringOptimisation.jl" = { lines = 73, misses = 0 }
 "src/17_Optimisation/04_Hierarchical/02_HierarchicalRiskParity.jl" = { lines = 118, misses = 0 }
