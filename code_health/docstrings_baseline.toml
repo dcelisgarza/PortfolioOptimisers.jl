@@ -261,14 +261,14 @@ commit = "b0bd54d7d67"
 "src/10_Prior/11_CrossSectionalFactorPrior_b.jl" = { long_sentence = 20, semicolon = 3, so_opener = 3, private_word = 1, summary_link = 1, field_prose_repeat = 5, words = 3862 }
 "src/10_Prior/12_PriorPartialFit_a.jl" = { long_sentence = 37, long_paragraph = 3, modal = 4, so_opener = 10, rationale = 1, private_word = 25, words = 9314 }
 "src/10_Prior/12_PriorPartialFit_b.jl" = { long_sentence = 25, modal = 1, so_opener = 5, rationale = 1, words = 6813 }
-"src/10_Prior/13_PriorExpectedReturns.jl" = { long_sentence = 5, words = 4055 }
+"src/10_Prior/13_PriorExpectedReturns.jl" = { long_sentence = 5, words = 4162 }
 "src/10_Prior/14_LowDimensionEnsemblePrior.jl" = { long_sentence = 2, so_opener = 1, endash = 1, summary_long = 1, words = 1205 }
 "src/10_Prior/15_CrossSectionalPriorFold_a.jl" = { long_sentence = 58, long_paragraph = 3, modal = 3, semicolon = 14, so_opener = 4, history = 1, private_word = 2, summary_link = 2, summary_long = 2, field_prose_repeat = 1, words = 7144 }
 "src/10_Prior/15_CrossSectionalPriorFold_b.jl" = { long_sentence = 3, words = 446 }
 "src/10_Prior/16_CrossSectionalForecastHistoryCarry.jl" = { long_sentence = 35, so_opener = 2, private_word = 2, words = 6740 }
 "src/10_Prior/17_CrossSectionalCalibrationRules.jl" = { long_sentence = 34, long_paragraph = 2, modal = 1, so_opener = 6, private_word = 4, filler = 2, summary_link = 4, summary_long = 7, words = 5960 }
 "src/10_Prior/18_CrossSectionalCarryHistories.jl" = { long_sentence = 44, long_paragraph = 3, modal = 2, semicolon = 3, so_opener = 11, words = 4047 }
-"src/10_Prior/19_PriorScenarios_a.jl" = { long_sentence = 49, modal = 11, semicolon = 6, so_opener = 6, private_word = 2, emdash = 5, summary_link = 2, summary_long = 2, field_prose_repeat = 1, words = 7198 }
+"src/10_Prior/19_PriorScenarios_a.jl" = { long_sentence = 49, modal = 11, semicolon = 6, so_opener = 6, private_word = 2, emdash = 5, summary_link = 2, summary_long = 2, field_prose_repeat = 1, words = 7204 }
 "src/10_Prior/19_PriorScenarios_b.jl" = { long_sentence = 10, modal = 3, semicolon = 1, emdash = 6, notjust = 1, bold_label = 2, unknown_section = 1, words = 1321 }
 "src/10_Prior/20_PriorReturnsSource.jl" = { long_sentence = 30, long_paragraph = 2, modal = 2, so_opener = 8, history = 1, words = 5333 }
 "src/11_UncertaintySets/01_Base_UncertaintySets.jl" = { long_sentence = 10, long_paragraph = 2, so_opener = 45, private_word = 7, bold_label = 7, summary_long = 8, section_order = 1, words = 10482 }

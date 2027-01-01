@@ -1475,7 +1475,7 @@ The form with no data reads a folded estimator, as `Statistics.mean(me)` does.
 The method that Julia selects is the algorithm.
 
  1. On a mean estimator with no method of its own, fit `mu` with `Statistics.mean`, and return `vec(mu)` with the count `nothing`.
- 2. On [`PriorExpectedReturns`](@ref), fit the prior result `pr` with [`prior`](@ref), with no factor returns. Return `vec(pr.mu)` with the count of the mean of `pr`, from [`moment_observation_count`](@ref). The form with no data reads `prior(me.pe)`.
+ 2. On [`PriorExpectedReturns`](@ref), fit the prior result `pr` with [`prior`](@ref), with no factor returns. Return its mean over one period, from [`one_period_mean`](@ref), with the count of the mean of `pr`, from [`moment_observation_count`](@ref). The form with no data reads `prior(me.pe)`.
  3. On [`WindowedExpectedReturns`](@ref), cut the data to the window with [`windowed_panel`](@ref) and [`windowed_preamble`](@ref), and run this function on the inner estimator. A [`PriorExpectedReturns`](@ref) in the window thus fits once, on the Asset Panel of the window.
 
 # Arguments

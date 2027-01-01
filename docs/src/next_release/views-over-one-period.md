@@ -1,5 +1,5 @@
 ```@meta
-Description = "Black-Litterman views and the risk-free rate describe one period of the data when the prior has a horizon, and HorizonViews keeps views over the horizon."
+Description = "Black-Litterman views describe one period of the data when the prior has a horizon, and PriorExpectedReturns gives the mean over one period."
 ```
 
 # [The period of a Black-Litterman view](@id migration-next-views-over-one-period)
@@ -29,3 +29,11 @@ BlackLittermanPrior(; pe = EmpiricalPrior(; horizon = 252), sets = sets,
 **A view that states the loss of the whole investment over one period raises a [`SingularFitError`](@ref).** Such a mean has no compounded return. A solve of [`optimise`](@ref) then runs its fallback chain. A [`FactorBlackLittermanPrior`](@ref) gives the `NaN` estimate with a warning.
 
 **A constructor call by position changes.** Each of the four priors has the new field `view_period`. It comes after `tau` in a [`BlackLittermanPrior`](@ref), and after `horizon_lift` in the others. A call with keywords does not change.
+
+**[`PriorExpectedReturns`](@ref) gives a mean over one period.** This changes an adapter whose prior has a `horizon`. Before, the answer was the mean over the horizon. An outer [`EmpiricalPrior`](@ref) then put a yearly mean beside a daily covariance, with no error. Now the answer describes one period, as the answer of each other expected returns estimator does. To get both moments over a horizon, give the `horizon` to the outer prior:
+
+```julia
+EmpiricalPrior(; me = PriorExpectedReturns(; pe = EmpiricalPrior()), horizon = 252)
+```
+
+To get the mean over the horizon alone, read it from the prior, with `prior(EmpiricalPrior(; horizon = 252), X).mu`.
