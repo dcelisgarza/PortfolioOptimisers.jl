@@ -769,7 +769,7 @@ function joint_period_head(::Nothing, est::AbstractRiskJuMPOptimisationEstimator
                            attrs::ResolvedJuMPOptimiser, ::Option{<:ReturnsResult})
     return est, attrs
 end
-function joint_period_head(::Number, est::AbstractRiskJuMPOptimisationEstimator,
+function joint_period_head(horizon::Number, est::AbstractRiskJuMPOptimisationEstimator,
                            attrs::ResolvedJuMPOptimiser, rd::Option{<:ReturnsResult})
     rs = isa(est.r, AbstractVector) ? est.r : [unit_scale_risk_measure(est.r)]
     risk_reads = prior_reads(filter(r -> r.settings.rke, rs))
@@ -782,7 +782,7 @@ function joint_period_head(::Number, est::AbstractRiskJuMPOptimisationEstimator,
     if !(any(flags) || move_ret)
         return est, attrs
     end
-    pr1 = one_period_prior(attrs.pr)
+    pr1 = one_period_prior(horizon, attrs.pr)
     if any(flags)
         est = rebuild_struct(est, (; r = joint_period_measures(est, rs, flags, rd, pr1)))
     end

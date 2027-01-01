@@ -386,6 +386,8 @@ end
 """
     one_period_comoments(pr::HighOrderPrior, pr1::AbstractPriorResult;
                          f_pr::Option{<:HighOrderPrior} = nothing) -> HighOrderPrior
+    one_period_comoments(pr::Nothing, pr1::AbstractPriorResult) -> Nothing
+    one_period_comoments(pr::Option{<:HighOrderPrior}, pr1::Nothing) -> Nothing
 
 Gives a high order prior result over one period, from its low order result over one period.
 
@@ -393,8 +395,8 @@ It is the inverse of [`horizon_comoments`](@ref). [`one_period_prior`](@ref) cal
 
 # Arguments
 
-  - `pr`: The high order prior result at a horizon.
-  - `pr1`: Its low order result over one period, from [`one_period_prior`](@ref).
+  - `pr`: The high order prior result at a horizon, or `nothing` for a prior with no factor co-moments.
+  - `pr1`: Its low order result over one period, from [`one_period_prior`](@ref), or `nothing` for a prior with no factor block.
   - `f_pr`: The factor block of the answer.
 
 # Validation
@@ -404,6 +406,7 @@ It is the inverse of [`horizon_comoments`](@ref). [`one_period_prior`](@ref) cal
 # Returns
 
   - `pr::HighOrderPrior`: The high order prior result over one period. `V` comes from the coskewness of the answer, under the `skmp` of `pr`.
+  - `nothing`: When `pr` or `pr1` is `nothing`.
 
 # Related
 
@@ -430,12 +433,17 @@ function one_period_comoments(pr::HighOrderPrior, pr1::AbstractPriorResult;
     end
     return forward_prior(pr; pr = pr1, sk = sk, kt = kt, V = V, f_pr = f_pr)
 end
+function one_period_comoments(::Nothing, ::AbstractPriorResult)
+    return nothing
+end
+function one_period_comoments(::Option{<:HighOrderPrior}, ::Nothing)
+    return nothing
+end
 # `one_period_prior` documents every method. The factor block of a high order result names the
 # factor block of its low order result, so the two come from one call.
 function one_period_prior(::Number, pr::HighOrderPrior)
     pr1 = one_period_prior(pr.pr)
-    f_pr = isnothing(pr.f_pr) ? nothing : one_period_comoments(pr.f_pr, pr1.f_pr)
-    return one_period_comoments(pr, pr1; f_pr = f_pr)
+    return one_period_comoments(pr, pr1; f_pr = one_period_comoments(pr.f_pr, pr1.f_pr))
 end
 
 public assert_compoundable_comoment

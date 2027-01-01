@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.6"
 julia_syntax = "1.0.2"
-commit = "0d22411be6"
+commit = "496e8d49f9"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 144 }
@@ -333,7 +333,7 @@ commit = "0d22411be6"
 "src/10_Prior/19_PriorScenarios_a.jl" = { code = 497 }
 "src/10_Prior/19_PriorScenarios_b.jl" = { code = 92 }
 "src/10_Prior/20_PriorReturnsSource.jl" = { code = 351 }
-"src/10_Prior/21_HorizonComoments.jl" = { code = 143 }
+"src/10_Prior/21_HorizonComoments.jl" = { code = 148 }
 "src/11_UncertaintySets/01_Base_UncertaintySets.jl" = { code = 427 }
 "src/11_UncertaintySets/02_DeltaUncertaintySets.jl" = { code = 65 }
 "src/11_UncertaintySets/03_NormalUncertaintySets.jl" = { code = 440 }

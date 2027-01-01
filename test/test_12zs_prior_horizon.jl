@@ -1204,6 +1204,10 @@ end
     @test_throws ErrorException PO.warned_singular_fit(() -> error("own"), "own", :own)
     # The high order priors read it: the residual block comes off over one period.
     ho(h) = prior(HighOrderFactorPriorEstimator(; pe = ph_fbl(h; tau = 0.05)), PHX, PHF)
+    # A prior with a factor block and no factor co-moments keeps the factor block alone.
+    low = PO.one_period_prior(prior(HighOrderPriorEstimator(; pe = ph_fbl(21; tau = 0.05)),
+                                    PHX, PHF))
+    @test isnothing(getfield(low, :f_pr)) && isnothing(low.pr.f_pr.horizon)
     high = ho(21)
     @test PO.one_period_moments(high)[2] === high.pr.one_period_sigma
     a, b = PO.one_period_prior(ho(252)), PO.one_period_prior(ho(1))
