@@ -265,7 +265,7 @@ Turn the data argument of a value-level function into the measure to evaluate an
 
 The method depends on the type of `X`.
 
-  - A prior result resolves the measure through [`factory`](@ref) and returns `pr.X`. A Deferred Quantity becomes a value, and a slot that the measure leaves unstated takes the field of the prior.
+  - A prior result resolves the measure through [`factory`](@ref) and returns `pr.X`. A Deferred Quantity becomes a value, and a slot that the measure leaves unstated takes the field of the prior. A measure that reads the moments and the scenarios of a prior with a horizon takes its moments over one period, from [`joint_period_inputs`](@ref).
   - A [`ReturnsResult`](@ref) carries no moments, so the method returns `rd.X`. It binds every [`DataBenchmarkTracking`](@ref) of the measure to the benchmark of the rows, `rd.B`, with [`bind_data_benchmark`](@ref), and changes nothing else.
   - A matrix returns the measure and the matrix unchanged.
 
@@ -292,7 +292,7 @@ function resolve_risk_inputs(r::BaseRM_VecBaseRM, X::MatNum)
     return r, X
 end
 function resolve_risk_inputs(r::BaseRM_VecBaseRM, pr::AbstractPriorResult)
-    return factory(r, pr), pr.X
+    return factory(joint_period_inputs(pr, r)...), pr.X
 end
 function resolve_risk_inputs(r::BaseRM_VecBaseRM, rd::ReturnsResult)
     return bind_data_benchmark(r, rd), rd.X

@@ -15,6 +15,7 @@ ucs_expected_return
 ucs_returns_estimator
 unit_scale_returns_estimator
 no_return_expr_returns_estimator
+joint_period_return
 no_bounds_optimiser
 PortfolioOptimisers.reader_frames(::ArithmeticReturn, ::AbstractString, ::Bool)
 ```

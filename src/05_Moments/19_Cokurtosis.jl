@@ -55,7 +55,7 @@ To add a cokurtosis estimator, subtype `AbstractCokurtosisEstimator`, keep its p
 
 [`HighOrderFactorPriorEstimator`](@ref) reads two more verbs of its `kte`:
 
-  - `PortfolioOptimisers.cokurtosis_processor(kte::AbstractCokurtosisEstimator) -> Option{<:AbstractMatrixProcessingEstimator}`: The matrix processing estimator of the lifted cokurtosis, or `nothing` to skip the processing and the repair. The fallback refuses the type by name, and the prior calls it at construction under every `rsd`. See [`cokurtosis_processor`](@ref).
+  - `PortfolioOptimisers.cokurtosis_processor(kte::AbstractCokurtosisEstimator) -> Option{<:AbstractMatrixProcessingEstimator}`: The matrix processing estimator of the lifted cokurtosis, or `nothing` to skip the processing and the repair. The fallback refuses the type by name, and the prior calls it at construction under every `rsd`. A [`HighOrderPriorEstimator`](@ref) calls it too, when the prior has a `horizon`. See [`cokurtosis_processor`](@ref).
   - `PortfolioOptimisers.cokurtosis_expected_returns(kte::AbstractCokurtosisEstimator) -> AbstractExpectedReturnsEstimator`: The expected returns estimator of the residual moments. It is necessary under `rsd = true`. The fallback refuses the type by name, and the prior calls it at construction. See [`cokurtosis_expected_returns`](@ref).
 
 # Examples

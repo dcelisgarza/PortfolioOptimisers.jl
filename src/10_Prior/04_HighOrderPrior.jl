@@ -790,6 +790,8 @@ Where:
 
 `pe.kte` computes `kt`, and `pe.ske` computes `sk`. A different `alg`, such as a semi-moment or an exponentially weighted moment, gives a different formula in place of the displays above. `V` is the negative spectral coskewness of `sk`. When an estimator is `nothing`, the result holds `nothing` for its moment.
 
+The estimators fit the co-moments over the periods of the data. When the low order block has a `horizon`, the co-moments compound to it, as `mu` and `sigma` do, see [`compounded_comoments`](@ref). A co-moment of `DownsideDeviation()` has no value over a horizon, and the fit then raises an `ArgumentError`.
+
 The low order block can give the probabilities ``\\mathbf{w}`` of its scenarios. An entropy pooling prior and an opinion pooling prior do this. Then the co-moments are those of the same distribution. ``\\mathbf{Z}`` is centred on the mean under ``\\mathbf{w}``, and each ``\\frac{1}{T}`` above becomes ``\\frac{1}{\\boldsymbol{1}^\\intercal \\mathbf{w}} \\mathrm{diag}(\\mathbf{w})`` inside the product. ``\\mathbf{w}`` replaces the observation weights of `pe.kte` and `pe.ske`. When the low order block gives no ``\\mathbf{w}``, the observation weights do not change.
 
 # Algorithm
@@ -803,7 +805,7 @@ The low order block can give the probabilities ``\\mathbf{w}`` of its scenarios.
     A co-moment whose mean estimator gives no finite value has no finite entry. When the co-moments price no asset, return the `NaN` estimate with a warning that names the cause, see [`comoment_no_asset_message`](@ref).
  6. Build the structure matrices at the asset count `size(pr.X, 2)` with [`dup_elim_sum_matrices`](@ref). Take all three when steps 4 and 5 both gave a moment. Take `L2` and `S2` alone when step 4 gave a moment and step 5 did not. Take none in the other cases. `D2` goes with `sk`, and `L2` and `S2` go with `kt`. The second case has no `sk`, and its `D2` is `nothing`.
  7. Build the [`HighOrderPrior`](@ref) with its keyword constructor. When step 5 gave an `sk`, set `skmp` to the processor of `pe.ske`, from [`coskewness_processor`](@ref). Each `@argcheck` of the constructor checks the shapes that steps 4 to 6 gave.
- 8. Warn with [`assert_matched_coverage`](@ref) when the co-moments hold fewer assets than the low order block. Steps 6 to 8 are [`assemble_high_order_prior`](@ref).
+ 8. Warn with [`assert_matched_coverage`](@ref) when the co-moments hold fewer assets than the low order block. [`assemble_high_order_prior`](@ref) does steps 6 to 8. It takes the co-moments to the horizon of `pr` before step 6, with [`horizon_comoments`](@ref).
 
 # Arguments
 
@@ -883,22 +885,24 @@ The function sizes `D2`, `L2` and `S2` from the **full** width of `pr.X`, which 
 
 # Algorithm
 
- 1. Build `D2`, `L2` and `S2` when both co-moments are present. Build `L2` and `S2` alone when only the cokurtosis is present.
- 2. Build the [`HighOrderPrior`](@ref) with the counts `eoc`. When the coskewness is present, set `skmp` to the processor of `pe.ske`, from [`coskewness_processor`](@ref).
- 3. Warn with [`assert_matched_coverage`](@ref) when the co-moments hold fewer assets than the low order block.
+ 1. Take the co-moments to the horizon of `pr` with [`horizon_comoments`](@ref). With no horizon they do not change. When they do not compound, return the `NaN` estimate with a warning that names the cause, see [`high_order_no_asset_prior`](@ref).
+ 2. Build `D2`, `L2` and `S2` when both co-moments are present. Build `L2` and `S2` alone when only the cokurtosis is present.
+ 3. Build the [`HighOrderPrior`](@ref) with the counts `eoc`. When the coskewness is present, set `skmp` to the processor of `pe.ske`, from [`coskewness_processor`](@ref).
+ 4. Warn with [`assert_matched_coverage`](@ref) when the co-moments hold fewer assets than the low order block.
 
 # Arguments
 
   - `pe`: High order prior estimator.
   - `pr`: The low order prior result of the embedded estimator.
-  - `kt`: The square cokurtosis matrix, or `nothing`.
-  - `sk`: The coskewness matrix, or `nothing`.
+  - `kt`: The square cokurtosis matrix over one period, or `nothing`.
+  - `sk`: The coskewness matrix over one period, or `nothing`.
   - `V`: The negative spectral coskewness of `sk`, or `nothing`.
   - `eoc`: The effective counts `(T_sk, T_kt)` of the two co-moments, from [`high_order_moment_counts`](@ref). It is `(nothing, nothing)` by default.
 
 # Validation
 
   - Every check of the constructor of [`HighOrderPrior`](@ref).
+  - With a horizon, the rule of [`assert_compoundable_comoment`](@ref) on `pe.ske` and `pe.kte`.
   - [`assert_matched_coverage`](@ref) warns when the co-moments hold fewer assets than the low order block. It does not throw.
 
 # Returns
@@ -915,6 +919,16 @@ The function sizes `D2`, `L2` and `S2` from the **full** width of `pr.X`, which 
 function assemble_high_order_prior(pe::HighOrderPriorEstimator, pr::AbstractPriorResult,
                                    kt::Option{<:MatNum}, sk::Option{<:MatNum}, V,
                                    eoc::Tuple = (nothing, nothing))
+    # The estimators fit the co-moments over one period, and `mu` and `sigma` describe the
+    # horizon of `pr`, so the co-moments compound to it (#3267).
+    sk, kt, V = try
+        horizon_comoments(pr, pe.ske, pe.kte, sk, kt, V, eoc[1])
+    catch err
+        if !(isa(err, SingularFitError))
+            rethrow()
+        end
+        return high_order_no_asset_prior("HighOrderPriorEstimator", err.msg, @log_id(), pr)
+    end
     D2 = nothing
     L2 = nothing
     S2 = nothing

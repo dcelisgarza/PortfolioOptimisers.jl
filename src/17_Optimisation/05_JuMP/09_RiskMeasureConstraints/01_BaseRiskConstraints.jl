@@ -1055,7 +1055,7 @@ Where:
 
 # Algorithm
 
- 1. Read the tails `loss` and `gain` of `r` with [`range_tails`](@ref), and the key `name` of the sum with [`range_risk_key`](@ref). Fit the uncertainty set of each tail with [`ucs_risk_measure`](@ref) on `rd` and `pr`. The objective, the bound and the owner of a sweep on a tail then read the set that the rows of the tail state.
+ 1. Read the tails `loss` and `gain` of `r` with [`range_tails`](@ref), and the key `name` of the sum with [`range_risk_key`](@ref). Take `pr` over one period with [`joint_period_prior`](@ref), when the range reads the moments and the scenarios of a prior with a horizon. Fit the uncertainty set of each tail with [`ucs_risk_measure`](@ref) on `rd` and `pr`. The objective, the bound and the owner of a sweep on a tail then read the set that the rows of the tail state.
  2. Build the fitted `loss` at index `nested_index(:loss_, i)` on the side of the keyword `loss` with [`set_range_tail_constraints!`](@ref), giving `loss_risk` and `loss_bound`. Record the owner of the frontier entries that it added with [`set_risk_frontier_owner!`](@ref), so that a sweep on the tail takes its span from the tail. The owner is the fitted tail when it reads the portfolio, and its [`GainTail`](@ref) when it reads the negated portfolio.
  3. Build the fitted `gain` at index `nested_index(:gain_, i)` on the other side, giving `gain_risk` and `gain_bound`. Record the owner of the entries that it added by the same rule.
  4. Register `range_risk = loss_risk + gain_risk` under the Model State key of `name` and `i`.
@@ -1113,6 +1113,8 @@ function set_risk_constraints!(model::JuMP.Model, i::Any, r::AbstractRangeRiskMe
     # range. So the range fits its tails here, and the owner of a sweep on a tail reads the
     # set that the rows of the tail state.
     tails = range_tails(r)
+    # A range of a user can hold empty slots here, and its tails then fill them from `pr`.
+    pr = joint_period_prior(pr, r)
     ltail = ucs_risk_measure(tails.loss, rd, pr)
     gtail = ucs_risk_measure(tails.gain, rd, pr)
     name = range_risk_key(r)

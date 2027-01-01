@@ -196,7 +196,9 @@ $(DocStringExtensions.TYPEDEF)
 
 Reads the mean of a Prior as an expected-returns vector, so that any `me` slot can hold a prior estimator.
 
-The adapter lets the posterior mean of a [`BlackLittermanPrior`](@ref) drive a [`ForecastReversion`](@ref) step, an [`ExpectedReturn`](@ref) risk measure or the `me` field of an [`EmpiricalPrior`](@ref). The adapter fits the prior on the returns it receives and keeps `mu` alone. It discards the covariance and the scenarios of the fit. No `me` slot in the library passes factor returns, so the constructor refuses a prior that requires them. A prior whose factor argument is optional is admitted, and the adapter fits it with no factor returns.
+The adapter lets the posterior mean of a [`BlackLittermanPrior`](@ref) drive a [`ForecastReversion`](@ref) step, an [`ExpectedReturn`](@ref) risk measure or the `me` field of an [`EmpiricalPrior`](@ref). The adapter fits the prior on the returns it receives and keeps the mean alone. It discards the covariance and the scenarios of the fit. No `me` slot in the library passes factor returns, so the constructor refuses a prior that requires them. A prior whose factor argument is optional is admitted, and the adapter fits it with no factor returns.
+
+The answer is a mean over one period of the returns that the adapter receives, as the answer of each other expected returns estimator is. A `horizon` of the prior does not set the period of the answer. The adapter takes the mean over that horizon back to one period with [`one_period_mean`](@ref). To get moments over a horizon, give the `horizon` to the outer prior, which takes the mean and the covariance to it together.
 
 The field `step_rule` states what an online step does with the prior. [`RefitOnRead`](@ref), the default, fits the prior again over the rows of the outer [`EmpiricalPrior`](@ref) at each call with no data. [`FoldOnStep`](@ref) folds each new observation into the prior, so the call with no data fits nothing again. A batch fit ignores the rule.
 
@@ -293,7 +295,7 @@ PriorExpectedReturns
 """
 @concrete struct PriorExpectedReturns <: AbstractExpectedReturnsEstimator
     """
-    The prior estimator whose `mu` is the expected return.
+    The prior estimator whose mean, over one period, is the expected return.
     """
     pe
     """
@@ -347,7 +349,7 @@ end
     Statistics.mean(me::PriorExpectedReturns, X::MatNum, pnl::Option{<:AssetPanel}; dims::Int = 1, kwargs...)
     Statistics.mean(me::PriorExpectedReturns; kwargs...)
 
-Fits the prior on `X` with no factor returns and returns the prior's `mu` as a matrix.
+Fits the prior on `X` with no factor returns and returns the prior's mean over one period as a matrix.
 
 The panel form passes the Asset Panel to the prior. The no-data form fits nothing, and reads the `mu` of a prior that [`partial_fit!`](@ref) folded.
 
@@ -355,7 +357,7 @@ The panel form passes the Asset Panel to the prior. The no-data form fits nothin
 
  1. Check `dims`.
  2. Fit the prior on `X` with [`prior`](@ref), giving its Result. The factor returns are `nothing`, and the panel form passes `pnl`.
- 3. Read `mu`, the mean vector of the Result.
+ 3. Take `mu`, the mean vector of the Result over one period, with [`one_period_mean`](@ref). A Result with no `horizon` gives its own `mu`.
  4. Reshape `mu` to `(1, N)` when `dims == 1`, and to `(N, 1)` when `dims == 2`.
 
 The no-data form reads the Result of `prior(me.pe)`, which makes the estimate from the Partial Fit State of the prior, in place of steps 1 and 2, and always reshapes `mu` to `(1, N)`.
@@ -373,32 +375,35 @@ The no-data form reads the Result of `prior(me.pe)`, which makes the estimate fr
   - $(val_dict[:dims])
   - The no-data form: the prior holds a partial-fit state. `prior(me.pe)` throws an `ArgumentError` otherwise.
   - Everything the prior's fit refuses.
+  - With a `horizon`, the rules of [`one_period_mean`](@ref).
 
 # Returns
 
-  - `mu::Matrix{<:Number}`: The prior's expected return, shaped `(1, N)` when `dims == 1` and `(N, 1)` when `dims == 2`.
+  - `mu::Matrix{<:Number}`: The prior's expected return over one period, shaped `(1, N)` when `dims == 1` and `(N, 1)` when `dims == 2`.
 
 # Related
 
   - [`PriorExpectedReturns`](@ref)
   - [`prior`](@ref)
+  - [`one_period_mean`](@ref)
 """
 function Statistics.mean(me::PriorExpectedReturns, X::MatNum; dims::Int = 1, kwargs...)
     assert_dims(dims)
-    mu = prior(me.pe, X, nothing, nothing; dims = dims, kwargs...).mu
+    mu = one_period_mean(prior(me.pe, X, nothing, nothing; dims = dims, kwargs...))
     return dims == 1 ? reshape(mu, 1, :) : reshape(mu, :, 1)
 end
 function Statistics.mean(me::PriorExpectedReturns, X::MatNum, pnl::Option{<:AssetPanel};
                          dims::Int = 1, kwargs...)
     assert_dims(dims)
-    mu = prior(me.pe, X, nothing, pnl; dims = dims, kwargs...).mu
+    mu = one_period_mean(prior(me.pe, X, nothing, pnl; dims = dims, kwargs...))
     return dims == 1 ? reshape(mu, 1, :) : reshape(mu, :, 1)
 end
 function Statistics.mean(me::PriorExpectedReturns; kwargs...)
-    return reshape(prior(me.pe; kwargs...).mu, 1, :)
+    return reshape(one_period_mean(prior(me.pe; kwargs...)), 1, :)
 end
-# The mean is the `mu` of the prior, so it is worth the count that the prior states for its
-# mean. A pooling prior knows that count only after its fit, so these methods fit the prior.
+# The mean is the `mu` of the prior, over one period, so it is worth the count that the prior
+# states for its mean. A pooling prior knows that count only after its fit, so these methods
+# fit the prior.
 # An `EmpiricalPrior` reads the count from its own fit through `mean_with_count`.
 function effective_observation_count(me::PriorExpectedReturns, X::MatNum; kwargs...)
     return moment_observation_count(prior(me.pe, X, nothing, nothing; kwargs...), 1)
@@ -410,11 +415,11 @@ function mean_with_count(me::PriorExpectedReturns, X::MatNum, pnl::Option{<:Asse
                          dims::Int = 1, kwargs...)
     assert_dims(dims)
     pr = prior(me.pe, X, nothing, pnl; dims = dims, kwargs...)
-    return vec(pr.mu), moment_observation_count(pr, 1)
+    return vec(one_period_mean(pr)), moment_observation_count(pr, 1)
 end
 function mean_with_count(me::PriorExpectedReturns; kwargs...)
     pr = prior(me.pe; kwargs...)
-    return vec(pr.mu), moment_observation_count(pr, 1)
+    return vec(one_period_mean(pr)), moment_observation_count(pr, 1)
 end
 """
     partial_fit!(me::PriorExpectedReturns, X::VecNum_MatNum; kwargs...)

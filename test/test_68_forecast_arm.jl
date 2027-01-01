@@ -450,25 +450,43 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
     end
 
     @testset "The Prior adapter against its definition" begin
-        # The adapter's mean is the mean of the prior fitted on the same rows, at both
-        # orientations, for every family of prior it admits. The ensemble prior draws its
-        # subsystems at each fit, so a fixed seed makes two fits comparable.
+        # The adapter's mean is the mean of the prior fitted on the same rows, over one
+        # period, at both orientations, for every family of prior it admits. The ensemble
+        # prior draws its subsystems at each fit, so a fixed seed makes two fits comparable.
         h = 21
         for pe in (EmpiricalPrior(), EmpiricalPrior(; horizon = h),
                    EmpiricalPrior(; me = ShrunkExpectedReturns()), HighOrderPriorEstimator(),
                    EntropyPoolingPrior(), LowDimensionEnsemblePrior(; seed = 7))
             me = PriorExpectedReturns(; pe = pe)
-            mu = vec(prior(pe, R).mu)
+            mu = vec(po.one_period_mean(prior(pe, R)))
             @test vec(mean(me, R)) == mu
             @test maxerr(vec(mean(me, permutedims(R); dims = 2)), mu) < 1e-16
             @test vec(mean(me, R, nothing)) == mu
+            @test po.mean_with_count(me, R, nothing)[1] == mu
         end
-        # Under the horizon arm, the mean is the arithmetic mean of the lognormal law at the
-        # horizon, exp(h m + h s² / 2) - 1, with m and s² the moments of the log-returns.
+        # The horizon of the prior does not set the period of the answer. The mean is the
+        # arithmetic mean of the lognormal law over one period, exp(m + s² / 2) - 1, with m
+        # and s² the moments of the log-returns, at each horizon.
         Rl = log1p.(R)
-        lognormal = exp.(h .* vec(mean(Rl; dims = 1)) .+ h .* diag(cov(Rl)) ./ 2) .- 1
-        @test maxerr(vec(mean(PriorExpectedReturns(; pe = EmpiricalPrior(; horizon = h)),
-                              R)), lognormal) < 1e-15
+        lognormal = exp.(vec(mean(Rl; dims = 1)) .+ diag(cov(Rl)) ./ 2) .- 1
+        for k in (1, h, 252)
+            me = PriorExpectedReturns(; pe = EmpiricalPrior(; horizon = k))
+            @test maxerr(vec(mean(me, R)), lognormal) < 1e-14
+            # The form with no data reads a folded prior, and the count comes with the mean.
+            fme = partial_fit!(me, R)
+            @test maxerr(vec(mean(fme)), lognormal) < 1e-14
+            # A new name for the count: `T` is the row count that the later testsets index with.
+            fmu, count_mu = po.mean_with_count(fme)
+            @test fmu == vec(mean(fme)) && count_mu == size(R, 1)
+            # An outer prior puts the mean beside its covariance, and its own horizon takes
+            # the two together. The mean has the scale of the one of the sample.
+            p = prior(EmpiricalPrior(; me = me), R)
+            @test isnothing(p.horizon) && p.mu == vec(mean(me, R))
+            p = prior(EmpiricalPrior(; me = me, horizon = 5), R)
+            q = prior(EmpiricalPrior(; horizon = 5), R)
+            @test p.sigma ≈ q.sigma rtol = 1e-2
+            @test maxerr(p.mu, q.mu) < 1e-4
+        end
         # A direct fold of the default prior, one row and then a block, reads the batch mean
         # of every row folded, although a host does not fold it.
         f = partial_fit!(partial_fit!(PriorExpectedReturns(), R[1, :]), R[2:end, :])

@@ -625,7 +625,7 @@ For one measure:
 
 For a vector and a prior result:
 
- 1. Resolve each measure against `pr` with [`factory`](@ref) and `set.slv`. A moment that the measure holds, such as its own covariance, stays. A cache that the head filled from another prior is not read.
+ 1. Resolve each measure against `pr` and the rows `rd` with [`resolve_ucs_measure`](@ref) and `set.slv`. A measure that reads the moments and the scenarios of a prior with a horizon takes its moments over one period. A moment that the measure holds, such as its own covariance, stays. A cache that the head filled from another prior is not read.
  2. Clear the measure's `rke` with [`no_risk_expr_risk_measure`](@ref), so its expression joins no objective. The measure's `scale` weights its expression only in the objective, so a ceiling ignores it.
  3. Call [`set_risk_constraints!`](@ref) on the vector of ceilings, with the set as owner, `pr`, `pl`, `prefix` and the rows `rd`. A range fits the uncertainty set of each tail on the rows, as in a head.
 
@@ -682,7 +682,8 @@ function set_allocation_risk_ceiling!(model::JuMP.Model, rs::VecRM,
                                       set::ProgrammeAllocationSet, pr::AbstractPriorResult,
                                       pl; prefix::Symbol = Symbol(""),
                                       rd::Option{<:ReturnsResult} = nothing)::Nothing
-    ceilings = [no_risk_expr_risk_measure(factory(r, pr, set.slv)) for r in rs]
+    ceilings = [no_risk_expr_risk_measure(resolve_ucs_measure(r, pr, set.slv, rd))
+                for r in rs]
     # A range fits the set of an `UncertaintySetVariance` tail in its builder, on the rows.
     set_risk_constraints!(model, ceilings, set, pr, pl, nothing; prefix = prefix, rd = rd)
     return nothing

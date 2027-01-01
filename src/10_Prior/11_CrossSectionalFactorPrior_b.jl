@@ -304,9 +304,12 @@ function cross_sectional_factor_moments(pr::LowOrderPrior,
     # the finite variances, and the `NaN` frame around it stays as it is. With no finite
     # variance there is no block, and the assembly refuses the fit by name (#1510).
     if any(isfinite, LinearAlgebra.diag(pr.sigma))
-        matrix_processing_block!(f_mp, pr.sigma, fl, moment_observation_count(pr, 2);
-                                 kwargs...)
+        for s in filter(!isnothing, (pr.sigma, pr.one_period_sigma))
+            matrix_processing_block!(f_mp, s, fl, moment_observation_count(pr, 2);
+                                     kwargs...)
+        end
     end
+    one_period_sigma = pr.one_period_sigma
     if live
         X, mu, sigma = pr.X, pr.mu, pr.sigma
     else
@@ -317,9 +320,14 @@ function cross_sectional_factor_moments(pr::LowOrderPrior,
         mu[lv] = pr.mu
         sigma = zeros(eltype(pr.sigma), K, K)
         sigma[lv, lv] = pr.sigma
+        if !isnothing(one_period_sigma)
+            one_period_sigma = zeros(eltype(pr.one_period_sigma), K, K)
+            one_period_sigma[lv, lv] = pr.one_period_sigma
+        end
     end
     return FactorPriorMoments(X, mu, sigma, cross_sectional_scenario_weights(pr.w), pr.ens,
-                              pr.eoc, pr.kld, pr.ow, opinion_pooling_cache(pr), pr.horizon)
+                              pr.eoc, pr.kld, pr.ow, opinion_pooling_cache(pr), pr.horizon,
+                              one_period_sigma)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -413,8 +421,52 @@ function one_period_factor_moments(f_pr::FactorPriorMoments, ::Nothing)
 end
 function one_period_factor_moments(f_pr::FactorPriorMoments, horizon::Number)
     k = one_period_exponent(CompoundedHorizonLift(), horizon)
-    mu, sigma = compounded_moments(f_pr.mu, f_pr.sigma, k)
-    return rebuild_struct(f_pr, (; mu = mu, sigma = sigma, horizon = nothing))
+    mu = compounded_mean(f_pr.mu, k)
+    sigma = one_period_covariance(f_pr.one_period_sigma, f_pr.mu, f_pr.sigma, k)
+    return rebuild_struct(f_pr,
+                          (; mu = mu, sigma = sigma, horizon = nothing,
+                           one_period_sigma = nothing))
+end
+"""
+    cross_sectional_one_period(one_period_sigma::Nothing, args...; kwargs...) -> Tuple{Nothing, Nothing}
+    cross_sectional_one_period(one_period_sigma::MatNum, pe::CrossSectionalFactorPrior, csfm::CrossSectionalFactorModel,
+                               f_pr1::FactorPriorMoments, L::MatNum, idx::AbstractVector{<:Integer},
+                               Xs::MatNum; kwargs...) -> Tuple{MatNum, MatNum}
+
+Gives the covariances over one period of the assets and of the factors, for a factor posterior that states one.
+
+# Arguments
+
+  - `one_period_sigma`: The covariance over one period that the factor prior states, or `nothing`.
+  - `pe`: Cross-sectional factor prior estimator.
+  - `csfm`: The fitted cross-sectional factor model.
+  - `f_pr1`: The factor moments over one period, from [`one_period_factor_moments`](@ref).
+  - `L`: The loadings of the next observation.
+  - `idx`: The investable assets.
+  - `Xs`: The asset scenarios.
+  - `kwargs...`: Keyword arguments of the matrix processing.
+
+# Returns
+
+  - `(sigma, f_sigma)::Tuple`: The two covariances, or two `nothing`.
+
+# Related
+
+  - [`cross_sectional_moment_prior`](@ref)
+  - [`cross_sectional_lift`](@ref)
+"""
+function cross_sectional_one_period(::Nothing, args...; kwargs...)
+    return nothing, nothing
+end
+function cross_sectional_one_period(::MatNum, pe::CrossSectionalFactorPrior,
+                                    csfm::CrossSectionalFactorModel,
+                                    f_pr1::FactorPriorMoments, L::MatNum,
+                                    idx::AbstractVector{<:Integer}, Xs::MatNum; kwargs...)
+    T = something(f_pr1.eoc[2], prior_row_count(f_pr1))
+    lift = cross_sectional_lift(pe.srep, pe.mp, L, f_pr1.mu, f_pr1.sigma, csfm.esigma, idx,
+                                Xs, T; mtx_sqrt = pe.mtx_sqrt, kwargs...)
+    ex = cross_sectional_expand(csfm.fcb, 1:size(csfm.csr.f, 1), f_pr1.mu, f_pr1.sigma)
+    return lift.sigma, ex.sigma
 end
 """
     stated_compounded_moments(mu::VecNum, sigma::MatNum, k::Number) -> Tuple{VecNum, MatNum}

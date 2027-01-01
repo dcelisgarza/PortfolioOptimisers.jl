@@ -960,6 +960,59 @@ function bounds_returns_estimator(r::VecJRE, lb::AbstractVector)
               DimensionMismatch("`lb` must have one entry per return term:\n`length(lb)` => $(length(lb))\n`length(r)` => $(length(r))"))
     return [bounds_returns_estimator(ri, lbi) for (ri, lbi) in zip(r, lb)]
 end
+function prior_reads(::ArithmeticReturn)
+    return true, false
+end
+function prior_reads(::LogarithmicReturn)
+    return false, true
+end
+function prior_reads(::NoReturn)
+    return false, false
+end
+function prior_reads(rets::VecJRE)
+    return mapreduce(prior_reads, (a, b) -> a .| b,
+                     Iterators.filter(r -> r.settings.rte, rets); init = (false, false))
+end
+"""
+    joint_period_return(ret::JRE_VecJRE, pr::AbstractPriorResult, prj::AbstractPriorResult) -> JRE_VecJRE
+
+Resolve a return estimator against the prior of the quantity that it joins.
+
+`prj` is the answer of [`joint_period_prior`](@ref) for the whole quantity, such as a ratio. A term that an optimisation resolved holds the mean of `pr` over the horizon. When `prj` describes one period, such a term takes the mean of `prj` in its place. Each other mean belongs to the caller, and the term keeps it. A fitted uncertainty set keeps its centre and its period too.
+
+# Arguments
+
+  - `ret`: Return estimator, or a vector of them.
+  - $(arg_dict[:pr])
+  - `prj`: `pr`, or its image over one period.
+
+# Returns
+
+  - `ret'::JRE_VecJRE`: The resolved return estimator, or the vector of them.
+
+# Related
+
+  - [`prior_reads`](@ref)
+  - [`joint_period_prior`](@ref)
+  - [`factory`](@ref)
+"""
+function joint_period_return(ret::AbstractJuMPReturnsEstimator, pr::AbstractPriorResult,
+                             prj::AbstractPriorResult)
+    return factory(prj === pr ? ret : release_moments(ret, pr), prj)
+end
+function joint_period_return(rets::VecJRE, pr::AbstractPriorResult,
+                             prj::AbstractPriorResult)
+    if prj === pr
+        return factory(rets, pr)
+    end
+    return [joint_period_return(ret, pr, prj) for ret in rets]
+end
+function release_moments(ret::AbstractJuMPReturnsEstimator, pr::AbstractPriorResult)
+    return release_moment_slots(ret, pr)
+end
+function holds_moments(ret::AbstractJuMPReturnsEstimator)
+    return holds_moment_slot(ret)
+end
 
 export JuMPReturnsSettings, ArithmeticReturn, LogarithmicReturn, NoReturn,
        bounds_returns_estimator

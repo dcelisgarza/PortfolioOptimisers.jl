@@ -14,6 +14,7 @@ mean_error_block
 slope_scaled_covariance
 horizon_residual_block
 compounded_residual
+posterior_residual
 sloped_loadings
 replaced_idiosyncratic_covariance
 weighted_factor_basis

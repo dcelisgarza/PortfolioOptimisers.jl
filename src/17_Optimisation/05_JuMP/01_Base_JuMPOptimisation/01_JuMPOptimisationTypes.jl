@@ -219,6 +219,8 @@ Abstract supertype for the estimators that write the expected portfolio return i
 
 Two concrete subtypes are the two return definitions of Section 8.1 of [cajas2025](@cite): [`ArithmeticReturn`](@ref), the arithmetic return of its Section 8.1.1, and [`LogarithmicReturn`](@ref), the geometric return of its Section 8.1.2. The third, [`NoReturn`](@ref), writes a return term that is identically zero.
 
+Under a prior with a `horizon`, a return estimator of your own needs a method of [`prior_reads`](@ref). It states whether the estimator reads the moments of the prior, and whether it reads its scenarios.
+
 The arithmetic return is the weighted sum of the expected returns of the assets, on page 81 of [markowitz1952](@cite). The logarithmic return is the expected rate of growth of capital that [kelly1956](@cite) maximises, on pages 919 and 920. The mean of the logarithm of one plus the return of a portfolio is the geometric mean of Chapter 6 of [markowitz1959](@cite), on pages 120 and 121.
 
 # Related

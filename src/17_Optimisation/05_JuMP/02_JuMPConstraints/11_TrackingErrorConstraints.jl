@@ -17,6 +17,8 @@ The method on `tres = nothing` adds no row. A tracking error whose type or norm 
 
 The bound row of each risk-based method divides by the [`bound_scale`](@ref) of its bound, as the row of [`set_risk_upper_bound!`](@ref) does, so a solver resolves a small bound.
 
+A tracked risk that reads the moments and the scenarios of a prior with a horizon takes its moments over one period, with [`joint_period_inputs`](@ref). `err` then bounds a risk over one period.
+
 The collection method iterates over all tracking errors in `tres`.
 
 # Mathematical definition
@@ -209,7 +211,8 @@ function set_tracking_error_constraints!(model::JuMP.Model, i::Integer,
                                                     ProgrammeBlockOwner},
                                          pl::Option{<:PlC_VecPlC}, fees::Option{<:Fees},
                                          args...; prefix::Symbol = Symbol(""), kwargs...)
-    r = resolve_deferred_quantities(tr.r, pr, risk_constraint_solver(opt))
+    r, pr = joint_period_inputs(pr, tr.r)
+    r = resolve_deferred_quantities(r, pr, risk_constraint_solver(opt))
     assert_declared_calibration_resolver(r)
     wb = tr.tr.w
     err = tr.err
@@ -234,7 +237,8 @@ function set_tracking_error_constraints!(model::JuMP.Model, i::Integer,
                                                     ProgrammeBlockOwner},
                                          pl::Option{<:PlC_VecPlC}, fees::Option{<:Fees},
                                          args...; prefix::Symbol = Symbol(""), kwargs...)
-    ri = resolve_deferred_quantities(tr.r, pr, risk_constraint_solver(opt))
+    ri, pr = joint_period_inputs(pr, tr.r)
+    ri = resolve_deferred_quantities(ri, pr, risk_constraint_solver(opt))
     assert_declared_calibration_resolver(ri)
     wb = tr.tr.w
     err = tr.err

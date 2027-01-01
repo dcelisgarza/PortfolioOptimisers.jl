@@ -1019,10 +1019,10 @@ end
                                       sprint(show, MIME"text/plain"(), pe))]
     for (T, names) in (BayesianBlackLittermanPrior =>
                            ["pe", "f_mp", "mp", "views", "sets", "views_conf", "constant", "rf", "tau",
-                            "horizon_lift"],
+                            "horizon_lift", "view_period"],
                        FactorBlackLittermanPrior =>
                            ["pe", "f_mp", "mp", "re", "ve", "rsd", "views", "sets", "views_conf",
-                            "constant", "rf", "tau", "mtx_sqrt", "horizon_lift"])
+                            "constant", "rf", "tau", "mtx_sqrt", "horizon_lift", "view_period"])
         pe = T(; sets = sets, views = views, views_conf = 0.5, tau = 0.05)
         @test printed(pe) == names
         # The name of the rule prints with or without its module.

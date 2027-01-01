@@ -330,7 +330,7 @@ end
 
 Gives the loadings block with the idiosyncratic covariance over the horizon of `pr`.
 
-Compounding is not additive, so the residual part over a horizon is the part of the covariance that vanishes without the one-period residual covariance.
+Compounding is not additive, so the residual part over a horizon is the part of the covariance that vanishes without the one-period residual covariance. For a prior that states a `one_period_sigma`, ``\\mathcal{C}_{h}`` is the map of [`compounded_posterior`](@ref), and [`posterior_residual`](@ref) takes the block out of the new returns alone.
 
 # Mathematical definition
 
@@ -371,7 +371,14 @@ end
 function horizon_residual_block(horizon::Number, pr::AbstractPriorResult,
                                 rr::AbstractLoadingsRegressionResult)
     mu, sigma = one_period_moments(pr)
-    esigma = compounded_residual(rr.esigma, mu, sigma, horizon)
+    process = process_covariance(horizon, pr, sigma)
+    # A posterior holds the error of its mean beside the new returns, and the block is a part
+    # of the new returns alone.
+    esigma = if process === sigma
+        compounded_residual(rr.esigma, mu, sigma, horizon)
+    else
+        posterior_residual(rr.esigma, mu, process, sigma, horizon)
+    end
     return rebuild_struct(rr, (; esigma = esigma))
 end
 """
@@ -414,6 +421,50 @@ end
 function compounded_residual(esigma::MatNum, mu::VecNum, sigma::MatNum, horizon::Number)
     return compounded_covariance(mu, mu, sigma, horizon) -
            compounded_covariance(mu, mu, sigma - esigma, horizon)
+end
+"""
+    posterior_residual(esigma::Nothing, mu::VecNum, process_sigma::MatNum, sigma::MatNum,
+                       horizon::Number) -> Nothing
+    posterior_residual(esigma::VecNum, mu::VecNum, process_sigma::MatNum, sigma::MatNum,
+                       horizon::Number) -> VecNum
+    posterior_residual(esigma::MatNum, mu::VecNum, process_sigma::MatNum, sigma::MatNum,
+                       horizon::Number) -> MatNum
+
+Gives the part of the covariance of a posterior over the horizon that a one-period residual covariance adds.
+
+The residual is a part of the returns that are new in each period. The error of the posterior mean stays as it is when the residual goes.
+
+# Arguments
+
+  - `esigma`: The one-period idiosyncratic variances, the one-period idiosyncratic covariance, or `nothing`.
+  - `mu`: The one-period mean of the assets.
+  - `process_sigma`: The one-period covariance of the new returns, from [`process_covariance`](@ref).
+  - `sigma`: The one-period covariance of the posterior.
+  - `horizon`: The number of periods.
+
+# Returns
+
+  - `esigma::Option{<:VecNum_MatNum}`: The residual part over the horizon, in the form of the input.
+
+# Related
+
+  - [`horizon_residual_block`](@ref)
+  - [`compounded_posterior`](@ref)
+  - [`compounded_residual`](@ref)
+"""
+function posterior_residual(::Nothing, ::VecNum, ::MatNum, ::MatNum, ::Number)
+    return nothing
+end
+function posterior_residual(esigma::VecNum, mu::VecNum, process_sigma::MatNum,
+                            sigma::MatNum, horizon::Number)
+    return LinearAlgebra.diag(posterior_residual(LinearAlgebra.diagm(esigma), mu,
+                                                 process_sigma, sigma, horizon))
+end
+function posterior_residual(esigma::MatNum, mu::VecNum, process_sigma::MatNum,
+                            sigma::MatNum, horizon::Number)
+    _, whole = compounded_posterior(horizon, mu, process_sigma, sigma)
+    _, rest = compounded_posterior(horizon, mu, process_sigma - esigma, sigma - esigma)
+    return whole - rest
 end
 """
     sloped_loadings(j::Nothing, B::MatNum) -> MatNum

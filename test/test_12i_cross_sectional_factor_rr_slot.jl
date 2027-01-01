@@ -129,7 +129,7 @@ end
         @test isa(LowOrderPrior(pr_csfm_reb.X, nothing, pr_csfm_reb.mu, pr_csfm_reb.sigma,
                                 nothing, nothing, nothing, (nothing, nothing), nothing,
                                 nothing, csfm_reb, pr_csfm_reb.f_pr, nothing, nothing,
-                                nothing, nothing), LowOrderPrior)
+                                nothing, nothing, nothing), LowOrderPrior)
     end
 
     @testset "The block invariants still read rr.M" begin

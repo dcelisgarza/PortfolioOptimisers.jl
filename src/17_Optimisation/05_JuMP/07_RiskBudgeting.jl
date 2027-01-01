@@ -1418,6 +1418,8 @@ function optimise_once(rb::RiskBudgeting, rd::Option{<:ReturnsResult} = nothing;
     # `rd`. Both are unchanged when every asset is investable.
     rb, rd = investable_view(rb, rd, attrs.pr, attrs.imsk)
     rb = bind_data_benchmark(rb, rd)
+    own = rb.r
+    rb, attrs = joint_period_head(rb, attrs, rd)
     rb = ucs_risk_measure(rb, rd, attrs.pr)
     model = JuMP.Model()
     JuMP.set_string_names_on_creation(model, str_names)
@@ -1434,8 +1436,12 @@ function optimise_once(rb::RiskBudgeting, rd::Option{<:ReturnsResult} = nothing;
                                                            sol = sol,
                                                            model = ifelse(save, model,
                                                                           nothing)),
-                               r = factory(rb.r, attrs.pr, rb.opt.slv), rbr = rbr,
-                               fb = nothing)
+                               r = factory(joint_period_measure(own, rb.r), attrs.pr,
+                                           rb.opt.slv), rbr = rbr, fb = nothing)
+end
+# A risk budget joins the terms of its risk, and no return.
+function joint_period_objective(::RiskBudgeting)
+    return false
 end
 @pipe_delegates RiskBudgeting opt
 @pipe_route_rkb RiskBudgeting

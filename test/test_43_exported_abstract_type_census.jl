@@ -498,6 +498,7 @@
         :AbstractVarianceEstimator,
         :AbstractVectorEstimatorValueAlgorithm,
         :AbstractVectorToScalarMeasure,
+        :AbstractViewPeriod,
         :AbstractWeightBoundsEstimator,
         :AbstractWeightDeviation,
         :AbstractWeightFinaliser,

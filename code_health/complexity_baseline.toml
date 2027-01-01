@@ -5,7 +5,7 @@
 julia = "1.13.6"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "5a829f4fe3"
+commit = "496e8d49f9"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { cyc = 7, cog = 6, arg = 5, macros = [] }
@@ -294,15 +294,15 @@ commit = "5a829f4fe3"
 "src/09_ConstraintGeneration/10_LotUnitConstraintGeneration.jl" = { cyc = 2, cog = 2, arg = 3, macros = ["@propagatable"] }
 "src/09_ConstraintGeneration/11_ConcentrationLimitGeneration.jl" = { cyc = 4, cog = 3, arg = 4, macros = ["@propagatable"] }
 "src/09_ConstraintGeneration/12_PositionConstraintGeneration.jl" = { cyc = 2, cog = 2, arg = 3, macros = [] }
-"src/10_Prior/01_Base_Prior.jl" = { cyc = 10, cog = 7, arg = 16, macros = ["@forward_properties"] }
+"src/10_Prior/01_Base_Prior.jl" = { cyc = 8, cog = 7, arg = 17, macros = ["@forward_properties"] }
 "src/10_Prior/02_EmpiricalPrior.jl" = { cyc = 4, cog = 4, arg = 8, macros = ["@propagatable"] }
 "src/10_Prior/03_FactorPrior.jl" = { cyc = 9, cog = 14, arg = 15, macros = ["@forward_properties", "@propagatable"] }
 "src/10_Prior/04_HighOrderPrior.jl" = { cyc = 12, cog = 25, arg = 7, macros = ["@forward_properties", "@propagatable"] }
-"src/10_Prior/05_BlackLitterman/01_BlackLittermanViewsGeneration.jl" = { cyc = 9, cog = 16, arg = 6, macros = [] }
+"src/10_Prior/05_BlackLitterman/01_BlackLittermanViewsGeneration.jl" = { cyc = 9, cog = 16, arg = 9, macros = [] }
 "src/10_Prior/05_BlackLitterman/02_BlackLittermanPrior.jl" = { cyc = 8, cog = 11, arg = 10, macros = ["@forward_properties", "@propagatable"] }
-"src/10_Prior/05_BlackLitterman/03_BayesianBlackLittermanPrior.jl" = { cyc = 2, cog = 1, arg = 12, macros = ["@forward_properties", "@propagatable"] }
-"src/10_Prior/05_BlackLitterman/04_FactorBlackLittermanPrior.jl" = { cyc = 7, cog = 11, arg = 18, macros = ["@forward_properties", "@propagatable"] }
-"src/10_Prior/05_BlackLitterman/05_AugmentedBlackLittermanPrior.jl" = { cyc = 8, cog = 11, arg = 18, macros = ["@forward_properties", "@propagatable"] }
+"src/10_Prior/05_BlackLitterman/03_BayesianBlackLittermanPrior.jl" = { cyc = 2, cog = 1, arg = 13, macros = ["@forward_properties", "@propagatable"] }
+"src/10_Prior/05_BlackLitterman/04_FactorBlackLittermanPrior.jl" = { cyc = 10, cog = 15, arg = 19, macros = ["@forward_properties", "@propagatable"] }
+"src/10_Prior/05_BlackLitterman/05_AugmentedBlackLittermanPrior.jl" = { cyc = 8, cog = 11, arg = 19, macros = ["@forward_properties", "@propagatable"] }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/01_EntropyPoolingAlgorithms.jl" = { cyc = 2, cog = 1, arg = 6, macros = [] }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/02_EntropyPoolingMeanViews.jl" = { cyc = 10, cog = 12, arg = 8, macros = [] }
 "src/10_Prior/06_EntropyPooling/01_Base_EntropyPoolingPrior/03_EntropyPoolingViewTypes.jl" = { cyc = 3, cog = 2, arg = 7, macros = [] }
@@ -332,6 +332,7 @@ commit = "5a829f4fe3"
 "src/10_Prior/19_PriorScenarios_a.jl" = { cyc = 10, cog = 7, arg = 10, macros = [] }
 "src/10_Prior/19_PriorScenarios_b.jl" = { cyc = 10, cog = 13, arg = 7, macros = [] }
 "src/10_Prior/20_PriorReturnsSource.jl" = { cyc = 6, cog = 7, arg = 7, macros = [] }
+"src/10_Prior/21_HorizonComoments.jl" = { cyc = 4, cog = 6, arg = 8, macros = [] }
 "src/11_UncertaintySets/01_Base_UncertaintySets.jl" = { cyc = 3, cog = 3, arg = 7, macros = [] }
 "src/11_UncertaintySets/02_DeltaUncertaintySets.jl" = { cyc = 1, cog = 1, arg = 5, macros = [] }
 "src/11_UncertaintySets/03_NormalUncertaintySets.jl" = { cyc = 4, cog = 5, arg = 10, macros = [] }
@@ -378,7 +379,7 @@ commit = "5a829f4fe3"
 "src/16_RiskMeasures/22_NonOptimisationRiskMeasures.jl" = { cyc = 3, cog = 2, arg = 5, macros = ["@propagatable"] }
 "src/16_RiskMeasures/23_AdjustRiskContributions.jl" = { cyc = 3, cog = 3, arg = 4, macros = [] }
 "src/16_RiskMeasures/24_ExpectedRisk.jl" = { cyc = 3, cog = 4, arg = 10, macros = [] }
-"src/16_RiskMeasures/25_RiskMeasureTools.jl" = { cyc = 2, cog = 2, arg = 3, macros = [] }
+"src/16_RiskMeasures/25_RiskMeasureTools.jl" = { cyc = 5, cog = 6, arg = 5, macros = [] }
 "src/16_RiskMeasures/26_WorstCaseDistribution.jl" = { cyc = 3, cog = 3, arg = 7, macros = [] }
 "src/17_Optimisation/01_Base_Optimisation/01_OptimisationTypes.jl" = { cyc = 4, cog = 3, arg = 4, macros = [] }
 "src/17_Optimisation/01_Base_Optimisation/02_PipeRouting.jl" = { cyc = 4, cog = 7, arg = 3, macros = [] }
@@ -434,7 +435,7 @@ commit = "5a829f4fe3"
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/15_ConcentrationConstraints.jl" = { cyc = 2, cog = 2, arg = 2, macros = [] }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/16_BigMConstant.jl" = { cyc = 5, cog = 7, arg = 5, macros = [] }
 "src/17_Optimisation/05_JuMP/03_JuMPOptimiser_a.jl" = { cyc = 6, cog = 5, arg = 13, macros = ["@forward_properties"] }
-"src/17_Optimisation/05_JuMP/03_JuMPOptimiser_b.jl" = { cyc = 6, cog = 5, arg = 9, macros = [] }
+"src/17_Optimisation/05_JuMP/03_JuMPOptimiser_b.jl" = { cyc = 10, cog = 11, arg = 9, macros = [] }
 "src/17_Optimisation/05_JuMP/04_MeanRisk.jl" = { cyc = 5, cog = 5, arg = 7, macros = ["@forward_properties", "@pipe_delegates", "@pipe_route_sigma_ucs", "@propagatable"] }
 "src/17_Optimisation/05_JuMP/05_FactorRiskContribution.jl" = { cyc = 4, cog = 4, arg = 9, macros = ["@forward_properties", "@pipe_delegates", "@pipe_route_sigma_ucs", "@propagatable"] }
 "src/17_Optimisation/05_JuMP/06_NearOptimalCentering_a.jl" = { cyc = 12, cog = 12, arg = 16, macros = ["@forward_properties", "@propagatable"] }

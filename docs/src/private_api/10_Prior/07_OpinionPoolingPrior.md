@@ -22,6 +22,7 @@ PortfolioOptimisers.opinion_pin_weights
 PortfolioOptimisers.leaves_remainder
 PortfolioOptimisers.pool_probability_factory
 PortfolioOptimisers.opinion_pooling_cache
+PortfolioOptimisers.assert_pool_cache
 PortfolioOptimisers.opinion_pooling_scenarios
 PortfolioOptimisers.show_fields(::OpinionPoolingPrior)
 ```
