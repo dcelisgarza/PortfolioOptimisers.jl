@@ -1,5 +1,5 @@
 ```@meta
-Description = "Normal Uncertainty Sets, private API of PortfolioOptimisers.jl: commutation_matrix, choose_scaling_parameter, normal_sigma_scaling, normal_mu_error_sample, …"
+Description = "Normal Uncertainty Sets, private API of PortfolioOptimisers.jl: commutation_matrix, choose_scaling_parameter, horizon_mean_slope, mean_error_scale, …"
 ```
 
 # Normal Uncertainty Sets: private API
@@ -7,6 +7,8 @@ Description = "Normal Uncertainty Sets, private API of PortfolioOptimisers.jl: c
 ```@docs
 commutation_matrix
 choose_scaling_parameter(ue::NormalUncertaintySet, pr::AbstractPriorResult, k::Integer)
+horizon_mean_slope
+mean_error_scale
 normal_sigma_scaling
 normal_mu_error_sample
 normal_sigma_error_sample

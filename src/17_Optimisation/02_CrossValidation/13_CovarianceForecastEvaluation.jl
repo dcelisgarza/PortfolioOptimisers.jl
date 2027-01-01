@@ -428,7 +428,7 @@ Read the location that the `sigma` of a prior is about, from the estimator and t
 The rule is the same for every family. The location is the `mu` that the prior would publish if its mean estimator were the centring estimator of its covariance estimator. Only a family that takes its two moments from two independent estimators, or that lifts the moments of such a prior, answers something other than `pr.mu`:
 
   - [`EmpiricalPrior`](@ref) answers [`forecast_location`](@ref) of its `ce` over the rows that `ce` saw. The horizon arm fits `ce` on the log-returns, so it maps that log location through the map that `mu` takes, ``c_i = \\exp(h c_{\\log, i} + \\tfrac{1}{2} h \\sigma_{\\log, ii}) - 1``. It reads ``h \\sigma_{\\log, ii} = \\log(1 + \\sigma_{ii} / (\\mu_i + 1)^2)`` back off the published pair. Its `NaN` estimate, see [`prices_no_asset`](@ref), answers `pr.mu`, because the fit of `ce` that it stands for can raise over those rows, as over observation weights with no entry above zero.
-  - [`FactorPrior`](@ref) answers the lift of the location of its factor prior, ``\\mathbf{M} \\boldsymbol{c}_f + \\boldsymbol{b}``, which it writes as ``\\boldsymbol{\\mu} + \\mathbf{M} (\\boldsymbol{c}_f - \\boldsymbol{\\mu}_f)``. Its `NaN` estimate, see [`factor_no_asset_prior`](@ref), holds no factor block, and answers `pr.mu`.
+  - [`FactorPrior`](@ref) answers the lift of the location of its factor prior, ``\\mathbf{M} \\boldsymbol{c}_f + \\boldsymbol{b}``, which it writes as ``\\boldsymbol{\\mu} + \\mathbf{M} (\\boldsymbol{c}_f - \\boldsymbol{\\mu}_f)``. With a `horizon`, the shift is over the period that `horizon_lift` states, see [`factor_shifted_mean`](@ref). Its `NaN` estimate, see [`factor_no_asset_prior`](@ref), holds no factor block, and answers `pr.mu`.
   - [`HighOrderPriorEstimator`](@ref) and [`HighOrderFactorPriorEstimator`](@ref) answer the location of the prior that they wrap, because they publish its `mu` and `sigma` unchanged.
   - Every other family answers `pr.mu`. The Black–Litterman and entropy pooling families and [`OpinionPoolingPrior`](@ref) form `sigma` about their posterior or pooled `mu`. [`CrossSectionalFactorPrior`](@ref) and [`LowDimensionEnsemblePrior`](@ref) publish a forecast of the next return as `mu`.
 
@@ -501,7 +501,11 @@ function prior_forecast_location(pe::FactorPrior, pr::AbstractPriorResult, ::Mat
     end
     c = prior_forecast_location(pe.pe, f_pr, F, nothing, nothing;
                                 robust_fit_keywords(robust_fits)...)
-    return c === f_pr.mu ? pr.mu : pr.mu + pr.rr.M * (c - f_pr.mu)
+    return if c === f_pr.mu
+        pr.mu
+    else
+        factor_shifted_mean(pe.horizon_lift, pr.horizon, pr.mu, pr.rr.M, f_pr.mu, c)
+    end
 end
 function prior_forecast_location(pe::Union{HighOrderPriorEstimator,
                                            HighOrderFactorPriorEstimator},

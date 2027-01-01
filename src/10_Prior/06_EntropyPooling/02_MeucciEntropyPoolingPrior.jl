@@ -15,6 +15,8 @@ Use [`EntropyPoolingPrior`](@ref) when a tail view at a level below one must be 
 
 The comparison operators that a view accepts depend on the moment that it constrains. `var_views` takes `==` and `>=`. `cvar_views` takes only `==` at a level below one. Every other view family takes `==`, `>=` and `<=`. An unsupported operator raises a `Meta.ParseError` that names the operators that the view accepts.
 
+Each view describes one period, as the scenarios do, also when `pe` states a `horizon`. A `prior(...)` reference reads the one-period image of the moments. The posterior moments compound to the horizon.
+
 A skewness, kurtosis or correlation view divides by the variance of an asset. A staged algorithm holds that variance at its value from the stage before. Both read the variance from the diagonal of the `sigma` that `pe` fits, but the rows state the uncorrected moment of the scenarios. The default covariance estimator is corrected. So under [`H1_EntropyPooling`](@ref) or [`H2_EntropyPooling`](@ref), a skewness or kurtosis view moves the variance of the scenarios up by the correction factor of the stage before. To hold the uncorrected variance and divide by it, give `pe` an uncorrected covariance estimator, as [`EntropyPoolingPrior`](@ref) shows.
 
 A `prior(...)` reference in a skewness or kurtosis view reads the sample statistic under the observation weights of the prior of the stage. A view can apply a function to prior values, such as `A == sqrt(prior(A))`, as [`EntropyPoolingPrior`](@ref) states.
@@ -1167,12 +1169,13 @@ function ep_prior(alg::StagedEP, pe::MeucciEntropyPoolingPrior, X::MatNum,
     # duplicate of `w` at five of six producers in the first place.
     # The refit reads `w1` through its estimators, so its `eoc` is the count of the moments
     # under `w1`.
-    (; X, o_X, mu, sigma, chol, eoc, rr, f_pr, ss_gaps) = pr
+    (; X, o_X, mu, sigma, chol, eoc, rr, f_pr, ss_gaps, horizon) = pr
     ens = exp(StatsBase.entropy(w1))
     kld = StatsBase.kldivergence(w1, w0)
     return LowOrderPrior(; X = X, o_X = o_X, mu = mu, sigma = sigma, chol = chol, w = w1,
                          ens = ens, eoc = eoc, kld = kld, rr = rr, f_pr = f_pr,
-                         ss_gaps = ss_gaps, pc = opinion_pooling_cache(pr))
+                         ss_gaps = ss_gaps, pc = opinion_pooling_cache(pr),
+                         horizon = horizon)
 end
 """
     ep_prior(alg::H0_EntropyPooling, pe::MeucciEntropyPoolingPrior, X::MatNum,
@@ -1333,12 +1336,13 @@ function ep_prior(alg::H0_EntropyPooling, pe::MeucciEntropyPoolingPrior, X::MatN
     # duplicate of `w` at five of six producers in the first place.
     # The refit reads `w1` through its estimators, so its `eoc` is the count of the moments
     # under `w1`.
-    (; X, o_X, mu, sigma, chol, eoc, rr, f_pr, ss_gaps) = pr
+    (; X, o_X, mu, sigma, chol, eoc, rr, f_pr, ss_gaps, horizon) = pr
     ens = exp(StatsBase.entropy(w1))
     kld = StatsBase.kldivergence(w1, w0)
     return LowOrderPrior(; X = X, o_X = o_X, mu = mu, sigma = sigma, chol = chol, w = w1,
                          ens = ens, eoc = eoc, kld = kld, rr = rr, f_pr = f_pr,
-                         ss_gaps = ss_gaps, pc = opinion_pooling_cache(pr))
+                         ss_gaps = ss_gaps, pc = opinion_pooling_cache(pr),
+                         horizon = horizon)
 end
 
 function factor_residual_config(pe::MeucciEntropyPoolingPrior)

@@ -27,6 +27,20 @@ struct DeclaresWithoutResolving{T}
 end
 PortfolioOptimisers.deferred_slots(x::DeclaresWithoutResolving) = (; mu = x.mu)
 
+# A measure of a user that tags a deferrable slot with `@pprop` and writes no `factory`. Each
+# measure of the library with such a slot writes its own, so this probe is the one reader of
+# the selection that the macro generates for it.
+PortfolioOptimisers.@propagatable struct TaggedSlotProbe{T1} <: PO.AbstractAlgorithm
+    @pprop mu::T1
+end
+TaggedSlotProbe(; mu = nothing) = TaggedSlotProbe(mu)
+PortfolioOptimisers.deferred_slots(x::TaggedSlotProbe) = (; mu = x.mu)
+function PortfolioOptimisers.resolve_deferred_quantities(x::TaggedSlotProbe,
+                                                         pr::PO.AbstractPriorResult,
+                                                         ::Any = nothing)
+    return TaggedSlotProbe(; mu = PO.resolve_slot(x.mu, :mu, pr))
+end
+
 @testset "Deferred Quantity: the slot aliases" begin
     # The dynamic half answers "is this slot deferred?" for all four quantity families and
     # for a prior estimator, which computes every quantity at once.
@@ -174,6 +188,21 @@ end
     # field resolves. A bare measure keeps median-centring inside an optimiser.
     @test factory(MedianAbsoluteDeviation(), pr).mu === MedianCentring()
     @test factory(MedianAbsoluteDeviation(; mu = MeanCentring()), pr).mu === MeanCentring()
+end
+
+@testset "Deferred Quantity: a tagged slot keeps its method until the resolution" begin
+    rng = StableRNG(987654321)
+    X = randn(rng, 200, 5)
+    pr = prior(EmpiricalPrior(), X)
+    me = MedianExpectedReturns()
+    mu = vec(mean(me, X))
+
+    # The prior fills the slot before the resolution runs. It must not fill a slot that states
+    # a method, or the answer is the mean of the prior and not the one the caller asked for.
+    @test factory(TaggedSlotProbe(; mu = me), pr).mu ≈ mu
+    @test !isapprox(mu, pr.mu)
+    @test factory(TaggedSlotProbe(), pr).mu === pr.mu
+    @test factory(TaggedSlotProbe(; mu = mu), pr).mu === mu
 end
 
 @testset "Deferred Quantity: `sigma` binds `chol`" begin

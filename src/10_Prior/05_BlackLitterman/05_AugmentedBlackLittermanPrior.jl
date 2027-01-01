@@ -28,7 +28,7 @@ The augmented prior moments stack the asset prior and the factor prior:
 
 The left prior mean stacks the two wrapped means, and the estimator uses it when `pe.l === nothing`. The right prior mean is the equilibrium mean that `pe.l` selects. It adds two levels that the wrapped means contain already: the intercept ``\\boldsymbol{b}`` on the asset half, and the risk-free rate. Both levels must be in ``\\boldsymbol{\\mu}_{aug}`` before the update, because the update blends this mean against ``\\boldsymbol{q}_{aug}`` through the residual ``\\boldsymbol{q}_{aug} - \\mathbf{P}_{aug}\\boldsymbol{\\mu}_{aug}``.
 
-The off-diagonal blocks are the cross-covariance of the factor model, ``\\mathrm{cov}(\\mathbf{X}, \\mathbf{F}) = \\mathbf{M}\\boldsymbol{\\Sigma}_f``. The estimator builds them from the **factor** covariance, not from the asset covariance. So they hold only factor variance, but the first diagonal block holds factor *and* residual variance. This difference opens the gap of the second warning below.
+The off-diagonal blocks are the cross-covariance of the factor model, ``\\mathrm{cov}(\\mathbf{X}, \\mathbf{F}) = \\mathbf{M}\\boldsymbol{\\Sigma}_f``. When the two priors have a horizon, the block and the intercept meet the moments over the period that `horizon_lift` states, see [`AbstractHorizonLift`](@ref). The estimator builds them from the **factor** covariance, not from the asset covariance. So they hold only factor variance, but the first diagonal block holds factor *and* residual variance. This difference opens the gap of the second warning below.
 
 The estimator stacks the views block-diagonally, each set over its own axis:
 
@@ -106,6 +106,7 @@ $(DocStringExtensions.FIELDS)
         rf::TD{<:Number} = 0.0,
         l::Option{<:Number} = nothing,
         tau::TD_Option{<:Number} = nothing,
+        horizon_lift::AbstractHorizonLift = CompoundedHorizonLift(),
         cache::Option{<:AbstractPartialFitState} = nothing,
         x_src::Option{<:AbstractReturnsSource} = nothing
     ) -> AugmentedBlackLittermanPrior
@@ -279,6 +280,7 @@ AugmentedBlackLittermanPrior
             rf ┼ Float64: 0.0
              l ┼ nothing
            tau ┼ nothing
+  horizon_lift ┼ CompoundedHorizonLift()
          x_src ┴ nothing
 ```
 
@@ -367,6 +369,10 @@ This prior has no exact incremental recursion, and it takes the online step by a
     """
     tau
     """
+    $(field_dict[:horizon_lift])
+    """
+    horizon_lift
+    """
     $(field_dict[:pfcache])
     """
     @fprop @vprop cache
@@ -386,6 +392,7 @@ This prior has no exact incremental recursion, and it takes the online step by a
                                           f_constant::AbstractConstantViewRule,
                                           w::Option{<:VecNum}, rf::TD{<:Number},
                                           l::Option{<:Number}, tau::TD_Option{<:Number},
+                                          horizon_lift::AbstractHorizonLift,
                                           cache::Option{<:AbstractPartialFitState},
                                           x_src::Option{<:AbstractReturnsSource})
         assert_returns_source(x_src, DATA_RETURNS_SOURCES, :AugmentedBlackLittermanPrior)
@@ -404,25 +411,16 @@ This prior has no exact incremental recursion, and it takes the online step by a
         assert_time_dependent_substitution(AugmentedBlackLittermanPrior,
                                            (; a_pe, f_pe, mp, re, a_views, f_views, sets,
                                             a_views_conf, f_views_conf, a_constant,
-                                            f_constant, w, rf, l, tau, cache, x_src),
+                                            f_constant, w, rf, l, tau, horizon_lift, cache,
+                                            x_src),
                                            time_dependent_field_defaults(AugmentedBlackLittermanPrior))
         return new{typeof(a_pe), typeof(f_pe), typeof(mp), typeof(re), typeof(a_views),
                    typeof(f_views), typeof(sets), typeof(a_views_conf),
                    typeof(f_views_conf), typeof(a_constant), typeof(f_constant), typeof(w),
-                   typeof(rf), typeof(l), typeof(tau), typeof(cache), typeof(x_src)}(a_pe,
-                                                                                     f_pe,
-                                                                                     mp, re,
-                                                                                     a_views,
-                                                                                     f_views,
-                                                                                     sets,
-                                                                                     a_views_conf,
-                                                                                     f_views_conf,
-                                                                                     a_constant,
-                                                                                     f_constant,
-                                                                                     w, rf,
-                                                                                     l, tau,
-                                                                                     cache,
-                                                                                     x_src)
+                   typeof(rf), typeof(l), typeof(tau), typeof(horizon_lift), typeof(cache),
+                   typeof(x_src)}(a_pe, f_pe, mp, re, a_views, f_views, sets, a_views_conf,
+                                  f_views_conf, a_constant, f_constant, w, rf, l, tau,
+                                  horizon_lift, cache, x_src)
     end
 end
 function AugmentedBlackLittermanPrior(;
@@ -439,11 +437,12 @@ function AugmentedBlackLittermanPrior(;
                                       w::Option{<:VecNum} = nothing, rf::TD{<:Number} = 0.0,
                                       l::Option{<:Number} = nothing,
                                       tau::TD_Option{<:Number} = nothing,
+                                      horizon_lift::AbstractHorizonLift = CompoundedHorizonLift(),
                                       cache::Option{<:AbstractPartialFitState} = nothing,
                                       x_src::Option{<:AbstractReturnsSource} = nothing)::AugmentedBlackLittermanPrior
     return AugmentedBlackLittermanPrior(a_pe, f_pe, mp, re, a_views, f_views, sets,
                                         a_views_conf, f_views_conf, a_constant, f_constant,
-                                        w, rf, l, tau, cache, x_src)
+                                        w, rf, l, tau, horizon_lift, cache, x_src)
 end
 function time_dependent_field_defaults(::Type{<:AugmentedBlackLittermanPrior})::NamedTuple
     return (; a_views = NoDefault(), f_views = NoDefault(), sets = NoDefault(), rf = 0.0)
@@ -461,7 +460,7 @@ The state in `cache` changes at each step of an incremental fit, and it is not p
 
 # Returns
 
-  - `fields::Tuple`: The field names to render, which is `(:a_pe, :f_pe, :mp, :re, :a_views, :f_views, :sets, :a_views_conf, :f_views_conf, :a_constant, :f_constant, :w, :rf, :l, :tau, :x_src)`.
+  - `fields::Tuple`: The field names to render, which is `(:a_pe, :f_pe, :mp, :re, :a_views, :f_views, :sets, :a_views_conf, :f_views_conf, :a_constant, :f_constant, :w, :rf, :l, :tau, :horizon_lift, :x_src)`.
 
 # Related
 
@@ -471,7 +470,7 @@ The state in `cache` changes at each step of an incremental fit, and it is not p
 """
 function show_fields(::AugmentedBlackLittermanPrior)
     return (:a_pe, :f_pe, :mp, :re, :a_views, :f_views, :sets, :a_views_conf, :f_views_conf,
-            :a_constant, :f_constant, :w, :rf, :l, :tau, :x_src)
+            :a_constant, :f_constant, :w, :rf, :l, :tau, :horizon_lift, :x_src)
 end
 # Expose `:me`, `:ce` from the asset prior `a_pe` and (renamed) `:f_me`, `:f_ce` from the
 # factor prior `f_pe` for transparent access (see [`@forward_properties`](@ref)).
@@ -484,7 +483,8 @@ end
     joint_constant_view_update(pe::AugmentedBlackLittermanPrior,
                                a_blp::Option{<:BlackLittermanViewSystem},
                                f_blp::Option{<:BlackLittermanViewSystem}, mu::VecNum,
-                               a_sigma::MatNum, f_sigma::MatNum, M::MatNum;
+                               a_sigma::MatNum, f_sigma::MatNum, M::MatNum,
+                               horizon::Option{<:Number} = nothing;
                                a_msk::Option{<:BitVector} = nothing,
                                f_msk::Option{<:BitVector} = nothing, strict::Bool = false)
         -> Tuple
@@ -516,6 +516,7 @@ Where:
   - `a_sigma`: The prior covariance of the assets.
   - `f_sigma`: The prior covariance of the factors.
   - `M`: The loadings of the assets on the factors.
+  - `horizon`: The horizon of the two priors, or `nothing`. The change of a factor mean reaches the assets over the period that `pe.horizon_lift` states, see [`factor_shifted_mean`](@ref).
   - `a_msk`: `true` at each asset of the whole axis that `mu` holds, or `nothing` when `mu` holds them all.
   - `f_msk`: The same mask over the factors.
   - $(arg_dict[:strict])
@@ -533,7 +534,8 @@ Where:
 function joint_constant_view_update(pe::AugmentedBlackLittermanPrior,
                                     a_blp::Option{<:BlackLittermanViewSystem},
                                     f_blp::Option{<:BlackLittermanViewSystem}, mu::VecNum,
-                                    a_sigma::MatNum, f_sigma::MatNum, M::MatNum;
+                                    a_sigma::MatNum, f_sigma::MatNum, M::MatNum,
+                                    horizon::Option{<:Number} = nothing;
                                     a_msk::Option{<:BitVector} = nothing,
                                     f_msk::Option{<:BitVector} = nothing,
                                     strict::Bool = false)
@@ -545,8 +547,9 @@ function joint_constant_view_update(pe::AugmentedBlackLittermanPrior,
     f_mu = mu[(N + 1):end]
     f_blp, new_f_mu = constant_view_update(f_mv, f_blp, f_mu, pe.f_constant, pe.sets,
                                            :tfkey; msk = f_msk, strict = strict)
-    a_blp, a_mu = constant_view_update(a_mv, a_blp, view(mu, 1:N) + M * (new_f_mu - f_mu),
-                                       pe.a_constant, pe.sets; msk = a_msk, strict = strict)
+    a_mu = factor_shifted_mean(pe.horizon_lift, horizon, view(mu, 1:N), M, f_mu, new_f_mu)
+    a_blp, a_mu = constant_view_update(a_mv, a_blp, a_mu, pe.a_constant, pe.sets;
+                                       msk = a_msk, strict = strict)
     return a_blp, f_blp, vcat(a_mu, new_f_mu)
 end
 """
@@ -576,6 +579,8 @@ When `pe.tau` is `nothing`, the blending parameter is `1/T`, where `T` is the sm
   - `dims in (1, 2)`.
   - If `pe.a_views` is a [`LinearConstraintEstimator`](@ref), `length(pe.sets.dict[pe.sets.xkey]) == size(X, 2)`.
   - If `pe.f_views` is a [`LinearConstraintEstimator`](@ref), `haskey(pe.sets.dict, pe.sets.tfkey)` and `length(pe.sets.dict[pe.sets.tfkey]) == size(F, 2)`, both through [`factor_universe`](@ref).
+  - `pe.a_pe` and `pe.f_pe` state the same `horizon`. Raises an `ArgumentError` otherwise, because the joint covariance of two horizons describes neither.
+  - With a `horizon`, the rules of [`compounded_covariance`](@ref) on the prior moments. The [`SingularFitError`](@ref) reaches the caller, and a solve of [`optimise`](@ref) runs its fallback chain.
 
 `pe.w` has no named check. When `pe.l` is set, a `pe.w` with a length other than `size(X, 2)` raises a bare `DimensionMismatch` from the product in [`equilibrium_mu`](@ref). When `pe.l` is `nothing`, no step reads `pe.w`.
 
@@ -593,8 +598,8 @@ When `pe.tau` is `nothing`, the blending parameter is `1/T`, where `T` is the sm
  6. Reduce `X` at the Investable Mask of `a_prior` from [`investable_mask`](@ref), with [`reduce_columns`](@ref). Regress it on `F` under `pe.re` with [`factor_determined_fit`](@ref), on the same mask. The results are `rr` and the reconstructed returns `posterior_X`, at the assets whose moments the factor moments determine. When the regression cannot fit the window, or when it determines no asset, return the `NaN` estimate of step 5. An asset that it does not determine leaves the asset side too: `a_prior` states `NaN` in `mu` for it.
  7. Find the Investable Mask and the reduced universe of the asset views with [`investable_views`](@ref). A view that names an asset of step 6 is dropped. Refuse a precomputed asset view matrix over a universe with gaps, with [`assert_bl_precomputed_universe`](@ref). View `a_prior` at the mask with [`investable_prior`](@ref). From this step on, `N` is the reduced count of assets. Cut the factor moments of `f_prior`, the loadings and the columns of `F` to the ready factors of [`ready_factor_mask`](@ref), and let `K` be their count.
  8. Make the asset views with [`bl_preroll`](@ref) at the default `:xkey`, over the reduced asset prior covariance. Make the factor views at `:tfkey` with [`bl_ready_preroll`](@ref), over the factor prior covariance. It drops a view that reads a factor that is not ready. It records the drop in the list of the factor drops, and not in the Departure Ledger of the asset views. Either half can lose all its rows. [`bl_view_block`](@ref) then gives that half no row, and the stack stays, because the other half still conditions the joint posterior. A *departure* can empty only the asset half, because a factor axis holds no asset name. When **both** halves are empty, no view is left, and step 12 takes the joint prior.
- 9. Build ``\\boldsymbol{\\Sigma}_{aug}``. Its off-diagonal blocks are the cross-covariance ``\\mathbf{M}\\boldsymbol{\\Sigma}_f`` of the factor model and its transpose.
-10. Put the stacked prior mean on the total-return scale of the views. The result is `aug_prior_mu`. When `pe.l` is `nothing`, it stacks the wrapped means, which are on that scale already. When `pe.l` is set, it is the equilibrium mean of [`equilibrium_mu`](@ref), plus `pe.rf` from [`apply_rf`](@ref), plus `rr.b` on the asset half. The equilibrium mean is a risk premium, and it reads `pe.w` sliced to the reduced axis by [`investable_weights_view`](@ref).
+ 9. Build ``\\boldsymbol{\\Sigma}_{aug}`` with [`joint_prior_covariance`](@ref). Its off-diagonal blocks are the cross-covariance ``\\mathbf{M}\\boldsymbol{\\Sigma}_f`` of the factor model and its transpose, at the horizon of the two priors.
+10. Put the stacked prior mean on the total-return scale of the views. The result is `aug_prior_mu`. When `pe.l` is `nothing`, it stacks the wrapped means, which are on that scale already. When `pe.l` is set, it is the equilibrium mean of [`equilibrium_mu`](@ref), plus `pe.rf` from [`apply_rf`](@ref), plus `rr.b` on the asset half through [`shifted_mean`](@ref). The equilibrium mean is a risk premium, and it reads `pe.w` sliced to the reduced axis by [`investable_weights_view`](@ref).
 11. Move the views on constants alone into `aug_prior_mu` with [`joint_constant_view_update`](@ref). Stack ``\\mathbf{P}_{aug}`` of the other views block-diagonally, and stack ``\\boldsymbol{q}_{aug}`` and ``\\boldsymbol{\\Omega}_{aug}`` to match. The asset rows are above the factor rows.
 12. Run the master equations with [`vanilla_posteriors`](@ref) over the augmented space. The result is the augmented posterior pair. When **neither** half has a view row left, [`vanilla_posteriors`](@ref) gives back the joint prior. The master equations with an empty ``\\mathbf{P}_{aug}`` add ``\\tau\\boldsymbol{\\Sigma}_{aug}``, and that makes the joint covariance wider with no view to cause it.
 13. Process the augmented posterior covariance in place with [`sample_matrix_processing!`](@ref) under `pe.mp`. It reads `posterior_X` beside the columns of `F` at the ready factors, and the smaller of the counts of the two prior covariances.
@@ -653,6 +658,9 @@ function prior(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
     # posterior determines no asset, and the result is the `NaN` estimate (#2587). The
     # master equations would raise a LAPACK error over it. A factor prior that prices some
     # factors determines the assets that load on them alone (#2598).
+    horizon = a_prior.horizon
+    @argcheck(isequal(horizon, f_prior.horizon),
+              ArgumentError("`a_pe` states moments at the horizon $(horizon) and `f_pe` at the horizon $(f_prior.horizon), so their joint covariance describes no horizon. Give both priors the same `horizon`, or none"))
     nan = convert(eltype(a_prior.mu), NaN)
     Na = length(a_prior.mu)
     @return_no_asset_estimate(f_prior,
@@ -722,8 +730,10 @@ function prior(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
     # states the rule and this restates it, which is the one place in the family it is
     # written twice.
     tau = isnothing(pe.tau) ? inv(T) : pe.tau
-    aug_prior_sigma = hcat(vcat(a_prior_sigma, f_prior_sigma * transpose(M)),
-                           vcat(M * f_prior_sigma, f_prior_sigma))
+    # The loadings describe one period, so the cross-covariance of two priors at a horizon
+    # compounds as `pe.horizon_lift` states it.
+    k = one_period_exponent(pe.horizon_lift, horizon)
+    aug_prior_sigma = joint_prior_covariance(k, vapr, rf_prior, M)
     # `pe.l` replaces the two priors' own means with one equilibrium mean implied by the asset
     # weights `pe.w`. The expression and its equal-weight fallback belong to
     # [`equilibrium_mu`](@ref).
@@ -746,11 +756,16 @@ function prior(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
     # `pe.w` is per-asset configuration written against the caller's full universe, so it is
     # sliced to the axis the stack now sits on. Without that it meets a narrower stack and
     # the product raises a bare `DimensionMismatch` that names no asset.
+    #
+    # At a horizon, the intercept describes one period, so it reaches the equilibrium mean over
+    # the period that `pe.horizon_lift` states.
     aug_prior_mu = if !isnothing(pe.l)
-        apply_rf(pe.rf,
-                 equilibrium_mu(pe.l, vcat(a_prior_sigma, f_prior_sigma * transpose(M)),
-                                investable_weights_view(imsk, pe.w))) .+
-        vcat(b, zeros(dt, size(Fr, 2)))
+        eq_mu = apply_rf(pe.rf,
+                         equilibrium_mu(pe.l, view(aug_prior_sigma, :, 1:N),
+                                        investable_weights_view(imsk, pe.w)))
+        vcat(shifted_mean(k, horizon, view(eq_mu, 1:N),
+                          lift_residual(pe.horizon_lift, horizon, b)),
+             view(eq_mu, (N + 1):length(eq_mu)))
     else
         vcat(a_prior_mu, f_prior_mu)
     end
@@ -758,8 +773,9 @@ function prior(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
     # mean before the stack of the other views (#2973).
     a_blp, f_blp, aug_prior_mu = joint_constant_view_update(pe, a_result, f_result,
                                                             aug_prior_mu, a_prior_sigma,
-                                                            f_prior_sigma, M; a_msk = imsk,
-                                                            f_msk = rdy, strict = strict)
+                                                            f_prior_sigma, M, horizon;
+                                                            a_msk = imsk, f_msk = rdy,
+                                                            strict = strict)
     P, Q, a_omega = bl_view_block(a_blp, N, dt)
     f_P, f_Q, f_omega = bl_view_block(f_blp, size(f_prior_sigma, 1), dt)
     aug_P = hcat(vcat(P, zeros(size(f_P, 1), size(P, 2))),
@@ -834,7 +850,57 @@ function prior(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
                          sigma = expand_moment(posterior_sigma, imsk), w = a_kept.w,
                          ens = a_kept.ens, eoc = a_kept.eoc, kld = a_kept.kld,
                          ow = a_kept.ow, rr = expand_regression(rr, imsk), f_pr = f_pr,
-                         pc = opinion_pooling_cache(a_kept))
+                         pc = opinion_pooling_cache(a_kept), horizon = horizon)
+end
+"""
+    joint_prior_covariance(k::Nothing, a_pr::AbstractPriorResult, f_pr::AbstractPriorResult,
+                           M::MatNum) -> MatNum
+    joint_prior_covariance(k::Number, a_pr::AbstractPriorResult, f_pr::AbstractPriorResult,
+                           M::MatNum) -> MatNum
+
+Stacks the covariances of the asset prior and the factor prior of an [`AugmentedBlackLittermanPrior`](@ref) into one joint covariance, the assets above the factors.
+
+The two diagonal blocks are the covariances of the two priors. The factor model gives the block between them, which [`factor_asset_covariance`](@ref) takes to the horizon of the priors.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\boldsymbol{\\Sigma}_{aug} &= \\begin{pmatrix} \\boldsymbol{\\Sigma}_a & \\mathbf{C}^\\intercal \\\\ \\mathbf{C} & \\boldsymbol{\\Sigma}_f \\end{pmatrix}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\boldsymbol{\\Sigma}_a``, ``\\boldsymbol{\\Sigma}_f``: Covariances of the asset prior and of the factor prior.
+  - ``\\mathbf{C}``: Covariance of the factors and the assets. It is ``\\boldsymbol{\\Sigma}_f \\mathbf{M}^\\intercal`` over one period, with the loadings ``\\mathbf{M}``.
+
+# Arguments
+
+  - `k`: The exponent of [`one_period_exponent`](@ref), or `nothing`.
+  - `a_pr`: The asset prior result, at the investable assets.
+  - `f_pr`: The factor prior result, at the ready factors.
+  - `M`: The loadings of these assets on these factors.
+
+# Returns
+
+  - `sigma::MatNum`: The joint covariance.
+
+# Related
+
+  - [`AugmentedBlackLittermanPrior`](@ref)
+  - [`factor_asset_covariance`](@ref)
+"""
+function joint_prior_covariance(::Nothing, a_pr::AbstractPriorResult,
+                                f_pr::AbstractPriorResult, M::MatNum)
+    return hcat(vcat(a_pr.sigma, f_pr.sigma * transpose(M)),
+                vcat(M * f_pr.sigma, f_pr.sigma))
+end
+function joint_prior_covariance(k::Number, a_pr::AbstractPriorResult,
+                                f_pr::AbstractPriorResult, M::MatNum)
+    C = factor_asset_covariance(k, a_pr.horizon, f_pr.mu, f_pr.sigma, M,
+                                compounded_mean(a_pr.mu, k))
+    return hcat(vcat(a_pr.sigma, C), vcat(transpose(C), f_pr.sigma))
 end
 """
     determined_prior(pr::AbstractPriorResult, dmsk::Nothing) -> AbstractPriorResult

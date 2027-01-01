@@ -725,7 +725,7 @@ $(DocStringExtensions.TYPEDEF)
 
 The factor moments of a Cross-Sectional Factor Prior on the whole factor axis, with the scenario weights and the diagnostics of its factor prior.
 
-This type is an implementation detail and is not intended for direct use. [`cross_sectional_factor_moments`](@ref) makes it. [`cross_sectional_assemble`](@ref), [`cross_sectional_calibration`](@ref), [`cross_sectional_moment_prior`](@ref) and [`cross_sectional_kept_cache`](@ref) read it.
+This type is an implementation detail and is not intended for direct use. [`cross_sectional_factor_moments`](@ref) makes it. [`cross_sectional_assemble`](@ref), [`cross_sectional_calibration`](@ref), [`cross_sectional_moment_prior`](@ref), [`one_period_factor_moments`](@ref) and [`cross_sectional_kept_cache`](@ref) read it.
 
 # Fields
 
@@ -733,7 +733,7 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    FactorPriorMoments(; X, mu, sigma, w, ens, eoc, kld, ow, pc) -> FactorPriorMoments
+    FactorPriorMoments(; X, mu, sigma, w, ens, eoc, kld, ow, pc, horizon) -> FactorPriorMoments
 
 Keywords correspond to the struct's fields. [`rebuild_struct`](@ref) calls this form when [`cross_sectional_kept_cache`](@ref) replaces `pc`.
 
@@ -779,9 +779,14 @@ Keywords correspond to the struct's fields. [`rebuild_struct`](@ref) calls this 
     `pc`: The cache of an opinion pool in the factor slot, or `nothing`.
     """
     pc
+    """
+    $(field_dict[:horizon_pr])
+    """
+    horizon
 end
-function FactorPriorMoments(; X, mu, sigma, w, ens, eoc, kld, ow, pc)::FactorPriorMoments
-    return FactorPriorMoments(X, mu, sigma, w, ens, eoc, kld, ow, pc)
+function FactorPriorMoments(; X, mu, sigma, w, ens, eoc, kld, ow, pc,
+                            horizon)::FactorPriorMoments
+    return FactorPriorMoments(X, mu, sigma, w, ens, eoc, kld, ow, pc, horizon)
 end
 """
     cross_sectional_no_asset_prior(msg::AbstractString, id, X::MatNum; kwargs...) -> LowOrderPrior
@@ -837,7 +842,7 @@ function cross_sectional_no_asset_prior(msg::AbstractString, id, f_pr::FactorPri
                                         Xs::MatNum, oX::Option{<:MatNum})
     return cross_sectional_no_asset_prior(msg, id, something(oX, Xs); w = f_pr.w,
                                           ens = f_pr.ens, eoc = f_pr.eoc, kld = f_pr.kld,
-                                          ow = f_pr.ow)
+                                          ow = f_pr.ow, horizon = f_pr.horizon)
 end
 """
     cross_sectional_variance_counts(cnt::Nothing, csr::CrossSectionalRegression)
@@ -1898,9 +1903,12 @@ $(DocStringExtensions.FIELDS)
     """
     sigma
     """
-    `chol`: The low-rank square root of the asset covariance, `(factors + investable assets) × assets`.
+    `chol`: The low-rank square root of the asset covariance, `(factors + investable assets) × assets`. At a horizon, [`cross_sectional_compounded_lift`](@ref) gives the square root `investable assets × assets`.
     """
     chol
+end
+function LiftedMoments(; mu::VecNum, sigma::MatNum, chol::MatNum)::LiftedMoments
+    return LiftedMoments(mu, sigma, chol)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

@@ -2005,7 +2005,7 @@ end
     @test isnothing(PortfolioOptimisers.factor_residual_config(pe_emp))
     cfg = PortfolioOptimisers.factor_residual_config(pe_fac)
     @test isa(cfg, PortfolioOptimisers.ResidualBlockConfiguration)
-    @test fieldnames(typeof(cfg)) == (:ve, :pdm, :rsd)
+    @test fieldnames(typeof(cfg)) == (:ve, :pdm, :rsd, :horizon_lift)
     @test cfg == PortfolioOptimisers.factor_residual_config(FactorPrior())
 
     # A vector of these estimators is a `VecMeucciEP`, and pooling one keeps its order.

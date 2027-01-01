@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Compute the target return used as the reference level for lower/upper moment risk constraints.
 
-Dispatches on the type of `r.mu`: when `nothing`, uses the prior mean vector `mu`; when a
+Dispatches on the type of `r.mu`: when `nothing`, uses the mean of `pr` over one period, from [`one_period_mean`](@ref); when a
 `VecNum`, uses `r.mu`; when a `VectorScalar`, combines the vector and scalar parts with `k`;
 when a scalar `Number`, scales it by `k`.
 
@@ -18,7 +18,7 @@ level. A scalar target is a threshold on the net series, so it takes no fee.
   - $(arg_dict[:model])
   - `r::LoHiOrderMoment`: Risk measure carrying the target specification.
   - `w`: Portfolio weight vector.
-  - `mu::VecNum`: Prior mean return vector.
+  - $(arg_dict[:pr])
   - `k`: Leverage/scale variable from the model.
 
 # Returns
@@ -30,11 +30,12 @@ level. A scalar target is a threshold on the net series, so it takes no fee.
   - [`set_risk_constraints!`](@ref)
   - [`add_fees_to_ret!`](@ref)
   - [`moment_target_fees`](@ref)
+  - [`one_period_mean`](@ref)
 """
 function calc_risk_constraint_target(model::JuMP.Model,
                                      ::LoHiOrderMoment{<:Any, <:Any, Nothing, <:Any},
-                                     w::VecNum, mu::VecNum, args...)
-    tgt = LinearAlgebra.dot(w, mu)
+                                     w::VecNum, pr::AbstractPriorResult, args...)
+    tgt = LinearAlgebra.dot(w, one_period_mean(pr))
     add_fees_to_ret!(model, tgt, true)
     return tgt
 end
@@ -133,7 +134,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
     sc = get_constraint_scale(model)
     w = get_w(model, prefix)
     k = get_k(model)
-    tgt = calc_risk_constraint_target(model, r, w, pr.mu, k)
+    tgt = calc_risk_constraint_target(model, r, w, pr, k)
     net_X = set_net_portfolio_returns!(model, pr.X; prefix = prefix)
     T = length(net_X)
     flm = state_set!(model, prefix, :flm_, i, JuMP.@variable(model, [1:T], lower_bound = 0))
@@ -187,7 +188,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
     sc = get_constraint_scale(model)
     w = get_w(model, prefix)
     k = get_k(model)
-    tgt = calc_risk_constraint_target(model, r, w, pr.mu, k)
+    tgt = calc_risk_constraint_target(model, r, w, pr, k)
     net_X = set_net_portfolio_returns!(model, pr.X; prefix = prefix)
     T = length(net_X)
     mad = state_set!(model, prefix, :mad_, i, JuMP.@variable(model, [1:T], lower_bound = 0))
@@ -412,7 +413,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
     w = get_w(model, prefix)
     k = get_k(model)
     sc = get_constraint_scale(model)
-    tgt = calc_risk_constraint_target(model, r, w, pr.mu, k)
+    tgt = calc_risk_constraint_target(model, r, w, pr, k)
     net_X = set_net_portfolio_returns!(model, pr.X; prefix = prefix)
     T = length(net_X)
     sqrt_second_moment = state_set!(model, prefix, :sqrt_second_moment_, i,
@@ -498,7 +499,7 @@ function set_risk_constraints!(model::JuMP.Model, i::Any,
     w = get_w(model, prefix)
     # The target is subtracted from the returns of the unscaled weights, so it scales with
     # the variable.
-    tgt = calc_risk_constraint_target(model, r, w, pr.mu, get_k(model))
+    tgt = calc_risk_constraint_target(model, r, w, pr, get_k(model))
     net_X = set_net_portfolio_returns!(model, pr.X; prefix = prefix)
     T = length(net_X)
     ow = checked_observation_weights(nothing_scalar_array_selector(r.w, pr.w), net_X)
