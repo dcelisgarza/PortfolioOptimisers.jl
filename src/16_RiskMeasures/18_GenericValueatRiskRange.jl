@@ -253,7 +253,7 @@ The two tails of a [`GenericValueatRiskRange`](@ref) can also have different obs
 
  1. Take the two tails with [`range_tails`](@ref), and resolve the observation weights of each one with [`tail_with_weights`](@ref).
  2. When a return of positive weight in a tail is `NaN`, return `NaN`.
- 3. Evaluate the two tails on the signs ``\\boldsymbol{s}``. When the size of their sum is above its rounding, return the infinity of the sign of the sum. The rounding is [`budget_rounding`](@ref) of the number of returns, times the sum of the sizes of the two tails. A tail that comes from a root search has a rounding of this order at a sum of zero.
+ 3. Evaluate the two tails on the signs ``\\boldsymbol{s}``. When the size of their sum is above its rounding, return the infinity of the sign of the sum. The rounding is [`budget_rounding`](@ref) of the number of returns, times the sum of the two tails on losses of the sizes ``\\lvert s_t \\rvert``. The terms inside a tail can cancel too, so the value of the tail does not give its rounding. A tail that comes from a root search has a rounding of this order at a sum of zero.
  4. Otherwise, move each infinite return to the nearest finite return, which keeps the order of the returns. Return the sum of the two tails on that series. When no return is finite, each return moves to zero.
 
 # Arguments
@@ -288,8 +288,11 @@ function infinite_range_limit(r::AbstractRangeRiskMeasure, x::VecNum, v::Number)
     s = map(y -> isinf(y) ? sign(y) : zero(y), x)
     a = loss(s)
     b = gain(-s)
+    #! The signs inside one tail can cancel, as `-Inf` and `Inf` do at the level one. The tail is
+    #! then only rounding, so the scale comes from the tails of the sizes. See issue #3258.
+    m = -abs.(s)
     lim = budget_rounding(length(x), v, x, sel(w_loss, x), sel(w_gain, x))
-    if abs(a + b) > lim * (abs(a) + abs(b))
+    if abs(a + b) > lim * (abs(loss(m)) + abs(gain(m)))
         return oftype(v, copysign(Inf, a + b))
     end
     F = filter(isfinite, x)
