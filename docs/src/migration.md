@@ -5679,3 +5679,80 @@ MeanRisk(; r = Variance(), obj = MaximumRatio(; rf = rf), opt = opt)
 ```julia
 PortfolioOptimisers.prior_reads(::MyReturn) = (true, false)
 ```
+
+## From v0.89.0 to v0.90.0
+
+### [A covariance forecast with a constant asset](@id migration-next-constant-asset-forecast)
+
+**An evaluation with cash has a score.** A covariance forecast has a zero row for an asset with a constant return, so it has no inverse. Before, `covariance_forecast_evaluation` left each step of such a universe unscored, with a warning that the forecast was not positive definite. Now two cases follow.
+
+- The test returns of the asset agree with its location. The step scores the other assets, as without the constant asset. `n_valid` counts those assets, and `diagonal_ratio` is `NaN` at the constant one. Inverse volatility gives the asset a weight of zero.
+- A test return of the asset differs from its location. `mahalanobis_ratio` and `qlike` are `Inf` at that step, and so is the `diagonal_ratio` of the asset. A warning names the asset and the step. The means of a summary are then `Inf` too.
+
+A test portfolio keeps its weight in the constant asset. A portfolio that holds constant assets alone has a `standardised_return` and a `portfolio_qlike` of `NaN` when they agree, and an infinite one when they move. When the moves sum to zero to round-off, the `standardised_return` is `NaN`, and the `portfolio_qlike` stays `Inf`. The comparison of two forecasts reads the same scores, so give the two forecasts one rule for cash: a shrunk covariance matrix can give cash a variance, and its QLIKE loss then counts one more asset.
+
+The returns of cash that come from its prices differ in their last digits. The keyword `constant` of `covariance_forecast_evaluation` and of `covariance_forecast_step` takes the constant series rule that allows for that.
+
+**`CovarianceForecastEvaluationResult` has a last field `constant`.** It holds the rule of the evaluation, and `covariance_forecast_portfolio` reads it. A call of the constructor by position needs the new argument, for example `PriceRatioRoundOff()`.
+
+### [The bound of a constant series](@id migration-next-constant-series-bound)
+
+**A rule of your own gives a bound.** A subtype of `AbstractConstantSeriesRule` had a method of `is_round_off_spread`, which returned `true` or `false`. Now it has a method of `round_off_bound`, which returns the largest deviation from the mean that is round-off. A ratio needs the number, because it compares a risk and not a series.
+
+```julia
+struct AbsoluteDistance{T} <: PortfolioOptimisers.AbstractConstantSeriesRule
+    tol::T
+end
+
+# Before
+function PortfolioOptimisers.is_round_off_spread(rule::AbsoluteDistance, d::Number,
+                                                 a::Number, c::Number, n::Integer)
+    return d <= rule.tol
+end
+
+# Now
+function PortfolioOptimisers.round_off_bound(rule::AbsoluteDistance, a::Number, c::Number,
+                                             n::Integer)
+    return rule.tol
+end
+```
+
+A risk measure of your own reads the bound of a deviation. When its value has another unit, such as a squared return, give `PortfolioOptimisers.risk_round_off` a method for it. The function is public now, as `round_off_bound` is.
+
+**These functions have the new keyword `constant`.** `expected_ratio`, `expected_risk_ret_ratio`, `expected_sric`, `expected_risk_ret_sric`, `cross_sectional_regression_r2`, `cross_sectional_regression_adjusted_r2` and their two plot functions take a constant series rule. The default is `PriceRatioRoundOff()`.
+
+**The ratio of a cash portfolio is infinite.** The returns of a cash account differ in their last digits. Its risk was a number near 1e-17, so `expected_ratio`, `expected_sric` and the four ratio measures gave a number near 1e13. Now a risk of round-off is zero. The ratio is `Inf` for a return above the risk-free rate, `-Inf` below it, and `NaN` when the two agree. A `RiskRatio` of two risks that are round-off is `NaN`. The ratio of a portfolio with a real risk does not move. A rank of portfolios by their ratio can put cash first, so give `rf` the rate of the cash account.
+
+**Cash has no Sortino ratio at its own rate, and no Calmar ratio from a drawdown of round-off.** `performance_summary` gave a large number for each, and now gives `NaN`, as it does for the Sharpe ratio. A constant loss keeps its Calmar ratio, because its drawdown is real.
+
+**Four ratio measures have a last field `constant`.** They are `ExpectedReturnRiskRatio`, `MeanReturnRiskRatio`, `RiskRatio` and `NonOptimisationRiskRatio`. A call by position needs the new argument, for example `PriceRatioRoundOff()`. A call by keywords does not change.
+
+**A forecast that is flat to round-off has no book.** `forecast_portfolio` gives weights of zero to a date at which the forecasts of all assets agree to their last digits. Before, such a date had a long and short book of 200 % gross. The `:rank` book under `ties = :ordinal` also gave that book to forecasts that are exactly equal, in the order of the assets, and now gives zero. The rank coefficients under `ties = :ordinal` do not change.
+
+**Equal values have no shape and no R².** When the returns of a date agree to round-off, `cross_sectional_regression_r2` and `cross_sectional_regression_adjusted_r2` give `NaN`. So do `idio_skewness` and `idio_kurtosis` when the standardised returns agree. A factor whose information coefficient is the same at each date to round-off has an `ic_ir` and a `t_stat` of `NaN`. Each of them was a number that only round-off made.
+
+**Cash from prices takes no part in a rule.** `AntiCorrelation` and `CorrelationMatch` give a correlation of zero to an asset or a window that is constant to round-off. The tail decays `HillTailDecay` and `RadialTailDecay`, and the radii `ConcentrationRadius`, `DimensionalRateRadius` and `DualNormRadius`, leave the asset out, as they did for an exact constant. They also leave it out when a shrunk covariance matrix gives it a variance. So their results move when the universe holds such an asset.
+
+**These seven rules have a last field `constant`** for the constant series rule. A call by position needs the new argument, for example `HillTailDecay(12, PriceRatioRoundOff())`. A call by keywords does not change.
+
+### [Equal price relatives](@id migration-next-equal-price-relatives)
+
+**`ConfidenceWeightedMeanReversion` holds its book when every return of a period is equal.** A market holiday is such a period. It says nothing of one asset against another. Before, the round-off of a weighted mean could move the book by up to 66 % of its value. Now the book and the belief stay. A period with returns that are almost equal keeps its digits too. The weights after an ordinary period change in their last digits alone.
+
+**The standard deviation formulation keeps a finite belief.** Under `StandardDeviationUpdate`, price relatives that are almost equal could give a belief of `NaN`, and each later book then kept it. A spread of 1e-4 was enough in `Float64`, and an ordinary day of 1 % in `Float32`. The gain is now written with no difference of two almost equal numbers. A step that gave a finite belief gives the same one to rounding.
+
+**`confidence_step` takes the dispersion of the price relatives.** It took the weighted mean `xbar` and the weighted sum `W`, and it subtracted two numbers that are almost equal. Now it takes the dispersion `d`. A formulation of your own changes its method.
+
+```julia
+# Before
+function PortfolioOptimisers.confidence_step(::MyUpdate, V::Real, phi::Real, xbar::Real,
+                                             W::Real, M::Real, eps::Real)
+    # reads V - xbar * W
+end
+
+# Now
+function PortfolioOptimisers.confidence_step(::MyUpdate, V::Real, phi::Real, d::Real,
+                                             M::Real, eps::Real)
+    # reads d
+end
+```
