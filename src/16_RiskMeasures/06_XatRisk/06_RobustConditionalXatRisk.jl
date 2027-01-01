@@ -686,7 +686,9 @@ Each step evaluates `f` where the two lines of support of the ends cross. If the
 
 The steps are finite on a piecewise-linear function. A step that does not end gives a slope that neither end had, and `f` has a finite number of pieces. A bound on the count of pieces, `max_iters`, thus bounds the steps. [`robust_tail_piece_bound`](@ref) gives it for the dual of [`robust_tail_risk`](@ref).
 
-The loop also ends when the crossing point is not strictly inside the bracket. The rounding of the arithmetic can cause that case. The value returned is the least value that `f` took. A loop that takes `max_iters` steps and does not end warns once. The function then has more pieces than `max_iters` states, and the value can be above the minimum.
+The loop also ends when the crossing point is not strictly inside the bracket. The rounding of the arithmetic can cause that case. The value returned is the least value that `f` took.
+
+No value of `f` is below the crossing of the lines of the last bracket. After `max_iters` steps, the function thus compares its value with that crossing. It warns once when the crossing is inside the bracket and below the value by more than the rounding. The function `f` then has more pieces than `max_iters` states, and the value can be above the minimum. The rounding can add a step to a loop that is at the minimum, and such a loop does not warn.
 
 # Arguments
 
@@ -708,8 +710,9 @@ The loop also ends when the crossing point is not strictly inside the bracket. T
 function convex_line_minimum(f, lo::Number, g_lo::Number, s_lo::Number, hi::Number,
                              g_hi::Number, s_hi::Number, max_iters::Integer)
     best = min(g_lo, g_hi)
-    for i in 1:max_iters
-        x = (g_hi - g_lo + s_lo * lo - s_hi * hi) / (s_lo - s_hi)
+    tol = 8 * eps(typeof(best))
+    x = (g_hi - g_lo + s_lo * lo - s_hi * hi) / (s_lo - s_hi)
+    for _ in 1:max_iters
         if !(lo < x < hi)
             break
         end
@@ -718,16 +721,22 @@ function convex_line_minimum(f, lo::Number, g_lo::Number, s_lo::Number, hi::Numb
         best = min(best, gx)
         if iszero(sx)
             return best, x, sx, x, sx
-        elseif gx - m <= 8 * eps(typeof(gx)) * max(abs(gx), abs(m))
-            break
-        elseif i == max_iters
-            @warn("The cutting plane took $max_iters steps and did not end, so the function has more pieces than the bound states, and the value can be above its minimum.",
-                  maxlog = log_limit(:warn), _id = @log_id())
+        elseif gx - m <= tol * max(abs(gx), abs(m))
+            return best, lo, s_lo, hi, s_hi
         elseif sx < 0
             lo, g_lo, s_lo = x, gx, sx
         else
             hi, g_hi, s_hi = x, gx, sx
         end
+        x = (g_hi - g_lo + s_lo * lo - s_hi * hi) / (s_lo - s_hi)
+    end
+    # The rounding can add a step to a search that is at the minimum. No value is below the
+    # crossing of the last two lines, so the search ended when `best` is at it, to the rounding
+    # of the values and of the lines.
+    m = g_lo + s_lo * (x - lo)
+    if lo < x < hi && best - m > tol * max(abs(best), abs(m), abs(s_lo * x), abs(s_hi * x))
+        @warn("The cutting plane took $max_iters steps and did not end, so the function has more pieces than the bound states, and the value can be above its minimum.",
+              maxlog = log_limit(:warn), _id = @log_id())
     end
     return best, lo, s_lo, hi, s_hi
 end

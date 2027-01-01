@@ -11,4 +11,6 @@ gain_tail_measure
 SymmetricLowOrderMoment
 GainTail
 range_input_kind
+infinite_range_limit
+tail_with_weights
 ```
