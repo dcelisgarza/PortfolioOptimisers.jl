@@ -214,7 +214,8 @@ end
 """
     reduced_risk_ret_ratio(sca::Option{<:AbstractScalariser}, r::BaseRM_VecBaseRM, ret::JRE_VecJRE,
                            w::VecNum, pr::AbstractPriorResult, fees::Option{<:Fees},
-                           rf::Number; kwargs...) -> Tuple{Number, Number, Number}
+                           rf::Number, constant::AbstractConstantSeriesRule;
+                           kwargs...) -> Tuple{Number, Number, Number}
 
 Compute the risk, the return and their ratio on a prior that is reduced already.
 
@@ -226,7 +227,7 @@ Compute the risk, the return and their ratio on a prior that is reduced already.
  2. Empty the slots of `r` and `ret` that an optimisation filled with a moment over another period, with [`joint_period_terms`](@ref).
  3. Resolve `r` against the prior of step 1 with [`resolve_risk_inputs`](@ref), and compute the risk with [`expected_risk`](@ref) on the scenarios.
  4. Resolve `ret` against it with [`joint_period_return`](@ref), and compute the return with [`resolved_expected_return`](@ref).
- 5. Divide the return, less the risk-free rate, by the risk.
+ 5. Divide the return, less the risk-free rate, by the risk, with [`return_risk_ratio`](@ref). A risk that is only the round-off of the returns is zero.
 
 # Arguments
 
@@ -237,11 +238,12 @@ Compute the risk, the return and their ratio on a prior that is reduced already.
   - `pr`: Prior result, from [`investable_reduction`](@ref).
   - `fees`: Fees, from [`investable_reduction`](@ref), or `nothing`.
   - `rf`: Risk-free rate, over the period of the return of the ratio.
+  - $(arg_dict[:constant_series])
   - `kwargs...`: Keyword arguments that go to [`expected_risk`](@ref).
 
 # Returns
 
-  - `(risk, return, ratio)::Tuple`: The three figures.
+  - `(risk, return, ratio)::Tuple`: The three figures. The risk is the value of the measure, also when it is only round-off.
 
 # Related
 
@@ -251,7 +253,8 @@ Compute the risk, the return and their ratio on a prior that is reduced already.
 """
 function reduced_risk_ret_ratio(sca::Option{<:AbstractScalariser}, r::BaseRM_VecBaseRM,
                                 ret::JRE_VecJRE, w::VecNum, pr::AbstractPriorResult,
-                                fees::Option{<:Fees}, rf::Number; kwargs...)
+                                fees::Option{<:Fees}, rf::Number,
+                                constant::AbstractConstantSeriesRule; kwargs...)
     # Both axes read the prior itself, so a Deferred Quantity is fitted and an unstated slot
     # takes the field of the prior. A ratio joins its two axes, so both have one period.
     prj = joint_period_prior(pr, r, ret)
@@ -259,12 +262,15 @@ function reduced_risk_ret_ratio(sca::Option{<:AbstractScalariser}, r::BaseRM_Vec
     r, X = resolve_risk_inputs(r, prj)
     rk = expected_risk(sca, r, w, X, fees; kwargs...)
     rt = resolved_expected_return(joint_period_return(ret, pr, prj), w, w, pr.X, fees)
-    return rk, rt, (rt - rf) / rk
+    return rk, rt,
+           return_risk_ratio(constant, sca, r, rt, rf, rk,
+                             horizon_gross_weight(prj.horizon, w), size(X, 1))
 end
 """
     expected_ratio(r::BaseRM_VecBaseRM, ret::JRE_VecJRE, w::VecNum,
                    pr::AbstractPriorResult, fees::Option{<:Fees} = nothing;
                    rf::Number = 0, sca::Option{<:AbstractScalariser} = nothing,
+                   constant::AbstractConstantSeriesRule = PriceRatioRoundOff(),
                    strict::Bool = false, kwargs...)
 
 Compute the ratio of the expected return of a portfolio to its expected risk.
@@ -308,6 +314,7 @@ The function reduces the prior, the weights and the fees once, through [`investa
   - `fees`: Optional transaction fees.
   - `rf`: Risk-free rate, over the period of the return of the ratio.
   - `sca`: AbstractScalariser that reduces a vector `r` to one number. It has no effect on a single measure.
+  - $(arg_dict[:constant_series])
   - $(arg_dict[:strict_inv])
   - `kwargs...`: Keyword arguments that go to [`expected_risk`](@ref) and to [`expected_return`](@ref).
 
@@ -332,14 +339,16 @@ The function reduces the prior, the weights and the fees once, through [`investa
 function expected_ratio(r::BaseRM_VecBaseRM, ret::JRE_VecJRE, w::VecNum,
                         pr::AbstractPriorResult, fees::Option{<:Fees} = nothing;
                         rf::Number = 0, sca::Option{<:AbstractScalariser} = nothing,
+                        constant::AbstractConstantSeriesRule = PriceRatioRoundOff(),
                         strict::Bool = false, kwargs...)
     _, pr, w, fees = investable_reduction(pr, w, fees, strict)
-    return last(reduced_risk_ret_ratio(sca, r, ret, w, pr, fees, rf; kwargs...))
+    return last(reduced_risk_ret_ratio(sca, r, ret, w, pr, fees, rf, constant; kwargs...))
 end
 """
     expected_risk_ret_ratio(r::BaseRM_VecBaseRM, ret::JRE_VecJRE, w::VecNum,
                             pr::AbstractPriorResult, fees::Option{<:Fees} = nothing;
                             rf::Number = 0, sca::Option{<:AbstractScalariser} = nothing,
+                            constant::AbstractConstantSeriesRule = PriceRatioRoundOff(),
                             strict::Bool = false, kwargs...)
 
 Compute the expected risk, the expected return and the risk-adjusted return ratio of a portfolio.
@@ -395,6 +404,7 @@ An [`AbstractNonRiskJuMPOptimisationResult`](@ref) has no `r`, because its solve
   - `fees`: Optional transaction fees.
   - `rf`: Risk-free rate, over the period of the return of the ratio.
   - `sca`: AbstractScalariser that reduces a vector `r` to one number. It has no effect on a single measure.
+  - $(arg_dict[:constant_series])
   - $(arg_dict[:strict_inv])
   - `kwargs...`: Keyword arguments that go to [`expected_risk`](@ref) and to [`expected_return`](@ref).
 
@@ -420,9 +430,10 @@ function expected_risk_ret_ratio(r::BaseRM_VecBaseRM, ret::JRE_VecJRE, w::VecNum
                                  pr::AbstractPriorResult, fees::Option{<:Fees} = nothing;
                                  rf::Number = 0,
                                  sca::Option{<:AbstractScalariser} = nothing,
+                                 constant::AbstractConstantSeriesRule = PriceRatioRoundOff(),
                                  strict::Bool = false, kwargs...)
     _, pr, w, fees = investable_reduction(pr, w, fees, strict)
-    return reduced_risk_ret_ratio(sca, r, ret, w, pr, fees, rf; kwargs...)
+    return reduced_risk_ret_ratio(sca, r, ret, w, pr, fees, rf, constant; kwargs...)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -475,6 +486,7 @@ end
     expected_sric(r::BaseRM_VecBaseRM, ret::JRE_VecJRE, w::VecNum,
                   pr::AbstractPriorResult, fees::Option{<:Fees} = nothing;
                   rf::Number = 0, sca::Option{<:AbstractScalariser} = nothing,
+                  constant::AbstractConstantSeriesRule = PriceRatioRoundOff(),
                   strict::Bool = false, kwargs...)
 
 Compute the Sharpe ratio information criterion (SRIC) of a portfolio.
@@ -509,6 +521,7 @@ The function penalises the ratio of [`expected_ratio`](@ref), so the rule is the
   - `fees`: Optional transaction fees.
   - `rf`: Risk-free rate, over the period of the return of the ratio.
   - `sca`: AbstractScalariser that reduces a vector `r` to one number. It has no effect on a single measure.
+  - $(arg_dict[:constant_series])
   - $(arg_dict[:strict_inv]) The reduction also sets the number of assets of the penalty to the number of assets that the prior can estimate.
   - `kwargs...`: Keyword arguments that go to [`expected_ratio`](@ref).
 
@@ -531,17 +544,19 @@ The function penalises the ratio of [`expected_ratio`](@ref), so the rule is the
 function expected_sric(r::BaseRM_VecBaseRM, ret::JRE_VecJRE, w::VecNum,
                        pr::AbstractPriorResult, fees::Option{<:Fees} = nothing;
                        rf::Number = 0, sca::Option{<:AbstractScalariser} = nothing,
+                       constant::AbstractConstantSeriesRule = PriceRatioRoundOff(),
                        strict::Bool = false, kwargs...)
     # The penalty reads the reduced prior, so its asset count is the count of the assets that
     # the prior could estimate.
     _, pr, w, fees = investable_reduction(pr, w, fees, strict)
-    sr = last(reduced_risk_ret_ratio(sca, r, ret, w, pr, fees, rf; kwargs...))
+    sr = last(reduced_risk_ret_ratio(sca, r, ret, w, pr, fees, rf, constant; kwargs...))
     return sr - sric_penalty(sr, pr, ratio_period(pr, r, ret))
 end
 """
     expected_risk_ret_sric(r::BaseRM_VecBaseRM, ret::JRE_VecJRE, w::VecNum,
                            pr::AbstractPriorResult, fees::Option{<:Fees} = nothing;
                            rf::Number = 0, sca::Option{<:AbstractScalariser} = nothing,
+                           constant::AbstractConstantSeriesRule = PriceRatioRoundOff(),
                            strict::Bool = false, kwargs...)
 
 Compute the expected risk, the expected return and the SRIC of a portfolio.
@@ -576,6 +591,7 @@ The tuple is the tuple of [`expected_risk_ret_ratio`](@ref), with the penalty su
   - `fees`: Optional transaction fees.
   - `rf`: Risk-free rate, over the period of the return of the ratio. It defaults to `0`.
   - `sca`: AbstractScalariser that reduces a vector `r` to one number. It has no effect on a single measure.
+  - $(arg_dict[:constant_series])
   - $(arg_dict[:strict_inv])
   - `kwargs...`: Keyword arguments that go to [`expected_risk_ret_ratio`](@ref).
 
@@ -600,9 +616,10 @@ The tuple is the tuple of [`expected_risk_ret_ratio`](@ref), with the penalty su
 function expected_risk_ret_sric(r::BaseRM_VecBaseRM, ret::JRE_VecJRE, w::VecNum,
                                 pr::AbstractPriorResult, fees::Option{<:Fees} = nothing;
                                 rf::Number = 0, sca::Option{<:AbstractScalariser} = nothing,
+                                constant::AbstractConstantSeriesRule = PriceRatioRoundOff(),
                                 strict::Bool = false, kwargs...)
     _, pr, w, fees = investable_reduction(pr, w, fees, strict)
-    rk, rt, sr = reduced_risk_ret_ratio(sca, r, ret, w, pr, fees, rf; kwargs...)
+    rk, rt, sr = reduced_risk_ret_ratio(sca, r, ret, w, pr, fees, rf, constant; kwargs...)
     return rk, rt, sr - sric_penalty(sr, pr, ratio_period(pr, r, ret))
 end
 """
@@ -799,6 +816,7 @@ $(DocStringExtensions.FIELDS)
         r::BaseRM_VecBaseRM = Variance(),
         sca::Option{<:AbstractScalariser} = nothing,
         rf::Number = 0.0,
+        constant::AbstractConstantSeriesRule = PriceRatioRoundOff(),
     ) -> ExpectedReturnRiskRatio
 
 Keywords correspond to the struct's fields.
@@ -863,7 +881,8 @@ ExpectedReturnRiskRatio
            │   ratio_formulation ┼ SquareRootRatio()
            │              corner ┴ nothing
        sca ┼ nothing
-        rf ┴ Float64: 0.0
+        rf ┼ Float64: 0.0
+  constant ┴ PriceRatioRoundOff()
 ```
 
 # Related
@@ -895,9 +914,14 @@ ExpectedReturnRiskRatio
     $(field_dict[:rf])
     """
     rf
+    """
+    $(field_dict[:constant_series])
+    """
+    constant
     function ExpectedReturnRiskRatio(settings::HierarchicalRiskMeasureSettings,
                                      ret::JRE_VecJRE, r::BaseRM_VecBaseRM,
-                                     sca::Option{<:AbstractScalariser}, rf::Number)
+                                     sca::Option{<:AbstractScalariser}, rf::Number,
+                                     constant::AbstractConstantSeriesRule)
         if isa(ret, VecJRE)
             @argcheck(!isempty(ret), IsEmptyError("ret cannot be empty"))
         end
@@ -905,11 +929,8 @@ ExpectedReturnRiskRatio
             @argcheck(!isempty(r), IsEmptyError("r cannot be empty"))
         end
         @argcheck(isfinite(rf), IsNonFiniteError("rf must be finite, got $rf"))
-        return new{typeof(settings), typeof(ret), typeof(r), typeof(sca), typeof(rf)}(settings,
-                                                                                      ret,
-                                                                                      r,
-                                                                                      sca,
-                                                                                      rf)
+        return new{typeof(settings), typeof(ret), typeof(r), typeof(sca), typeof(rf),
+                   typeof(constant)}(settings, ret, r, sca, rf, constant)
     end
 end
 function ExpectedReturnRiskRatio(;
@@ -917,9 +938,12 @@ function ExpectedReturnRiskRatio(;
                                  ret::JRE_VecJRE = ArithmeticReturn(),
                                  r::BaseRM_VecBaseRM = Variance(),
                                  sca::Option{<:AbstractScalariser} = nothing,
-                                 rf::Number = 0.0)::ExpectedReturnRiskRatio
-    return ExpectedReturnRiskRatio(settings, ret, r, sca, rf)
+                                 rf::Number = 0.0,
+                                 constant::AbstractConstantSeriesRule = PriceRatioRoundOff())::ExpectedReturnRiskRatio
+    return ExpectedReturnRiskRatio(settings, ret, r, sca, rf, constant)
 end
+# A ratio has no unit of a return, as the other three ratio measures.
+risk_round_off(::ExpectedReturnRiskRatio, b::Number) = zero(b)
 # Deferrable slots — see `deferred_slots`. Each axis is one item or a vector of them, and the
 # derived recursion resolves a vector element by element.
 deferred_slots(r::ExpectedReturnRiskRatio) = (; ret = r.ret, r = r.r)
@@ -963,7 +987,7 @@ Compute the value of an [`ExpectedReturnRiskRatio`](@ref), the risk-adjusted ret
 
 The method calls [`expected_ratio`](@ref) with the fields of the measure. [`ExpectedReturnRiskRatio`](@ref) states the closed form.
 
-The call puts `kwargs...` first and the `sca` and `rf` fields of the measure after it. So the fields take precedence over a `sca` or an `rf` that the caller gives at the call site. The figure of an [`ExpectedReturnRiskRatio`](@ref) is always the figure that the type names.
+The call puts `kwargs...` first and the `sca`, `rf` and `constant` fields of the measure after it. The fields thus take precedence over a keyword of the same name at the call site. The figure of an [`ExpectedReturnRiskRatio`](@ref) is always the figure that the type names.
 
 The measure is also a composite on a returns matrix, as [`MeanReturnRiskRatio`](@ref) is. Its methods of [`expected_risk`](@ref), [`worst_case_distribution`](@ref) and [`linearised_risk`](@ref) on `X::MatNum` divide [`resolved_expected_return`](@ref) of `ret`, minus `rf`, by the risk of `r`. They need an `ret` that [`factory`](@ref) resolved, and the prior route of [`risk_contribution`](@ref), [`risk_gradient`](@ref) and of each composite measure gives it. A weight path, `w::MatNum`, throws an `ArgumentError`.
 
@@ -973,7 +997,7 @@ The measure is also a composite on a returns matrix, as [`MeanReturnRiskRatio`](
   - `w`: Portfolio weights.
   - `pr`: Prior result.
   - `fees`: Optional transaction fees.
-  - `kwargs...`: Keyword arguments that go to [`expected_ratio`](@ref), `strict` included. A `sca` or an `rf` among them has no effect.
+  - `kwargs...`: Keyword arguments that go to [`expected_ratio`](@ref), `strict` included. A `sca`, an `rf` or a `constant` among them has no effect.
 
 # Returns
 
@@ -994,12 +1018,15 @@ function expected_risk(r::ExpectedReturnRiskRatio, w::VecNum, pr::AbstractPriorR
     # `kwargs...` is splatted **first** and the fields pinned last, so a `sca` supplied at the
     # call site loses to the one this wrapper holds. Without the order a caller's keyword would
     # flow through `expected_ratio` into the inner vector call and silently win.
-    return expected_ratio(r.r, r.ret, w, pr, fees; kwargs..., rf = r.rf, sca = r.sca)
+    return expected_ratio(r.r, r.ret, w, pr, fees; kwargs..., rf = r.rf, sca = r.sca,
+                          constant = r.constant)
 end
 function expected_risk(r::ExpectedReturnRiskRatio, w::VecNum, X::MatNum,
                        fees::Option{<:Fees} = nothing; kwargs...)
-    return (resolved_expected_return(r.ret, w, w, X, fees) - r.rf) /
-           expected_risk(r.sca, r.r, w, X, fees; kwargs...)
+    return return_risk_ratio(r.constant, r.sca, r.r,
+                             resolved_expected_return(r.ret, w, w, X, fees), r.rf,
+                             expected_risk(r.sca, r.r, w, X, fees; kwargs...),
+                             gross_weight(w), size(X, 1))
 end
 function expected_risk(r::ExpectedReturnRiskRatio, w::MatNum, ::MatNum,
                        ::Option{<:Fees} = nothing; kwargs...)
@@ -1019,8 +1046,10 @@ end
 # the fee of `w`, as `difference_risk` of `ExpectedReturn` does.
 function difference_risk(r::ExpectedReturnRiskRatio, wd::VecNum, w::VecNum, X::MatNum,
                          fees::Fees; kwargs...)
-    return (resolved_expected_return(r.ret, wd, w, X, fees) - r.rf) /
-           difference_risk(r.sca, r.r, wd, w, X, fees)
+    return return_risk_ratio(r.constant, r.sca, r.r,
+                             resolved_expected_return(r.ret, wd, w, X, fees), r.rf,
+                             difference_risk(r.sca, r.r, wd, w, X, fees), gross_weight(wd),
+                             size(X, 1))
 end
 function difference_worst_case(r::ExpectedReturnRiskRatio, wd::VecNum, w::VecNum, X::MatNum,
                                fees::Fees)

@@ -601,16 +601,16 @@ end
 # Two rules of the user. The first calls every series constant. The second calls constant every
 # series but the one whose largest absolute entry it holds.
 struct FaEverySeriesConstant <: PortfolioOptimisers.AbstractConstantSeriesRule end
-function PortfolioOptimisers.is_round_off_spread(::FaEverySeriesConstant, ::Number,
-                                                 ::Number, ::Number, ::Integer)
-    return true
+function PortfolioOptimisers.round_off_bound(::FaEverySeriesConstant, a::Number, ::Number,
+                                             ::Integer)
+    return typemax(a)
 end
 struct FaOneSeriesVaries{T} <: PortfolioOptimisers.AbstractConstantSeriesRule
     a::T
 end
-function PortfolioOptimisers.is_round_off_spread(rule::FaOneSeriesVaries, ::Number,
-                                                 a::Number, ::Number, ::Integer)
-    return a != rule.a
+function PortfolioOptimisers.round_off_bound(rule::FaOneSeriesVaries, a::Number, ::Number,
+                                             ::Integer)
+    return a == rule.a ? -one(a) : typemax(a)
 end
 
 @testset "#3071: the rule of a constant series reaches every series of the attribution" begin

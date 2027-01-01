@@ -185,7 +185,7 @@ end
 # for a summary of one entry and a vector for a summary of many. Each extra measure follows
 # the released figures, unscaled, under its own name.
 function performance_summary_figures(ps::PerformanceSummaryResult)
-    conf = round((1 - ps.alpha) * 100; digits = 1)
+    conf = confidence_percent(ps.alpha)
     # The literal promotes the figures, as the plot does, and takes their element type (#1979).
     vals = [ps.ann_return * 100, ps.ann_volatility * 100, ps.sharpe, ps.sortino, ps.calmar,
             ps.max_drawdown * 100, ps.cvar * 100, ps.excess_return * 100,

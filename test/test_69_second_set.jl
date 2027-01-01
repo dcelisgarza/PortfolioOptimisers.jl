@@ -119,6 +119,9 @@ end
         @test po.nonneg_quadratic_root(0.0, 0.0, 1.0) == 0
         @test po.nonneg_quadratic_root(1.0, 3.0, 2.0) == 0
         @test po.nonneg_quadratic_root(1.0, -3.0, 2.0) == 2
+        @test po.nonneg_quadratic_root(1.0, 0.0, 0.0) == 0
+        # A small leading coefficient leaves the root of the line.
+        @test po.nonneg_quadratic_root(1e-18, 0.05, -0.1) ≈ 2
         # The carrier: a view slices the diagonal, a copy aliases nothing, a merge refuses.
         v = po.port_opt_view(sta, [1, 3])
         @test v.sigma == sta.sigma[[1, 3]] && v.n == 1
@@ -136,6 +139,116 @@ end
                                                        w0), w0, [1.5, 1.0, 0.8, 0.9],
                                     nothing, cap)
         @test all(wc .<= 0.4 + 1e-12) && isapprox(sum(wc), 1; atol = 1e-12)
+    end
+
+    @testset "Equal price relatives hold the book and the belief (#3254)" begin
+        # The quotient of the weighted mean rounds, and the multiplier was then about 1e16.
+        rng4 = StableRNG(3254)
+        rel(T) = (one(T), T(1.01), T(0.97), T(1 + 1 / 3))
+        for T in (Float64, Float32), f in (VarianceUpdate(), StandardDeviationUpdate()),
+            c in rel(T), na in (3, 7, 20), _ in 1:20
+
+            rule = ConfidenceWeightedMeanReversion(; formulation = f)
+            u = rand(rng4, T, na)
+            u ./= sum(u)
+            set = po.resolve_allocation_set(BoundedAllocationSet(), na, false, T)
+            s = rand(rng4, T, na)
+            s ./= na * sum(s)
+            upd(x) = po.online_update!(rule,
+                                       po.ConfidenceWeightedMeanReversionState(1, copy(s),
+                                                                               u), u, x,
+                                       nothing, set)
+            st, wn = upd(fill(c, na))
+            @test wn ≈ u atol = 4 * eps(T)
+            @test st.sigma ≈ s rtol = 4 * na * eps(T)
+            @test po.belief_dispersion(s, fill(c, na)) === (c, zero(T))
+            # An asset with no price relative takes no part, and the others hold.
+            x = fill(c, na)
+            x[2] = T(NaN)
+            st, wn = upd(po.MarkedRelatives(x, .!isnan.(x)))
+            keep = setdiff(1:na, 2)
+            @test wn[keep] ≈ u[keep] ./ sum(u[keep]) atol = 8 * eps(T)
+            @test iszero(wn[2])
+            @test st.sigma ≈ s rtol = 8 * na * eps(T)
+        end
+        # Through the head: a market holiday and a day of one return hold the book.
+        H = [-0.004 0.002 -0.007; 0.01 0.01 0.01; 0 0 0]
+        fit(k) = optimise(OPS(; rule = ConfidenceWeightedMeanReversion()),
+                          ReturnsResult(; nx = ["A", "B", "C"], X = H[1:k, :])).w
+        @test fit(2) ≈ fit(1) atol = 1e-15
+        @test fit(3) ≈ fit(1) atol = 1e-15
+        # Almost equal relatives keep their digits. The reference is the formula of the paper
+        # in `BigFloat`, and the last threshold makes the linear coefficient positive.
+        setprecision(BigFloat, 512) do
+            for f in (VarianceUpdate(), StandardDeviationUpdate()), e in (0.5, 1.02),
+                spread in (1e-8, 1e-6, 1e-4, 1e-2), _ in 1:20
+
+                na = 5
+                x = 1 .+ spread .* randn(rng4, na)
+                s = rand(rng4, na) ./ na^2
+                u = rand(rng4, na)
+                u ./= sum(u)
+                bs, bx, bu = big.(s), big.(x), big.(u)
+                V, W, M = dot(bs, bx .^ 2), dot(bs, bx), dot(bu, bx)
+                h = V - W^2 / sum(bs)
+                a, b, k = if f isa VarianceUpdate
+                    4V * h, 4V * (e - M) + h, e - M - 2V
+                else
+                    h * (h + 4V), 2 * (e - M) * (h + 2V), (e - M)^2 - 4V
+                end
+                dd = b^2 - 4a * k
+                lam = if dd < 0
+                    big(0.0)
+                else
+                    max(0, (-b + sqrt(dd)) / (2a), (-b - sqrt(dd)) / (2a))
+                end
+                xb, d = po.belief_dispersion(s, x)
+                @test d ≈ h rtol = 1e-6
+                l = po.confidence_step(f, dot(s, x .^ 2), 2, d, dot(u, x), e)
+                @test Float64(lam) ≈ l rtol = 1e-6 atol = 1e-12
+            end
+        end
+    end
+
+    @testset "Almost equal price relatives keep a finite belief (#3254)" begin
+        # The gain of the standard deviation formulation was a quotient by the difference of
+        # two almost equal numbers. It was `Inf`, and the belief was then `NaN`.
+        rng5 = StableRNG(32541)
+        fs = (VarianceUpdate(), StandardDeviationUpdate())
+        for T in (Float64, Float32), f in fs, spread in (1e-8, 1e-6, 1e-4, 3e-4, 1e-2),
+            na in (3, 10, 100), _ in 1:20
+
+            x = T.(1 .+ spread .* randn(rng5, na))
+            s = rand(rng5, T, na) .+ T(0.1)
+            s ./= na * sum(s)
+            u = rand(rng5, T, na)
+            u ./= sum(u)
+            rule = ConfidenceWeightedMeanReversion(; formulation = f)
+            set = po.resolve_allocation_set(BoundedAllocationSet(), na, false, T)
+            st, _ = po.online_update!(rule,
+                                      po.ConfidenceWeightedMeanReversionState(1, copy(s),
+                                                                              u), u, x,
+                                      nothing, set)
+            @test all(v -> isfinite(v) && v > 0, st.sigma)
+            V = dot(s, x .^ 2)
+            _, d = po.belief_dispersion(s, x)
+            lam = po.confidence_step(f, V, 2, d, dot(u, x), T(0.5))
+            # The gain of the paper in `BigFloat`.
+            k = setprecision(BigFloat, 512) do
+                l, bV, bx = big(lam), big(V), big.(x)
+                g = if f isa VarianceUpdate
+                    4 * l
+                else
+                    2 * l / ((-2 * l * bV + sqrt(4 * l^2 * bV^2 + 4 * bV)) / 2)
+                end
+                k = inv.(inv.(big.(s)) .+ g .* bx .^ 2)
+                return T.(k ./ (na * sum(k)))
+            end
+            @test st.sigma ≈ k rtol = 64 * eps(T)
+        end
+        # A variance of zero gives no gain, as does a multiplier of zero.
+        @test po.confidence_gain(StandardDeviationUpdate(), 0.0, 2, 0.0) === 0.0
+        @test po.confidence_gain(StandardDeviationUpdate(), 0.0f0, 2, 0.5f0) === 0.0f0
     end
 
     @testset "Anti-correlation" begin
@@ -497,10 +610,12 @@ end
             wc = rand(rngc, N)
             wc ./= sum(wc)
             M, V, Wt = dot(wc, xc), dot(sc, xc .^ 2), dot(sc, xc)
-            xbar = Wt / sum(sc)
+            xbar, dc = po.belief_dispersion(sc, xc)
+            @test xbar ≈ Wt / sum(sc)
+            @test dc ≈ V - xbar * Wt rtol = 1e-9
             for (f, var) in ((VarianceUpdate(), true), (StandardDeviationUpdate(), false))
                 spread(S) = var ? dot(xc, S * xc) : sqrt(dot(xc, S * xc))
-                lam = po.confidence_step(f, V, 2.0, xbar, Wt, M, 0.5)
+                lam = po.confidence_step(f, V, 2.0, dc, M, 0.5)
                 @test lam > 0
                 gam = po.confidence_gain(f, lam, 2.0, V)
                 mun = wc .- lam .* sc .* (xc .- xbar)
@@ -512,7 +627,7 @@ end
                 end
                 # A threshold the current belief already meets moves nothing.
                 epsh = M + 2.0 * spread(Diagonal(sc)) + 0.01
-                @test po.confidence_step(f, V, 2.0, xbar, Wt, M, epsh) == 0
+                @test po.confidence_step(f, V, 2.0, dc, M, epsh) == 0
             end
         end
         # `ExpectationMaximisation`: the step is a share `eta` of the way to the wealth held,

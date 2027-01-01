@@ -1,11 +1,12 @@
 ```@meta
-Description = "Second set rules, private API of PortfolioOptimisers.jl: nonneg_quadratic_root, ConfidenceWeightedMeanReversionState, investable_belief, relisted_belief, …"
+Description = "Second set rules, private API of PortfolioOptimisers.jl: nonneg_quadratic_root, belief_dispersion, ConfidenceWeightedMeanReversionState, investable_belief, …"
 ```
 
 # Second set rules: private API
 
 ```@docs
 PortfolioOptimisers.nonneg_quadratic_root
+PortfolioOptimisers.belief_dispersion
 PortfolioOptimisers.ConfidenceWeightedMeanReversionState
 PortfolioOptimisers.investable_belief
 PortfolioOptimisers.relisted_belief

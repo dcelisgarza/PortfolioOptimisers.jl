@@ -13,9 +13,9 @@ lists them all.
 
 # A rule of a constant series that calls each series constant.
 struct EveryTrialConstant <: PortfolioOptimisers.AbstractConstantSeriesRule end
-function PortfolioOptimisers.is_round_off_spread(::EveryTrialConstant, d::Number, a::Number,
-                                                 c::Number, n::Integer)
-    return true
+function PortfolioOptimisers.round_off_bound(::EveryTrialConstant, a::Number, ::Number,
+                                             ::Integer)
+    return typemax(a)
 end
 # The t-statistic of the finite entries, zero where the column has no spread.
 function plain_t(x)

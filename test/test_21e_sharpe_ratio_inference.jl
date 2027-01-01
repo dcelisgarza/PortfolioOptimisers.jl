@@ -221,9 +221,9 @@ end
 struct ConstantBelowDistance{T} <: PortfolioOptimisers.AbstractConstantSeriesRule
     tol::T
 end
-function PortfolioOptimisers.is_round_off_spread(rule::ConstantBelowDistance, d::Number,
-                                                 ::Number, ::Number, ::Integer)
-    return d <= rule.tol
+function PortfolioOptimisers.round_off_bound(rule::ConstantBelowDistance, ::Number,
+                                             ::Number, ::Integer)
+    return rule.tol
 end
 
 @testset "#3071: the rule of a constant series decides which series has a Sharpe ratio" begin

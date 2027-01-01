@@ -93,6 +93,17 @@ function observed_cumulative_returns(ret::MatNum, compound::Bool)
     end
     return stack(x -> observed_cumulative_returns(x, compound), eachcol(ret))
 end
+# The confidence level `1 - alpha` in percent, as the label of a tail measure states it. The
+# tail keeps six significant digits, so a label of 100 % names a tail below the round-off of 100 alone, such as `alpha = 0`. The
+# difference from 100 has the decimals of the tail, and the rounding removes the last digits
+# of the subtraction.
+function confidence_percent(alpha::Number)
+    tail = round(100 * alpha; sigdigits = 6)
+    if iszero(tail)
+        return 100 - tail
+    end
+    return round(100 - tail; digits = 5 - floor(Int, log10(tail)))
+end
 function PortfolioOptimisers.plot_drawdowns(ret::VecNum; ts::AbstractVector,
                                             compound::Bool = false, alpha::Number = 0.05,
                                             kappa::Number = 0.3,
@@ -135,14 +146,14 @@ function PortfolioOptimisers.plot_drawdowns(ret::VecNum; ts::AbstractVector,
     end
     risks = 100 * PortfolioOptimisers.zero_safe_neg.(losses)
 
-    conf = round((1 - alpha) * 100; digits = 2)
+    conf = confidence_percent(alpha)
     labels = ["Average Drawdown: $(round(risks[1]; digits=2))%",
               "Ulcer Index: $(round(risks[2]; digits=2))%",
               "$(conf)% DaR: $(round(risks[3]; digits=2))%",
               "$(conf)% CDaR: $(round(risks[4]; digits=2))%",
               "Maximum Drawdown: $(round(risks[5]; digits=2))%",
               "$(conf)% EDaR: $(round(risks[6]; digits=2))%",
-              "$(conf)% RLDaR ($(round(kappa; digits=2))): $(round(risks[7]; digits=2))%"]
+              "$(conf)% RLDaR ($(round(kappa; sigdigits = 6))): $(round(risks[7]; digits=2))%"]
 
     theme_cols = palette(:Dark2_5, length(labels) + 1)
     f_dd = plot(ts, gapped_series(dd, obs); label = "$kind Drawdown", linewidth = 2,
@@ -225,7 +236,7 @@ function PortfolioOptimisers.plot_histogram(ret::VecNum; alpha::Number = 0.05,
     base_risks = [mu_r, mu_r - sigma_r, mu_r - mad, mu_r - gmd, tail_rets[1], tail_rets[2],
                   tail_rets[3]]
 
-    conf = round((1 - alpha) * 100; digits = 2)
+    conf = confidence_percent(alpha)
     base_labels = ["Mean: $(round(100*base_risks[1]; digits=2))%",
                    "Mean - Std ($(round(100*sigma_r; digits=2))%): $(round(100*base_risks[2]; digits=2))%",
                    "Mean - MAD ($(round(100*mad; digits=2))%): $(round(100*base_risks[3]; digits=2))%",
@@ -238,7 +249,7 @@ function PortfolioOptimisers.plot_histogram(ret::VecNum; alpha::Number = 0.05,
     risk_labels = copy(base_labels)
     push!(risks, tail_rets[4], tail_rets[5])
     push!(risk_labels, "$(conf)% EVaR: $(round(100*risks[8]; digits=2))%",
-          "$(conf)% RLVaR ($(round(kappa; digits=2))): $(round(100*risks[9]; digits=2))%")
+          "$(conf)% RLVaR ($(round(kappa; sigdigits = 6))): $(round(100*risks[9]; digits=2))%")
     push!(risks, mir)
     push!(risk_labels, "Worst: $(round(100*mir; digits=2))%")
 

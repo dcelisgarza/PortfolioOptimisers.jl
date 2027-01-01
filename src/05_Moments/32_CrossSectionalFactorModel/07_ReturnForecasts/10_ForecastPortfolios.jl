@@ -404,21 +404,70 @@ function forecast_cross_section!(valid::AbstractVector{Bool}, key::AbstractVecto
     return n
 end
 """
+    forecast_cross_section_mean(key::AbstractVector{<:Real}, valid::AbstractVector{Bool},
+                                n::Integer, ::Type{Ta}) where {Ta} -> Tuple{Real, Bool}
+
+Return the mean of the forecasts of one cross-section, and whether they are equal to round-off.
+
+Equal forecasts state no order, so the date has no book. A forecast that a model computes can differ from an equal one in its last digits. The rank of such a forecast orders the round-off, so the test reads the forecast and not the signal. A forecast is no price ratio, and its unit is free, so the round-off has the size of the forecasts alone. [`is_round_off_spread`](@ref) states the bound.
+
+# Algorithm
+
+ 1. Sum the marked entries of `key`, and find the least entry `lo` and the greatest entry `hi`.
+ 2. Divide the sum by `n` and clamp the answer to `lo` and `hi`, giving `m`. The clamp moves nothing in exact arithmetic.
+ 3. Test the largest distance from `m` to `lo` and to `hi` against the largest absolute entry with [`is_round_off_spread`](@ref), at the precision of `Ta`.
+
+# Arguments
+
+  - `key`: The forecasts of the date, from [`forecast_cross_section!`](@ref).
+  - `valid`: Mask, one entry per asset.
+  - `n`: Number of marked entries, at least one.
+  - `Ta`: Floating-point type of the forecast history. `key` can have a wider type, and the round-off is that of the history.
+
+# Returns
+
+  - `(m, flat)::Tuple{Real, Bool}`: The mean, and `true` when the forecasts are equal to round-off.
+
+# Related
+
+  - [`forecast_portfolio_weights`](@ref)
+  - [`forecast_cross_section!`](@ref)
+  - [`is_round_off_spread`](@ref)
+"""
+function forecast_cross_section_mean(key::AbstractVector{<:Real},
+                                     valid::AbstractVector{Bool}, n::Integer,
+                                     ::Type{Ta}) where {Ta}
+    Tf = eltype(key)
+    m = zero(Tf)
+    lo = Tf(Inf)
+    hi = Tf(-Inf)
+    for i in eachindex(valid)
+        if !(valid[i])
+            continue
+        end
+        m += key[i]
+        lo = min(lo, key[i])
+        hi = max(hi, key[i])
+    end
+    m = clamp(m / n, lo, hi)
+    return m, is_round_off_spread(Ta(max(hi - m, m - lo)), Ta(max(abs(lo), abs(hi))), n)
+end
+"""
     forecast_centred_weights!(w::AbstractMatrix{<:Real}, k::Integer,
                               s::AbstractVector{<:Real}, valid::AbstractVector{Bool},
-                              n::Integer)
+                              m::Real)
 
 Centre one cross-sectional signal and write it into a row of the weight matrix at 200 % gross.
 
 Centring makes the book dollar neutral. The rescaling makes the book hold one unit long and one unit short whatever the spread of the signal is. That fixes the scale across dates and across members, so two forecasts are comparable on a statistic built from their books.
 
-A signal that is identically zero once centred leaves the row as it was, which is zero. One asset and a flat cross-section give such a signal, and neither has a long side to fund a short side.
+A signal that is identically zero once centred leaves the row as it was, which is zero. Such a signal has no long side to fund a short side.
 
 # Mathematical definition
 
 ```math
 \\begin{align}
-c_{i} &= s_{i} - \\dfrac{1}{n} \\sum_{j \\in \\mathcal{V}} s_{j}\\,, \\qquad i \\in \\mathcal{V}\\,,\\\\
+c_{i} &= s_{i} - m\\,, \\qquad i \\in \\mathcal{V}\\,,\\\\
 w_{i} &= \\dfrac{2 c_{i}}{\\sum_{j \\in \\mathcal{V}} \\left\\lvert c_{j} \\right\\rvert}\\,.
 \\end{align}
 ```
@@ -427,14 +476,14 @@ Where:
 
   - ``\\mathcal{V}``: The assets of the cross-section, the `true` entries of `valid`.
   - ``s_{i}``: The signal of asset ``i``.
+  - ``m``: The mean of the signal over ``\\mathcal{V}``.
   - ``c_{i}``: The centred signal, zero outside ``\\mathcal{V}``.
   - ``w_{i}``: The weight, zero outside ``\\mathcal{V}``.
 
 # Algorithm
 
- 1. Average the marked entries of `s` and clamp the average to the least and the greatest marked entry, giving `m`. The clamp moves nothing in exact arithmetic. The rounded average of a flat cross-section can differ from its common value, and without the clamp every entry would centre to the same sign and fill a one-sided book.
- 2. Subtract `m` from each marked entry, giving `c`, which is zero outside the mask, and sum the absolute values into `g`.
- 3. Write `2c / g` into row `k` of `w`. A zero `g` writes nothing.
+ 1. Subtract `m` from each marked entry, giving `c`, which is zero outside the mask, and sum the absolute values into `g`.
+ 2. Write `2c / g` into row `k` of `w`. A zero `g` writes nothing.
 
 # Arguments
 
@@ -442,7 +491,7 @@ Where:
   - `k`: Row of `w` to write.
   - `s`: The signal, one entry per asset.
   - `valid`: Mask, one entry per asset.
-  - `n`: Number of marked entries.
+  - `m`: Mean of the marked entries of `s`.
 
 # Returns
 
@@ -455,20 +504,8 @@ Where:
 """
 function forecast_centred_weights!(w::AbstractMatrix{<:Real}, k::Integer,
                                    s::AbstractVector{<:Real}, valid::AbstractVector{Bool},
-                                   n::Integer)
+                                   m::Real)
     Tf = eltype(w)
-    m = zero(Tf)
-    lo = Tf(Inf)
-    hi = Tf(-Inf)
-    for i in eachindex(valid)
-        if !(valid[i])
-            continue
-        end
-        m += s[i]
-        lo = min(lo, s[i])
-        hi = max(hi, s[i])
-    end
-    m = clamp(m / n, lo, hi)
     g = zero(Tf)
     for i in eachindex(valid)
         g += valid[i] ? abs(s[i] - m) : zero(Tf)
@@ -489,7 +526,7 @@ Build the weights of the long-short portfolio that a Return Forecast states by i
 
 The portfolio holds the forecast and nothing else. It reads no covariance, no constraint and no solver, so its return measures what the ordering of the forecast is worth. It reads no target either, so a return that is missing after a date moves no weight of that date. `kind` chooses what the ordering reads. `:rank` reads the rank in the cross-section, which measures the order alone, so one extreme forecast moves the book no more than one ordinary forecast does. `ties` ranks a tie. Under `:average`, equal forecasts take equal weights. Under `:ordinal`, the order of the asset axis gives them different weights. `:zscore` reads the forecast value, so a conviction twice as large takes twice the weight.
 
-[`forecast_centred_weights!`](@ref) centres and rescales both kinds, so both are dollar neutral at 200 % gross. A date with one asset or a flat signal holds no book, because the forecast states no spread there. A date with no finite forecast carries the book of the date before it, because the forecast states nothing there at all, so the date is no rebalance. The turnover out of it then reads the trade between the two books around it, and the date is in no statistic of the book, as a date that is not scorable must be. A date with forecasts and no target is a rebalance, and it gets the book of its forecasts.
+[`forecast_centred_weights!`](@ref) centres and rescales both kinds, so both are dollar neutral at 200 % gross. A date with one asset, or with forecasts that are equal to round-off, holds no book, because the forecast states no order there. This holds for both kinds and under each rule of `ties`. A date with no finite forecast carries the book of the date before it, because the forecast states nothing there at all, so the date is no rebalance. The turnover out of it then reads the trade between the two books around it, and the date is in no statistic of the book, as a date that is not scorable must be. A date with forecasts and no target is a rebalance, and it gets the book of its forecasts.
 
 This builder reads no threshold. A date with fewer scored assets than the `min_count` of an evaluation still gets its book, and [`forecast_portfolio`](@ref) decides which dates it scores.
 
@@ -497,8 +534,9 @@ This builder reads no threshold. A date with fewer scored assets than the `min_c
 
  1. Allocate `w`, one row per evaluation date and one column per asset, and fill it with zeros.
  2. For each date, mark its cross-section with [`forecast_cross_section!`](@ref), giving `valid`, `key` and the count `n`. A date with no finite forecast copies the row of the date before it, and leaves the first row at zero.
- 3. Under `:rank`, rank `key` with [`cross_sectional_ranks`](@ref) under `ties`, giving the signal `s`. Under `:zscore`, take `key` itself as `s`.
- 4. Centre and rescale `s` into row `k` with [`forecast_centred_weights!`](@ref).
+ 3. Take the mean `m` of `key` with [`forecast_cross_section_mean`](@ref). Forecasts that are equal to round-off leave row `k` at zero.
+ 4. Under `:rank`, rank `key` with [`cross_sectional_ranks`](@ref) under `ties`, giving the signal `s` with the mean `(n + 1) / 2`. Under `:zscore`, take `key` itself as `s`, with the mean `m`.
+ 5. Centre and rescale `s` into row `k` with [`forecast_centred_weights!`](@ref).
 
 # Arguments
 
@@ -532,6 +570,7 @@ julia> PortfolioOptimisers.forecast_portfolio_weights(alpha, [1, 2], :zscore, :a
 
   - [`forecast_portfolio`](@ref)
   - [`forecast_cross_section!`](@ref)
+  - [`forecast_cross_section_mean`](@ref)
   - [`forecast_centred_weights!`](@ref)
   - [`cross_sectional_ranks`](@ref)
   - [`ForecastEvaluationResult`](@ref)
@@ -543,13 +582,23 @@ function forecast_portfolio_weights(alpha::AbstractMatrix{<:Real},
               ConflictingArgumentError("book must be :rank or :zscore, got :$(kind)"))
     N = size(alpha, 2)
     w = zeros(Tf, length(dates), N)
+    Ta = float_if_integer(eltype(alpha))
     key = Vector{Tf}(undef, N)
     valid = Vector{Bool}(undef, N)
     for (k, t) in enumerate(dates)
         n = forecast_cross_section!(valid, key, alpha, t)
         if !iszero(n)
-            s = kind === :rank ? cross_sectional_ranks(key, valid, ties) : key
-            forecast_centred_weights!(w, k, s, valid, n)
+            m, flat = forecast_cross_section_mean(key, valid, n, Ta)
+            if flat
+                continue
+            end
+            if kind === :rank
+                # `n` ranks have this mean under each rule of ties.
+                forecast_centred_weights!(w, k, cross_sectional_ranks(key, valid, ties),
+                                          valid, Tf(n + 1) / 2)
+            else
+                forecast_centred_weights!(w, k, key, valid, m)
+            end
         elseif k > 1
             w[k, :] .= view(w, k - 1, :)
         end

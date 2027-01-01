@@ -155,7 +155,7 @@ end
         v, cv = Variance(), ConditionalValueatRisk()
         rr = RiskRatio(; settings = HierarchicalRiskMeasureSettings(; scale = 2.5), num = v,
                        den = cv)
-        @test fieldnames(RiskRatio) == (:settings, :num, :den)
+        @test fieldnames(RiskRatio) == (:settings, :num, :den, :constant)
         @test RiskRatio(; num = v, den = cv).settings.scale == 1
         # Each verb that rebuilds the measure keeps the settings.
         @test factory(rr, _pr607).settings === rr.settings

@@ -453,7 +453,8 @@ function ForecastInformationCoefficientSummaryResult(;
 end
 """
     forecast_ic_summary(ic::MatNum; lags::Integer = 0, window::Real = lags + 1,
-                        mt::AbstractMeanTestEstimator = WildBootstrapMeanTest())
+                        mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
+                        assets::Integer = 0)
         -> ForecastInformationCoefficientSummaryResult
 
 Return the summary of the two information coefficient series of an evaluation, by name.
@@ -493,6 +494,7 @@ Where:
   - `lags`: Number of dates on each side of a given date whose windows overlap it, from [`forecast_ic_lags`](@ref).
   - `window`: Number of dates that one forward window spans, from [`forecast_ic_window`](@ref). The rules of [`resolve_mean_test_window`](@ref) relate it to `lags`.
   - `mt`: The Mean Test of the t-statistic, the p-value and the interval.
+  - $(arg_dict[:ic_assets]) The summaries of an evaluation state it from the forecast history.
 
 # Validation
 
@@ -533,21 +535,18 @@ julia> (s.mean_ic, s.std_ic, s.t_stat, s.p_value, s.hit_rate)
   - [`WildBootstrapMeanTest`](@ref)
 """
 function forecast_ic_summary(ic::MatNum; lags::Integer = 0, window::Real = lags + 1,
-                             mt::AbstractMeanTestEstimator = WildBootstrapMeanTest())::ForecastInformationCoefficientSummaryResult
+                             mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
+                             assets::Integer = 0)::ForecastInformationCoefficientSummaryResult
     @argcheck(!isempty(ic), IsEmptyError("ic cannot be empty"))
     @argcheck(size(ic, 2) == 2,
               DimensionMismatch("ic must carry the two columns forecast_ic answers, the Spearman coefficient and the Pearson one, and it carries $(size(ic, 2))"))
     rng = mean_test_rng(mt)
-    return ForecastInformationCoefficientSummaryResult(exposure_ic_factor_summary(ic, 1;
-                                                                                  lags = lags,
-                                                                                  window = window,
-                                                                                  mt = mt,
-                                                                                  rng = rng),
-                                                       exposure_ic_factor_summary(ic, 2;
-                                                                                  lags = lags,
-                                                                                  window = window,
-                                                                                  mt = mt,
-                                                                                  rng = rng))
+    # The columns run in order, because they draw from one generator.
+    spearman = exposure_ic_factor_summary(ic, 1; lags = lags, window = window, mt = mt,
+                                          rng = rng, assets = assets)
+    pearson = exposure_ic_factor_summary(ic, 2; lags = lags, window = window, mt = mt,
+                                         rng = rng, assets = assets)
+    return ForecastInformationCoefficientSummaryResult(spearman, pearson)
 end
 """
     forecast_coverage(fe::ForecastEvaluationResult,
