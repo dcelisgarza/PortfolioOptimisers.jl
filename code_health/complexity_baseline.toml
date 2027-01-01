@@ -381,6 +381,7 @@ commit = "496e8d49f9"
 "src/16_RiskMeasures/24_ExpectedRisk.jl" = { cyc = 3, cog = 4, arg = 10, macros = [] }
 "src/16_RiskMeasures/25_RiskMeasureTools.jl" = { cyc = 5, cog = 6, arg = 5, macros = [] }
 "src/16_RiskMeasures/26_WorstCaseDistribution.jl" = { cyc = 3, cog = 3, arg = 7, macros = [] }
+"src/16_RiskMeasures/27_RiskRoundOff.jl" = { cyc = 4, cog = 4, arg = 8, macros = [] }
 "src/17_Optimisation/01_Base_Optimisation/01_OptimisationTypes.jl" = { cyc = 4, cog = 3, arg = 4, macros = [] }
 "src/17_Optimisation/01_Base_Optimisation/02_PipeRouting.jl" = { cyc = 4, cog = 7, arg = 3, macros = [] }
 "src/17_Optimisation/01_Base_Optimisation/03_TimeDependent.jl" = { cyc = 5, cog = 6, arg = 7, macros = [] }

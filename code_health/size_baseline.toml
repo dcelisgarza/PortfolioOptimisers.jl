@@ -382,6 +382,7 @@ commit = "496e8d49f9"
 "src/16_RiskMeasures/24_ExpectedRisk.jl" = { code = 500 }
 "src/16_RiskMeasures/25_RiskMeasureTools.jl" = { code = 212 }
 "src/16_RiskMeasures/26_WorstCaseDistribution.jl" = { code = 284 }
+"src/16_RiskMeasures/27_RiskRoundOff.jl" = { code = 95 }
 "src/17_Optimisation/01_Base_Optimisation/01_OptimisationTypes.jl" = { code = 136 }
 "src/17_Optimisation/01_Base_Optimisation/02_PipeRouting.jl" = { code = 72 }
 "src/17_Optimisation/01_Base_Optimisation/03_TimeDependent.jl" = { code = 496 }

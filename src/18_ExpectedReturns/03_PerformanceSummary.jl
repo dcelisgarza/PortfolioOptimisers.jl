@@ -375,6 +375,8 @@ A measure that cannot read a series is refused at entry, before any figure is co
 
 `rf` is the risk-free rate for each period, at the frequency of the returns, as in [`probabilistic_sharpe_ratio`](@ref) and [`MeanReturnRiskRatio`](@ref). It enters `sharpe`, `sharpe_stderr` and `sortino`, and no other figure. At `rf = 0` every figure is the figure of a zero rate.
 
+The function reads the series and no weights, so its bound of the round-off has the size of one unit of wealth. [`expected_ratio`](@ref) multiplies the bound by the gross weight. The two differ on a leveraged book of cash, such as 11 in one account and -10 in another: `expected_ratio` gives `Inf`, and the summary gives a large finite ratio under the default `constant`.
+
 **A series with a `NaN` has no figure of its returns.** The mean, the volatility, every ratio, the drawdown, `cvar` and every measure of `measures` are `NaN`. The path of a prediction with a fold that failed to solve is such a series. A figure over the other observations does not compare with the figure of a full path. To read the figures of the other observations, first remove the gaps with `x[isfinite.(x)]`. The methods that take weights or a result filter the gaps of the returns, and a fold filtered the gaps of its assets, so no other series of theirs has a `NaN`.
 
 The standard error of the Sharpe ratio reads every observation as independent. So on a series scored under a Weight Drift, it is less than the true standard error, as the `# Mathematical definition` states. A long-run variance estimator corrects for serial dependence, but it needs a bandwidth, and no bandwidth is correct for every sample. The library does not build one. It applies no guard and no threshold, and it gives the figure with no change.
@@ -458,8 +460,8 @@ Every method checks its keywords with [`SummaryOptions`](@ref) first, so no figu
  2. Take `T`, the number of periods. Take `m` and `s`, the sample mean and the corrected sample standard deviation of `ret`, with [`sample_mean_std`](@ref) under `constant`. A `ret` that is constant to round-off has an `s` of exactly zero.
  3. Annualise `m` and `s`, to get `ann_ret` and `ann_vol`.
  4. Annualise `m - rf`, to get `ann_ex`. Divide `ann_ex` by `ann_vol`, to get `sharpe`. When `ann_vol` is not positive, `sharpe` is `NaN`.
- 5. Subtract `rf` from each entry of `ret`, and set every positive difference to zero. Square the entries, average them over all `T` periods, annualise, and take the square root, to get the downside deviation `ddev`. Divide `ann_ex` by `ddev`, to get `sortino`. When `ddev` is not positive, `sortino` is `NaN`.
- 6. Take the drawdown path of the series with [`drawdowns`](@ref). Read `max_dd`, the minimum of that path. Divide `ann_ret` by the absolute value of `max_dd`, to get `calmar`. When `max_dd` is not negative, `calmar` is `NaN`.
+ 5. Subtract `rf` from each entry of `ret`, and set every positive difference to zero. Square the entries, average them over all `T` periods, annualise, and take the square root, to get the downside deviation `ddev`. Divide `ann_ex` by `ddev`, to get `sortino`. When the deviation before the annualisation is only round-off, `sortino` is `NaN`. The bound is [`round_off_bound`](@ref) of `m` under `constant`.
+ 6. Take the drawdown path of the series with [`drawdowns`](@ref). Read `max_dd`, the minimum of that path. Divide `ann_ret` by the absolute value of `max_dd`, to get `calmar`. When the size of `max_dd` is at most the bound of step 5, `calmar` is `NaN`. It is also `NaN` when `s` is zero and the size of `m` is at most that bound.
  7. Compute [`ConditionalValueatRisk`](@ref) at `alpha` on `ret` with [`realised_risk`](@ref), and change its sign, to get `cvar_val` in return space.
  8. Make the Sharpe ratio per period `sr_p`, from `m - rf` and `s`. Correct its variance `var_sr` for the sample skewness and the sample excess kurtosis of `ret`. Annualise the square root, to get `sharpe_se`. When `var_sr` is not positive, `sharpe_se` is `NaN`.
  9. Compute the three excess statistics with [`excess_statistics`](@ref). With a `benchmark`, the function checks its length and takes `e = ret - benchmark`. It annualises the mean and the standard deviation of `e`, read as in step 2 at the scale of `ret` and `benchmark`, to get `excess_return` and `tracking_error`. It divides them, to get `information_ratio`, which is `NaN` when `tracking_error` is not positive. With no benchmark, all three are `NaN`.
@@ -869,10 +871,15 @@ function summarise_entries(e::SummaryEntry, opts::SummaryOptions)::PerformanceSu
     # The shortfall below the target of the numerator. At `rf = 0` it is `min.(ret, 0)`
     # exactly, so no figure moves.
     neg_ret = min.(ret .- opts.rf, zero(eltype(ret)))
-    ddev = sqrt(mean(abs2, neg_ret) * ann)
-    sortino = ddev > zero(ddev) ? ann_ex / ddev : oftype(one(ann_ex) / one(ddev), NaN)
+    shortfall = mean(abs2, neg_ret)
+    ddev = sqrt(shortfall * ann)
+    # A shortfall and a drawdown can be only the round-off of the returns, as the volatility
+    # can. The bound is the one of the largest deviation of a constant series of this mean.
+    b = round_off_bound(opts.constant, abs(m), one(m), T)
+    sortino = sqrt(shortfall) > b ? ann_ex / ddev : oftype(one(ann_ex) / one(ddev), NaN)
     max_dd = minimum(drawdowns(ret, compound))
-    calmar = if max_dd < zero(max_dd)
+    # A constant series whose mean is round-off too adds that round-off over the periods.
+    calmar = if -max_dd > b && !(iszero(s) && abs(m) <= b)
         ann_ret / abs(max_dd)
     else
         oftype(one(ann_ret) / one(max_dd), NaN)

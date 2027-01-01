@@ -120,9 +120,9 @@ include(joinpath(@__DIR__, "forecast_evaluation_fixture.jl"))
 # A rule of the user that calls every series constant, so a figure that keeps its volatility did
 # not receive the rule.
 struct EverySpreadConstant <: PortfolioOptimisers.AbstractConstantSeriesRule end
-function PortfolioOptimisers.is_round_off_spread(::EverySpreadConstant, ::Number, ::Number,
-                                                 ::Number, ::Integer)
-    return true
+function PortfolioOptimisers.round_off_bound(::EverySpreadConstant, a::Number, ::Number,
+                                             ::Integer)
+    return typemax(a)
 end
 # The four fields of a `MeanTestResult`, in their order, for a test that reads them all.
 mean_test_values(r) = (r.t_stat, r.p_value, r.mean_ci_lb, r.mean_ci_ub)

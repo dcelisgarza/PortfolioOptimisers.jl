@@ -56,6 +56,7 @@ A return series that is constant to round-off has no volatility, so it has no Sh
 AbstractConstantSeriesRule
 PriceRatioRoundOff
 EntryCountRoundOff
+round_off_bound
 is_round_off_spread
 ```
 

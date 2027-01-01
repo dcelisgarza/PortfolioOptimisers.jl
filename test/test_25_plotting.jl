@@ -16,9 +16,9 @@ end
 # A rule of the user that calls every series constant, so a figure that keeps its volatility did
 # not receive the rule.
 struct EveryPlottedConstant <: PortfolioOptimisers.AbstractConstantSeriesRule end
-function PortfolioOptimisers.is_round_off_spread(::EveryPlottedConstant, ::Number, ::Number,
-                                                 ::Number, ::Integer)
-    return true
+function PortfolioOptimisers.round_off_bound(::EveryPlottedConstant, a::Number, ::Number,
+                                             ::Integer)
+    return typemax(a)
 end
 # A Mean Test of the user that counts its calls, so a figure that leaves the count at zero did
 # not pass the test to its table.
