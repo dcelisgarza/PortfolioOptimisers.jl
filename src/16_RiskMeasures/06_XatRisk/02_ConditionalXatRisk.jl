@@ -581,18 +581,21 @@ The functor has one method for each kind of `w`. Each tail follows the steps of 
 Without observation weights:
 
  1. Copy `x`, so that the caller's vector keeps its order.
- 2. Compute `loss`, the CVaR at level `alpha` of the returns, with [`conditional_tail_loss!`](@ref), which partially sorts the copy.
- 3. Negate the copy, and add its CVaR at level `beta`, from the same function, to `loss`.
+ 2. Compute the reference loss and the mean excess of the loss tail at level `alpha` with [`conditional_tail_parts!`](@ref), which partially sorts the copy.
+ 3. Negate the copy, and compute the two terms of the gain tail at level `beta` with the same function.
+ 4. Add the two reference losses, add the two mean excesses, and return the sum of the two results.
 
 With observation weights:
 
- 1. Sort `x` with `sortperm`, giving `order`, and compute `loss` from the ascending returns.
- 2. Reverse `order`, and compute `gain` from the descending returns with the same weights. The method reverses the permutation and never a view, because a view writes through into `x` and into the stored weights.
- 3. Return `loss - gain`.
+ 1. Sort `x` with `sortperm`, giving `order`, and compute the two terms of the loss tail from the ascending returns with [`ordered_tail_parts`](@ref).
+ 2. Reverse `order`, and compute the two terms of the gain tail from the descending returns with the same weights. The method reverses the permutation and never a view, because a view writes through into `x` and into the stored weights.
+ 3. Subtract the reference loss of the gain tail from that of the loss tail, and do the same for the mean excesses. Return the sum of the two results.
 
-When `loss` or `gain` is not finite, the method returns [`infinite_tail_range`](@ref) in place of the sum.
+The level of the returns is in the two reference losses alone, and their difference has no term of it. The mean excesses are means of differences of returns. The range of equal returns is thus zero, and a small range keeps its digits beside a large level.
 
-At level zero, each tail of the method without weights is [`worst_positive_weight_loss`](@ref) of its series. The method with weights reads `loss` from the same function, and `gain` from [`best_positive_weight_loss`](@ref), because it subtracts `gain`.
+When the result is not finite, the method returns [`infinite_tail_range`](@ref) in its place.
+
+At level zero, the reference loss of each tail of the method without weights is [`worst_positive_weight_loss`](@ref) of its series. The method with weights reads the loss tail from the same function, and the gain tail from [`best_positive_weight_loss`](@ref), because it subtracts the gain tail.
 
 # Fields
 
@@ -1029,23 +1032,25 @@ function range_tails(r::DistributionallyRobustConditionalValueatRiskRange)
 end
 function (r::ConditionalValueatRiskRange{<:Any, <:Any, <:Any, Nothing})(x::VecNum)
     y = copy(x)
-    loss = conditional_tail_loss!(y, slot_value(r, Val(:alpha)), nothing)
+    b_lo, e_lo = conditional_tail_parts!(y, slot_value(r, Val(:alpha)), nothing)
     # Negate the copy and sort it ascending, rather than sort it with `rev = true`. The two
     # orders give the same values bit for bit, because negation is exact. The reverse
     # ordering leads JET, over an abstract `x`, into a `StepRange` of an unknown index type,
     # and from there into `Dates` (issue #1341).
     y .= .-y
-    v = loss + conditional_tail_loss!(y, slot_value(r, Val(:beta)), nothing)
+    b_hi, e_hi = conditional_tail_parts!(y, slot_value(r, Val(:beta)), nothing)
+    # The level of the returns is in the two reference losses alone, so it cancels with no rounding.
+    v = (b_lo + b_hi) + (e_lo + e_hi)
     return isfinite(v) ? v : infinite_tail_range(x, r, nothing)
 end
 function (r::ConditionalValueatRiskRange{<:Any, <:Any, <:Any, <:ObsWeights})(x::VecNum)
     w = checked_observation_weights(r.w, x)
     order = sortperm(x)
     alpha = slot_value(r, Val(:alpha))
-    loss = if iszero(alpha)
-        worst_positive_weight_loss(x, w)
+    b_lo, e_lo = if iszero(alpha)
+        worst_positive_weight_loss(x, w), zero(eltype(x))
     else
-        ordered_tail_loss(x, w, order, alpha)
+        ordered_tail_parts(x, w, order, alpha)
     end
     # Reverse the **permutation**, never a view of the data. `reverse!` on a view writes through
     # into the caller's `x` or into `r.w`, because `get_observation_weights` hands back the
@@ -1053,13 +1058,14 @@ function (r::ConditionalValueatRiskRange{<:Any, <:Any, <:Any, <:ObsWeights})(x::
     # mutate.
     reverse!(order)
     beta = slot_value(r, Val(:beta))
-    # `gain` is subtracted, so at level zero it is minus the best return.
-    gain = if iszero(beta)
-        best_positive_weight_loss(x, w)
+    # The gain tail is subtracted, so at level zero it is minus the best return.
+    b_hi, e_hi = if iszero(beta)
+        best_positive_weight_loss(x, w), zero(eltype(x))
     else
-        ordered_tail_loss(x, w, order, beta)
+        ordered_tail_parts(x, w, order, beta)
     end
-    v = loss - gain
+    # The level of the returns is in the two reference losses alone, so it cancels with no rounding.
+    v = (b_lo - b_hi) + (e_lo - e_hi)
     return isfinite(v) ? v : infinite_tail_range(x, r, w)
 end
 """
@@ -1431,24 +1437,60 @@ function calibration_series(::DistributionallyRobustConditionalDrawdownatRisk)
     return AbsoluteDrawdownSeries()
 end
 """
-    conditional_tail_loss!(x::VecNum, alpha::Real, ::Nothing) -> Number
-    conditional_tail_loss!(x::VecNum, alpha::Real, w::VecNum) -> Number
+    conditional_tail_loss!(x::VecNum, alpha::Real, w::Option{<:VecNum}) -> Number
 
 Reduces a return or drawdown series to its conditional tail loss at level `alpha`.
 
-[`ConditionalValueatRisk`](@ref) calls it on the returns. [`ConditionalDrawdownatRisk`](@ref) and [`RelativeConditionalDrawdownatRisk`](@ref) call it on the drawdown series of [`absolute_drawdown_vec`](@ref) and [`relative_drawdown_vec`](@ref), and the value is then the Conditional Drawdown-at-Risk. The method of [`ConditionalValueatRiskRange`](@ref) without weights calls it on the returns and on the negated returns. The unweighted method reorders `x` in place, so a caller passes a vector it computed for the call. The weighted method does not modify `x`.
+It is the sum of the two terms of [`conditional_tail_parts!`](@ref), which states the formula and the steps. [`ConditionalValueatRisk`](@ref) calls it on the returns. [`ConditionalDrawdownatRisk`](@ref) and [`RelativeConditionalDrawdownatRisk`](@ref) call it on the drawdown series of [`absolute_drawdown_vec`](@ref) and [`relative_drawdown_vec`](@ref), and the value is then the Conditional Drawdown-at-Risk. Without weights the function reorders `x` in place, so a caller passes a vector it computed for the call. With weights it does not modify `x`.
+
+# Arguments
+
+  - `x::VecNum`: Return or drawdown series. A loss is a negative entry.
+  - `alpha::Real`: Significance level, `0 <= alpha <= 1`.
+  - `w`: Observation weights from [`get_observation_weights`](@ref), or `nothing` for equal weights.
+
+# Returns
+
+  - `Number`: Conditional tail loss, positive when the tail average is a loss.
+
+# Related
+
+  - [`conditional_tail_parts!`](@ref)
+  - [`infinite_tail_loss`](@ref)
+  - [`ConditionalValueatRisk`](@ref)
+  - [`ConditionalDrawdownatRisk`](@ref)
+  - [`RelativeConditionalDrawdownatRisk`](@ref)
+  - [`absolute_drawdown_vec`](@ref)
+  - [`relative_drawdown_vec`](@ref)
+  - [`empirical_value_at_risk`](@ref)
+"""
+function conditional_tail_loss!(x::VecNum, alpha::Real, w::Option{<:VecNum})
+    return sum(conditional_tail_parts!(x, alpha, w))
+end
+"""
+    conditional_tail_parts!(x::VecNum, alpha::Real, ::Nothing) -> Tuple
+    conditional_tail_parts!(x::VecNum, alpha::Real, w::VecNum) -> Tuple
+
+Return the conditional tail loss of a series at level `alpha` as two terms, a reference loss and the mean excess over it.
+
+The level of the series is in the reference loss alone, because the mean excess reads differences of entries. A range adds the reference losses of its two tails and the mean excesses apart, so the level cancels with no rounding. The method without weights reorders `x` in place, so a caller passes a vector it computed for the call. The method with weights does not modify `x`.
 
 # Mathematical definition
 
 ```math
 \\begin{align}
-\\rho_{\\alpha}(\\boldsymbol{x}) &= -\\frac{1}{\\alpha W_{T}} \\left( \\sum_{k=1}^{k^{\\star} - 1} w_{(k)} x_{(k)} + \\left(\\alpha W_{T} - W_{k^{\\star} - 1}\\right) x_{(k^{\\star})} \\right)\\,.
+\\rho_{\\alpha}(\\boldsymbol{x}) &= -\\frac{1}{\\alpha W_{T}} \\left( \\sum_{k=1}^{k^{\\star} - 1} w_{(k)} x_{(k)} + \\left(\\alpha W_{T} - W_{k^{\\star} - 1}\\right) x_{(k^{\\star})} \\right) \\\\
+&= b + e\\,, \\\\
+b &= -m\\,, \\quad e = \\frac{1}{\\alpha W_{T}} \\left( \\sum_{k=1}^{k^{\\star} - 1} w_{(k)} \\left(m - x_{(k)}\\right) + \\left(\\alpha W_{T} - W_{k^{\\star} - 1}\\right) \\left(m - x_{(k^{\\star})}\\right) \\right)\\,.
 \\end{align}
 ```
 
 Where:
 
   - ``\\rho_{\\alpha}(\\boldsymbol{x})``: Conditional tail loss of the series.
+  - ``b``: Reference loss.
+  - ``e``: Mean excess of the tail over the reference loss.
+  - ``m``: Reference entry of the tail. Without weights it is ``x_{(k^{\\star})}``, and the last term of ``e`` is zero. With weights it is the first entry at which ``W_{k} \\geq \\alpha W_{T} / 2``.
   - ``\\boldsymbol{x}``: Return or drawdown series ``T \\times 1``.
   - $(math_dict[:alpha_rm])
   - $(math_dict[:T])
@@ -1457,7 +1499,9 @@ Where:
   - $(math_dict[:W_k_cum])
   - $(math_dict[:k_star_tail])
 
-It is the closed form of the Rockafellar-Uryasev minimum in the definition of [`ConditionalValueatRisk`](@ref). At `alpha = 0` it has no value, and both methods return [`worst_positive_weight_loss`](@ref), its limit.
+It is the closed form of the Rockafellar-Uryasev minimum in the definition of [`ConditionalValueatRisk`](@ref). At `alpha = 0` it has no value. Both methods then return [`worst_positive_weight_loss`](@ref), its limit, as the reference loss, with the mean excess zero.
+
+A weight can be very small, and the entry ``x_{(k^{\\star})}`` can then lie far from the rest of the tail. The differences to it then lose the digits of the tail. Half of the weight of the tail lies on each side of ``m``. The size of ``m`` is thus at most twice the mean size of the entries.
 
 # Algorithm
 
@@ -1469,15 +1513,12 @@ The third argument selects the method.
  2. Partially sort `x` in place, so that its `idx` smallest entries come first, in ascending order.
  3. Set `var` to minus the entry at `idx`, the empirical quantile.
  4. Sum `x[i] + var` over the `idx - 1` entries before it, giving `sum_var`.
- 5. Return `var - sum_var / aT` when it is finite, and [`infinite_tail_loss`](@ref) otherwise.
+ 5. Return `var` and `-sum_var / aT` when their sum is finite, and [`infinite_tail_loss`](@ref) and zero otherwise.
 
 A weights vector `w`:
 
- 1. Sort `x` with `sortperm`, giving `order`, and accumulate the sorted weights, giving `cum_w`.
- 2. Set `alpha` to `sum(w) * alpha`, and find `idx`, the first position at which `cum_w` exceeds it. When none does, as at level one, `idx` is the last position.
- 3. If `idx` is one, return minus the smallest entry.
- 4. Otherwise, take minus the weighted sum of the `idx - 1` smallest entries plus the boundary entry times `alpha - cum_w[idx - 1]`, divided by `alpha`.
- 5. Return that value when it is finite, and [`infinite_tail_loss`](@ref) otherwise.
+ 1. Sort `x` with `sortperm`, and compute the two terms with [`ordered_tail_parts`](@ref).
+ 2. Return them when their sum is finite, and [`infinite_tail_loss`](@ref) and zero otherwise.
 
 # Arguments
 
@@ -1487,22 +1528,19 @@ A weights vector `w`:
 
 # Returns
 
-  - `Number`: Conditional tail loss, positive when the tail average is a loss.
+  - `(b, e)`: Reference loss and mean excess. Their sum is the conditional tail loss.
 
 # Related
 
+  - [`conditional_tail_loss!`](@ref)
+  - [`ordered_tail_parts`](@ref)
   - [`infinite_tail_loss`](@ref)
-  - [`ConditionalValueatRisk`](@ref)
-  - [`ConditionalDrawdownatRisk`](@ref)
-  - [`RelativeConditionalDrawdownatRisk`](@ref)
-  - [`absolute_drawdown_vec`](@ref)
-  - [`relative_drawdown_vec`](@ref)
   - [`ConditionalValueatRiskRange`](@ref)
-  - [`empirical_value_at_risk`](@ref)
+  - [`tail_loss_parts`](@ref)
 """
-function conditional_tail_loss!(x::VecNum, alpha::Real, ::Nothing)
+function conditional_tail_parts!(x::VecNum, alpha::Real, ::Nothing)
     if iszero(alpha)
-        return worst_positive_weight_loss(x, nothing)
+        return worst_positive_weight_loss(x, nothing), zero(eltype(x))
     end
     aT = alpha * length(x)
     idx = min(floor(Int, aT) + 1, length(x))
@@ -1512,23 +1550,31 @@ function conditional_tail_loss!(x::VecNum, alpha::Real, ::Nothing)
     for i in 1:(idx - 1)
         sum_var += x[i] + var
     end
-    v = var - sum_var / aT
-    return isfinite(v) ? v : infinite_tail_loss(x, alpha, nothing)
+    e = zero_safe_neg(sum_var / aT)
+    return isfinite(var + e) ? (var, e) : (infinite_tail_loss(x, alpha, nothing), zero(e))
 end
-function conditional_tail_loss!(x::VecNum, alpha::Real, w::VecNum)
+function conditional_tail_parts!(x::VecNum, alpha::Real, w::VecNum)
     if iszero(alpha)
-        return worst_positive_weight_loss(x, w)
+        return worst_positive_weight_loss(x, w), zero(eltype(x))
     end
-    v = ordered_tail_loss(x, w, sortperm(x), alpha)
-    return isfinite(v) ? v : infinite_tail_loss(x, alpha, w)
+    b, e = ordered_tail_parts(x, w, sortperm(x), alpha)
+    return isfinite(b + e) ? (b, e) : (infinite_tail_loss(x, alpha, w), zero(e))
 end
 """
-    ordered_tail_loss(x::VecNum, w::VecNum, order::AbstractVector{<:Integer}, alpha::Real)
-        -> Number
+    ordered_tail_parts(x::VecNum, w::VecNum, order::AbstractVector{<:Integer}, alpha::Real)
+        -> Tuple
 
-Return minus the weighted mean of the first entries of `x` in the order `order`, up to the level `alpha` above zero.
+Return minus a reference entry of the tail of `x` in the order `order`, and the weighted mean distance of the tail to it. The level `alpha` is above zero.
 
-With the ascending order it is the closed form of the conditional tail loss. With the descending order it is minus the mean of the largest returns, the gain tail of a [`ConditionalValueatRiskRange`](@ref). [`conditional_tail_loss!`](@ref) states the steps.
+The sum of the two is minus the weighted mean of the tail. With the ascending order it is the closed form of the conditional tail loss. With the descending order it is minus the mean of the largest returns, the gain tail of a [`ConditionalValueatRiskRange`](@ref).
+
+# Algorithm
+
+ 1. Accumulate the weights in the order `order`, giving `cum_w`, and set `a` to `sum(w) * alpha`.
+ 2. Find `idx`, the first position at which `cum_w` exceeds `a`. When none does, as at level one, `idx` is the last position.
+ 3. Set `m` to the entry of `x` at the first position at which `cum_w` is `a / 2` or more.
+ 4. Set `rest` to `a` less the weight of the `idx - 1` entries before `idx`.
+ 5. Sum `w[i] * (m - x[i])` over the entries before `idx`, and add `rest` times the distance of the entry at `idx`. Divide the sum by `a`.
 
 # Arguments
 
@@ -1539,33 +1585,33 @@ With the ascending order it is the closed form of the conditional tail loss. Wit
 
 # Returns
 
-  - `Number`: The closed form. It is `NaN` when it multiplies an infinite entry by a mass of zero, or adds two infinities of opposite sign.
+  - `(b, e)`: Minus the reference entry, and the mean distance. The sum is `NaN` when the terms hold an infinite entry of weight zero, or two infinities of opposite sign.
 
 # Related
 
-  - [`conditional_tail_loss!`](@ref)
+  - [`conditional_tail_parts!`](@ref)
   - [`infinite_tail_loss`](@ref)
 """
-function ordered_tail_loss(x::VecNum, w::VecNum, order::AbstractVector{<:Integer},
-                           alpha::Real)
+function ordered_tail_parts(x::VecNum, w::VecNum, order::AbstractVector{<:Integer},
+                            alpha::Real)
     cum_w = cumsum(view(w, order))
     a = sum(w) * alpha
     # No entry of `cum_w` exceeds level one, so the last position takes it.
     idx = min(searchsortedlast(cum_w, a)::Int + 1, length(x))
-    if idx == 1
-        return zero_safe_neg(x[order[1]])
+    m = x[order[searchsortedfirst(cum_w, a / 2)::Int]]
+    rest = idx == 1 ? a : a - cum_w[idx - 1]
+    e = rest * (m - x[order[idx]])
+    for i in view(order, 1:(idx - 1))
+        e += w[i] * (m - x[i])
     end
-    k = idx - 1
-    ord = view(order, 1:k)
-    return zero_safe_neg((LinearAlgebra.dot(view(x, ord), view(w, ord)) +
-                          x[order[idx]] * (a - cum_w[k])) / a)
+    return zero_safe_neg(m), e / a
 end
 """
     infinite_tail_loss(x::VecNum, alpha::Number, w::Option{<:VecNum}) -> Number
 
 Return the conditional tail loss of a series whose closed form is not finite.
 
-The closed form of [`conditional_tail_loss!`](@ref) multiplies the entry at the end of the tail by the mass that is left. When that mass is zero and the entry is infinite, the product is `NaN`. The function gives an entry with no mass no term, so the measure is the one of the entries that the tail holds.
+The closed form of [`conditional_tail_parts!`](@ref) multiplies each distance in the tail by the mass of its entry. When that mass is zero and the entry is infinite, the product is `NaN`. The function gives an entry with no mass no term, so the measure is the one of the entries that the tail holds.
 
 # Algorithm
 

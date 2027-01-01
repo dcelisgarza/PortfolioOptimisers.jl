@@ -15,4 +15,5 @@ infinite_range_limit
 infinite_robust_range_limit
 tail_growth
 tail_with_weights
+tail_loss_parts
 ```

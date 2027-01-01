@@ -61,6 +61,10 @@ $(DocStringExtensions.FIELDS)
     `hi`: Jump at one, the weight that the largest return takes whatever its observation weight is.
     """
     hi
+    """
+    `total`: Sum of the weights of the returns, ``G(1)``. The builder of the distortion states it, so the total of a dispersion is zero with no rounding of the segments.
+    """
+    total
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -93,6 +97,10 @@ $(DocStringExtensions.FIELDS)
     `hi`: Jump at one, as in [`OrderedWeightsArrayDistortion`](@ref).
     """
     hi
+    """
+    `total`: Sum of the weights of the returns, as in [`OrderedWeightsArrayDistortion`](@ref).
+    """
+    total
 end
 """
     const OWA_Form = Union{VecNum, OrderedWeightsArrayDistortion,
@@ -126,10 +134,10 @@ function Base.reverse(d::OrderedWeightsArrayDistortion)
     u = one(eltype(d.u)) .- reverse(d.u)
     # The first segment starts at zero, so the ends are the reversed starts.
     u = push!(u[2:end], one(eltype(d.u)))
-    return OrderedWeightsArrayDistortion(-d.q, u, reverse(d.s), d.hi, d.lo)
+    return OrderedWeightsArrayDistortion(-d.q, u, reverse(d.s), d.hi, d.lo, d.total)
 end
 function Base.:-(d::OrderedWeightsArrayDistortion)
-    return OrderedWeightsArrayDistortion(-d.q, d.u, -d.s, -d.lo, -d.hi)
+    return OrderedWeightsArrayDistortion(-d.q, d.u, -d.s, -d.lo, -d.hi, -d.total)
 end
 function Base.:-(a::OrderedWeightsArrayDistortion, b::OrderedWeightsArrayDistortion)
     v = sort!(vcat(a.u, b.u))
@@ -140,26 +148,29 @@ function Base.:-(a::OrderedWeightsArrayDistortion, b::OrderedWeightsArrayDistort
         mid = (u[k] + (k == 1 ? zero(eltype(u)) : u[k - 1])) / 2
         return a.s[searchsortedfirst(a.u, mid)] - b.s[searchsortedfirst(b.u, mid)]
     end
-    return OrderedWeightsArrayDistortion(a.q - b.q, u, s, a.lo - b.lo, a.hi - b.hi)
+    return OrderedWeightsArrayDistortion(a.q - b.q, u, s, a.lo - b.lo, a.hi - b.hi,
+                                         a.total - b.total)
 end
 function Base.reverse(d::OrderedWeightsArrayDistortionFunction)
     g1 = d.g(one(d.lo))
-    return OrderedWeightsArrayDistortionFunction(v -> g1 - d.g(one(v) - v), d.hi, d.lo)
+    return OrderedWeightsArrayDistortionFunction(v -> g1 - d.g(one(v) - v), d.hi, d.lo,
+                                                 d.total)
 end
 # The two tails of a range can hold different forms, so each pair with a function has a
 # difference. A weight vector enters as its interpolant.
 function Base.:-(a::OrderedWeightsArrayDistortionFunction,
                  b::OrderedWeightsArrayDistortionFunction)
     return OrderedWeightsArrayDistortionFunction(v -> a.g(v) - b.g(v), a.lo - b.lo,
-                                                 a.hi - b.hi)
+                                                 a.hi - b.hi, a.total - b.total)
 end
 function Base.:-(a::OrderedWeightsArrayDistortionFunction, b::OrderedWeightsArrayDistortion)
     return a -
-           OrderedWeightsArrayDistortionFunction(v -> distortion_value(b, v), b.lo, b.hi)
+           OrderedWeightsArrayDistortionFunction(v -> distortion_value(b, v), b.lo, b.hi,
+                                                 b.total)
 end
 function Base.:-(a::OrderedWeightsArrayDistortion, b::OrderedWeightsArrayDistortionFunction)
-    return OrderedWeightsArrayDistortionFunction(v -> distortion_value(a, v), a.lo, a.hi) -
-           b
+    return OrderedWeightsArrayDistortionFunction(v -> distortion_value(a, v), a.lo, a.hi,
+                                                 a.total) - b
 end
 function Base.:-(a::OrderedWeightsArrayDistortionFunction, b::VecNum)
     return a - owa_interpolant(b)
@@ -271,7 +282,7 @@ function owa_interpolant(ow::VecNum)
     k = [t for t in 1:T if t == T || ow[t] != ow[t + 1]]
     F = eltype(ow)
     return OrderedWeightsArrayDistortion(zero(F), k / convert(F, T), T * ow[k], zero(F),
-                                         zero(F))
+                                         zero(F), sum(ow))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -402,7 +413,7 @@ function owa_moment_polynomial(phi::VecNum, n::Number)
         return acc
     end
     o = zero(eltype(a))
-    return OrderedWeightsArrayDistortionFunction(g, o, o)
+    return OrderedWeightsArrayDistortionFunction(g, o, o, g(one(n)))
 end
 """
     fractional_count_distortion(::NeighbourMeanCount, owa::LinearMoment,
@@ -519,11 +530,11 @@ end
 function owa_distortion(::typeof(owa_gmd), w::StatsBase.AbstractWeights, ::Integer,
                         ::Symbol)
     q = 2 * owa_gmd_correction(w)
-    return OrderedWeightsArrayDistortion(q, [one(q)], [zero(q)], zero(q), zero(q))
+    return OrderedWeightsArrayDistortion(q, [one(q)], [zero(q)], zero(q), zero(q), zero(q))
 end
 function owa_distortion(::OWA_HalfGini, w::StatsBase.AbstractWeights, ::Integer, ::Symbol)
     q = owa_gmd_correction(w)
-    return OrderedWeightsArrayDistortion(q, [one(q)], [zero(q)], zero(q), zero(q))
+    return OrderedWeightsArrayDistortion(q, [one(q)], [zero(q)], zero(q), zero(q), zero(q))
 end
 function owa_distortion(owa::LinearMoment, w::StatsBase.AbstractWeights, T::Integer,
                         sym::Symbol)
@@ -553,7 +564,7 @@ function owa_distortion(::typeof(owa_tg), w::StatsBase.AbstractWeights, T::Integ
 end
 function owa_distortion(::typeof(owa_wr), w::StatsBase.AbstractWeights, ::Integer, ::Symbol)
     o = one(typeof(inv(one(eltype(w)))))
-    return OrderedWeightsArrayDistortion(zero(o), [o], [zero(o)], -o, zero(o))
+    return OrderedWeightsArrayDistortion(zero(o), [o], [zero(o)], -o, zero(o), -o)
 end
 function owa_distortion(::typeof(owa_rg), w::StatsBase.AbstractWeights, T::Integer,
                         sym::Symbol)
@@ -607,7 +618,8 @@ function owa_cvar_distortion(alphas::VecNum, weights::VecNum)
         push!(u, one(eltype(u)))
         push!(s, zero(eltype(s)))
     end
-    return OrderedWeightsArrayDistortion(zero(eltype(s)), u, s, lo, zero(eltype(s)))
+    return OrderedWeightsArrayDistortion(zero(eltype(s)), u, s, lo, zero(eltype(s)),
+                                         zero(eltype(s)) - sum(weights))
 end
 """
     owa_form(owa::OWA_Func_VecNum, ::Nothing, T::Integer, sym::Symbol)
@@ -789,7 +801,26 @@ Compute the OWA risk of the portfolio returns `x`.
 
 A weight vector gives the sum of the sorted returns times their weights, and reads no observation weight. A distortion gives each return the mass that the distortion puts between the cumulative observation weight below it and the one that includes it. Returns with the weight zero have no mass, also when they are the smallest or the largest.
 
-An infinite return with no mass has no term. When the sum above is not finite, the function sets each mass that is only rounding to zero with [`zero_round_off_masses`](@ref). It then sums the terms with [`infinite_term_sum`](@ref). The risk is then ``+\\infty`` when an infinite loss has a mass.
+# Mathematical definition
+
+```math
+\\begin{align}
+\\rho(\\boldsymbol{x}) &= \\sum_{k=1}^{T} \\omega_{k} x_{(k)} = \\sum_{k=1}^{T} \\omega_{k} \\left(x_{(k)} - c\\right) + c \\sum_{k=1}^{T} \\omega_{k}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\omega_{k}``: The weight of the ``k``-th smallest return, or its mass.
+  - ``x_{(k)}``: The ``k``-th smallest return.
+  - ``c``: The return in the middle of the sorted sample.
+  - $(math_dict[:T])
+
+The weights of a dispersion sum to zero, so the level ``c`` has no term. The function then computes the sum of the differences. The dispersion of equal returns is zero, and a small dispersion keeps its digits beside a large level. For other weights it computes the sum of the products with the returns.
+
+The sum of a weight vector is zero when it is only rounding, [`below_rounding`](@ref). A distortion states its sum in `total`. The same bound applies to it, for the number of observations that the weight builder counts.
+
+An infinite return with no mass has no term. When the sum above is not finite, the function sets each mass that is only rounding to zero with [`zero_round_off_masses`](@ref). It then sums the terms of the returns themselves with [`infinite_term_sum`](@ref). The risk is then ``+\\infty`` when an infinite loss has a mass.
 
 # Arguments
 
@@ -808,23 +839,38 @@ An infinite return with no mass has no term. When the sum above is not finite, t
   - [`OrderedWeightsArrayDistortion`](@ref)
   - [`fold_owa_masses`](@ref)
   - [`infinite_term_sum`](@ref)
+  - [`below_rounding`](@ref)
 """
 function owa_risk(owa::VecNum, x::VecNum, ::Any)
     y = sort(x)
+    if below_rounding(sum(owa), owa)
+        y .-= y[(firstindex(y) + lastindex(y)) ÷ 2]
+    end
     v = LinearAlgebra.dot(owa, y)
     if isfinite(v)
         return v
     end
     # A weight is one of `T` masses, so a rounding of their sum is small against each other one.
     pr = fill(one(eltype(owa)), length(owa))
-    return infinite_term_sum(zero_round_off_masses(owa, pr), y)
+    return infinite_term_sum(zero_round_off_masses(owa, pr), sort(x))
 end
 function owa_risk(d::Union{OrderedWeightsArrayDistortion,
                            OrderedWeightsArrayDistortionFunction}, x::VecNum,
                   w::StatsBase.AbstractWeights)
     o = filter!(i -> !iszero(w[i]), sortperm(x))
-    v = fold_owa_masses((r, i, q) -> r + x[i] * q, d.lo * x[first(o)] + d.hi * x[last(o)],
-                        d, w, o)
+    c = x[o[(firstindex(o) + lastindex(o)) ÷ 2]]
+    # `r` is the sum of the products with the returns, `s` the one with their distances to `c`,
+    # and `a` the sum of the sizes of the masses.
+    v, u, a = fold_owa_masses(((r, s, a), i, q) -> (r + x[i] * q, s + (x[i] - c) * q,
+                                                    a + abs(q)),
+                              (d.lo * x[first(o)] + d.hi * x[last(o)],
+                               d.lo * (x[first(o)] - c) + d.hi * (x[last(o)] - c),
+                               abs(d.lo) + abs(d.hi)), d, w, o)
+    # The total is a sum over the observations that the weight builder counts.
+    n = ceil(Int, replicated_observation_count(w, length(x)))
+    if abs(d.total) <= budget_rounding(typeof(d.total), n) * a
+        v = u
+    end
     if isfinite(v)
         return v
     end
@@ -842,7 +888,7 @@ end
 
 Fold `op` over the masses that the continuous part of a distortion gives to the sorted returns.
 
-The mass of a return is the increment of the distortion between the cumulative observation weight below it and the one that includes it. The two jumps of the distortion are not in it. [`owa_risk`](@ref) folds the products of the returns and the masses, and it folds the masses themselves when a return is infinite.
+The mass of a return is the increment of the distortion between the cumulative observation weight below it and the one that includes it. The two jumps of the distortion are not in it. [`owa_risk`](@ref) folds the products of the masses and the distances of the returns to a middle one. It folds the masses themselves when a return is infinite.
 
 # Arguments
 
@@ -922,7 +968,7 @@ function arrange_distortion(d::OrderedWeightsArrayDistortion)
     width = diff(pushfirst!(copy(d.u), zero(eltype(d.u))))
     u = cumsum(width[p])
     u[end] = one(eltype(u))
-    return OrderedWeightsArrayDistortion(abs(d.q), u, d.s[p], d.lo, d.hi)
+    return OrderedWeightsArrayDistortion(abs(d.q), u, d.s[p], d.lo, d.hi, d.total)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
