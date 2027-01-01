@@ -24,6 +24,10 @@ function PortfolioOptimisers.round_off_bound(rule::AbsoluteDistance, a::Number, 
 end
 ```
 
+A risk measure of your own reads the bound of a deviation. When its value has another unit, such as a squared return, give `PortfolioOptimisers.risk_round_off` a method for it. The function is public now, as `round_off_bound` is.
+
+**These functions have the new keyword `constant`.** `expected_ratio`, `expected_risk_ret_ratio`, `expected_sric`, `expected_risk_ret_sric`, `cross_sectional_regression_r2`, `cross_sectional_regression_adjusted_r2` and their two plot functions take a constant series rule. The default is `PriceRatioRoundOff()`.
+
 **The ratio of a cash portfolio is infinite.** The returns of a cash account differ in their last digits. Its risk was a number near 1e-17, so `expected_ratio`, `expected_sric` and the four ratio measures gave a number near 1e13. Now a risk of round-off is zero. The ratio is `Inf` for a return above the risk-free rate, `-Inf` below it, and `NaN` when the two agree. A `RiskRatio` of two risks that are round-off is `NaN`. The ratio of a portfolio with a real risk does not move. A rank of portfolios by their ratio can put cash first, so give `rf` the rate of the cash account.
 
 **Cash has no Sortino ratio at its own rate, and no Calmar ratio from a drawdown of round-off.** `performance_summary` gave a large number for each, and now gives `NaN`, as it does for the Sharpe ratio. A constant loss keeps its Calmar ratio, because its drawdown is real.

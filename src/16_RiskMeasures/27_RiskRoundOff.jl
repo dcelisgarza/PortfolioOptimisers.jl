@@ -37,6 +37,8 @@ The bound knows the returns and the gross weight alone. Three kinds of round-off
   - A covariance that an estimator shrinks gives cash a real variance.
   - A hedge of two assets that move has the round-off of their variances, and not of its own return.
 
+A real risk can be below the bound in `Float32`. A measure that is a mean over the rows, such as [`LowOrderMoment`](@ref) or [`AverageDrawdown`](@ref), reads one real deviation ``\\delta`` among ``n`` rows as ``\\delta / n``, so it is round-off when ``\\delta`` is below about ``n b``. Over 2520 rows of `Float32` returns of 2e-4, one return of -1e-3 reads as no risk. In `Float64` the same limit is near 2e-12. Give such a series in `Float64`.
+
 # Arguments
 
   - $(arg_dict[:r])

@@ -1279,7 +1279,7 @@ Return the weighted residual and total sums of squares of one observation.
 
 The two sums are the numerator and the denominator of the coefficient of determination, and both read the weights [`cross_sectional_score_observation!`](@ref) normalised.
 
-A cross-section of equal returns has no variance to explain. The returns are rebuilt as a sum of `K` products and a residual, so equal returns differ in their last digits. [`is_round_off_spread`](@ref) decides under `constant` whether the returns are equal to round-off. The largest entry of the rebuilt sum is at most the largest absolute return plus twice the largest absolute residual. The count of its terms is the number of assets, plus `K`, plus one.
+A cross-section of equal returns has no variance to explain. The returns are rebuilt as a sum of `K` products and a residual, so equal returns differ in their last digits. [`is_round_off_spread`](@ref) decides under `constant` whether the returns are equal to round-off. The bound takes the largest entry of the rebuilt sum as the largest absolute return plus twice the largest absolute residual. The sums of the products can be larger, when exposures times factor returns of opposite signs cancel. An ``R^2`` of round-off can then stay as a finite number. The count of its terms is the number of assets, plus `K`, plus one.
 
 # Algorithm
 

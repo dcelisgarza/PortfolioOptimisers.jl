@@ -94,7 +94,7 @@ function observed_cumulative_returns(ret::MatNum, compound::Bool)
     return stack(x -> observed_cumulative_returns(x, compound), eachcol(ret))
 end
 # The confidence level `1 - alpha` in percent, as the label of a tail measure states it. The
-# tail keeps six significant digits, so a label of 100 % names `alpha = 0` alone. The
+# tail keeps six significant digits, so a label of 100 % names a tail below the round-off of 100 alone, such as `alpha = 0`. The
 # difference from 100 has the decimals of the tail, and the rounding removes the last digits
 # of the subtraction.
 function confidence_percent(alpha::Number)
