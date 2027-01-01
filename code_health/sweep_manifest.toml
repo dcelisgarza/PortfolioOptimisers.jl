@@ -208,6 +208,7 @@
 "src/05_Moments/30_RegimeAdjusted/07_EstimatedMahalanobisBias.jl" = { map = 3, units = 8, swept = false }
 "src/05_Moments/30_RegimeAdjusted/08_SeparatePortfolioBias.jl" = { map = 3, units = 9, swept = false }
 "src/05_Moments/30_RegimeAdjusted/09_MahalanobisLevelClosure.jl" = { map = 3, units = 20, swept = false }
+"src/05_Moments/30_RegimeAdjusted/10_RegimeRank.jl" = { map = 3, units = 10, swept = false }
 "src/05_Moments/31_HigherMomentPartialFit.jl" = { map = 3, units = 29, algorithm = 16, swept = true, bindings = ["CokurtosisPartialFitState", "CoskewnessPartialFitState", "assert_partial_fittable", "assert_partial_fittable", "cokurtosis", "cokurtosis", "cokurtosis", "comoment_block", "copy", "copy", "coskewness", "coskewness", "coskewness", "mean", "merge_states", "merge_states", "partial_fit!", "partial_fit!", "partial_fit!", "partial_fit!", "partial_fit!", "partial_fit!", "partial_fit", "partial_fit", "partial_fit_admits", "port_opt_view", "port_opt_view", "shift_comoment3!", "shift_comoment4!"] }
 "src/05_Moments/32_CrossSectionalFactorModel/01_CrossSectionalRegression_a.jl" = { map = 3, units = 33, algorithm = 11, swept = true, bindings = ["AbstractCrossSectionalSolveAlgorithm", "AbstractUnseenMemberRule", "CrossSectionalLinearRegression", "CrossSectionalLoopBuffers", "CrossSectionalRegression", "CrossSectionalSolveResult", "CrossSectionalTargetRegression", "DependentColumnDrop", "NormalEquationsSolve", "PseudoInverseFallback", "RankDeficiencyRefusal", "SolvedUnseenMember", "UncheckedSolve", "ZeroUnseenMember", "assert_cross_sectional_target_solve", "cross_sectional_bit_mask", "cross_sectional_block_regression", "cross_sectional_coefficients", "cross_sectional_column_drop", "cross_sectional_design_mask", "cross_sectional_drop_mask", "cross_sectional_finite_exposures", "cross_sectional_foreach", "cross_sectional_loop_buffers", "cross_sectional_mark_dropped!", "cross_sectional_rank", "cross_sectional_regression", "cross_sectional_residual_dof", "cross_sectional_row_space", "cross_sectional_solve", "cross_sectional_target_coef", "cross_sectional_target_solve", "port_opt_view"] }
 "src/05_Moments/32_CrossSectionalFactorModel/01_CrossSectionalRegression_b.jl" = { map = 3, units = 8, algorithm = 4, swept = true, bindings = ["AbstractLeverageOneMask", "MaskedLeverageOne", "UnmaskedLeverageOne", "cross_sectional_residuals", "cross_sectional_systematic", "leverage_one_residuals", "leverage_one_variance_marks", "predict"] }
@@ -268,7 +269,7 @@
 "src/05_Moments/40_RobustCovariance/01_Base_RobustCovariance.jl" = { map = 3, units = 17, swept = false }
 "src/05_Moments/40_RobustCovariance/02_QnScale.jl" = { map = 3, units = 10, swept = false }
 "src/05_Moments/40_RobustCovariance/03_RobustShrinkage.jl" = { map = 3, units = 26, swept = false }
-"src/05_Moments/40_RobustCovariance/04_MCDSearch.jl" = { map = 3, units = 33, swept = false }
+"src/05_Moments/40_RobustCovariance/04_MCDSearch.jl" = { map = 3, units = 34, swept = false }
 "src/05_Moments/40_RobustCovariance/05_DetMCDStarts.jl" = { map = 3, units = 5, swept = false }
 "src/05_Moments/40_RobustCovariance/06_MCDFactors.jl" = { map = 3, units = 10, swept = false }
 "src/05_Moments/40_RobustCovariance/07_MCDCovariance.jl" = { map = 3, units = 24, swept = false }

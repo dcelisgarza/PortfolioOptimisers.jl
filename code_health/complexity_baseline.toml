@@ -5,7 +5,7 @@
 julia = "1.13.6"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "75265b1d92"
+commit = "9a1bc8e987"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { cyc = 7, cog = 6, arg = 5, macros = [] }
@@ -149,7 +149,7 @@ commit = "75265b1d92"
 "src/05_Moments/29_ExpWeighted/04_ExpWeightedCentring.jl" = { cyc = 4, cog = 6, arg = 8, macros = [] }
 "src/05_Moments/30_RegimeAdjusted/01_RegimeAdjustedExpWeightedVariance.jl" = { cyc = 9, cog = 11, arg = 11, macros = ["@forward_properties"] }
 "src/05_Moments/30_RegimeAdjusted/02_RegimeAdjustedExpWeightedCovariance_a.jl" = { cyc = 12, cog = 26, arg = 17, macros = [] }
-"src/05_Moments/30_RegimeAdjusted/02_RegimeAdjustedExpWeightedCovariance_b.jl" = { cyc = 8, cog = 12, arg = 6, macros = [] }
+"src/05_Moments/30_RegimeAdjusted/02_RegimeAdjustedExpWeightedCovariance_b.jl" = { cyc = 7, cog = 10, arg = 6, macros = [] }
 "src/05_Moments/30_RegimeAdjusted/03_MahalanobisRegimeBias.jl" = { cyc = 8, cog = 9, arg = 8, macros = [] }
 "src/05_Moments/30_RegimeAdjusted/04_HacState.jl" = { cyc = 4, cog = 4, arg = 8, macros = [] }
 "src/05_Moments/30_RegimeAdjusted/05_RegimeSwitches.jl" = { cyc = 4, cog = 4, arg = 4, macros = [] }
@@ -157,6 +157,7 @@ commit = "75265b1d92"
 "src/05_Moments/30_RegimeAdjusted/07_EstimatedMahalanobisBias.jl" = { cyc = 4, cog = 4, arg = 7, macros = [] }
 "src/05_Moments/30_RegimeAdjusted/08_SeparatePortfolioBias.jl" = { cyc = 5, cog = 6, arg = 6, macros = [] }
 "src/05_Moments/30_RegimeAdjusted/09_MahalanobisLevelClosure.jl" = { cyc = 6, cog = 7, arg = 7, macros = [] }
+"src/05_Moments/30_RegimeAdjusted/10_RegimeRank.jl" = { cyc = 8, cog = 11, arg = 7, macros = [] }
 "src/05_Moments/31_HigherMomentPartialFit.jl" = { cyc = 4, cog = 3, arg = 6, macros = [] }
 "src/05_Moments/32_CrossSectionalFactorModel/01_CrossSectionalRegression_a.jl" = { cyc = 6, cog = 9, arg = 9, macros = [] }
 "src/05_Moments/32_CrossSectionalFactorModel/01_CrossSectionalRegression_b.jl" = { cyc = 4, cog = 6, arg = 0, macros = [] }
