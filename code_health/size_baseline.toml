@@ -158,6 +158,7 @@ commit = "bfe5768dc1"
 "src/05_Moments/30_RegimeAdjusted/07_EstimatedMahalanobisBias.jl" = { code = 169 }
 "src/05_Moments/30_RegimeAdjusted/08_SeparatePortfolioBias.jl" = { code = 123 }
 "src/05_Moments/30_RegimeAdjusted/09_MahalanobisLevelClosure.jl" = { code = 301 }
+"src/05_Moments/30_RegimeAdjusted/10_RegimeRank.jl" = { code = 99 }
 "src/05_Moments/31_HigherMomentPartialFit.jl" = { code = 225 }
 "src/05_Moments/32_CrossSectionalFactorModel/01_CrossSectionalRegression_a.jl" = { code = 474 }
 "src/05_Moments/32_CrossSectionalFactorModel/01_CrossSectionalRegression_b.jl" = { code = 45 }

@@ -94,8 +94,9 @@ A target that has no method of its own reads its [`regime_statistic`](@ref) of t
 
 # Returns
 
-  - `stats::Option{<:VecNum}`: One statistic per calibration direction, or `nothing` where the
-    observation takes no regime update.
+  - `(stats, d)::Option{<:Tuple{VecNum, Integer}}`: One statistic per calibration direction, and the
+    count of the directions that each one reads, the scored assets. `nothing` where the observation
+    takes no regime update.
 
 # Related
 
@@ -107,8 +108,9 @@ function regime_target_statistic(target::AbstractRegimeAdjustedTarget,
                                  cache::RegimeAdjustedCovarianceState,
                                  ce::RegimeAdjustedExpWeightedCovariance, X::VecNum,
                                  idx::AbstractVector{<:Integer})
-    return regime_statistic(target, X[idx], regime_covariance_block(cache, ce, idx), idx,
-                            ce.min_val)
+    stats = regime_statistic(target, X[idx], regime_covariance_block(cache, ce, idx), idx,
+                             ce.min_val)
+    return isnothing(stats) ? nothing : (stats, length(idx))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -136,7 +138,7 @@ term from the table of [`RegimeTermMoments`](@ref).
 
 # Returns
 
-  - `stats::VecNum`: One statistic.
+  - `(stats, d)::Tuple{VecNum, Integer}`: One statistic, and the count of the scored assets.
 
 # Related
 
@@ -153,9 +155,10 @@ function regime_target_statistic(::DiagonalTarget, cache::RegimeAdjustedCovarian
                       centring_terms.(Ref(ce.centring), view(cache.obs_count, idx)),
                       Ref(ce.centring), Ref(ce.debias))
     C = regime_covariance_block(cache, ce, idx)
-    return regime_statistic(DiagonalTarget(), X[idx] ./ sqrt.(first.(m)), C, idx,
-                            ce.min_val) ./
-           diagonal_law_factor(ce.regime_method, cache, ce, C, idx, m)
+    stats = regime_statistic(DiagonalTarget(), X[idx] ./ sqrt.(first.(m)), C, idx,
+                             ce.min_val) ./
+            diagonal_law_factor(ce.regime_method, cache, ce, C, idx, m)
+    return stats, length(idx)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -821,8 +824,9 @@ and a row whose block the rule refuses is not scored. The block is young while
 
 # Returns
 
-  - `stats::Option{<:VecNum}`: One statistic per direction, or `nothing` where no direction keeps
-    a positive weight, or where the rule of `target.indefinite` refuses the block.
+  - `(stats, d)::Option{<:Tuple{VecNum, Integer}}`: One statistic per direction, and the count of the
+    scored assets. `nothing` where no direction keeps a positive weight, or where the rule of
+    `target.indefinite` refuses the block.
 
 # Related
 
@@ -860,7 +864,7 @@ function regime_target_statistic(target::PortfolioTarget,
         end
         f = f .* (one(eltype(f)) + inverse_volatility_bias(C, sv, svc, ce.min_val))
     end
-    return stats ./ f
+    return stats ./ f, length(idx)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1078,18 +1082,25 @@ Computes the squared Mahalanobis distance of one observation, divided by the bia
 estimated block that the regime method reads, where `ce.debias` is `ExactDebias()` or
 `LawDebias()`.
 
+The distance reads one direction for each independent column. An exact combination of the other
+columns adds no direction. The bias factor and the regime method then read the rank of the block,
+not the count of its columns.
+
 # Algorithm
 
- 1. Where `ce.debias` is `nothing`, the factor is one. Else take ``K``, the smallest count of
-    observations among the contributing assets, and return `nothing` where
-    [`regime_bias_open`](@ref) refuses it. Else read the decay of the correlation structure:
-    `cor_decay` on the separate path, else `decay`. Find the factor of `ce.regime_method` with
-    [`mahalanobis_regime_bias!`](@ref), times the factor of
-    [`variance_noise_bias!`](@ref), which carries the noise of the variance at `decay` on the
-    separate path and is one elsewhere.
- 2. Compute the squared distance with [`regime_statistic`](@ref), and return `nothing` where the
-    block does not factorise.
- 3. Divide the statistic by the factor.
+ 1. Take ``K``, the smallest count of observations among the contributing assets, and the scored
+    columns of [`regime_scored_columns`](@ref). Return `nothing` where it refuses the
+    observation. Let ``r`` be the count of those columns.
+ 2. Where `ce.debias` is `nothing`, the factor is one. Else read the decay of the correlation
+    structure: `cor_decay` on the separate path, else `decay`. Find the factor of
+    `ce.regime_method` at ``r`` with [`mahalanobis_regime_bias!`](@ref). Multiply it by the factor
+    of [`variance_noise_bias!`](@ref). That factor carries the noise of the variance at `decay` on
+    the separate path, and it is one elsewhere.
+ 3. Compute the squared distance on the scored columns, from the factor of step 1 where it has
+    one. Else pass the block through [`indefinite_block`](@ref), and read
+    [`regime_statistic`](@ref). Return `nothing` where the rule refuses the block or the block
+    does not factorise.
+ 4. Divide the statistic by the factor.
 
 # Arguments
 
@@ -1101,12 +1112,13 @@ estimated block that the regime method reads, where `ce.debias` is `ExactDebias(
 
 # Returns
 
-  - `stats::Option{<:VecNum}`: One statistic, or `nothing` where the observation takes no
-    regime update.
+  - `(stats, r)::Option{<:Tuple{VecNum, Integer}}`: One statistic, and the count of the
+    directions that it reads. `nothing` where the observation takes no regime update.
 
 # Related
 
   - [`MahalanobisTarget`](@ref)
+  - [`regime_scored_columns`](@ref)
   - [`mahalanobis_regime_bias!`](@ref)
   - [`variance_noise_bias!`](@ref)
   - [`update_regime!`](@ref)
@@ -1116,32 +1128,38 @@ function regime_target_statistic(target::MahalanobisTarget,
                                  ce::RegimeAdjustedExpWeightedCovariance, X::VecNum,
                                  idx::AbstractVector{<:Integer})
     K = centring_terms(ce.centring, minimum(view(cache.obs_count, idx)))
-    n = length(idx)
-    decay = has_separate_cor_decay(ce) ? ce.cor_decay : ce.decay
+    scored = regime_scored_columns(target, cache, ce, X, idx, K)
+    if isnothing(scored)
+        return nothing
+    end
+    cols, chol = scored
+    r = length(cols)
+    # The separate path reads the pre-centred law at `cor_decay`.
+    decay, law = if has_separate_cor_decay(ce)
+        ce.cor_decay, PreCentred()
+    else
+        ce.decay, ce.centring
+    end
     b = if !debiases(ce.debias)
         one(ce.decay)
-    elseif !regime_bias_open(ce.debias, n, K)
-        nothing
     else
-        # The separate path reads the pre-centred law at `cor_decay`.
-        mahalanobis_regime_bias!(cache.bias.nodes, ce.regime_method, decay, K, n,
-                                 has_separate_cor_decay(ce) ? PreCentred() : ce.centring,
+        mahalanobis_regime_bias!(cache.bias.nodes, ce.regime_method, decay, K, r, law,
                                  ce.debias, target.recursion) *
-        variance_noise_bias!(cache.bias, ce, K, n)
+        variance_noise_bias!(cache.bias, ce, K, r)
     end
-    if isnothing(b)
-        return nothing
+    if !isnothing(chol)
+        return mahalanobis_distance(chol, X[cols]) / b, r
     end
     # The block is young while the gate under `ExactDebias()` is closed, as for the portfolio
     # target.
-    young = !regime_bias_open(ExactDebias(), n, K)
-    C = indefinite_block(target.indefinite, regime_covariance_block(cache, ce, idx), young)
+    young = !regime_bias_open(ExactDebias(), r, K)
+    C = indefinite_block(target.indefinite, regime_covariance_block(cache, ce, cols), young)
     if isnothing(C)
         return nothing
     end
-    stats = regime_statistic(target, X[idx], C, idx, ce.min_val)
+    stats = regime_statistic(target, X[cols], C, cols, ce.min_val)
 
-    return isnothing(stats) ? nothing : stats / b
+    return isnothing(stats) ? nothing : (stats / b, r)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1823,7 +1841,8 @@ function Base.copy(x::RegimeAdjustedCovarianceState)
                                          copy(x.active), x.regime_state, x.n_regime_obs,
                                          deepcopy(x.bias), deepcopy(x.overlap),
                                          deepcopy(x.hac), deepcopy(x.hac_variance),
-                                         deepcopy(x.lag_records), Ref(x.rows[]))
+                                         deepcopy(x.lag_records), Ref(x.rows[]),
+                                         isnothing(x.moment) ? nothing : copy(x.moment))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
