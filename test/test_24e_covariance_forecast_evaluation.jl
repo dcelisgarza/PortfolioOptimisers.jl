@@ -1440,7 +1440,7 @@ end
         # The centred returns sum to -4e-20, which is round-off and has no sign.
         for Z in ([3e-4; 1e-4;;], [0.25; -0.25;;])
             c = [Z[1] == 0.25 ? 0.0 : 2e-4]
-            s = covariance_forecast_step(zeros(1, 1), Z, c, nothing, RealisedCovariance())
+            s = covariance_forecast_step(zeros(1, 1), Z, c, [1.0], RealisedCovariance())
             @test isnan(only(s.standardised_return))
             @test only(s.portfolio_qlike) == Inf
         end
@@ -1452,8 +1452,8 @@ end
         @test s.standardised_return[2] == Inf && s.portfolio_qlike[2] == Inf
         # The figures keep the type of the returns.
         s = covariance_forecast_step(zeros(Float32, 1, 1), Float32[3.0f-4; 1.0f-4;;],
-                                     Float32[2.0f-4], nothing, RealisedCovariance())
-        @test isnan(only(s.standardised_return)) && eltype(s.portfolio_qlike) == Float32
+                                     Float32[2.0f-4], Float32[1], RealisedCovariance())
+        @test isnan(only(s.standardised_return)) && only(s.portfolio_qlike) === Inf32
     end
 
     @testset "An evaluation with cash scores the other assets (#3124)" begin
