@@ -791,7 +791,7 @@ function cross_sectional_calibration_inputs(pe::CrossSectionalFactorPrior,
                                             sp::SplitReturnForecast)
     pr = LowOrderPrior(; X = f_pr.X, mu = f_pr.mu, sigma = f_pr.sigma, w = f_pr.w,
                        ens = f_pr.ens, eoc = f_pr.eoc, kld = f_pr.kld, ow = f_pr.ow,
-                       horizon = f_pr.horizon)
+                       horizon = f_pr.horizon, one_period_sigma = f_pr.one_period_sigma)
     ctx = CalibrationContext(;
                              cs = (; g = sp.g, ap = sp.ap, csfm = csfm, hist = sp.hist,
                                    cre = pe.cre))

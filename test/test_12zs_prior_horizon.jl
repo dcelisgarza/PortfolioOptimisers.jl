@@ -68,6 +68,13 @@ function ph_aug(h; k...)
 end
 const PH_PRIORS = (ph_fp, ph_fbl, ph_bbl, ph_aug)
 
+# A prior result of a caller, with no field that the library names.
+struct PHOwnPrior <: PO.AbstractPriorResult end
+# A regression of a caller that cannot fit the window.
+struct PHNoFit <: PO.AbstractTimeSeriesRegressionEstimator end
+function PO.regression(::PHNoFit, ::PO.MatNum, ::PO.MatNum; kwargs...)
+    return throw(PO.SingularFitError("PHNoFit"))
+end
 # A square-root algorithm of a caller that raises its own error on the asset covariance alone.
 struct PHAssetRoot <: PO.AbstractMatrixSquareRootAlgorithm end
 function PO.matrix_square_root(::PHAssetRoot, sigma::AbstractMatrix)
@@ -130,7 +137,7 @@ end
     @test PO.lift_residual(hl, nothing, sigma) === sigma
     @test PO.lift_residual(ScaledHorizonLift(), nothing, sigma) === sigma
     @test isnothing(PO.lift_residual(ScaledHorizonLift(), 5, nothing))
-    @test PO.mean_error_scale(nothing, mu, sigma) === sigma
+    @test PO.mean_error_scale(p) === sigma
     @test isnothing(PO.one_period_exponent(hl, nothing))
     @test isnothing(PO.horizon_exponent(hl, nothing))
     # An integer horizon gives a rational exponent, so the root of an integer power is exact.
@@ -915,7 +922,7 @@ end
         e = 1e-6
         J = ((1 .+ m1 .+ e) .^ h .- (1 .+ m1 .- e) .^ h) ./ 2e
         @test isapprox(PO.horizon_mean_slope(h, pr.mu), J; rtol = 1e-6)
-        @test isapprox(PO.mean_error_scale(h, pr.mu, pr.sigma), J .* s1 .* J'; rtol = 1e-6)
+        @test isapprox(PO.mean_error_scale(pr), J .* s1 .* J'; rtol = 1e-6)
         # The width of the box relative to the slope does not depend on the horizon.
         a, b = mu_ucs(nus(box), pr), mu_ucs(nus(box), pr0)
         @test isapprox(width(a) ./ J, width(b); rtol = 1e-2)
@@ -925,7 +932,7 @@ end
         @test isapprox(diag(width(a[2])) ./ diag(pr.sigma),
                        diag(width(b[2])) ./ diag(pr0.sigma); rtol = 1e-2)
         # Each shape builds the same mean scale, alone and beside the covariance.
-        E = PO.mean_error_scale(h, pr.mu, pr.sigma) ./ PHT
+        E = PO.mean_error_scale(pr) ./ PHT
         for s in (ell, ball), k in (s.radius, 2.0)
             sh = PO.rebuild_struct(s, (; radius = k))
             x, y = mu_ucs(nus(sh), pr), ucs(nus(sh), pr)[1]
@@ -1128,6 +1135,69 @@ end
     bl = BlackLittermanPrior(; pe = ph_emp(21), views = loss, views_conf = [1 - 1e-6],
                              sets = ph_sets, view_period = HorizonViews())
     @test isnothing(prior(bl, PHX).one_period_sigma)
+    # Each other error of the call keeps its type.
+    pr = prior(ph_bl(21), PHX)
+    @test_throws DimensionMismatch PO.one_period_posterior(MatrixProcessing(), nothing, 21,
+                                                           pr.mu, ones(2, 2), pr.sigma, PHX,
+                                                           size(PHX, 1))
+    # The error of the mean in an uncertainty set scales with the covariance over one period.
+    for h in (21, 252)
+        pr = prior(ph_fbl(h; tau = 0.05), PHX, PHF)
+        J = PO.horizon_mean_slope(h, pr.mu)
+        @test PO.mean_error_scale(pr) == J .* pr.one_period_sigma .* J'
+        # The residual block over the horizon is what the new returns lose without it.
+        mu, S1 = PO.one_period_moments(pr)
+        P = PO.process_covariance(h, pr, S1)
+        D = ph_residual(pr.rr)
+        want = pr.sigma - PO.compounded_posterior(h, mu, P - D, S1 - D)[2]
+        v = PO.horizon_residual_block(h, pr, pr.rr).esigma
+        @test v ≈ diag(want) rtol = 1e-6
+        full = PO.rebuild_struct(pr.rr, (; esigma = D))
+        @test PO.horizon_residual_block(h, pr, full).esigma ≈ want rtol = 1e-6
+        bare = PO.rebuild_struct(pr.rr, (; esigma = nothing))
+        @test PO.horizon_residual_block(h, pr, bare) === bare
+        # The block grows with the error of the mean beside it, which the new returns alone
+        # do not hold.
+        @test all(v .> PO.compounded_residual(pr.rr.esigma, mu, P, h))
+    end
+    # A factor posterior over an asset posterior whose regression has no fit gives the `NaN`
+    # estimate, and it states no covariance over one period.
+    for a in (ph_bl(21), ph_emp(21))
+        bad = prior(ph_aug(21; a_pe = a, re = PHNoFit()), PHX, PHF)
+        @test all(isnan, bad.mu) && bad.horizon == 21
+        @test isnothing(bad.one_period_sigma)
+    end
+    # An augmented prior over posteriors tells the two parts of each of them apart. With no
+    # horizon the joint prior is the same one, so the answer over one period is the same too.
+    both(h; k...) = prior(ph_aug(h; a_pe = ph_bl(h; tau = 0.05), f_pe = fb(h), k...), PHX,
+                          PHF)
+    one = PO.one_period_prior(both(1))
+    for h in (21, 252)
+        q = PO.one_period_prior(both(h))
+        @test q.sigma ≈ one.sigma rtol = 1e-8
+        @test q.f_pr.sigma ≈ one.f_pr.sigma rtol = 1e-8
+    end
+    # The new returns of the two priors give the joint covariance of an empirical pair.
+    a, f = prior(ph_bl(21; tau = 0.05), PHX), prior(fb(21), PHF)
+    a0, f0 = prior(ph_emp(21), PHX), prior(ph_emp(21), PHF)
+    M = prior(ph_fp(21), PHX, PHF).rr.M
+    a1, f1 = PO.one_period_prior(a), PO.one_period_prior(f)
+    J = PO.joint_process_covariance(nothing, 21, a, f, a1, f1, M,
+                                    PO.joint_prior_covariance(nothing, a1, f1, M))
+    e = (PO.one_period_prior(a0), PO.one_period_prior(f0))
+    @test J ≈ PO.joint_prior_covariance(nothing, e..., M) rtol = 1e-8
+    # A factor that is not in the market has no entry in the moments over one period.
+    lv = [true, false, true]
+    two = BlackLittermanPrior(; pe = ph_emp(21), views = PH_VIEW, tau = 0.05,
+                              sets = UniverseSets(; dict = Dict("nx" => ph_nf[lv])))
+    g = prior(two, PHF[:, lv])
+    s = copy(g.one_period_sigma)
+    fm = PO.cross_sectional_factor_moments(g, MatrixProcessing(; pdm = nothing), PHF, lv)
+    @test fm.one_period_sigma[lv, lv] == s
+    @test all(iszero, fm.one_period_sigma[2, :])
+    # A result of a caller and a lift with no answer state no covariance.
+    @test isnothing(PO.stated_one_period_covariance(PHOwnPrior()))
+    @test isnothing(PO.lifted_covariance(nothing))
     # The high order priors read it: the residual block comes off over one period.
     ho(h) = prior(HighOrderFactorPriorEstimator(; pe = ph_fbl(h; tau = 0.05)), PHX, PHF)
     a, b = PO.one_period_prior(ho(252)), PO.one_period_prior(ho(1))

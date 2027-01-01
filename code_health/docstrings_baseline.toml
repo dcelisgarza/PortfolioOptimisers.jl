@@ -238,7 +238,7 @@ commit = "b0bd54d7d67"
 "src/10_Prior/02_EmpiricalPrior.jl" = { long_sentence = 6, long_paragraph = 2, modal = 2, so_opener = 1, private_word = 2, unknown_section = 6, words = 6772 }
 "src/10_Prior/03_FactorPrior.jl" = { long_sentence = 12, modal = 2, so_opener = 2, private_word = 1, words = 6024 }
 "src/10_Prior/04_HighOrderPrior.jl" = { long_sentence = 6, long_paragraph = 4, so_opener = 5, private_word = 4, words = 6609 }
-"src/10_Prior/05_BlackLitterman/01_BlackLittermanViewsGeneration.jl" = { long_sentence = 5, long_paragraph = 1, so_opener = 1, private_word = 2, notjust = 1, bold_label = 1, words = 3148 }
+"src/10_Prior/05_BlackLitterman/01_BlackLittermanViewsGeneration.jl" = { long_sentence = 5, long_paragraph = 1, so_opener = 1, private_word = 2, notjust = 1, bold_label = 1, words = 3184 }
 "src/10_Prior/05_BlackLitterman/02_BlackLittermanPrior.jl" = { long_sentence = 17, long_paragraph = 2, modal = 1, so_opener = 6, private_word = 8, bold_label = 4, section_order = 1, words = 7772 }
 "src/10_Prior/05_BlackLitterman/03_BayesianBlackLittermanPrior.jl" = { long_sentence = 1, long_paragraph = 1, so_opener = 3, rationale = 3, private_word = 1, bold_label = 1, words = 3416 }
 "src/10_Prior/05_BlackLitterman/04_FactorBlackLittermanPrior.jl" = { long_sentence = 1, long_paragraph = 1, so_opener = 3, private_word = 1, bold_label = 1, words = 2807 }
@@ -273,14 +273,14 @@ commit = "b0bd54d7d67"
 "src/10_Prior/20_PriorReturnsSource.jl" = { long_sentence = 30, long_paragraph = 2, modal = 2, so_opener = 8, history = 1, words = 5333 }
 "src/11_UncertaintySets/01_Base_UncertaintySets.jl" = { long_sentence = 10, long_paragraph = 2, so_opener = 45, private_word = 7, bold_label = 7, summary_long = 8, section_order = 1, words = 10482 }
 "src/11_UncertaintySets/02_DeltaUncertaintySets.jl" = { long_sentence = 2, so_opener = 2, private_word = 18, words = 2344 }
-"src/11_UncertaintySets/03_NormalUncertaintySets.jl" = { long_sentence = 4, long_paragraph = 1, so_opener = 50, rationale = 1, private_word = 29, words = 9790 }
+"src/11_UncertaintySets/03_NormalUncertaintySets.jl" = { long_sentence = 4, long_paragraph = 1, so_opener = 50, rationale = 1, private_word = 29, words = 9773 }
 "src/11_UncertaintySets/04_BootstrapUncertaintySets.jl" = { long_sentence = 6, so_opener = 20, private_word = 10, bold_label = 1, summary_long = 3, words = 7512 }
 "src/11_UncertaintySets/05_L1UncertaintySets.jl" = { long_sentence = 5, long_paragraph = 4, so_opener = 11, rationale = 1, private_word = 3, words = 4603 }
 "src/11_UncertaintySets/06_CalibrationRules_a.jl" = { long_sentence = 30, long_paragraph = 5, so_opener = 50, rationale = 4, private_word = 78, notjust = 1, bold_label = 16, summary_link = 3, summary_long = 1, words = 11794 }
 "src/11_UncertaintySets/06_CalibrationRules_b.jl" = { long_sentence = 33, long_paragraph = 5, so_opener = 28, rationale = 5, private_word = 56, notjust = 1, bold_label = 14, summary_long = 2, unknown_section = 3, words = 7437 }
 "src/11_UncertaintySets/07_CompactUncertaintySets.jl" = { long_sentence = 3, modal = 1, so_opener = 5, summary_long = 1, words = 1236 }
 "src/11_UncertaintySets/08_NormBallUncertaintySets.jl" = { long_sentence = 28, long_paragraph = 1, modal = 8, so_opener = 1, private_word = 4, bold_label = 5, summary_long = 1, words = 3266 }
-"src/11_UncertaintySets/09_OrthogonalUncertaintySets.jl" = { long_sentence = 18, modal = 2, private_word = 1, summary_long = 1, words = 5393 }
+"src/11_UncertaintySets/09_OrthogonalUncertaintySets.jl" = { long_sentence = 18, modal = 2, private_word = 1, summary_long = 1, words = 5518 }
 "src/11_UncertaintySets/10_CompactRadiusRules.jl" = { long_sentence = 6, so_opener = 3, words = 1738 }
 "src/12_Turnover.jl" = { long_sentence = 3, so_opener = 2, rationale = 1, summary_link = 1, words = 1980 }
 "src/13_Fees.jl" = { long_sentence = 23, so_opener = 5, rationale = 1, history = 1, private_word = 11, summary_link = 1, words = 9647 }

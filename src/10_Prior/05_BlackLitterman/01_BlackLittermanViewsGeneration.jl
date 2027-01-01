@@ -457,6 +457,12 @@ An [`EmpiricalPrior`](@ref) with a `horizon` states moments of the compounded re
 
 The period also holds for the risk-free rate `rf` and for the equilibrium mean, because the update compares them with the views.
 
+# Interfaces
+
+A new period needs a method of this function, with a `Number` as the horizon:
+
+  - [`horizon_exponent`](@ref): The exponent that takes the posterior to the horizon, or `nothing` when the update reads the moments over the horizon.
+
 # Related
 
   - [`OnePeriodViews`](@ref)

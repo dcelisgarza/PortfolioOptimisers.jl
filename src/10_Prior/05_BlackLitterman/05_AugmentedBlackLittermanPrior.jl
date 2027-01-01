@@ -697,7 +697,7 @@ function prior(pe::AugmentedBlackLittermanPrior, X::MatNum, F::MatNum,
                                "AugmentedBlackLittermanPrior", @log_id())
     if isnothing(fd)
         return forward_prior(a_prior; mu = fill(nan, Na), sigma = fill(nan, Na, Na),
-                             chol = nothing)
+                             chol = nothing, one_period_sigma = nothing)
     end
     rr, _, posterior_X, dmsk = fd
     # An asset that the factor moments do not determine leaves the asset side too, as an

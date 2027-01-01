@@ -772,13 +772,13 @@ end
 function joint_period_head(::Number, est::AbstractRiskJuMPOptimisationEstimator,
                            attrs::ResolvedJuMPOptimiser, rd::Option{<:ReturnsResult})
     rs = isa(est.r, AbstractVector) ? est.r : [unit_scale_risk_measure(est.r)]
-    rk = prior_reads(filter(r -> r.settings.rke, rs))
-    rt = prior_reads(est.opt.ret)
-    if joint_period_objective(est)
-        rk = rt = rk .| rt
-    end
-    flags = [takes_one_period(r, last(rk)) for r in rs]
-    move_ret = all(rt) && first(prior_reads(est.opt.ret))
+    risk_reads = prior_reads(filter(r -> r.settings.rke, rs))
+    ret_reads = prior_reads(est.opt.ret)
+    # The parts that the two sides of the objective read from each other.
+    joined = joint_period_objective(est) ? risk_reads .| ret_reads : (false, false)
+    scenarios = last(risk_reads) || last(joined)
+    flags = [takes_one_period(r, scenarios) for r in rs]
+    move_ret = first(ret_reads) && (last(ret_reads) || last(joined))
     if !(any(flags) || move_ret)
         return est, attrs
     end
