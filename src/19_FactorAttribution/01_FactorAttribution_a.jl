@@ -1406,10 +1406,12 @@ Where:
 
 The three components sum to the total: ``\\sum_{C} \\mathrm{VC}_{C} = \\sqrt{p}\\, \\sigma_{P}``, ``\\sum_{C} \\mathrm{PV}_{C} = 1`` and ``\\sum_{C} \\mathrm{MC}_{C} = p\\, \\mu_{P}``. The factor rows sum to the systematic component, because ``\\sum_{k} g_{k} (\\mathbf{F} \\boldsymbol{g})_{k} = \\sigma_{S}^{2}``. The correlations are those of the model. Under ``\\mathbf{\\Sigma} = \\mathbf{B} \\mathbf{F} \\mathbf{B}^{\\intercal} + \\mathbf{D}``, with factors uncorrelated with the idiosyncratic returns, the covariance of the systematic return with the portfolio return is ``\\sigma_{S}^{2}``, and that of factor ``k`` is ``(\\mathbf{F} \\boldsymbol{g})_{k}``. The unattributed component carries no volatility and no correlation, because it is a gap between two moments and not a return series.
 
+The variance over a horizon of several periods has no such sum, because compounding is not additive. The attribution of a prior result with a `horizon` thus describes one period, as its loadings block does, and `ppy` scales it.
+
 # Algorithm
 
  1. Read the block and the factor distribution off `pr`, and the five series off the block.
- 2. Take the totals from `pr.mu` and `pr.sigma` on the predicted side, and from the return series on the realised side.
+ 2. Take the totals from `pr.mu` and `pr.sigma` on the predicted side, and from the return series on the realised side. When `pr` states a `horizon`, [`one_period_moments`](@ref) first takes its asset moments and its factor moments to one period.
  3. Decompose the systematic and the idiosyncratic parts, and put every gap into the remainder.
  4. Sum the factor rows by family when the block names families, and over the assets when `assets = true`.
  5. Scale by `ppy`: means and variances by `ppy`, volatilities by its square root.
@@ -1504,8 +1506,12 @@ end
 function factor_attribution(w::VecNum, pr::AbstractPriorResult;
                             kwargs...)::FactorAttributionResult
     rr, f_pr = attribution_prior_block(pr)
-    return factor_attribution(w, rr.M, f_pr.sigma, attribution_idiosyncratic_covariance(rr);
-                              mu_f = f_pr.mu, b = rr.b, sigma = pr.sigma, mu = pr.mu,
+    # The loadings block describes one period, and compounding has no additive decomposition,
+    # so a prior at a horizon is attributed at the one-period image of its moments (#3249).
+    f_mu, f_sigma = one_period_moments(f_pr)
+    mu, sigma = one_period_moments(pr)
+    return factor_attribution(w, rr.M, f_sigma, attribution_idiosyncratic_covariance(rr);
+                              mu_f = f_mu, b = rr.b, sigma = sigma, mu = mu,
                               fam = attribution_families(rr),
                               lev = attribution_marked_assets(attribution_leverage_marks(rr)),
                               kwargs...)

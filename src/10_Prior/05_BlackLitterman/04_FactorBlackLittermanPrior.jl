@@ -31,6 +31,7 @@ $(DocStringExtensions.FIELDS)
         l::Option{<:Number} = nothing,
         tau::TD_Option{<:Number} = nothing,
         mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot(),
+        horizon_lift::AbstractHorizonLift = CompoundedHorizonLift(),
         cache::Option{<:AbstractPartialFitState} = nothing,
         x_src::Option{<:AbstractReturnsSource} = nothing
     ) -> FactorBlackLittermanPrior
@@ -42,7 +43,7 @@ Keywords correspond to the struct's fields.
 This estimator **lifts** a prior on the factor axis onto the asset axis, and it reconstructs `X` as `F * transpose(M) .+ transpose(b)`. It builds its prior result directly, and it does not forward a prior along its own axis. A posterior field still replaces the prior field of the same name, and a structural field still forwards whole. In this member of the Black-Litterman family, the views *change* the factor block. The views apply to the factor distribution, and the asset moments are its projection.
 
   - The factor block `f_pr` is the **posterior** factor distribution, processed by `f_mp`. The estimator drops its `chol`, because the posterior covariance replaces the covariance that `chol` factorises. Its `w` and the diagnostics of that weighting forward with no change.
-  - `mu` and `sigma` are that block projected through the loadings. So the returned prior result is **internally consistent**: `mu == rr.M * f_pr.mu + rr.b` holds for all values of `rf`. When the rate reaches the result, it is inside `f_pr.mu`. When `rsd` is `true`, `sigma` also gets a residual block.
+  - `mu` and `sigma` are that block projected through the loadings. So the returned prior result is **internally consistent**: `mu == rr.M * f_pr.mu + rr.b` holds for all values of `rf` when `horizon` is `nothing`. With a `horizon`, the projection is the lift that `horizon_lift` states. When the rate reaches the result, it is inside `f_pr.mu`. When `rsd` is `true`, `sigma` also gets a residual block.
   - `w` is the `w` of the factor prior, and it is on the correct axis. This estimator wraps only a factor prior, and `posterior_X` has the same rows as `F`. No other weighting exists.
 
 [`BayesianBlackLittermanPrior`](@ref) also satisfies the identity exactly. [`BlackLittermanPrior`](@ref) and [`AugmentedBlackLittermanPrior`](@ref) do not. See their warnings.
@@ -97,80 +98,81 @@ julia> FactorBlackLittermanPrior(;
                                                                    val = ["F1 == 0.03",
                                                                           "F2 == 0.04"]))
 FactorBlackLittermanPrior
-          pe ┼ EmpiricalPrior
-             │           ce ┼ PortfolioOptimisersCovariance
-             │              │   ce ┼ Covariance
-             │              │      │          me ┼ SimpleExpectedReturns
-             │              │      │             │   w ┴ nothing
-             │              │      │          ce ┼ GeneralCovariance
-             │              │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-             │              │      │             │    w ┴ nothing
-             │              │      │   deviation ┼ FullDeviation()
-             │              │      │           w ┴ nothing
-             │              │   mp ┼ MatrixProcessing
-             │              │      │      pdm ┼ PositiveDefinite
-             │              │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-             │              │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
-             │              │      │       dn ┼ nothing
-             │              │      │       dt ┼ nothing
-             │              │      │   custom ┼ nothing
-             │              │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
-             │           me ┼ SimpleExpectedReturns
-             │              │   w ┴ nothing
-             │      horizon ┼ nothing
-             │   fill_limit ┼ nothing
-             │        x_src ┴ nothing
-        f_mp ┼ MatrixProcessing
-             │      pdm ┼ PositiveDefinite
-             │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-             │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
-             │       dn ┼ nothing
-             │       dt ┼ nothing
-             │   custom ┼ nothing
-             │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
-          mp ┼ MatrixProcessing
-             │      pdm ┼ PositiveDefinite
-             │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-             │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
-             │       dn ┼ nothing
-             │       dt ┼ nothing
-             │   custom ┼ nothing
-             │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
-          re ┼ StepwiseRegression
-             │        crit ┼ PValue
-             │             │   alpha ┴ Float64: 0.05
-             │   direction ┼ ForwardSelection()
-             │      target ┼ LinearModel
-             │             │   kwargs ┴ @NamedTuple{}: NamedTuple()
-             │      choice ┼ BatchChoice()
-             │    included ┼ nothing
-             │       x_src ┴ nothing
-          ve ┼ SimpleVariance
-             │          me ┼ SimpleExpectedReturns
-             │             │   w ┴ nothing
-             │           w ┼ nothing
-             │   corrected ┴ Bool: true
-         rsd ┼ Bool: true
-       views ┼ LinearConstraintEstimator
-             │   val ┼ Vector{String}: ["F1 == 0.03", "F2 == 0.04"]
-             │   key ┴ nothing
-        sets ┼ UniverseSets
-             │     xkey ┼ String: "nx"
-             │    uxkey ┼ String: "ux"
-             │    tfkey ┼ String: "nf"
-             │   utfkey ┼ String: "uf"
-             │    cfkey ┼ String: "ncf"
-             │   ucfkey ┼ String: "ucf"
-             │    nikey ┼ String: "ni"
-             │     dict ┴ Dict{String, Vector{String}}: Dict("nf" => ["F1", "F2"], "nx" => ["A", "B", "C"])
-  views_conf ┼ nothing
-    constant ┼ EqualVarianceConstants()
-           w ┼ nothing
-          rf ┼ Float64: 0.0
-           l ┼ nothing
-         tau ┼ nothing
-    mtx_sqrt ┼ EigenFallbackSquareRoot()
-       x_src ┴ nothing
+            pe ┼ EmpiricalPrior
+               │           ce ┼ PortfolioOptimisersCovariance
+               │              │   ce ┼ Covariance
+               │              │      │          me ┼ SimpleExpectedReturns
+               │              │      │             │   w ┴ nothing
+               │              │      │          ce ┼ GeneralCovariance
+               │              │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+               │              │      │             │    w ┴ nothing
+               │              │      │   deviation ┼ FullDeviation()
+               │              │      │           w ┴ nothing
+               │              │   mp ┼ MatrixProcessing
+               │              │      │      pdm ┼ PositiveDefinite
+               │              │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+               │              │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+               │              │      │       dn ┼ nothing
+               │              │      │       dt ┼ nothing
+               │              │      │   custom ┼ nothing
+               │              │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
+               │           me ┼ SimpleExpectedReturns
+               │              │   w ┴ nothing
+               │      horizon ┼ nothing
+               │   fill_limit ┼ nothing
+               │        x_src ┴ nothing
+          f_mp ┼ MatrixProcessing
+               │      pdm ┼ PositiveDefinite
+               │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+               │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+               │       dn ┼ nothing
+               │       dt ┼ nothing
+               │   custom ┼ nothing
+               │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
+            mp ┼ MatrixProcessing
+               │      pdm ┼ PositiveDefinite
+               │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+               │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+               │       dn ┼ nothing
+               │       dt ┼ nothing
+               │   custom ┼ nothing
+               │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
+            re ┼ StepwiseRegression
+               │        crit ┼ PValue
+               │             │   alpha ┴ Float64: 0.05
+               │   direction ┼ ForwardSelection()
+               │      target ┼ LinearModel
+               │             │   kwargs ┴ @NamedTuple{}: NamedTuple()
+               │      choice ┼ BatchChoice()
+               │    included ┼ nothing
+               │       x_src ┴ nothing
+            ve ┼ SimpleVariance
+               │          me ┼ SimpleExpectedReturns
+               │             │   w ┴ nothing
+               │           w ┼ nothing
+               │   corrected ┴ Bool: true
+           rsd ┼ Bool: true
+         views ┼ LinearConstraintEstimator
+               │   val ┼ Vector{String}: ["F1 == 0.03", "F2 == 0.04"]
+               │   key ┴ nothing
+          sets ┼ UniverseSets
+               │     xkey ┼ String: "nx"
+               │    uxkey ┼ String: "ux"
+               │    tfkey ┼ String: "nf"
+               │   utfkey ┼ String: "uf"
+               │    cfkey ┼ String: "ncf"
+               │   ucfkey ┼ String: "ucf"
+               │    nikey ┼ String: "ni"
+               │     dict ┴ Dict{String, Vector{String}}: Dict("nf" => ["F1", "F2"], "nx" => ["A", "B", "C"])
+    views_conf ┼ nothing
+      constant ┼ EqualVarianceConstants()
+             w ┼ nothing
+            rf ┼ Float64: 0.0
+             l ┼ nothing
+           tau ┼ nothing
+      mtx_sqrt ┼ EigenFallbackSquareRoot()
+  horizon_lift ┼ CompoundedHorizonLift()
+         x_src ┴ nothing
 ```
 
 ## The incremental fit
@@ -258,6 +260,10 @@ This prior has no exact incremental recursion, and it takes the online step by a
     """
     mtx_sqrt
     """
+    $(field_dict[:horizon_lift])
+    """
+    horizon_lift
+    """
     $(field_dict[:pfcache])
     """
     @fprop @vprop cache
@@ -276,6 +282,7 @@ This prior has no exact incremental recursion, and it takes the online step by a
                                        w::Option{<:VecNum}, rf::TD{<:Number},
                                        l::Option{<:Number}, tau::TD_Option{<:Number},
                                        mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm},
+                                       horizon_lift::AbstractHorizonLift,
                                        cache::Option{<:AbstractPartialFitState},
                                        x_src::Option{<:AbstractReturnsSource})
         assert_returns_source(x_src, DATA_RETURNS_SOURCES, :FactorBlackLittermanPrior)
@@ -290,16 +297,29 @@ This prior has no exact incremental recursion, and it takes the online step by a
         assert_time_dependent_substitution(FactorBlackLittermanPrior,
                                            (; pe, f_mp, mp, re, ve, rsd, views, sets,
                                             views_conf, constant, w, rf, l, tau, mtx_sqrt,
-                                            cache, x_src),
+                                            horizon_lift, cache, x_src),
                                            time_dependent_field_defaults(FactorBlackLittermanPrior))
         return new{typeof(pe), typeof(f_mp), typeof(mp), typeof(re), typeof(ve),
                    typeof(rsd), typeof(views), typeof(sets), typeof(views_conf),
                    typeof(constant), typeof(w), typeof(rf), typeof(l), typeof(tau),
-                   typeof(mtx_sqrt), typeof(cache), typeof(x_src)}(pe, f_mp, mp, re, ve,
-                                                                   rsd, views, sets,
-                                                                   views_conf, constant, w,
-                                                                   rf, l, tau, mtx_sqrt,
-                                                                   cache, x_src)
+                   typeof(mtx_sqrt), typeof(horizon_lift), typeof(cache), typeof(x_src)}(pe,
+                                                                                         f_mp,
+                                                                                         mp,
+                                                                                         re,
+                                                                                         ve,
+                                                                                         rsd,
+                                                                                         views,
+                                                                                         sets,
+                                                                                         views_conf,
+                                                                                         constant,
+                                                                                         w,
+                                                                                         rf,
+                                                                                         l,
+                                                                                         tau,
+                                                                                         mtx_sqrt,
+                                                                                         horizon_lift,
+                                                                                         cache,
+                                                                                         x_src)
     end
 end
 function FactorBlackLittermanPrior(;
@@ -316,10 +336,12 @@ function FactorBlackLittermanPrior(;
                                    l::Option{<:Number} = nothing,
                                    tau::TD_Option{<:Number} = nothing,
                                    mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm} = EigenFallbackSquareRoot(),
+                                   horizon_lift::AbstractHorizonLift = CompoundedHorizonLift(),
                                    cache::Option{<:AbstractPartialFitState} = nothing,
                                    x_src::Option{<:AbstractReturnsSource} = nothing)::FactorBlackLittermanPrior
     return FactorBlackLittermanPrior(pe, f_mp, mp, re, ve, rsd, views, sets, views_conf,
-                                     constant, w, rf, l, tau, mtx_sqrt, cache, x_src)
+                                     constant, w, rf, l, tau, mtx_sqrt, horizon_lift, cache,
+                                     x_src)
 end
 function time_dependent_field_defaults(::Type{<:FactorBlackLittermanPrior})::NamedTuple
     return (; views = NoDefault(), sets = NoDefault(), rf = 0.0)
@@ -337,7 +359,7 @@ The state in `cache` changes at each step of an incremental fit, and it is not p
 
 # Returns
 
-  - `fields::Tuple`: The field names to render, which is `(:pe, :f_mp, :mp, :re, :ve, :rsd, :views, :sets, :views_conf, :constant, :w, :rf, :l, :tau, :mtx_sqrt, :x_src)`.
+  - `fields::Tuple`: The field names to render, which is `(:pe, :f_mp, :mp, :re, :ve, :rsd, :views, :sets, :views_conf, :constant, :w, :rf, :l, :tau, :mtx_sqrt, :horizon_lift, :x_src)`.
 
 # Related
 
@@ -347,7 +369,7 @@ The state in `cache` changes at each step of an incremental fit, and it is not p
 """
 function show_fields(::FactorBlackLittermanPrior)
     return (:pe, :f_mp, :mp, :re, :ve, :rsd, :views, :sets, :views_conf, :constant, :w, :rf,
-            :l, :tau, :mtx_sqrt, :x_src)
+            :l, :tau, :mtx_sqrt, :horizon_lift, :x_src)
 end
 # Expose `:me` and `:ce` from the embedded prior estimator `pe` for transparent access
 # (see [`@forward_properties`](@ref)).
@@ -399,7 +421,7 @@ Where:
   - ``\\tau``: Scaling parameter, `1/T` by default.
   - ``r_{f}``: Risk-free rate. [`apply_rf`](@ref) adds it once, to the equilibrium factor mean. So it is inside ``\\hat{\\boldsymbol{\\mu}}_{f,BL}`` when `pe.l` is set, and it is absent when `pe.l` is `nothing`.
 
-The factor moments are the Black-Litterman posterior of [`vanilla_posteriors`](@ref) over the factor axis. ``\\mathbf{P}`` has ``K`` columns, and ``\\mathbf{\\Sigma}_f`` is the covariance of the factor prior. A direct call of [`vanilla_posteriors`](@ref) on the factor prior and on the `P`, `Q` and `omega` of [`bl_preroll`](@ref) gives `pr.f_pr.mu` and `pr.f_pr.sigma`. The two lifted forms above give `pr.mu` and `pr.sigma` for both values of `rsd`. The returned `chol` is a factor of the returned covariance, so the residual block is in both.
+The factor moments are the Black-Litterman posterior of [`vanilla_posteriors`](@ref) over the factor axis. ``\\mathbf{P}`` has ``K`` columns, and ``\\mathbf{\\Sigma}_f`` is the covariance of the factor prior. A direct call of [`vanilla_posteriors`](@ref) on the factor prior and on the `P`, `Q` and `omega` of [`bl_preroll`](@ref) gives `pr.f_pr.mu` and `pr.f_pr.sigma`. The two lifted forms above give `pr.mu` and `pr.sigma` for both values of `rsd` when `pe.pe` has no horizon. With a horizon, the lift reads the posterior factor moments over the period that `pe.horizon_lift` states, see [`AbstractHorizonLift`](@ref). The returned `chol` is a factor of the returned covariance, so the residual block is in both.
 
 The rate reaches the result through the factors, and only on one branch. When `pe.l` is set, the equilibrium mean is a risk premium. [`apply_rf`](@ref) adds the rate to it before the update, and this gives a total factor return. The blend and the lift then carry all of that factor mean, with the rate in it. Let ``\\mathbf{G} = \\tau\\mathbf{\\Sigma}_f\\mathbf{P}^\\intercal(\\mathbf{P}\\tau\\mathbf{\\Sigma}_f\\mathbf{P}^\\intercal + \\mathbf{\\Omega})^{-1}`` be the update gain, and let ``\\mathbf{1}`` be the vector of ones. Against the same estimator at ``r_f = 0``, the result moves by:
 
@@ -545,9 +567,16 @@ function prior(pe::FactorBlackLittermanPrior, X::MatNum, F::MatNum,
     # `pe.w` is per-asset configuration written against the caller's full universe, so it is
     # sliced to the same axis `M` now sits on. Without that it meets a narrower `M` and the
     # product raises a bare `DimensionMismatch` that names no asset.
+    #
+    # At a horizon, the equilibrium mean reads the covariance of the factors and the assets at
+    # that horizon, as `horizon_lift` states it.
     prior_total_mu = if !isnothing(pe.l)
+        k = one_period_exponent(pe.horizon_lift, f_prior.horizon)
+        a_mu = isnothing(k) ? rr.b : M * compounded_mean(prior_mu, k) + rr.b
         apply_rf(pe.rf,
-                 equilibrium_mu(pe.l, prior_sigma * transpose(M),
+                 equilibrium_mu(pe.l,
+                                factor_asset_covariance(k, f_prior.horizon, prior_mu,
+                                                        prior_sigma, M, a_mu),
                                 investable_weights_view(imsk, pe.w)))
     else
         prior_mu
@@ -576,7 +605,8 @@ function prior(pe::FactorBlackLittermanPrior, X::MatNum, F::MatNum,
     # estimate as the regression.
     lift = factor_lift(pe.mp, pe.ve, pe.rsd, rr, f_posterior_mu, f_posterior_sigma, Xi,
                        posterior_X, "FactorBlackLittermanPrior", @log_id(), T_sigma;
-                       mtx_sqrt = pe.mtx_sqrt, nx = asset_names_at(nx, imsk), kwargs...)
+                       mtx_sqrt = pe.mtx_sqrt, horizon_lift = pe.horizon_lift,
+                       horizon = f_prior.horizon, nx = asset_names_at(nx, imsk), kwargs...)
     if isnothing(lift)
         return factor_no_asset_prior(f_prior, X)
     end
@@ -630,12 +660,12 @@ function prior(pe::FactorBlackLittermanPrior, X::MatNum, F::MatNum,
     return LowOrderPrior(; X = posterior_X, o_X = scenario_window(n, X), mu = mu,
                          sigma = sigma, chol = chol, w = f_prior.w, ens = f_prior.ens,
                          eoc = f_prior.eoc, kld = f_prior.kld, ow = f_prior.ow, rr = rr,
-                         f_pr = f_pr)
+                         f_pr = f_pr, horizon = f_prior.horizon)
 end
 function factor_residual_config(pe::FactorBlackLittermanPrior)
     return ResidualBlockConfiguration(pe.ve,
                                       pe.rsd ? matrix_processing_posdef(pe.mp) : nothing,
-                                      pe.rsd)
+                                      pe.rsd, pe.horizon_lift)
 end
 
 export FactorBlackLittermanPrior

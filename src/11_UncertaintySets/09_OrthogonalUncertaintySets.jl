@@ -259,6 +259,191 @@ function leverage_one_variance_block(rule::AbstractLeverageOneVariance,
     return rebuild_struct(rr, (; esigma = esigma))
 end
 """
+    mean_error_block(horizon::Nothing, pr::AbstractPriorResult,
+                     rr::AbstractLoadingsRegressionResult)
+    mean_error_block(horizon::Number, pr::AbstractPriorResult,
+                     rr::AbstractLoadingsRegressionResult)
+
+Gives the loadings block whose idiosyncratic covariance scales the error of the mean of `pr`.
+
+The block of `pr` describes one period. An error of the mean over a horizon is the one-period error times the slope of [`horizon_mean_slope`](@ref). Each entry of the covariance takes the slopes of its two assets.
+
+# Arguments
+
+  - `horizon`: The horizon of `pr`, or `nothing`.
+  - `pr`: Prior result.
+  - `rr`: Fitted loadings block, over one period.
+
+# Returns
+
+  - `rr::AbstractLoadingsRegressionResult`: The block, which is `rr` itself with no `horizon`. A block with no `esigma` keeps none.
+
+# Related
+
+  - [`horizon_mean_slope`](@ref)
+  - [`horizon_residual_block`](@ref)
+  - [`orthogonal_mu_set`](@ref)
+"""
+function mean_error_block(::Nothing, ::AbstractPriorResult,
+                          rr::AbstractLoadingsRegressionResult)
+    return rr
+end
+function mean_error_block(horizon::Number, pr::AbstractPriorResult,
+                          rr::AbstractLoadingsRegressionResult)
+    j = horizon_mean_slope(horizon, pr.mu)
+    return rebuild_struct(rr, (; esigma = slope_scaled_covariance(rr.esigma, j)))
+end
+"""
+    slope_scaled_covariance(esigma::VecNum, j::VecNum) -> VecNum
+    slope_scaled_covariance(esigma::MatNum, j::VecNum) -> MatNum
+    slope_scaled_covariance(esigma::Nothing, j::VecNum) -> Nothing
+
+Gives an idiosyncratic covariance over returns that are each multiplied by a slope.
+
+# Arguments
+
+  - `esigma`: The idiosyncratic variances, the idiosyncratic covariance, or `nothing`.
+  - `j`: The slope of each asset.
+
+# Returns
+
+  - `esigma::Option{<:VecNum_MatNum}`: The covariance of the scaled returns, in the form of the input.
+
+# Related
+
+  - [`mean_error_block`](@ref)
+"""
+function slope_scaled_covariance(::Nothing, ::VecNum)
+    return nothing
+end
+function slope_scaled_covariance(esigma::VecNum, j::VecNum)
+    return j .^ 2 .* esigma
+end
+function slope_scaled_covariance(esigma::MatNum, j::VecNum)
+    return j .* esigma .* transpose(j)
+end
+"""
+    horizon_residual_block(horizon::Nothing, pr::AbstractPriorResult,
+                           rr::AbstractLoadingsRegressionResult)
+    horizon_residual_block(horizon::Number, pr::AbstractPriorResult,
+                           rr::AbstractLoadingsRegressionResult)
+
+Gives the loadings block with the idiosyncratic covariance over the horizon of `pr`.
+
+Compounding is not additive, so the residual part over a horizon is the part of the covariance that vanishes without the one-period residual covariance.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\mathbf{D}_{h} &= \\mathcal{C}_{h}\\left(\\mathbf{\\Sigma}_{1}\\right) - \\mathcal{C}_{h}\\left(\\mathbf{\\Sigma}_{1} - \\mathbf{D}\\right)\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\mathbf{D}_{h}``: Idiosyncratic covariance over the horizon ``h``.
+  - ``\\mathcal{C}_{h}``: The map of [`compounded_covariance`](@ref) to ``h`` periods, at the one-period mean of `pr`.
+  - ``\\mathbf{\\Sigma}_{1}``: The one-period image of the covariance of `pr`.
+  - ``\\mathbf{D}``: Idiosyncratic covariance over one period.
+
+# Arguments
+
+  - `horizon`: The horizon of `pr`, or `nothing`.
+  - `pr`: Prior result.
+  - `rr`: Fitted loadings block, over one period.
+
+# Returns
+
+  - `rr::AbstractLoadingsRegressionResult`: The block, which is `rr` itself with no `horizon`. A block with no `esigma` keeps none.
+
+# Related
+
+  - [`compounded_covariance`](@ref)
+  - [`mean_error_block`](@ref)
+  - [`orthogonal_factor_span`](@ref)
+  - [`orthogonal_sigma_set`](@ref)
+"""
+function horizon_residual_block(::Nothing, ::AbstractPriorResult,
+                                rr::AbstractLoadingsRegressionResult)
+    return rr
+end
+function horizon_residual_block(horizon::Number, pr::AbstractPriorResult,
+                                rr::AbstractLoadingsRegressionResult)
+    mu, sigma = one_period_moments(pr)
+    esigma = compounded_residual(rr.esigma, mu, sigma, horizon)
+    return rebuild_struct(rr, (; esigma = esigma))
+end
+"""
+    compounded_residual(esigma::VecNum, mu::VecNum, sigma::MatNum, horizon::Number) -> VecNum
+    compounded_residual(esigma::MatNum, mu::VecNum, sigma::MatNum, horizon::Number) -> MatNum
+    compounded_residual(esigma::Nothing, mu::VecNum, sigma::MatNum,
+                        horizon::Number) -> Nothing
+
+Gives the part of a compounded covariance that a one-period residual covariance adds.
+
+The entry of an asset pair with no residual covariance is zero. The method for a vector thus computes the diagonal alone, with the scalar form of [`compounded_covariance`](@ref).
+
+# Arguments
+
+  - `esigma`: The one-period idiosyncratic variances, the one-period idiosyncratic covariance, or `nothing`.
+  - `mu`: The one-period mean of the assets.
+  - `sigma`: The one-period covariance of the assets, with the residual part.
+  - `horizon`: The number of periods.
+
+# Returns
+
+  - `esigma::Option{<:VecNum_MatNum}`: The residual part over the horizon, in the form of the input.
+
+# Related
+
+  - [`horizon_residual_block`](@ref)
+  - [`compounded_covariance`](@ref)
+"""
+function compounded_residual(::Nothing, ::VecNum, ::MatNum, ::Number)
+    return nothing
+end
+function compounded_residual(esigma::VecNum, mu::VecNum, sigma::MatNum, horizon::Number)
+    e = convert(promote_type(eltype(esigma), eltype(mu), eltype(sigma)), horizon)
+    return map(mu, LinearAlgebra.diag(sigma), esigma) do m, s, d
+        g = (one(m) + m)^2
+        return exp(2 * e * log1p(m)) *
+               (expm1(e * log1p(s / g)) - expm1(e * log1p((s - d) / g)))
+    end
+end
+function compounded_residual(esigma::MatNum, mu::VecNum, sigma::MatNum, horizon::Number)
+    return compounded_covariance(mu, mu, sigma, horizon) -
+           compounded_covariance(mu, mu, sigma - esigma, horizon)
+end
+"""
+    sloped_loadings(j::Nothing, B::MatNum) -> MatNum
+    sloped_loadings(j::VecNum, B::MatNum) -> MatNum
+
+Gives the loadings of the mean over the horizon on the factors.
+
+An error of a factor mean moves the one-period mean along the loadings. It moves the mean over the horizon along the loadings times the slope of each asset. The two sets of a prior with a horizon spare the span of the answer.
+
+# Arguments
+
+  - `j`: The slopes of [`horizon_mean_slope`](@ref), or `nothing`.
+  - `B`: The effective loadings over one period.
+
+# Returns
+
+  - `B::MatNum`: The loadings, which are `B` itself for `nothing`.
+
+# Related
+
+  - [`horizon_mean_slope`](@ref)
+  - [`orthogonal_factor_span`](@ref)
+"""
+function sloped_loadings(::Nothing, B::MatNum)
+    return B
+end
+function sloped_loadings(j::VecNum, B::MatNum)
+    return j .* B
+end
+"""
     replaced_idiosyncratic_covariance(esigma::VecNum, d::VecNum) -> VecNum
     replaced_idiosyncratic_covariance(esigma::MatNum, d::VecNum) -> MatNum
 
@@ -683,8 +868,8 @@ Weighted factor span of the prior's loadings block, the geometry both sets are b
  2. Read `B`, the effective loadings `rr.L`. The field reads back as `rr.M` when no Factor Family was re-based, and a re-based model is already reduced to a full-rank basis.
  3. Count `nnf`, the rows of `B` that hold an entry that is not finite, and refuse when it is not zero. A singular value decomposition of such a row gives a LAPACK error, not a span. The `NaN` rows that a point-in-time Asset Panel writes outside the Investable Mask never reach this step, because the optimiser's builders pass the prior reduced to that mask, and the standalone verbs reduce to it first through [`investable_ucs_reduction`](@ref). A non-finite row here therefore belongs to an asset that the prior calls investable, whose `mu` and variance are finite and whose loadings are not, and the message says so.
  4. Write the variance of each Leverage-One Pair in `rr` with [`leverage_one_variance_block`](@ref) under `ue.leverage_one_variance`. The scaling and the radius of the two sets read this block.
- 5. Read `w`, the cross-sectional weights, through [`orthogonality_weights`](@ref), and take `w_sqrt`, their element-wise square root, or keep `nothing`.
- 6. Take `Q`, the basis of the weighted span, with [`weighted_factor_basis`](@ref).
+ 5. Read `w`, the cross-sectional weights, through [`orthogonality_weights`](@ref), over the block of [`horizon_residual_block`](@ref). Take `w_sqrt`, their element-wise square root, or keep `nothing`.
+ 6. Take `Q`, the basis of the weighted span, with [`weighted_factor_basis`](@ref), over the loadings of [`sloped_loadings`](@ref).
  7. Return `rr`, `w_sqrt` and `Q`.
 
 Step 6 counts the rank after the re-basis that step 2 reads, because the selected universe can still leave the exposures numerically dependent, and a dependent direction that survives widens the span that the penalty spares.
@@ -722,9 +907,10 @@ function orthogonal_factor_span(ue::OrthogonalUncertaintySet, pr::AbstractPriorR
     @argcheck(iszero(nnf),
               IsNonFiniteError("`$(nameof(typeof(ue)))` takes the span of the factor loadings, and $(nnf) of the $(size(B, 1)) assets of `pr.rr` carry a loading that is not finite, so the span is not defined over them. The fit reduces the prior to its Investable Mask first, so every such asset has a finite `mu` and variance and a loadings row that is not: the prior estimator wrote a moment for an asset it fitted no loadings on.\nCheck the loadings block of the prior, `pr.rr.L`, on those assets.\nGot\npr => $(nameof(typeof(pr)))\nrr => $(nameof(typeof(rr)))\nassets with a non-finite loading => $(nnf)"))
     rr = leverage_one_variance_block(ue.leverage_one_variance, rr)
-    w = orthogonality_weights(ue.weighting, rr)
+    w = orthogonality_weights(ue.weighting, horizon_residual_block(pr.horizon, pr, rr))
     w_sqrt = isnothing(w) ? nothing : sqrt.(w)
-    return rr, w_sqrt, weighted_factor_basis(B, w_sqrt)
+    S = sloped_loadings(horizon_mean_slope(pr.horizon, pr.mu), B)
+    return rr, w_sqrt, weighted_factor_basis(S, w_sqrt)
 end
 """
     weighted_factor_basis(B::MatNum, w_sqrt::Nothing) -> MatNum
@@ -870,7 +1056,7 @@ Builds the mean [`NormBallUncertaintySet`](@ref) on the Orthogonal Subspace, fro
  4. Select `keep`, the indices of the trailing `N - size(Q, 2)` eigenvectors of `E`. The count is exact: `Q` is orthonormal, so `P` has rank `N - size(Q, 2)`, the metric scaling is an invertible diagonal, and `LinearAlgebra.eigen` on a `Symmetric` orders the eigenvalues from small to large. An eigenvalue tolerance can sit so close to the eigenvalue it must cut that the cut changes with the reduction order of the machine and states a subspace one dimension too wide. [`factor_span_rank`](@ref) still reads a tolerance, because the rank of the loadings is a property of the data and not of a projector.
  5. Orthonormalise `A` times the selected eigenvectors with a reduced `LinearAlgebra.qr`, giving `G`, and read `r`, the dimension of the Orthogonal Subspace, as its column count. An empty `keep` gives a `G` with no column.
  6. When `r` is `0`, return the set with a radius of zero, a map of one zero column, and `pr.mu` as its centre. The zero radius leaves the nominal mean.
- 7. Take `lambda`, the scaling, through [`orthogonal_scaling`](@ref).
+ 7. Take `lambda`, the scaling, through [`orthogonal_scaling`](@ref), over the block of [`mean_error_block`](@ref).
  8. Form `L`, the product of `G` and the square root of `lambda` that [`matrix_square_root`](@ref) takes under `ue.mtx_sqrt`. The set of order `2` reads only `L * L'`, which is `G * lambda * G'` for every algorithm. An indefinite `lambda` raises a [`SingularFitError`](@ref), because a loadings block that a caller builds by hand can give one.
  9. Size the radius with [`k_norm_ball`](@ref) at `r` degrees of freedom, and return the set of order `2` with `pr.mu` as its centre. A set fitted on one prior and passed to another optimisation therefore carries the centre that its geometry was calibrated on.
 
@@ -921,7 +1107,7 @@ function orthogonal_mu_set(ue::OrthogonalUncertaintySet, pr::AbstractPriorResult
                                       p = 2, class = MuUncertaintySetClass(),
                                       centre = pr.mu)
     end
-    lambda = orthogonal_scaling(ue.scaling, G, rr)
+    lambda = orthogonal_scaling(ue.scaling, G, mean_error_block(pr.horizon, pr, rr))
     L = G * matrix_square_root(ue.mtx_sqrt, lambda)
     return NormBallUncertaintySet(;
                                   kappa = k_norm_ball(ue.mu_radius, ue.alpha, nothing,
@@ -936,7 +1122,7 @@ Builds the covariance [`CompactCovarianceUncertaintySet`](@ref) on the Orthogona
 # Algorithm
 
  1. Form `C`, the diagonal metric square root, as the element-wise inverse of `w_sqrt`, or as a vector of ones when `w_sqrt` is `nothing`. An infinite entry of `w_sqrt` gives a zero.
- 2. Settle `kappa`, the radius, with [`k_compact`](@ref). A stated number passes through unchanged. A rule of [`AbstractCompactRadiusAlgorithm`](@ref) receives the confidence level, the metric, the prior result, the loadings block, `C`, `Q` and `rd`.
+ 2. Settle `kappa`, the radius, with [`k_compact`](@ref). A stated number passes through unchanged. A rule of [`AbstractCompactRadiusAlgorithm`](@ref) receives the confidence level, the metric, the prior result, the block of [`horizon_residual_block`](@ref), `C`, `Q` and `rd`.
  3. Return the set with `Q` as the basis it spares and `pr.sigma` as the nominal covariance. A span of rank zero gives a basis with no column, which the type admits, and the penalty then reaches every direction.
 
 The set penalises the complement of the span, the same subspace that the mean set lives in, so one decomposition serves both axes and the estimator computes it once.
@@ -965,7 +1151,8 @@ function orthogonal_sigma_set(ue::OrthogonalUncertaintySet, pr::AbstractPriorRes
                               rr::AbstractLoadingsRegressionResult,
                               w_sqrt::Option{<:VecNum}, Q::MatNum, rd = nothing)
     C = isnothing(w_sqrt) ? ones(eltype(Q), size(Q, 1)) : inv.(w_sqrt)
-    kappa = k_compact(ue.kappa, ue.alpha, ue.weighting, pr, rr, C, Q, rd)
+    rrh = horizon_residual_block(pr.horizon, pr, rr)
+    kappa = k_compact(ue.kappa, ue.alpha, ue.weighting, pr, rrh, C, Q, rd)
     return CompactCovarianceUncertaintySet(; kappa = kappa, C = C, Q = Q, centre = pr.sigma)
 end
 """

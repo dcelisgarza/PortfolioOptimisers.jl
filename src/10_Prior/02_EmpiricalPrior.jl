@@ -314,12 +314,17 @@ Steps 2 to 4 must run in this order. Step 3 reads the `mu` that step 2 left, whi
  2. Overwrite the copy of `mu` with the exponential term of the first closed form. This is the arithmetic mean plus one.
  3. Overwrite the copy of `sigma` with the second closed form, whose ``\\hat{\\mu}_i + 1`` factors are the `mu` of step 2.
  4. Subtract one from the copy of `mu`.
+ 5. Check that each moment is finite with [`assert_finite_horizon`](@ref).
 
 # Arguments
 
   - `mu`: The log-return mean. The function does not change it.
   - `sigma`: The log-return covariance. The function does not change it.
   - `horizon`: The investment horizon.
+
+# Validation
+
+  - The rules of [`assert_finite_horizon`](@ref). Both priors catch the error, and give the `NaN` estimate with a warning.
 
 # Returns
 
@@ -328,6 +333,7 @@ Steps 2 to 4 must run in this order. Step 3 reads the `mu` that step 2 left, whi
 # Related
 
   - [`EmpiricalPrior`](@ref)
+  - [`assert_finite_horizon`](@ref)
   - [`prior`](@ref)
 """
 function horizon_moments(mu::VecNum, sigma::MatNum, horizon::Number)
@@ -336,9 +342,768 @@ function horizon_moments(mu::VecNum, sigma::MatNum, horizon::Number)
     mu_h .*= horizon
     sigma_h .*= horizon
     mu_h .= exp.(mu_h + 0.5 * LinearAlgebra.diag(sigma_h))
-    sigma_h .= (mu_h ⊗ mu_h) ⊙ (exp.(sigma_h) .- one(eltype(sigma_h)))
+    g = mu_h ⊗ mu_h
+    sigma_h .= g ⊙ expm1.(sigma_h)
     mu_h .-= one(eltype(mu_h))
+    assert_finite_horizon(horizon, mu_h, g, sigma_h)
     return mu_h, sigma_h
+end
+"""
+    assert_finite_horizon(k::Number, x::ArrNum...) -> Nothing
+
+Check that the moments over a number of periods are inside the range of their element type.
+
+A gross return to the power of a long horizon can be larger than the largest number of the element type. A moment is then `Inf`, or `NaN` where the formula multiplies `Inf` by a covariance of zero. A prior result with such an entry describes no returns.
+
+# Arguments
+
+  - `k`: The number of periods.
+  - `x`: The means, the covariances, and the products of gross returns that scale the covariances.
+
+# Validation
+
+  - No entry of `x` is infinite. Raises a [`SingularFitError`](@ref) otherwise. A `NaN` entry is an asset with no moment, so the function does not refuse it. The product of the gross returns is `Inf` where a covariance of zero turns it into `NaN`, so a caller gives that product too.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`horizon_moments`](@ref)
+  - [`compounded_mean`](@ref)
+  - [`compounded_covariance`](@ref)
+"""
+function assert_finite_horizon(k::Number, x::ArrNum...)::Nothing
+    @argcheck(!any(y -> any(isinf, y), x),
+              SingularFitError("a moment of the returns over $k periods is outside the range of `$(eltype(first(x)))`, so the prior has no moments over that horizon. Give the prior a shorter horizon, or check its mean estimator"))
+    return nothing
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Abstract supertype for the rules that lift factor moments at a horizon onto the assets.
+
+An [`EmpiricalPrior`](@ref) with a `horizon` states moments of the compounded returns over that horizon. The regression of a factor prior states its intercepts and its residual variances over one period. A rule brings the two to one horizon. The field `horizon_lift` of each factor prior holds the rule. A factor prior whose moments state no horizon does not read it.
+
+# Interfaces
+
+A new rule needs a method of each of these functions, with a `Number` as the horizon:
+
+  - [`one_period_exponent`](@ref): The exponent that takes the factor moments to the period of the lift, or `nothing` when the lift reads them as they are.
+  - [`horizon_exponent`](@ref): The exponent that takes the lifted asset moments to the horizon, or `nothing` when they are at the horizon already.
+  - [`lift_residual`](@ref): The intercepts and the residual variances that the lift reads.
+
+# Related
+
+  - [`CompoundedHorizonLift`](@ref)
+  - [`ScaledHorizonLift`](@ref)
+  - [`FactorPrior`](@ref)
+"""
+abstract type AbstractHorizonLift <: AbstractAlgorithm end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Lifts the factor moments over one period, and compounds the asset moments to the horizon.
+
+This rule is exact for returns that are independent over time and have the same moments in each period. It is the default of each factor prior. The lift reads the one-period image of the factor moments, so the intercepts, the residual variances and the factor moments all describe one period. The asset moments then compound to the horizon, with the products of the systematic part and the residual part.
+
+# Mathematical definition
+
+Let ``\\boldsymbol{x}`` be the returns over one period, with the mean ``\\boldsymbol{\\mu}`` and the covariance ``\\mathbf{\\Sigma}``. The mean and the covariance of the compounded returns over ``h`` periods are:
+
+```math
+\\begin{align}
+\\mu_{h, i} &= (1 + \\mu_i)^h - 1\\,, \\\\
+\\Sigma_{h, ij} &= \\left(\\Sigma_{ij} + (1 + \\mu_i)(1 + \\mu_j)\\right)^h - \\left((1 + \\mu_i)(1 + \\mu_j)\\right)^h\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``h``: Investment horizon.
+  - ``\\mu_i``, ``\\Sigma_{ij}``: Mean and covariance of the returns over one period.
+  - ``\\mu_{h, i}``, ``\\Sigma_{h, ij}``: Mean and covariance of the compounded returns over the horizon.
+
+The one-period image of horizon moments is the same map with the exponent ``1 / h``.
+
+# Constructors
+
+    CompoundedHorizonLift() -> CompoundedHorizonLift
+
+# Examples
+
+```jldoctest
+julia> CompoundedHorizonLift()
+CompoundedHorizonLift()
+```
+
+# Related
+
+  - [`AbstractHorizonLift`](@ref)
+  - [`ScaledHorizonLift`](@ref)
+  - [`compounded_mean`](@ref)
+  - [`compounded_covariance`](@ref)
+"""
+struct CompoundedHorizonLift <: AbstractHorizonLift end
+"""
+$(DocStringExtensions.TYPEDEF)
+
+Lifts the factor moments at the horizon, and multiplies the intercepts and the residual variances by the horizon.
+
+This rule is an approximation of [`CompoundedHorizonLift`](@ref). It leaves out the products of returns of different periods, and the products of the systematic part and the residual part. Its error grows with the horizon. Use it when the asset moments must stay linear in the factor moments, `mu = M * f_mu + h * b`.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+\\boldsymbol{\\mu}_h &= \\mathbf{B} \\boldsymbol{f}_h + h \\boldsymbol{\\alpha}\\,, \\\\
+\\mathbf{\\Sigma}_h &= \\mathbf{B} \\mathbf{\\Sigma}_{f, h} \\mathbf{B}^\\intercal + h \\mathbf{\\Sigma}_\\varepsilon\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``h``: Investment horizon.
+  - ``\\boldsymbol{\\mu}_h``, ``\\mathbf{\\Sigma}_h``: Asset mean and asset covariance at the horizon.
+  - ``\\mathbf{B}``: Factor loadings.
+  - ``\\boldsymbol{f}_h``, ``\\mathbf{\\Sigma}_{f, h}``: Factor mean and factor covariance at the horizon.
+  - ``\\boldsymbol{\\alpha}``, ``\\mathbf{\\Sigma}_\\varepsilon``: Intercepts and residual covariance over one period.
+
+# Constructors
+
+    ScaledHorizonLift() -> ScaledHorizonLift
+
+# Examples
+
+```jldoctest
+julia> ScaledHorizonLift()
+ScaledHorizonLift()
+```
+
+# Related
+
+  - [`AbstractHorizonLift`](@ref)
+  - [`CompoundedHorizonLift`](@ref)
+"""
+struct ScaledHorizonLift <: AbstractHorizonLift end
+"""
+    one_period_exponent(hl::AbstractHorizonLift, horizon::Nothing) -> Nothing
+    one_period_exponent(hl::ScaledHorizonLift, horizon::Number) -> Nothing
+    one_period_exponent(hl::CompoundedHorizonLift, horizon::Number) -> Number
+
+Gives the exponent that takes factor moments at the horizon to the period over which a factor prior lifts them.
+
+[`compounded_mean`](@ref) and [`compounded_covariance`](@ref) read the exponent. `nothing` leaves the moments as they are.
+
+# Arguments
+
+  - `hl`: The rule of the lift.
+  - `horizon`: The horizon that the factor prior result states, or `nothing`.
+
+# Returns
+
+  - `k::Option{<:Number}`: `1 / horizon` under [`CompoundedHorizonLift`](@ref), which is a `Rational` for an integer horizon. `nothing` under [`ScaledHorizonLift`](@ref), and for no horizon.
+
+# Related
+
+  - [`AbstractHorizonLift`](@ref)
+  - [`horizon_exponent`](@ref)
+  - [`lift_residual`](@ref)
+"""
+function one_period_exponent(::AbstractHorizonLift, ::Nothing)
+    return nothing
+end
+function one_period_exponent(::ScaledHorizonLift, ::Number)
+    return nothing
+end
+function one_period_exponent(::CompoundedHorizonLift, horizon::Number)
+    return inv(horizon)
+end
+function one_period_exponent(::CompoundedHorizonLift, horizon::Integer)
+    return 1 // horizon
+end
+"""
+    horizon_exponent(hl::AbstractHorizonLift, horizon::Nothing) -> Nothing
+    horizon_exponent(hl::ScaledHorizonLift, horizon::Number) -> Nothing
+    horizon_exponent(hl::CompoundedHorizonLift, horizon::Number) -> Number
+
+Gives the exponent that takes the lifted asset moments of a factor prior to the horizon.
+
+It is the inverse of [`one_period_exponent`](@ref). `nothing` leaves the moments as they are.
+
+# Arguments
+
+  - `hl`: The rule of the lift.
+  - `horizon`: The horizon that the factor prior result states, or `nothing`.
+
+# Returns
+
+  - `k::Option{<:Number}`: `horizon` under [`CompoundedHorizonLift`](@ref). `nothing` under [`ScaledHorizonLift`](@ref), and for no horizon.
+
+# Related
+
+  - [`AbstractHorizonLift`](@ref)
+  - [`one_period_exponent`](@ref)
+  - [`lift_residual`](@ref)
+"""
+function horizon_exponent(::AbstractHorizonLift, ::Nothing)
+    return nothing
+end
+function horizon_exponent(::ScaledHorizonLift, ::Number)
+    return nothing
+end
+function horizon_exponent(::CompoundedHorizonLift, horizon::Number)
+    return horizon
+end
+"""
+    lift_residual(hl::AbstractHorizonLift, horizon::Nothing, x) -> x
+    lift_residual(hl::CompoundedHorizonLift, horizon::Number, x) -> x
+    lift_residual(hl::ScaledHorizonLift, horizon::Number, x::Nothing) -> Nothing
+    lift_residual(hl::ScaledHorizonLift, horizon::Number, x::VecNum_MatNum) -> VecNum_MatNum
+
+Gives the intercepts or the residual covariance that the lift of a factor prior reads.
+
+# Arguments
+
+  - `hl`: The rule of the lift.
+  - `horizon`: The horizon that the factor prior result states, or `nothing`.
+  - `x`: Intercepts, residual variances or a residual covariance matrix over one period. `nothing` states that there is none.
+
+# Returns
+
+  - `x`: The argument itself, or `horizon * x` in a new array under [`ScaledHorizonLift`](@ref).
+
+# Related
+
+  - [`AbstractHorizonLift`](@ref)
+  - [`one_period_exponent`](@ref)
+  - [`horizon_exponent`](@ref)
+"""
+function lift_residual(::AbstractHorizonLift, ::Nothing, x)
+    return x
+end
+function lift_residual(::CompoundedHorizonLift, ::Number, x)
+    return x
+end
+function lift_residual(::ScaledHorizonLift, ::Number, ::Nothing)
+    return nothing
+end
+function lift_residual(::ScaledHorizonLift, horizon::Number, x::VecNum_MatNum)
+    return convert(eltype(x), horizon) * x
+end
+"""
+    compounded_mean(mu::VecNum, k::Nothing) -> VecNum
+    compounded_mean(mu::VecNum, k::Number) -> VecNum
+
+Compounds the mean of returns to `k` periods, `(1 + mu)^k - 1` for each entry.
+
+The returns of different periods are independent and have the same mean. A `k` below one gives the inverse of the map, so `1 / h` takes a mean at the horizon `h` back to one period. A `NaN` entry stays `NaN`. The result keeps the element type of `mu`.
+
+# Arguments
+
+  - `mu`: The mean of the returns.
+  - `k`: The exponent, or `nothing` to return `mu` itself.
+
+# Validation
+
+  - The rules of [`assert_compoundable_mean`](@ref) on `mu`, and those of [`assert_finite_horizon`](@ref) on the answer.
+
+# Returns
+
+  - `mu_k::VecNum`: The compounded mean.
+
+# Related
+
+  - [`compounded_covariance`](@ref)
+  - [`CompoundedHorizonLift`](@ref)
+"""
+function compounded_mean(mu::VecNum, ::Nothing)
+    return mu
+end
+function compounded_mean(mu::VecNum, k::Number)
+    assert_compoundable_mean(mu)
+    e = convert(eltype(mu), k)
+    mu_k = expm1.(e .* log1p.(mu))
+    assert_finite_horizon(k, mu_k)
+    return mu_k
+end
+"""
+    assert_compoundable_mean(mu::VecNum) -> Nothing
+
+Check that each mean of `mu` compounds, which needs a mean gross return above zero.
+
+The views of a prior over a horizon can move a mean to a loss of the whole investment. The cause is then a value of the window. A solve of [`optimise`](@ref) catches this error and runs its fallback chain. [`FactorPrior`](@ref), [`FactorBlackLittermanPrior`](@ref) and [`CrossSectionalFactorPrior`](@ref) catch it too, and give the `NaN` estimate. It reaches the caller from each other reader, such as [`BayesianBlackLittermanPrior`](@ref), [`AugmentedBlackLittermanPrior`](@ref) or [`expected_risk`](@ref) of a moment measure.
+
+# Arguments
+
+  - `mu`: The mean of the returns.
+
+# Validation
+
+  - Every entry of `mu` that is not `NaN` is above `-1`. Raises a [`SingularFitError`](@ref) otherwise.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`compounded_mean`](@ref)
+  - [`compounded_covariance`](@ref)
+"""
+function assert_compoundable_mean(mu::VecNum)::Nothing
+    i = findfirst(<=(-one(eltype(mu))), mu)
+    @argcheck(isnothing(i),
+              SingularFitError("entry $i of the mean of the returns is $(mu[i]), and a mean at or below -1 is a loss of the whole investment, so it does not compound to another horizon. Check the views and the mean estimator of the prior, or remove the horizon"))
+    return nothing
+end
+"""
+    compounded_covariance(mu_a::VecNum, mu_b::VecNum, sigma::MatNum, k::Nothing) -> MatNum
+    compounded_covariance(mu_a::VecNum, mu_b::VecNum, sigma::MatNum, k::Number) -> MatNum
+
+Compounds the covariance of two sets of returns to `k` periods.
+
+The rows of `sigma` belong to `mu_a` and its columns to `mu_b`. A covariance matrix takes the same mean two times, and the cross-covariance of the assets and the factors takes the two means. The function reads each entry on its own with the means of its row and its column. A `NaN` entry of `sigma` thus stays alone, and a `NaN` mean gives a `NaN` row or column. A `k` below one gives the inverse of the map, as in [`compounded_mean`](@ref).
+
+# Mathematical definition
+
+```math
+\\begin{align}
+g_{ij} &= (1 + \\mu_{a, i})(1 + \\mu_{b, j})\\,, \\\\
+\\Sigma_{k, ij} &= (\\Sigma_{ij} + g_{ij})^k - g_{ij}^k = g_{ij}^k \\left(\\left(1 + \\Sigma_{ij} / g_{ij}\\right)^k - 1\\right)\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\mu_{a, i}``, ``\\mu_{b, j}``: Means over the period of `sigma`.
+  - ``\\Sigma_{ij}``: Covariance over the period of `sigma`.
+  - ``k``: Exponent.
+
+The second form does not subtract two numbers of near size, so a small covariance keeps its digits. For an integer ``k`` the map keeps a positive semidefinite matrix positive semidefinite, because it is a sum of elementwise products of such matrices. For another ``k`` the answer can be indefinite, and [`repaired_compounded_moments`](@ref) repairs it.
+
+The function writes ``g_{ij}^{k}`` as the product of the power of each asset, ``(1 + \\mu_{a, i})^{k} (1 + \\mu_{b, j})^{k}``. A power multiplies the rounding error of its base by ``k``. In this form that error scales a whole row and the matching column, so it moves no eigenvalue below zero. The power of the rounded product ``g_{ij}`` has an error of its own at each entry. It made a covariance of low rank indefinite at a long horizon. The rounding of the other operations stays, so the smallest eigenvalue of a covariance of low rank can be negative by a rounding error.
+
+[`compounded_covariance_entries`](@ref) does the arithmetic. This function adds the checks.
+
+# Arguments
+
+  - `mu_a`: The means of the rows of `sigma`.
+  - `mu_b`: The means of the columns of `sigma`.
+  - `sigma`: The covariance.
+  - `k`: The exponent, or `nothing` to return `sigma` itself.
+
+# Validation
+
+  - The rules of [`assert_compoundable_mean`](@ref) on `mu_a` and `mu_b`.
+  - Every second moment of the gross returns, `sigma + g`, that is not `NaN` is above zero. Raises a [`SingularFitError`](@ref) otherwise.
+  - The rules of [`assert_finite_horizon`](@ref) on the answer.
+
+# Returns
+
+  - `sigma_k::MatNum`: The compounded covariance.
+
+# Related
+
+  - [`compounded_covariance_entries`](@ref)
+  - [`compounded_mean`](@ref)
+  - [`CompoundedHorizonLift`](@ref)
+"""
+function compounded_covariance(::VecNum, ::VecNum, sigma::MatNum, ::Nothing)
+    return sigma
+end
+function compounded_covariance(mu_a::VecNum, mu_b::VecNum, sigma::MatNum, k::Number)
+    assert_compoundable_mean(mu_a)
+    assert_compoundable_mean(mu_b)
+    r = sigma ./ ((one(eltype(mu_a)) .+ mu_a) .* transpose(one(eltype(mu_b)) .+ mu_b))
+    i = findfirst(<=(-one(eltype(r))), r)
+    @argcheck(isnothing(i),
+              SingularFitError("entry $(Tuple(i)) of the covariance of the returns is $(sigma[i]), which gives a second moment of the gross returns that is not above zero, so it does not compound to another horizon. Check the views and the covariance estimator of the prior, or remove the horizon"))
+    g, sigma_k = compounded_covariance_entries(mu_a, mu_b, r, k)
+    assert_finite_horizon(k, g, sigma_k)
+    return sigma_k
+end
+"""
+    compounded_covariance_entries(mu_a::VecNum, mu_b::VecNum, r::MatNum, k::Number)
+        -> Tuple{MatNum, MatNum}
+
+Does the arithmetic of [`compounded_covariance`](@ref), with no check.
+
+# Arguments
+
+  - `mu_a`: The means of the rows of `r`, each above `-1` or `NaN`.
+  - `mu_b`: The means of the columns of `r`, each above `-1` or `NaN`.
+  - `r`: The covariance over the product of the mean gross returns, ``\\Sigma_{ij} / g_{ij}``, each entry above `-1` or `NaN`.
+  - `k`: The exponent.
+
+# Returns
+
+  - `(g, sigma_k)::Tuple{MatNum, MatNum}`: The product of the compounded mean gross returns, and the compounded covariance. An entry outside the range of its element type is infinite, or `NaN`.
+
+# Related
+
+  - [`compounded_covariance`](@ref)
+  - [`stated_compounded_moments`](@ref)
+"""
+function compounded_covariance_entries(mu_a::VecNum, mu_b::VecNum, r::MatNum, k::Number)
+    e = convert(promote_type(eltype(mu_a), eltype(mu_b), eltype(r)), k)
+    # One factor for each asset, and not a power of the product: see the definition of
+    # `compounded_covariance`.
+    a, b = exp.(e .* log1p.(mu_a)), exp.(e .* log1p.(mu_b))
+    g = a .* transpose(b)
+    return g, g .* expm1.(e .* log1p.(r))
+end
+"""
+    compounded_moments(mu::VecNum, sigma::MatNum, k::Option{<:Number})
+        -> Tuple{VecNum, MatNum}
+
+Compounds a mean and its covariance to `k` periods.
+
+# Arguments
+
+  - `mu`: The mean of the returns.
+  - `sigma`: The covariance of the same returns.
+  - `k`: The exponent, or `nothing` to return `mu` and `sigma` themselves.
+
+# Validation
+
+  - The rules of [`compounded_covariance`](@ref).
+
+# Returns
+
+  - `(mu_k, sigma_k)::Tuple{VecNum, MatNum}`: The compounded mean and the compounded covariance.
+
+# Related
+
+  - [`compounded_mean`](@ref)
+  - [`compounded_covariance`](@ref)
+"""
+function compounded_moments(mu::VecNum, sigma::MatNum, k::Option{<:Number})
+    return compounded_mean(mu, k), compounded_covariance(mu, mu, sigma, k)
+end
+"""
+    one_period_moments(pr::AbstractPriorResult) -> Tuple{VecNum, MatNum}
+
+Gives the one-period image of the asset moments of a prior result.
+
+The scenarios `X` and the loadings block of a prior result describe one period under each `horizon`. A reader that puts them beside `mu` or `sigma` takes the moments from this function.
+
+# Arguments
+
+  - $(arg_dict[:pr])
+
+# Validation
+
+  - With a `horizon`, the rules of [`compounded_covariance`](@ref).
+
+# Returns
+
+  - `(mu, sigma)::Tuple{VecNum, MatNum}`: The fields of `pr` themselves with no `horizon`, and the answer of [`compounded_moments`](@ref) at the exponent `1 / horizon` otherwise.
+
+# Related
+
+  - [`one_period_prior`](@ref)
+  - [`one_period_exponent`](@ref)
+  - [`LowOrderPrior`](@ref)
+"""
+function one_period_moments(pr::AbstractPriorResult)
+    k = one_period_exponent(CompoundedHorizonLift(), pr.horizon)
+    return compounded_moments(pr.mu, pr.sigma, k)
+end
+"""
+    one_period_mean(pr::AbstractPriorResult) -> VecNum
+
+Gives the one-period image of the asset mean of a prior result.
+
+It is the first answer of [`one_period_moments`](@ref). A reader that puts the mean alone beside the scenarios takes it, such as the Moment Target of a [`LowOrderMoment`](@ref), a [`HighOrderMoment`](@ref) or a [`ThirdCentralMoment`](@ref).
+
+# Arguments
+
+  - $(arg_dict[:pr])
+
+# Validation
+
+  - With a `horizon`, the rules of [`compounded_mean`](@ref).
+
+# Returns
+
+  - `mu::VecNum`: `pr.mu` itself with no `horizon`, and the answer of [`compounded_mean`](@ref) at the exponent `1 / horizon` otherwise.
+
+# Related
+
+  - [`one_period_moments`](@ref)
+  - [`one_period_exponent`](@ref)
+  - [`LowOrderPrior`](@ref)
+"""
+function one_period_mean(pr::AbstractPriorResult)
+    return compounded_mean(pr.mu, one_period_exponent(CompoundedHorizonLift(), pr.horizon))
+end
+"""
+    one_period_prior(pr::Nothing) -> Nothing
+    one_period_prior(pr::AbstractPriorResult) -> AbstractPriorResult
+    one_period_prior(horizon::Nothing, pr::AbstractPriorResult) -> AbstractPriorResult
+    one_period_prior(horizon::Number, pr::AbstractPriorResult) -> AbstractPriorResult
+
+Gives a prior result whose moments describe one period, as its scenarios do.
+
+The method for one argument reads the `horizon` of `pr` and calls the method for that horizon.
+
+# Algorithm
+
+ 1. Return `pr` itself when it states no `horizon`, and `nothing` for no prior result.
+ 2. Otherwise, take the asset moments from [`one_period_moments`](@ref), and apply this function to the factor block `f_pr`.
+ 3. Rebuild the result with [`forward_prior`](@ref), with a `horizon` and a `chol` of `nothing`, because `chol` factorises the covariance over the horizon.
+
+# Arguments
+
+  - $(arg_dict[:pr])
+  - `horizon`: The horizon of `pr`, or `nothing`.
+
+# Returns
+
+  - `pr::Option{<:AbstractPriorResult}`: The prior result over one period.
+
+# Related
+
+  - [`one_period_moments`](@ref)
+  - [`ep_view_prior`](@ref)
+  - [`forward_prior`](@ref)
+"""
+function one_period_prior(::Nothing)
+    return nothing
+end
+function one_period_prior(pr::AbstractPriorResult)
+    return one_period_prior(pr.horizon, pr)
+end
+function one_period_prior(::Nothing, pr::AbstractPriorResult)
+    return pr
+end
+function one_period_prior(::Number, pr::AbstractPriorResult)
+    mu, sigma = one_period_moments(pr)
+    return forward_prior(pr; mu = mu, sigma = sigma, chol = nothing,
+                         f_pr = one_period_prior(pr.f_pr), horizon = nothing)
+end
+"""
+    shifted_mean(k::Nothing, horizon::Option{<:Number}, mu::VecNum, d::VecNum) -> VecNum
+    shifted_mean(k::Number, horizon::Number, mu::VecNum, d::VecNum) -> VecNum
+
+Adds a change over the period of a lift to an asset mean at the horizon.
+
+The change is linear in the factor returns of one period, such as an intercept or the loadings times a change of the factor means. With a `k`, the function takes `mu` to one period, adds `d`, and compounds the sum to the horizon.
+
+# Arguments
+
+  - `k`: The exponent of [`one_period_exponent`](@ref), or `nothing` to add `d` to `mu`.
+  - `horizon`: The horizon of `mu`, or `nothing`.
+  - `mu`: The asset mean.
+  - `d`: The change, over the period of the lift.
+
+# Validation
+
+  - With a `k`, the rules of [`compounded_mean`](@ref) on `mu` and on the shifted mean.
+
+# Returns
+
+  - `mu::VecNum`: The shifted mean at the horizon.
+
+# Related
+
+  - [`one_period_exponent`](@ref)
+  - [`compounded_mean`](@ref)
+  - [`joint_constant_view_update`](@ref)
+"""
+function shifted_mean(::Nothing, ::Option{<:Number}, mu::VecNum, d::VecNum)
+    return mu + d
+end
+function shifted_mean(k::Number, horizon::Number, mu::VecNum, d::VecNum)
+    return compounded_mean(compounded_mean(mu, k) + d, horizon)
+end
+"""
+    factor_shifted_mean(hl::AbstractHorizonLift, horizon::Nothing, mu::VecNum, M::MatNum,
+                        f_mu::VecNum, new_f_mu::VecNum) -> VecNum
+    factor_shifted_mean(hl::AbstractHorizonLift, horizon::Number, mu::VecNum, M::MatNum,
+                        f_mu::VecNum, new_f_mu::VecNum) -> VecNum
+
+Moves an asset mean at the horizon by the change of the factor mean, through the loadings.
+
+With a `horizon`, the change of the factor mean is over the period that `hl` states, see [`one_period_exponent`](@ref).
+
+# Arguments
+
+  - `hl`: The rule of the lift.
+  - `horizon`: The horizon of the means, or `nothing`.
+  - `mu`: The asset mean.
+  - `M`: Loadings of the assets on the factors.
+  - `f_mu`: The factor mean that `mu` holds.
+  - `new_f_mu`: The factor mean that the answer holds.
+
+# Validation
+
+  - With a `horizon`, the rules of [`compounded_mean`](@ref) on each mean, under a rule that compounds.
+
+# Returns
+
+  - `mu::VecNum`: The asset mean about the new factor mean, from [`shifted_mean`](@ref).
+
+# Related
+
+  - [`shifted_mean`](@ref)
+  - [`joint_constant_view_update`](@ref)
+  - [`prior_forecast_location`](@ref)
+"""
+function factor_shifted_mean(::AbstractHorizonLift, ::Nothing, mu::VecNum, M::MatNum,
+                             f_mu::VecNum, new_f_mu::VecNum)
+    return mu + M * (new_f_mu - f_mu)
+end
+function factor_shifted_mean(hl::AbstractHorizonLift, horizon::Number, mu::VecNum,
+                             M::MatNum, f_mu::VecNum, new_f_mu::VecNum)
+    k = one_period_exponent(hl, horizon)
+    d = M * (compounded_mean(new_f_mu, k) - compounded_mean(f_mu, k))
+    return shifted_mean(k, horizon, mu, d)
+end
+"""
+    factor_asset_covariance(k::Nothing, horizon::Option{<:Number}, f_mu::VecNum,
+                            f_sigma::MatNum, M::MatNum, a_mu::VecNum) -> MatNum
+    factor_asset_covariance(k::Number, horizon::Number, f_mu::VecNum, f_sigma::MatNum,
+                            M::MatNum, a_mu::VecNum) -> MatNum
+
+Gives the covariance of the factors and the assets that a factor model states, at the horizon of the factor moments.
+
+Over one period the covariance is the factor covariance times the transposed loadings. With a `k`, the function takes that product from the one-period image of the factor moments, and compounds it to the horizon.
+
+# Arguments
+
+  - `k`: The exponent of [`one_period_exponent`](@ref), or `nothing` to return `f_sigma * transpose(M)`.
+  - `horizon`: The horizon of `f_mu` and `f_sigma`, or `nothing`.
+  - `f_mu`: Factor mean.
+  - `f_sigma`: Factor covariance.
+  - `M`: Loadings of the assets on the factors.
+  - `a_mu`: Asset mean over the period of the lift. The method for `k = nothing` does not read it.
+
+# Validation
+
+  - With a `k`, the rules of [`compounded_covariance`](@ref).
+
+# Returns
+
+  - `C::MatNum`: The covariance, `factors × assets`.
+
+# Related
+
+  - [`FactorBlackLittermanPrior`](@ref)
+  - [`AugmentedBlackLittermanPrior`](@ref)
+  - [`compounded_covariance`](@ref)
+"""
+function factor_asset_covariance(::Nothing, ::Option{<:Number}, ::VecNum, f_sigma::MatNum,
+                                 M::MatNum, ::VecNum)
+    return f_sigma * transpose(M)
+end
+function factor_asset_covariance(k::Number, horizon::Number, f_mu::VecNum, f_sigma::MatNum,
+                                 M::MatNum, a_mu::VecNum)
+    mu, sigma = compounded_moments(f_mu, f_sigma, k)
+    return compounded_covariance(mu, a_mu, sigma * transpose(M), horizon)
+end
+"""
+    repaired_compounded_moments(k::Nothing, mp, mu::VecNum, sigma::MatNum)
+        -> Tuple{VecNum, MatNum}
+    repaired_compounded_moments(k::Number, mp::Option{<:AbstractMatrixProcessingEstimator},
+                                mu::VecNum, sigma::MatNum) -> Tuple{VecNum, MatNum}
+
+Takes the asset moments of a factor prior to the horizon, with a covariance that is symmetric and repaired.
+
+# Algorithm
+
+For `k = nothing`, return `mu` and `sigma`. Otherwise:
+
+ 1. Compound `mu` and `sigma` to `k` periods with [`compounded_moments`](@ref).
+ 2. Take the symmetric part of the covariance. A lifted covariance ``\\mathbf{M} \\mathbf{\\Sigma}_f \\mathbf{M}^\\intercal`` is symmetric to rounding alone, and [`matrix_square_root`](@ref) refuses an asymmetric matrix.
+ 3. Repair the covariance with [`posdef!`](@ref) under the estimator that [`matrix_processing_posdef`](@ref) gives for `mp`. The repair acts only on a covariance that is not positive semidefinite, which an exponent that is not an integer can give.
+
+# Arguments
+
+  - `k`: The exponent of [`horizon_exponent`](@ref), or `nothing`.
+  - $(arg_dict[:mp])
+  - `mu`: The asset mean over the period of the lift.
+  - `sigma`: The asset covariance over the same period.
+
+# Validation
+
+  - The rules of [`compounded_covariance`](@ref).
+
+# Returns
+
+  - `(mu, sigma)::Tuple{VecNum, MatNum}`: The asset moments at the horizon.
+
+# Related
+
+  - [`compounded_lift`](@ref)
+  - [`BayesianBlackLittermanPrior`](@ref)
+  - [`compounded_moments`](@ref)
+"""
+function repaired_compounded_moments(::Nothing, ::Any, mu::VecNum, sigma::MatNum)
+    return mu, sigma
+end
+function repaired_compounded_moments(k::Number,
+                                     mp::Option{<:AbstractMatrixProcessingEstimator},
+                                     mu::VecNum, sigma::MatNum)
+    mu_k, sigma_k = compounded_moments(mu, sigma, k)
+    # The lifted covariance is symmetric to rounding alone, and a square root refuses any
+    # difference. A repair under `mp` can be absent. The half of a number that is not
+    # subnormal is exact, so the sum of the halves has the bits of half the sum, and it
+    # cannot overflow.
+    sigma_k = sigma_k / 2 + transpose(sigma_k) / 2
+    posdef!(matrix_processing_posdef(mp), sigma_k)
+    return mu_k, sigma_k
+end
+"""
+    compounded_lift(k::Nothing, mp, mtx_sqrt, mu::VecNum, sigma::MatNum, csigma::MatNum)
+    compounded_lift(k::Number, mp::Option{<:AbstractMatrixProcessingEstimator},
+                    mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm}, mu::VecNum,
+                    sigma::MatNum, csigma::MatNum)
+
+Takes the lifted asset moments of a factor prior to the horizon, with the square root of the covariance.
+
+# Algorithm
+
+For `k = nothing`, return `mu`, `sigma` and `csigma`. Otherwise:
+
+ 1. Take `mu` and `sigma` to `k` periods with [`repaired_compounded_moments`](@ref).
+ 2. Take the square root of the repaired covariance under `mtx_sqrt` with [`matrix_square_root`](@ref). Compounding is not linear, so `csigma` gives no square root of the compounded covariance.
+
+# Arguments
+
+  - `k`: The exponent of [`horizon_exponent`](@ref), or `nothing`.
+  - $(arg_dict[:mp])
+  - `mtx_sqrt`: Square-root algorithm of the compounded covariance.
+  - `mu`: The lifted asset mean.
+  - `sigma`: The lifted asset covariance.
+  - `csigma`: The square root of `sigma` that the lift makes, with one row for each asset.
+
+# Validation
+
+  - The rules of [`compounded_covariance`](@ref).
+  - The compounded covariance has a square root under `mtx_sqrt`. The plain Cholesky factor of `mtx_sqrt = nothing` needs a positive definite one. Raises a [`SingularFitError`](@ref) otherwise, which the caller catches.
+
+# Returns
+
+  - `(mu, sigma, csigma)::Tuple{VecNum, MatNum, MatNum}`: The asset moments at the horizon, and the square root of `sigma` with one row for each asset.
+
+# Related
+
+  - [`factor_lift`](@ref)
+  - [`cross_sectional_moment_prior`](@ref)
+  - [`horizon_exponent`](@ref)
+  - [`repaired_compounded_moments`](@ref)
+"""
+function compounded_lift(::Nothing, ::Any, ::Any, mu::VecNum, sigma::MatNum, csigma::MatNum)
+    return mu, sigma, csigma
+end
+function compounded_lift(k::Number, mp::Option{<:AbstractMatrixProcessingEstimator},
+                         mtx_sqrt::Option{<:AbstractMatrixSquareRootAlgorithm}, mu::VecNum,
+                         sigma::MatNum, ::MatNum)
+    mu_k, sigma_k = repaired_compounded_moments(k, mp, mu, sigma)
+    return mu_k, sigma_k, matrix_square_root(mtx_sqrt, sigma_k)
 end
 """
     prior(pe::EmpiricalPrior{<:Any, <:Any, Nothing, <:Any}, X::MatNum,
@@ -549,6 +1314,7 @@ Step 8 applies the fill of the method with no horizon. It fills the arithmetic `
   - At least one asset must be in the Coverage Universe.
   - `pe.fill_limit` is at most `1 - min_coverage` of the binding floor of the arms, see [`coverage_floor`](@ref). Otherwise the fit raises a `DomainError`, because a looser limit can never fire.
   - The zero-filled share of the worst investable column of `X` is at or below the limit that [`resolve_fill_limit`](@ref) derives. Otherwise the fit warns and names the assets. Under `strict`, any fill raises an `ArgumentError` that names them. The limit is `nothing` when no arm states a floor and `pe.fill_limit` is `nothing`, and no share passes a limit of `nothing`, so the fit names every fill.
+  - The moments over the horizon are inside the range of their element type, see [`assert_finite_horizon`](@ref). Otherwise the method warns, and returns the `NaN` estimate of [`no_asset_prior`](@ref).
 
 # Returns
 
@@ -573,20 +1339,23 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any}, X::MatNum,
     msg = fit_rows_message(pe, X_log, pnl; kwargs...)
     if !isnothing(msg)
         return warned_no_asset_prior("EmpiricalPrior", msg, @log_id(),
-                                     scenario_window(pe.max_scenarios, X))
+                                     scenario_window(pe.max_scenarios, X);
+                                     horizon = pe.horizon)
     end
-    (mu, T_mu), sigma = try
-        mean_with_count(pe.me, X_log, pnl; dims = 1, kwargs...),
-        Statistics.cov(library_covariance_estimator(pe.ce), X_log, pnl; dims = 1,
-                       strict = strict, kwargs...)
+    # Moments over the horizon that are outside the range of the element type give it too.
+    (mu, sigma), T_mu = try
+        mu_log, T_log = mean_with_count(pe.me, X_log, pnl; dims = 1, kwargs...)
+        sigma_log = Statistics.cov(library_covariance_estimator(pe.ce), X_log, pnl;
+                                   dims = 1, strict = strict, kwargs...)
+        horizon_moments(mu_log, sigma_log, pe.horizon), T_log
     catch err
         if !(isa(err, SingularFitError))
             rethrow()
         end
         return warned_no_asset_prior("EmpiricalPrior", err.msg, @log_id(),
-                                     scenario_window(pe.max_scenarios, X))
+                                     scenario_window(pe.max_scenarios, X);
+                                     horizon = pe.horizon)
     end
-    mu, sigma = horizon_moments(mu, sigma, pe.horizon)
     Xs = scenario_window(pe.max_scenarios, X)
     # The fill is on the arithmetic `X` the caller handed in, and it is taken after step 7,
     # because the Investable Mask is read off the arithmetic moments the result carries.
@@ -595,9 +1364,35 @@ function prior(pe::EmpiricalPrior{<:Any, <:Any, <:Number, <:Any}, X::MatNum,
                                            fill_labels = fill_labels), mu = mu,
                          sigma = sigma,
                          eoc = scenario_moment_counts(pe, X_log, size(Xs, 1), T_mu;
-                                                      kwargs...))
+                                                      kwargs...), horizon = pe.horizon)
 end
 
+"""
+    no_asset_prior(X::MatNum; kwargs...) -> LowOrderPrior
+
+Return the `NaN` estimate over the asset returns `X`, a [`LowOrderPrior`](@ref) that prices no asset.
+
+A prior that finds no asset to price returns this result in place of a raise. A consumer that needs an asset refuses it through [`investable_mask`](@ref).
+
+# Arguments
+
+  - `X`: Asset returns matrix (observations × assets).
+  - `kwargs...`: More fields of the result, passed to the keyword constructor of [`LowOrderPrior`](@ref), such as `o_X` and `w`.
+
+# Returns
+
+  - `pr::LowOrderPrior`: The result over `X`, with `NaN` at every entry of `mu` and `sigma`, in the element type of `X`, and the fields of `kwargs`.
+
+# Related
+
+  - [`prices_no_asset`](@ref)
+  - [`investable_mask`](@ref)
+"""
+function no_asset_prior(X::MatNum; kwargs...)
+    nan = convert(eltype(X), NaN)
+    N = size(X, 2)
+    return LowOrderPrior(; X = X, mu = fill(nan, N), sigma = fill(nan, N, N), kwargs...)
+end
 """
     warned_no_asset_prior(name::AbstractString, msg::AbstractString, id, X::MatNum;
                           kwargs...) -> LowOrderPrior
@@ -791,5 +1586,6 @@ function buffer_refit_members(pe::EmpiricalPrior, state::SampleBufferState)
                            ce = buffer_refit_member(pe.ce, state))), buf
 end
 
-export EmpiricalPrior, RecordEstimationMask
-public AbstractMaskRecord
+export EmpiricalPrior, RecordEstimationMask, CompoundedHorizonLift, ScaledHorizonLift
+public AbstractMaskRecord, AbstractHorizonLift, one_period_exponent, horizon_exponent,
+       lift_residual

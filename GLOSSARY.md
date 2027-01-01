@@ -180,7 +180,7 @@ The Algorithm distinction that runs through all of moment estimation. `FullDevia
 *Avoid*: reading `DownsideDeviation` as the number of that name, the square root of a second lower moment. The type selects the deviations that a moment reads, at every order.
 
 **Moment Target**
-The value from which a moment risk measure measures the deviations of the net portfolio returns. `calc_moment_target` selects it from the `mu` slot of the measure: the mean of the returns, weighted by the observation weights when the measure holds them, when `mu` is `nothing`. It is the expected portfolio return net of the mean fee per period when `mu` holds expected asset returns, and the number itself when `mu` is a number. A number is a minimum acceptable return, so it takes no fee.
+The value from which a moment risk measure measures the deviations of the net portfolio returns. `calc_moment_target` selects it from the `mu` slot of the measure: the mean of the returns, weighted by the observation weights when the measure holds them, when `mu` is `nothing`. It is the expected portfolio return net of the mean fee per period when `mu` holds expected asset returns, and the number itself when `mu` is a number. A mean that comes from a prior with a horizon is taken to one period, because the returns describe one period. A number is a minimum acceptable return, so it takes no fee.
 
 **Count or Fraction**
 The size of a part of a set, such as the assets that a subset draws, the rows of a window or the neighbours of a period. `CountOf(n)` states `n` members, an `Integer` of at least one. `FractionOf(f)` states a share of the set, with `f` in `(0, 1]`, and `FractionOf(1)` is the whole set. The wrapper and not the type of the number selects the reading, so a search grid that promotes its values keeps each one. A field of this kind also takes a plain number as a shorthand, and `count_or_fraction` reads an `Integer` as a count and any other real number as a fraction. A plain `1.0` is refused, because a grid promotes the count `1` to it. The pair does no rounding. Each reader rounds a fraction of its own set (#2013).
@@ -763,8 +763,12 @@ The one place where a Black-Litterman prior reads its `rf` field. The update ble
 *Avoid*: calling it a round trip. Nothing subtracts the rate, and the update is affine and not a translation, so a conversion and its inverse around the update would not cancel.
 
 **Factor Lift**
-The step from the factor axis to the asset axis. It fits the loadings, rebuilds the returns through them, projects the factor moments, and can add a residual block.
+The step from the factor axis to the asset axis. It fits the loadings, rebuilds the returns through them, projects the factor moments, and can add a residual block. The loadings, the intercept and the residual block describe one period. When the factor prior has a horizon, the **Horizon Lift** states how they meet the factor moments.
 *Avoid*: calling it a **Forward**, which passes a wrapped Result along its own axis and does not cross axes.
+
+**Horizon Lift**
+The rule by which a factor prior gives asset moments over the horizon of its factor prior. It is the field `horizon_lift` of each factor prior, and a member of the family `AbstractHorizonLift`. The default `CompoundedHorizonLift` takes the factor moments to one period, does the **Factor Lift** there, and compounds the asset moments, which is exact for independent periods. `ScaledHorizonLift` multiplies the intercept and the residual block by the horizon, which is its first-order form. A Prior Result states the horizon of its moments in its field `horizon`. Its scenarios and its loadings block stay over one period.
+*Avoid*: calling the horizon of a prior an annualisation. An annualisation scales a number of a report. Also the horizon of a Return Forecast evaluation, which is a window ahead of an observation.
 
 **Original Returns Matrix**
 The returns matrix that the caller supplied, as distinct from the one that a Prior Result holds. The two differ only where a factor prior overwrites the returns with its reconstruction.

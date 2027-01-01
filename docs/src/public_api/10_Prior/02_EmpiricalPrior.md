@@ -1,5 +1,5 @@
 ```@meta
-Description = "Empirical Prior, public API of PortfolioOptimisers.jl: EmpiricalPrior, AbstractMaskRecord, RecordEstimationMask, prior."
+Description = "Empirical Prior, public API of PortfolioOptimisers.jl: EmpiricalPrior, AbstractMaskRecord, RecordEstimationMask, AbstractHorizonLift, CompoundedHorizonLift, …"
 ```
 
 # Empirical Prior
@@ -8,6 +8,12 @@ Description = "Empirical Prior, public API of PortfolioOptimisers.jl: EmpiricalP
 EmpiricalPrior
 PortfolioOptimisers.AbstractMaskRecord
 RecordEstimationMask
+PortfolioOptimisers.AbstractHorizonLift
+CompoundedHorizonLift
+ScaledHorizonLift
+PortfolioOptimisers.one_period_exponent
+PortfolioOptimisers.horizon_exponent
+PortfolioOptimisers.lift_residual
 prior(pe::EmpiricalPrior{<:Any, <:Any, Nothing}, X::MatNum, F::Option{<:MatNum} = nothing, pnl::Option{<:AssetPanel} = nothing; dims::Int = 1, kwargs...)
 prior(pe::EmpiricalPrior{<:Any, <:Any, <:Number}, X::MatNum, F::Option{<:MatNum} = nothing, pnl::Option{<:AssetPanel} = nothing; dims::Int = 1, kwargs...)
 ```

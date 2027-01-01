@@ -29,6 +29,7 @@ $(DocStringExtensions.FIELDS)
         constant::AbstractConstantViewRule = EqualVarianceConstants(),
         rf::TD{<:Number} = 0.0,
         tau::TD_Option{<:Number} = nothing,
+        horizon_lift::AbstractHorizonLift = CompoundedHorizonLift(),
         cache::Option{<:AbstractPartialFitState} = nothing,
         x_src::Option{<:AbstractReturnsSource} = nothing
     ) -> BayesianBlackLittermanPrior
@@ -43,7 +44,9 @@ The estimator applies the views to the **factors**, and the views reach the asse
   - The factor block `f_pr` holds the **posterior** factor moments, `mu_hat` and the inverse of the posterior precision, processed by `f_mp`. The estimator drops its `chol` for the same reason. Its `w` and the diagnostics of that weighting forward with no change, because the views do not change the observation axis.
   - All other fields forward. `X` is the `X` of the wrapped prior with no change, so `w`, `ens`, `kld` and `ow` still describe the axis of their fit. `rr` is a regression over data that the views do not change.
 
-Both blocks are posterior, so the returned prior result is **internally consistent**: `mu == rr.M * f_pr.mu + rr.b + rf` holds. At the default `rf = 0.0`, this is the plain identity. On a `250 × 5` sample over three factors at `rf = 0.03`, the largest difference between the two sides is `1.4e-17`. [`FactorBlackLittermanPrior`](@ref) satisfies the identity too, for the same reason. The other two members do not. See the warnings on [`BlackLittermanPrior`](@ref) and [`AugmentedBlackLittermanPrior`](@ref).
+Both blocks are posterior, so the returned prior result is **internally consistent**: `mu == rr.M * f_pr.mu + rr.b + rf` holds when `horizon` is `nothing`. At the default `rf = 0.0`, this is the plain identity. On a `250 × 5` sample over three factors at `rf = 0.03`, the largest difference between the two sides is `1.4e-17`. [`FactorBlackLittermanPrior`](@ref) satisfies the identity too, for the same reason. The other two members do not. See the warnings on [`BlackLittermanPrior`](@ref) and [`AugmentedBlackLittermanPrior`](@ref).
+
+With a `horizon`, the projection is the lift that `horizon_lift` states.
 
 !!! warning
 
@@ -99,106 +102,108 @@ julia> BayesianBlackLittermanPrior(;
                                                                      val = ["F1 == 0.03",
                                                                             "F2 == 0.04"]))
 BayesianBlackLittermanPrior
-          pe ┼ FactorPrior
-             │         pe ┼ EmpiricalPrior
-             │            │           ce ┼ PortfolioOptimisersCovariance
-             │            │              │   ce ┼ Covariance
-             │            │              │      │          me ┼ SimpleExpectedReturns
-             │            │              │      │             │   w ┴ nothing
-             │            │              │      │          ce ┼ GeneralCovariance
-             │            │              │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-             │            │              │      │             │    w ┴ nothing
-             │            │              │      │   deviation ┼ FullDeviation()
-             │            │              │      │           w ┴ nothing
-             │            │              │   mp ┼ MatrixProcessing
-             │            │              │      │      pdm ┼ PositiveDefinite
-             │            │              │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-             │            │              │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
-             │            │              │      │       dn ┼ nothing
-             │            │              │      │       dt ┼ nothing
-             │            │              │      │   custom ┼ nothing
-             │            │              │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
-             │            │           me ┼ EquilibriumExpectedReturns
-             │            │              │   ce ┼ PortfolioOptimisersCovariance
-             │            │              │      │   ce ┼ Covariance
-             │            │              │      │      │          me ┼ SimpleExpectedReturns
-             │            │              │      │      │             │   w ┴ nothing
-             │            │              │      │      │          ce ┼ GeneralCovariance
-             │            │              │      │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-             │            │              │      │      │             │    w ┴ nothing
-             │            │              │      │      │   deviation ┼ FullDeviation()
-             │            │              │      │      │           w ┴ nothing
-             │            │              │      │   mp ┼ MatrixProcessing
-             │            │              │      │      │      pdm ┼ PositiveDefinite
-             │            │              │      │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-             │            │              │      │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
-             │            │              │      │      │       dn ┼ nothing
-             │            │              │      │      │       dt ┼ nothing
-             │            │              │      │      │   custom ┼ nothing
-             │            │              │      │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
-             │            │              │    w ┼ nothing
-             │            │              │    l ┴ Int64: 1
-             │            │      horizon ┼ nothing
-             │            │   fill_limit ┼ nothing
-             │            │        x_src ┴ nothing
-             │         mp ┼ MatrixProcessing
-             │            │      pdm ┼ PositiveDefinite
-             │            │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-             │            │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
-             │            │       dn ┼ nothing
-             │            │       dt ┼ nothing
-             │            │   custom ┼ nothing
-             │            │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
-             │         re ┼ StepwiseRegression
-             │            │        crit ┼ PValue
-             │            │             │   alpha ┴ Float64: 0.05
-             │            │   direction ┼ ForwardSelection()
-             │            │      target ┼ LinearModel
-             │            │             │   kwargs ┴ @NamedTuple{}: NamedTuple()
-             │            │      choice ┼ BatchChoice()
-             │            │    included ┼ nothing
-             │            │       x_src ┴ nothing
-             │         ve ┼ SimpleVariance
-             │            │          me ┼ SimpleExpectedReturns
-             │            │             │   w ┴ nothing
-             │            │           w ┼ nothing
-             │            │   corrected ┴ Bool: true
-             │        rsd ┼ Bool: true
-             │   mtx_sqrt ┼ EigenFallbackSquareRoot()
-             │      x_src ┴ nothing
-        f_mp ┼ MatrixProcessing
-             │      pdm ┼ PositiveDefinite
-             │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-             │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
-             │       dn ┼ nothing
-             │       dt ┼ nothing
-             │   custom ┼ nothing
-             │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
-          mp ┼ MatrixProcessing
-             │      pdm ┼ PositiveDefinite
-             │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-             │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
-             │       dn ┼ nothing
-             │       dt ┼ nothing
-             │   custom ┼ nothing
-             │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
-       views ┼ LinearConstraintEstimator
-             │   val ┼ Vector{String}: ["F1 == 0.03", "F2 == 0.04"]
-             │   key ┴ nothing
-        sets ┼ UniverseSets
-             │     xkey ┼ String: "nx"
-             │    uxkey ┼ String: "ux"
-             │    tfkey ┼ String: "nf"
-             │   utfkey ┼ String: "uf"
-             │    cfkey ┼ String: "ncf"
-             │   ucfkey ┼ String: "ucf"
-             │    nikey ┼ String: "ni"
-             │     dict ┴ Dict{String, Vector{String}}: Dict("nf" => ["F1", "F2"], "nx" => ["A", "B", "C"])
-  views_conf ┼ nothing
-    constant ┼ EqualVarianceConstants()
-          rf ┼ Float64: 0.0
-         tau ┼ nothing
-       x_src ┴ nothing
+            pe ┼ FactorPrior
+               │             pe ┼ EmpiricalPrior
+               │                │           ce ┼ PortfolioOptimisersCovariance
+               │                │              │   ce ┼ Covariance
+               │                │              │      │          me ┼ SimpleExpectedReturns
+               │                │              │      │             │   w ┴ nothing
+               │                │              │      │          ce ┼ GeneralCovariance
+               │                │              │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+               │                │              │      │             │    w ┴ nothing
+               │                │              │      │   deviation ┼ FullDeviation()
+               │                │              │      │           w ┴ nothing
+               │                │              │   mp ┼ MatrixProcessing
+               │                │              │      │      pdm ┼ PositiveDefinite
+               │                │              │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+               │                │              │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+               │                │              │      │       dn ┼ nothing
+               │                │              │      │       dt ┼ nothing
+               │                │              │      │   custom ┼ nothing
+               │                │              │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
+               │                │           me ┼ EquilibriumExpectedReturns
+               │                │              │   ce ┼ PortfolioOptimisersCovariance
+               │                │              │      │   ce ┼ Covariance
+               │                │              │      │      │          me ┼ SimpleExpectedReturns
+               │                │              │      │      │             │   w ┴ nothing
+               │                │              │      │      │          ce ┼ GeneralCovariance
+               │                │              │      │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+               │                │              │      │      │             │    w ┴ nothing
+               │                │              │      │      │   deviation ┼ FullDeviation()
+               │                │              │      │      │           w ┴ nothing
+               │                │              │      │   mp ┼ MatrixProcessing
+               │                │              │      │      │      pdm ┼ PositiveDefinite
+               │                │              │      │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+               │                │              │      │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+               │                │              │      │      │       dn ┼ nothing
+               │                │              │      │      │       dt ┼ nothing
+               │                │              │      │      │   custom ┼ nothing
+               │                │              │      │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
+               │                │              │    w ┼ nothing
+               │                │              │    l ┴ Int64: 1
+               │                │      horizon ┼ nothing
+               │                │   fill_limit ┼ nothing
+               │                │        x_src ┴ nothing
+               │             mp ┼ MatrixProcessing
+               │                │      pdm ┼ PositiveDefinite
+               │                │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+               │                │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+               │                │       dn ┼ nothing
+               │                │       dt ┼ nothing
+               │                │   custom ┼ nothing
+               │                │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
+               │             re ┼ StepwiseRegression
+               │                │        crit ┼ PValue
+               │                │             │   alpha ┴ Float64: 0.05
+               │                │   direction ┼ ForwardSelection()
+               │                │      target ┼ LinearModel
+               │                │             │   kwargs ┴ @NamedTuple{}: NamedTuple()
+               │                │      choice ┼ BatchChoice()
+               │                │    included ┼ nothing
+               │                │       x_src ┴ nothing
+               │             ve ┼ SimpleVariance
+               │                │          me ┼ SimpleExpectedReturns
+               │                │             │   w ┴ nothing
+               │                │           w ┼ nothing
+               │                │   corrected ┴ Bool: true
+               │            rsd ┼ Bool: true
+               │       mtx_sqrt ┼ EigenFallbackSquareRoot()
+               │   horizon_lift ┼ CompoundedHorizonLift()
+               │          x_src ┴ nothing
+          f_mp ┼ MatrixProcessing
+               │      pdm ┼ PositiveDefinite
+               │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+               │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+               │       dn ┼ nothing
+               │       dt ┼ nothing
+               │   custom ┼ nothing
+               │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
+            mp ┼ MatrixProcessing
+               │      pdm ┼ PositiveDefinite
+               │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+               │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+               │       dn ┼ nothing
+               │       dt ┼ nothing
+               │   custom ┼ nothing
+               │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
+         views ┼ LinearConstraintEstimator
+               │   val ┼ Vector{String}: ["F1 == 0.03", "F2 == 0.04"]
+               │   key ┴ nothing
+          sets ┼ UniverseSets
+               │     xkey ┼ String: "nx"
+               │    uxkey ┼ String: "ux"
+               │    tfkey ┼ String: "nf"
+               │   utfkey ┼ String: "uf"
+               │    cfkey ┼ String: "ncf"
+               │   ucfkey ┼ String: "ucf"
+               │    nikey ┼ String: "ni"
+               │     dict ┴ Dict{String, Vector{String}}: Dict("nf" => ["F1", "F2"], "nx" => ["A", "B", "C"])
+    views_conf ┼ nothing
+      constant ┼ EqualVarianceConstants()
+            rf ┼ Float64: 0.0
+           tau ┼ nothing
+  horizon_lift ┼ CompoundedHorizonLift()
+         x_src ┴ nothing
 ```
 
 ## The incremental fit
@@ -262,6 +267,10 @@ This prior has no exact incremental recursion, and it takes the online step by a
     """
     tau
     """
+    $(field_dict[:horizon_lift])
+    """
+    horizon_lift
+    """
     $(field_dict[:pfcache])
     """
     @fprop @vprop cache
@@ -277,6 +286,7 @@ This prior has no exact incremental recursion, and it takes the online step by a
                                          views_conf::TD_Option{<:Num_VecNum},
                                          constant::AbstractConstantViewRule,
                                          rf::TD{<:Number}, tau::TD_Option{<:Number},
+                                         horizon_lift::AbstractHorizonLift,
                                          cache::Option{<:AbstractPartialFitState},
                                          x_src::Option{<:AbstractReturnsSource})
         assert_returns_source(x_src, DATA_RETURNS_SOURCES, :BayesianBlackLittermanPrior)
@@ -284,12 +294,15 @@ This prior has no exact incremental recursion, and it takes the online step by a
         assert_bl(views, sets, views_conf, constant, tau)
         assert_time_dependent_substitution(BayesianBlackLittermanPrior,
                                            (; pe, f_mp, mp, views, sets, views_conf,
-                                            constant, rf, tau, cache, x_src),
+                                            constant, rf, tau, horizon_lift, cache, x_src),
                                            time_dependent_field_defaults(BayesianBlackLittermanPrior))
         return new{typeof(pe), typeof(f_mp), typeof(mp), typeof(views), typeof(sets),
                    typeof(views_conf), typeof(constant), typeof(rf), typeof(tau),
-                   typeof(cache), typeof(x_src)}(pe, f_mp, mp, views, sets, views_conf,
-                                                 constant, rf, tau, cache, x_src)
+                   typeof(horizon_lift), typeof(cache), typeof(x_src)}(pe, f_mp, mp, views,
+                                                                       sets, views_conf,
+                                                                       constant, rf, tau,
+                                                                       horizon_lift, cache,
+                                                                       x_src)
     end
 end
 function BayesianBlackLittermanPrior(;
@@ -304,10 +317,11 @@ function BayesianBlackLittermanPrior(;
                                      constant::AbstractConstantViewRule = EqualVarianceConstants(),
                                      rf::TD{<:Number} = 0.0,
                                      tau::TD_Option{<:Number} = nothing,
+                                     horizon_lift::AbstractHorizonLift = CompoundedHorizonLift(),
                                      cache::Option{<:AbstractPartialFitState} = nothing,
                                      x_src::Option{<:AbstractReturnsSource} = nothing)::BayesianBlackLittermanPrior
     return BayesianBlackLittermanPrior(pe, f_mp, mp, views, sets, views_conf, constant, rf,
-                                       tau, cache, x_src)
+                                       tau, horizon_lift, cache, x_src)
 end
 function time_dependent_field_defaults(::Type{<:BayesianBlackLittermanPrior})::NamedTuple
     return (; views = NoDefault(), sets = NoDefault(), rf = 0.0)
@@ -325,7 +339,7 @@ The state in `cache` changes at each step of an incremental fit, and it is not p
 
 # Returns
 
-  - `fields::Tuple`: The field names to render, which is `(:pe, :f_mp, :mp, :views, :sets, :views_conf, :constant, :rf, :tau, :x_src)`.
+  - `fields::Tuple`: The field names to render, which is `(:pe, :f_mp, :mp, :views, :sets, :views_conf, :constant, :rf, :tau, :horizon_lift, :x_src)`.
 
 # Related
 
@@ -334,7 +348,8 @@ The state in `cache` changes at each step of an incremental fit, and it is not p
   - [`set_show_nothing_fields!`](@ref)
 """
 function show_fields(::BayesianBlackLittermanPrior)
-    return (:pe, :f_mp, :mp, :views, :sets, :views_conf, :constant, :rf, :tau, :x_src)
+    return (:pe, :f_mp, :mp, :views, :sets, :views_conf, :constant, :rf, :tau,
+            :horizon_lift, :x_src)
 end
 # Expose `:me` and `:ce` from the embedded prior estimator `pe` for transparent access
 # (see [`@forward_properties`](@ref)).
@@ -424,13 +439,13 @@ The estimator checks the width of ``\\mathbf{P}``. A precomputed [`BlackLitterma
  2. When `pe.views` resolves names, check the declared factor axis against the width of `F` with [`factor_universe`](@ref), through [`assert_bbl_views_axis`](@ref). A precomputed [`BlackLittermanViews`](@ref) resolves no name, so step 6 checks its width instead.
  3. Fit the wrapped prior `pe.pe` on `(X, F)`. The result is `prior_result`. [`bbl_posterior`](@ref) does the rest of this step and steps 4 to 16. So the refit of [`scenario_prior`](@ref) under new scenario weights uses the same code to blend the views into the refit `prior_result`. When `prior_result` prices no asset, see [`prices_no_asset`](@ref), no view applies. Return `prior_result` through [`forward_prior`](@ref) with `chol = nothing`, the `NaN` estimate of the wrapped prior. Otherwise, check that `prior_result` carries a regression with [`assert_prior_regression`](@ref).
  4. Find the Investable Mask with [`investable_mask`](@ref), and view the fitted prior at the mask with [`investable_prior`](@ref). This step uses the mask alone, not [`investable_views`](@ref). The views apply to the factors, so this member needs no Non-Investable Axis and reads no asset universe.
- 5. Read `posterior_X`, `prior_sigma`, `f_pr` and `rr` from the *reduced* prior. Refuse an `rr` that states a re-based Factor Family through [`has_family_rebasis`](@ref). Cut the factor moments of `f_pr` and the loadings to the ready factors of [`ready_factor_mask`](@ref). A [`FactorPrior`](@ref) over a factor prior that states no moment for some factors gives `NaN` at each asset that loads on them. The investable assets thus load on the ready factors alone. [`bl_ready_preroll`](@ref) drops a view that reads a factor that is not ready, and the fit reports the drop once.
+ 5. Read `posterior_X`, `f_pr` and `rr` from the *reduced* prior. Refuse an `rr` that states a re-based Factor Family through [`has_family_rebasis`](@ref). Cut the factor moments of `f_pr` and the loadings to the ready factors of [`ready_factor_mask`](@ref). A [`FactorPrior`](@ref) over a factor prior that states no moment for some factors gives `NaN` at each asset that loads on them. The investable assets thus load on the ready factors alone. [`bl_ready_preroll`](@ref) drops a view that reads a factor that is not ready, and the fit reports the drop once.
  6. Make the views and their uncertainty with [`bl_ready_preroll`](@ref), over the **factor** prior covariance and the count of the factor mean from [`moment_observation_count`](@ref). Read `P`, `Q` and `omega` from the result with [`bl_view_block`](@ref). The axis is `:tfkey`, because these views apply to the factors. A view set with no row left gives a `0 × K` block. The steps below then give the moments of the factor model of this member, and these are *not* the moments of the wrapped prior. See the note under `bl_view_block`.
  7. Move the views on constant factors alone into the factor mean with [`constant_view_update`](@ref), under the rule `pe.constant`. Take the constant factors out of the update with [`moving_factor_view`](@ref). A factor of zero variance has no precision, and its mean is known. Build the posterior factor precision ``\\mathbf{H}`` as `sigma_hat`.
  8. Solve `sigma_hat` against the sum of the two precision-weighted means. The result is `mu_hat`, the posterior factor mean ``\\bar{\\boldsymbol{\\Pi}}_f`` of the factors that step 7 keeps.
- 9. Invert `sigma_hat` for the posterior factor covariance ``\\bar{\\mathbf{\\Sigma}}_f``. Build the posterior asset covariance `posterior_sigma` from it, the loadings and `prior_sigma`, in the form with no inverse of `prior_sigma`.
-10. Build the posterior asset mean from the loadings and `mu_hat`, add `rr.b`, and add `pe.rf` with [`apply_rf`](@ref). This is the one site that adds the rate.
-11. Process `posterior_sigma` in place with [`sample_matrix_processing!`](@ref), under `pe.mp`, `posterior_X` and the count of the covariance of the prior from [`moment_observation_count`](@ref). This step comes after step 10, so `pe.mp` does not change the mean.
+ 9. Invert `sigma_hat` for the posterior factor covariance ``\\bar{\\mathbf{\\Sigma}}_f``. Build the posterior asset covariance `posterior_sigma` from it, the loadings and the covariance of the reduced prior, in the form with no inverse of `prior_sigma`. Build the posterior asset mean from the loadings and `mu_hat`, and add `rr.b`. When `prior_result` has a `horizon`, do this step over the period that `pe.horizon_lift` states, with the parts that [`lift_part`](@ref) picks.
+10. Process `posterior_sigma` in place with [`sample_matrix_processing!`](@ref), under `pe.mp`, `posterior_X` and the count of the covariance of the prior from [`moment_observation_count`](@ref). This step comes after the mean of step 9, so `pe.mp` does not change the mean.
+11. Take the two moments to the horizon of `prior_result` with [`repaired_compounded_moments`](@ref), which repairs the covariance under `pe.mp`, and add `pe.rf` to the mean with [`apply_rf`](@ref). This is the one site that adds the rate.
 12. Put the constant factors back into the pair of steps 8 and 9 with [`restore_constant_factors`](@ref), with the mean of step 7 and a zero variance. Process the covariance in place under `pe.f_mp`, the columns of `F` at the ready factors and the count of the factor covariance. Write the posterior factor pair back onto the whole factor axis with [`expand_moment`](@ref), with `NaN` at each factor that is not ready.
 13. Forward the factor block with [`forward_prior`](@ref). Replace `mu` and `sigma` with the posterior factor pair, and drop `chol`. Do not expand the block, because the reduction did not change the factor axis.
 14. Announce the departures once with [`announce_bl_departures`](@ref). [`investable_universe_names`](@ref) gives their names.
@@ -453,10 +468,11 @@ The estimator checks the width of ``\\mathbf{P}``. A precomputed [`BlackLitterma
   - If `pe.views` is a [`LinearConstraintEstimator`](@ref), `haskey(pe.sets.dict, pe.sets.tfkey)` and `length(pe.sets.dict[pe.sets.tfkey]) == size(F, 2)`, both through [`factor_universe`](@ref).
   - The prior result of `pe.pe` must carry a regression result when it prices an asset, through [`assert_prior_regression`](@ref).
   - That regression result must state no re-based Factor Family, through [`has_family_rebasis`](@ref). A re-basis makes `f_pr.sigma` singular, and steps 7 and 8 invert it.
+  - With a `horizon`, the rules of [`compounded_covariance`](@ref) on the prior moments and on the posterior. A view over the horizon can move a mean to a loss of the whole investment. The [`SingularFitError`](@ref) reaches the caller, and a solve of [`optimise`](@ref) runs its fallback chain.
 
 # Returns
 
-  - `pr::LowOrderPrior`: Result object with the asset returns, the posterior asset mean vector and the posterior asset covariance matrix. Its factor block `f_pr` holds the **posterior** factor moments. Both blocks are posterior, so `pr.mu == pr.rr.M * pr.f_pr.mu + pr.rr.b + pe.rf` holds. `chol` is `nothing` on both blocks. When the wrapped prior prices no asset, the result is its `NaN` estimate. A solve of [`optimise`](@ref) over it fails, and its fallback chain runs.
+  - `pr::LowOrderPrior`: Result object with the asset returns, the posterior asset mean vector and the posterior asset covariance matrix. Its factor block `f_pr` holds the **posterior** factor moments. Both blocks are posterior, so `pr.mu == pr.rr.M * pr.f_pr.mu + pr.rr.b + pe.rf` holds when `pr.horizon` is `nothing`. `chol` is `nothing` on both blocks. When the wrapped prior prices no asset, the result is its `NaN` estimate. A solve of [`optimise`](@ref) over it fails, and its fallback chain runs.
 
 # Related
 
@@ -566,7 +582,7 @@ function bbl_posterior(pe::BayesianBlackLittermanPrior, prior_result::AbstractPr
     # covariance. It would fail there, and name neither the asset nor the reason.
     imsk = investable_mask(prior_result)
     vpr = investable_prior(imsk, prior_result)
-    posterior_X, prior_sigma, f_pr, rr = vpr.X, vpr.sigma, vpr.f_pr, vpr.rr
+    posterior_X, f_pr, rr = vpr.X, vpr.f_pr, vpr.rr
     # The views land on the factors, so the update below inverts `f_sigma` twice. A factor
     # model fitted in a re-based Factor Family states a raw factor axis that is a linear
     # image of a smaller one, so a covariance on that axis is singular by construction.
@@ -614,46 +630,60 @@ function bbl_posterior(pe::BayesianBlackLittermanPrior, prior_result::AbstractPr
     P, Q, omega = bl_view_block(vblp, size(f_sigma, 1), eltype(posterior_X))
     # The update inverts the covariance of the factors, and a constant factor has none to
     # invert (#2869). Its mean is known, so it moves to the constants of the two equations.
-    v_mu, v_sigma, P, Q, M, b = moving_factor_view(mv, f_mu, f_sigma, P, Q,
-                                                   reduce_columns(rr.M, fmsk), rr.b)
+    # The intercepts describe one period, and `lift_residual` states them on the scale on which
+    # this member adds them to the factor means.
+    hl, horizon = pe.horizon_lift, prior_result.horizon
+    Mr, br = reduce_columns(rr.M, fmsk), lift_residual(hl, horizon, rr.b)
+    v_mu, v_sigma, P, Q, M, b = moving_factor_view(mv, f_mu, f_sigma, P, Q, Mr, br)
     sigma_hat = v_sigma \ LinearAlgebra.I + transpose(P) * (omega \ P)
     mu_hat = sigma_hat \ (v_sigma \ v_mu + transpose(P) * (omega \ Q))
     f_posterior_sigma = sigma_hat \ LinearAlgebra.I
+    r_mu, r_sigma = restore_constant_factors(mv, f_mu, mu_hat, f_posterior_sigma)
     # The closed form of the predictive moments inverts no asset covariance, which has no
     # inverse over a constant asset (#2975).
-    posterior_sigma = prior_sigma + M * f_posterior_sigma * transpose(M)
-    # `pe.rf` is applied here and only here (see [`apply_rf`](@ref)): once, on the asset
-    # expected returns this estimator returns. The wrapped prior's moments are used as they
-    # stand, so a rate that prior applied internally is left alone.
-    posterior_mu = apply_rf(pe.rf, M * mu_hat + b)
+    k = one_period_exponent(hl, horizon)
+    M, b = lift_part(k, M, Mr), lift_part(k, b, br)
+    lift_mu = lift_part(k, mu_hat, r_mu)
+    lift_sigma = compounded_covariance(lift_mu, lift_mu,
+                                       lift_part(k, f_posterior_sigma, r_sigma), k)
+    posterior_sigma = compounded_covariance(vpr.mu, vpr.mu, vpr.sigma, k) +
+                      M * lift_sigma * transpose(M)
+    posterior_mu = M * compounded_mean(lift_mu, k) + b
     # The mean reads the unprocessed covariance, as in the other three members, so `pe.mp`
-    # changes the covariance alone and `mu == rr.M * f_pr.mu + rr.b + rf` holds under it.
+    # changes the covariance alone and `mu == rr.M * f_pr.mu + rr.b + rf` holds under it
+    # with no horizon.
     # The posterior is assembled from the moments of the prior, so the denoiser reads the
     # count of the covariance of the prior (#1893).
     sample_matrix_processing!(pe.mp, posterior_sigma, posterior_X,
                               moment_observation_count(prior_result, 2);
                               nx = asset_names_at(nx, imsk), kwargs...)
+    posterior_mu, posterior_sigma = repaired_compounded_moments(horizon_exponent(hl,
+                                                                                 horizon),
+                                                                pe.mp, posterior_mu,
+                                                                posterior_sigma)
+    # `pe.rf` is applied here and only here (see [`apply_rf`](@ref)): once, on the asset
+    # expected returns this estimator returns. The wrapped prior's moments are used as they
+    # stand, so a rate that prior applied internally is left alone.
+    posterior_mu = apply_rf(pe.rf, posterior_mu)
     # The views land on the *factors*, so `mu_hat` and `sigma_hat` are the posterior factor
     # moments — `sigma_hat` is a precision (`inv(f_sigma) + P'Ω⁻¹P`), so the covariance is its
     # inverse. Reporting them rather than the prior ones is what makes this prior result
-    # internally consistent: `mu == rr.M * f_pr.mu + rr.b` holds exactly afterwards, where
+    # internally consistent: `mu == rr.M * f_pr.mu + rr.b` holds exactly afterwards with no
+    # horizon, where
     # forwarding the prior block left the asset and factor halves describing different
     # distributions.
     # `pe.f_mp` processes the factor block for the same reason `pe.mp` processes the asset one,
     # and is separate for the same reason `FactorBlackLittermanPrior` keeps the two apart.
-    mu_hat, f_posterior_sigma = restore_constant_factors(mv, f_mu, mu_hat,
-                                                         f_posterior_sigma)
-    sample_matrix_processing!(pe.f_mp, f_posterior_sigma, reduce_columns(F, fmsk),
+    sample_matrix_processing!(pe.f_mp, r_sigma, reduce_columns(F, fmsk),
                               moment_observation_count(f_pr, 2); kwargs...)
     # The posterior states no moment for a factor that the prior does not state, so the
     # factor block keeps the whole factor axis, with `NaN` at that factor.
-    mu_hat = expand_moment(mu_hat, fmsk, 1)
-    f_posterior_sigma = expand_moment(f_posterior_sigma, fmsk)
+    r_mu = expand_moment(r_mu, fmsk, 1)
+    r_sigma = expand_moment(r_sigma, fmsk)
     # `chol` is the factor block's only drop — `f_posterior_sigma` supersedes the covariance it
     # factorises. The views do not touch the observation axis, so the factor prior's `w` and
     # that weighting's diagnostics forward untouched (ADR 0046).
-    posterior_fpr = forward_prior(f_pr; mu = mu_hat, sigma = f_posterior_sigma,
-                                  chol = nothing)
+    posterior_fpr = forward_prior(f_pr; mu = r_mu, sigma = r_sigma, chol = nothing)
     announce_bl_departures(investable_universe_names(pe.sets, imsk), String[], fdrops,
                            isnothing(blp))
     # The expansion, onto the caller's own universe: a prior result lives on the FULL asset
@@ -671,6 +701,36 @@ function bbl_posterior(pe::BayesianBlackLittermanPrior, prior_result::AbstractPr
     # the posterior one.
     return forward_prior(prior_result; mu = posterior_mu, sigma = posterior_sigma,
                          chol = nothing, f_pr = posterior_fpr)
+end
+"""
+    lift_part(k::Nothing, moving, whole)
+    lift_part(k::Number, moving, whole)
+
+Picks the part of a factor model that a [`BayesianBlackLittermanPrior`](@ref) lifts onto the assets.
+
+[`moving_factor_view`](@ref) leaves out the factors that do not move, and puts their part into the intercepts. Each factor compounds to a horizon, a constant one too, so a lift over one period reads the model of every ready factor.
+
+# Arguments
+
+  - `k`: The exponent of [`one_period_exponent`](@ref), or `nothing`.
+  - `moving`: The loadings, the intercepts or a moment over the factors that move.
+  - `whole`: The same part over every ready factor.
+
+# Returns
+
+  - `x`: `moving` when `k` is `nothing`, and `whole` otherwise.
+
+# Related
+
+  - [`BayesianBlackLittermanPrior`](@ref)
+  - [`moving_factor_view`](@ref)
+  - [`one_period_exponent`](@ref)
+"""
+function lift_part(::Nothing, moving, ::Any)
+    return moving
+end
+function lift_part(::Number, ::Any, whole)
+    return whole
 end
 """
     moving_factor_view(mv::Nothing, f_mu::VecNum, f_sigma::MatNum, P::MatNum, Q::VecNum,

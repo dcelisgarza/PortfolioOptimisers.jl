@@ -467,7 +467,7 @@ end
 
 Returns the per-asset dispersion of the series that `series` names, one entry for each column of the sample.
 
-A [`ReturnsSeries`](@ref) reads it from `pr.sigma`, as the square root of the diagonal of that matrix. So the dispersion of a prior that states a shrunk or a robust covariance matrix comes from that matrix.
+A [`ReturnsSeries`](@ref) reads it from `pr.sigma`, as the square root of the diagonal of that matrix. When `pr` states a `horizon`, it reads the one-period image of [`one_period_moments`](@ref), because the scenarios describe one period. So the dispersion of a prior that states a shrunk or a robust covariance matrix comes from that matrix.
 
 A drawdown series reads it from the **drawdown sample**, because a prior result states no moment of a drawdown. [`calibration_series_matrix`](@ref) makes the sample, and the dispersion is the sample standard deviation of each of its columns. [`radial_series_inputs`](@ref) reads its centre and its whitening factor from the drawdown sample for the same reason. `pr.sigma` is a moment of the returns, and no scaling of it gives a moment of a drawdown.
 
@@ -516,7 +516,8 @@ Where:
   - [`moving_return_mask`](@ref)
 """
 function calibration_series_dispersion(::ReturnsSeries, pr::AbstractPriorResult)
-    return sqrt.(LinearAlgebra.diag(pr.sigma))
+    # The dispersion is that of the scenarios, which describe one period.
+    return sqrt.(LinearAlgebra.diag(one_period_moments(pr)[2]))
 end
 function calibration_series_dispersion(series::AbstractDrawdownSeries,
                                        pr::AbstractPriorResult)
@@ -1707,7 +1708,7 @@ end
 
 Returns the sample, the centre and the whitening factor from which [`RadialTailDecay`](@ref) makes the radial series of `series`.
 
-A [`ReturnsSeries`](@ref) reads the three from the prior result: `pr.X`, `pr.mu` and the factor that [`whitening_factor`](@ref) takes from `pr.chol` or `pr.sigma`.
+A [`ReturnsSeries`](@ref) reads the three from the prior result: `pr.X`, `pr.mu` and the factor that [`whitening_factor`](@ref) takes from `pr.chol` or `pr.sigma`. When `pr` states a `horizon`, the centre and the covariance are the one-period image of [`one_period_moments`](@ref), because `pr.X` describes one period.
 
 A drawdown series reads the three from the **drawdown sample**, because a prior result states no moment of a drawdown. [`calibration_series_matrix`](@ref) makes the sample. The centre is the vector of column means of that sample, and the factor is the Cholesky factor of its covariance matrix. So all three come from the quantity that the measure prices. `pr.mu` and `pr.sigma` are not read, because they are the moments of the returns, and no scaling of them gives the moments of a drawdown.
 
@@ -1740,7 +1741,10 @@ A column that does not move, such as cash at a constant return, has a variance o
   - [`whitening_factor`](@ref)
 """
 function radial_series_inputs(::ReturnsSeries, pr::AbstractPriorResult)
-    Y, mu, sigma, F = moving_columns(pr.X, pr.mu, pr.sigma, pr.chol)
+    # The scenarios describe one period, and `chol` factorises the covariance over the horizon.
+    mu, sigma = one_period_moments(pr)
+    chol = isnothing(pr.horizon) ? pr.chol : nothing
+    Y, mu, sigma, F = moving_columns(pr.X, mu, sigma, chol)
     return Y, mu, whitening_factor(sigma, F)
 end
 function radial_series_inputs(series::AbstractDrawdownSeries, pr::AbstractPriorResult)

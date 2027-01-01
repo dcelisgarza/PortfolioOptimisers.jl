@@ -8,6 +8,7 @@ Description = "High order factor Prior estimator, private API of PortfolioOptimi
 AbstractHighLowOrderPriorEstimator_Factor
 coskewness_residuals
 cokurtosis_residuals
+PortfolioOptimisers.systematic_covariance
 PortfolioOptimisers.assert_cokurtosis_processor
 PortfolioOptimisers.assert_factor_comoment_residuals
 PortfolioOptimisers.factor_comoment_rows_message

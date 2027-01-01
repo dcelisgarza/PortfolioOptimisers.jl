@@ -339,11 +339,11 @@ Make the prior result that the views of an entropy pooling fit read.
 
 A posterior puts no mass on an observation whose prior probability is zero, so the returns of that observation change no view. But each view row has one coefficient for each observation, and the size of a coefficient sets the scale of its row. One extreme return at a zero prior probability, such as a crash that the caller removed, then makes the rest of the row smaller than the tolerance of the solver, or overflows the exponential of a tail view. The fit returns the prior, or misses the view, with no error.
 
-So the views read the mean row of the support at each observation of zero prior probability. The moments of `pr` do not change. Only the views read the result. The refit reads the returns as they are.
+So the views read the mean row of the support at each observation of zero prior probability. The moments of `pr` at its own horizon do not change. Only the views read the result. The refit reads the returns as they are.
 
 # Algorithm
 
- 1. View `pr` at the Investable Mask with [`investable_prior`](@ref).
+ 1. View `pr` at the Investable Mask with [`investable_prior`](@ref). When `pr` states a `horizon`, take the moments of the view to one period with [`one_period_prior`](@ref), because the scenarios describe one period.
  2. Return that view when every entry of `w` is positive.
  3. Copy its returns. Replace each row whose entry of `w` is zero with the mean of the other rows under `w`.
  4. Return the view with the new returns, through [`forward_prior`](@ref).
@@ -367,7 +367,9 @@ So the views read the mean row of the support at each observation of zero prior 
   - [`MeucciEntropyPoolingPrior`](@ref)
 """
 function ep_view_prior(imsk, pr::AbstractPriorResult, w::VecNum)
-    vpr = investable_prior(imsk, pr)
+    # The rows of the views hold scenarios of one period, so the moments beside them describe
+    # one period too (#3249).
+    vpr = one_period_prior(investable_prior(imsk, pr))
     sup = w .> zero(eltype(w))
     if all(sup)
         return vpr

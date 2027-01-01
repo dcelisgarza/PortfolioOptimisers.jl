@@ -1018,10 +1018,11 @@ end
                    for m in eachmatch(r"(?m)^ *(\w+) [┼┴]",
                                       sprint(show, MIME"text/plain"(), pe))]
     for (T, names) in (BayesianBlackLittermanPrior =>
-                           ["pe", "f_mp", "mp", "views", "sets", "views_conf", "constant", "rf", "tau"],
+                           ["pe", "f_mp", "mp", "views", "sets", "views_conf", "constant", "rf", "tau",
+                            "horizon_lift"],
                        FactorBlackLittermanPrior =>
                            ["pe", "f_mp", "mp", "re", "ve", "rsd", "views", "sets", "views_conf",
-                            "constant", "rf", "tau", "mtx_sqrt"])
+                            "constant", "rf", "tau", "mtx_sqrt", "horizon_lift"])
         pe = T(; sets = sets, views = views, views_conf = 0.5, tau = 0.05)
         @test printed(pe) == names
         # The name of the rule prints with or without its module.

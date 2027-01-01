@@ -747,6 +747,10 @@ Field tag for a [`@propagatable`](@ref) struct body. It marks the field as
 `sel(getfield(x, :field), getproperty(pr, :field))`. This is the value of the risk
 measure when it is not `nothing`, else the moment of the same name from the prior result.
 
+The tag reads the property as it is. The `mu` and `sigma` of a prior result with a `horizon`
+describe that horizon, and its `X` describes one period. A measure that puts `mu` beside `X`
+thus needs a [`factory`](@ref) method of its own, as [`LowOrderMoment`](@ref) has.
+
 A field can carry this tag together with [`@wprop`](@ref) or [`@fprop`](@ref). For
 example, `@pprop @wprop w` gives a weights field a prior method and an `ObsWeights`
 method. `@pprop` wins in the prior method. Do not put this tag and [`@cprop`](@ref) on
