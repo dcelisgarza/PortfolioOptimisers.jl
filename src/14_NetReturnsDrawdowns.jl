@@ -1664,6 +1664,7 @@ Each element represents the drawdown from the running peak along the specified d
  2. When `cumulative` is `false`, reach [`absolute_cumulative_returns`](@ref) along `dims`, giving the cumulative series `C`. When `cumulative` is `true`, take `X` as that series unchanged.
  3. Take the running maximum of `C` along `dims` with `init = zero(eltype(X))`, giving the running peak. The `init` starts the peak at the initial capital of zero.
  4. Subtract the running peak from `C`, giving the drawdown array.
+ 5. Give each slice that has an infinite entry its limit, with [`infinite_return_drawdowns!`](@ref). When `cumulative` is `false`, the limit is the series of [`absolute_drawdown_vec`](@ref). When `cumulative` is `true`, [`infinite_peak_drawdown!`](@ref) gives it: the first entry of `Inf` is a new peak, and each entry after it is `NaN`.
 
 # Arguments
 
@@ -1673,12 +1674,13 @@ Each element represents the drawdown from the running peak along the specified d
 
 # Returns
 
-  - `dd::ArrNum`: Drawdown array of the same shape as `X`. Every entry is zero or negative.
+  - `dd::ArrNum`: Drawdown array of the same shape as `X`. Every entry is zero or negative, or `NaN` from a return of `NaN` onwards.
 
 # Related
 
   - [`ArrNum`](@ref)
   - [`absolute_drawdown_vec`](@ref)
+  - [`infinite_return_drawdowns!`](@ref)
   - [`relative_drawdown_arr`](@ref): The compound sibling, seeded with `init = one(eltype(X))`.
   - [`drawdowns`](@ref): The public entry point that reaches this function when `compound` is `false`.
   - [`absolute_cumulative_returns`](@ref): The helper that step 2 reaches.
@@ -1686,7 +1688,8 @@ Each element represents the drawdown from the running peak along the specified d
 """
 function absolute_drawdown_arr(X::ArrNum; cumulative::Bool = false, dims::Int = 1)
     C = cumulative ? X : absolute_cumulative_returns(X; dims = dims)
-    return C - accumulate(max, C; dims = dims, init = zero(eltype(X)))
+    D = C - accumulate(max, C; dims = dims, init = zero(eltype(X)))
+    return infinite_return_drawdowns!(D, absolute_drawdown_limit!, X, cumulative, dims)
 end
 """
     relative_drawdown_arr(X::ArrNum; cumulative::Bool = false, dims::Int = 1) -> ArrNum
@@ -1705,6 +1708,7 @@ The two conventions agree to first order on a small return. On `[-1e-6, 5e-7]` t
  2. When `cumulative` is `false`, reach [`relative_cumulative_returns`](@ref) along `dims`, giving the cumulative series `C`. When `cumulative` is `true`, take `X` as that series unchanged.
  3. Take the running maximum of `C` along `dims` with `init = one(eltype(X))`, giving the running peak. The `init` starts the peak at the initial capital of one.
  4. Divide `C` by the running peak and subtract one, giving the relative drawdown array.
+ 5. Give each slice that has an infinite entry its limit, with [`infinite_return_drawdowns!`](@ref). When `cumulative` is `false`, the limit is the series of [`relative_drawdown_vec`](@ref). When `cumulative` is `true`, [`infinite_peak_drawdown!`](@ref) gives it: the first entry of `Inf` is a new peak, and each entry after it is `NaN`.
 
 # Arguments
 
@@ -1714,12 +1718,13 @@ The two conventions agree to first order on a small return. On `[-1e-6, 5e-7]` t
 
 # Returns
 
-  - `dd::ArrNum`: Relative drawdown array of the same shape as `X`. Every entry is zero or negative.
+  - `dd::ArrNum`: Relative drawdown array of the same shape as `X`. Every entry is zero or negative, or `NaN` from a return of `NaN` onwards.
 
 # Related
 
   - [`ArrNum`](@ref)
   - [`relative_drawdown_vec`](@ref)
+  - [`infinite_return_drawdowns!`](@ref)
   - [`absolute_drawdown_arr`](@ref): The additive sibling, seeded with `init = zero(eltype(X))`.
   - [`drawdowns`](@ref): The public entry point that reaches this function when `compound` is `true`.
   - [`relative_cumulative_returns`](@ref): The helper that step 2 reaches.
@@ -1727,7 +1732,8 @@ The two conventions agree to first order on a small return. On `[-1e-6, 5e-7]` t
 """
 function relative_drawdown_arr(X::ArrNum; cumulative::Bool = false, dims::Int = 1)
     C = cumulative ? X : relative_cumulative_returns(X; dims = dims)
-    return C ./ accumulate(max, C; dims = dims, init = one(eltype(X))) .- one(eltype(X))
+    D = C ./ accumulate(max, C; dims = dims, init = one(eltype(X))) .- one(eltype(X))
+    return infinite_return_drawdowns!(D, relative_drawdown_limit!, X, cumulative, dims)
 end
 """
     drawdowns(X::ArrNum, compound::Bool = false; cumulative::Bool = false, dims::Int = 1)
@@ -1738,7 +1744,9 @@ Compute simple or compounded drawdowns along a specified dimension.
 
 The two paths agree to first order on a small return. On `[-1e-6, 5e-7]` the additive and the compound answers differ by `5.0e-13`.
 
-**The Precomputed-returns contract: the series the caller hands this verb must be finite.** It takes no finiteness check, for the reason [`cumulative_returns`](@ref) takes none. One non-finite entry poisons the running peak and every drawdown after it. A caller who holds a gapped series drops the gaps first with `x[isfinite.(x)]`, and a caller who holds a gapped panel scores it through [`predict(res::AbstractNonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref) instead.
+The drawdown of an infinite return is the limit as the infinite returns of the series grow together. A new peak has the drawdown zero, so an infinite gain at the peak has it too, and the path starts again after it. An infinite loss has the drawdown `-Inf`. [`absolute_drawdown_limit!`](@ref) and [`relative_drawdown_limit!`](@ref) state each case. With `cumulative = true`, the first entry of `Inf` is a new peak, and its drawdown is zero. The series does not hold the returns after that gain, so each later drawdown is `NaN`.
+
+**The Precomputed-returns contract: the series that the caller gives must hold no `NaN`.** A `NaN` makes its own drawdown and every drawdown after it `NaN`. A caller who holds a gapped series drops the gaps first with `x[isfinite.(x)]`, and a caller who holds a gapped panel scores it through [`predict(res::AbstractNonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref) instead.
 
 # Mathematical definition
 
@@ -1782,7 +1790,7 @@ The same definitions apply as above, but for each individual asset in the return
 
 # Returns
 
-  - `dd::ArrNum`: Array of drawdowns, same shape as `X`. Every entry is zero or negative.
+  - `dd::ArrNum`: Array of drawdowns, same shape as `X`. Every entry is zero or negative, or `NaN` as the contract states.
 
 # Examples
 

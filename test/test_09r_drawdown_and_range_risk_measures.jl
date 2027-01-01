@@ -134,3 +134,129 @@ const _w606 = pweights([1.0, 1.0, 1.0, 1.0, 4.0])
         end
     end
 end
+
+# Issue #3281. After a return of +Inf the cumulative return and its peak are both infinite, and
+# each later drawdown was NaN. The drawdown is the limit as the infinite returns grow together.
+@testset "The drawdown series of an infinite return is its limit" begin
+    dda, ddr = PO.absolute_drawdown_vec, PO.relative_drawdown_vec
+    near(a, b) = isequal(a, b) || isapprox(a, b; atol = 1e-15)
+    nears(a, b) = length(a) == length(b) && all(near.(a, b))
+    x = [-0.02, 0.01, 0.03, 0.02, Inf, -0.1, 0.02]
+    @test nears(dda(x), [-0.02, -0.01, 0, 0, 0, -0.1, -0.08])
+    @test nears(ddr(x), [-0.02, -0.0102, 0, 0, 0, -0.1, -0.082])
+    # The entries before the infinite return keep their bits.
+    @test dda(x)[1:4] == dda(x[1:4]) && ddr(x)[1:4] == ddr(x[1:4])
+    # Each row: the returns, the uncompounded series and the compounded series.
+    for (y, a, r) in (([Inf, -Inf], [0, -Inf], [0, -Inf]),
+                      # An equal number of gains ends an infinite loss of the sum, and the
+                      # finite returns between them stay. A wealth below zero stays below zero.
+                      ([-Inf, Inf], [-Inf, 0], [-Inf, -Inf]),
+                      ([0.01, -Inf, -0.02, Inf, 0.01], [0, -Inf, -Inf, -0.02, -0.01],
+                       [0, -Inf, -Inf, -Inf, -Inf]),
+                      ([Inf, Inf, -0.1, -Inf, Inf], [0, 0, -0.1, -Inf, -0.1], [0, 0, -0.1, -Inf, -Inf]),
+                      ([-Inf, -Inf, Inf], [-Inf, -Inf, -Inf], [-Inf, 0, 0]),
+                      # A second factor below zero makes a wealth below zero a new peak.
+                      ([-Inf, 0.1, -2, -0.1], fill(-Inf, 4), [-Inf, -Inf, 0, -0.1]),
+                      ([Inf, -2, 0.1], [0, -2, -1.9], [0, -2, -2.1]),
+                      # A wealth of zero stays at zero.
+                      ([-1, Inf, 0.2], [-1, 0, 0], [-1, -1, -1]),
+                      ([Inf, -1, -Inf], [0, -1, -Inf], [0, -1, -1]),
+                      ([0.1, -Inf, 0.2], [0, -Inf, -Inf], [0, -Inf, -Inf]),
+                      # A NaN return stays NaN.
+                      ([NaN, Inf, 0.1], fill(NaN, 3), fill(NaN, 3)),
+                      ([Inf, NaN, Inf], [0, NaN, NaN], [0, NaN, NaN]),
+                      ([-Inf, NaN, Inf], [-Inf, NaN, NaN], [-Inf, NaN, NaN]))
+        @test nears(dda(y), a)
+        @test nears(ddr(y), r)
+    end
+    # Every series of four returns against the same series with the infinite returns at a large
+    # size. At the size `M`, the relative series is at a distance of the order `1 / M`.
+    setprecision(BigFloat, 512) do
+        for y in Iterators.product(ntuple(_ -> (-Inf, Inf, -1.0, -2.5, -0.1, 0.3), 4)...)
+            for f in (dda, ddr), M in (big(10.0)^30, big(10.0)^50)
+                ref = f([isinf(v) ? M * sign(v) : big(v) for v in y])
+                @test all(isinf(d) ? e < -1e9 : isapprox(d, e; atol = 1e-13)
+                          for (d, e) in zip(f(collect(y)), ref))
+            end
+        end
+    end
+    @test dda(Float32[1, Inf, -1]) == Float32[0, 0, -1]
+    @test eltype(dda(Float32[1, Inf, -1])) == eltype(ddr(Float32[1, Inf, -1])) == Float32
+    # The arrays have the series of each slice, and a finite slice keeps its bits.
+    X = [0.01 Inf -0.03; Inf -0.1 0.02; -0.2 -Inf 0.01; 0.1 0.2 -0.05]
+    for (c, f) in ((false, dda), (true, ddr))
+        D = drawdowns(X, c)
+        @test all(nears(D[:, j], f(X[:, j])) for j in axes(X, 2))
+        @test D[:, 3] == drawdowns(X[:, 3], c)
+        R = drawdowns(X, c; dims = 2)
+        @test all(nears(R[i, :], f(X[i, :])) for i in axes(X, 1))
+        @test nears(drawdowns(x, c), f(x))
+        @test nears(drawdowns(view(X, 1:2, 2), c), [0, -0.1])
+        # A dimension that the array does not have gives one series for each entry.
+        @test drawdowns([0.1, Inf, 0.2], c; dims = 2) == zeros(3)
+        @test isempty(drawdowns(zeros(0, 2), c))
+        Xn = copy(X)
+        Xn[2, 3] = NaN
+        @test isequal(isnan.(drawdowns(Xn, c)[:, 3]), [false, true, true, true])
+    end
+    # In a cumulative series the first infinite entry is a new peak. The series does not hold
+    # the returns after it.
+    y = [0.01, -0.02, Inf, -0.1, 0.02]
+    for c in (false, true)
+        cum(v) = drawdowns(v, c; cumulative = true)
+        cy = cumulative_returns(y, c)
+        cy0 = copy(cy)
+        @test nears(cum(cy), [0, -0.02, 0, NaN, NaN])
+        @test isequal(cy, cy0)
+        @test cum(cy)[1:2] == cum(cy[1:2])
+        @test isequal(cum([Inf, Inf]), [0, NaN])
+        @test isequal(cum([1.5, Inf, 2.0, -Inf]), [0, 0, NaN, NaN])
+        @test isequal(cum([1.5, NaN, Inf, 2.0]), [0, NaN, NaN, NaN])
+        @test isequal(cum([1.5, Inf, NaN]), [0, 0, NaN])
+        @test isequal(cum([1.5, -Inf, Inf, Inf]), [0, -Inf, 0, NaN])
+        @test isequal(cum(Float32[2, Inf, Inf]), Float32[0, 0, NaN])
+        # Each slice of an array of any number of dimensions, and a finite slice keeps its bits.
+        C = [1.5 1.1 Inf; Inf 1.3 NaN; Inf 1.2 1.0; 2.0 1.25 1.4]
+        D = cum(C)
+        @test isequal(D, hcat([0, 0, NaN, NaN], cum(C[:, 2]), [0, NaN, NaN, NaN]))
+        @test isequal(drawdowns(permutedims(C), c; cumulative = true, dims = 2),
+                      permutedims(D))
+        C3 = cat(C, [1.5 1.1 1.0; 1.4 1.3 0.9; 1.6 1.2 1.0; 2.0 Inf 1.4]; dims = 3)
+        D3 = cum(C3)
+        @test isequal(D3[:, :, 1], D) && isequal(D3[:, :, 2], cum(C3[:, :, 2]))
+        @test isequal(D3[:, 2, 2], [cum([1.1, 1.3, 1.2]); 0])
+        R3 = drawdowns(C3 .- 1, c; dims = 1)
+        @test all(nears(R3[:, j, k], drawdowns(C3[:, j, k] .- 1, c)) for j in 1:3, k in 1:2)
+        @test isequal(drawdowns(permutedims(C3, (3, 2, 1)), c; cumulative = true, dims = 3),
+                      permutedims(D3, (3, 2, 1)))
+    end
+    # The measures read the series.
+    for (r, v) in ((MaximumDrawdown(), 0.1), (RelativeMaximumDrawdown(), 0.1),
+                   (AverageDrawdown(), 0.21 / 7), (RelativeAverageDrawdown(), 0.2122 / 7),
+                   (UlcerIndex(), sqrt(0.0169 / 7)), (DrawdownatRisk(), 0.1),
+                   (RelativeDrawdownatRisk(), 0.1), (ConditionalDrawdownatRisk(), 0.1),
+                   (RelativeConditionalDrawdownatRisk(), 0.1), (EntropicDrawdownatRisk(), 0.1),
+                   (RelativeEntropicDrawdownatRisk(), 0.1), (RelativisticDrawdownatRisk(), 0.1),
+                   (RelativeRelativisticDrawdownatRisk(), 0.1), (PowerNormDrawdownatRisk(), 0.1),
+                   (RelativePowerNormDrawdownatRisk(), 0.1))
+        @test isapprox(r(x), v; atol = 1e-12)
+        @test r([0.01, Inf, -Inf, 0.02]) == Inf
+    end
+    for r in
+        (MaximumDrawdown(), RelativeMaximumDrawdown(), AverageDrawdown(), UlcerIndex())
+        @test isnan(r([0.01, Inf, NaN, 0.02]))
+    end
+    # An observation of zero weight has no term, also at an infinite drawdown.
+    w = pweights([1.0, 2, 1, 0, 0])
+    for (A, U) in
+        ((AverageDrawdown, UlcerIndex), (RelativeAverageDrawdown, RelativeUlcerIndex))
+        @test isapprox(A(; w = w)([0.01, -0.02, 0.05, -Inf, 0.1]), 0.01; atol = 1e-15)
+        @test isapprox(U(; w = w)([0.01, -0.02, 0.05, -Inf, 0.1]), sqrt(0.0002);
+                       atol = 1e-15)
+        @test A(; w = w)([0.01, -Inf, 0.05, 0.1, 0.1]) ==
+              U(; w = w)([0.01, -Inf, 0.05, 0.1, 0.1]) ==
+              Inf
+        @test isnan(A(; w = w)([0.01, NaN, 0.05, 0.1, 0.1]))
+        @test isnan(U(; w = w)([0.01, NaN, 0.05, 0.1, 0.1]))
+    end
+end

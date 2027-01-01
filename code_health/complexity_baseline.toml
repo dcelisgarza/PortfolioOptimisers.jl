@@ -351,7 +351,7 @@ commit = "5a829f4fe3"
 "src/16_RiskMeasures/03_MomentRiskMeasures.jl" = { cyc = 3, cog = 3, arg = 5, macros = ["@propagatable"] }
 "src/16_RiskMeasures/04_Kurtosis.jl" = { cyc = 3, cog = 2, arg = 5, macros = [] }
 "src/16_RiskMeasures/05_NegativeSkewness.jl" = { cyc = 4, cog = 6, arg = 7, macros = [] }
-"src/16_RiskMeasures/06_XatRisk/01_XatRisk.jl" = { cyc = 5, cog = 4, arg = 6, macros = ["@propagatable"] }
+"src/16_RiskMeasures/06_XatRisk/01_XatRisk.jl" = { cyc = 8, cog = 14, arg = 6, macros = ["@propagatable"] }
 "src/16_RiskMeasures/06_XatRisk/02_ConditionalXatRisk.jl" = { cyc = 7, cog = 9, arg = 9, macros = ["@propagatable"] }
 "src/16_RiskMeasures/06_XatRisk/03_EntropicXatRisk.jl" = { cyc = 5, cog = 4, arg = 5, macros = ["@propagatable"] }
 "src/16_RiskMeasures/06_XatRisk/04_RelativisticXatRisk.jl" = { cyc = 7, cog = 6, arg = 6, macros = ["@propagatable"] }
@@ -361,7 +361,7 @@ commit = "5a829f4fe3"
 "src/16_RiskMeasures/07_OWARiskMeasures_b.jl" = { cyc = 4, cog = 8, arg = 5, macros = ["@propagatable"] }
 "src/16_RiskMeasures/07_OWARiskMeasures_c.jl" = { cyc = 4, cog = 4, arg = 5, macros = [] }
 "src/16_RiskMeasures/08_AverageDrawdown.jl" = { cyc = 1, cog = 1, arg = 2, macros = ["@propagatable"] }
-"src/16_RiskMeasures/09_UlcerIndex.jl" = { cyc = 1, cog = 1, arg = 2, macros = ["@propagatable"] }
+"src/16_RiskMeasures/09_UlcerIndex.jl" = { cyc = 2, cog = 1, arg = 2, macros = ["@propagatable"] }
 "src/16_RiskMeasures/10_MaximumDrawdown.jl" = { cyc = 1, cog = 1, arg = 1, macros = [] }
 "src/16_RiskMeasures/11_BrownianDistanceVariance.jl" = { cyc = 3, cog = 3, arg = 4, macros = ["@propagatable"] }
 "src/16_RiskMeasures/12_WorstRealisation.jl" = { cyc = 1, cog = 1, arg = 1, macros = [] }

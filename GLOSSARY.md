@@ -1659,7 +1659,7 @@ The number of independent trials that a search of correlated trials stands for. 
 Portfolio returns adjusted for fees and turnover costs. The library computes them before drawdowns.
 
 **Drawdowns**
-Peak-to-trough declines computed from Net Returns, and the input series to drawdown-based risk measures.
+Peak-to-trough declines computed from Net Returns, and the input series to drawdown-based risk measures. An infinite return has the drawdown of its limit as the infinite returns grow together: a gain to a new peak has the drawdown zero, and a loss has the drawdown `-Inf` (#3281).
 
 **Performance Summary**
 The headline figures of one or more realised Net Return series, which `performance_summary` gives as one `PerformanceSummaryResult`. Each series is one **entry**, and three keys name it: the **candidate** (`names`), the **path** of a population (`paths`) and the **member** of a prediction whose optimiser gives many portfolios (`members`). A key that does not apply is `nothing`. The shape follows the type of the input, never the count at run time. An input that holds exactly one series gives scalar fields, and every other input gives one vector entry for each series, in the order candidate, path, member. The figures of a path are point estimates, and the summary does no reduction over the paths. The caller adds risk measures by name with `measures`, each evaluated on the same series, and `DataFrame(ps)` writes the summary as a table with one row for each entry. The summary records the settings of the call, with the Constant Series Rule in the field `constant`. ADR 0227.
