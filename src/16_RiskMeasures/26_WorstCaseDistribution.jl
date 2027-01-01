@@ -458,7 +458,7 @@ end
 
 Evaluate the expected loss of the series that `r` reads from the net returns `x`, under the fixed Worst-Case Distribution `q`.
 
-A measure on the returns reads `x` itself. A drawdown measure implements a method that reads its drawdown series instead. A range measure carries a pair, and the gain tail is the loss of the negated series. [`GenericValueatRiskRange`](@ref) implements a method that adds its two tails through [`tail_worst_case_risk`](@ref). When the sum of the two tails of a range is not finite, the function returns the value of the range itself, which is the limit of [`infinite_range_limit`](@ref) for two infinite tails.
+A measure on the returns reads `x` itself. A drawdown measure implements a method that reads its drawdown series instead. A range measure carries a pair, and the gain tail is the loss of the negated series. [`GenericValueatRiskRange`](@ref) implements a method that adds its two tails through [`tail_worst_case_risk`](@ref). When the sum of the two tails of a range is not finite, the function returns the value of the range itself. For two infinite tails, that value is the limit of [`infinite_range_limit`](@ref).
 
 # Mathematical definition
 

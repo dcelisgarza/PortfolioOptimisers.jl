@@ -686,7 +686,9 @@ Each step evaluates `f` where the two lines of support of the ends cross. If the
 
 The steps are finite on a piecewise-linear function. A step that does not end gives a slope that neither end had, and `f` has a finite number of pieces. A bound on the count of pieces, `max_iters`, thus bounds the steps. [`robust_tail_piece_bound`](@ref) gives it for the dual of [`robust_tail_risk`](@ref).
 
-The loop also ends when the crossing point is not strictly inside the bracket. The rounding of the arithmetic can cause that case. The value returned is the least value that `f` took. The rounding can also add a step to a loop that is at the minimum. No value of `f` is below the crossing of the lines of the last bracket. After `max_iters` steps, the function thus compares its value with that crossing. When the crossing is inside the bracket and below the value by more than the rounding, the loop did not end, and the function warns once. The function `f` then has more pieces than `max_iters` states, and the value can be above the minimum.
+The loop also ends when the crossing point is not strictly inside the bracket. The rounding of the arithmetic can cause that case. The value returned is the least value that `f` took.
+
+No value of `f` is below the crossing of the lines of the last bracket. After `max_iters` steps, the function thus compares its value with that crossing. It warns once when the crossing is inside the bracket and below the value by more than the rounding. The function `f` then has more pieces than `max_iters` states, and the value can be above the minimum. The rounding can add a step to a loop that is at the minimum, and such a loop does not warn.
 
 # Arguments
 
