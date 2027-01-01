@@ -613,7 +613,7 @@ function view_mean_count(::Option{<:Number}, ::Option{<:Number}, T::Number)
     return T
 end
 function view_mean_count(::Nothing, horizon::Number, T::Number)
-    return T / convert(float(typeof(T)), horizon)
+    return T / oftype(inv(T), horizon)
 end
 """
     view_period_rate(k::Nothing, rf::Number) -> Tuple{Nothing, Number}
