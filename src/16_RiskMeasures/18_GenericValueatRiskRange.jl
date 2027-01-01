@@ -90,6 +90,8 @@ at the two corner portfolios.
 
 The first method computes the range of a portfolio returns vector `x` as `loss(x) + gain(-x)`.
 
+When the two tails are infinite, the method returns the limit of the range as the infinite returns grow, from [`infinite_range_limit`](@ref). The second method reads the net returns of `w` and calls the first one when the two tails read a returns vector.
+
 A [`ValueatRisk`](@ref) tail with [`DistributionValueatRisk`](@ref) reads the portfolio weights and the moments of the prior, not a returns vector. A [`DistributionallyRobustConditionalValueatRisk`](@ref) tail reads the weights and the scenario matrix. The second method gives the loss tail the input of its [`risk_input_kind`](@ref) through [`expected_risk`](@ref). It values the gain tail with [`gain_tail_risk`](@ref). A tail of the returns reads the net returns `x` of `w` in the loss tail and `-x` in the gain tail. A robust tail also reads `X .+ 1` in the loss tail and `1 .- X` in the gain tail, as the model builds them.
 
 The gain tail of a [`ValueatRisk`](@ref) with [`DistributionValueatRisk`](@ref) reads the law of the standardised loss of `-w`, which [`gain_tail_distribution`](@ref) gives, through [`gain_tail_measure`](@ref). It is then `dot(mu, w) - zc * sqrt(dot(w, sigma, w))`, with `zc = compute_value_at_risk_cz(dist, alpha)`, which is the gain tail that the optimisation model builds and the gain tail of a [`ValueatRiskRange`](@ref). For a `dist` that is symmetric about zero, `-zc` equals the `z` of the loss tail. [`risk_input_kind`](@ref) of the range is [`WeightsReturnsFeesInput`](@ref) when a tail reads the weights, so [`expected_risk`](@ref) calls the second method. Otherwise it is [`NetReturnsInput`](@ref), and [`expected_risk`](@ref) calls the first method.
@@ -211,7 +213,121 @@ function (r::GenericValueatRiskRange)(x::VecNum)
               ArgumentError("a ValueatRisk tail with DistributionValueatRisk and a distributionally robust tail read the portfolio weights, not a returns vector, so GenericValueatRiskRange cannot evaluate them on a returns vector. Call the range on the weights, `r(w, X, fees)`, or use `expected_risk`.\nGot\nloss => $(nameof(typeof(r.loss)))\ngain => $(nameof(typeof(r.gain)))"))
     loss = r.loss(x)
     gain = r.gain(-x)
-    return loss + gain
+    v = loss + gain
+    return isinf(loss) && isinf(gain) ? infinite_range_limit(r, x, v) : v
+end
+"""
+    infinite_range_limit(r::AbstractRangeRiskMeasure, x::VecNum, v::Number) -> Number
+
+Return the limit of a range whose two tails are infinite.
+
+The functor of a range adds the value of its loss tail and the value of its gain tail. An infinite return that enters the two tails makes one of them ``+\\infty`` and the other ``-\\infty``, and their sum `v` is `NaN`. Two tails of ``+\\infty`` can also cancel, because at the level one each tail is the mean of the sample. The value is the limit of the range as the infinite returns grow together without bound.
+
+# Mathematical definition
+
+Each tail is positively homogeneous, so the infinite returns alone give the growth of the range:
+
+```math
+\\begin{align}
+x_t(M) &= \\begin{cases} M s_t & \\lvert x_t \\rvert = \\infty\\,, \\\\ x_t & \\text{otherwise}\\,, \\end{cases} \\\\
+\\underset{M \\to \\infty}{\\lim} \\frac{\\mathcal{R}(\\boldsymbol{x}(M))}{M} &= \\mathcal{R}(\\boldsymbol{s})\\,.
+\\end{align}
+```
+
+Where:
+
+  - $(math_dict[:xret])
+  - ``\\boldsymbol{s}``: Signs of the infinite returns, with zero at each finite return.
+  - ``M``: Size of the infinite returns.
+  - ``\\mathcal{R}``: The range, ``\\mathcal{R}_{\\mathrm{loss}}(\\boldsymbol{x}) + \\mathcal{R}_{\\mathrm{gain}}(-\\boldsymbol{x})``.
+
+The limit is ``+\\infty`` where ``\\mathcal{R}(\\boldsymbol{s})`` is above zero, and ``-\\infty`` where it is below zero. At zero, the infinite parts of the two tails cancel. The range then does not change with ``M``, so a finite ``M`` gives the limit. This occurs in three cases:
+
+  - The two tails read the same return.
+  - Each tail is the expected value of the sample, at the level one.
+  - Every return is infinite with one sign.
+
+The two tails of a [`GenericValueatRiskRange`](@ref) can also have different observation weights. Then the infinite parts can cancel by coincidence at levels below one, and the function gives the range of the series of step 4.
+
+# Algorithm
+
+ 1. Take the two tails with [`range_tails`](@ref), and resolve the observation weights of each one with [`tail_with_weights`](@ref).
+ 2. When a return of positive weight in a tail is `NaN`, return `NaN`.
+ 3. Evaluate the two tails on the signs ``\\boldsymbol{s}``. When the size of their sum is above its rounding, return the infinity of the sign of the sum. The rounding is [`budget_rounding`](@ref) of the number of returns, times the sum of the two tails on losses of the sizes ``\\lvert s_t \\rvert``. The terms inside a tail can cancel too, so the value of the tail does not give its rounding. A tail that comes from a root search has a rounding of this order at a sum of zero.
+ 4. Otherwise, move each infinite return to the nearest finite return, which keeps the order of the returns. Return the sum of the two tails on that series. When no return is finite, each return moves to zero.
+
+# Arguments
+
+  - `r`: The range. Its two tails read a returns vector.
+  - `x`: Return series. The function does not change it.
+  - `v`: The sum of the two tails, `NaN` or infinite. It gives the type of the result.
+
+# Returns
+
+  - `v::Number`: The limit of the range. It is `NaN` when a return of positive weight is `NaN`.
+
+# Related
+
+  - [`tail_with_weights`](@ref)
+  - [`infinite_tail_range`](@ref): the same limit for a [`ConditionalValueatRiskRange`](@ref), from the coefficients of the returns.
+  - [`range_tails`](@ref)
+  - [`budget_rounding`](@ref)
+  - [`ValueatRiskRange`](@ref)
+  - [`EntropicValueatRiskRange`](@ref)
+  - [`RelativisticValueatRiskRange`](@ref)
+  - [`PowerNormValueatRiskRange`](@ref)
+  - [`GenericValueatRiskRange`](@ref)
+"""
+function infinite_range_limit(r::AbstractRangeRiskMeasure, x::VecNum, v::Number)
+    tails = range_tails(r)
+    loss, w_loss = tail_with_weights(tails.loss, x)
+    gain, w_gain = tail_with_weights(tails.gain, -x)
+    if any(w -> any(isnan, first(positive_weight_losses(x, w))), (w_loss, w_gain))
+        return oftype(v, NaN)
+    end
+    s = map(y -> isinf(y) ? sign(y) : zero(y), x)
+    a = loss(s)
+    b = gain(-s)
+    #! The signs inside one tail can cancel, as `-Inf` and `Inf` do at the level one. The tail is
+    #! then only rounding, so the scale comes from the tails of the sizes. See issue #3258.
+    m = .-abs.(s)
+    lim = budget_rounding(length(x), v, x, sel(w_loss, x), sel(w_gain, x))
+    if abs(a + b) > lim * (abs(loss(m)) + abs(gain(m)))
+        return oftype(v, copysign(Inf, a + b))
+    end
+    F = filter(isfinite, x)
+    lo, hi = isempty(F) ? (zero(eltype(x)), zero(eltype(x))) : extrema(F)
+    y = clamp.(x, lo, hi)
+    return oftype(v, loss(y) + gain(-y))
+end
+"""
+    tail_with_weights(r::AbstractRiskMeasure, x::VecNum) -> Tuple
+    tail_with_weights(r::WorstRealisation, x::VecNum) -> Tuple
+
+Return a tail measure with its observation weights resolved on the series `x`, and those weights.
+
+[`infinite_range_limit`](@ref) evaluates a tail on series that differ from the returns. An [`AbstractDynamicWeights`](@ref) computes its weights from the data, so the function takes them from the returns one time. A [`WorstRealisation`](@ref) has no weights.
+
+# Arguments
+
+  - `r`: Tail measure of a range.
+  - `x`: Series that the tail reads.
+
+# Returns
+
+  - `(r, w)`: The tail with the resolved weights, and the weights, or `nothing` for equal weights.
+
+# Related
+
+  - [`infinite_range_limit`](@ref)
+  - [`checked_observation_weights`](@ref)
+"""
+function tail_with_weights(r::AbstractRiskMeasure, x::VecNum)
+    w = checked_observation_weights(r.w, x)
+    return rebuild_struct(r, (; w = w)), w
+end
+function tail_with_weights(r::WorstRealisation, ::VecNum)
+    return r, nothing
 end
 """
     range_tail_risk(r::AbstractRiskMeasure, w::VecNum, x::VecNum,
@@ -556,6 +672,9 @@ end
 # as the model builds them. The gain tail of a `DistributionValueatRisk` reads the law of the
 # negated standardised loss, and a distributionally robust gain tail reads `1 .- X`.
 function (r::GenericValueatRiskRange)(w::VecNum, X::MatNum, fees::Option{<:Fees} = nothing)
+    if supports_precomputed_returns(r)
+        return r(calc_net_returns(w, X, fees))
+    end
     loss = expected_risk(risk_input_kind(r.loss), r.loss, w, X, fees)
     gain = gain_tail_risk(r.gain, w, X, fees)
     return loss + gain

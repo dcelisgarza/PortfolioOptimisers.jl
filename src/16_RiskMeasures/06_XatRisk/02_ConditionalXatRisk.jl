@@ -1592,11 +1592,11 @@ end
 
 Return the value of a [`ConditionalValueatRiskRange`](@ref) that the sum of its two tails does not give as a finite number.
 
-A return that enters both tails has the difference of its two tail probabilities as its coefficient. Two infinite tails of opposite sign add to `NaN`. The range is a sum over the returns with these coefficients. An infinite return with the coefficient zero has no term in it. When both levels are one, each tail holds the whole sample, so every coefficient is zero.
+A return that enters both tails has the difference of its two tail probabilities as its coefficient. Two infinite tails of opposite sign add to `NaN`. The range is a sum over the returns with these coefficients. An infinite return with the coefficient zero has no term in it. When both levels are one, each tail holds the whole sample, so every coefficient is zero. When every return is equal, the coefficients sum to zero, and the range is zero.
 
 # Algorithm
 
- 1. Take the losses and the probabilities of the observations of positive weight with [`positive_weight_losses`](@ref).
+ 1. Take the losses and the probabilities of the observations of positive weight with [`positive_weight_losses`](@ref). When the losses are equal, return zero.
  2. Subtract the [`tail_probabilities`](@ref) of the gains at `beta` from those of the losses at `alpha`.
  3. Return the sum of the products of the differences and the losses with [`infinite_term_sum`](@ref).
 
@@ -1618,6 +1618,9 @@ A return that enters both tails has the difference of its two tail probabilities
 """
 function infinite_tail_range(x::VecNum, r::ConditionalValueatRiskRange, w::Option{<:VecNum})
     L, pr = positive_weight_losses(x, w)
+    if all(==(first(L)), L)
+        return zero(eltype(pr)) * zero(eltype(L))
+    end
     q = tail_probabilities(L, pr, slot_value(r, Val(:alpha))) -
         tail_probabilities(-L, pr, slot_value(r, Val(:beta)))
     return infinite_term_sum(q, L)
@@ -1704,7 +1707,7 @@ end
 
 Return the sum of the products of the masses `q` and the losses `L`, when a loss can be infinite.
 
-An entry with the mass zero has no term. A term of ``+\\infty`` is an infinite loss with a mass, and it makes the sum ``+\\infty`` whatever the other terms are, because no gain offsets it.
+The infinite losses of one sign grow together, so they are one term, with the sum of their masses. A term with the mass zero is none. A sum of masses is zero when its size is at most [`budget_rounding`](@ref) of the number of the masses, times the sum of their sizes. A term of ``+\\infty`` is an infinite loss with a mass, and it makes the sum ``+\\infty`` whatever the other terms are, because no gain offsets it.
 
 # Arguments
 
@@ -1720,20 +1723,27 @@ An entry with the mass zero has no term. A term of ``+\\infty`` is an infinite l
   - [`infinite_tail_loss`](@ref)
   - [`infinite_tail_range`](@ref)
   - [`owa_risk`](@ref)
+  - [`budget_rounding`](@ref)
 """
 function infinite_term_sum(q::VecNum, L::VecNum)
     v = zero(eltype(q)) * zero(eltype(L))
     if any(isnan, L)
         return oftype(v, NaN)
     end
-    worst = false
     for (m, y) in zip(q, L)
-        if iszero(m)
-            continue
+        if isfinite(y)
+            v += m * y
         end
-        a = m * y
-        worst |= a == Inf
-        v += a
+    end
+    lim = budget_rounding(length(q), q)
+    worst = false
+    for y in (Inf, -Inf)
+        m = sum((q[i] for i in eachindex(q, L) if L[i] == y); init = zero(eltype(q)))
+        a = sum((abs(q[i]) for i in eachindex(q, L) if L[i] == y); init = zero(eltype(q)))
+        if abs(m) > lim * a
+            worst |= m * y == Inf
+            v += m * y
+        end
     end
     return worst ? oftype(v, Inf) : v
 end
