@@ -342,7 +342,7 @@ $(DocStringExtensions.FIELDS)
                               unseen::AbstractUnseenMemberRule = ZeroUnseenMember(),
                               cre::AbstractCrossSectionalRegressionEstimator = CrossSectionalLinearRegression(),
                               wa::AbstractCrossSectionalWeightsAlgorithm = MarketCapWeights(),
-                              pe::AbstractLowOrderPriorEstimator_Asset_AssetFactor = EmpiricalPrior(; me = ExpWeightedExpectedReturns(), ce = RegimeAdjustedExpWeightedCovariance(; centring = PreCentred())),
+                              pe::AbstractLowOrderPriorEstimator_Asset_AssetFactor = EmpiricalPrior(; me = ExpWeightedExpectedReturns(), ce = RegimeAdjustedExpWeightedCovariance(; centring = PreCentred(), regime_target = MahalanobisTarget())),
                               ve::StatsBase.CovarianceEstimator = RegimeAdjustedExpWeightedVariance(; centring = PreCentred()),
                               ce::Option{<:StatsBase.CovarianceEstimator} = nothing,
                               scomp::AbstractScatterCompletion = DiagonalCompletion(),
@@ -475,7 +475,9 @@ julia> CrossSectionalFactorPrior(; factors = ["mkt" => ConstantExposure()], lag 
     """
     @fprop wa
     """
-    $(field_dict[:pe]) The fit gives it the reduced factor-return series, so a constrained Factor Family gives it a full-rank covariance. The default is an [`EmpiricalPrior`](@ref) of an [`ExpWeightedExpectedReturns`](@ref) and a [`RegimeAdjustedExpWeightedCovariance`](@ref) with `centring = PreCentred()`. Its half-life is the 40 observations of the default `ve`, so the systematic part and the specific part of `sigma` answer on one horizon, and after a change of regime both of them move. The factor covariance is centred, which is the convention of `ce` and of `ve`.
+    $(field_dict[:pe]) The fit gives it the reduced factor-return series, so a constrained Factor Family gives it a full-rank covariance. The default is an [`EmpiricalPrior`](@ref) of an [`ExpWeightedExpectedReturns`](@ref) and a [`RegimeAdjustedExpWeightedCovariance`](@ref) with `centring = PreCentred()` and `regime_target = MahalanobisTarget()`. Its half-life is the 40 observations of the default `ve`, so the systematic part and the specific part of `sigma` answer on one horizon, and after a change of regime both of them move. The factor covariance is centred, which is the convention of `ce` and of `ve`.
+
+    The multiplier of [`MahalanobisTarget`](@ref) reads every direction of the factor returns, so it does not depend on the basis. The dropped member of a constrained family then changes neither the multiplier nor a `lambda` that reads the moments. This is exact where the condition of the family is the same at every observation. [`PortfolioTarget`](@ref), the default of the covariance on its own, reads one portfolio of the factors, whose weights depend on the basis. On returns with no change of regime, its multiplier is also 2 to 6 times more spread around one.
     """
     @fprop pe
     """
@@ -702,7 +704,8 @@ function CrossSectionalFactorPrior(; factors::Dict_VecPair,
                                    pe::AbstractLowOrderPriorEstimator_Asset_AssetFactor = EmpiricalPrior(;
                                                                                                          me = ExpWeightedExpectedReturns(),
                                                                                                          ce = RegimeAdjustedExpWeightedCovariance(;
-                                                                                                                                                  centring = PreCentred())),
+                                                                                                                                                  centring = PreCentred(),
+                                                                                                                                                  regime_target = MahalanobisTarget())),
                                    ve::StatsBase.CovarianceEstimator = RegimeAdjustedExpWeightedVariance(;
                                                                                                          centring = PreCentred()),
                                    ce::Option{<:StatsBase.CovarianceEstimator} = nothing,

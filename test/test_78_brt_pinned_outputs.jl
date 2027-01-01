@@ -480,7 +480,14 @@ Pipeline), which the decision tickets of the map can change.
                                                  "value" => CompositeExposure(;
                                                                               descriptors = [BookToPrice()],
                                                                               family = "style")],
-                                      min_assets = 10)
+                                      min_assets = 10,
+                                      # The pins read the default factor prior before #3261, whose
+                                      # regime target was the one of the covariance on its own.
+                                      pe = EmpiricalPrior(;
+                                                          me = ExpWeightedExpectedReturns(),
+                                                          ce = RegimeAdjustedExpWeightedCovariance(;
+                                                                                                   centring = PreCentred(),
+                                                                                                   regime_target = PortfolioTarget())))
     for (b, r) in (("vector B",
                     ReturnsResult(; nx = rc.nx, X = rc.X, ts = rc.ts, pnl = rc.pnl, nb = ["BM"], B = Bcv)),
                    ("matrix B",
