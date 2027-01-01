@@ -68,6 +68,23 @@ end
         @test PO.gross_weight([b b]') == 21
         @test PO.gross_weight([1.0 2; -3 1; 0 0]) == 4
     end
+    @testset "A horizon grows the bound with its square root" begin
+        # The moments over 252 periods have 16 times the round-off of one period. Without the
+        # factor, cash that pays 2e-5 a period had a ratio near 3e12.
+        for g in (2e-5, 1e-4, 4e-4), H in (1, 21, 252, 2520)
+            prh = prior(EmpiricalPrior(; horizon = H), reshape(cash(Float64, g, T), :, 1))
+            for r in (StandardDeviation(), Variance())
+                @test expected_ratio(r, ret, [1.0], prh) == Inf
+            end
+        end
+        @test PO.horizon_gross_weight(nothing, w) === PO.gross_weight(w)
+        @test PO.horizon_gross_weight(4, [2.0, -1]) == 6
+        @test PO.horizon_gross_weight(0.25, [2.0, -1]) == 3
+        # A real risk keeps its quotient.
+        prh = prior(EmpiricalPrior(; horizon = 252), X)
+        rk, rt, rr = expected_risk_ret_ratio(StandardDeviation(), ret, [0.0, 0, 1], prh)
+        @test rr == rt / rk && isfinite(rr)
+    end
     @testset "A vector of measures gives its bounds to the scalariser" begin
         rs = [StandardDeviation(), Variance(; settings = RiskMeasureSettings(; scale = 2))]
         for sca in (nothing, SumScalariser(), MaximumScalariser(), MinimumScalariser())

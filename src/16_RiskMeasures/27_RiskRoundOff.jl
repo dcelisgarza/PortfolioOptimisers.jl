@@ -159,6 +159,32 @@ function gross_weight(w::MatNum)
     return maximum(t -> sum(abs, view(w, t, :)), axes(w, 1))
 end
 """
+    horizon_gross_weight(horizon::Nothing, w::VecNum) -> Number
+    horizon_gross_weight(horizon::Number, w::VecNum) -> Number
+
+Return the gross weight of a portfolio for the round-off of a ratio over `horizon` periods.
+
+The round-off of one return is independent over the periods, so the deviation of the sum of ``H`` returns has ``\\sqrt{H}`` times the round-off of one. A prior with a horizon states its moments over ``H`` periods, and the gross weight grows by that factor. With no horizon, and with a horizon below one, the value is [`gross_weight`](@ref).
+
+# Arguments
+
+  - `horizon`: The horizon of the prior that the ratio reads, or `nothing`.
+  - `w`: The portfolio weights.
+
+# Returns
+
+  - `g::Number`: The weight.
+
+# Related
+
+  - [`gross_weight`](@ref)
+  - [`return_risk_ratio`](@ref)
+"""
+horizon_gross_weight(::Nothing, w::VecNum) = gross_weight(w)
+function horizon_gross_weight(horizon::Number, w::VecNum)
+    return gross_weight(w) * sqrt(max(horizon, one(horizon)))
+end
+"""
     round_off_ratio(e::Number, be::Number, rk::Number, brk::Number) -> Number
 
 Divide `e` by the risk `rk`, which is zero when it is only round-off.

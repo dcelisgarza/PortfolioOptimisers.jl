@@ -263,7 +263,8 @@ function reduced_risk_ret_ratio(sca::Option{<:AbstractScalariser}, r::BaseRM_Vec
     rk = expected_risk(sca, r, w, X, fees; kwargs...)
     rt = resolved_expected_return(joint_period_return(ret, pr, prj), w, w, pr.X, fees)
     return rk, rt,
-           return_risk_ratio(constant, sca, r, rt, rf, rk, gross_weight(w), size(X, 1))
+           return_risk_ratio(constant, sca, r, rt, rf, rk,
+                             horizon_gross_weight(prj.horizon, w), size(X, 1))
 end
 """
     expected_ratio(r::BaseRM_VecBaseRM, ret::JRE_VecJRE, w::VecNum,
