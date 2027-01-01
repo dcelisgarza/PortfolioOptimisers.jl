@@ -480,13 +480,15 @@ end
     for f in (coherent..., quantile_ranges...)
         @test isnan(f(0.05, 0.9, nothing)(xn))
         @test isequal(f(0.05, 0.9, w0)(xn), f(0.05, 0.9, w0)(lo))
-        @test zero_range(f(1, 1, w0)(xn)) && zero_range(f(1, 1, w0)(lo))
+        # At the level one a coherent range is zero up to its rounding.
+        a, b = f(1, 1, w0)(xn), f(1, 1, w0)(lo)
+        @test f in coherent ? zero_range(a) && zero_range(b) : isequal(a, b)
     end
     # At the level one the two signs cancel inside each tail, and the tail is its own rounding.
     for T in 4:14,
         w in (nothing, pweights(fill(0.1, T)), pweights(0.1 .* (1 .+ (1:T) .% 3)))
 
-        x = 0.001 .* (1:T) .- 0.003
+        x = collect(0.001 .* (1:T) .- 0.003)
         x[1], x[4] = -Inf, Inf
         for f in coherent
             @test zero_range(f(1, 1, w)(x))
@@ -494,10 +496,8 @@ end
     end
     # A tail of a small share is not rounding, whatever the other returns are.
     @test two(cvar(0.5), cvar(1))([-Inf, 0.01, 0.02]) == Inf
-    @test two(cvar(0.5, pweights([1e-20, 1, 1])), cvar(1, pweights([1e-20, 1, 1])))([-Inf,
-                                                                                     0.01,
-                                                                                     0.02]) ==
-          Inf
+    wt = pweights([1e-20, 1, 1])
+    @test two(cvar(0.5, wt), cvar(1, wt))([-Inf, 0.01, 0.02]) == Inf
     # The two quantiles read the infinite loss, and not the NaN.
     @test isnan(ValueatRiskRange(; alpha = 0.05, beta = 0.5)([-Inf, 0.01, NaN]))
     @test isnan(two(var(0.05), var(0.5))([-Inf, 0.01, NaN]))
