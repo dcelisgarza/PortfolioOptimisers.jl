@@ -1374,7 +1374,7 @@ Where:
   - [`cross_sectional_dependence`](@ref)
 """
 function cross_sectional_refine(least_norm, F::ScaledDesignQR, r::Integer,
-                                C::AbstractVecOrMat)::AbstractVecOrMat
+                                C::AbstractVecOrMat)
     R = F.qr.R[1:r, invperm(F.qr.p)]
     size_of(A) = sqrt.(sum(abs2, A; dims = 1))
     tol = length(F.norms) * eps(real(eltype(R)))
