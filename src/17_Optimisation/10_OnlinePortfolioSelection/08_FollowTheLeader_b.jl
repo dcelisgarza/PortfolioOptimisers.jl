@@ -110,6 +110,7 @@ Keywords correspond to the struct's fields.
       + Under the solver-free [`BestConstantRebalancedPortfolio`](@ref), each member is a `BestConstantRebalancedPortfolio`. An `ArgumentError` is thrown otherwise.
       + No member is a precomputed result. An `ArgumentError` is thrown otherwise.
   - No field of `opt` holds a [`SeedWindow`](@ref) at any depth, see [`assert_refit_windows`](@ref). An `ArgumentError` that names the field is thrown otherwise. The rule solves the leader again on its sample at each step. The constructor checks each value that a [`TimeDependent`](@ref) schedule in a field of `opt` states. The fold checks the value of a function.
+  - No field of `opt` holds an [`Online`](@ref) at any depth, see [`assert_refit_wrappers`](@ref). An `ArgumentError` that names the field is thrown otherwise. The head holds the rows of the fit itself.
 
 ## View parameters
 
@@ -185,6 +186,7 @@ FollowTheLeader
         assert_leader_budget(opt)
         assert_leader_chain(opt, opt.fb)
         assert_refit_windows((; opt), "a `FollowTheLeader`")
+        assert_refit_wrappers((; opt), "a `FollowTheLeader`")
         return new{T1, T2, T3, T4}(sel, opt, gamma, proj)
     end
 end

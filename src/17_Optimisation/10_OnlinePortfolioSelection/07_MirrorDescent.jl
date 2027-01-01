@@ -1089,6 +1089,7 @@ Keywords correspond to the struct's fields.
   - No field of `r` holds a [`ReturnsTracking`](@ref). An `ArgumentError` that names the field is thrown otherwise, because the loss reads rows that change at every step, and a fixed series cannot follow them. A [`WeightsTracking`](@ref) benchmark reads the rows themselves and passes.
   - If `r` holds a [`DataBenchmarkTracking`](@ref): `pe` must not state `x_src = ExcessSource()`, see [`assert_data_benchmark_prior`](@ref).
   - No field of `r` or `pe` holds a [`SeedWindow`](@ref) at any depth, see [`assert_refit_windows`](@ref). An `ArgumentError` that names the field is thrown otherwise. The loss fits its prior and the estimators of its measures again over its window at each step.
+  - No field of `r` or `pe` holds an [`Online`](@ref) at any depth, see [`assert_refit_wrappers`](@ref). An `ArgumentError` that names the field is thrown otherwise. The head holds the rows of the fit itself.
 
 # Examples
 
@@ -1169,6 +1170,7 @@ RiskLoss
                   ArgumentError("a `RiskLoss` holds a `ReturnsTracking` at `$(tree_path(:r, something(path, "")))`, and the loss reads the rows of the head's buffer, which change at every step. A fixed series cannot follow them. Track the benchmark that the rows carry with `DataBenchmarkTracking`, or a benchmark portfolio with `WeightsTracking`, which reads the rows themselves."))
         assert_data_benchmark_prior(r, pe, :r, :RiskLoss)
         assert_refit_windows((; r, pe), "a `RiskLoss`")
+        assert_refit_wrappers((; r, pe), "a `RiskLoss`")
         return new{T1, T2, T3, T4}(r, window, sca, pe)
     end
 end

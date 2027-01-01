@@ -44,7 +44,7 @@ The rows buffer of the head already holds the rows that the forecaster reads. A 
 
 # Validation
 
-  - `me` is not an [`Online`](@ref), and holds none at any depth. An `ArgumentError` is thrown otherwise, and it names the path to the wrapper.
+  - `me` is not an [`Online`](@ref), and holds none at any depth, see [`refit_wrapper_path`](@ref). An `ArgumentError` is thrown otherwise, and it names the path to the wrapper.
   - `me` holds no [`FoldOnStep`](@ref) at any depth, see [`fold_rule_path`](@ref). An `ArgumentError` is thrown otherwise, and it names the path to the rule.
   - If [`supports_partial_fit`](@ref) answers `false` for `me`, it holds no [`SeedWindow`](@ref) at any depth, see [`assert_refit_windows`](@ref). An `ArgumentError` is thrown otherwise, and it names the path to the rule.
 
@@ -60,7 +60,7 @@ The rows buffer of the head already holds the rows that the forecaster reads. A 
   - [`assert_refit_windows`](@ref)
 """
 function assert_forecaster(me::AbstractExpectedReturnsEstimator)::Nothing
-    path = online_wrapper_path(me)
+    path = refit_wrapper_path(me)
     @argcheck(isnothing(path),
               ArgumentError("`$(typeof(me).name.name)` holds an `Online` at `$(path)`, and the forecaster slot of an online selection rule refuses it: the head's rows buffer is the buffer, capped by what the rule tree reads, and a second one would hold the rows twice. Hand the slot the estimator the wrapper holds; one with an exact fold is folded on the Rule State, and one without is refit from the head's rows."))
     rule = fold_rule_path(me)
