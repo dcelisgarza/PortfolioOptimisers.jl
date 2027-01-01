@@ -273,7 +273,9 @@ end
         # The oracle keeps the weights of the scenarios it keeps, and divides them by their
         # sum. Every factor prior of the library carries one scenario for each fitted
         # observation or fewer, so every weight is kept. The prior divides the weights by
-        # their sum, as the oracle does (#1509). Measured maxrel 3.0e-16.
+        # their sum, as the oracle does (#1509). Both solves stop on a tolerance, so neither is
+        # the exact posterior: the oracle is 2.8e-7 from it, and ours is 1.5e-7 since each row
+        # of a view has a norm of its own (#3269). It was 2.9e-7 with one norm for the block.
         sets = UniverseSets(; dict = Dict("nx" => ["market", "style1", "style2"]))
         views = LinearConstraintEstimator(; val = ["style1 == 0.002", "style2 == -0.001"])
         pr = prior(est(;
@@ -281,8 +283,23 @@ end
                    fxl.rd)
         @test pr.w === pr.f_pr.w
         @test length(pr.w) == size(pr.X, 1)
+        # The exact posterior, by the Newton method on the dual of the two views.
+        R = big.(pr.f_pr.X[:, 2:3])
+        tgt = big.([0.002, -0.001])
+        dv = zeros(BigFloat, 2)
+        ex = fill(inv(big(size(R, 1))), size(R, 1))
+        for _ in 1:50
+            grad = transpose(R) * ex - tgt
+            maximum(abs, grad) < 1e-40 && break
+            mr = transpose(R) * ex
+            dv -= (transpose(R) * (ex .* R) - mr * transpose(mr)) \ grad
+            ex = exp.(R * dv)
+            ex ./= sum(ex)
+        end
+        @test maximum(abs, transpose(R) * ex - tgt) < 1e-40
+        @test parity_compare(collect(pr.w), Float64.(ex); rtol = 1e-6, name = "ep w, exact").ok
         @test parity_compare(collect(pr.w), loadv("EntropyPoolingLarge", "Weights");
-                             name = "ep w").ok
+                             rtol = 1e-6, name = "ep w").ok
         # Defect fixed: a factor prior with a Scenario Cap carries its last rows alone, and
         # the factor returns and the original returns kept every row, so the result refused
         # the pair. They now keep the rows the scenarios keep, and the moments do not move.

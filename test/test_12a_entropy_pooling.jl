@@ -2103,8 +2103,9 @@ end
     # The view is feasible. Driven to stationarity the same view meets its target: the tight
     # run reads 2.2e-12 of it.
     @test isapprox(ct, target, rtol = 1e-5)
-    # The loose run misses, by 1.1e-2 relative as measured.
-    @test !isapprox(cl, target, rtol = 1e-3)
+    # The loose run misses at the tolerance that the tight run meets. The machine decides where
+    # a loose rule stops: the relative miss was 1.1e-2 on one host and 8.2e-4 on another.
+    @test !isapprox(cl, target, rtol = 1e-5)
     @test abs(cl - target) > 100 * abs(ct - target)
     # It is a shortfall and not a collapse. Its divergence from the prior is the same order as
     # that of the tight run, so `ens`, `kld` and the largest weight all report a healthy solve.
