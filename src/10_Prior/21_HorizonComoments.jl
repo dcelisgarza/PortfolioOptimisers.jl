@@ -221,7 +221,9 @@ Where:
   - ``A``, ``B``: Excess of the fourth and of the third raw moment over the product of its pairs.
   - ``E_k``: Expectation after ``k`` periods.
 
-The central co-moments follow from the raw ones. A central fourth moment is a small difference of numbers near one. So the code expands each product and subtracts no term of first order. With ``y = (1 + x)^k - 1``, the formula is the plain power. The covariance of `m_k` can hold more than that, such as the error of a Black-Litterman mean, which is one draw for all periods. One log-normal draw can scale all gross returns of a path. Such a factor changes the pairs alone, so the formula stays exact for it.
+The central co-moments follow from the raw ones. A central fourth moment is a small difference of numbers near one. The code expands each product and subtracts no term of first order.
+
+With ``y = (1 + x)^k - 1``, the formula is the plain power. The covariance of `m_k` can hold more than that, such as the error of a Black-Litterman mean, which is one draw for all periods. One log-normal draw can scale all gross returns of a path. Such a factor changes the pairs alone, so the formula stays exact for it.
 
 # Arguments
 
@@ -387,7 +389,7 @@ end
 
 Gives a high order prior result over one period, from its low order result over one period.
 
-It is the inverse of [`horizon_comoments`](@ref). [`one_period_prior`](@ref) calls it for the assets and for the factor block. A cokurtosis over the horizon holds the coskewness of the scenarios. So a prior with no coskewness first takes the one of its scenarios to the horizon.
+It is the inverse of [`horizon_comoments`](@ref). [`one_period_prior`](@ref) calls it for the assets and for the factor block. A cokurtosis over the horizon holds the coskewness of the scenarios. For a prior with no coskewness, the function first takes the one of its scenarios to the horizon.
 
 # Arguments
 

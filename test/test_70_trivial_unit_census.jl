@@ -264,6 +264,7 @@ end
                                                         # src/05_Moments (#2092).
                                                         (:release_moments, :release_moment_slots) => "(interface) a walk by fields, as `obs_weights_view`: `release_moment_slots` calls `release_moments` on every field, and the method of the return estimators stays beside its type, which loads later",
                                                         (:holds_moments, :holds_moment_slot) => "(interface) the question of the same walk by fields, see `(:release_moments, :release_moment_slots)`",
+                                                        (:bound_term_measure, :rebuild_struct) => "(b) a dispatch problem: `Variance` alone holds the rows `rc`, and each other measure stays as it is",
                                                         (:view_prior, :one_period_prior) => "(b) the `Nothing` arm holds a policy: with no exponent the views describe the period of the prior, and `one_period_prior` takes each prior with a horizon to one period",
                                                         (:windowed_inner, :factory) => "(b) the `Nothing` arm holds a policy: the weights come from three sources, and `factory(est, nothing)` rebuilds the estimator (#2111, #2092)",
                                                         (:coverage_mask_source, :dims_oriented) => "(b) the `Nothing` arm holds a policy: its answer is the panel, and `dims_oriented(dims, nothing)` is `nothing` (#2111, #2092)",
