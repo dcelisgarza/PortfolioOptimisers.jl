@@ -392,6 +392,30 @@ end
                   -OrderedWeightsArray(; owa = OrderedWeightsArrayTailGini(), w = v)(fin)
             @test !any(s -> occursin("unweighted", s[:label]), p.series_list)
         end
+        PLT = Base.get_extension(PortfolioOptimisers, :PortfolioOptimisersPlotsExt)
+        # The label of a tail measure states its level. It rounds the tail, so a level close to
+        # one is not 100 % (#3201).
+        for (a, txt) in
+            (0.05 => "95.0", 0.01 => "99.0", 0.025 => "97.5", 0.0005 => "99.95",
+             0.0001 => "99.99", 0.00001 => "99.999", 0 => "100.0", 0.05f0 => "95.0",
+             1 // 40 => "97.5")
+            vals, labels = PLT.performance_summary_figures(performance_summary(fin;
+                                                                               alpha = a))
+            @test "$(txt)% CVaR %" in labels
+            p = plot_drawdowns(fin; ts = 1:length(fin), alpha = a)
+            @test count(s -> startswith(string(s[:label]), "$(txt)% "), p.series_list) == 4
+            p = plot_histogram(fin; alpha = a, alpha_i = a / 10)
+            @test count(s -> startswith(string(s[:label]), "$(txt)% "), p.series_list) == 5
+        end
+        @test PLT.confidence_percent(1) == 0
+        @test PLT.confidence_percent(1 / 3) == 66.6667
+        for (k, txt) in (0.004 => "0.004", 0.125 => "0.125", 0.3 => "0.3")
+            for p in (plot_drawdowns(fin; ts = 1:length(fin), kappa = k),
+                      plot_histogram(fin; kappa = k))
+                @test any(s -> occursin("($(txt)):", string(s[:label])), p.series_list)
+            end
+        end
+
         # A plain `Weights`, which `eweights` also gives, has no bias correction, so the figure
         # raises, as every other moment of the library does (ADR 0087).
         @test_throws ArgumentError plot_histogram(ret; rw = eweights(T, 0.05))
