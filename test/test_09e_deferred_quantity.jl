@@ -33,11 +33,12 @@ PortfolioOptimisers.deferred_slots(x::DeclaresWithoutResolving) = (; mu = x.mu)
 PortfolioOptimisers.@propagatable struct TaggedSlotProbe{T1} <: PO.AbstractAlgorithm
     @pprop mu::T1
 end
+TaggedSlotProbe(; mu = nothing) = TaggedSlotProbe(mu)
 PortfolioOptimisers.deferred_slots(x::TaggedSlotProbe) = (; mu = x.mu)
 function PortfolioOptimisers.resolve_deferred_quantities(x::TaggedSlotProbe,
                                                          pr::PO.AbstractPriorResult,
                                                          ::Any = nothing)
-    return TaggedSlotProbe(PO.resolve_slot(x.mu, :mu, pr))
+    return TaggedSlotProbe(; mu = PO.resolve_slot(x.mu, :mu, pr))
 end
 
 @testset "Deferred Quantity: the slot aliases" begin
@@ -198,10 +199,10 @@ end
 
     # The prior fills the slot before the resolution runs. It must not fill a slot that states
     # a method, or the answer is the mean of the prior and not the one the caller asked for.
-    @test factory(TaggedSlotProbe(me), pr).mu ≈ mu
+    @test factory(TaggedSlotProbe(; mu = me), pr).mu ≈ mu
     @test !isapprox(mu, pr.mu)
-    @test factory(TaggedSlotProbe(nothing), pr).mu === pr.mu
-    @test factory(TaggedSlotProbe(mu), pr).mu === mu
+    @test factory(TaggedSlotProbe(), pr).mu === pr.mu
+    @test factory(TaggedSlotProbe(; mu = mu), pr).mu === mu
 end
 
 @testset "Deferred Quantity: `sigma` binds `chol`" begin
