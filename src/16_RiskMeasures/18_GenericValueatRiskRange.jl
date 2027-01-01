@@ -88,7 +88,7 @@ at the two corner portfolios.
     (r::GenericValueatRiskRange)(x::VecNum)
     (r::GenericValueatRiskRange)(w::VecNum, X::MatNum, fees::Option{<:Fees} = nothing)
 
-The first method computes the range of a portfolio returns vector `x` as `loss(x) + gain(-x)`.
+The first method computes the range of a portfolio returns vector `x` as `loss(x) + gain(-x)`. It adds the two terms of each tail from [`tail_loss_parts`](@ref). The level of the returns then cancels with no rounding when each tail has a closed form.
 
 When the two tails are infinite, the method returns the limit of the range as the infinite returns grow, from [`infinite_range_limit`](@ref). The second method reads the net returns of `w` and calls the first one when the two tails read a returns vector. Otherwise it returns the limit from [`infinite_robust_range_limit`](@ref).
 
@@ -211,10 +211,45 @@ end
 function (r::GenericValueatRiskRange)(x::VecNum)
     @argcheck(supports_precomputed_returns(r),
               ArgumentError("a ValueatRisk tail with DistributionValueatRisk and a distributionally robust tail read the portfolio weights, not a returns vector, so GenericValueatRiskRange cannot evaluate them on a returns vector. Call the range on the weights, `r(w, X, fees)`, or use `expected_risk`.\nGot\nloss => $(nameof(typeof(r.loss)))\ngain => $(nameof(typeof(r.gain)))"))
-    loss = r.loss(x)
-    gain = r.gain(-x)
-    v = loss + gain
-    return isinf(loss) && isinf(gain) ? infinite_range_limit(r, x, v) : v
+    b_lo, e_lo = tail_loss_parts(r.loss, x)
+    b_hi, e_hi = tail_loss_parts(r.gain, -x)
+    # The level of the returns is in the first terms alone, so it cancels with no rounding.
+    v = (b_lo + b_hi) + (e_lo + e_hi)
+    return isinf(b_lo + e_lo) && isinf(b_hi + e_hi) ? infinite_range_limit(r, x, v) : v
+end
+"""
+    tail_loss_parts(r::AbstractRiskMeasure, x::VecNum) -> Tuple
+    tail_loss_parts(r::ConditionalValueatRisk, x::VecNum) -> Tuple
+
+Return the value of a tail measure of a range as two terms. The first one holds the level of the returns, and the second one does not.
+
+The level of the returns is in the two tails of a range with opposite signs, so it cancels from their sum. When the two tails are only numbers, each of them carries the rounding of the level. A [`GenericValueatRiskRange`](@ref) adds the first terms and the second terms apart. Each term is then a sum of differences of returns.
+
+  - A [`ConditionalValueatRisk`](@ref) gives the two terms of [`conditional_tail_parts!`](@ref).
+  - The value of a [`ValueatRisk`](@ref) or a [`WorstRealisation`](@ref) is one loss. Its second term is zero.
+  - Another tail comes from a search or a solver, and gives one number. The precision of that method is the precision of the range.
+
+# Arguments
+
+  - `r`: Tail measure of a range.
+  - `x`: Series that the tail reads. The function does not change it.
+
+# Returns
+
+  - `(b, e)`: The two terms. Their sum is the value of the tail.
+
+# Related
+
+  - [`conditional_tail_parts!`](@ref)
+  - [`GenericValueatRiskRange`](@ref)
+"""
+function tail_loss_parts(r::AbstractRiskMeasure, x::VecNum)
+    v = r(x)
+    return v, zero(v)
+end
+function tail_loss_parts(r::ConditionalValueatRisk, x::VecNum)
+    w = checked_observation_weights(r.w, x)
+    return conditional_tail_parts!(isnothing(w) ? copy(x) : x, r.alpha, w)
 end
 """
     infinite_range_limit(r::AbstractRangeRiskMeasure, x::VecNum, v::Number) -> Number
