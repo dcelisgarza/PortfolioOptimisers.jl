@@ -300,7 +300,7 @@ The rank of the block names the directions of the statistic, so [`regime_bias_op
 
 # Algorithm
 
- 1. Where the gate of `ce.debias` is open for the ``n`` assets, let ``m = n``. Else let ``m = K - 3``. The gate stays closed for every rank of ``m`` or more. Return `nothing` where the smallest rank that the target scores is not below ``m``.
+ 1. Where the gate of `ce.debias` is open for the ``n`` assets, let ``m = n``. Else let ``m = K - 3``. The gate stays closed for every rank of ``m`` or more. [`update_regime!`](@ref) scores an asset under a debias rule from ``K = 5``, so ``m`` is at least two.
  2. Take the matrix of [`regime_rank_block`](@ref) and factorise its first ``m`` columns. Where each pivot share is above the root of [`regime_rank_tolerance`](@ref), those columns are independent. Return `nothing` where the gate is closed. Else return the assets, and the factor where the matrix is the block of the statistic.
  3. Else return the columns of [`regime_dependent_columns`](@ref), with no factor.
 
@@ -329,11 +329,9 @@ function regime_scored_columns(target::MahalanobisTarget,
                                idx::AbstractVector{<:Integer}, K::Integer)
     n = length(idx)
     open = regime_bias_open(ce.debias, n, K)
-    # A closed gate stays closed for every rank of `K - 3` or more.
+    # A closed gate stays closed for every rank of `K - 3` or more. The mask of the scored assets
+    # holds `K > 4` under a debias rule, so the screen reads two columns or more.
     m = open ? n : K - 3
-    if !open && m <= min_active_assets(target)
-        return nothing
-    end
     G = regime_rank_block(cache, ce, idx)
     h = (one(ce.decay) - ce.decay^cache.rows[]) / (one(ce.decay) - ce.decay)
     Gm = view(G, 1:m, 1:m)

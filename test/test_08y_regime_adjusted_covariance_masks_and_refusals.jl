@@ -193,7 +193,7 @@ end
     @test_throws DomainError cov(negative, X)
 
     # Each target states how many active assets its statistic needs.
-    @test PO.min_active_assets(PO.MahalanobisTarget()) == 2
+    @test PO.min_active_assets(PO.MahalanobisTarget()) == 1
     @test PO.min_active_assets(PO.DiagonalTarget()) == 1
     @test PO.min_active_assets(PO.PortfolioTarget()) == 1
 end

@@ -16,8 +16,8 @@ const SEPARATE = 2.0^(-1 / 80)
 function estimator(; kwargs...)
     return RegimeAdjustedExpWeightedCovariance(; centring = PreCentred(),
                                                regime_mult_bounds = nothing,
-                                               regime_target = MahalanobisTarget(),
-                                               kwargs...)
+                                               (; regime_target = MahalanobisTarget(),
+                                                kwargs...)...)
 end
 state(ce, X; kwargs...) = partial_fit!(ce, X; kwargs...).cache
 multiplier(ce, X) = PO.regime_multiplier(ce.regime_method, state(ce, X).regime_state)
@@ -132,14 +132,18 @@ end
     end
 end
 
-@testset "a block of one direction takes no regime update" begin
-    # The target needs two directions, and two equal columns hold one.
-    X = [G[:, 1] 2 .* G[:, 1]]
-    for debias in (ExactDebias(), nothing)
-        s = state(estimator(; debias), X)
-        @test iszero(s.n_regime_obs) && isnothing(s.regime_state)
-        @test cov(estimator(; debias), X) ==
-              cov(estimator(; debias, regime_method = nothing), X)
+@testset "one direction gives the multiplier of the portfolio target (#3261)" begin
+    # The Mahalanobis target needed two assets, so a model of one factor had no multiplier.
+    x = G[:, [1]]
+    for regime_method in METHODS, cor_decay in (nothing, SEPARATE)
+        ce = estimator(; regime_method, cor_decay)
+        m = multiplier(ce, x)
+        @test isapprox(m,
+                       multiplier(estimator(; regime_method, cor_decay,
+                                            regime_target = PortfolioTarget()), x);
+                       rtol = 1e-8)
+        # Two proportional columns hold one direction.
+        isnothing(cor_decay) && @test isapprox(multiplier(ce, [x 2 .* x]), m; rtol = 1e-10)
     end
 end
 

@@ -106,7 +106,8 @@ Scores an observation by its squared Mahalanobis distance against the covariance
 
 The distance reads every eigen-direction of the block of the scored assets, so the target
 calibrates the whole covariance structure. A direction with a small estimated variance takes as
-much weight as the market direction. The target needs two scored assets.
+much weight as the market direction. Over one scored asset the statistic is the one of
+[`PortfolioTarget`](@ref).
 
 The squared distance is the ``\\lVert \\boldsymbol{u}_{t} \\rVert^{2}`` of the Short-Term
 Volatility Updating of [paleologo2025](@cite), with
@@ -180,7 +181,7 @@ Every set of independent assets gives the same statistic on the path with one de
 separate correlation path two sets give different multipliers. At half-lives of 40 and 80, the
 difference is about 0.2 % on average, and up to 3 % at one observation.
 
-A block of one direction takes no update. Where the combination stops, the first observation with
+Where the combination stops, the first observation with
 the new direction takes no update under a debias rule. The observations after it read a direction
 with a short history, so their statistics are large. `regime_mult_bounds` then limits the multiplier.
 
@@ -277,27 +278,6 @@ function MahalanobisTarget(; recursion::AbstractLevelRecursion = MeanLevelRecurs
                            indefinite::AbstractIndefiniteBlockRule = ScoreIndefiniteBlock(),
                            tries::Integer = 3, step::Number = 10)::MahalanobisTarget
     return MahalanobisTarget(recursion, indefinite, tries, step)
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Returns the smallest count of scored assets at which the Mahalanobis target gives a statistic.
-
-# Arguments
-
-  - `::MahalanobisTarget`: Mahalanobis regime-adjustment target (unused).
-
-# Returns
-
-  - `2::Int`: The target needs two scored assets.
-
-# Related
-
-  - [`MahalanobisTarget`](@ref)
-  - [`AbstractRegimeAdjustedTarget`](@ref)
-"""
-function min_active_assets(::MahalanobisTarget)
-    return 2
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1217,7 +1197,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 Computes the squared Mahalanobis distance of one observation against the covariance block.
 
 The target reads every eigen-direction of the block, so it calibrates the whole covariance
-structure. It needs two active assets, which [`min_active_assets`](@ref) states.
+structure.
 
 # Arguments
 

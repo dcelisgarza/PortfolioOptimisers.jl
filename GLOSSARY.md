@@ -707,7 +707,7 @@ The priors differ on two structural axes. A **low-order** prior holds the mean a
 
 - **EmpiricalPrior**: moments computed directly from returns.
 - **FactorPrior** / **HighOrderFactorPriorEstimator**: moments reconstructed through a factor model.
-- **CrossSectionalFactorPrior**: moments reconstructed through a factor model whose Factor Exposures are built from an Asset Panel and fitted by a Cross-Sectional Regression.
+- **CrossSectionalFactorPrior**: moments reconstructed through a factor model whose Factor Exposures are built from an Asset Panel and fitted by a Cross-Sectional Regression. The covariance of its default factor prior is regime-adjusted under `MahalanobisTarget()`, so its multiplier does not depend on the member that a constrained Factor Family drops.
 - **HighOrderPriorEstimator**: empirical high-order prior.
 - **Black-Litterman family**: blends market-equilibrium priors with investor views. The members are `BlackLittermanPrior`, `BayesianBlackLittermanPrior`, `FactorBlackLittermanPrior` and `AugmentedBlackLittermanPrior`, and `BlackLittermanViews` is the container of the views.
   - **Constant View Rule** (`AbstractConstantViewRule`, the field `constant`, and the fields `a_constant` and `f_constant` of `AugmentedBlackLittermanPrior`): the rule for a view that reads several constants, such as `cash1 - cash2 == 0.001`. The posterior is the limit as the variances of the constants go to zero, and it depends on their ratio, which the data do not give. `EqualVarianceConstants`, the default, makes them equal. `VarianceRatioConstants` takes a ratio for each constant. A view on one constant alone has one limit and reads no rule. *Avoid*: "constant variance rule", which names a variance that does not change with time.
