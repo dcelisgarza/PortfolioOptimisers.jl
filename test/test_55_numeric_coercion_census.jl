@@ -136,6 +136,8 @@
       - `panel_read_eltype` reads the integer codes of a `CategoricalPanelField`, which a
         read can fill with a fraction.
       - A feature distance averages the integer count of a metric such as `Hamming`.
+      - A forecast can be an integer score. The bound of a flat cross-section of a forecast
+        book reads the precision of the forecast type (#3096).
       - A graph traversal reads a `Bool` or integer connection matrix, and its distances
         must hold `Inf`.
       - `dependency_exposure` takes bare weights from the user, and a row with no graph in
@@ -153,7 +155,8 @@
                  "src/03_InputData/10_ReturnsResult.jl" => 5,
                  "src/03_InputData/20_PanelFieldValues.jl" => 1,
                  "src/05_Moments/09_Histogram.jl" => 3,
-                 "src/06_Distance/05_FeatureDistance.jl" => 1,
+                 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/10_ForecastPortfolios.jl" =>
+                     1, "src/06_Distance/05_FeatureDistance.jl" => 1,
                  "src/06_Distance/06_FeatureDistanceActiveRows.jl" => 2,
                  "src/08_Phylogeny/06_DBHT/03_GraphTraversal.jl" => 1,
                  "src/24_Report/08_DependencyExposureMethods.jl" => 2)

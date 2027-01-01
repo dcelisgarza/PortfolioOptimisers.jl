@@ -384,7 +384,8 @@ $(DocStringExtensions.FIELDS)
 
     ConcentrationRadius(;
         confidence::Number = 0.95,
-        scale::Option{<:Number} = nothing
+        scale::Option{<:Number} = nothing,
+        constant::AbstractConstantSeriesRule = PriceRatioRoundOff()
     ) -> ConcentrationRadius
 
 Keywords correspond to the fields of the struct. The default `confidence` is `0.95`. The default `scale` is `nothing`, which reads the average per-asset dispersion from the sample. The series of that dispersion is not a field of the rule. It reaches the rule in the [`CalibrationContext`](@ref) of the site.
@@ -418,14 +419,21 @@ Keywords correspond to the fields of the struct. The default `confidence` is `0.
     $(field_dict[:cal_scale])
     """
     scale
-    function ConcentrationRadius(confidence::Number, scale::Option{<:Number})
+    """
+    $(field_dict[:constant_series])
+    """
+    constant
+    function ConcentrationRadius(confidence::Number, scale::Option{<:Number},
+                                 constant::AbstractConstantSeriesRule)
         assert_unit_interval(confidence, :confidence)
         assert_nonempty_gt0_finite_val(scale, :scale)
-        return new{typeof(confidence), typeof(scale)}(confidence, scale)
+        return new{typeof(confidence), typeof(scale), typeof(constant)}(confidence, scale,
+                                                                        constant)
     end
 end
-function ConcentrationRadius(; confidence::Number = 0.95, scale::Option{<:Number} = nothing)
-    return ConcentrationRadius(confidence, scale)
+function ConcentrationRadius(; confidence::Number = 0.95, scale::Option{<:Number} = nothing,
+                             constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
+    return ConcentrationRadius(confidence, scale, constant)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -487,7 +495,7 @@ Where:
 """
 function (alg::ConcentrationRadius)(::Symbol, pr::AbstractPriorResult, w, ::Any,
                                     ctx::CalibrationContext)
-    N, scale = moving_radius_scale(alg.scale, ctx.series, pr)
+    N, scale = moving_radius_scale(alg.scale, ctx.series, pr; constant = alg.constant)
     T = isnothing(ctx.n) ? effective_sample_size(pr, w) : ctx.n
     q = Distributions.cquantile(Distributions.Chisq(N),
                                 one(alg.confidence) - alg.confidence)
@@ -627,7 +635,8 @@ $(DocStringExtensions.FIELDS)
 
     DimensionalRateRadius(;
         confidence::Number = 0.95,
-        scale::Option{<:Number} = nothing
+        scale::Option{<:Number} = nothing,
+        constant::AbstractConstantSeriesRule = PriceRatioRoundOff()
     ) -> DimensionalRateRadius
 
 Keywords correspond to the fields of the struct. The default `confidence` is `0.95`. The default `scale` is `nothing`, which reads the average per-asset dispersion from the sample. The series of that dispersion is not a field of the rule. It reaches the rule in the [`CalibrationContext`](@ref) of the site.
@@ -661,15 +670,22 @@ Keywords correspond to the fields of the struct. The default `confidence` is `0.
     $(field_dict[:cal_dim_scale])
     """
     scale
-    function DimensionalRateRadius(confidence::Number, scale::Option{<:Number})
+    """
+    $(field_dict[:constant_series])
+    """
+    constant
+    function DimensionalRateRadius(confidence::Number, scale::Option{<:Number},
+                                   constant::AbstractConstantSeriesRule)
         assert_unit_interval(confidence, :confidence)
         assert_nonempty_gt0_finite_val(scale, :scale)
-        return new{typeof(confidence), typeof(scale)}(confidence, scale)
+        return new{typeof(confidence), typeof(scale), typeof(constant)}(confidence, scale,
+                                                                        constant)
     end
 end
 function DimensionalRateRadius(; confidence::Number = 0.95,
-                               scale::Option{<:Number} = nothing)
-    return DimensionalRateRadius(confidence, scale)
+                               scale::Option{<:Number} = nothing,
+                               constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
+    return DimensionalRateRadius(confidence, scale, constant)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -734,7 +750,7 @@ The first equation is Equation 8 of [drcvar](@cite) with ``c_{1} = c_{2} = 1`` a
 """
 function (alg::DimensionalRateRadius)(::Symbol, pr::AbstractPriorResult, w, ::Any,
                                       ctx::CalibrationContext)
-    N, scale = moving_radius_scale(alg.scale, ctx.series, pr)
+    N, scale = moving_radius_scale(alg.scale, ctx.series, pr; constant = alg.constant)
     T = isnothing(ctx.n) ? effective_sample_size(pr, w) : ctx.n
     return scale * (log(inv(one(alg.confidence) - alg.confidence)) / T)^inv(max(N, 2))
 end
@@ -776,7 +792,8 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     DualNormRadius(;
-        confidence::Number = 0.95
+        confidence::Number = 0.95,
+        constant::AbstractConstantSeriesRule = PriceRatioRoundOff()
     ) -> DualNormRadius
 
 Keywords correspond to the fields of the struct. The default `confidence` is `0.95`. The norm order and the series are not fields of the rule. Both reach the rule in the [`CalibrationContext`](@ref) of the site.
@@ -805,13 +822,18 @@ Keywords correspond to the fields of the struct. The default `confidence` is `0.
     `confidence`: Confidence level per coordinate of the normal quantile that multiplies the error scale. The rule does not correct it for the number of assets, so the ∞-norm case reads a level over one coordinate and not over the vector.
     """
     confidence
-    function DualNormRadius(confidence::Number)
+    """
+    $(field_dict[:constant_series])
+    """
+    constant
+    function DualNormRadius(confidence::Number, constant::AbstractConstantSeriesRule)
         assert_unit_interval(confidence, :confidence)
-        return new{typeof(confidence)}(confidence)
+        return new{typeof(confidence), typeof(constant)}(confidence, constant)
     end
 end
-function DualNormRadius(; confidence::Number = 0.95)
-    return DualNormRadius(confidence)
+function DualNormRadius(; confidence::Number = 0.95,
+                        constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
+    return DualNormRadius(confidence, constant)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -890,7 +912,7 @@ The two ends of a Range measure have one ground metric, so a rule on both ends r
 function (alg::DualNormRadius)(key::Symbol, pr::AbstractPriorResult, w, ::Any,
                                ctx::CalibrationContext)
     T = isnothing(ctx.n) ? effective_sample_size(pr, w) : ctx.n
-    e = calibration_series_dispersion(ctx.series, pr) ./ sqrt(T)
+    e = calibration_series_dispersion(ctx.series, pr; constant = alg.constant) ./ sqrt(T)
     # The field has no declared type, and `Real` leaves the method of the distribution alone.
     z = Distributions.quantile(Distributions.Normal(), alg.confidence::Real)
     return z * dual_norm_radius_scale(key, ctx.p, e)

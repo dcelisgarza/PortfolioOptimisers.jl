@@ -3,7 +3,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Measures the risk of `num` divided by the risk of `den`, for a hierarchical optimiser.
 
-`num` is the numerator and `den` is the denominator. Both sides are optimisation risk measures, so a hierarchical optimiser can use the ratio as its risk. `settings.scale` weights the ratio in a vector of measures, and the `scale` of `num` and of `den` does not act. The ratio follows IEEE division: a denominator of zero gives `Inf` or `-Inf`, and `0 / 0` gives `NaN`. [`bigger_is_better`](@ref) of the ratio is that of `num`. The ratio is homogeneous of the degree of `num` minus the degree of `den`. When the two degrees are equal, the contributions of [`risk_contribution`](@ref) sum to zero and not to the ratio.
+`num` is the numerator and `den` is the denominator. Both sides are optimisation risk measures, so a hierarchical optimiser can use the ratio as its risk. `settings.scale` weights the ratio in a vector of measures, and the `scale` of `num` and of `den` does not act. A risk that is only the round-off of the returns is zero, as `constant` decides through [`risk_ratio`](@ref). The ratio then follows IEEE division: a denominator of zero gives `Inf` or `-Inf`, and `0 / 0` gives `NaN`. [`bigger_is_better`](@ref) of the ratio is that of `num`. The ratio is homogeneous of the degree of `num` minus the degree of `den`. When the two degrees are equal, the contributions of [`risk_contribution`](@ref) sum to zero and not to the ratio.
 
 # Mathematical definition
 
@@ -29,7 +29,8 @@ $(DocStringExtensions.FIELDS)
     RiskRatio(;
         settings::HierarchicalRiskMeasureSettings = HierarchicalRiskMeasureSettings(),
         num::AbstractOptimisationRiskMeasure = Variance(),
-        den::AbstractOptimisationRiskMeasure = ConditionalValueatRisk()
+        den::AbstractOptimisationRiskMeasure = ConditionalValueatRisk(),
+        constant::AbstractConstantSeriesRule = PriceRatioRoundOff()
     ) -> RiskRatio
 
 Keywords correspond to the struct's fields.
@@ -74,6 +75,7 @@ RiskRatio
            │            │     rke ┴ Bool: true
            │      alpha ┼ Float64: 0.05
            │          w ┴ nothing
+  constant ┴ PriceRatioRoundOff()
 ```
 
 On a returns path whose Range is 0.625 and whose worst realisation is 0.25, the ratio is 2.5.
@@ -104,17 +106,25 @@ julia> RiskRatio(; num = Range(), den = WorstRealisation())([0.125, -0.25, 0.062
     $(field_dict[:r2])
     """
     @fprop @vprop den
+    """
+    $(field_dict[:constant_series])
+    """
+    constant
     function RiskRatio(settings::HierarchicalRiskMeasureSettings,
                        num::AbstractOptimisationRiskMeasure,
-                       den::AbstractOptimisationRiskMeasure)
-        return new{typeof(settings), typeof(num), typeof(den)}(settings, num, den)
+                       den::AbstractOptimisationRiskMeasure,
+                       constant::AbstractConstantSeriesRule)
+        return new{typeof(settings), typeof(num), typeof(den), typeof(constant)}(settings,
+                                                                                 num, den,
+                                                                                 constant)
     end
 end
 function RiskRatio(;
                    settings::HierarchicalRiskMeasureSettings = HierarchicalRiskMeasureSettings(),
                    num::AbstractOptimisationRiskMeasure = Variance(),
-                   den::AbstractOptimisationRiskMeasure = ConditionalValueatRisk())::RiskRatio
-    return RiskRatio(settings, num, den)
+                   den::AbstractOptimisationRiskMeasure = ConditionalValueatRisk(),
+                   constant::AbstractConstantSeriesRule = PriceRatioRoundOff())::RiskRatio
+    return RiskRatio(settings, num, den, constant)
 end
 # Deferrable slots — see `deferred_slots`. The two measures carry their own, so both the check
 # and the derived recursion in `resolve_deferred_quantities` reach them through the children.
@@ -124,7 +134,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Measures the risk of `num` divided by the risk of `den`, for analysis and for scoring.
 
-No optimiser takes the ratio as an objective or as a constraint, so each side can be any base risk measure, such as [`MeanReturn`](@ref), or a vector of them. `num` is the numerator and `den` is the denominator. The ratio follows IEEE division: a denominator of zero gives `Inf` or `-Inf`, and `0 / 0` gives `NaN`.
+No optimiser takes the ratio as an objective or as a constraint, so each side can be any base risk measure, such as [`MeanReturn`](@ref), or a vector of them. `num` is the numerator and `den` is the denominator. A risk that is only the round-off of the returns is zero, as `constant` decides through [`risk_ratio`](@ref). The ratio then follows IEEE division: a denominator of zero gives `Inf` or `-Inf`, and `0 / 0` gives `NaN`.
 
 [`bigger_is_better`](@ref) of the ratio is that of `num`, so a return over a risk is better when it is larger, and a risk over a return is better when it is smaller. A vector `num` must agree on its polarity. The ratio is homogeneous of the degree of `num` minus the degree of `den` when each side has one degree. When the two degrees are equal, the contributions of [`risk_contribution`](@ref) sum to zero and not to the ratio.
 
@@ -155,7 +165,8 @@ $(DocStringExtensions.FIELDS)
         num::BaseRM_VecBaseRM = Variance(),
         num_sca::Option{<:AbstractScalariser} = nothing,
         den::BaseRM_VecBaseRM = ConditionalValueatRisk(),
-        den_sca::Option{<:AbstractScalariser} = nothing
+        den_sca::Option{<:AbstractScalariser} = nothing,
+        constant::AbstractConstantSeriesRule = PriceRatioRoundOff()
     ) -> NonOptimisationRiskRatio
 
 Keywords correspond to the struct's fields.
@@ -216,7 +227,8 @@ NonOptimisationRiskRatio
            │            │     rke ┴ Bool: true
            │      alpha ┼ Float64: 0.05
            │          w ┴ nothing
-   den_sca ┴ nothing
+   den_sca ┼ nothing
+  constant ┴ PriceRatioRoundOff()
 ```
 
 # Related
@@ -247,11 +259,16 @@ NonOptimisationRiskRatio
     $(field_dict[:sca_r2])
     """
     den_sca
+    """
+    $(field_dict[:constant_series])
+    """
+    constant
     function NonOptimisationRiskRatio(settings::HierarchicalRiskMeasureSettings,
                                       num::BaseRM_VecBaseRM,
                                       num_sca::Option{<:AbstractScalariser},
                                       den::BaseRM_VecBaseRM,
-                                      den_sca::Option{<:AbstractScalariser})
+                                      den_sca::Option{<:AbstractScalariser},
+                                      constant::AbstractConstantSeriesRule)
         if isa(num, VecBaseRM)
             @argcheck(!isempty(num), IsEmptyError("num cannot be empty"))
         end
@@ -259,7 +276,8 @@ NonOptimisationRiskRatio
             @argcheck(!isempty(den), IsEmptyError("den cannot be empty"))
         end
         return new{typeof(settings), typeof(num), typeof(num_sca), typeof(den),
-                   typeof(den_sca)}(settings, num, num_sca, den, den_sca)
+                   typeof(den_sca), typeof(constant)}(settings, num, num_sca, den, den_sca,
+                                                      constant)
     end
 end
 function NonOptimisationRiskRatio(;
@@ -267,8 +285,9 @@ function NonOptimisationRiskRatio(;
                                   num::BaseRM_VecBaseRM = Variance(),
                                   num_sca::Option{<:AbstractScalariser} = nothing,
                                   den::BaseRM_VecBaseRM = ConditionalValueatRisk(),
-                                  den_sca::Option{<:AbstractScalariser} = nothing)::NonOptimisationRiskRatio
-    return NonOptimisationRiskRatio(settings, num, num_sca, den, den_sca)
+                                  den_sca::Option{<:AbstractScalariser} = nothing,
+                                  constant::AbstractConstantSeriesRule = PriceRatioRoundOff())::NonOptimisationRiskRatio
+    return NonOptimisationRiskRatio(settings, num, num_sca, den, den_sca, constant)
 end
 # Deferrable slots — see `deferred_slots`. Each side is one measure or a vector of them, and
 # the derived recursion resolves a vector element by element.
@@ -402,11 +421,13 @@ end
 # `RkRatioRM` splits for the same reason its `expected_risk` methods do: `RiskRatio` has no
 # `num_sca`/`den_sca` to name.
 function (r::RiskRatio)(x::VecNum)
-    return expected_risk_from_returns(r.num, x) / expected_risk_from_returns(r.den, x)
+    return risk_ratio(r, expected_risk_from_returns(r.num, x),
+                      expected_risk_from_returns(r.den, x), one(eltype(x)), length(x))
 end
 function (r::NonOptimisationRiskRatio)(x::VecNum)
-    return expected_risk_from_returns(r.num_sca, r.num, x) /
-           expected_risk_from_returns(r.den_sca, r.den, x)
+    return risk_ratio(r, expected_risk_from_returns(r.num_sca, r.num, x),
+                      expected_risk_from_returns(r.den_sca, r.den, x), one(eltype(x)),
+                      length(x))
 end
 
 export RiskRatio, NonOptimisationRiskRatio

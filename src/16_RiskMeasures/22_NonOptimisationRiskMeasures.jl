@@ -135,7 +135,7 @@ Measures the mean portfolio return in excess of a risk-free rate, per unit of ri
 
 The numerator is the mean of [`MeanReturn`](@ref) `ret` less the risk-free rate `rf`, and the denominator is the risk of `r`. With a [`StandardDeviation`](@ref) in `r` and the arithmetic mean in `ret`, the ratio is the reward-to-variability ratio of [sharpe1966](@cite), the Sharpe ratio. Another risk measure in `r` gives a generalisation of that ratio.
 
-A larger ratio is better, so [`bigger_is_better`](@ref) returns `true`. The ratio is an [`AbstractNonOptimisationRiskMeasure`](@ref), because it is not a risk, and the type bound of every optimiser refuses it. The objective [`MaximumRatio`](@ref) of a `JuMP` optimiser maximises a ratio of this kind. The quotient follows IEEE division. A zero risk gives `Inf` for a positive numerator, `NaN` for a zero numerator and `-Inf` for a negative numerator. [`needs_previous_weights`](@ref) answers as `r` does.
+A larger ratio is better, so [`bigger_is_better`](@ref) returns `true`. The ratio is an [`AbstractNonOptimisationRiskMeasure`](@ref), because it is not a risk, and the type bound of every optimiser refuses it. The objective [`MaximumRatio`](@ref) of a `JuMP` optimiser maximises a ratio of this kind. A risk that is only the round-off of the returns is zero, as `constant` decides through [`return_risk_ratio`](@ref). The quotient follows IEEE division. A zero risk gives `Inf` for a positive numerator, `NaN` for a zero numerator and `-Inf` for a negative numerator. [`needs_previous_weights`](@ref) answers as `r` does.
 
 # Mathematical definition
 
@@ -164,7 +164,8 @@ $(DocStringExtensions.FIELDS)
         ret::MeanReturn = MeanReturn(),
         r::BaseRM_VecBaseRM = ConditionalValueatRisk(),
         sca::Option{<:AbstractScalariser} = nothing,
-        rf::Number = 0.0
+        rf::Number = 0.0,
+        constant::AbstractConstantSeriesRule = PriceRatioRoundOff()
     ) -> MeanReturnRiskRatio
 
 Keywords correspond to the struct's fields.
@@ -215,7 +216,8 @@ MeanReturnRiskRatio
            │      alpha ┼ Float64: 0.05
            │          w ┴ nothing
        sca ┼ nothing
-        rf ┴ Float64: 0.0
+        rf ┼ Float64: 0.0
+  constant ┴ PriceRatioRoundOff()
 ```
 
 # Related
@@ -251,27 +253,28 @@ MeanReturnRiskRatio
     $(field_dict[:rf])
     """
     rf
+    """
+    $(field_dict[:constant_series])
+    """
+    constant
     function MeanReturnRiskRatio(settings::HierarchicalRiskMeasureSettings, ret::MeanReturn,
                                  r::BaseRM_VecBaseRM, sca::Option{<:AbstractScalariser},
-                                 rf::Number)
+                                 rf::Number, constant::AbstractConstantSeriesRule)
         if isa(r, VecBaseRM)
             @argcheck(!isempty(r), IsEmptyError("r cannot be empty"))
         end
         @argcheck(isfinite(rf), IsNonFiniteError("rf must be finite, got $rf"))
-        return new{typeof(settings), typeof(ret), typeof(r), typeof(sca), typeof(rf)}(settings,
-                                                                                      ret,
-                                                                                      r,
-                                                                                      sca,
-                                                                                      rf)
+        return new{typeof(settings), typeof(ret), typeof(r), typeof(sca), typeof(rf),
+                   typeof(constant)}(settings, ret, r, sca, rf, constant)
     end
 end
 function MeanReturnRiskRatio(;
                              settings::HierarchicalRiskMeasureSettings = HierarchicalRiskMeasureSettings(),
                              ret::MeanReturn = MeanReturn(),
                              r::BaseRM_VecBaseRM = ConditionalValueatRisk(),
-                             sca::Option{<:AbstractScalariser} = nothing,
-                             rf::Number = 0.0)::MeanReturnRiskRatio
-    return MeanReturnRiskRatio(settings, ret, r, sca, rf)
+                             sca::Option{<:AbstractScalariser} = nothing, rf::Number = 0.0,
+                             constant::AbstractConstantSeriesRule = PriceRatioRoundOff())::MeanReturnRiskRatio
+    return MeanReturnRiskRatio(settings, ret, r, sca, rf, constant)
 end
 # Deferrable slots — see `deferred_slots`. `ret` is bounded to `MeanReturn`, which defers
 # nothing, so only the risk side is declared.
@@ -338,8 +341,9 @@ end
 # `expected_risk` does. `r` routes through `expected_risk_from_returns`, because the field may
 # hold a vector of measures, which is not callable.
 function (r::MeanReturnRiskRatio)(x::VecNum)
-    return (expected_risk_from_returns(r.ret, x) - r.rf) /
-           expected_risk_from_returns(r.sca, r.r, x)
+    return return_risk_ratio(r.constant, r.sca, r.r, expected_risk_from_returns(r.ret, x),
+                             r.rf, expected_risk_from_returns(r.sca, r.r, x),
+                             one(eltype(x)), length(x))
 end
 """
 $(DocStringExtensions.TYPEDEF)

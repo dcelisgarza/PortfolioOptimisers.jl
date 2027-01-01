@@ -561,7 +561,8 @@ function forecast_summary_row(fe::ForecastEvaluationResult, w::Option{<:MatNum},
                               bins::Integer, mt::AbstractMeanTestEstimator;
                               constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     ic = forecast_ic_summary(forecast_ic(fe, w); lags = forecast_ic_lags(fe),
-                             window = forecast_ic_window(fe), mt = mt)
+                             window = forecast_ic_window(fe), mt = mt,
+                             assets = size(fe.alpha, 2))
     rk = forecast_portfolio(fe; book = :rank, constant = constant)
     zs = forecast_portfolio(fe; book = :zscore, constant = constant)
     cb = forecast_calibration(fe, w; bins = bins)

@@ -19,6 +19,7 @@ forecast_path_span
 forecast_overlap_factor
 forecast_book_summary
 forecast_cross_section!
+forecast_cross_section_mean
 forecast_centred_weights!
 forecast_portfolio_weights
 forecast_tail_spread

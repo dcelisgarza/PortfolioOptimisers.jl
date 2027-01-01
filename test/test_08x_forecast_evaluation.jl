@@ -120,9 +120,9 @@ include(joinpath(@__DIR__, "forecast_evaluation_fixture.jl"))
 # A rule of the user that calls every series constant, so a figure that keeps its volatility did
 # not receive the rule.
 struct EverySpreadConstant <: PortfolioOptimisers.AbstractConstantSeriesRule end
-function PortfolioOptimisers.is_round_off_spread(::EverySpreadConstant, ::Number, ::Number,
-                                                 ::Number, ::Integer)
-    return true
+function PortfolioOptimisers.round_off_bound(::EverySpreadConstant, a::Number, ::Number,
+                                             ::Integer)
+    return typemax(a)
 end
 # The four fields of a `MeanTestResult`, in their order, for a test that reads them all.
 mean_test_values(r) = (r.t_stat, r.p_value, r.mean_ci_lb, r.mean_ci_ub)
@@ -5239,17 +5239,14 @@ end
         # The mean of equal values rounds off them at 3, 5, 6 and 7 assets, so a centring
         # that trusts it writes a short book of 200 % gross instead of a zero row. Under the
         # default tie rule, the ranks of a flat cross-section are equal too. Under
-        # `:ordinal`, they follow the asset axis, so the rank kind holds a book.
+        # `:ordinal`, they follow the asset axis, so only the forecast tells that there is no
+        # order.
         for na in 1:7, v in (0.1, 0.3, 0.7, 1 / 3, 0.123456789, -0.2, 2.2),
             kind in (:rank, :zscore), tr in (:average, :ordinal)
 
             a = fill(v, 1, na)
             wf = PO.forecast_portfolio_weights(a, [1], kind, tr)
-            @test if kind === :rank && tr === :ordinal && na > 1
-                isapprox(sum(abs, wf), 2)
-            else
-                all(iszero, wf)
-            end
+            @test all(iszero, wf)
         end
         @test all(iszero,
                   PO.forecast_portfolio_weights(fill(0.1, 1, 3), [1], :zscore, :average))

@@ -658,7 +658,7 @@ Where:
   - ``\\bar{\\rho}``: Threshold, the `rho` field.
   - $(math_dict[:t_period])
 
-A window with no variation correlates at zero, as [li2011corn](@cite) sets it. So it matches at a threshold of zero or less, and at no positive threshold.
+A window with no variation correlates at zero, as [li2011corn](@cite) sets it. The rule `constant` decides which window has only the round-off of its price relatives. So it matches at a threshold of zero or less, and at no positive threshold.
 
 # Fields
 
@@ -666,7 +666,11 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    CorrelationMatch(; window::Integer = 5, rho::Real = 0.1) -> CorrelationMatch
+    CorrelationMatch(;
+        window::Integer = 5,
+        rho::Real = 0.1,
+        constant::AbstractConstantSeriesRule = PriceRatioRoundOff()
+    ) -> CorrelationMatch
 
 Keywords correspond to the struct's fields.
 
@@ -680,8 +684,9 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> CorrelationMatch()
 CorrelationMatch
-  window ┼ Int64: 5
-     rho ┴ Float64: 0.1
+    window ┼ Int64: 5
+       rho ┼ Float64: 0.1
+  constant ┴ PriceRatioRoundOff()
 ```
 
 # Related
@@ -705,22 +710,30 @@ CorrelationMatch
     The correlation threshold a candidate window must reach.
     """
     rho
-    function CorrelationMatch(window::Integer, rho::Real)
+    """
+    $(field_dict[:constant_series])
+    """
+    constant
+    function CorrelationMatch(window::Integer, rho::Real,
+                              constant::AbstractConstantSeriesRule)
         assert_pattern_window(window)
         @argcheck(-one(rho) <= rho <= one(rho), DomainError(rho, "rho must lie in [-1, 1]"))
-        return new{typeof(window), typeof(rho)}(window, rho)
+        return new{typeof(window), typeof(rho), typeof(constant)}(window, rho, constant)
     end
 end
-function CorrelationMatch(; window::Integer = 5, rho::Real = 0.1)::CorrelationMatch
-    return CorrelationMatch(window, rho)
+function CorrelationMatch(; window::Integer = 5, rho::Real = 0.1,
+                          constant::AbstractConstantSeriesRule = PriceRatioRoundOff())::CorrelationMatch
+    return CorrelationMatch(window, rho, constant)
 end
 function matched_rows(sel::CorrelationMatch, ::AbstractMatrix, cands::AbstractVector,
                       latest::AbstractVector)
+    # A window with no variation has no correlation, and the paper sets it to zero. The prices
+    # of cash round, so the test reads the values and not the correlation.
+    flat(x) = constant_to_round_off(x, one(eltype(x)); constant = sel.constant)
+    none = flat(latest)
     return findall(cands) do c
-        # A window with no variation has no correlation, and the paper sets it to zero. The
-        # mean of a constant can round, so the test reads the values too.
         r = Statistics.cor(c, latest)
-        return ifelse(isnan(r) || allequal(c) || allequal(latest), zero(r), r) >= sel.rho
+        return ifelse(none || isnan(r) || flat(c), zero(r), r) >= sel.rho
     end
 end
 """

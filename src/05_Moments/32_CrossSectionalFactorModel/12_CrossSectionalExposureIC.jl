@@ -332,10 +332,12 @@ function port_opt_view(s::ExposureInformationCoefficientSummaryResult, i,
 end
 """
     exposure_ic_summary(ic::MatNum; lags::Integer = 0, window::Real = lags + 1,
-                        mt::AbstractMeanTestEstimator = WildBootstrapMeanTest()) -> ExposureInformationCoefficientSummaryResult
+                        mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
+                        assets::Integer = 0) -> ExposureInformationCoefficientSummaryResult
     exposure_ic_summary(ic::FactorDiagnosticResult; lags::Integer = 0,
                         window::Real = lags + 1,
-                        mt::AbstractMeanTestEstimator = WildBootstrapMeanTest()) -> ExposureInformationCoefficientSummaryResult
+                        mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
+                        assets::Integer = 0) -> ExposureInformationCoefficientSummaryResult
     exposure_ic_summary(csfm::CrossSectionalFactorModel,
                         rd::Option{<:ReturnsResult} = nothing; horizon::Integer = 1,
                         rank::Bool = true, reduced::Bool = false,
@@ -377,6 +379,7 @@ Where:
   - `lags`: Number of rows on each side of a given row whose windows overlap it. It is one less than the number of rows a forward window spans, `horizon - 1` for a series scored at every observation.
   - `window`: Number of rows that one forward window spans, `lags + 1` by default.
   - `mt`: The Mean Test of the t-statistic, the p-value and the interval.
+  - $(arg_dict[:ic_assets]) The block method states it from the exposure history.
   - `csfm`: A cross-sectional factor model block.
   - $(arg_dict[:cs_ic_rd]) [`exposure_ic`](@ref) states how each form reads the returns.
   - `horizon`: Forward window, in observations.
@@ -404,7 +407,8 @@ Where:
   - [`WildBootstrapMeanTest`](@ref)
 """
 function exposure_ic_summary(ic::MatNum; lags::Integer = 0, window::Real = lags + 1,
-                             mt::AbstractMeanTestEstimator = WildBootstrapMeanTest())::ExposureInformationCoefficientSummaryResult
+                             mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
+                             assets::Integer = 0)::ExposureInformationCoefficientSummaryResult
     @argcheck(!isempty(ic), IsEmptyError("ic cannot be empty"))
     resolve_mean_test_window(lags, window)
     P, K = size(ic)
@@ -421,7 +425,7 @@ function exposure_ic_summary(ic::MatNum; lags::Integer = 0, window::Real = lags 
     rng = mean_test_rng(mt)
     for k in 1:K
         m = exposure_ic_factor_summary(ic, k; lags = lags, window = window, mt = mt,
-                                       rng = rng)
+                                       rng = rng, assets = assets)
         mean_ic[k] = m.mean_ic
         std_ic[k] = m.std_ic
         ic_ir[k] = m.ic_ir
@@ -439,11 +443,12 @@ end
     exposure_ic_factor_summary(ic::MatNum, k::Integer; lags::Integer = 0,
                                window::Real = lags + 1,
                                mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
-                               rng = mean_test_rng(mt)) -> InformationCoefficientSummaryResult
+                               rng = mean_test_rng(mt),
+                               assets::Integer = 0) -> InformationCoefficientSummaryResult
 
 Return the eight summary numbers of one factor's information coefficient series.
 
-The mean, the standard deviation and the hit rate read the observations at which the coefficient is finite, so an observation with no coefficient is in no denominator and the three agree on their sample. A series with no finite coefficient has no hit rate. The ratio has no answer where either of its two terms has none, and none where the standard deviation is zero. A series that is constant to round-off has a standard deviation of zero, by [`sample_mean_std`](@ref). The t-statistic, the p-value and the confidence interval of the mean come from the Mean Test `mt`, and they state whether the mean is far enough from zero to believe over the evidence there was.
+The mean, the standard deviation and the hit rate read the observations at which the coefficient is finite, so an observation with no coefficient is in no denominator and the three agree on their sample. A series with no finite coefficient has no hit rate. The ratio has no answer where either of its two terms has none, and none where the standard deviation is zero. A series that is constant to round-off has a standard deviation of zero, and its t-statistic is `NaN`. A coefficient is a quotient of sums over the assets, and each of its terms has a size of up to one. The round-off of a series of coefficients thus has a size of one, and its count is the number of rows plus `assets`, by [`is_round_off_spread`](@ref). The t-statistic, the p-value and the confidence interval of the mean come from the Mean Test `mt`, and they state whether the mean is far enough from zero to believe over the evidence there was.
 
 [`forecast_ic_summary`](@ref) calls this function too, so a coefficient of a factor exposure and a coefficient of a Return Forecast have the same summary.
 
@@ -463,6 +468,7 @@ The test reads the rows at their positions in `ic`. A row whose coefficient is `
   - `window`: Number of rows that one forward window spans, `lags + 1` by default. [`forecast_ic_window`](@ref) derives it exactly from a window and a stride.
   - `mt`: The Mean Test of the t-statistic, the p-value and the interval.
   - `rng`: The generator of the test. A caller that summarises many series resolves it once with [`mean_test_rng`](@ref), so a seeded test is reproducible and the series take different draws.
+  - $(arg_dict[:ic_assets])
 
 # Validation
 
@@ -480,30 +486,44 @@ The test reads the rows at their positions in `ic`. A row whose coefficient is `
   - [`forecast_ic_lags`](@ref)
   - [`mean_test`](@ref)
   - [`sample_mean_std`](@ref)
+  - [`is_round_off_spread`](@ref)
 """
 function exposure_ic_factor_summary(ic::MatNum, k::Integer; lags::Integer = 0,
                                     window::Real = lags + 1,
                                     mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
-                                    rng = mean_test_rng(mt))::InformationCoefficientSummaryResult
+                                    rng = mean_test_rng(mt),
+                                    assets::Integer = 0)::InformationCoefficientSummaryResult
     w = resolve_mean_test_window(lags, window)
     Tm = real(eltype(ic))
     Ts = typeof(sqrt(one(Tm)))
     # A lazy filter: the sums run over the finite rows in place, with no copy of the column.
-    x = Iterators.filter(isfinite, view(ic, :, k))
+    y = view(ic, :, k)
+    x = Iterators.filter(isfinite, y)
     n = count(Returns(true), x)
     m, sd = sample_mean_std(x, zero(Tm), n)
+    if sd > zero(Ts)
+        lo, hi = extrema(x)
+        if is_round_off_spread(max(hi - m, m - lo), one(Tm), n + assets)
+            # The Mean Test knows the size of the series alone, so it reads the mean in place
+            # of each coefficient, and answers as for a constant series.
+            sd = zero(Ts)
+            y = ifelse.(isfinite.(y), m, y)
+        end
+    end
     ir = isfinite(m) && isfinite(sd) && sd > zero(Ts) ? m / sd : Ts(NaN)
-    res = mean_test(mt, view(ic, :, k), w, rng)
+    res = mean_test(mt, y, w, rng)
     return InformationCoefficientSummaryResult(m, sd, ir, res.t_stat, res.p_value,
                                                res.mean_ci_lb, res.mean_ci_ub,
                                                n > 0 ? Tm(count(>(0), x)) / Tm(n) : Tm(NaN))
 end
 function exposure_ic_summary(ic::FactorDiagnosticResult; lags::Integer = 0,
                              window::Real = lags + 1,
-                             mt::AbstractMeanTestEstimator = WildBootstrapMeanTest())::ExposureInformationCoefficientSummaryResult
+                             mt::AbstractMeanTestEstimator = WildBootstrapMeanTest(),
+                             assets::Integer = 0)::ExposureInformationCoefficientSummaryResult
     @argcheck(ndims(ic.X) == 2 && ic.dims == (2,),
               ArgumentError("exposure_ic_summary reads a series `pairs × factors`, whose factor axis is its second dimension. Got size(ic.X) => $(size(ic.X)) and ic.dims => $(ic.dims)"))
-    return rebuild_struct(exposure_ic_summary(ic.X; lags = lags, window = window, mt = mt),
+    return rebuild_struct(exposure_ic_summary(ic.X; lags = lags, window = window, mt = mt,
+                                              assets = assets),
                           (; nf = ic.nf, fam = ic.fam))
 end
 function exposure_ic_summary(csfm::CrossSectionalFactorModel,
@@ -513,7 +533,7 @@ function exposure_ic_summary(csfm::CrossSectionalFactorModel,
                              mt::AbstractMeanTestEstimator = WildBootstrapMeanTest())::ExposureInformationCoefficientSummaryResult
     return exposure_ic_summary(exposure_ic(csfm, rd; horizon = horizon, rank = rank,
                                            reduced = reduced, ties = ties);
-                               lags = horizon - 1, mt = mt)
+                               lags = horizon - 1, mt = mt, assets = size(csfm.Ms, 1))
 end
 """
     exposure_ic_data(csfm::CrossSectionalFactorModel, rd::Nothing, reduced::Bool)

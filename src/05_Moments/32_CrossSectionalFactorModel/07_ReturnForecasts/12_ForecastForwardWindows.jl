@@ -303,7 +303,7 @@ function forecast_window_row(fp::ForecastEvaluationResult, w::Option{<:MatNum},
     end
     ic = forecast_ic_summary(forecast_ic(fp, w; min_count = min_count);
                              lags = forecast_ic_lags(fp), window = forecast_ic_window(fp),
-                             mt = mt)
+                             mt = mt, assets = size(alpha, 2))
     rk = forecast_portfolio(fp; book = :rank, constant = constant)
     zs = forecast_portfolio(fp; book = :zscore, constant = constant)
     c = forecast_coverage(fp, w)

@@ -51,7 +51,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Gives each scored step the same weight, so the mean of a ratio is its plain mean over the steps.
 
-The plain mean is unbiased under a calibrated Gaussian forecast, as every mean with fixed weights is. Its variance is ``2 \\sum_t \\nu_t^{-1} / M^2``, which is at least that of [`DegreesOfFreedomStepWeighting`](@ref), and it has no chi-squared law. The two rules agree when every step has the same horizon and the same active count. The rule reads each step as one observation of the calibration, whatever data the step scored.
+The plain mean is unbiased under a calibrated Gaussian forecast, as every mean with fixed weights is. Its variance is ``2 \\sum_t \\nu_t^{-1} / M^2``, which is at least that of [`DegreesOfFreedomStepWeighting`](@ref), and it has no chi-squared law. The two rules agree when every step has the same horizon and the same count of scored assets. The rule reads each step as one observation of the calibration, whatever data the step scored.
 
 # Constructors
 
@@ -182,15 +182,15 @@ Where:
   - ``m_t``: Mahalanobis ratio of step ``t``.
   - ``\\omega_t``, ``\\omega'_t``: Weight of step ``t`` in the Mahalanobis mean and in the diagonal mean, from [`covariance_step_weights`](@ref) on ``\\nu_t`` and on ``\\nu'_t``.
   - ``\\nu_t``: Degrees of freedom of the Mahalanobis statistic of step ``t`` under a Gaussian null, ``N_t h_t`` for the realised covariance and ``N_t`` for the horizon return.
-  - ``N_t``: Number of active assets at step ``t``.
+  - ``N_t``: Number of scored assets at step ``t``.
   - $(math_dict[:h_step])
   - $(math_dict[:M_steps])
   - ``\\bar{d}``: Diagonal ratio over the walk-forward.
-  - ``\\bar{d}_t``: Mean of the diagonal ratio over the active assets of step ``t``.
+  - ``\\bar{d}_t``: Mean of the diagonal ratio over the assets of step ``t`` that have one.
   - ``\\nu'_t``: Degrees of freedom of the ratio of one asset at step ``t`` under a Gaussian null, ``h_t`` for the realised covariance and ``1`` for the horizon return.
   - $(math_dict[:z_band])
   - ``B``: Bias statistic of a test portfolio, the sample standard deviation of its standardised returns.
-  - ``b_t``: Standardised return of the test portfolio at step ``t``. ``B`` reads the steps at which the portfolio holds an active asset, and ``M`` counts those steps there.
+  - ``b_t``: Standardised return of the test portfolio at step ``t``. ``B`` reads the steps at which the portfolio has a reading, and ``M`` counts those steps there.
   - ``\\bar{b}``: Mean of the standardised returns of the test portfolio.
   - ``e_q``: Exceedance rate at level ``q``, the share of steps whose Mahalanobis statistic exceeds the chi-squared quantile of that level.
   - ``\\chi^2_{\\nu}(q)``: Quantile at level ``q`` of the chi-squared distribution with ``\\nu`` degrees of freedom.
@@ -272,11 +272,11 @@ Arguments correspond to the struct's fields, in the order they are declared. [`c
     """
     mahalanobis_band_ub
     """
-    Diagonal ratio over the walk-forward, the mean over the steps of the per-step mean over the active assets, weighted by `step_weighting`. One entry per evaluation. The target is one.
+    Diagonal ratio over the walk-forward, the mean over the steps of the per-step mean over the assets that have a ratio, weighted by `step_weighting`. One entry per evaluation. The target is one.
     """
     diagonal_mean
     """
-    Median of the per-step diagonal ratio, which is the mean over the active assets of the step. One entry per evaluation.
+    Median of the per-step diagonal ratio, which is the mean over the assets of the step that have a ratio. One entry per evaluation.
     """
     diagonal_median
     """
@@ -296,7 +296,7 @@ Arguments correspond to the struct's fields, in the order they are declared. [`c
     """
     diagonal_band_ub
     """
-    Bias statistic, the median over the test portfolios of the sample standard deviation of the standardised returns of each portfolio. One entry per evaluation. The target is one. Each portfolio reads the steps at which it holds an active asset, and the median reads the portfolios with at least two such steps. It is `NaN` when no portfolio has two, such as in an evaluation with one step.
+    Bias statistic, the median over the test portfolios of the sample standard deviation of the standardised returns of each portfolio. One entry per evaluation. The target is one. Each portfolio reads the steps at which it has a reading, and the median reads the portfolios with at least two such steps. It is `NaN` when no portfolio has two, such as in an evaluation with one step.
     """
     bias_statistic
     """
@@ -324,7 +324,7 @@ Arguments correspond to the struct's fields, in the order they are declared. [`c
     """
     frobenius_mean
     """
-    Median over the test portfolios of the mean portfolio QLIKE loss of each portfolio. One entry per evaluation. Each portfolio reads the steps at which it holds an active asset, and the median reads the portfolios with at least one such step. It is `NaN` when no portfolio has one.
+    Median over the test portfolios of the mean portfolio QLIKE loss of each portfolio. One entry per evaluation. Each portfolio reads the steps at which it has a reading, and the median reads the portfolios with at least one such step. It is `NaN` when no portfolio has one.
     """
     portfolio_qlike_mean
     """
@@ -336,7 +336,7 @@ Arguments correspond to the struct's fields, in the order they are declared. [`c
     """
     exceedance
     """
-    Number of scored steps of each evaluation, the steps with at least one active asset. One entry per evaluation.
+    Number of scored steps of each evaluation, the steps with at least one scored asset. One entry per evaluation.
     """
     n_steps
     """
@@ -474,15 +474,15 @@ Summarise one or more covariance forecast evaluations, one entry per evaluation.
 
 For each evaluation, the summary gives the mean, the median and the tail percentiles of the two calibration ratios, the Gaussian band on each mean, the bias statistic of the test portfolios with its percentiles over the portfolios, the mean of each loss, and the exceedance rate of the Mahalanobis statistic at each level. The method for one Result gives scalar fields, through [`covariance_summary_entry`](@ref), and the vector method gives one entry per evaluation, also for a vector of one. Breaking: the method for one Result gave length-1 vectors before.
 
-The mean of a ratio weights each step by `step_weighting`. The default, [`DegreesOfFreedomStepWeighting`](@ref), gives a ratio of sums, which weights each step by its degrees of freedom under the target of the evaluation ([`target_dof`](@ref), [`target_step_dof`](@ref)). A date walk-forward whose folds differ in length then weights each step by its length. A listing or a delisting also changes the weight of a step of the Mahalanobis ratio, because its degrees of freedom count the active assets. So the Mahalanobis mean is the plain mean only when every step has the same horizon and the same active count, and the diagonal mean is the plain mean when every step has the same horizon. [`EqualStepWeighting`](@ref) gives the plain mean in every case, with the band of the plain mean.
+The mean of a ratio weights each step by `step_weighting`. The default, [`DegreesOfFreedomStepWeighting`](@ref), gives a ratio of sums, which weights each step by its degrees of freedom under the target of the evaluation ([`target_dof`](@ref), [`target_step_dof`](@ref)). A date walk-forward whose folds differ in length then weights each step by its length. A listing or a delisting also changes the weight of a step of the Mahalanobis ratio, because its degrees of freedom count the scored assets. So the Mahalanobis mean is the plain mean only when every step has the same horizon and the same count of scored assets, and the diagonal mean is the plain mean when every step has the same horizon. [`EqualStepWeighting`](@ref) gives the plain mean in every case, with the band of the plain mean.
 
 # Algorithm
 
  1. For each evaluation, keep the scored steps, the steps with `n_valid > 0`. An unscored step has no diagnostic, so no statistic reads it. Find the degrees of freedom of each step for the Mahalanobis ratio through [`target_dof`](@ref), and for the ratio of one asset through [`target_step_dof`](@ref). Find the weight of each step from them through [`covariance_step_weights`](@ref).
- 2. Reduce the diagonal ratio of each step to its mean over the active assets.
+ 2. Reduce the diagonal ratio of each step to its mean over the assets that have one.
  3. For each ratio, take the weighted mean, the median, and the fifth and ninety-fifth percentiles through [`summary_quantile`](@ref).
  4. Find the half-width of the Gaussian band of each mean at `alpha`, from the weights and the degrees of freedom, through [`covariance_ratio_band`](@ref).
- 5. Take the sample standard deviation of the standardised returns of each test portfolio, through [`portfolio_step_statistic`](@ref). It reads the steps at which the portfolio holds an active asset. Take the median and the percentiles of these over the portfolios with at least two such steps, through [`summary_quantile`](@ref).
+ 5. Take the sample standard deviation of the standardised returns of each test portfolio, through [`portfolio_step_statistic`](@ref). It reads the steps at which the portfolio has a reading. Take the median and the percentiles of these over the portfolios with at least two such steps, through [`summary_quantile`](@ref).
  6. Take the mean of each loss over the steps. Take the mean portfolio QLIKE of each test portfolio over its own steps, as in step 5. Take the median of these over the portfolios with at least one such step.
  7. For each level, find the share of the steps whose Mahalanobis statistic exceeds the chi-squared quantile of that level.
 
@@ -503,7 +503,7 @@ The mean of a ratio weights each step by `step_weighting`. The default, [`Degree
 
 # Returns
 
-  - `summary::CovarianceForecastSummaryResult`: The columnar summary. The bias columns of an evaluation with one step are `NaN`, because a sample standard deviation needs two steps. A test portfolio that holds no active asset at some steps loses those steps alone, and it changes no reading of another portfolio.
+  - `summary::CovarianceForecastSummaryResult`: The columnar summary. The bias columns of an evaluation with one step are `NaN`, because a sample standard deviation needs two steps. A test portfolio that has no reading at some steps loses those steps alone, and it changes no reading of another portfolio.
 
 # Related
 
@@ -556,7 +556,7 @@ function covariance_forecast_summary(cfers::AbstractVector{<:CovarianceForecastE
     for (i, cfer) in enumerate(cfers)
         k = findall(>(0), cfer.n_valid)
         @argcheck(!isempty(k),
-                  IsEmptyError("evaluation $(i) scored no step: every step had no active asset, so there is nothing to summarise."))
+                  IsEmptyError("evaluation $(i) scored no step: no step had an asset to score, so there is nothing to summarise."))
         m = cfer.mahalanobis_ratio[k]
         dof = target_dof.(Ref(cfer.target), cfer.n_valid[k], cfer.horizon[k])
         sdof = target_step_dof.(Ref(cfer.target), cfer.horizon[k])
@@ -661,11 +661,11 @@ end
 
 Whether each step of a covariance forecast evaluation has a reading of one test portfolio.
 
-A test portfolio has no reading at an unscored step, nor at a scored step where it holds no active asset. Its diagnostic is `NaN` there. `NaN` has no other meaning, because [`resolve_forecast_weights`](@ref) refuses a portfolio with an entry that is not finite. Each portfolio has its own mask, so a gap of one portfolio removes no step of another. The mask keeps an infinite diagnostic, which is a defect of the forecast and not a missing reading. [`covariance_forecast_summary`](@ref), [`covariance_forecast_comparison`](@ref), [`plot_covariance_calibration`](@ref) and [`plot_covariance_qlike`](@ref) read the mask.
+A test portfolio has no reading at an unscored step, nor at a scored step where it holds no active asset, or holds only constant assets that agree with their locations. Its diagnostic is `NaN` there. `NaN` has no other meaning, because [`resolve_forecast_weights`](@ref) refuses a portfolio with an entry that is not finite. Each portfolio has its own mask, so a gap of one portfolio removes no step of another. The mask keeps an infinite diagnostic, which is a defect of the forecast and not a missing reading. A portfolio of constant assets that move has an infinite QLIKE loss. Its standardised return is infinite too, unless its summed return is zero to round-off and thus `NaN`, so its two series can count different steps. [`covariance_forecast_summary`](@ref), [`covariance_forecast_comparison`](@ref), [`plot_covariance_calibration`](@ref) and [`plot_covariance_qlike`](@ref) read the mask.
 
 # Arguments
 
-  - `n_valid`: The number of active assets at each step.
+  - `n_valid`: The number of scored assets at each step.
   - `v`: The standardised return or the QLIKE loss of the portfolio, one entry per step.
 
 # Returns
@@ -722,7 +722,7 @@ Take a statistic over the steps of each test portfolio, and select the portfolio
 # Arguments
 
   - `f`: The statistic, called as `f(A; dims = 1)`, such as `Statistics.std` or `Statistics.mean`.
-  - `n_valid`: The number of active assets at each step.
+  - `n_valid`: The number of scored assets at each step.
   - `V`: The diagnostic of each test portfolio, `steps × portfolios`.
   - `least`: The number of steps that `f` needs.
 
@@ -780,9 +780,9 @@ end
 """
     covariance_diagonal_mean(cfer::CovarianceForecastEvaluationResult)
 
-Mean of the diagonal ratio over the active assets of each step of a covariance forecast evaluation.
+Mean of the diagonal ratio over the assets of each step that have one, of a covariance forecast evaluation.
 
-The diagonal ratio of an asset that was not active at a step is `NaN`, so the mean reads the finite entries of the row alone. A step with no active asset has no finite entry, and its mean is `NaN`. [`covariance_forecast_summary`](@ref) reads the mean of the scored steps, and [`plot_covariance_calibration`](@ref) reads its rolling form.
+The diagonal ratio of an asset that a step does not score is `NaN`, so the mean reads the other entries of the row. A step with no scored asset has no such entry, and its mean is `NaN`. An asset with a forecast variance of zero that moves has a ratio of `Inf`, and so has the mean. [`covariance_forecast_summary`](@ref) reads the mean of the scored steps, and [`plot_covariance_calibration`](@ref) reads its rolling form.
 
 # Arguments
 
@@ -800,14 +800,14 @@ The diagonal ratio of an asset that was not active at a step is `NaN`, so the me
 """
 function covariance_diagonal_mean(cfer::CovarianceForecastEvaluationResult)
     d = cfer.diagonal_ratio
-    return [Statistics.mean(filter(isfinite, view(d, t, :))) for t in axes(d, 1)]
+    return [Statistics.mean(filter(!isnan, view(d, t, :))) for t in axes(d, 1)]
 end
 """
     covariance_exceedance(cfer::CovarianceForecastEvaluationResult, q::Real)
 
 Whether the Mahalanobis statistic of each step of a covariance forecast evaluation exceeds the chi-squared quantile of level `q`.
 
-The Mahalanobis statistic of a step is its ratio times its degrees of freedom, which [`target_dof`](@ref) finds from the target, the active count and the horizon. Under a Gaussian null with no gap in the test window it is chi-squared on those degrees of freedom, so it exceeds the quantile at a rate of ``1 - q``. [`covariance_forecast_summary`](@ref) reads the mean over the scored steps, and [`plot_covariance_exceedance`](@ref) reads its rolling form.
+The Mahalanobis statistic of a step is its ratio times its degrees of freedom, which [`target_dof`](@ref) finds from the target, the count of scored assets and the horizon. Under a Gaussian null with no gap in the test window it is chi-squared on those degrees of freedom, so it exceeds the quantile at a rate of ``1 - q``. [`covariance_forecast_summary`](@ref) reads the mean over the scored steps, and [`plot_covariance_exceedance`](@ref) reads its rolling form.
 
 # Mathematical definition
 
@@ -823,7 +823,7 @@ Where:
   - ``\\nu_t``: Degrees of freedom of the Mahalanobis statistic of step ``t`` under a Gaussian null.
   - ``m_t``: Mahalanobis ratio of step ``t``.
   - ``\\chi^2_{\\nu}(q)``: Quantile at level ``q`` of the chi-squared distribution with ``\\nu`` degrees of freedom.
-  - ``N_t``: Number of active assets at step ``t``.
+  - ``N_t``: Number of scored assets at step ``t``.
   - $(math_dict[:h_step])
 
 # Arguments
@@ -833,7 +833,7 @@ Where:
 
 # Returns
 
-  - `e::VecNum`: One entry per step, `1` where the statistic exceeds the quantile, `0` where it does not, and `NaN` at a step with no active asset.
+  - `e::VecNum`: One entry per step, `1` where the statistic exceeds the quantile, `0` where it does not, and `NaN` at a step with no scored asset.
 
 # Related
 
@@ -903,7 +903,7 @@ Arguments correspond to the struct's fields, in the order they are declared. [`c
     """
     mean_ci_ub
     """
-    Number of steps compared, the steps that both evaluations scored. The loss of a test portfolio reads fewer steps when the portfolio holds no active asset at some of them.
+    Number of steps compared, the steps that both evaluations scored. The loss of a test portfolio reads fewer steps when the portfolio has no reading at some of them.
     """
     n_steps
 end
@@ -914,7 +914,7 @@ end
 
 Test whether two covariance forecasts differ in expected loss, one test per loss.
 
-The level of a loss on a proxy is not a calibration reading, so two mean losses side by side do not say which forecast is better. The comparison tests the difference of the losses instead. For each loss the per-step difference is a series, and the Mean Test `mt` compares its mean with zero through a long-run standard error. A step that either evaluation did not score has no loss. It is missing from the series, and the lag between two steps is their distance in the walk-forward, as [`loss_difference_test`](@ref) states. A step at which a test portfolio holds no active asset on either side is missing from the series of that portfolio alone.
+The level of a loss on a proxy is not a calibration reading, so two mean losses side by side do not say which forecast is better. The comparison tests the difference of the losses instead. For each loss the per-step difference is a series, and the Mean Test `mt` compares its mean with zero through a long-run standard error. A step that either evaluation did not score has no loss. It is missing from the series, and the lag between two steps is their distance in the walk-forward, as [`loss_difference_test`](@ref) states. A step at which a test portfolio has no reading on either side is missing from the series of that portfolio alone.
 
 # Mathematical definition
 
@@ -930,7 +930,7 @@ Where:
 
   - ``\\delta_t``: Difference of the losses of forecasts ``A`` and ``B`` at step ``t``.
   - ``L^{A}_t``, ``L^{B}_t``: Loss of forecast ``A`` and of forecast ``B`` at step ``t``.
-  - ``\\mathcal{T}``: The steps that both evaluations scored. For the loss of a test portfolio, the steps at which the portfolio also holds an active asset in both.
+  - ``\\mathcal{T}``: The steps that both evaluations scored. For the loss of a test portfolio, the steps at which the portfolio also has a reading in both.
   - $(math_dict[:M_steps]) Here it counts the steps in ``\\mathcal{T}``.
   - ``\\bar{\\delta}``: Mean loss difference over the walk-forward.
   - ``s_{\\delta}``: Long-run standard error of ``\\bar{\\delta}``, which the Mean Test `mt` defines.
@@ -994,12 +994,12 @@ function covariance_forecast_comparison(a::CovarianceForecastEvaluationResult,
     k = (a.n_valid .> 0) .& (b.n_valid .> 0)
     M = count(k)
     @argcheck(M > 0,
-              IsEmptyError("the two evaluations share no scored step: at every step one of them had no active asset, so there is no loss difference to test."))
+              IsEmptyError("the two evaluations share no scored step: at every step one of them had no asset to score, so there is no loss difference to test."))
     names = vcat(["qlike", "frobenius"], ["portfolio_qlike_$(j)" for j in 1:P])
     series = vcat([a.qlike .- b.qlike, a.frobenius .- b.frobenius],
                   [view(a.portfolio_qlike, :, j) .- view(b.portfolio_qlike, :, j)
                    for j in 1:P])
-    # A portfolio with no active asset at a step has no loss there, so each portfolio series
+    # A portfolio with no reading at a step has no loss there, so each portfolio series
     # has a mask of its own (#3138).
     ks = vcat([k, k],
               [portfolio_scored_steps(a.n_valid, view(a.portfolio_qlike, :, j)) .&
@@ -1114,7 +1114,7 @@ The test rows are read in the frame of the evaluation, `cfer.x_src`, because a f
  1. Drop the observations with a gap in a Shared Series with [`shared_series_view`](@ref) under `cfer.x_src`, as the evaluation dropped them before it split the folds.
  2. Read the returns in the frame of the evaluation with [`benchmark_relative_returns`](@ref) under `cfer.x_src`, giving `X`.
  3. For each step, read the stored forecast and location, and the test rows `X[cfer.test_idx[i], :]`.
- 4. Score them on `w` with the target of the evaluation, through [`covariance_forecast_step`](@ref).
+ 4. Score them on `w` with the target and the Constant Series Rule of the evaluation, through [`covariance_forecast_step`](@ref).
  5. Put the standardised returns and the portfolio QLIKE losses of the step in its row of each matrix.
 
 # Arguments
@@ -1150,7 +1150,8 @@ function covariance_forecast_portfolio(cfer::CovarianceForecastEvaluationResult,
     # same gaps of a Shared Series before it indexes.
     X = benchmark_relative_returns(shared_series_view(rd, cfer.x_src, false), cfer.x_src)
     steps = [covariance_forecast_step(cfer.sigma[i], view(X, cfer.test_idx[i], :),
-                                      cfer.location[i], w, cfer.target)
+                                      cfer.location[i], w, cfer.target;
+                                      constant = cfer.constant)
              for i in eachindex(cfer.sigma)]
     P = length(steps[1].standardised_return)
     b = Matrix{eltype(steps[1].standardised_return)}(undef, length(steps), P)

@@ -11,15 +11,14 @@ To implement a new formulation, subtype `AbstractConfidenceUpdate` and implement
 
 ## `confidence_step`
 
-  - `confidence_step(formulation::AbstractConfidenceUpdate, V::Real, phi::Real, xbar::Real, W::Real, M::Real, eps::Real) -> Real`: The Lagrange multiplier ``\\lambda_{t+1}`` of the period. It is `0` when the constraint holds at the current belief.
+  - `confidence_step(formulation::AbstractConfidenceUpdate, V::Real, phi::Real, d::Real, M::Real, eps::Real) -> Real`: The Lagrange multiplier ``\\lambda_{t+1}`` of the period. It is `0` when the constraint holds at the current belief, and when `d` is zero.
 
 ### Arguments
 
   - `formulation`: The formulation.
   - `V`: ``V_t``, the variance of the belief along the price relative.
   - `phi`: ``\\phi``, the confidence quantile.
-  - `xbar`: ``\\bar{x}_t``, the mean of the price relative weighted by the belief covariance.
-  - `W`: ``W_t``, the sum of the price relative weighted by the belief covariance.
+  - `d`: ``D_t``, the dispersion of the price relative under the belief, from `belief_dispersion`.
   - `M`: ``M_t``, the gross return of the allocation over the period.
   - `eps`: ``\\epsilon``, the reversion threshold.
 
@@ -49,8 +48,8 @@ A formulation that never moves the belief keeps the start allocation.
 ```jldoctest
 julia> struct PassiveUpdate <: PortfolioOptimisers.AbstractConfidenceUpdate end
 
-julia> function PortfolioOptimisers.confidence_step(::PassiveUpdate, V::Real, phi::Real,
-                                                    xbar::Real, W::Real, M::Real, eps::Real)
+julia> function PortfolioOptimisers.confidence_step(::PassiveUpdate, V::Real, phi::Real, d::Real,
+                                                    M::Real, eps::Real)
            return zero(V)
        end
 
@@ -97,8 +96,8 @@ The multiplier ``\\lambda_{t+1}`` is the largest non-negative root of ``a \\lamb
 
 ```math
 \\begin{align}
-a &= 2 \\phi V_t \\left( V_t - \\bar{x}_t W_t \\right)\\,,\\\\
-b &= 2 \\phi V_t \\left( \\epsilon - M_t \\right) + V_t - \\bar{x}_t W_t\\,,\\\\
+a &= 2 \\phi V_t D_t\\,,\\\\
+b &= 2 \\phi V_t \\left( \\epsilon - M_t \\right) + D_t\\,,\\\\
 c &= \\epsilon - M_t - \\phi V_t\\,,\\\\
 \\gamma_{t+1} &= 2 \\lambda_{t+1} \\phi\\,.
 \\end{align}
@@ -111,16 +110,16 @@ Where:
   - $(math_dict[:Sigma_t_cw])
   - $(math_dict[:M_t_cw])
   - $(math_dict[:V_t_cw])
-  - $(math_dict[:W_t_cw])
+  - $(math_dict[:D_t_cw])
   - $(math_dict[:xbar_t_cw])
   - $(math_dict[:lambda_cw])
   - $(math_dict[:gamma_cw])
   - $(math_dict[:phi_cw])
   - $(math_dict[:eps_cw])
 
-The root makes the constraint hold with equality at the mean step and at the full rank-one update ``\\Sigma_{t+1}^{-1} = \\Sigma_t^{-1} + \\gamma_{t+1} \\boldsymbol{x}_t \\boldsymbol{x}_t^\\intercal``. The rule then keeps the diagonal of that update. By the Cauchy-Schwarz inequality ``V_t \\geq \\bar{x}_t W_t``, so ``a \\geq 0``. When the constraint holds at the current belief, ``c \\geq 0`` and ``b \\geq 0``, so no root is positive and ``\\lambda_{t+1} = 0``.
+The root makes the constraint hold with equality at the mean step and at the full rank-one update ``\\Sigma_{t+1}^{-1} = \\Sigma_t^{-1} + \\gamma_{t+1} \\boldsymbol{x}_t \\boldsymbol{x}_t^\\intercal``. The rule then keeps the diagonal of that update. The dispersion ``D_t`` is a sum of squares, so ``a \\geq 0``. When the constraint holds at the current belief, ``c \\geq 0`` and ``b \\geq 0``, so no root is positive and ``\\lambda_{t+1} = 0``.
 
-The quadratic is Equation 5 of [li2011cwmr](@cite) with ``M_t`` in place of ``\\log M_t``, which [li2013cwmr](@cite) follow.
+The quadratic is Equation 5 of [li2011cwmr](@cite) with ``M_t`` in place of ``\\log M_t``, which [li2013cwmr](@cite) follow. [li2011cwmr](@citet) and [li2013cwmr](@citet) write ``D_t`` as ``V_t - \\bar{x}_t W_t``, with ``W_t = \\boldsymbol{x}_t^\\intercal \\Sigma_t \\boldsymbol{1}``. That form subtracts two numbers that are almost equal when the price relatives are, and the sum of squares does not.
 
 # Examples
 
@@ -164,9 +163,8 @@ The multiplier ``\\lambda_{t+1}`` is the largest non-negative root of ``a \\lamb
 
 ```math
 \\begin{align}
-h &= V_t - \\bar{x}_t W_t + \\frac{\\phi^2 V_t}{2}\\,,\\\\
-a &= h^2 - \\frac{\\phi^4 V_t^2}{4}\\,,\\\\
-b &= 2 \\left( \\epsilon - M_t \\right) h\\,,\\\\
+a &= D_t \\left( D_t + \\phi^2 V_t \\right)\\,,\\\\
+b &= 2 \\left( \\epsilon - M_t \\right) \\left( D_t + \\frac{\\phi^2 V_t}{2} \\right)\\,,\\\\
 c &= \\left( \\epsilon - M_t \\right)^2 - \\phi^2 V_t\\,,\\\\
 \\sqrt{U_t} &= \\frac{-\\lambda_{t+1} \\phi V_t + \\sqrt{\\lambda_{t+1}^2 \\phi^2 V_t^2 + 4 V_t}}{2}\\,,\\\\
 \\gamma_{t+1} &= \\frac{\\lambda_{t+1} \\phi}{\\sqrt{U_t}}\\,.
@@ -180,18 +178,17 @@ Where:
   - $(math_dict[:Sigma_t_cw])
   - $(math_dict[:M_t_cw])
   - $(math_dict[:V_t_cw])
-  - $(math_dict[:W_t_cw])
+  - $(math_dict[:D_t_cw])
   - $(math_dict[:xbar_t_cw])
   - $(math_dict[:U_t_cw])
   - $(math_dict[:lambda_cw])
   - $(math_dict[:gamma_cw])
   - $(math_dict[:phi_cw])
   - $(math_dict[:eps_cw])
-  - ``h``: Shared term of the coefficients.
 
-The root makes the constraint hold with equality at the mean step and at the full rank-one update ``\\Sigma_{t+1}^{-1} = \\Sigma_t^{-1} + \\gamma_{t+1} \\boldsymbol{x}_t \\boldsymbol{x}_t^\\intercal``, and ``\\sqrt{U_t}`` is the standard deviation of that update along ``\\boldsymbol{x}_t``. The rule then keeps the diagonal of that update. The coefficient ``a = (V_t - \\bar{x}_t W_t)(V_t - \\bar{x}_t W_t + \\phi^2 V_t)`` is non-negative. When the constraint holds at the current belief, ``\\epsilon - M_t \\geq \\phi \\sqrt{V_t}``, so ``c \\geq 0`` and ``b \\geq 0``, no root is positive and ``\\lambda_{t+1} = 0``.
+The root makes the constraint hold with equality at the mean step and at the full rank-one update ``\\Sigma_{t+1}^{-1} = \\Sigma_t^{-1} + \\gamma_{t+1} \\boldsymbol{x}_t \\boldsymbol{x}_t^\\intercal``, and ``\\sqrt{U_t}`` is the standard deviation of that update along ``\\boldsymbol{x}_t``. The rule then keeps the diagonal of that update. The dispersion ``D_t`` is a sum of squares, so ``a \\geq 0``. When the constraint holds at the current belief, ``\\epsilon - M_t \\geq \\phi \\sqrt{V_t}``, so ``c \\geq 0`` and ``b \\geq 0``, no root is positive and ``\\lambda_{t+1} = 0``.
 
-The quadratic and ``\\sqrt{U_t}`` are Equation 7 and Proposition 2 of [li2011cwmr](@cite) with ``M_t`` in place of ``\\log M_t``, which [li2013cwmr](@cite) follow.
+The quadratic and ``\\sqrt{U_t}`` are Equation 7 and Proposition 2 of [li2011cwmr](@cite) with ``M_t`` in place of ``\\log M_t``, which [li2013cwmr](@cite) follow. [li2011cwmr](@citet) and [li2013cwmr](@citet) write ``D_t`` as ``V_t - \\bar{x}_t W_t``, with ``W_t = \\boldsymbol{x}_t^\\intercal \\Sigma_t \\boldsymbol{1}``. That form subtracts two numbers that are almost equal when the price relatives are, and the sum of squares does not.
 
 # Examples
 
@@ -224,7 +221,8 @@ Returns the largest non-negative root of ``a \\lambda^2 + b \\lambda + c = 0``, 
  1. Set `z`, a zero of the type of `a / b`.
  2. When `a` is zero, the equation is the line ``b \\lambda + c = 0``. Return `z` when `b` is zero too, and otherwise the larger of `z` and `-c / b`.
  3. Compute the discriminant `disc = b^2 - 4 * a * c`. Return `z` when it is negative, because no root is real.
- 4. Return the largest of `z` and the two roots `(-b ± sqrt(disc)) / (2 * a)`.
+ 4. Compute `q = -(b + copysign(sqrt(disc), b)) / 2`. Its two terms have one sign, so the sum loses no digits. Return `z` when `q` is zero, because both roots are then zero.
+ 5. Return the largest of `z` and the two roots `q / a` and `c / q`. The direct formula `(-b + sqrt(disc)) / (2 * a)` gives zero in place of the second root when `a` is small.
 
 # Arguments
 
@@ -249,30 +247,31 @@ function nonneg_quadratic_root(a::Real, b::Real, c::Real)
     if disc < zero(disc)
         return z
     end
-    s = sqrt(disc)
-    return max(z, (-b + s) / (2 * a), (-b - s) / (2 * a))
+    q = -(b + copysign(sqrt(disc), b)) / 2
+    return iszero(q) ? z : max(z, q / a, c / q)
 end
 """
-    confidence_step(::VarianceUpdate, V::Real, phi::Real, xbar::Real, W::Real, M::Real, eps::Real)
-    confidence_step(::StandardDeviationUpdate, V::Real, phi::Real, xbar::Real, W::Real, M::Real, eps::Real)
+    confidence_step(::VarianceUpdate, V::Real, phi::Real, d::Real, M::Real, eps::Real)
+    confidence_step(::StandardDeviationUpdate, V::Real, phi::Real, d::Real, M::Real, eps::Real)
 
 Returns the Lagrange multiplier ``\\lambda_{t+1}`` of a confidence weighted step under the formulation.
 
 Each method builds the coefficients of its formulation's quadratic in ``\\lambda`` and solves it with [`nonneg_quadratic_root`](@ref). [`VarianceUpdate`](@ref) and [`StandardDeviationUpdate`](@ref) state the coefficients.
+
+Equal price relatives have a dispersion of zero. Such a period says nothing of one asset against another, and no step of the mean changes the return, so the multiplier is zero. [`PassiveAggressiveMeanReversion`](@ref) keeps its book on such a period too.
 
 # Arguments
 
   - `formulation`: The formulation, [`VarianceUpdate`](@ref) or [`StandardDeviationUpdate`](@ref).
   - `V`: ``V_t``, the variance of the belief along the price relative.
   - `phi`: ``\\phi``, the confidence quantile.
-  - `xbar`: ``\\bar{x}_t``, the mean of the price relative weighted by the belief covariance.
-  - `W`: ``W_t``, the sum of the price relative weighted by the belief covariance.
+  - `d`: ``D_t``, the dispersion of the price relative under the belief, from [`belief_dispersion`](@ref).
   - `M`: ``M_t``, the gross return of the allocation over the period.
   - `eps`: ``\\epsilon``, the reversion threshold.
 
 # Returns
 
-  - `lambda::Real`: The multiplier, non-negative. It is `0` when the constraint holds at the current belief.
+  - `lambda::Real`: The multiplier, non-negative. It is `0` when the constraint holds at the current belief, and when `d` is zero.
 
 # Related
 
@@ -281,20 +280,47 @@ Each method builds the coefficients of its formulation's quadratic in ``\\lambda
   - [`confidence_gain`](@ref)
   - [`ConfidenceWeightedMeanReversion`](@ref)
 """
-function confidence_step(::VarianceUpdate, V::Real, phi::Real, xbar::Real, W::Real, M::Real,
-                         eps::Real)
-    a = 2 * phi * V^2 - 2 * phi * xbar * V * W
-    b = 2 * phi * eps * V - 2 * phi * V * M + V - xbar * W
+function confidence_step(::VarianceUpdate, V::Real, phi::Real, d::Real, M::Real, eps::Real)
+    a = 2 * phi * V * d
+    b = 2 * phi * V * (eps - M) + d
     c = eps - M - phi * V
-    return nonneg_quadratic_root(a, b, c)
+    return iszero(d) ? zero(a / b) : nonneg_quadratic_root(a, b, c)
 end
-function confidence_step(::StandardDeviationUpdate, V::Real, phi::Real, xbar::Real, W::Real,
-                         M::Real, eps::Real)
-    h = V - xbar * W + phi^2 * V / 2
-    a = h^2 - phi^4 * V^2 / 4
-    b = 2 * (eps - M) * h
+function confidence_step(::StandardDeviationUpdate, V::Real, phi::Real, d::Real, M::Real,
+                         eps::Real)
+    a = d * (d + phi^2 * V)
+    b = 2 * (eps - M) * (d + phi^2 * V / 2)
     c = (eps - M)^2 - phi^2 * V
-    return nonneg_quadratic_root(a, b, c)
+    return iszero(d) ? zero(a / b) : nonneg_quadratic_root(a, b, c)
+end
+"""
+    belief_dispersion(sigma::AbstractVector, x::AbstractVector) -> Tuple{Real, Real}
+
+Returns the mean of the price relative weighted by the belief variances, and its dispersion about that mean.
+
+# Algorithm
+
+ 1. Divide `dot(sigma, x)` by `sum(sigma)`, and clamp the answer to the least and the greatest entry of `x`, giving `xbar`. The clamp moves nothing in exact arithmetic. Equal relatives then have their common value as their mean.
+ 2. Sum `sigma .* (x .- xbar) .^ 2`, giving `d`. It is exactly zero for equal relatives.
+
+# Arguments
+
+  - `sigma`: The variances of the belief, one per asset.
+  - `x`: The price relative of the period.
+
+# Returns
+
+  - `(xbar, d)::Tuple{Real, Real}`: The mean ``\\bar{x}_t`` and the dispersion ``D_t``.
+
+# Related
+
+  - [`confidence_step`](@ref)
+  - [`ConfidenceWeightedMeanReversion`](@ref)
+"""
+function belief_dispersion(sigma::AbstractVector, x::AbstractVector)
+    lo, hi = extrema(x)
+    xbar = clamp(LinearAlgebra.dot(sigma, x) / sum(sigma), lo, hi)
+    return xbar, sum(s * abs2(xi - xbar) for (s, xi) in zip(sigma, x))
 end
 """
     confidence_gain(::VarianceUpdate, lambda::Real, phi::Real, V::Real)
@@ -302,7 +328,7 @@ end
 
 Returns the gain ``\\gamma_{t+1}``, the scale of the squared price relative in the update of the inverse belief covariance.
 
-The gain is ``2 \\lambda_{t+1} \\phi`` under [`VarianceUpdate`](@ref), and ``\\lambda_{t+1} \\phi / \\sqrt{U_t}`` under [`StandardDeviationUpdate`](@ref), which states ``\\sqrt{U_t}``.
+The gain is ``2 \\lambda_{t+1} \\phi`` under [`VarianceUpdate`](@ref), and ``\\lambda_{t+1} \\phi / \\sqrt{U_t}`` under [`StandardDeviationUpdate`](@ref), which states ``\\sqrt{U_t}``. The method writes ``1 / \\sqrt{U_t}`` as ``(t + \\sqrt{t^2 + 4 V_t}) / (2 V_t)`` with ``t = \\lambda_{t+1} \\phi V_t``. The form of [li2011cwmr](@citet) subtracts two almost equal numbers when ``\\lambda_{t+1}`` is large, and the belief is then not a number. The gain is zero at a variance of zero.
 
 # Arguments
 
@@ -325,8 +351,11 @@ function confidence_gain(::VarianceUpdate, lambda::Real, phi::Real, ::Real)
     return 2 * lambda * phi
 end
 function confidence_gain(::StandardDeviationUpdate, lambda::Real, phi::Real, V::Real)
-    u = (-lambda * phi * V + sqrt(lambda^2 * phi^2 * V^2 + 4 * V)) / 2
-    return lambda * phi / u
+    # `1 / u` of the paper, with no difference of two almost equal numbers: `4 V` is
+    # `hypot(t, 2 sqrt(V))^2 - t^2`.
+    t = lambda * phi * V
+    g = lambda * phi * (t + hypot(t, 2 * sqrt(V))) / (2 * V)
+    return iszero(V) ? zero(g) : g
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -414,14 +443,14 @@ Where:
   - ``\\boldsymbol{b}``: Allocation drawn from the new belief.
   - ``\\tilde{\\boldsymbol{w}}_{t+1}``, ``\\tilde{\\Sigma}_{t+1}``: Mean and covariance before the projection and the rescale.
 
-[`VarianceUpdate`](@ref) and [`StandardDeviationUpdate`](@ref) state ``\\lambda_{t+1}`` and ``\\gamma_{t+1}``. The multiplier is ``0`` when the constraint holds at the current belief, so the mean does not move on such a period. The mean moves each weight in proportion to its variance in the belief. The rescale keeps the trace of the covariance at ``1 / N``, the trace of the seed ``I / N^2``.
+[`VarianceUpdate`](@ref) and [`StandardDeviationUpdate`](@ref) state ``\\lambda_{t+1}`` and ``\\gamma_{t+1}``. The multiplier is ``0`` when the constraint holds at the current belief, and when every price relative of the period is equal, so the mean and the covariance do not move on such a period. The mean moves each weight in proportion to its variance in the belief. The rescale keeps the trace of the covariance at ``1 / N``, the trace of the seed ``I / N^2``.
 
 [li2013cwmr](@citet) state the constraint on the return with ``\\epsilon = 0.5``, and this rule follows it. [li2011cwmr](@citet) state it on the logarithm of the return with ``\\epsilon = -0.5`` and linearise the logarithm at the current mean. [li2011cwmr](@citet) also rescale the covariance to the trace ``1 / N^2``.
 
 # Algorithm
 
  1. Read `sigma`, the diagonal of ``\\Sigma_t``, and the mean `u` from `st`. `st` is the state of the rule: what the rule keeps from one update to the next, here a [`ConfidenceWeightedMeanReversionState`](@ref). The mean is `w` while every asset is active.
- 2. Compute `M = dot(u, x)`, `V = dot(sigma, x .^ 2)`, `W = dot(sigma, x)` and `xbar = W / sum(sigma)`.
+ 2. Compute `M = dot(u, x)` and `V = dot(sigma, x .^ 2)`, and the mean `xbar` and the dispersion `d` of `x` through [`belief_dispersion`](@ref).
  3. Compute the multiplier `lam` with [`confidence_step`](@ref) under `alg.formulation`.
  4. Move the mean to `q = u .- lam .* sigma .* (x .- xbar)`.
  5. Compute the gain `gain` with [`confidence_gain`](@ref).
@@ -525,9 +554,8 @@ function online_update!(alg::ConfidenceWeightedMeanReversion,
     sigma = investable_belief(st.sigma, imsk)
     M = LinearAlgebra.dot(wr, xr)
     V = LinearAlgebra.dot(sigma, xr .^ 2)
-    W = LinearAlgebra.dot(sigma, xr)
-    xbar = W / sum(sigma)
-    lam = confidence_step(alg.formulation, V, alg.phi, xbar, W, M, alg.eps)
+    xbar, d = belief_dispersion(sigma, xr)
+    lam = confidence_step(alg.formulation, V, alg.phi, d, M, alg.eps)
     q = wr .- lam .* sigma .* (xr .- xbar)
     gain = confidence_gain(alg.formulation, lam, alg.phi, V)
     sigma .= inv.(inv.(sigma) .+ gain .* xr .^ 2)
@@ -600,7 +628,7 @@ M_{\\mathrm{cor}}(i, j) &= \\frac{1}{\\sigma_{1, i}\\, \\sigma_{2, j}} \\frac{1}
 \\end{align}
 ```
 
-``M_{\\mathrm{cor}}(i, j)`` is zero when ``\\sigma_{1, i}`` or ``\\sigma_{2, j}`` is zero. Asset ``i`` claims a transfer to asset ``j \\neq i`` when ``\\mu_{2, i} \\geq \\mu_{2, j}`` and ``M_{\\mathrm{cor}}(i, j) > 0``. Every other claim is zero:
+``M_{\\mathrm{cor}}(i, j)`` is zero when ``\\sigma_{1, i}`` or ``\\sigma_{2, j}`` is zero, or is only the round-off of the returns, as it is for cash. The rule `constant` decides this. Asset ``i`` claims a transfer to asset ``j \\neq i`` when ``\\mu_{2, i} \\geq \\mu_{2, j}`` and ``M_{\\mathrm{cor}}(i, j) > 0``. Every other claim is zero:
 
 ```math
 \\begin{align}
@@ -647,7 +675,11 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    AntiCorrelation(; window::Integer = 5, proj::EuclideanProjection = EuclideanProjection()) -> AntiCorrelation
+    AntiCorrelation(;
+        window::Integer = 5,
+        proj::EuclideanProjection = EuclideanProjection(),
+        constant::AbstractConstantSeriesRule = PriceRatioRoundOff()
+    ) -> AntiCorrelation
 
 Keywords correspond to the struct's fields.
 
@@ -660,8 +692,9 @@ Keywords correspond to the struct's fields.
 ```jldoctest
 julia> AntiCorrelation()
 AntiCorrelation
-  window ┼ Int64: 5
-    proj ┴ EuclideanProjection()
+    window ┼ Int64: 5
+      proj ┼ EuclideanProjection()
+  constant ┴ PriceRatioRoundOff()
 ```
 
 # Related
@@ -687,14 +720,20 @@ AntiCorrelation
     $(field_dict[:proj])
     """
     proj
-    function AntiCorrelation(window::Integer, proj::EuclideanProjection)
+    """
+    $(field_dict[:constant_series])
+    """
+    constant
+    function AntiCorrelation(window::Integer, proj::EuclideanProjection,
+                             constant::AbstractConstantSeriesRule)
         @argcheck(window >= 2, DomainError(window, "window must be at least 2"))
-        return new{typeof(window), typeof(proj)}(window, proj)
+        return new{typeof(window), typeof(proj), typeof(constant)}(window, proj, constant)
     end
 end
 function AntiCorrelation(; window::Integer = 5,
-                         proj::EuclideanProjection = EuclideanProjection())::AntiCorrelation
-    return AntiCorrelation(window, proj)
+                         proj::EuclideanProjection = EuclideanProjection(),
+                         constant::AbstractConstantSeriesRule = PriceRatioRoundOff())::AntiCorrelation
+    return AntiCorrelation(window, proj, constant)
 end
 function rows_needed(alg::AntiCorrelation)
     return 2 * alg.window
@@ -704,12 +743,13 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Returns the lagged correlation of two consecutive windows of log price relatives, and the column means of the second window.
 
-Entry `(i, j)` is the correlation of column `i` of `L1` with column `j` of `L2`. The sample moments divide by the number of rows less one. An entry is zero when either column is constant. [`AntiCorrelation`](@ref) states the formula as ``M_{\\mathrm{cor}}``, and ranks the assets by the column means of the second window.
+Entry `(i, j)` is the correlation of column `i` of `L1` with column `j` of `L2`. The sample moments divide by the number of rows less one. An entry is zero when either column is constant to round-off, as [`constant_to_round_off`](@ref) decides. A log price relative is `log1p` of a return, which keeps the round-off of the return. [`AntiCorrelation`](@ref) states the formula as ``M_{\\mathrm{cor}}``, and ranks the assets by the column means of the second window.
 
 # Arguments
 
   - `L1`: Log price relatives of the first window, `rows × assets`.
   - `L2`: Log price relatives of the second window, with the same size as `L1`.
+  - $(arg_dict[:constant_series])
 
 # Returns
 
@@ -719,13 +759,20 @@ Entry `(i, j)` is the correlation of column `i` of `L1` with column `j` of `L2`.
 
   - [`AntiCorrelation`](@ref)
   - [`anticorrelation_claims`](@ref)
+  - [`constant_to_round_off`](@ref)
 """
-function lagged_window_correlation(L1::AbstractMatrix, L2::AbstractMatrix)
+function lagged_window_correlation(L1::AbstractMatrix, L2::AbstractMatrix;
+                                   constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
     m1, m2 = sample_mean(L1), sample_mean(L2)
     mu2 = vec(m2)
     s1 = vec(Statistics.std(L1; dims = 1, mean = m1))
     s2 = vec(Statistics.std(L2; dims = 1, mean = m2))
     cov = transpose(L1 .- m1) * (L2 .- m2) ./ (size(L1, 1) - 1)
+    for (s, L) in ((s1, L1), (s2, L2)), j in eachindex(s)
+        if constant_to_round_off(view(L, :, j), one(eltype(L)); constant = constant)
+            s[j] = zero(eltype(s))
+        end
+    end
     scale = s1 * transpose(s2)
     cor = cov ./ scale
     for k in eachindex(cor, scale)
@@ -829,7 +876,8 @@ function online_update!(alg::AntiCorrelation, st::Option{<:AllocationIterateStat
         Rw = view(R, (T - 2 * wn + 1):T, :)
         L = log1p.(ifelse.(isfinite.(Rw), Rw, zero(eltype(Rw))))
         cor, mu2 = lagged_window_correlation(view(L, 1:wn, :),
-                                             view(L, (wn + 1):(2 * wn), :))
+                                             view(L, (wn + 1):(2 * wn), :);
+                                             constant = alg.constant)
         wealth_transfer(b, anticorrelation_claims(cor, mu2))
     end
     v = project(alg.proj, set, expand_investable_weights(imsk, q), wh, imsk, step)

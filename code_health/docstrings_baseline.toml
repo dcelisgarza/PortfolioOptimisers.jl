@@ -165,11 +165,12 @@ commit = "b0bd54d7d67"
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/14_ForecastSummary.jl" = { long_sentence = 28, modal = 3, so_opener = 3, private_word = 1, unknown_section = 6, words = 4758 }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/15_TargetReturnForecastStep.jl" = { long_sentence = 8, long_paragraph = 1, so_opener = 2, summary_link = 3, summary_long = 1, field_prose_repeat = 2, words = 2016 }
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/16_TargetForecastPaths.jl" = { long_sentence = 1, words = 1178 }
-"src/05_Moments/32_CrossSectionalFactorModel/08_CrossSectionalRegressionDiagnostics_a.jl" = { long_sentence = 29, modal = 1, so_opener = 3, private_word = 1, section_order = 1, words = 5521 }
+"src/05_Moments/32_CrossSectionalFactorModel/08_CrossSectionalRegressionDiagnostics_a.jl" = { long_sentence = 29, long_paragraph = 1, modal = 1, so_opener = 3, private_word = 1, section_order = 1, words = 5338 }
+"src/05_Moments/32_CrossSectionalFactorModel/08_CrossSectionalRegressionDiagnostics_b.jl" = { long_sentence = 1, words = 769 }
 "src/05_Moments/32_CrossSectionalFactorModel/09_CrossSectionalExposureDiagnostics.jl" = { long_sentence = 28, long_paragraph = 1, modal = 1, words = 4054 }
 "src/05_Moments/32_CrossSectionalFactorModel/10_FactorModelSummary.jl" = { long_sentence = 14, rationale = 1, summary_long = 1, unknown_section = 2, words = 3350 }
 "src/05_Moments/32_CrossSectionalFactorModel/11_CrossSectionalIdiosyncraticDiagnostics.jl" = { long_sentence = 10, modal = 8, so_opener = 4, words = 3183 }
-"src/05_Moments/32_CrossSectionalFactorModel/12_CrossSectionalExposureIC.jl" = { long_sentence = 21, long_paragraph = 1, modal = 2, so_opener = 2, unknown_section = 1, words = 2809 }
+"src/05_Moments/32_CrossSectionalFactorModel/12_CrossSectionalExposureIC.jl" = { long_sentence = 21, long_paragraph = 2, modal = 2, so_opener = 2, unknown_section = 1, words = 2869 }
 "src/05_Moments/32_CrossSectionalFactorModel/13_CrossSectionalFactorisation.jl" = { long_sentence = 17, modal = 1, so_opener = 2, words = 6780 }
 "src/05_Moments/33_CoverageUniverse.jl" = { long_sentence = 41, long_paragraph = 1, so_opener = 14, history = 2, private_word = 24, section_order = 1, words = 7299 }
 "src/05_Moments/34_PriceLevelExpectedReturns.jl" = { long_sentence = 23, long_paragraph = 7, so_opener = 7, notjust = 1, summary_link = 2, summary_long = 6, words = 5154 }
@@ -276,7 +277,7 @@ commit = "b0bd54d7d67"
 "src/11_UncertaintySets/03_NormalUncertaintySets.jl" = { long_sentence = 4, long_paragraph = 1, so_opener = 50, rationale = 1, private_word = 29, words = 9773 }
 "src/11_UncertaintySets/04_BootstrapUncertaintySets.jl" = { long_sentence = 6, so_opener = 20, private_word = 10, bold_label = 1, summary_long = 3, words = 7512 }
 "src/11_UncertaintySets/05_L1UncertaintySets.jl" = { long_sentence = 5, long_paragraph = 4, so_opener = 11, rationale = 1, private_word = 3, words = 4603 }
-"src/11_UncertaintySets/06_CalibrationRules_a.jl" = { long_sentence = 30, long_paragraph = 5, so_opener = 50, rationale = 4, private_word = 78, notjust = 1, bold_label = 16, summary_link = 3, summary_long = 1, words = 11794 }
+"src/11_UncertaintySets/06_CalibrationRules_a.jl" = { long_sentence = 30, long_paragraph = 5, so_opener = 51, rationale = 4, private_word = 79, notjust = 1, bold_label = 16, summary_link = 3, summary_long = 1, words = 11983 }
 "src/11_UncertaintySets/06_CalibrationRules_b.jl" = { long_sentence = 33, long_paragraph = 5, so_opener = 28, rationale = 5, private_word = 56, notjust = 1, bold_label = 14, summary_long = 2, unknown_section = 3, words = 7437 }
 "src/11_UncertaintySets/07_CompactUncertaintySets.jl" = { long_sentence = 3, modal = 1, so_opener = 5, summary_long = 1, words = 1236 }
 "src/11_UncertaintySets/08_NormBallUncertaintySets.jl" = { long_sentence = 28, long_paragraph = 1, modal = 8, so_opener = 1, private_word = 4, bold_label = 5, summary_long = 1, words = 3266 }
@@ -312,11 +313,12 @@ commit = "b0bd54d7d67"
 "src/16_RiskMeasures/19_RatioRiskMeasure.jl" = { long_sentence = 6, long_paragraph = 2, modal = 1, so_opener = 1, words = 1053 }
 "src/16_RiskMeasures/20_EqualRiskMeasure.jl" = { long_sentence = 2, unknown_section = 1, words = 209 }
 "src/16_RiskMeasures/21_MedianAbsoluteDeviationRisk.jl" = { long_sentence = 4, so_opener = 2, unknown_section = 1, words = 1169 }
-"src/16_RiskMeasures/22_NonOptimisationRiskMeasures.jl" = { long_sentence = 6, long_paragraph = 1, modal = 1, summary_long = 1, unknown_section = 2, words = 1989 }
+"src/16_RiskMeasures/22_NonOptimisationRiskMeasures.jl" = { long_sentence = 6, long_paragraph = 2, modal = 1, summary_long = 1, unknown_section = 2, words = 2006 }
 "src/16_RiskMeasures/23_AdjustRiskContributions.jl" = { long_sentence = 17, long_paragraph = 1, so_opener = 2, words = 3060 }
 "src/16_RiskMeasures/24_ExpectedRisk.jl" = { long_sentence = 47, long_paragraph = 3, modal = 4, so_opener = 9, rationale = 1, private_word = 9, unknown_section = 9, words = 8552 }
 "src/16_RiskMeasures/25_RiskMeasureTools.jl" = { long_sentence = 2, so_opener = 2, section_order = 1, words = 2313 }
 "src/16_RiskMeasures/26_WorstCaseDistribution.jl" = { long_sentence = 4, long_paragraph = 1, so_opener = 1, words = 2984 }
+"src/16_RiskMeasures/27_RiskRoundOff.jl" = { long_sentence = 2, words = 1278 }
 "src/17_Optimisation/01_Base_Optimisation/01_OptimisationTypes.jl" = { long_sentence = 11, so_opener = 5, words = 3105 }
 "src/17_Optimisation/01_Base_Optimisation/02_PipeRouting.jl" = { so_opener = 5, rationale = 1, words = 1049 }
 "src/17_Optimisation/01_Base_Optimisation/03_TimeDependent.jl" = { long_sentence = 13, long_paragraph = 1, so_opener = 18, section_order = 1, words = 5661 }
@@ -338,9 +340,10 @@ commit = "b0bd54d7d67"
 "src/17_Optimisation/02_CrossValidation/11_RandomisedSearchCrossValidation.jl" = { long_sentence = 5, so_opener = 1, words = 1186 }
 "src/17_Optimisation/02_CrossValidation/12_OnlineFoldLoop.jl" = { long_sentence = 9, long_paragraph = 2, modal = 1, so_opener = 3, rationale = 1, words = 1878 }
 "src/17_Optimisation/02_CrossValidation/13_CovarianceForecastEvaluation.jl" = { long_sentence = 29, long_paragraph = 3, modal = 8, so_opener = 11, private_word = 2, endash = 1, filler = 1, summary_link = 1, words = 7475 }
-"src/17_Optimisation/02_CrossValidation/14_CovarianceForecastSummary.jl" = { long_sentence = 33, long_paragraph = 1, so_opener = 4, endash = 2, summary_link = 1, summary_long = 2, words = 5112 }
+"src/17_Optimisation/02_CrossValidation/14_CovarianceForecastSummary.jl" = { long_sentence = 33, long_paragraph = 2, so_opener = 4, endash = 2, summary_link = 1, summary_long = 2, words = 5192 }
 "src/17_Optimisation/02_CrossValidation/15_Resume.jl" = { long_sentence = 17, modal = 1, words = 3012 }
 "src/17_Optimisation/02_CrossValidation/16_LogWealthRegret.jl" = { long_sentence = 38, long_paragraph = 1, modal = 3, so_opener = 2, bold_label = 3, words = 5833 }
+"src/17_Optimisation/02_CrossValidation/17_CovarianceForecastStep.jl" = { long_sentence = 6, long_paragraph = 3, modal = 1, so_opener = 2, words = 2494 }
 "src/17_Optimisation/03_NaiveOptimisation.jl" = { long_sentence = 18, long_paragraph = 5, so_opener = 5, summary_long = 2, words = 5468 }
 "src/17_Optimisation/04_Hierarchical/01_Base_ClusteringOptimisation.jl" = { long_sentence = 16, modal = 3, semicolon = 2, so_opener = 1, words = 3089 }
 "src/17_Optimisation/04_Hierarchical/02_HierarchicalRiskParity.jl" = { long_sentence = 4, long_paragraph = 1, modal = 2, private_word = 1, summary_long = 1, words = 2865 }
@@ -411,7 +414,7 @@ commit = "b0bd54d7d67"
 "src/17_Optimisation/10_OnlinePortfolioSelection/03_OnlinePortfolioSelection.jl" = { long_sentence = 66, long_paragraph = 12, modal = 2, so_opener = 16, private_word = 1, bold_label = 7, words = 8336 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/04_ProgrammeAllocationSet.jl" = { long_sentence = 28, long_paragraph = 5, modal = 1, semicolon = 1, so_opener = 6, endash = 2, bold_label = 1, summary_long = 1, words = 6268 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/05_ForecastRules.jl" = { long_sentence = 32, long_paragraph = 1, modal = 2, so_opener = 7, words = 6276 }
-"src/17_Optimisation/10_OnlinePortfolioSelection/06_SecondSetRules.jl" = { long_sentence = 29, long_paragraph = 4, so_opener = 2, summary_long = 2, words = 5019 }
+"src/17_Optimisation/10_OnlinePortfolioSelection/06_SecondSetRules.jl" = { long_sentence = 30, long_paragraph = 4, so_opener = 2, summary_long = 2, words = 5334 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/07_MirrorDescent.jl" = { long_sentence = 33, long_paragraph = 7, modal = 1, so_opener = 12, rationale = 1, filler = 2, bold_label = 3, summary_link = 2, summary_long = 2, field_prose_repeat = 4, words = 7942 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/08_FollowTheLeader_a.jl" = { long_sentence = 3, long_paragraph = 2, so_opener = 4, filler = 2, field_prose_repeat = 5, words = 2239 }
 "src/17_Optimisation/10_OnlinePortfolioSelection/08_FollowTheLeader_b.jl" = { long_sentence = 42, long_paragraph = 9, modal = 4, so_opener = 21, bold_label = 3, words = 6531 }
@@ -426,7 +429,7 @@ commit = "b0bd54d7d67"
 "src/17_Optimisation/14_LevelledWeightProgramme.jl" = { long_sentence = 1, so_opener = 1, words = 6104 }
 "src/18_ExpectedReturns/01_ExpectedReturns.jl" = { long_sentence = 9, long_paragraph = 1, modal = 1, so_opener = 10, private_word = 12, unknown_section = 6, words = 4777 }
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { long_sentence = 2, so_opener = 3, words = 925 }
-"src/18_ExpectedReturns/03_PerformanceSummary.jl" = { long_sentence = 24, long_paragraph = 2, modal = 1, so_opener = 7, private_word = 1, bold_label = 1, summary_link = 3, summary_long = 1, unknown_section = 6, words = 6365 }
+"src/18_ExpectedReturns/03_PerformanceSummary.jl" = { long_sentence = 25, long_paragraph = 2, modal = 1, so_opener = 7, private_word = 1, bold_label = 1, summary_link = 3, summary_long = 1, unknown_section = 6, words = 6463 }
 "src/18_ExpectedReturns/04_SharpeRatioInference.jl" = { long_sentence = 5, so_opener = 2, words = 1810 }
 "src/19_FactorAttribution/01_FactorAttribution_a.jl" = { long_sentence = 80, long_paragraph = 4, modal = 8, semicolon = 1, so_opener = 1, rationale = 1, history = 1, bold_label = 9, summary_long = 3, field_prose_repeat = 4, words = 9645 }
 "src/19_FactorAttribution/01_FactorAttribution_b.jl" = { long_sentence = 11, long_paragraph = 1, modal = 2, words = 1009 }

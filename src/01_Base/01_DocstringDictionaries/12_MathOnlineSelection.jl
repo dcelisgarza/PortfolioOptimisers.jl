@@ -23,8 +23,8 @@ unique_key_dict!(math_dict, :math_dict,
                  :Sigma_t_cw => "``\\Sigma_t``: Diagonal belief covariance over the weights at period ``t``.",#
                  :M_t_cw => "``M_t = \\langle \\boldsymbol{w}_t, \\boldsymbol{x}_t \\rangle``: Gross return of the allocation over period ``t``.",#
                  :V_t_cw => "``V_t = \\boldsymbol{x}_t^\\intercal \\Sigma_t \\boldsymbol{x}_t``: Variance of the belief along the price relative.",#
-                 :W_t_cw => "``W_t = \\boldsymbol{x}_t^\\intercal \\Sigma_t \\boldsymbol{1}``: Sum of the price relative weighted by the belief covariance.",#
-                 :xbar_t_cw => "``\\bar{x}_t = W_t / \\boldsymbol{1}^\\intercal \\Sigma_t \\boldsymbol{1}``: Mean of the price relative weighted by the belief covariance.",#
+                 :xbar_t_cw => "``\\bar{x}_t = \\boldsymbol{x}_t^\\intercal \\Sigma_t \\boldsymbol{1} / \\boldsymbol{1}^\\intercal \\Sigma_t \\boldsymbol{1}``: Mean of the price relative weighted by the belief covariance.",#
+                 :D_t_cw => "``D_t = (\\boldsymbol{x}_t - \\bar{x}_t \\boldsymbol{1})^\\intercal \\Sigma_t (\\boldsymbol{x}_t - \\bar{x}_t \\boldsymbol{1})``: Dispersion of the price relative under the belief.",#
                  :U_t_cw => "``U_t = \\boldsymbol{x}_t^\\intercal \\Sigma_{t+1} \\boldsymbol{x}_t``: Updated belief variance along the price relative, under the full rank-one update.",#
                  :lambda_cw => "``\\lambda_{t+1}``: Lagrange multiplier of the confidence constraint, which sets the length of the mean step.",#
                  :gamma_cw => "``\\gamma_{t+1}``: Gain, the scale of the squared price relative in the update of the inverse belief covariance.",#

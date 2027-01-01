@@ -12,9 +12,9 @@ include(joinpath(@__DIR__, "parity_harness.jl"))
 # A rule of the user that calls every series constant, so a figure that keeps its volatility did
 # not receive the rule.
 struct EverySeriesConstant <: PortfolioOptimisers.AbstractConstantSeriesRule end
-function PortfolioOptimisers.is_round_off_spread(::EverySeriesConstant, ::Number, ::Number,
-                                                 ::Number, ::Integer)
-    return true
+function PortfolioOptimisers.round_off_bound(::EverySeriesConstant, a::Number, ::Number,
+                                             ::Integer)
+    return typemax(a)
 end
 
 @testset "Cross-sectional regression diagnostics" begin

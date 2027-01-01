@@ -1597,7 +1597,7 @@ function zero_round_off_spread!(d::VecNum, f::AbstractVector{Bool}, m::Number, n
         cmax = f[i] ? max(cmax, abs(d[i] + m)) : cmax
     end
     # `d` can hold the entries of the series in a wider type. Their round-off is that of `m`.
-    if is_round_off_spread(oftype(m, dmax), cmax, n)
+    if is_round_off_spread(oftype(m, dmax), oftype(m, cmax), n)
         fill!(d, zero(m))
     end
     return d
@@ -1617,6 +1617,10 @@ Each public function that reads the spread of a return series takes the rule in 
   - [`probabilistic_sharpe_ratio`](@ref), [`minimum_track_record_length`](@ref), [`deflated_sharpe_ratio`](@ref) and [`number_effective_trials`](@ref).
   - [`multiple_testing_hurdle`](@ref), for each trial, by the field of its [`DoubleBootstrap`](@ref).
   - A realised [`factor_attribution`](@ref).
+  - [`expected_ratio`](@ref), [`expected_risk_ret_ratio`](@ref), [`expected_sric`](@ref) and [`expected_risk_ret_sric`](@ref), and the ratio measures [`ExpectedReturnRiskRatio`](@ref), [`MeanReturnRiskRatio`](@ref), [`RiskRatio`](@ref) and [`NonOptimisationRiskRatio`](@ref), by their field.
+  - [`cross_sectional_regression_r2`](@ref), [`mean_cross_sectional_regression_r2`](@ref) and [`cross_sectional_regression_adjusted_r2`](@ref), for the returns of one observation.
+  - The calibration rules [`HillTailDecay`](@ref), [`RadialTailDecay`](@ref), [`ConcentrationRadius`](@ref), [`DimensionalRateRadius`](@ref) and [`DualNormRadius`](@ref), by their field.
+  - The online rules [`AntiCorrelation`](@ref) and [`CorrelationMatch`](@ref), by their field.
   - [`forecast_portfolio`](@ref), [`forecast_quantile_spread`](@ref) and [`forecast_evaluation_summary`](@ref).
   - [`forecast_holding_period`](@ref) and [`forecast_decay`](@ref).
 
@@ -1624,21 +1628,20 @@ Each public function that reads the spread of a return series takes the rule in 
 
 To implement a new rule, subtype `AbstractConstantSeriesRule` and implement the following method:
 
-## Round-off test
+## Round-off bound
 
-  - `is_round_off_spread(rule::AbstractConstantSeriesRule, d::Number, a::Number, c::Number, n::Integer) -> Bool`: Decides whether the spread of a series is round-off.
+  - `round_off_bound(rule::AbstractConstantSeriesRule, a::Number, c::Number, n::Integer) -> Number`: Gives the largest deviation from the mean that is round-off. It must not fall when `a`, `c` or `n` grows. [`is_round_off_spread`](@ref) compares a deviation with it, and [`risk_round_off`](@ref) turns it into the round-off of a risk.
 
 ### Arguments
 
   - `rule`: Concrete subtype instance.
-  - `d`: The largest absolute deviation of an entry from the mean.
   - `a`: The largest absolute entry.
   - `c`: The size of the terms whose difference is an entry. It is one for a series of returns, and about two for the difference of two such series. It is zero for a series that is no difference.
   - `n`: The number of entries.
 
 ### Returns
 
-  - `flag::Bool`: `true` when the series is constant. The caller then gives it a standard deviation of zero.
+  - `b::Number`: The bound. A series whose largest deviation is at most `b` is constant, and the caller gives it a standard deviation of zero.
 
 ### Examples
 
@@ -1647,9 +1650,9 @@ julia> struct AbsoluteDistance{T} <: PortfolioOptimisers.AbstractConstantSeriesR
            tol::T
        end
 
-julia> function PortfolioOptimisers.is_round_off_spread(rule::AbsoluteDistance, d::Number,
-                                                        ::Number, ::Number, ::Integer)
-           return d <= rule.tol
+julia> function PortfolioOptimisers.round_off_bound(rule::AbsoluteDistance, ::Number, ::Number,
+                                                    ::Integer)
+           return rule.tol
        end
 
 julia> x = [0.001, 0.0010001, 0.001, 0.0010001];
@@ -1665,6 +1668,7 @@ false
 
   - [`PriceRatioRoundOff`](@ref)
   - [`EntryCountRoundOff`](@ref)
+  - [`round_off_bound`](@ref)
   - [`is_round_off_spread`](@ref)
   - [`sample_mean_std`](@ref)
 """
@@ -1687,7 +1691,7 @@ d &\\leq \\min\\left(n \\epsilon, \\tfrac{1}{2}\\right) a + 3 \\epsilon c\\,.
 Where:
 
   - ``d``: Largest absolute deviation of an entry from the mean of the series.
-  - ``\\epsilon``: The [`round_off_unit`](@ref) of the type of ``d``.
+  - ``\\epsilon``: The [`round_off_unit`](@ref) of the type of ``a``.
   - ``n``: Number of entries.
   - ``a``: Largest absolute entry.
   - ``c``: Size of the terms whose difference is an entry, which is one for a return.
@@ -1713,6 +1717,7 @@ julia> performance_summary(x; constant = PriceRatioRoundOff()).ann_volatility
 
   - [`AbstractConstantSeriesRule`](@ref)
   - [`EntryCountRoundOff`](@ref)
+  - [`round_off_bound`](@ref)
   - [`is_round_off_spread`](@ref)
 """
 struct PriceRatioRoundOff <: AbstractConstantSeriesRule end
@@ -1735,7 +1740,7 @@ Where:
 
   - ``d``: Largest absolute deviation of an entry from the mean of the series.
   - ``n``: Number of entries.
-  - ``\\epsilon``: The [`round_off_unit`](@ref) of the type of ``d``.
+  - ``\\epsilon``: The [`round_off_unit`](@ref) of the type of ``a``.
   - ``a``: Largest absolute entry.
   - ``c``: Size of the terms whose difference is an entry, which is one for a return.
 
@@ -1767,54 +1772,91 @@ true
 
   - [`AbstractConstantSeriesRule`](@ref)
   - [`PriceRatioRoundOff`](@ref)
+  - [`round_off_bound`](@ref)
   - [`is_round_off_spread`](@ref)
 """
 struct EntryCountRoundOff <: AbstractConstantSeriesRule end
 """
-    is_round_off_spread(d::Number, c::Number, n::Integer) -> Bool
-    is_round_off_spread(::PriceRatioRoundOff, d::Number, a::Number, c::Number,
-                        n::Integer) -> Bool
-    is_round_off_spread(::EntryCountRoundOff, d::Number, a::Number, c::Number,
-                        n::Integer) -> Bool
+    round_off_bound(c::Number, n::Integer) -> Number
+    round_off_bound(::PriceRatioRoundOff, a::Number, c::Number, n::Integer) -> Number
+    round_off_bound(::EntryCountRoundOff, a::Number, c::Number, n::Integer) -> Number
 
-Return whether the spread of a series is round-off, so that the series is constant.
+Return the largest deviation from the mean of a series that is round-off.
 
 The method with no rule is the one of a series of data, such as a coefficient. Its round-off has the size of its entries. [`mean_test_centred`](@ref) states why a smaller spread cannot be told apart from the error of the mean. The methods with a rule are those of a series of returns. An [`AbstractConstantSeriesRule`](@ref) of the user adds a method here. For a series that is no difference, ``c = 0``, the two rules give the bound of the method with no rule.
 
 # Mathematical definition
 
-The three methods test, in order:
+The three methods give, in order:
 
 ```math
 \\begin{align}
-d &\\leq h c\\,,\\\\
-d &\\leq h a + 3 \\epsilon c\\,,\\\\
-d &\\leq h \\left(a + c\\right)\\,,\\\\
+b &= h c\\,,\\\\
+b &= h a + 3 \\epsilon c\\,,\\\\
+b &= h \\left(a + c\\right)\\,,\\\\
 h &= \\min\\left(n \\epsilon, \\tfrac{1}{2}\\right)\\,.
 \\end{align}
 ```
 
 Where:
 
-  - ``d``: Largest absolute deviation of an entry from the mean of the series.
+  - ``b``: Largest absolute deviation of an entry from the mean of the series that is round-off.
   - ``h``: Share of the largest entry that the error of the mean can reach.
   - ``n``: Number of entries.
-  - ``\\epsilon``: The [`round_off_unit`](@ref) of the type of ``d``.
+  - ``\\epsilon``: The [`round_off_unit`](@ref) of the type of the largest absolute entry, ``c`` in the first line and ``a`` in the others.
   - ``a``: Largest absolute entry.
-  - ``c``: Size of the numbers that the round-off of the series comes from. It is the largest absolute entry in the first line. In the last two it is the size of the terms whose difference is an entry.
+  - ``c``: Size of the numbers that the round-off of the series comes from. It is the largest absolute entry in the first line. In the next two it is the size of the terms whose difference is an entry.
 
 The term ``n \\epsilon`` is a bound for the worst order of a sum. At ``1 / \\epsilon`` entries it is one. The deviations of an ordinary series are about ``a`` at most. With no limit, each such series is constant. The share ``h`` thus stops at one half.
 
 A series with entries of both signs has a largest deviation above half of its largest entry. The limit thus keeps the spread of such a series, and a larger share does not. This limit starts at ``1 / (2 \\epsilon)`` entries: about 4.2 million in `Float32`, and 512 in `Float16`.
 
-A bound comes from the data and from their number type. A `NaN` deviation gives `false`. The bound reads the type of the series alone. Returns that were computed in `Float32` and converted to `Float64` keep the round-off of `Float32`, and no rule of the library sees it. The same is true of the product of `Float32` returns with `Float64` weights.
+A bound comes from the data and from their number type. It reads the type of the series alone. Returns that were computed in `Float32` and converted to `Float64` keep the round-off of `Float32`, and no rule of the library sees it. The same is true of the product of `Float32` returns with `Float64` weights.
 
 # Arguments
 
-  - `d`: The largest absolute deviation from the mean.
   - `a`: The largest absolute entry.
   - `c`: The size of the numbers that the round-off comes from. It is the largest absolute entry in the method with no rule. With a rule it is the size of the terms of a difference, which is one for a return.
   - `n`: The number of entries.
+
+# Returns
+
+  - `b::Number`: The bound.
+
+# Related
+
+  - [`AbstractConstantSeriesRule`](@ref)
+  - [`PriceRatioRoundOff`](@ref)
+  - [`EntryCountRoundOff`](@ref)
+  - [`is_round_off_spread`](@ref)
+  - [`risk_round_off`](@ref)
+  - [`round_off_unit`](@ref)
+"""
+function round_off_bound(c::Number, n::Integer)
+    u = round_off_unit(typeof(c))
+    return min(n * u, one(u) / 2) * c
+end
+function round_off_bound(::PriceRatioRoundOff, a::Number, c::Number, n::Integer)
+    return round_off_bound(a, n) + 3 * round_off_unit(typeof(a)) * c
+end
+function round_off_bound(::EntryCountRoundOff, a::Number, c::Number, n::Integer)
+    u = round_off_unit(typeof(a))
+    return min(n * u, one(u) / 2) * (a + c)
+end
+"""
+    is_round_off_spread(d::Number, c::Number, n::Integer) -> Bool
+    is_round_off_spread(rule::AbstractConstantSeriesRule, d::Number, a::Number, c::Number,
+                        n::Integer) -> Bool
+
+Return whether the spread of a series is round-off, so that the series is constant.
+
+The spread is round-off when `d` is at most the [`round_off_bound`](@ref) of the other arguments. A `NaN` deviation gives `false`.
+
+# Arguments
+
+  - `rule`: The rule of a series of returns. The method with no rule is the one of a series of data, such as a coefficient.
+  - `d`: The largest absolute deviation from the mean.
+  - `a`, `c`, `n`: The arguments of [`round_off_bound`](@ref).
 
 # Returns
 
@@ -1823,24 +1865,16 @@ A bound comes from the data and from their number type. A `NaN` deviation gives 
 # Related
 
   - [`AbstractConstantSeriesRule`](@ref)
-  - [`PriceRatioRoundOff`](@ref)
-  - [`EntryCountRoundOff`](@ref)
+  - [`round_off_bound`](@ref)
   - [`zero_round_off_spread!`](@ref)
   - [`sample_mean_std`](@ref)
-  - [`round_off_unit`](@ref)
 """
 function is_round_off_spread(d::Number, c::Number, n::Integer)
-    u = round_off_unit(typeof(d))
-    return d <= min(n * u, one(u) / 2) * c
+    return d <= round_off_bound(c, n)
 end
-function is_round_off_spread(::PriceRatioRoundOff, d::Number, a::Number, c::Number,
-                             n::Integer)
-    u = round_off_unit(typeof(d))
-    return d <= min(n * u, one(u) / 2) * a + 3 * u * c
-end
-function is_round_off_spread(::EntryCountRoundOff, d::Number, a::Number, c::Number,
-                             n::Integer)
-    return is_round_off_spread(d, a + c, n)
+function is_round_off_spread(rule::AbstractConstantSeriesRule, d::Number, a::Number,
+                             c::Number, n::Integer)
+    return d <= round_off_bound(rule, a, c, n)
 end
 """
     sample_mean_std(x::Union{VecNum, Iterators.Filter}, c::Number = zero(eltype(x)),
@@ -1896,6 +1930,63 @@ function sample_mean_std(x::Union{VecNum, Iterators.Filter}, c::Number = zero(el
     flat = s > zero(s) &&
            is_round_off_spread(constant, max(hi - m, m - lo), max(abs(lo), abs(hi)), c, n)
     return m, flat ? zero(s) : s
+end
+"""
+    constant_to_round_off(x::VecNum, c::Number;
+                          constant::AbstractConstantSeriesRule = PriceRatioRoundOff()) -> Bool
+
+Return whether a series is constant to round-off, and leave a series that moves at its first entry that differs.
+
+The answer is the one of [`sample_mean_std`](@ref), without the standard deviation. A caller with many columns of which almost all move pays for two entries of each.
+
+# Algorithm
+
+ 1. Return `false` when `x` is empty.
+ 2. Compare each entry with the first one. Return `false` at the first distance that is more than four times the [`round_off_bound`](@ref) of the sum of the two absolute values. No series that is constant to round-off has such a distance.
+ 3. Take the mean of `x`, clamped to its least and its greatest entry. Return the answer of [`is_round_off_spread`](@ref) for the largest deviation from it.
+
+# Arguments
+
+  - `x`: The series.
+  - `c`: The size of the terms whose difference is an entry, as in [`sample_mean_std`](@ref).
+  - $(arg_dict[:constant_series])
+
+# Returns
+
+  - `flag::Bool`: `true` when the series is constant. It is `false` for a series with a `NaN`.
+
+# Examples
+
+```jldoctest
+julia> PortfolioOptimisers.constant_to_round_off([0.1 + 0.2, 0.3], 0)
+true
+
+julia> PortfolioOptimisers.constant_to_round_off([0.01, 0.02, 0.01], 1)
+false
+```
+
+# Related
+
+  - [`AbstractConstantSeriesRule`](@ref)
+  - [`round_off_bound`](@ref)
+  - [`is_round_off_spread`](@ref)
+  - [`sample_mean_std`](@ref)
+"""
+function constant_to_round_off(x::VecNum, c::Number;
+                               constant::AbstractConstantSeriesRule = PriceRatioRoundOff())
+    n = length(x)
+    if iszero(n)
+        return false
+    end
+    x1 = first(x)
+    # Two entries of a constant series are at most twice its largest deviation apart. That
+    # deviation is at most twice the bound at the sum of the two sizes.
+    if any(v -> abs(v - x1) > 4 * round_off_bound(constant, abs(x1) + abs(v), c, n), x)
+        return false
+    end
+    lo, hi = extrema(x)
+    m = clamp(mean(x), lo, hi)
+    return is_round_off_spread(constant, max(hi - m, m - lo), max(abs(lo), abs(hi)), c, n)
 end
 """
     round_off_unit(::Type{T}) where {T <: Real} -> Real
@@ -1994,4 +2085,4 @@ export OverlapMeanTest, WildBootstrapMeanTest, BartlettKernel, QuadraticSpectral
 public AbstractMeanTestEstimator, AbstractLongRunKernel, AbstractMeanTestSpan,
        AbstractBootstrapDraws, AbstractOverlapStudentLaw, MeanTestResult, mean_test,
        mean_test_rng, long_run_kernel_weight, mean_test_span_length, overlap_student_law,
-       AbstractConstantSeriesRule, is_round_off_spread
+       AbstractConstantSeriesRule, round_off_bound, is_round_off_spread

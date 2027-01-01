@@ -40,7 +40,7 @@ A risk measure declares the input that it reads through [`risk_input_kind`](@ref
 
 These are the constant-weight methods, in which the one vector `w` weighs every observation. The `w::MatNum` methods read a weight path instead, with one row of weights for each observation, which is what a fold held under a Weight Drift. The type of the weight argument picks the method.
 
-The composite measures keep methods of their own. [`RiskRatio`](@ref) returns `expected_risk(r.num, ...) / expected_risk(r.den, ...)`. [`NonOptimisationRiskRatio`](@ref) returns the same ratio, and scalarises each field with its own `num_sca` or `den_sca`. [`MeanReturnRiskRatio`](@ref) returns `(expected_risk(r.ret, ...) - r.rf) / expected_risk(r.r, ...)`, and scalarises the risk with `r.sca`. A [`VecVecNum`](@ref) of weights returns one risk for each weight vector, and the methods resolve a prior once for all of them.
+The composite measures keep methods of their own. [`RiskRatio`](@ref) returns `expected_risk(r.num, ...) / expected_risk(r.den, ...)`. [`NonOptimisationRiskRatio`](@ref) returns the same ratio, and scalarises each field with its own `num_sca` or `den_sca`. [`MeanReturnRiskRatio`](@ref) returns `(expected_risk(r.ret, ...) - r.rf) / expected_risk(r.r, ...)`, and scalarises the risk with `r.sca`. Each of them reads a risk that is only the round-off of the returns as zero, through [`risk_ratio`](@ref) or [`return_risk_ratio`](@ref). A [`VecVecNum`](@ref) of weights returns one risk for each weight vector, and the methods resolve a prior once for all of them.
 
 Every public method takes one risk measure or a vector of them, which is the bound [`BaseRM_VecBaseRM`](@ref). A vector gives one number, by the three rules that the docstring of the vector method states.
 
@@ -242,19 +242,19 @@ end
 # call site cannot beat the field.
 function expected_risk(r::RiskRatio, w::VecNum, X::MatNum, fees::Option{<:Fees} = nothing;
                        kwargs...)
-    return expected_risk(r.num, w, X, fees; kwargs...) /
-           expected_risk(r.den, w, X, fees; kwargs...)
+    return risk_ratio(r, expected_risk(r.num, w, X, fees; kwargs...),
+                      expected_risk(r.den, w, X, fees; kwargs...), w, X)
 end
 function expected_risk(r::NonOptimisationRiskRatio, w::VecNum, X::MatNum,
                        fees::Option{<:Fees} = nothing; kwargs...)
-    return expected_risk(r.num_sca, r.num, w, X, fees; kwargs...) /
-           expected_risk(r.den_sca, r.den, w, X, fees; kwargs...)
+    return risk_ratio(r, expected_risk(r.num_sca, r.num, w, X, fees; kwargs...),
+                      expected_risk(r.den_sca, r.den, w, X, fees; kwargs...), w, X)
 end
 function expected_risk(r::MeanReturnRiskRatio, w::VecNum, X::MatNum,
                        fees::Option{<:Fees} = nothing; kwargs...)
     # `ret` is a `MeanReturn` and stays singular, so only the risk axis takes a scalariser.
-    return (expected_risk(r.ret, w, X, fees; kwargs...) - r.rf) /
-           expected_risk(r.sca, r.r, w, X, fees; kwargs...)
+    return return_risk_ratio(r, expected_risk(r.ret, w, X, fees; kwargs...),
+                             expected_risk(r.sca, r.r, w, X, fees; kwargs...), w, X)
 end
 # The functors of the ratio composites on a precomputed return series live beside their
 # types, in `19_RatioRiskMeasure.jl` and `22_NonOptimisationRiskMeasures.jl`.
@@ -660,18 +660,18 @@ end
 # `NonOptimisationRiskRatio` names `num_sca` and `den_sca`, and `RiskRatio` carries neither.
 function expected_risk(r::RiskRatio, w::MatNum, X::MatNum, fees::Option{<:Fees} = nothing;
                        kwargs...)
-    return expected_risk(r.num, w, X, fees; kwargs...) /
-           expected_risk(r.den, w, X, fees; kwargs...)
+    return risk_ratio(r, expected_risk(r.num, w, X, fees; kwargs...),
+                      expected_risk(r.den, w, X, fees; kwargs...), w, X)
 end
 function expected_risk(r::NonOptimisationRiskRatio, w::MatNum, X::MatNum,
                        fees::Option{<:Fees} = nothing; kwargs...)
-    return expected_risk(r.num_sca, r.num, w, X, fees; kwargs...) /
-           expected_risk(r.den_sca, r.den, w, X, fees; kwargs...)
+    return risk_ratio(r, expected_risk(r.num_sca, r.num, w, X, fees; kwargs...),
+                      expected_risk(r.den_sca, r.den, w, X, fees; kwargs...), w, X)
 end
 function expected_risk(r::MeanReturnRiskRatio, w::MatNum, X::MatNum,
                        fees::Option{<:Fees} = nothing; kwargs...)
-    return (expected_risk(r.ret, w, X, fees; kwargs...) - r.rf) /
-           expected_risk(r.sca, r.r, w, X, fees; kwargs...)
+    return return_risk_ratio(r, expected_risk(r.ret, w, X, fees; kwargs...),
+                             expected_risk(r.sca, r.r, w, X, fees; kwargs...), w, X)
 end
 # The prior route for a weight path, and it reduces by the rule of the prior route for a
 # vector: the mask selects the columns of the path and every row keeps its own observation.
@@ -810,20 +810,7 @@ function difference_risk(::Option{<:AbstractScalariser}, r::AbstractBaseRiskMeas
                          wd::VecNum, w::VecNum, X::MatNum, fees::Fees)
     return difference_risk(r, wd, w, X, fees)
 end
-function difference_risk(r::RiskRatio, wd::VecNum, w::VecNum, X::MatNum, fees::Fees;
-                         kwargs...)
-    return difference_risk(r.num, wd, w, X, fees) / difference_risk(r.den, wd, w, X, fees)
-end
-function difference_risk(r::NonOptimisationRiskRatio, wd::VecNum, w::VecNum, X::MatNum,
-                         fees::Fees; kwargs...)
-    return difference_risk(r.num_sca, r.num, wd, w, X, fees) /
-           difference_risk(r.den_sca, r.den, wd, w, X, fees)
-end
-function difference_risk(r::MeanReturnRiskRatio, wd::VecNum, w::VecNum, X::MatNum,
-                         fees::Fees; kwargs...)
-    return (difference_risk(r.ret, wd, w, X, fees) - r.rf) /
-           difference_risk(r.sca, r.r, wd, w, X, fees)
-end
+# The methods of the ratio measures live beside `risk_ratio`, in `27_RiskRoundOff.jl`.
 function difference_risk(r::VarianceSkewKurtosis, wd::VecNum, ::VecNum, X::MatNum, ::Fees;
                          kwargs...)
     return r(wd, X)
