@@ -3,7 +3,8 @@
 
 The check fails when
 
-  (a) the latest completed `pages-build-deployment` run failed, or
+  (a) the newest `pages-build-deployment` run that no newer one replaced failed, or the site waits
+      for a deployment for longer than a day, or
   (b) the expanded size of the `gh-pages` tree passes the limit (8 GiB by default).
 
 GitHub Pages refuses a site above 10 GiB, and it expands a symbolic link to a directory into a
@@ -15,9 +16,10 @@ It reads the tree through the GitHub API, which reports the size of every blob, 
 no blob except the few bytes of each link. It needs `gh` on the PATH and a token in `GH_TOKEN`.
 
     python3 .github/pages_health.py [owner/repo]
+    python3 -m doctest .github/pages_health.py     # the examples of `deploy_failure`
 
 Environment: `PAGES_REPO` (default `dcelisgarza/PortfolioOptimisers.jl`), `PAGES_BRANCH`
-(default `gh-pages`) and `PAGES_LIMIT_GIB` (default `8`).
+(default `gh-pages`), `PAGES_LIMIT_GIB` (default `8`) and `PAGES_WAIT_HOURS` (default `24`).
 """
 
 import base64
@@ -26,11 +28,13 @@ import os
 import posixpath
 import subprocess
 import sys
+from datetime import datetime, timezone
 
 GIB = 1024**3
 REPO = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("PAGES_REPO", "dcelisgarza/PortfolioOptimisers.jl")
 BRANCH = os.environ.get("PAGES_BRANCH", "gh-pages")
 LIMIT_GIB = float(os.environ.get("PAGES_LIMIT_GIB", "8"))
+WAIT_HOURS = float(os.environ.get("PAGES_WAIT_HOURS", "24"))
 DEPLOY_WORKFLOW = "pages-build-deployment"
 SHOWN = 15  # rows of the top-level table
 
@@ -108,11 +112,61 @@ def expanded_sizes(entries):
     return size_of, links
 
 
-def latest_deploy():
-    runs = gh_json(["run", "list", "--repo", REPO, "--workflow", DEPLOY_WORKFLOW, "--limit", "20",
+def deploy_runs():
+    return gh_json(["run", "list", "--repo", REPO, "--workflow", DEPLOY_WORKFLOW, "--limit", "100",
                     "--json", "status,conclusion,createdAt,url"])
-    done = [r for r in runs if r["status"] == "completed"]
-    return (done[0] if done else None), runs
+
+
+def deploy_failure(runs, now, wait_hours):
+    """Return why the deployments `runs`, newest first, leave the site out of date, or `None`.
+
+    GitHub keeps one waiting deployment. A newer one replaces it, and the older one ends as
+    `cancelled`. That is not a failure, because the newer deployment holds the newer site. So a
+    cancelled run counts only when it is the newest run. A chain of replaced runs can still keep
+    the site old, so a site that waits for longer than `wait_hours` is a failure.
+
+    >>> def run(hour, status, conclusion=""):
+    ...     return {"status": status, "conclusion": conclusion, "url": f"run {hour}",
+    ...             "createdAt": f"2027-01-01T{hour:02}:00:00Z"}
+    >>> now = datetime(2027, 1, 1, 12, tzinfo=timezone.utc)
+    >>> ok, waits = run(1, "completed", "success"), run(9, "queued")
+    >>> replaced = run(5, "completed", "cancelled")
+
+    A success, a deployment that waits, and a chain of replaced runs are no failure.
+
+    >>> deploy_failure([ok], now, 24), deploy_failure([waits, ok], now, 24)
+    (None, None)
+    >>> deploy_failure([waits, replaced, ok], now, 24)
+    >>> deploy_failure([], now, 24)
+
+    The same chain is a failure when the site has waited for too long. The time starts at the first
+    run after the last success.
+
+    >>> deploy_failure([waits, replaced, ok], now, 6)
+    'The site has waited for a deployment for 7 hours, since run 5. The limit is 6 hours.'
+
+    A failed run is a failure, also below replaced ones. So is a cancelled run with none after it.
+
+    >>> deploy_failure([waits, replaced, run(3, "completed", "failure"), ok], now, 24)
+    'The latest deployment that no newer one replaced ended `failure` (run 3). The site is not being updated.'
+    >>> deploy_failure([replaced, ok], now, 24)
+    'The latest deployment that no newer one replaced ended `cancelled` (run 5). The site is not being updated.'
+    """
+    waiting = None
+    for k, r in enumerate(runs):
+        if r["status"] == "completed" and not (r["conclusion"] == "cancelled" and k > 0):
+            if r["conclusion"] != "success":
+                return (f"The latest deployment that no newer one replaced ended `{r['conclusion']}` ({r['url']}). "
+                        "The site is not being updated.")
+            break
+        waiting = r
+    if waiting is None:
+        return None
+    hours = (now - datetime.fromisoformat(waiting["createdAt"].replace("Z", "+00:00"))).total_seconds() / 3600
+    if hours <= wait_hours:
+        return None
+    return (f"The site has waited for a deployment for {hours:.0f} hours, since {waiting['url']}. "
+            f"The limit is {wait_hours:g} hours.")
 
 
 def fmt(n):
@@ -123,24 +177,16 @@ def main():
     failures = []
     report = [f"## Pages health of `{REPO}`", ""]
 
-    # (a) The latest completed deployment.
-    run, runs = latest_deploy()
-    if run is None:
-        report.append(f"No completed `{DEPLOY_WORKFLOW}` run among the last {len(runs)}.")
+    # (a) The deployments.
+    runs = deploy_runs()
+    done = [r for r in runs if r["status"] == "completed"]
+    if done:
+        report.append(f"Latest completed `{DEPLOY_WORKFLOW}`: **{done[0]['conclusion']}** at {done[0]['createdAt']} ({done[0]['url']}).")
     else:
-        failed = 0
-        for r in runs:
-            if r["status"] != "completed":
-                continue
-            if r["conclusion"] == "success":
-                break
-            failed += 1
-        report.append(f"Latest completed `{DEPLOY_WORKFLOW}`: **{run['conclusion']}** at {run['createdAt']} ({run['url']}).")
-        if run["conclusion"] != "success":
-            failures.append(
-                f"The latest `{DEPLOY_WORKFLOW}` run ended `{run['conclusion']}` ({run['url']}); "
-                f"{failed} completed run(s) in a row have not succeeded. The site is not being updated."
-            )
+        report.append(f"No completed `{DEPLOY_WORKFLOW}` run among the last {len(runs)}.")
+    failure = deploy_failure(runs, datetime.now(timezone.utc), WAIT_HOURS)
+    if failure is not None:
+        failures.append(failure)
 
     # (b) The expanded size of the tree.
     sha = api(f"repos/{REPO}/branches/{BRANCH}")["commit"]["sha"]
