@@ -303,73 +303,73 @@ julia> BlackLittermanPrior(;
                            views = LinearConstraintEstimator(;
                                                              val = ["A == 0.03", "B + C == 0.04"]))
 BlackLittermanPrior
-          pe ┼ EmpiricalPrior
-             │           ce ┼ PortfolioOptimisersCovariance
-             │              │   ce ┼ Covariance
-             │              │      │          me ┼ SimpleExpectedReturns
-             │              │      │             │   w ┴ nothing
-             │              │      │          ce ┼ GeneralCovariance
-             │              │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-             │              │      │             │    w ┴ nothing
-             │              │      │   deviation ┼ FullDeviation()
-             │              │      │           w ┴ nothing
-             │              │   mp ┼ MatrixProcessing
-             │              │      │      pdm ┼ PositiveDefinite
-             │              │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-             │              │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
-             │              │      │       dn ┼ nothing
-             │              │      │       dt ┼ nothing
-             │              │      │   custom ┼ nothing
-             │              │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
-             │           me ┼ EquilibriumExpectedReturns
-             │              │   ce ┼ PortfolioOptimisersCovariance
-             │              │      │   ce ┼ Covariance
-             │              │      │      │          me ┼ SimpleExpectedReturns
-             │              │      │      │             │   w ┴ nothing
-             │              │      │      │          ce ┼ GeneralCovariance
-             │              │      │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
-             │              │      │      │             │    w ┴ nothing
-             │              │      │      │   deviation ┼ FullDeviation()
-             │              │      │      │           w ┴ nothing
-             │              │      │   mp ┼ MatrixProcessing
-             │              │      │      │      pdm ┼ PositiveDefinite
-             │              │      │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-             │              │      │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
-             │              │      │      │       dn ┼ nothing
-             │              │      │      │       dt ┼ nothing
-             │              │      │      │   custom ┼ nothing
-             │              │      │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
-             │              │    w ┼ nothing
-             │              │    l ┴ Int64: 1
-             │      horizon ┼ nothing
-             │   fill_limit ┼ nothing
-             │        x_src ┴ nothing
-          mp ┼ MatrixProcessing
-             │      pdm ┼ PositiveDefinite
-             │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
-             │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
-             │       dn ┼ nothing
-             │       dt ┼ nothing
-             │   custom ┼ nothing
-             │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
-       views ┼ LinearConstraintEstimator
-             │   val ┼ Vector{String}: ["A == 0.03", "B + C == 0.04"]
-             │   key ┴ nothing
-        sets ┼ UniverseSets
-             │     xkey ┼ String: "nx"
-             │    uxkey ┼ String: "ux"
-             │    tfkey ┼ String: "nf"
-             │   utfkey ┼ String: "uf"
-             │    cfkey ┼ String: "ncf"
-             │   ucfkey ┼ String: "ucf"
-             │    nikey ┼ String: "ni"
-             │     dict ┴ Dict{String, Vector{String}}: Dict("nx" => ["A", "B", "C"])
-  views_conf ┼ nothing
-    constant ┼ EqualVarianceConstants()
-          rf ┼ Float64: 0.0
-         tau ┼ nothing
- view_period ┼ OnePeriodViews()
-       x_src ┴ nothing
+           pe ┼ EmpiricalPrior
+              │           ce ┼ PortfolioOptimisersCovariance
+              │              │   ce ┼ Covariance
+              │              │      │          me ┼ SimpleExpectedReturns
+              │              │      │             │   w ┴ nothing
+              │              │      │          ce ┼ GeneralCovariance
+              │              │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+              │              │      │             │    w ┴ nothing
+              │              │      │   deviation ┼ FullDeviation()
+              │              │      │           w ┴ nothing
+              │              │   mp ┼ MatrixProcessing
+              │              │      │      pdm ┼ PositiveDefinite
+              │              │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+              │              │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+              │              │      │       dn ┼ nothing
+              │              │      │       dt ┼ nothing
+              │              │      │   custom ┼ nothing
+              │              │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
+              │           me ┼ EquilibriumExpectedReturns
+              │              │   ce ┼ PortfolioOptimisersCovariance
+              │              │      │   ce ┼ Covariance
+              │              │      │      │          me ┼ SimpleExpectedReturns
+              │              │      │      │             │   w ┴ nothing
+              │              │      │      │          ce ┼ GeneralCovariance
+              │              │      │      │             │   ce ┼ StatsBase.SimpleCovariance: StatsBase.SimpleCovariance(true)
+              │              │      │      │             │    w ┴ nothing
+              │              │      │      │   deviation ┼ FullDeviation()
+              │              │      │      │           w ┴ nothing
+              │              │      │   mp ┼ MatrixProcessing
+              │              │      │      │      pdm ┼ PositiveDefinite
+              │              │      │      │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+              │              │      │      │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+              │              │      │      │       dn ┼ nothing
+              │              │      │      │       dt ┼ nothing
+              │              │      │      │   custom ┼ nothing
+              │              │      │      │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
+              │              │    w ┼ nothing
+              │              │    l ┴ Int64: 1
+              │      horizon ┼ nothing
+              │   fill_limit ┼ nothing
+              │        x_src ┴ nothing
+           mp ┼ MatrixProcessing
+              │      pdm ┼ PositiveDefinite
+              │          │      alg ┼ UnionAll: NearestCorrelationMatrix.Newton
+              │          │   kwargs ┴ @NamedTuple{}: NamedTuple()
+              │       dn ┼ nothing
+              │       dt ┼ nothing
+              │   custom ┼ nothing
+              │    order ┴ NTuple{4, Symbol}: (:pdm, :dn, :dt, :custom)
+        views ┼ LinearConstraintEstimator
+              │   val ┼ Vector{String}: ["A == 0.03", "B + C == 0.04"]
+              │   key ┴ nothing
+         sets ┼ UniverseSets
+              │     xkey ┼ String: "nx"
+              │    uxkey ┼ String: "ux"
+              │    tfkey ┼ String: "nf"
+              │   utfkey ┼ String: "uf"
+              │    cfkey ┼ String: "ncf"
+              │   ucfkey ┼ String: "ucf"
+              │    nikey ┼ String: "ni"
+              │     dict ┴ Dict{String, Vector{String}}: Dict("nx" => ["A", "B", "C"])
+   views_conf ┼ nothing
+     constant ┼ EqualVarianceConstants()
+           rf ┼ Float64: 0.0
+          tau ┼ nothing
+  view_period ┼ OnePeriodViews()
+        x_src ┴ nothing
 ```
 
 # Related
