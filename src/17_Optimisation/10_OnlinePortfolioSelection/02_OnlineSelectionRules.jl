@@ -1486,7 +1486,7 @@ Under [`BlendPoint`](@ref) with [`ExponentiatedGradient`](@ref) as the weighting
 
  1. Compute `r`, the expert-return vector, from the held allocations `st.h`. `st` is the state of the rule: what the rule keeps from one update to the next, here an [`ExpertMixtureState`](@ref).
  2. Compute `point`, the Gradient Point, with [`gradient_point`](@ref).
- 3. Take the Online Update of every expert from its own state and allocation, with `point`. Store the new state and allocation in `st.st` and `st.h`.
+ 3. Take the Online Update of every expert from its own state and allocation, with `point`. Store the new state and allocation in `st.st` and `st.h`. [`admit_rule_state`](@ref) widens the vector of the states where an update gives a state of another type.
  4. Resolve the Expert Set with [`resolve_allocation_set`](@ref). Take the Online Update of the weighting from `st.pst` and `st.p`, on `r`, over that set, giving `pst` and `p`.
  5. Compute the blend `q`, the sum of `p[k] .* h` over the experts.
  6. Project `q` onto `set` with [`blend_projection`](@ref) in `alg.proj`, from the Price-Adjusted Allocation of `w` over `x`, giving `wn`.
@@ -1760,8 +1760,11 @@ function online_update!(alg::ExpertMixture, st::ExpertMixtureState, w::AbstractV
     xc = cash_relative(x)
     r = [LinearAlgebra.dot(investable_book(h, imsk, step), xc) for h in st.h]
     point = gradient_point(alg.grad, w)
+    sts = st.st
     for (k, e) in enumerate(alg.experts)
-        st.st[k], st.h[k] = online_update!(e, st.st[k], st.h[k], x, rows, set, step, point)
+        s, st.h[k] = online_update!(e, sts[k], st.h[k], x, rows, set, step, point)
+        sts = admit_rule_state(sts, s)
+        sts[k] = s
     end
     # The weighting moves on the Expert Set, the bare simplex over the experts by default.
     # Its step holds no rows of assets, and it writes its holds into the log of the row.
@@ -1774,7 +1777,7 @@ function online_update!(alg::ExpertMixture, st::ExpertMixtureState, w::AbstractV
     end
     # The blend meets the head's set once more, in the mixture's own geometry.
     wn = blend_projection(alg.proj, set, q, price_adjusted_allocation(w, x), imsk, step)
-    return ExpertMixtureState(st.n + 1, st.st, st.h, pst, p), wn
+    return ExpertMixtureState(st.n + 1, sts, st.h, pst, p), wn
 end
 """
     gradient_point(grad::OwnPoint, w::AbstractVector)

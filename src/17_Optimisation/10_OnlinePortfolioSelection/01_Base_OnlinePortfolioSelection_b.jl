@@ -402,6 +402,42 @@ function rule_state_view(st, ::Any, args...)
     return throw(ArgumentError("the state of a rule of type `$(typeof(st))` has no `port_opt_view`, so the head's state cannot be sliced by asset: a state with a per-asset axis is an `AbstractPartialFitState` that writes its own view, and one with none is `nothing`."))
 end
 """
+    admit_rule_state(st::AbstractVector{T}, s::S) where {T, S <: T} -> typeof(st)
+    admit_rule_state(st::AbstractVector, s) -> Vector
+
+Returns a vector with the entries of `st`, the Rule States of the experts of a rule, that can hold the state `s`.
+
+An update can change the type of a Rule State. The seed of a rule that reads a forecast holds a forecaster with no state, and the first update gives the forecaster one. A vector of the states of the seed then has an element type that the new state does not fit. This function joins the two types, as [`replace_step`](@ref) does for the steps of a [`Pipeline`](@ref). A rule whose state keeps its type gets its own vector back, so each update writes in place and allocates nothing for it.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. `s` has the element type of `st`: return `st`.
+ 2. Otherwise: return a copy of `st` whose element type joins the two types, with `Base.promote_typejoin`.
+
+# Arguments
+
+  - `st`: The Rule States, one for each expert.
+  - `s`: The state that the caller stores.
+
+# Returns
+
+  - `st′`: `st` itself, or the copy with the wider element type.
+
+# Related
+
+  - [`ExpertMixture`](@ref)
+  - [`FollowTheLeadingHistory`](@ref)
+  - [`replace_step`](@ref)
+"""
+function admit_rule_state(st::AbstractVector{T}, ::S) where {T, S <: T}
+    return st
+end
+function admit_rule_state(st::AbstractVector, s)
+    return Vector{Base.promote_typejoin(eltype(st), typeof(s))}(st)
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Returns the Price-Adjusted Allocation, the book that the fund holds at the end of a period before it trades.

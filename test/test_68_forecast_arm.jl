@@ -743,6 +743,65 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         end
     end
 
+    # Issue #3215: the vector of the expert states had the type of the seed, and a forecaster that
+    # has folded a row has another type.
+    @testset "A rule over experts holds an expert that reads a forecast" begin
+        bounds = BoundedAllocationSet(; wb = WeightBounds(; lb = 0, ub = 0.6))
+        fold = ForecastReversion(; me = SimpleExpectedReturns())
+        optimistic = MirrorDescent(;
+                                   predictor = ForecastGradient(;
+                                                                me = SimpleExpectedReturns()))
+        for base in (fold, ForecastTracking(; me = SimpleExpectedReturns()), optimistic,
+                     ForecastReversion(; me = MedianExpectedReturns())),
+            set in (BoundedAllocationSet(), bounds)
+            # The copy of the first period is the base rule run alone, and its weight comes from the
+            # returns of the copies, so the mixture of one expert is the base rule.
+            opt = OPS(; rule = base, set = set)
+            for t in (1, 2, 9)
+                @test optimise(OPS(; rule = ExpertMixture(; experts = [base]), set = set),
+                               rows(rd, 1:t)).w ≈ optimise(opt, rows(rd, 1:t)).w atol = 1e-12
+            end
+            flh = OPS(; rule = FollowTheLeadingHistory(; rule = base, prune = false),
+                      set = set)
+            st = po.partial_fit!(flh, rows(rd, 1:9)).cache.st
+            @test length(st.st) == length(st.h) == 10
+            # Each copy is the base rule run alone from the row of its start. A forecaster that is
+            # fitted again reads each row of the head, so it has no such twin.
+            for (k, b) in enumerate(st.born[1:9])
+                isnothing(po.rows_needed(base)) && continue
+                @test st.h[k] ≈ optimise(opt, rows(rd, b:9)).w atol = 1e-12
+            end
+            # The stepped head is the batch head, pruned or not.
+            for prune in (true, false)
+                h = OPS(; rule = FollowTheLeadingHistory(; rule = base, prune = prune),
+                        set = set)
+                o = po.partial_fit!(po.partial_fit!(h, rows(rd, 1:7)), rows(rd, 8:12))
+                @test optimise(o).w == optimise(h, rows(rd, 1:12)).w
+                @test optimise(po.partial_fit(o, rows(rd, 13:14))).w ==
+                      optimise(h, rows(rd, 1:14)).w
+                @test optimise(o).w == optimise(h, rows(rd, 1:12)).w
+                @test length(optimise(po.port_opt_view(o, [1, 3])).w) == 2
+            end
+        end
+        # A mixture of a rule with a state of one type and a rule whose state changes type, and a
+        # mixture inside a mixture.
+        experts = [NewtonStep(), fold, ConstantRebalancedPortfolio(), optimistic]
+        mix = ExpertMixture(; experts = experts)
+        st = po.partial_fit!(OPS(; rule = mix), rows(rd, 1:9)).cache.st
+        for (k, e) in enumerate(experts)
+            @test st.h[k] ≈ optimise(OPS(; rule = e), rows(rd, 1:9)).w atol = 1e-12
+        end
+        nested = ExpertMixture(; experts = [ExpertMixture(; experts = [fold]), mix])
+        st = po.partial_fit!(OPS(; rule = nested), rows(rd, 1:9)).cache.st
+        @test st.h[2] ≈ optimise(OPS(; rule = mix), rows(rd, 1:9)).w atol = 1e-12
+        # A state that fits keeps its vector, and the other state widens a copy.
+        v = [1.0, 2.0]
+        @test po.admit_rule_state(v, 3.0) === v
+        @test iszero(@allocated po.admit_rule_state(v, 3.0))
+        w = po.admit_rule_state(v, nothing)
+        @test w == v && w !== v && nothing isa eltype(w)
+    end
+
     @testset "The deviations from the papers, each pinned where the docstring states it" begin
         # The spatial median is not invariant to scaling each asset by its own price. The library
         # reads it on the path with every asset's last level at one; the paper's raw-price median

@@ -1018,7 +1018,7 @@ The steps of the Online Update:
 
  1. Set `t` to `st.n + 1`, and `r` to the return ``\\langle \\boldsymbol{h}, \\boldsymbol{x} \\rangle`` of the allocation `h` of each live copy. `st` is the state of the rule: what the rule keeps from one update to the next, here a [`FollowTheLeadingHistoryState`](@ref).
  2. Set `phat` to `st.p .* r .^ alg.alpha`, divided by its sum.
- 3. Step every live copy with its own Online Update, which gives its Rule State and its allocation for the next period.
+ 3. Step every live copy with its own Online Update, which gives its Rule State and its allocation for the next period. [`admit_rule_state`](@ref) widens the vector of the states where a step gives a state of another type.
  4. Start a new copy at the base rule's start from the uniform portfolio, projected onto `set` in the base rule's geometry, with the start period `t + 1`.
  5. Set `p` to `(1 - 1 / (t + 1)) .* phat`, followed by the share `1 / (t + 1)` of the new copy.
  6. Under `alg.prune`, keep the copies that `expert_alive` finds alive at `t + 1`, with their entries of `p`.
@@ -1205,21 +1205,25 @@ function online_update!(alg::FollowTheLeadingHistory, st::FollowTheLeadingHistor
     r = map(h -> LinearAlgebra.dot(investable_book(h, imsk, step), xc), st.h)
     q = st.p .* r .^ alg.alpha
     phat = q ./ sum(q)
+    sts = st.st
     for k in 1:K
-        st.st[k], st.h[k] = online_update!(alg.rule, st.st[k], st.h[k], x, rows, set, step)
+        s, st.h[k] = online_update!(alg.rule, sts[k], st.h[k], x, rows, set, step)
+        sts = admit_rule_state(sts, s)
+        sts[k] = s
     end
     # The newcomer starts where the base rule starts, on the set: a constant rebalanced
     # base answers its own allocation, so the projection follows the start, not the reverse.
     hn = expert_start_allocation(alg.rule, fill(one(eltype(w)) / length(w), length(w)))
     hn = project(projection_geometry(alg.rule), set, hn, hn, nothing, step)
-    push!(st.st, rule_state_seed(alg.rule, hn, set, step))
+    s = rule_state_seed(alg.rule, hn, set, step)
+    sts = push!(admit_rule_state(sts, s), s)
     push!(st.h, hn)
     push!(st.born, t + 1)
     share = one(eltype(phat)) / (t + 1)
     p = vcat((one(share) - share) .* phat, share)
     if alg.prune
         keep = findall(b -> expert_alive(b, t + 1), st.born)
-        keepat!(st.st, keep)
+        keepat!(sts, keep)
         keepat!(st.h, keep)
         keepat!(st.born, keep)
         p = p[keep]
@@ -1233,7 +1237,7 @@ function online_update!(alg::FollowTheLeadingHistory, st::FollowTheLeadingHistor
         q .+= p[k] .* investable_book(h, imsk, step)
     end
     wn = blend_projection(alg.proj, set, q, price_adjusted_allocation(w, x), imsk, step)
-    return FollowTheLeadingHistoryState(t, st.st, st.h, p, st.born), wn
+    return FollowTheLeadingHistoryState(t, sts, st.h, p, st.born), wn
 end
 export FollowTheLeader, ShortTermLossControlPortfolio, LowDimensionEnsemblePortfolio,
        FollowTheLeadingHistory
