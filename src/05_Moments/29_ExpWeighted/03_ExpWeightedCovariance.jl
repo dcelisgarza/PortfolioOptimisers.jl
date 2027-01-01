@@ -47,6 +47,18 @@ Keywords correspond to the struct's fields. The default `min_obs` is the half-li
   - $(val_dict[:decay])
   - $(val_dict[:min_obs])
 
+## Propagated parameters
+
+[`factory`](@ref) passes its arguments on to this `@fprop` field:
+
+  - `cache`: Carried unchanged through [`factory`](@ref).
+
+## View parameters
+
+[`port_opt_view`](@ref) takes the view of this `@vprop` field at the selected indices:
+
+  - `cache`: Sliced to the selected assets through [`port_opt_view`](@ref).
+
 # Mathematical definition
 
 ```math
@@ -123,7 +135,7 @@ julia> pe.ce.window
   - [`scenario_fill`](@ref)
   - [`EmpiricalPrior`](@ref)
 """
-@concrete struct ExpWeightedCovariance <: AbstractCovarianceEstimator
+@propagatable @concrete struct ExpWeightedCovariance <: AbstractCovarianceEstimator
     """
     $(field_dict[:decay])
     """
@@ -147,7 +159,7 @@ julia> pe.ce.window
     """
     $(field_dict[:ew_cache])
     """
-    cache
+    @fprop @vprop cache
     function ExpWeightedCovariance(decay::Number, min_obs::Int_Warmup,
                                    centring::AbstractCentring,
                                    holiday::Option{<:AbstractHolidayPairRule},
@@ -1737,6 +1749,45 @@ function Base.copy(x::ExpWeightedCovarianceState)
                                       deepcopy(x.shared), copy(x.location),
                                       isnothing(x.overlap) ? nothing : copy(x.overlap),
                                       copy(x.obs_count), copy(x.active), Ref(x.rows[]))
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Slices an [`ExpWeightedCovarianceState`](@ref) to the selected assets.
+
+The recursion of one pair of assets reads the returns of those two assets, and it reads no third asset. The slice of the state is the state of the sliced universe, entry for entry. All the assets share the row count, so the slice takes its value in a new `Ref`. The slice copies by index and does not use a `view`. With a `view`, a later [`partial_fit!`](@ref) on the viewed estimator writes into the arrays of the original estimator.
+
+[`ScaleHolidayPairs`](@ref) is the exception, because its test reads the state of every asset. The state of the selected assets then keeps each scale that the whole universe asked for. A fit of those assets alone scales at the same observations or at fewer of them. Each principal block of a positive semidefinite matrix is positive semidefinite, so the slice is too.
+
+# Arguments
+
+  - `x`: The state to slice.
+  - `i`: The index or the indices of the assets to keep.
+  - `args...`: More positional arguments, which the method ignores.
+
+# Returns
+
+  - `state::ExpWeightedCovarianceState`: The state of the same sample over the selected assets.
+
+# Related
+
+  - [`ExpWeightedCovarianceState`](@ref)
+  - [`port_opt_view`](@ref)
+  - [`partial_fit!`](@ref)
+"""
+function port_opt_view(x::ExpWeightedCovarianceState, i, args...)
+    i = label_positions(nothing, i, "asset")
+    V = x.shared
+    shared = if isnothing(V)
+        nothing
+    else
+        A = V[]
+        typeof(V)(isnothing(A) ? nothing : A[i, i])
+    end
+    return ExpWeightedCovarianceState(x.covariance[i, i], x.weight[i, i], shared,
+                                      x.location[i],
+                                      isnothing(x.overlap) ? nothing : x.overlap[i, i],
+                                      x.obs_count[i], x.active[i], Ref(x.rows[]))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

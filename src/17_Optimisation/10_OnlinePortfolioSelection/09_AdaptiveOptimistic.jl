@@ -194,6 +194,7 @@ function Base.copy(x::AdaptiveSubgradientState)
     return AdaptiveSubgradientState(x.n, copy(x.s), copy(x.u))
 end
 function port_opt_view(x::AdaptiveSubgradientState, i, args...)
+    i = label_positions(nothing, i, "asset")
     return AdaptiveSubgradientState(x.n, x.s[i], renormalised_view(x.u, i))
 end
 """
@@ -791,6 +792,7 @@ function Base.copy(x::OptimisticMirrorDescentState)
                                         copy_predictor_state(x.ps))
 end
 function port_opt_view(x::OptimisticMirrorDescentState, i, args...)
+    i = label_positions(nothing, i, "asset")
     return OptimisticMirrorDescentState(x.n, renormalised_view(x.v, i),
                                         renormalised_view(x.u, i),
                                         renormalised_view(x.w0, i),

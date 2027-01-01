@@ -901,6 +901,7 @@ The Welford accumulator of one asset reads only the observations of that asset, 
   - [`partial_fit!`](@ref)
 """
 function port_opt_view(x::SimpleVarianceState, i, args...)
+    i = label_positions(nothing, i, "asset")
     return SimpleVarianceState(x.n, x.mu[i], x.M[i], coverage_counts_view(x.cvg, i))
 end
 """

@@ -577,6 +577,7 @@ function Base.copy(x::PriceLevelForecastState)
                                    isnothing(x.hist) ? nothing : copy(x.hist))
 end
 function port_opt_view(x::PriceLevelForecastState, i, args...)
+    i = label_positions(nothing, i, "asset")
     return PriceLevelForecastState(x.n, x.nu[i], x.stat[i],
                                    isnothing(x.hist) ? nothing : x.hist[:, i])
 end

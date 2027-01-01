@@ -1327,6 +1327,7 @@ function Base.copy(x::MirrorDescentState)
                               copy_gradient_state(x.gs))
 end
 function port_opt_view(x::MirrorDescentState, i, args...)
+    i = label_positions(nothing, i, "asset")
     return MirrorDescentState(x.n, renormalised_view(x.u, i), renormalised_view(x.w0, i),
                               schedule_state_view(x.s, i), gradient_state_view(x.gs, i))
 end

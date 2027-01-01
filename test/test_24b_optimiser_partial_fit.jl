@@ -753,7 +753,7 @@ end
         @test cp.nx !== sp.nx && cp.ts !== sp.ts && cp.X.X !== sp.X.X
 
         # A slice copies the columns with no asset axis, so a fold on it leaves the parent
-        # alone, and a single integer is not an index vector.
+        # alone, and a single integer keeps an axis of one asset.
         sv = fold_head(rdv, 1:10)
         v = po.port_opt_view(sv, [3, 1])
         @test v.nx == ["A3", "A1"]
@@ -763,7 +763,8 @@ end
                      ReturnsResult(; nx = ["A3", "A1"], X = X[11:11, [3, 1]], nb = ["BM"],
                                    B = Bv[11:11], ts = ts[11:11]); own_returns = true)
         @test (sv.X.n, length(sv.B), length(sv.ts)) == (10, 10, 10)
-        @test_throws MethodError po.port_opt_view(sv, 2)
+        v = po.port_opt_view(sv, 2)
+        @test v.nx == ["A2"] && po.sample_buffer(v.X) == X[1:10, 2:2]
 
         # A view of a panel agrees with the panel by content, and a narrower view does not.
         @test po.pinned_agree(po.port_opt_view(spnl, 1:N), spnl)

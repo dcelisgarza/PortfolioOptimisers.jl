@@ -272,6 +272,7 @@ A buffer holds its observations verbatim, so the slice of the buffer is the buff
   - [`partial_fit!`](@ref)
 """
 function port_opt_view(x::SampleBufferState, i, args...)
+    i = label_positions(nothing, i, "asset")
     if iszero(x.n)
         return SampleBufferState(; max_history = x.max_history)
     end

@@ -395,6 +395,7 @@ function Base.copy(x::ConfidenceWeightedMeanReversionState)
     return ConfidenceWeightedMeanReversionState(x.n, copy(x.sigma), copy(x.u))
 end
 function port_opt_view(x::ConfidenceWeightedMeanReversionState, i, args...)
+    i = label_positions(nothing, i, "asset")
     return ConfidenceWeightedMeanReversionState(x.n, x.sigma[i], renormalised_view(x.u, i))
 end
 """
@@ -924,6 +925,7 @@ function Base.copy(x::ExpectationMaximisationState)
     return ExpectationMaximisationState(x.n, copy(x.u), copy(x.w1), copy_column(x.s))
 end
 function port_opt_view(x::ExpectationMaximisationState, i, args...)
+    i = label_positions(nothing, i, "asset")
     return ExpectationMaximisationState(x.n, renormalised_view(x.u, i),
                                         renormalised_view(x.w1, i),
                                         schedule_state_view(x.s, i))
@@ -1278,6 +1280,7 @@ function Base.copy(x::CumulativeWealthState)
     return CumulativeWealthState(x.n, copy(x.G), copy(x.p0))
 end
 function port_opt_view(x::CumulativeWealthState, i, args...)
+    i = label_positions(nothing, i, "asset")
     return CumulativeWealthState(x.n, x.G[i], renormalised_view(x.p0, i))
 end
 """

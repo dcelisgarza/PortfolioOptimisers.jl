@@ -282,6 +282,7 @@ function Base.copy(x::AllocationIterateState)
     return AllocationIterateState(x.n, copy(x.u), copy_column(x.st))
 end
 function port_opt_view(x::AllocationIterateState, i, args...)
+    i = label_positions(nothing, i, "asset")
     return AllocationIterateState(x.n, renormalised_view(x.u, i),
                                   rule_state_view(x.st, i, args...))
 end
@@ -676,6 +677,7 @@ function Base.copy(x::NewtonStepState)
     return NewtonStepState(x.n, copy(x.A), copy(x.b))
 end
 function port_opt_view(x::NewtonStepState, i, args...)
+    i = label_positions(nothing, i, "asset")
     return NewtonStepState(x.n, x.A[i, i], x.b[i])
 end
 """
@@ -1348,6 +1350,7 @@ function Base.copy(x::ExpertMixtureState)
                               copy(x.p))
 end
 function port_opt_view(x::ExpertMixtureState, i, args...)
+    i = label_positions(nothing, i, "asset")
     return ExpertMixtureState(x.n, [rule_state_view(s, i, args...) for s in x.st],
                               [renormalised_view(h, i) for h in x.h], copy_column(x.pst),
                               copy(x.p))

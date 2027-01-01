@@ -268,6 +268,7 @@ The Welford accumulator of one pair of assets reads only the observations of tho
   - [`partial_fit!`](@ref)
 """
 function port_opt_view(x::CovarianceState, i, args...)
+    i = label_positions(nothing, i, "asset")
     return CovarianceState(x.n, x.mu[i], x.M[i, i], coverage_counts_view(x.cvg, i))
 end
 """

@@ -971,6 +971,7 @@ function Base.copy(x::FollowTheLeadingHistoryState)
                                         copy(x.born))
 end
 function port_opt_view(x::FollowTheLeadingHistoryState, i, args...)
+    i = label_positions(nothing, i, "asset")
     return FollowTheLeadingHistoryState(x.n, map(s -> rule_state_view(s, i, args...), x.st),
                                         map(h -> renormalised_view(h, i), x.h), copy(x.p),
                                         copy(x.born))

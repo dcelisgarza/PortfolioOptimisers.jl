@@ -663,6 +663,7 @@ The method slices `w` and renormalises it. It sends the state of the rule to its
   - [`port_opt_view`](@ref)
 """
 function port_opt_view(x::OnlinePortfolioSelectionState, i, args...)
+    i = label_positions(nothing, i, "asset")
     return OnlinePortfolioSelectionState(; n = x.n, w = renormalised_view(x.w, i),
                                          st = rule_state_view(x.st, i, args...),
                                          X = port_opt_view(x.X, i, args...),
@@ -713,7 +714,7 @@ function renormalised_view(w::AbstractVector, ::Nothing)
     return w
 end
 function renormalised_view(w::AbstractVector, i)
-    v = w[i]
+    v = w[label_positions(nothing, i, "asset")]
     s = sum(v)
     return below_rounding(s, w) ? fill(one(s) / length(v), length(v)) : v ./ s
 end
