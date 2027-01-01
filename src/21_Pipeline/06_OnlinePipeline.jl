@@ -242,7 +242,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Finds the index of the row owner of a [`Pipeline`](@ref), or answers `0` when the pipeline has none.
 
-A prior step owns the rows when one exists, because [`inject_context`](@ref) replaces the `pe` of the optimiser with it, and the prior of the optimiser is never fitted. Without a prior step, the optimisation step owns the rows. It then takes the online step itself, and it keeps its own Fold Context. A pipeline with neither has nothing to fold the rows into.
+A prior step owns the rows when one exists, because [`inject_context`](@ref) replaces the `pe` of the optimiser with it, and the prior of the optimiser is never fitted. Without a prior step, the optimisation step owns the rows. It then takes the online step itself, and it keeps its own Fold Context. The Pipeline keeps the context of a [`PreviousWeights`](@ref) and of an [`OnlinePortfolioSelection`](@ref) head, which keep no returns data. A pipeline with neither has nothing to fold the rows into.
 
 # Algorithm
 
@@ -388,7 +388,7 @@ Refuses a [`Pipeline`](@ref) that cannot take the online step, with an error tha
 
 The fold loop calls it at the entry of its online arm, before any fit. The checks depend on the route. The fold route folds the rows through the steps into a row owner, and it has the most checks. The refit route, `Online(pipe)`, folds no member, so it has two.
 
-The rolling window through a Pipeline is `Online(pipe; max_history = w)`. A capped owner stays on the fold route only when every data step before it is universe-only, because `fit(pipe)` with no data refits a universe-only step over the capped rows of the owner.
+The rolling window through a Pipeline is `Online(pipe; max_history = w)`. A capped owner stays on the fold route only when every data step before it is universe-only, because `fit(pipe)` with no data refits a universe-only step over the capped rows of the owner. An [`OnlinePortfolioSelection`](@ref) head and a [`Blend`](@ref) keep every row. A universe-only step before them then reads every row. A cap in a fallback of the head, or in a member, bounds the rows of that optimiser alone.
 
 # Validation
 
@@ -397,7 +397,7 @@ On the fold route, in this order:
   - The pipeline carries no state, in its own `cache` or under a step ([`online_entry_state`](@ref)), because the loop starts cold.
   - The first step is not an [`ObservationWindow`](@ref), see [`assert_window_refit`](@ref).
   - The pipeline has a row owner ([`pipeline_row_owner`](@ref)), a prior step or an optimisation step.
-  - The row owner passes [`assert_online_owner`](@ref). It is not an [`OnlinePortfolioSelection`](@ref) head, and an optimisation step that owns the rows passes the checks of [`assert_online_entry`](@ref) for an optimiser. A [`TimeDependent`](@ref) schedule that owns the rows passes when each entry of its vector does. It owns the rows only when no prior step precedes it, see [`swap_step_schedules`](@ref) for the refit at a swap. With a prior step before it, the schedule swaps a stateless step, and no row folds again.
+  - The row owner passes [`assert_online_owner`](@ref). An optimisation step that owns the rows passes the checks of [`assert_online_entry`](@ref) for an optimiser. A [`TimeDependent`](@ref) schedule that owns the rows passes when each entry of its vector does. It owns the rows only when no prior step precedes it, see [`swap_step_schedules`](@ref) for the refit at a swap. With a prior step before it, the schedule swaps a stateless step, and no row folds again.
   - Every data step before the owner can fold or defer. The check refuses a nested `Pipeline`, a data step that is not a preprocessing estimator, and a preprocessing estimator with no online form ([`supports_partial_fit`](@ref)). A callable [`PipelineStep`](@ref) that writes `:prices` or `:returns` is not a preprocessing estimator. [`PriceGapFill`](@ref) with a statistic fill and [`MissingDataFilter`](@ref) with `row_t < 1` are window-valued, and have no online form. The message names both ways out, a [`partial_fit_transform`](@ref) for the step or a refit with `Online(pipe)`.
   - When a wrapper on the owner carries a cap ([`step_online_cap`](@ref)), every data step before the owner is universe-only ([`is_universe_step`](@ref)). The owner counts its window in its own rows, and the carry of a row-local step reads rows that the window dropped, so the run equals no batch scheme. This holds on returns input too.
 
@@ -462,12 +462,11 @@ A prior passes. An optimisation step passes when it passes the checks of [`asser
 
 A precomputed result is not a step, so it reaches this check only as an entry of a schedule. The check refuses it, because a result holds no rows. `fit(pipe)` with no data rebuilds the `ReturnsResult` of the fold from the rows of the owner.
 
-The check refuses an [`OnlinePortfolioSelection`](@ref) head because of its call with no data, not because of its fold. `optimise(opt)` with no data on the head answers a Recursion Result, so it rebuilds no [`ReturnsResult`](@ref) ([`batch_from_state`](@ref)). `fit(pipe)` with no data rebuilds a `ReturnsResult` from the row owner, and then refits the universe steps over it. Two things are missing, and a `ReturnsResult` would supply only the first. A rule whose tree reads no rows holds no rows, so nothing exists to rebuild the `ReturnsResult` from. And `fit(pipe)` with no data expresses a selection as a view of the state of the owner. For a recursion that view is not the run over those columns, because the allocation is a path, the projection couples the columns, and the wealth factor reads every column.
+An [`OnlinePortfolioSelection`](@ref) head and a [`PreviousWeights`](@ref) keep no returns data, and both pass. The Pipeline keeps the rows for them, see [`fold_pipeline_owner`](@ref).
 
 # Validation
 
   - The owner is not a precomputed result.
-  - The owner is not an [`OnlinePortfolioSelection`](@ref) head.
   - An optimisation owner passes [`assert_online_entry`](@ref).
 
 Each refusal throws an `ArgumentError` that names the step.
@@ -476,13 +475,9 @@ Each refusal throws an `ArgumentError` that names the step.
 
   - [`assert_online_entry(p::Pipeline)`](@ref)
   - [`fold_pipeline_owner`](@ref)
-  - [`batch_from_state`](@ref)
 """
 function assert_online_owner(::AbstractPriorEstimator, ::AbstractString)
     return nothing
-end
-function assert_online_owner(::OnlinePortfolioSelection, name::AbstractString)
-    return throw(ArgumentError("the `$(name)` step is an `OnlinePortfolioSelection` head and owns the rows of the online step, because no prior step precedes it: the head's call with no data answers its own recursion, so it holds no `ReturnsResult` for `fit(pipe)` to reconstitute the universe steps over, and a rule whose tree reads no rows holds none at all. Nor would a `ReturnsResult` be enough: a universe step's selection is read out as a view of the owner's state, and a view of a recursion is not the recursion over those columns. Put a prior step before the head, whose rows `fit(pipe)` reads, or declare a refit with `Online(pipe)`, which fits every step over the observations folded so far."))
 end
 function assert_online_owner(td::TimeDependent, name::AbstractString)
     foreach(x -> assert_online_owner(x, name), schedule_entries(td))
@@ -496,6 +491,22 @@ function assert_online_owner(opt::AbstractPortfolioOptimiser, ::AbstractString)
 end
 function assert_online_owner(o::Online, name::AbstractString)
     return assert_online_owner(o.est, name)
+end
+"""
+    assert_online_fee_source(p::Pipeline, pws)
+
+Refuses a [`Pipeline`](@ref) whose row owner is an [`OnlinePortfolioSelection`](@ref) head with a turnover fee, when the walk-forward threads no Previous-Weights Source.
+
+The head steps as it does with no Pipeline, so its fee needs the same source. The check reads the row owner alone. Every other step is fitted again at each fold.
+
+# Related
+
+  - [`assert_online_fee_source(opt::OnlinePortfolioSelection, pws)`](@ref)
+  - [`pipeline_row_owner`](@ref)
+"""
+function assert_online_fee_source(p::Pipeline, pws)::Nothing
+    k = pipeline_row_owner(p)
+    return iszero(k) ? nothing : assert_online_fee_source(step_estimator(p.steps[k]), pws)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -619,8 +630,8 @@ Returns the timestamps that a stepped [`Pipeline`](@ref) holds, through the stat
 The state that the pipeline carries selects the method, and a state answers through its own method.
 
   - Under `Online(pipe)` the [`PipelineBufferState`](@ref) holds the input data, and the timestamps of that data are the answer ([`held_timestamps(cache::PipelineBufferState)`](@ref)).
-  - A prior owner leaves the Pipeline its own [`ReturnsBufferState`](@ref), which holds them.
-  - An optimisation owner keeps its own Fold Context, and the pipeline holds none. The method for a pipeline with no state asks the row owner ([`pipeline_row_owner`](@ref)), which answers when it carries a state ([`online_entry_state`](@ref)).
+  - A prior owner, a [`PreviousWeights`](@ref) and an [`OnlinePortfolioSelection`](@ref) head leave the Pipeline its own [`ReturnsBufferState`](@ref), which holds them.
+  - Any other optimisation owner keeps its own Fold Context, and the pipeline holds none. The method for a pipeline with no state asks the row owner ([`pipeline_row_owner`](@ref)), which answers when it carries a state ([`online_entry_state`](@ref)).
   - A pipeline whose owner carries no state, or that has no owner, has taken no step, and answers `nothing`.
 
 At the price level the answer of the fold route starts one row after the answer of the refit route. A `PricesToReturns` step drops the first price row, so the returns carry the timestamps of the prices from the second row on. Both answers are a run of the timestamps of the price data that ends at the last row folded, which is what the alignment check of [`Resume`](@ref) reads.
@@ -864,18 +875,20 @@ end
                         gsrc::Option{<:ExcessSource}, emsk::Bool)
     fold_pipeline_owner(opt::AbstractPortfolioOptimiser, cache, rd::ReturnsResult,
                         gsrc::Option{<:ExcessSource}, emsk::Bool)
-    fold_pipeline_owner(opt::OnlinePortfolioSelection, cache, rd::ReturnsResult,
-                        gsrc::Option{<:ExcessSource}, emsk::Bool)
+    fold_pipeline_owner(opt::Union{PreviousWeights, OnlinePortfolioSelection}, cache,
+                        rd::ReturnsResult, gsrc::Option{<:ExcessSource}, emsk::Bool)
     fold_pipeline_owner(td::TimeDependent, cache, rd::ReturnsResult,
                         gsrc::Option{<:ExcessSource}, emsk::Bool)
 
 Folds a block into the row owner of a [`Pipeline`](@ref), and records the own context of the Pipeline where the owner keeps none.
 
-An optimisation owner takes the online step itself. It folds through [`fold_optimiser`](@ref), the step of [`partial_fit!`](@ref) under the source of the group of the Pipeline, and the Pipeline records nothing beside it. The method refuses an [`OnlinePortfolioSelection`](@ref) head. This is the check of a hand-driven run, as [`assert_online_owner`](@ref) is the check of the fold loop, and that docstring states the reason.
+An optimisation owner takes the online step itself. It folds through [`fold_optimiser`](@ref), the step of [`partial_fit!`](@ref) under the source of the group of the Pipeline, and the Pipeline records nothing beside it.
+
+A [`PreviousWeights`](@ref) and an [`OnlinePortfolioSelection`](@ref) head keep no returns data. The first folds the rows into its fallback alone, and the second keeps the rows that its rules read. The Pipeline thus keeps the rows in its own context, and `fit(pipe)` with no data rebuilds the `ReturnsResult` from it. The batch step drops a gap of a vector benchmark of the group before such an optimiser reads the rows ([`run_group_step`](@ref)). The online step gives it the block with the same rows dropped ([`fold_optimiser`](@ref)), and the context keeps them.
 
 A prior owner folds from the source that its own `x_src` states, as the batch step fits from it ([`run_step`](@ref)). The marks of a gap of a vector benchmark follow the group of the optimiser that receives the prior, `gsrc`, as the batch step drops the gaps of that group ([`run_group_step`](@ref)). A prior that no optimiser receives marks by its own source alone. Under a source other than `nothing` and `DataSource()` the buffer of the prior holds another matrix than the raw returns, the excess returns `X - B` under `ExcessSource()`, so the context of the Pipeline keeps the raw rows, and `fit(pipe)` with no data rebuilds the raw `ReturnsResult`, as an optimiser does ([`fold_returns`](@ref)).
 
-`fit(pipe)` with no data runs the other steps over that `ReturnsResult`, and over the one that an optimisation owner rebuilds. A callable step can read the estimation mask of its panel, and so can an optimiser whose fallback fits a prior of its own. The step then records the mask, in the prior, in the context or in the optimisation owner.
+`fit(pipe)` with no data runs the other steps over that `ReturnsResult`, and over the one that an optimisation owner rebuilds. A callable step can read the estimation mask of its panel, and so can an optimiser whose fallback fits a prior of its own. The step then records the mask, in the prior, in the context or in the optimisation owner. The context of a head that keeps no returns data records the mask too when the head reads it. [`fit_owner_from_state`](@ref) can run such a head again over the context.
 
 # Algorithm
 
@@ -887,6 +900,11 @@ For a prior owner:
  4. Fold `rd` into the context of the Pipeline through [`fold_context`](@ref) under the cap `rows.max_history`, giving `cache`. The context keeps the raw returns when [`folds_raw_returns`](@ref) answers `false` for the source of the prior, with the estimation mask when `emsk` is `true`.
  5. Return `pe` and `cache`.
 
+For an owner that keeps no returns data:
+
+ 1. Step the owner with [`fold_optimiser`](@ref) under `gsrc`.
+ 2. Fold `rd` into the context of the Pipeline through [`fold_context`](@ref), under the cap of the fallback of a [`PreviousWeights`](@ref), from [`fold_context_cap`](@ref). The steps before the owner then read the window of the fallback. A head has no cap. The context keeps the returns, the factor columns and the Exogenous Series.
+
 # Arguments
 
   - `pe`, `opt`: The row owner, without its [`PipelineStep`](@ref) wrapper.
@@ -897,7 +915,6 @@ For a prior owner:
 
 # Validation
 
-  - The owner is not an [`OnlinePortfolioSelection`](@ref) head. An `ArgumentError` is thrown otherwise.
   - The owner is not a [`TimeDependent`](@ref) schedule. An `ArgumentError` is thrown otherwise, because a step taken by hand has no fold to read an entry from.
 
 # Related
@@ -922,7 +939,8 @@ function fold_pipeline_owner(pe::AbstractPriorEstimator,
            fold_context(cache, rd, rows.max_history, own_returns, own_factors,
                         !reads_exogenous_series(pe), emsk)
 end
-function fold_pipeline_owner(opt::AbstractPortfolioOptimiser, ::Nothing, rd::ReturnsResult,
+function fold_pipeline_owner(opt::AbstractPortfolioOptimiser,
+                             ::Option{<:ReturnsBufferState}, rd::ReturnsResult,
                              gsrc::Option{<:ExcessSource}, emsk::Bool)
     return fold_optimiser(opt, rd, gsrc, emsk), nothing
 end
@@ -930,9 +948,12 @@ function fold_pipeline_owner(td::TimeDependent, ::Nothing, rd::ReturnsResult,
                              ::Option{<:ExcessSource}, ::Bool)
     return partial_fit!(td, rd)
 end
-function fold_pipeline_owner(::OnlinePortfolioSelection, ::Nothing, ::ReturnsResult,
-                             ::Option{<:ExcessSource}, ::Bool)
-    return throw(ArgumentError("an `OnlinePortfolioSelection` head owns the rows of this `Pipeline`, because no prior step precedes it, and a head cannot own them: its call with no data answers its own recursion, so `fit(pipe)` is left with no `ReturnsResult` to reconstitute the universe steps over, and a view of a recursion is not the recursion over the columns a universe step keeps. Put a prior step before the head, whose rows `fit(pipe)` reads, or declare a refit with `Online(pipe)`, which fits every step over the observations folded so far. The fold loop names the same two routes in its own entry check."))
+function fold_pipeline_owner(opt::Union{PreviousWeights, OnlinePortfolioSelection},
+                             cache::Option{<:ReturnsBufferState}, rd::ReturnsResult,
+                             gsrc::Option{<:ExcessSource}, emsk::Bool)
+    emsk = emsk || reads_estimation_mask(opt)
+    opt = fold_optimiser(opt, rd, gsrc)
+    return opt, fold_context(cache, rd, fold_context_cap(opt), true, true, true, emsk)
 end
 """
     fit(pipe::Pipeline)
@@ -943,10 +964,10 @@ This is the call with no data of the online step of the Pipeline, as `optimise(o
 
 # Algorithm
 
- 1. Rebuild the `ReturnsResult` of the observations folded so far from the row owner through [`pipeline_returns_result`](@ref), giving `rd₀`. A prior owner gives its rows through [`prior_returns_buffer`](@ref), and the Pipeline adds the rest from its own [`ReturnsBufferState`](@ref). An optimisation owner gives its `ReturnsResult` through [`returns_result`](@ref). The `ReturnsResult` spans the input universe of the pipeline at warm-up width.
+ 1. Rebuild the `ReturnsResult` of the observations folded so far from the row owner through [`pipeline_returns_result`](@ref), giving `rd₀`. A prior owner gives its rows through [`prior_returns_buffer`](@ref), and the Pipeline adds the rest from its own [`ReturnsBufferState`](@ref). An optimisation owner gives its `ReturnsResult` through [`returns_result`](@ref), and the Pipeline gives the one of an owner that keeps no returns data. The `ReturnsResult` spans the input universe of the pipeline at warm-up width.
  2. Walk the data steps before the owner in order, through [`fit_data_step_from_state`](@ref). A row-local step reads its fitted Result out of its state, restricted to the assets that survive so far. A universe-only step runs its batch verb over `rd₀` viewed to the surviving assets, and narrows the surviving set. The index `idx` of the surviving assets into `rd₀` is the column map, and `rd = port_opt_view(rd₀, :, idx)` is the context's returns.
  3. Run every other step before the owner over that context, as batch runs it, viewed at the surviving assets through [`universe_step_view`](@ref). Such a step is a phylogeny step, an uncertainty-set step or a constraint step.
- 4. Read the owner out over the surviving assets through [`fit_owner_from_state`](@ref). A prior owner reads out through `prior(port_opt_view(pe, idx))`, which views its state by asset and never slices its rows again. An optimisation owner reads out through `optimise(opt)` on the viewed estimator, with the context injected.
+ 4. Read the owner out over the surviving assets through [`fit_owner_from_state`](@ref). A prior owner reads out through `prior(port_opt_view(pe, idx))`, which views its state by asset and never slices its rows again. An optimisation owner reads out through `optimise(opt)` on the viewed estimator, with the context injected. An [`OnlinePortfolioSelection`](@ref) head runs again over the context when the universe or the head changed. A view of a recursion is not the recursion over those assets.
  5. View each step after the owner at the surviving assets of `rd₀` through [`universe_step_view`](@ref), and run it as batch. The view also views the fold memory of the optimisation step. Inject the context into the optimisation step. An allocation step reads the last price row that the [`PricesToReturns`](@ref) step before the owner holds, through [`held_prices`](@ref). Return the result.
 
 So a selection that moves between two steps is a view of a state fitted over the whole universe, which is the batch fit over those columns. The selector ranks the assets again at every step, as the batch loop refits it at every fold.
@@ -1021,7 +1042,7 @@ function fit_pipeline_from_state(pipe::Pipeline, cache::Option{<:ReturnsBufferSt
         step = universe_step_view(step, rd0.nx, ctx)
         fitted[i], ctx = run_group_step(maybe_inject_step(step, ctx), ctx, gsrcs[i])
     end
-    fitted[k], ctx = fit_owner_from_state(owner, idx, rd0.X, ctx)
+    fitted[k], ctx = fit_owner_from_state(owner, idx, rd0.X, ctx, gsrcs[k])
     for i in (k + 1):n
         step = universe_step_view(pipe.steps[i], rd0.nx, ctx)
         fitted[i], ctx = run_group_step(maybe_inject_step(step, ctx), ctx, gsrcs[i])
@@ -1031,16 +1052,18 @@ function fit_pipeline_from_state(pipe::Pipeline, cache::Option{<:ReturnsBufferSt
 end
 """
     pipeline_returns_result(pe::AbstractPriorEstimator, cache::ReturnsBufferState, name)
+    pipeline_returns_result(opt::Union{PreviousWeights, OnlinePortfolioSelection},
+                            cache::ReturnsBufferState, name)
     pipeline_returns_result(opt::AbstractPortfolioOptimiser, ::Nothing, name)
     pipeline_returns_result(owner, ::Nothing, name)
 
 Rebuilds the [`ReturnsResult`](@ref) of the observations that a [`Pipeline`](@ref) folded, from its row owner.
 
-A prior owner rebuilds it from the Fold Context of the Pipeline and the buffer of the prior. An optimisation owner rebuilds it from its own Fold Context ([`returns_result`](@ref)).
+A prior owner rebuilds it from the Fold Context of the Pipeline and the buffer of the prior. An optimisation owner rebuilds it from its own Fold Context ([`returns_result`](@ref)). A [`PreviousWeights`](@ref) and an [`OnlinePortfolioSelection`](@ref) head keep no returns data, so the Fold Context of the Pipeline holds all of it.
 
 # Validation
 
-  - The pipeline has taken a step, so it carries a Fold Context or its optimisation owner carries a state. An `ArgumentError` that names the owner is thrown otherwise.
+  - The pipeline has taken a step, so it carries a Fold Context or its optimisation owner carries a state. Only the Fold Context counts for a [`PreviousWeights`](@ref) and an [`OnlinePortfolioSelection`](@ref) head. An `ArgumentError` that names the owner is thrown otherwise.
 
 # Related
 
@@ -1051,6 +1074,14 @@ A prior owner rebuilds it from the Fold Context of the Pipeline and the buffer o
 function pipeline_returns_result(pe::AbstractPriorEstimator, cache::ReturnsBufferState,
                                  ::AbstractString)
     return returns_result(cache, prior_returns_buffer(pe))
+end
+function pipeline_returns_result(::Union{PreviousWeights, OnlinePortfolioSelection},
+                                 cache::ReturnsBufferState, ::AbstractString)
+    return returns_result(cache, cache.X)
+end
+function pipeline_returns_result(::Union{PreviousWeights, OnlinePortfolioSelection},
+                                 ::Nothing, name::AbstractString)
+    return throw(ArgumentError("`fit(pipe)` with no data reads the rows that the `Pipeline` keeps for the `$(name)` step, the row owner, because that step keeps no returns data, and this pipeline has folded no row: its `cache` is `nothing`. Fold observations with `partial_fit!(pipe, data)` first, or pass the data to `fit(pipe, data)`."))
 end
 function pipeline_returns_result(opt::AbstractPortfolioOptimiser, ::Nothing,
                                  name::AbstractString)
@@ -1123,15 +1154,30 @@ function fit_data_step_from_state(sel::AbstractAssetSelector, rd0::ReturnsResult
     return res, idx[pos]
 end
 """
-    fit_owner_from_state(pe::AbstractPriorEstimator, idx, X0::MatNum, ctx::PipelineContext)
-    fit_owner_from_state(opt::AbstractPortfolioOptimiser, idx, X0::MatNum, ctx::PipelineContext)
+    fit_owner_from_state(pe::AbstractPriorEstimator, idx, X0::MatNum, ctx::PipelineContext,
+                         gsrc::Option{<:ExcessSource})
+    fit_owner_from_state(opt::AbstractPortfolioOptimiser, idx, X0::MatNum,
+                         ctx::PipelineContext, gsrc::Option{<:ExcessSource})
 
 Reads the row owner of a folded [`Pipeline`](@ref) out over the surviving assets, and writes its slot.
 
-The method views the state of the owner to the surviving assets `idx`, the indices into the columns of `X0`, the returns of the input universe, through [`view_owner`](@ref) before it reads the owner out. The view is a slice by asset. A state fitted over the full universe, viewed to a set of columns and read out, is the batch fit over that set. A prior owner reads out through `prior(pe)`. The method injects the context into an optimisation owner and reads it out through `optimise(opt)`, so the clustering, the constraints and every uncertainty set come from the rebuilt `ReturnsResult`, as batch fits them.
+The method views the state of the owner to the surviving assets `idx`, the indices into the columns of `X0`, the returns of the input universe, through [`view_owner`](@ref) before it reads the owner out. The view is a slice by asset. A state fitted over the full universe, viewed to a set of columns and read out, is the batch fit over that set. A prior owner reads out through `prior(pe)`. The method injects the context into an optimisation owner and reads it out through [`read_out_owner`](@ref). The clustering, the constraints and every uncertainty set thus come from the rebuilt `ReturnsResult`, as batch fits them.
+
+An [`OnlinePortfolioSelection`](@ref) head has no such view. Its allocation is a path, its projection couples the assets, and its wealth reads each of them. When every asset survives and the context changes nothing in the head, its state is the recursion over the rows, and the method reads it. Otherwise the method runs the recursion again over the returns data of the context with [`refold_recursion`](@ref). This is what the batch fit does, and it costs one Causal Pass over the rows.
+
+A [`PreviousWeights`](@ref) holds such a head when its fallback is one, and a [`Blend`](@ref) when a member is one. [`map_recursions`](@ref) finds each of them.
+
+# Arguments
+
+  - `pe`, `opt`: The row owner, with its state.
+  - `idx`: The indices into the columns of `X0` of the assets that survive the steps before the owner.
+  - `X0`: The returns of every observation folded, over the input universe of the pipeline.
+  - `ctx`: The pipeline context, whose returns data holds the surviving assets.
+  - `gsrc`: The source of the gap drop of the owner, see [`pipeline_gap_sources`](@ref). The states that a prior folds already hold it.
 
 # Validation
 
+  - An observation is left for an optimisation owner once the gaps under `gsrc` go. An `IsEmptyError` is thrown otherwise, as in the batch fit.
   - A prior owner reads out over as many assets as survive. Otherwise its state has no asset view, and the method throws an `ArgumentError` that asks for the universe steps after the prior.
 
 # Related
@@ -1140,9 +1186,11 @@ The method views the state of the owner to the surviving assets `idx`, the indic
   - [`prior`](@ref)
   - [`optimise`](@ref)
   - [`inject_context`](@ref)
+  - [`map_recursions`](@ref)
+  - [`refold_recursion`](@ref)
 """
 function fit_owner_from_state(pe::AbstractPriorEstimator, idx, X0::MatNum,
-                              ctx::PipelineContext)
+                              ctx::PipelineContext, ::Option{<:ExcessSource})
     pe = view_owner(pe, idx, X0)
     pr = prior(pe)
     @argcheck(length(pr.mu) == length(idx),
@@ -1150,9 +1198,13 @@ function fit_owner_from_state(pe::AbstractPriorEstimator, idx, X0::MatNum,
     return pr, set_slot(ctx, :prior, pr)
 end
 function fit_owner_from_state(opt::AbstractPortfolioOptimiser, idx, X0::MatNum,
-                              ctx::PipelineContext)
-    opt = inject_context(view_owner(opt, idx, X0), ctx)
-    res = optimise(opt)
+                              ctx::PipelineContext, gsrc::Option{<:ExcessSource})
+    assert_shared_series_rows(shared_series_rows(ctx.returns, gsrc, false))
+    run = inject_context(view_owner(opt, idx, X0), ctx)
+    if run !== opt
+        run = map_recursions(o -> refold_recursion(o, ctx.returns, gsrc), run)
+    end
+    res = read_out_owner(run, gsrc)
     return res, set_slot(ctx, :opt, res)
 end
 """
@@ -1161,6 +1213,8 @@ end
 Views the row owner's state to the surviving assets, and leaves it alone when every asset of `X0` survives in its own order.
 
 The view reads `X0`, the returns of the input universe of the pipeline, because `idx` indexes its columns. Every caller of [`port_opt_view`](@ref) passes the matrix of the universe that the index reads, so a view that checks a memory or a stated order against `size(X0, 2)` sees the universe of that memory. A risk measure that holds its own higher moments views them at `idx` and reads the columns `idx` of that matrix, as in [`cross_val_predict`](@ref) with `cols`.
+
+The recursion of an [`OnlinePortfolioSelection`](@ref) head has no view that is used, because [`fit_owner_from_state`](@ref) runs it again. [`shed_recursion`](@ref) drops its state first, so a rule whose state has no view is not refused.
 
 # Arguments
 
@@ -1175,13 +1229,14 @@ The view reads `X0`, the returns of the input universe of the pipeline, because 
 # Related
 
   - [`fit_owner_from_state`](@ref)
+  - [`shed_recursion`](@ref)
   - [`port_opt_view`](@ref)
 """
 function view_owner(est, idx, X0::MatNum)
     if idx == 1:size(X0, 2)
         return est
     end
-    return port_opt_view(est, idx, X0)
+    return port_opt_view(map_recursions(shed_recursion, est), idx, X0)
 end
 """
     carry_fold_state(pipe::Pipeline, pred::PredictionResult)
@@ -1267,7 +1322,7 @@ end
 
 The names of the input universe of a stepped [`Pipeline`](@ref), over which its optimisation step keeps its fold memory.
 
-Each route reads the universe that its fit starts from. Under `Online(pipe)` the fit is a batch fit over the buffer, so the universe is the universe of the buffer. On the fold route the fit rebuilds the returns data of the row owner, see [`fit(pipe::Pipeline)`](@ref). A prior owner rebuilds them from the Fold Context of the Pipeline, and an optimisation owner from its own Fold Context, through [`fold_context_names`](@ref).
+Each route reads the universe that its fit starts from. Under `Online(pipe)` the fit is a batch fit over the buffer, so the universe is the universe of the buffer. On the fold route the fit rebuilds the returns data of the row owner, see [`fit(pipe::Pipeline)`](@ref). A prior owner, and an optimiser that keeps no returns data, rebuild them from the Fold Context of the Pipeline. Any other optimisation owner rebuilds them from its own Fold Context, through [`fold_context_names`](@ref).
 
 # Arguments
 

@@ -542,3 +542,143 @@ function show_fields(opt::Union{JuMPOptimiser, AbstractBaseClusteringOptimisatio
                                 AbstractBaseSubsetResamplingOptimisationEstimator})
     return filter(!=(:cache), fieldnames(typeof(opt)))
 end
+"""
+    step_fallback(fb::AbstractPortfolioOptimiser, rd::ReturnsResult)
+    step_fallback(fb, rd::ReturnsResult)
+
+Folds the rows of an online step into the fallback of a head that rebuilds no returns data.
+
+Two heads read out with no returns data to hand on: an [`OnlinePortfolioSelection`](@ref) head reads out a Recursion Result, and a [`PreviousWeights`](@ref) reads only its `w`. So their fallback gets no rows when `optimise(opt)` runs with no data. A fallback that steps with the head holds its own state, and `optimise(fb)` with no data reads that state out as the online step of any optimiser does. So every fallback that the batch verb admits also answers online, and so does the fallback of a `PreviousWeights` that is itself a fallback. A fallback estimator steps through [`partial_fit!`](@ref). Any other value passes unchanged: `nothing`, and a precomputed result, which answers itself.
+
+In the fold loop, the entry of a schedule in the fallback of a `PreviousWeights` is in place before this step, see [`resolve_step_schedules`](@ref). A fallback of an `OnlinePortfolioSelection` head that holds a Step Schedule does not step. A swap of its entry must not start the recursion of the head again. The head keeps its rows instead, and [`fallback_result`](@ref) fits the entry of the fold on them.
+
+# Arguments
+
+  - `fb`: The fallback of the head.
+  - `rd`: The returns data of the step.
+
+# Validation
+
+  - Everything [`partial_fit!`](@ref) refuses on `fb`.
+
+# Returns
+
+  - `fb`: The fallback, stepped when it is an estimator.
+
+# Related
+
+  - [`partial_fit!`](@ref)
+  - [`read_out_fallback`](@ref)
+  - [`OnlinePortfolioSelection`](@ref)
+  - [`PreviousWeights`](@ref)
+"""
+function step_fallback(fb::AbstractPortfolioOptimiser, rd::ReturnsResult)
+    return partial_fit!(fb, rd)
+end
+function step_fallback(fb, ::ReturnsResult)
+    return fb
+end
+"""
+    fallback_result(fb, ::Nothing; kwargs...)
+    fallback_result(fb, rd::ReturnsResult; kwargs...)
+    fallback_result(fb, rows::ReturnsBufferState; kwargs...)
+
+Returns the Result of the fallback `fb` of a head that reads out with no data.
+
+A fallback that stepped with the head holds its own state, and the head keeps no rows for it. The first method reads that state out.
+
+A head that holds a prior folds nothing into its fallback. Such a head can own the rows of a [`Pipeline`](@ref). The second method then fits the fallback on the rows `rd` that the Pipeline gives, see [`read_out_owner`](@ref).
+
+A fallback that holds a Step Schedule does not step, see [`holds_step_schedule`](@ref), and the head keeps every row for it in `rows`. The fold loop puts the entry of the fold in `fb`, and the third method fits it on these rows, as the batch walk-forward does. It runs only at a fold whose head fails, so an entry that no fold needs costs no fit.
+
+# Algorithm
+
+ 1. With no kept rows, return `optimise(fb; kwargs...)`.
+ 2. With the returns data `rd`, return the batch answer of `fb` on it, from [`batch_optimise`](@ref). Steps 3 to 5 are for kept rows.
+ 3. Refuse an entry that is not the configuration alone with [`assert_online_entry`](@ref). The entry of a function schedule meets its first check here. Then rebuild the returns data of the rows with [`returns_result`](@ref), giving `rd`.
+ 4. When no [`Online`](@ref) is in `fb`, return the batch answer of `fb` on `rd`, from [`batch_optimise`](@ref). A precomputed result answers itself.
+ 5. Otherwise resolve the wrappers with [`update_online_estimator`](@ref), fold `rd` with [`partial_fit!`](@ref), and read the state out. The batch verb refuses a wrapper, and each entry declares its own window.
+
+# Arguments
+
+  - `fb`: The fallback of the head, with the entry of the fold in place.
+  - `rd`: The returns data that the fallback reads.
+  - `rows`: The rows that the head keeps for the fallback.
+  - `kwargs`: The keyword arguments of `optimise`, passed on unchanged.
+
+# Validation
+
+  - Everything that `optimise` refuses on `fb`.
+  - With kept rows, everything that [`assert_online_entry`](@ref) refuses on `fb`.
+
+# Returns
+
+  - `res::AbstractOptimisationResult`: The Result of the fallback.
+
+# Related
+
+  - [`read_out_fallback`](@ref)
+  - [`step_fallback`](@ref)
+  - [`holds_step_schedule`](@ref)
+  - [`OnlinePortfolioSelection`](@ref)
+"""
+function fallback_result(fb, ::Nothing; kwargs...)
+    return optimise(fb; kwargs...)
+end
+function fallback_result(fb, rd::ReturnsResult; kwargs...)
+    return batch_optimise(fb, rd; kwargs...)
+end
+function fallback_result(fb, rows::ReturnsBufferState; kwargs...)
+    assert_online_entry(fb)
+    rd = returns_result(rows, rows.X)
+    if isnothing(online_wrapper_path(fb))
+        return batch_optimise(fb, rd; kwargs...)
+    end
+    return optimise(partial_fit!(update_online_estimator(fb), rd); kwargs...)
+end
+"""
+    read_out_fallback(opt::AbstractPortfolioOptimiser, res::AbstractOptimisationResult, rows::Option{<:Union{ReturnsBufferState, ReturnsResult}} = nothing; kwargs...)
+
+Walks the fallback chain of a head that reads out with no data, after its own result `res`. The callers are the methods of `optimise(opt)` with no data for [`OnlinePortfolioSelection`](@ref) and [`PreviousWeights`](@ref). [`read_out_owner`](@ref) calls it too, for a head that owns the rows of a [`Pipeline`](@ref).
+
+The batch verb hands the returns data of the head to each fallback. A head that reads out with no data has none to hand on. Each fallback then answers from the rows that [`step_fallback`](@ref) folded into it, or from the rows that the head or the Pipeline keeps for it. The chain of the answer then starts with the failed pair of the head, and the chain that the fallback walked follows it, as in the batch verb.
+
+# Algorithm
+
+ 1. Return `res` when [`any_solved`](@ref) holds of its return code, or when `opt.fb` is `nothing`.
+ 2. Otherwise warn, and read the fallback out with [`fallback_result`](@ref), giving `fbres`.
+ 3. Return `fbres` through [`factory`](@ref) with the chain of the failed pair of `opt` and `res`, followed by the chain of `fbres` when the fallback is an estimator that walked one. A precomputed result answers itself, and its own `fb` is not a chain that this function walked.
+
+# Arguments
+
+  - `opt`: The head, with its [`TimeDependent`](@ref) schedules reset.
+  - `res`: The result of the head with no data.
+  - `rows`: The rows that the head keeps for a fallback that did not step, or the returns data that a Pipeline gives to the fallback. It is `nothing` when there are none.
+  - `kwargs`: The keyword arguments of `optimise` with no data on the fallback, passed on unchanged.
+
+# Returns
+
+  - `res::AbstractOptimisationResult`: `res`, or the Result of the fallback chain when `res` failed.
+
+# Related
+
+  - [`fallback_result`](@ref)
+  - [`step_fallback`](@ref)
+  - [`optimise`](@ref)
+  - [`FbChain`](@ref)
+"""
+function read_out_fallback(opt::AbstractPortfolioOptimiser, res::AbstractOptimisationResult,
+                           rows::Option{<:Union{ReturnsBufferState, ReturnsResult}} = nothing;
+                           kwargs...)
+    if any_solved(res.retcode) || isnothing(opt.fb)
+        return res
+    end
+    fb = Tuple{AbstractPortfolioOptimiser, AbstractOptimisationResult}[(opt, res)]
+    @warn("Using fallback method. Please ignore previous optimisation failure warnings.",
+          maxlog = log_limit(:warn), _id = @log_id(typeof(opt)))
+    fbres = fallback_result(opt.fb, rows; kwargs...)
+    if isa(opt.fb, AbstractPortfolioOptimiser) && isa(fbres.fb, FbChain)
+        append!(fb, fbres.fb)
+    end
+    return factory(fbres, fb)
+end

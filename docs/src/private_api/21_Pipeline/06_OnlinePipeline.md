@@ -30,6 +30,7 @@ PortfolioOptimisers.step_online_member
 PortfolioOptimisers.step_online_cap
 PortfolioOptimisers.assert_online_entry(p::Pipeline)
 PortfolioOptimisers.assert_online_owner
+PortfolioOptimisers.assert_online_fee_source(p::Pipeline, pws)
 PortfolioOptimisers.assert_pipeline_entry
 PortfolioOptimisers.pipe_writes(o::Online)
 PortfolioOptimisers.run_step(o::Online, ::PortfolioOptimisers.PipelineContext, ::PortfolioOptimisers.Option{PortfolioOptimisers.PipelineStep} = nothing)

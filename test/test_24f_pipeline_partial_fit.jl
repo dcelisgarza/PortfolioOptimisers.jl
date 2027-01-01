@@ -1076,3 +1076,295 @@ what keeps the JuMP families cheap.
         end
     end
 end
+
+# A rule whose state is a plain vector, which the library cannot slice by asset.
+using PortfolioOptimisers
+struct TallyRule{T} <: PortfolioOptimisers.AbstractOnlinePortfolioSelectionAlgorithm
+    proj::T
+end
+function PortfolioOptimisers.rule_state_seed(::TallyRule, w::AbstractVector,
+                                             ::PortfolioOptimisers.Option{<:PortfolioOptimisers.AbstractAllocationSet} = nothing,
+                                             ::PortfolioOptimisers.Option{<:PortfolioOptimisers.ProjectionStep} = nothing)
+    return zero(w)
+end
+PortfolioOptimisers.rows_needed(::TallyRule) = 0
+function PortfolioOptimisers.online_update!(alg::TallyRule, st, w::AbstractVector,
+                                            x::AbstractVector, rows,
+                                            set::PortfolioOptimisers.AbstractAllocationSet,
+                                            step = nothing, point = nothing)
+    st = st .+ x .- 1
+    wh = PortfolioOptimisers.price_adjusted_allocation(w, x)
+    return st, PortfolioOptimisers.project(alg.proj, set, w .+ st, wh, nothing, step)
+end
+
+@testset "The Pipeline keeps the rows of an owner that keeps none (#3194)" begin
+    using Test, PortfolioOptimisers, StableRNGs, Dates
+    po = PortfolioOptimisers
+    # `PreviousWeights` and an online selection head rebuild no returns data, so
+    # `fit(pipe)` raised after a step that it took. Each read-out is the batch fit.
+    nx = ["a", "b", "c", "d", "e"]
+    X = 0.01 .* randn(StableRNG(7), 40, 5)
+    B = 0.01 .* randn(StableRNG(8), 40)
+    ts = Date(2024, 1, 1) .+ Day.(0:39)
+    rdf = ReturnsResult(; nx = nx, X = X, ts = ts, nb = ["m"], B = B, nf = ["f", "g"],
+                        F = 0.01 .* randn(StableRNG(9), 40, 2))
+    rowsof(r, i) = po.port_opt_view(r, i, :)
+    OPS = OnlinePortfolioSelection
+    function stepped(pipe, rd; by = 7)
+        for i in Iterators.partition(1:size(rd.X, 1), by)
+            pipe = po.partial_fit!(pipe, rowsof(rd, i))
+        end
+        return pipe
+    end
+    fixed = PreviousWeights(; w = fill(0.2, 5))
+    back = PreviousWeights(; w = nothing, fb = InverseVolatility())
+    eg = OPS(; rule = ExponentiatedGradient())
+    newton = OPS(; rule = NewtonStep(), w0 = [0.1, 0.2, 0.3, 0.2, 0.2])
+    anti = OPS(; rule = AntiCorrelation())
+    chain = PreviousWeights(; w = nothing, fb = PreviousWeights(; fb = eg))
+    excess = OPS(; rule = NewtonStep(), x_src = ExcessSource())
+    sel = ScoreSelector(; score = SCM(), rule = RankRule(; best = 3))
+    for opt in (fixed, back, eg, newton, anti, chain, excess),
+        steps in ((opt,), (sel, opt), (PipelineStep(; est = opt, writes = :opt),))
+
+        pipe = Pipeline(; steps = steps)
+        on = fit(stepped(pipe, rdf))
+        off = fit(pipe, rdf)
+        @test on.ctx.opt.w ≈ off.ctx.opt.w rtol = 1e-12
+        @test on.ctx.returns.nx == off.ctx.returns.nx
+        # The context is the returns data of the caller, with each column.
+        @test on.ctx.returns.X == off.ctx.returns.X
+        @test on.ctx.returns.F == off.ctx.returns.F
+        @test on.ctx.returns.B == off.ctx.returns.B
+        @test on.ctx.returns.ts == off.ctx.returns.ts
+    end
+    # A head with no universe step reads its state, with no new pass over the rows.
+    pipe = stepped(Pipeline(; steps = (eg,)), rdf)
+    @test fit(pipe).ctx.opt.w == optimise(stepped(eg, rdf)).w
+    @test po.held_timestamps(pipe) == ts
+    @test po.universe_names(pipe, pipe.cache) == nx
+    # A copy shares no row with the original.
+    c = po.partial_fit!(po.copy_states(stepped(Pipeline(; steps = (sel, eg)),
+                                               rowsof(rdf, 1:30))), rowsof(rdf, 31:40))
+    @test fit(c).ctx.opt.w == fit(Pipeline(; steps = (sel, eg)), rdf).ctx.opt.w
+    # A gap of a vector benchmark drops its row for the group, as in batch, also a block
+    # that holds nothing else, and the context keeps the row.
+    Bg = copy(B)
+    Bg[[3, 15, 16, 40]] .= NaN
+    rdg = ReturnsResult(; nx = nx, X = X, ts = ts, nb = ["m"], B = Bg)
+    for steps in ((excess,), (sel, excess)), by in (1, 7)
+        pipe = Pipeline(; steps = steps)
+        on = fit(stepped(pipe, rdg; by = by))
+        @test on.ctx.opt.w ≈ fit(pipe, rdg).ctx.opt.w rtol = 1e-12
+        @test isequal(on.ctx.returns.B, Bg)
+    end
+    # A time-varying panel: `d` leaves at row 30.
+    amsk = trues(40, 5)
+    amsk[30:end, 4] .= false
+    Xg = copy(X)
+    Xg[.!amsk] .= NaN
+    emsk = copy(amsk)
+    emsk[1:5, 1] .= false
+    rdp = ReturnsResult(; nx = nx, X = Xg, ts = ts,
+                        pnl = AssetPanel(; amsk = amsk, emsk = emsk))
+    for opt in (back, eg, OPS(; rule = NewtonStep(), fb = EqualWeighted())),
+        steps in ((opt,), (CompleteAssetSelector(), opt))
+
+        pipe = Pipeline(; steps = steps)
+        on, off = fit(stepped(pipe, rdp)), fit(pipe, rdp)
+        @test on.ctx.opt.w ≈ off.ctx.opt.w rtol = 1e-12
+        @test on.ctx.returns.pnl.amsk == off.ctx.returns.pnl.amsk
+    end
+    # A step that reads the estimation mask, or the owner itself, makes the context record it.
+    seen = Ref{Any}(nothing)
+    spy = PipelineStep(; est = ctx -> (seen[] = copy(ctx.returns.pnl.emsk); nothing),
+                       reads = (:returns,), writes = :constraints)
+    fit(stepped(Pipeline(; steps = (spy, eg)), rdp))
+    @test seen[] == emsk
+    # An Online Scheme gives the expanding walk-forward, with a schedule of owners too.
+    on = OnlineIndexWalkForward(20, 5)
+    off = IndexWalkForward(20, 5; expand_train = true)
+    sched = TimeDependent([fixed, eg, back, eg])
+    inner = Blend(; members = [newton, anti])
+    for steps in
+        ((fixed,), (back,), (eg,), (sched,), (sel, eg), (sel, newton), (sel, inner))
+        pipe = Pipeline(; steps = steps)
+        a, b = cross_val_predict(pipe, rdf, on), cross_val_predict(pipe, rdf, off)
+        @test length(a.pred) == length(b.pred) == 4
+        @test all(isapprox(p.res.w, q.res.w; rtol = 1e-12)
+                  for (p, q) in zip(a.pred, b.pred))
+    end
+    # A wrapper in the fallback keeps the window that it declares, over the assets left. The
+    # fold loop gives each fold after the first one the weights of the last, so the test steps.
+    capped = PreviousWeights(; w = nothing,
+                             fb = InverseVolatility(;
+                                                    pe = po.Online(EmpiricalPrior();
+                                                                   max_history = 20)))
+    # The window bounds the rows of the Pipeline, so a selector before the owner reads it too, as
+    # in the rolling walk-forward.
+    plain = PreviousWeights(; fb = PreviousWeights(; fb = InverseVolatility()))
+    for steps in (o -> (o,), o -> (sel, o))
+        pipe = Pipeline(; steps = steps(PreviousWeights(; fb = capped)))
+        a = fit(stepped(po.update_online_estimator(pipe), rdf))
+        b = fit(Pipeline(; steps = steps(plain)), rowsof(rdf, 21:40))
+        @test a.ctx.returns.nx == b.ctx.returns.nx
+        @test a.ctx.returns.X == b.ctx.returns.X
+        @test a.ctx.opt.w ≈ b.ctx.opt.w rtol = 1e-12
+    end
+    held = stepped(po.update_online_estimator(Pipeline(; steps = (sel, capped))), rdf)
+    @test size(fit(held).ctx.returns.X, 1) == 20
+    # Each head that keeps rows states its cap, and a head that reads each row has none.
+    hrp = HierarchicalRiskParity(;
+                                 opt = HierarchicalOptimiser(;
+                                                             pe = po.Online(EmpiricalPrior();
+                                                                            max_history = 9)))
+    @test po.fold_context_cap(stepped(po.update_online_estimator(hrp), rdf)) == 9
+    for opt in (stepped(eg, rdf), stepped(EqualWeighted(), rdf), EqualWeighted(), nothing)
+        @test isnothing(po.fold_context_cap(opt))
+    end
+    # A head inside a `Blend` is a recursion too, at each depth.
+    for opt in (Blend(; members = [eg, EqualWeighted()]),
+                Blend(; members = [inner, eg, PreviousWeights(; fb = anti)]),
+                PreviousWeights(; w = nothing, fb = Blend(; members = [eg, back])),
+                Blend(; members = [excess, newton])), steps in ((opt,), (sel, opt))
+
+        pipe = Pipeline(; steps = steps)
+        @test fit(stepped(pipe, rdf)).ctx.opt.w ≈ fit(pipe, rdf).ctx.opt.w rtol = 1e-12
+    end
+    refit = Pipeline(; steps = (sel, po.Online(inner)))
+    a = cross_val_predict(refit, rdf, on)
+    b = cross_val_predict(Pipeline(; steps = (sel, inner)), rdf, off)
+    @test all(isapprox(p.res.w, q.res.w; rtol = 1e-12) for (p, q) in zip(a.pred, b.pred))
+    # A rule whose state has no view: the state of the whole universe is read by nothing.
+    tally = OPS(; rule = TallyRule(EuclideanProjection()))
+    @test_throws "cannot be sliced by asset" po.port_opt_view(stepped(tally, rdf), 1:3, X)
+    for opt in (tally, PreviousWeights(; fb = tally), Blend(; members = [tally, eg]))
+        pipe = Pipeline(; steps = (sel, opt))
+        @test fit(stepped(pipe, rdf)).ctx.opt.w ≈ fit(pipe, rdf).ctx.opt.w rtol = 1e-12
+    end
+    # A fallback with a schedule takes no step, so it has no recursion to run again.
+    late = OPS(; rule = ExponentiatedGradient(), fb = TimeDependent([newton, eg, anti, eg]))
+    pipe = Pipeline(; steps = (sel, late))
+    a, b = cross_val_predict(pipe, rdf, on), cross_val_predict(pipe, rdf, off)
+    @test all(isapprox(p.res.w, q.res.w; rtol = 1e-12) for (p, q) in zip(a.pred, b.pred))
+    # A head with a turnover fee needs a source of the previous weights, as it does alone.
+    fee = OPS(; rule = BuyAndHold(),
+              fees = Fees(; tn = Turnover(; w = fill(0.2, 5), val = 0.001)))
+    @test_throws ArgumentError cross_val_predict(fee, rdf, on)
+    @test_throws ArgumentError cross_val_predict(Pipeline(; steps = (fee,)), rdf, on)
+    # A Pipeline that folded no row names the cause, also when the step has a state.
+    for opt in (fixed, eg, stepped(eg, rdf))
+        @test_throws "has folded no row" fit(Pipeline(; steps = (opt,)))
+    end
+end
+
+# The batch step of a Pipeline drops a gap of a vector benchmark of the group before the
+# optimiser, its members and its fallbacks read the rows. The online step folded the gaps into
+# each optimiser that holds no prior to mark them, and gave them to each fallback.
+@testset "The Pipeline drops a benchmark gap for each part of its owner (#3194)" begin
+    using Test, PortfolioOptimisers, Clarabel, StableRNGs, Dates
+    po = PortfolioOptimisers
+    nx = ["a", "b", "c", "d", "e"]
+    gaps = [3, 15, 16, 40]
+    X = 0.01 .* randn(StableRNG(7), 40, 5)
+    # A gap row that a fit reads in error moves the weights.
+    X[gaps, :] .*= 8
+    B = 0.01 .* randn(StableRNG(8), 40)
+    B[gaps] .= NaN
+    ts = Date(2024, 1, 1) .+ Day.(0:39)
+    rd = ReturnsResult(; nx = nx, X = X, ts = ts, nb = ["m"], B = B)
+    function stepped(pipe, rd; by = 7)
+        for i in Iterators.partition(1:size(rd.X, 1), by)
+            pipe = po.partial_fit!(pipe, po.port_opt_view(rd, i, :))
+        end
+        return pipe
+    end
+    solver(name, kw...) = Solver(; name = name, solver = Clarabel.Optimizer,
+                                 settings = Dict("verbose" => false, kw...))
+    pex = EmpiricalPrior(; x_src = ExcessSource())
+    # The block of the finaliser reads a prior of the excess returns, so the group drops the gaps.
+    wf(pe = pex) = JuMPWeightFinaliser(; slv = solver(:good), pe = pe,
+                                       tr = TrackingError(;
+                                                          tr = WeightsTracking(;
+                                                                               w = fill(0.2,
+                                                                                        5)),
+                                                          err = 0.5))
+    fails = JuMPOptimiser(; slv = solver(:bad, "max_iter" => 1), pe = pex)
+    eg = OnlinePortfolioSelection(; rule = ExponentiatedGradient())
+    iv = InverseVolatility()
+    sel = ScoreSelector(; score = SCM(), rule = RankRule(; best = 3))
+    parts = [eg, iv, BestConstantRebalancedPortfolio()]
+    owners = [w -> Blend(; members = parts, wf = w),
+              w -> Blend(;
+                         members = [Blend(; members = [eg, iv]),
+                                    PreviousWeights(; fb = iv)], wf = w),
+              w -> BestConstantRebalancedPortfolio(; wf = w), w -> EqualWeighted(; wf = w),
+              _ -> MeanRisk(; opt = fails, fb = BestConstantRebalancedPortfolio()),
+              _ -> MeanRisk(; opt = fails, fb = iv),
+              _ -> MeanRisk(; opt = fails, fb = Blend(; members = [eg, iv])),
+              _ -> MeanRisk(; opt = fails,
+                            fb = PreviousWeights(; fb = Blend(; members = [eg, iv])))]
+    for owner in owners, steps in (o -> (o,), o -> (sel, o))
+        pipe = Pipeline(; steps = steps(owner(wf())))
+        @test last(po.pipeline_gap_sources(pipe.steps)) === ExcessSource()
+        off = fit(pipe, rd)
+        for by in (1, 7)
+            on = fit(stepped(pipe, rd; by = by))
+            @test on.ctx.opt.w ≈ off.ctx.opt.w rtol = 1e-6
+            # The other steps read every row.
+            @test on.ctx.returns.X == off.ctx.returns.X
+            @test isequal(on.ctx.returns.B, off.ctx.returns.B)
+        end
+        # The chain of the answer names each failed attempt, as in batch.
+        on = fit(stepped(pipe, rd))
+        @test isnothing(on.ctx.opt.fb) == isnothing(off.ctx.opt.fb)
+        @test isnothing(off.ctx.opt.fb) || length(on.ctx.opt.fb) == length(off.ctx.opt.fb)
+    end
+    # A prior that the finaliser folds reads the same rows, and `Online` of the whole `Blend`
+    # keeps the rows that it fits again.
+    off = fit(Pipeline(; steps = (sel, first(owners)(wf()))), rd)
+    for blend in (first(owners)(wf(po.Online(pex))), po.Online(first(owners)(wf())))
+        pipe = po.update_online_estimator(Pipeline(; steps = (sel, blend)))
+        @test fit(stepped(pipe, rd)).ctx.opt.w ≈ off.ctx.opt.w rtol = 1e-6
+    end
+    # Rows of gaps alone leave no observation, and the next block with one goes on.
+    excess = OnlinePortfolioSelection(; rule = NewtonStep(), x_src = ExcessSource())
+    none = ReturnsResult(; nx = nx, X = X[1:3, :], ts = ts[1:3], nb = ["m"],
+                         B = fill(NaN, 3))
+    late = ReturnsResult(; nx = nx, X = X, ts = ts, nb = ["m"], B = [fill(NaN, 3); B[4:40]])
+    for opt in (excess, first(owners)(wf()), InverseVolatility(; pe = pex))
+        pipe = Pipeline(; steps = (opt,))
+        @test_throws "every observation has a gap" fit(pipe, none)
+        @test_throws "every observation has a gap" fit(stepped(pipe, none))
+        @test fit(stepped(pipe, late; by = 3)).ctx.opt.w ≈ fit(pipe, late).ctx.opt.w rtol = 1e-6
+    end
+end
+
+# The state of an exponentially weighted moment had no view, so a prior read the moments of the
+# whole universe beside the returns of the assets that a selection keeps.
+@testset "A selection before an exponentially weighted moment (#3219)" begin
+    using Test, PortfolioOptimisers, StableRNGs, Dates
+    po = PortfolioOptimisers
+    X = 0.01 .* randn(StableRNG(11), 60, 5)
+    X[1:10, 2] .= NaN
+    X[30, 4] = NaN
+    rd = ReturnsResult(; nx = ["a", "b", "c", "d", "e"], X = X,
+                       ts = Date(2024, 1, 1) .+ Day.(0:59),
+                       pnl = AssetPanel(; amsk = trues(60, 5), emsk = trues(60, 5)))
+    me = ExpWeightedExpectedReturns(; min_obs = 10)
+    ce = PortfolioOptimisersCovariance(; ce = ExpWeightedCovariance(; min_obs = 10))
+    sel = ScoreSelector(; score = SCM(), rule = RankRule(; best = 3))
+    for pe in (EmpiricalPrior(; me = me), EmpiricalPrior(; ce = ce),
+               EmpiricalPrior(; me = me, ce = ce)),
+        steps in ((sel, pe, InverseVolatility()), (sel, InverseVolatility(; pe = pe)))
+
+        pipe = Pipeline(; steps = steps)
+        on = pipe
+        for i in Iterators.partition(1:60, 20)
+            on = po.partial_fit!(on, po.port_opt_view(rd, i, :))
+        end
+        on, off = fit(on), fit(pipe, rd)
+        @test on.ctx.returns.nx == off.ctx.returns.nx
+        @test on.ctx.opt.w ≈ off.ctx.opt.w rtol = 1e-10
+    end
+end

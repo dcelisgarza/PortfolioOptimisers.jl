@@ -220,33 +220,41 @@ function partial_fit!(bl::Blend{<:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any,
                       rd::ReturnsResult)
     return fold_optimiser(bl, rd, nothing)
 end
-function fold_optimiser(bl::Blend, rd::ReturnsResult, ::Option{<:AbstractReturnsSource},
+function fold_optimiser(bl::Blend, rd::ReturnsResult, gsrc::Option{<:AbstractReturnsSource},
                         emsk::Bool = false)
     @argcheck(!isnothing(rd.X), IsNothingError("rd.X cannot be nothing"))
-    return fold_blend(bl, bl.cache, rd, emsk || members_read_estimation_mask(bl))
+    return fold_blend(bl, bl.cache, rd, gsrc, emsk || members_read_estimation_mask(bl))
 end
 """
-    fold_blend(bl::Blend, cache::Option{<:ReturnsBufferState}, rd::ReturnsResult, emsk::Bool)
-    fold_blend(bl::Blend, cache::PipelineBufferState, rd::ReturnsResult, emsk::Bool)
+    fold_blend(bl::Blend, cache::Option{<:ReturnsBufferState}, rd::ReturnsResult,
+               gsrc::Option{<:AbstractReturnsSource}, emsk::Bool)
+    fold_blend(bl::Blend, cache::PipelineBufferState, rd::ReturnsResult,
+               gsrc::Option{<:AbstractReturnsSource}, emsk::Bool)
 
 The two forms of [`partial_fit!(bl::Blend{<:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Option{<:Union{ReturnsBufferState, PipelineBufferState}}}, rd::ReturnsResult)`](@ref), selected by dispatch on the state that the [`Blend`](@ref) carries. The steps and the refusals are those of the verb. `emsk` states whether a reader of the rebuilt returns data reads the estimation mask, see [`fold_optimiser`](@ref). The Fold Context then records the mask. The buffer of the refit always records both masks.
+
+`gsrc` is the source of the group of the [`Pipeline`](@ref) whose optimiser is the `Blend`. The batch step of that Pipeline drops a gap of a vector benchmark before the `Blend` reads the rows. The members and the prior of the weight finaliser thus step over the rows that [`shared_series_kept`](@ref) keeps. A block that holds gaps alone steps nothing. A cap that a member declares thus counts the rows with no gap. The Fold Context and the buffer hold every row, and [`read_out_owner`](@ref) drops the gaps at the read.
 
 # Related
 
   - [`partial_fit!(bl::Blend{<:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Any, <:Option{<:Union{ReturnsBufferState, PipelineBufferState}}}, rd::ReturnsResult)`](@ref)
 """
 function fold_blend(bl::Blend, cache::Option{<:ReturnsBufferState}, rd::ReturnsResult,
-                    emsk::Bool)
+                    gsrc::Option{<:AbstractReturnsSource}, emsk::Bool)
     members = bl.members
     @argcheck(isa(members, AbstractVector), member_schedule_error("members"))
-    members = Union{AbstractEstimator, AbstractResult}[step_blend_member(m, rd, k)
+    context = fold_context(cache, rd, nothing, true, true, true, emsk)
+    kept = shared_series_kept(rd, gsrc)
+    if isnothing(kept)
+        return rebuild_struct(bl, (; cache = context))
+    end
+    members = Union{AbstractEstimator, AbstractResult}[step_blend_member(m, kept, k)
                                                        for (k, m) in pairs(members)]
-    bl = rebuild_struct(bl,
-                        (; members = members,
-                         cache = fold_context(cache, rd, nothing, true, true, true, emsk)))
-    return step_head_finaliser(bl, rd)
+    return step_head_finaliser(rebuild_struct(bl, (; members = members, cache = context)),
+                               kept)
 end
-function fold_blend(bl::Blend, cache::PipelineBufferState, rd::ReturnsResult, ::Bool)
+function fold_blend(bl::Blend, cache::PipelineBufferState, rd::ReturnsResult,
+                    ::Option{<:AbstractReturnsSource}, ::Bool)
     return rebuild_struct(bl, (; cache = partial_fit!(cache, rd)))
 end
 """
@@ -283,9 +291,7 @@ The method writes no state, so `min_solved` applies at each call. A member that 
 
  1. Resolve every [`TimeDependent`](@ref) field of `bl` to its static default, with [`reset_time_dependent_estimator`](@ref). The fold loop resolves the schedules of the fold before it calls this method, so the step changes nothing there.
  2. Rebuild the returns of the rows folded so far with [`returns_result(bl::Blend)`](@ref), giving `rd`.
- 3. Read the members out with [`read_out_blend_members`](@ref), under `bl.ex`.
- 4. Read the prior of the weight finaliser out with [`read_out_head_finaliser`](@ref).
- 5. Run `optimise(bl, rd; kwargs...)` on the `Blend` of those results, with no state.
+ 3. Read the members and the `Blend` out over `rd` with [`read_out_blend`](@ref).
 
 # Arguments
 
@@ -308,7 +314,37 @@ The method writes no state, so `min_solved` applies at each call. A member that 
 """
 function optimise(bl::Blend; kwargs...)
     bl = reset_time_dependent_estimator(bl)
-    rd = returns_result(bl)
+    return read_out_blend(bl, returns_result(bl); kwargs...)
+end
+"""
+    read_out_blend(bl::Blend, rd::ReturnsResult; kwargs...)
+
+Run the batch path of a folded [`Blend`](@ref) over the rows `rd`, with the results of its members.
+
+`optimise(bl)` with no returns gives every row that the `Blend` folded. A [`Pipeline`](@ref) whose group drops the gaps of a vector benchmark gives the rows with no gap, see [`read_out_owner`](@ref).
+
+# Algorithm
+
+ 1. Read the members out with [`read_out_blend_members`](@ref), under `bl.ex`.
+ 2. Read the prior of the weight finaliser out with [`read_out_head_finaliser`](@ref).
+ 3. Run `optimise(bl, rd; kwargs...)` on the `Blend` of those results, with no state.
+
+# Arguments
+
+  - `bl`: The folded blend, with its schedules resolved.
+  - `rd`: The rows that the batch path reads.
+  - `kwargs`: Passed to `optimise` of the `Blend` and of each estimator member.
+
+# Returns
+
+  - `res::BlendResult`: The Result of the batch path over `rd`.
+
+# Related
+
+  - [`optimise(bl::Blend)`](@ref)
+  - [`read_out_owner`](@ref)
+"""
+function read_out_blend(bl::Blend, rd::ReturnsResult; kwargs...)
     members = read_out_blend_members(bl, bl.cache; kwargs...)
     bl = read_out_head_finaliser(rebuild_struct(bl, (; members = members, cache = nothing)))
     return optimise(bl, rd; kwargs...)
@@ -800,3 +836,62 @@ function fold_context_names(bl::Blend)
 end
 fold_context_names(cache::ReturnsBufferState) = cache.nx
 fold_context_names(cache::PipelineBufferState) = input_universe(cache.data)
+"""
+    read_out_owner(opt::AbstractPortfolioOptimiser, gsrc::Nothing)
+    read_out_owner(opt::Union{PreviousWeights, OnlinePortfolioSelection}, gsrc::ExcessSource)
+    read_out_owner(opt::AbstractPortfolioOptimiser, gsrc::ExcessSource)
+    read_out_owner(opt::Union{EqualWeighted, RandomWeighted, BestConstantRebalancedPortfolio},
+                   gsrc::ExcessSource)
+    read_out_owner(bl::Blend, gsrc::ExcessSource)
+
+Read out the optimiser that owns the rows of a folded [`Pipeline`](@ref), without the gaps of a vector benchmark of its group.
+
+The batch step of the Pipeline drops a gap before the optimiser, and each of its fallbacks, reads the returns data ([`run_group_step`](@ref)). The context of an optimiser keeps every row, because the other steps of the Pipeline read it. The gaps thus go here.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. With no source: read the optimiser out through [`optimise`](@ref) with no returns.
+ 2. A [`PreviousWeights`](@ref) or an [`OnlinePortfolioSelection`](@ref) head: the same, because its recursion and its fallback folded the rows with no gap.
+ 3. Any other optimiser holds a prior: rebuild its rows with [`batch_from_state`](@ref), and solve it over them with no fallback. The prior marks the gaps, and the head drops them. When the solve fails, drop the gaps with [`shared_series_view`](@ref), and run the fallbacks over the rows left with [`read_out_fallback`](@ref). A fallback of a head that stands alone drops by its own rule instead, in batch and online.
+ 4. A head that holds no prior: rebuild its rows, drop the gaps, and run the batch path over the rows left with [`batch_optimise`](@ref).
+ 5. A [`Blend`](@ref): rebuild and cut its rows in the same way, and read it out over them with [`read_out_blend`](@ref).
+
+# Arguments
+
+  - `opt`, `bl`: The stepped optimiser.
+  - `gsrc`: The source of the gap drop of the owner, see [`pipeline_gap_sources`](@ref).
+
+# Returns
+
+  - `res::AbstractOptimisationResult`: The result of the batch fit over the rows with no gap.
+
+# Related
+
+  - [`fit_owner_from_state`](@ref)
+  - [`fold_optimiser`](@ref)
+"""
+function read_out_owner(opt::AbstractPortfolioOptimiser, ::Nothing)
+    return optimise(opt)
+end
+function read_out_owner(opt::Union{PreviousWeights, OnlinePortfolioSelection},
+                        ::ExcessSource)
+    return optimise(opt)
+end
+function read_out_owner(opt::AbstractPortfolioOptimiser, gsrc::ExcessSource)
+    head, rd = batch_from_state(opt)
+    assert_batch_entry(head, "`optimise`")
+    head = reset_time_dependent_estimator(head)
+    res = batch_optimise(rebuild_struct(head, (; fb = nothing)), rd)
+    return read_out_fallback(head, res, shared_series_view(rd, gsrc, false))
+end
+function read_out_owner(opt::Union{EqualWeighted, RandomWeighted,
+                                   BestConstantRebalancedPortfolio}, gsrc::ExcessSource)
+    opt, rd = batch_from_state(opt)
+    return batch_optimise(opt, shared_series_view(rd, gsrc, false))
+end
+function read_out_owner(bl::Blend, gsrc::ExcessSource)
+    bl = reset_time_dependent_estimator(bl)
+    return read_out_blend(bl, shared_series_view(returns_result(bl), gsrc, false))
+end

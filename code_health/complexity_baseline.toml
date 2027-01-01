@@ -5,7 +5,7 @@
 julia = "1.13.6"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "496e8d49f9"
+commit = "c7183caeca"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { cyc = 7, cog = 6, arg = 5, macros = [] }
@@ -107,7 +107,7 @@ commit = "496e8d49f9"
 "src/05_Moments/01_Base_Moments.jl" = { cyc = 20, cog = 27, arg = 9, macros = ["@define_pretty_show"] }
 "src/05_Moments/02_SimpleExpectedReturns.jl" = { cyc = 5, cog = 6, arg = 6, macros = ["@propagatable"] }
 "src/05_Moments/03_Covariance_a.jl" = { cyc = 9, cog = 18, arg = 9, macros = ["@propagatable"] }
-"src/05_Moments/03_Covariance_b.jl" = { cyc = 8, cog = 10, arg = 7, macros = [] }
+"src/05_Moments/03_Covariance_b.jl" = { cyc = 7, cog = 9, arg = 7, macros = [] }
 "src/05_Moments/04_SimpleVariance.jl" = { cyc = 5, cog = 6, arg = 9, macros = ["@propagatable"] }
 "src/05_Moments/05_Gerber/01_GerberCovariance.jl" = { cyc = 2, cog = 2, arg = 6, macros = ["@propagatable"] }
 "src/05_Moments/05_Gerber/02_SmythBrobyCovariance.jl" = { cyc = 13, cog = 10, arg = 10, macros = ["@propagatable"] }
@@ -140,12 +140,13 @@ commit = "496e8d49f9"
 "src/05_Moments/26_Windowed/03_WindowedVariance.jl" = { cyc = 1, cog = 1, arg = 5, macros = ["@windowed_estimator"] }
 "src/05_Moments/26_Windowed/04_WindowedCoskewness.jl" = { cyc = 1, cog = 1, arg = 4, macros = ["@windowed_estimator"] }
 "src/05_Moments/26_Windowed/05_WindowedCokurtosis.jl" = { cyc = 1, cog = 1, arg = 4, macros = ["@windowed_estimator"] }
-"src/05_Moments/26_Windowed/06_WindowedPreamble.jl" = { cyc = 7, cog = 8, arg = 8, macros = [] }
+"src/05_Moments/26_Windowed/06_WindowedPreamble.jl" = { cyc = 8, cog = 9, arg = 8, macros = [] }
+"src/05_Moments/26_Windowed/07_FitProbes.jl" = { cyc = 6, cog = 9, arg = 7, macros = [] }
 "src/05_Moments/27_MedianExpectedReturns.jl" = { cyc = 2, cog = 1, arg = 4, macros = ["@propagatable"] }
 "src/05_Moments/28_CustomValueExpectedReturns.jl" = { cyc = 1, cog = 1, arg = 4, macros = [] }
-"src/05_Moments/29_ExpWeighted/01_ExpWeightedExpectedReturns.jl" = { cyc = 5, cog = 7, arg = 7, macros = [] }
-"src/05_Moments/29_ExpWeighted/02_ExpWeightedVariance.jl" = { cyc = 5, cog = 7, arg = 6, macros = [] }
-"src/05_Moments/29_ExpWeighted/03_ExpWeightedCovariance.jl" = { cyc = 5, cog = 7, arg = 6, macros = [] }
+"src/05_Moments/29_ExpWeighted/01_ExpWeightedExpectedReturns.jl" = { cyc = 5, cog = 7, arg = 7, macros = ["@propagatable"] }
+"src/05_Moments/29_ExpWeighted/02_ExpWeightedVariance.jl" = { cyc = 5, cog = 7, arg = 6, macros = ["@propagatable"] }
+"src/05_Moments/29_ExpWeighted/03_ExpWeightedCovariance.jl" = { cyc = 5, cog = 7, arg = 6, macros = ["@propagatable"] }
 "src/05_Moments/29_ExpWeighted/04_ExpWeightedCentring.jl" = { cyc = 4, cog = 6, arg = 8, macros = [] }
 "src/05_Moments/30_RegimeAdjusted/01_RegimeAdjustedExpWeightedVariance.jl" = { cyc = 9, cog = 11, arg = 11, macros = ["@forward_properties"] }
 "src/05_Moments/30_RegimeAdjusted/02_RegimeAdjustedExpWeightedCovariance_a.jl" = { cyc = 12, cog = 26, arg = 17, macros = [] }
@@ -320,7 +321,7 @@ commit = "496e8d49f9"
 "src/10_Prior/10_Base_CrossSectionalFactorPrior.jl" = { cyc = 8, cog = 11, arg = 11, macros = [] }
 "src/10_Prior/11_CrossSectionalFactorPrior_a.jl" = { cyc = 9, cog = 11, arg = 35, macros = ["@propagatable"] }
 "src/10_Prior/11_CrossSectionalFactorPrior_b.jl" = { cyc = 7, cog = 11, arg = 9, macros = [] }
-"src/10_Prior/12_PriorPartialFit_a.jl" = { cyc = 3, cog = 5, arg = 10, macros = [] }
+"src/10_Prior/12_PriorPartialFit_a.jl" = { cyc = 3, cog = 4, arg = 10, macros = [] }
 "src/10_Prior/12_PriorPartialFit_b.jl" = { cyc = 9, cog = 13, arg = 7, macros = [] }
 "src/10_Prior/13_PriorExpectedReturns.jl" = { cyc = 4, cog = 7, arg = 7, macros = [] }
 "src/10_Prior/14_LowDimensionEnsemblePrior.jl" = { cyc = 4, cog = 3, arg = 7, macros = [] }
@@ -475,14 +476,14 @@ commit = "496e8d49f9"
 "src/17_Optimisation/07_FiniteAllocation/03_GreedyFiniteAllocation.jl" = { cyc = 9, cog = 14, arg = 7, macros = ["@propagatable"] }
 "src/17_Optimisation/07_FiniteAllocation/04_WeightRedistribution.jl" = { cyc = 6, cog = 7, arg = 6, macros = [] }
 "src/17_Optimisation/08_RiskMeasureCompatibility.jl" = { cyc = 2, cog = 2, arg = 2, macros = [] }
-"src/17_Optimisation/09_OnlineOptimisation_a.jl" = { cyc = 5, cog = 5, arg = 7, macros = [] }
-"src/17_Optimisation/09_OnlineOptimisation_b.jl" = { cyc = 7, cog = 5, arg = 3, macros = [] }
+"src/17_Optimisation/09_OnlineOptimisation_a.jl" = { cyc = 4, cog = 5, arg = 7, macros = [] }
+"src/17_Optimisation/09_OnlineOptimisation_b.jl" = { cyc = 7, cog = 5, arg = 4, macros = [] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection_a.jl" = { cyc = 7, cog = 7, arg = 9, macros = ["@propagatable"] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/01_Base_OnlinePortfolioSelection_b.jl" = { cyc = 4, cog = 4, arg = 11, macros = [] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/02_OnlineSelectionRules.jl" = { cyc = 4, cog = 3, arg = 8, macros = [] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/03_OnlinePortfolioSelection.jl" = { cyc = 8, cog = 8, arg = 11, macros = [] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/04_ProgrammeAllocationSet.jl" = { cyc = 5, cog = 8, arg = 8, macros = ["@forward_properties"] }
-"src/17_Optimisation/10_OnlinePortfolioSelection/05_ForecastRules.jl" = { cyc = 3, cog = 4, arg = 8, macros = [] }
+"src/17_Optimisation/10_OnlinePortfolioSelection/05_ForecastRules.jl" = { cyc = 4, cog = 4, arg = 8, macros = [] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/06_SecondSetRules.jl" = { cyc = 5, cog = 10, arg = 8, macros = [] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/07_MirrorDescent.jl" = { cyc = 3, cog = 3, arg = 8, macros = [] }
 "src/17_Optimisation/10_OnlinePortfolioSelection/08_FollowTheLeader_a.jl" = { cyc = 3, cog = 2, arg = 4, macros = [] }
@@ -522,7 +523,8 @@ commit = "496e8d49f9"
 "src/21_Pipeline/09_ObservationWindow.jl" = { cyc = 6, cog = 6, arg = 4, macros = [] }
 "src/21_Pipeline/10_BlendMembers.jl" = { cyc = 3, cog = 4, arg = 3, macros = [] }
 "src/21_Pipeline/11_WeightsToShares.jl" = { cyc = 5, cog = 5, arg = 10, macros = ["@forward_properties"] }
-"src/21_Pipeline/12_OnlineBlend.jl" = { cyc = 4, cog = 5, arg = 4, macros = [] }
+"src/21_Pipeline/12_OnlineBlend.jl" = { cyc = 4, cog = 5, arg = 5, macros = [] }
+"src/21_Pipeline/13_RowlessOwner.jl" = { cyc = 2, cog = 3, arg = 3, macros = [] }
 "src/22_Plotting.jl" = { cyc = 5, cog = 8, arg = 4, macros = [] }
 "src/23_Aliases.jl" = { cyc = 2, cog = 2, arg = 9, macros = [] }
 "src/24_Report/01_PredictionWeights.jl" = { cyc = 1, cog = 1, arg = 2, macros = [] }
