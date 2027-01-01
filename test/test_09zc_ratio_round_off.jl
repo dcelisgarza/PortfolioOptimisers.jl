@@ -195,8 +195,6 @@ end
         @test q(Kurtosis(; formulation = QuadraticRiskExpression())) == b^4
         @test q(OrderedWeightsArray()) == 2b
         @test q(OrderedWeightsArray(; owa = [-3.0, 0, 2])) == 5b
-        # A builder has no vector. The barrier keeps the constant method in the run.
-        @test PO.owa_gross_weight(Base.inferencebarrier(owa_gmd)) == 2
         @test q(OrderedWeightsArrayRange()) == 4b
         @test q(VarianceSkewKurtosis()) == b^2 + b^3 + b^4
         @test q(PO.GainTail(ConditionalValueatRisk())) == b

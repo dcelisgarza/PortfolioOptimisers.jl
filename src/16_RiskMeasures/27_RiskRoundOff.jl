@@ -81,10 +81,10 @@ function risk_round_off(r::MedianAbsoluteDeviation, b::Number)
     return r.normalise ? 2 * b : b
 end
 function risk_round_off(r::OrderedWeightsArray, b::Number)
-    return owa_gross_weight(r.owa) * b
+    return owa_round_off(r.owa, b)
 end
 function risk_round_off(r::OrderedWeightsArrayRange, b::Number)
-    return (owa_gross_weight(r.owa_lo) + owa_gross_weight(r.owa_hi)) * b
+    return owa_round_off(r.owa_lo, b) + owa_round_off(r.owa_hi, b)
 end
 function risk_round_off(r::GenericValueatRiskRange, b::Number)
     return risk_round_off(r.loss, b) + risk_round_off(r.gain, b)
@@ -110,20 +110,21 @@ function risk_round_off(sca::Option{<:AbstractScalariser}, rs::VecBaseRM, b::Num
 end
 risk_round_off(::LogSumExpScalariser, ::VecBaseRM, b::Number) = zero(b)
 """
-    owa_gross_weight(owa::VecNum) -> Number
-    owa_gross_weight(owa) -> Integer
+    owa_round_off(owa::VecNum, b::Number) -> Number
+    owa_round_off(owa, b::Number) -> Number
 
-Return the sum of the absolute weights of an ordered weights array, for [`risk_round_off`](@ref).
+Return the round-off of the measure of an ordered weights array, for [`risk_round_off`](@ref): `b` times the sum of the absolute weights.
 
 A weight vector of the user can have any size, so its sum is computed. A builder gives its weights for a number of observations, and the function does not build them. Each builder of the library has a sum of at most two: one for a tail and two for a range. A function of the user that builds larger weights keeps a ratio of round-off for cash, as a finite number.
 
 # Arguments
 
   - `owa`: The OWA weights, as a vector, a function or a builder.
+  - `b`: The round-off of one return.
 
 # Returns
 
-  - `s::Number`: The sum for a vector, and two for a function or a builder.
+  - `v::Number`: For a vector, `b` times the sum of its absolute weights. For a function or a builder, twice `b`.
 
 # Related
 
@@ -131,8 +132,8 @@ A weight vector of the user can have any size, so its sum is computed. A builder
   - [`OrderedWeightsArray`](@ref)
   - [`OrderedWeightsArrayRange`](@ref)
 """
-owa_gross_weight(owa::VecNum) = sum(abs, owa)
-owa_gross_weight(::Union{Function, AbstractOrderedWeightsArrayFunction}) = 2
+owa_round_off(owa::VecNum, b::Number) = sum(abs, owa) * b
+owa_round_off(::Union{Function, AbstractOrderedWeightsArrayFunction}, b::Number) = 2 * b
 """
     gross_weight(w::VecNum) -> Number
     gross_weight(w::MatNum) -> Number
