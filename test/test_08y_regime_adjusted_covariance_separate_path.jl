@@ -561,7 +561,8 @@ it as it is.
         @test all(>=(5), cache.obs_count[idx])
         C = PO.regime_covariance_block(cache, ce, idx)
         stats = PO.regime_target_statistic(ce.regime_target, cache, ce, row, idx)
-        return eigmin(Symmetric(C)), isnothing(stats) ? nothing : only(stats) / length(idx)
+        return eigmin(Symmetric(C)),
+               isnothing(stats) ? nothing : only(first(stats)) / last(stats)
     end
     lo, score = state(ScoreIndefiniteBlock())
     @test lo < -0.4 && score > 19

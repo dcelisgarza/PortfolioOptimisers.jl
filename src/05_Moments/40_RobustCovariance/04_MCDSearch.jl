@@ -704,6 +704,32 @@ function shrink_scatter!(S::MatNum, reg::SubsetShrinkage)
     return S
 end
 """
+    regular_pivots(C::LinearAlgebra.Cholesky, S::MatNum, tol::Number) -> Bool
+
+Returns whether a Cholesky factorisation succeeded and each of its pivot shares is above a tolerance.
+
+The pivot share of a variable is the square of its pivot over its diagonal entry. It does not depend on the units of the variable, see [`PivotShareTest`](@ref).
+
+# Arguments
+
+  - `C`: The factorisation of `S`, taken with `check = false`.
+  - `S`: The factorised matrix.
+  - `tol`: The largest share that is not regular.
+
+# Returns
+
+  - `regular::Bool`: Whether the matrix is regular under `tol`.
+
+# Related
+
+  - [`scatter_cholesky`](@ref)
+  - [`regime_target_statistic`](@ref)
+"""
+function regular_pivots(C::LinearAlgebra.Cholesky, S::MatNum, tol::Number)
+    return LinearAlgebra.issuccess(C) &&
+           all(j -> abs2(C.factors[j, j]) > tol * S[j, j], axes(S, 1))
+end
+"""
     scatter_cholesky(S::MatNum, h::Integer) -> Option{<:LinearAlgebra.Cholesky}
 
 Returns the Cholesky factorisation of a scatter matrix of `h` observations, or `nothing` when the matrix is singular.
@@ -722,15 +748,14 @@ A matrix of rank `p - 1` can pass the factorisation in the arithmetic, with a pi
 # Related
 
   - [`PivotShareTest`](@ref)
+  - [`regular_pivots`](@ref)
   - [`scatter_factor`](@ref)
   - [`squared_distances`](@ref)
 """
 function scatter_cholesky(S::MatNum, h::Integer)
     C = LinearAlgebra.cholesky(LinearAlgebra.Symmetric(S); check = false)
     tol = (h + size(S, 1)) * eps(real(eltype(S)))
-    regular = LinearAlgebra.issuccess(C) &&
-              all(j -> abs2(C.factors[j, j]) > tol * S[j, j], axes(S, 1))
-    return regular ? C : nothing
+    return regular_pivots(C, S, tol) ? C : nothing
 end
 """
     scatter_factor(test::PivotShareTest, S::MatNum, D::MatNum, k::Integer,

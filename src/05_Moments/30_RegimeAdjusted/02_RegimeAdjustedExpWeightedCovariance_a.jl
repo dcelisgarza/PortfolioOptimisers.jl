@@ -106,7 +106,8 @@ Scores an observation by its squared Mahalanobis distance against the covariance
 
 The distance reads every eigen-direction of the block of the scored assets, so the target
 calibrates the whole covariance structure. A direction with a small estimated variance takes as
-much weight as the market direction. The target needs two scored assets.
+much weight as the market direction. Over one scored asset the statistic is the one of
+[`PortfolioTarget`](@ref).
 
 The squared distance is the ``\\lVert \\boldsymbol{u}_{t} \\rVert^{2}`` of the Short-Term
 Volatility Updating of [paleologo2025](@cite), with
@@ -140,7 +141,8 @@ w_{j} &= \\frac{(1 - \\lambda)\\, \\lambda^{j}}{1 - \\lambda^{K}}\\,.
 
 Where:
 
-  - ``u``: Returns of the ``n`` contributing assets at the observation.
+  - ``u``: Returns of the ``n`` contributing assets at the observation, one for each direction of
+    the block.
   - ``\\hat{C}``: Bias-corrected covariance block of those assets, from the observations before it.
   - ``K``: Smallest count of observations among the contributing assets. The target skips the
     update while ``K \\le n + 3``.
@@ -169,6 +171,19 @@ On the separate correlation path the factor reads `cor_decay`. [`variance_noise_
 adds the noise of the variance at `decay`, to the mean and to the spread of each method. At a
 correlation half-life of 20, the three methods read 0.998, 0.997 and 0.996 over 8 seeds, and
 1.032, 1.030 and 1.027 at `cor_decay` alone.
+
+The dimension ``n`` is the rank of the block, not the count of its assets. The two differ where
+the returns of an asset are an exact combination of the others. A market factor beside a complete
+set of industry factors is an example. The target then scores the independent assets that
+[`regime_scored_columns`](@ref) finds.
+
+Every set of independent assets gives the same statistic on the path with one decay. On the
+separate correlation path two sets give different multipliers. At half-lives of 40 and 80, the
+difference is about 0.2 % on average, and up to 3 % at one observation.
+
+Where the combination stops, the first observation with
+the new direction takes no update under a debias rule. The observations after it read a direction
+with a short history, so their statistics are large. `regime_mult_bounds` then limits the multiplier.
 
 A block of assets with different histories need not be positive definite, and `indefinite`
 states what the target does with one. The default passes it to the ridges, as the target did
@@ -221,6 +236,7 @@ MahalanobisTarget
   - [`DiagonalTarget`](@ref)
   - [`PortfolioTarget`](@ref)
   - [`RegimeAdjustedExpWeightedCovariance`](@ref)
+  - [`regime_scored_columns`](@ref)
   - [`mahalanobis_regime_bias!`](@ref)
   - [`variance_noise_bias!`](@ref)
   - [`AbstractLevelRecursion`](@ref)
@@ -262,27 +278,6 @@ function MahalanobisTarget(; recursion::AbstractLevelRecursion = MeanLevelRecurs
                            indefinite::AbstractIndefiniteBlockRule = ScoreIndefiniteBlock(),
                            tries::Integer = 3, step::Number = 10)::MahalanobisTarget
     return MahalanobisTarget(recursion, indefinite, tries, step)
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Returns the smallest count of scored assets at which the Mahalanobis target gives a statistic.
-
-# Arguments
-
-  - `::MahalanobisTarget`: Mahalanobis regime-adjustment target (unused).
-
-# Returns
-
-  - `2::Int`: The target needs two scored assets.
-
-# Related
-
-  - [`MahalanobisTarget`](@ref)
-  - [`AbstractRegimeAdjustedTarget`](@ref)
-"""
-function min_active_assets(::MahalanobisTarget)
-    return 2
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -978,6 +973,10 @@ $(DocStringExtensions.FIELDS)
     $(field_dict[:ew_rows])
     """
     rows
+    """
+    $(field_dict[:ra_moment])
+    """
+    moment
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1198,7 +1197,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 Computes the squared Mahalanobis distance of one observation against the covariance block.
 
 The target reads every eigen-direction of the block, so it calibrates the whole covariance
-structure. It needs two active assets, which [`min_active_assets`](@ref) states.
+structure.
 
 # Arguments
 
@@ -1224,9 +1223,7 @@ function regime_statistic(target::MahalanobisTarget, X::VecNum, C::MatNum,
     if isnothing(chol)
         return nothing
     end
-    y = chol.L \ X
-
-    return [max(sum(abs2, y), zero(eltype(y)))]
+    return mahalanobis_distance(chol, X)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1393,6 +1390,7 @@ function update_var_cor!(cache::RegimeAdjustedCovarianceState,
                                cache.cor_state)
     cache.cor_weight .= ifelse.(pair_valid, ce.cor_decay .* cache.cor_weight .+ step,
                                 cache.cor_weight)
+    regime_moment_step!(cache.moment, cache.Xi, ce.decay)
     holiday_step!(ce.holiday, cache.cor_state, cache.shared, valid, ce.cor_decay)
 
     # An asset whose correlation state has no diagonal above `min_val` is not built. Its row is
@@ -1524,9 +1522,11 @@ singular block. A `regime_method` of `nothing` advances nothing.
     the covariance state on the path with one decay.
  2. Return the cache unchanged where the count ``n`` of the scored assets is below
     [`min_active_assets`](@ref) of the target.
- 3. Compute the statistics ``d_{k}^{2}`` of the target with [`regime_target_statistic`](@ref).
-    Return the cache unchanged where the result is `nothing`.
- 4. Transform each statistic with [`get_regime_state`](@ref), and take the mean ``g_{t}``.
+ 3. Compute the statistics ``d_{k}^{2}`` of the target, and the count of the directions that
+    they read, with [`regime_target_statistic`](@ref). Return the cache unchanged where the
+    result is `nothing`.
+ 4. Transform each statistic with [`get_regime_state`](@ref) at that count, and take the mean
+    ``g_{t}``.
  5. Blend the state, ``s_{t} = \\lambda_{r} s_{t-1} + (1 - \\lambda_{r}) g_{t}``, or
     ``s_{t} = g_{t}`` at the first scored observation, and return a new state with the count of
     the scored observations plus one.
@@ -1569,17 +1569,19 @@ function update_regime!(cache::RegimeAdjustedCovarianceState,
     if !isnothing(emsk)
         regime_mask .&= emsk
     end
-    n = count(regime_mask)
-    if n < min_active_assets(ce.regime_target)
+    if count(regime_mask) < min_active_assets(ce.regime_target)
         return cache
     end
     idx = findall(regime_mask)
-    stats = regime_target_statistic(ce.regime_target, cache, ce, X, idx)
-    if isnothing(stats)
+    scored = regime_target_statistic(ce.regime_target, cache, ce, X, idx)
+    if isnothing(scored)
         return cache
     end
+    # The count is that of the directions that the statistic reads: the rank of the block under
+    # a target that inverts it, and the scored assets under every other target.
+    stats, d = scored
     transformed = Statistics.mean(get_regime_state(ce.regime_method, ce.regime_target,
-                                                   stats, n, ce.min_val))
+                                                   stats, d, ce.min_val))
     c = cache
     rs = blend_regime_state(c.regime_state, transformed,
                             resolve_value(ce.regime_decay, ce.decay))
@@ -1587,7 +1589,7 @@ function update_regime!(cache::RegimeAdjustedCovarianceState,
                                          c.cor_weight, c.shared, c.XXt, c.Xi, c.location,
                                          c.obs_count, c.active, rs, c.n_regime_obs + 1,
                                          c.bias, c.overlap, c.hac, c.hac_variance,
-                                         c.lag_records, c.rows)
+                                         c.lag_records, c.rows, c.moment)
 end
 function update_regime!(cache::RegimeAdjustedCovarianceState,
                         ::RegimeAdjustedExpWeightedCovariance{<:Any, <:Any, <:Any, <:Any,
@@ -1750,6 +1752,7 @@ function apply_active_mask!(cache, ce, amsk::AbstractVector{<:Bool})
             cache.cor_state[:, newly_inactive] .= zero(T)
             cache.cor_weight[newly_inactive, :] .= zero(T)
             cache.cor_weight[:, newly_inactive] .= zero(T)
+            regime_moment_reset!(cache.moment, newly_inactive)
         end
         cache.location[newly_inactive] .= T(NaN)
         centring_reset!(cache.overlap, newly_inactive)
@@ -1916,7 +1919,8 @@ function regime_adjusted_covariance_pass!(f, ce::RegimeAdjustedExpWeightedCovari
                                       hac_state(separate ? ce.hac_lags : nothing,
                                                 OwnRowVariance(), Tf, N, N),
                                       centring_lag_records(ce.centring, ce.hac_lags,
-                                                           overlap), Ref(0))
+                                                           overlap), Ref(0),
+                                      regime_moment_state(ce, Tf, N))
     else
         @argcheck(size(state.covariance, 1) == N,
                   DimensionMismatch("the state holds $(size(state.covariance, 1)) assets, and `X` holds $N"))
