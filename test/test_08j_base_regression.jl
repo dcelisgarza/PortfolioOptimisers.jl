@@ -1282,6 +1282,56 @@ end
         @test isa(PO._regression(re, y, F), Vector{Int})
     end
 
+    @testset "A dependent factor leaves the backward p-value search first (#3248)" begin
+        r = StableRNG(1)
+        n = 250
+        Fd = 0.01 .* randn(r, n, 6)
+        yd = 0.8 .* Fd[:, 1] .- 0.5 .* Fd[:, 2] .+ 0.005 .* randn(r, n)
+        selected(c, target, Fx, yx = yd) = sort(PO._regression(StepwiseRegression(;
+                                                                                  direction = c,
+                                                                                  target = target),
+                                                               yx, Fx))
+        # Each set but the first one holds a factor that depends on the others. A constant
+        # factor depends on the intercept. `GLM` gives the dropped column a p-value of `NaN`,
+        # and `NaN > alpha` is `false`, so the search kept every factor.
+        dependent = (zeros(n), fill(1e-4, n), Fd[:, 3], Fd[:, 3] .+ Fd[:, 4])
+        for target in (LinearModel(), GeneralisedLinearModel()),
+            c in (ForwardSelection(), BackwardElimination())
+
+            @test selected(c, target, Fd) == [1, 2]
+            for d in dependent
+                @test selected(c, target, [Fd d]) == [1, 2]
+            end
+            # The search keeps one of the two copies of a significant factor.
+            kept = selected(c, target, [Fd Fd[:, 1]])
+            @test kept in ([1, 2], [2, 7])
+            # A constant factor above one is the largest column, so the pivot drops the
+            # intercept and not the factor. With a mean that is not zero, the factor then
+            # took the significant p-value of the intercept, in both directions.
+            @test selected(c, target, [Fd fill(2.0, n)], yd .+ 0.01) == [1, 2]
+        end
+
+        # Every factor but the dependent one is significant, so the search removes it alone.
+        be = StepwiseRegression(; direction = BackwardElimination())
+        @test PO._regression(be, yd, [Fd[:, 1:2] zeros(n)]) == [1, 2]
+        @test PO._regression(be, yd, Fd[:, 1:2]) === 1:2
+
+        # The loadings of the factors that are not significant are zero.
+        rr = regression(be, reshape(yd, :, 1), [Fd zeros(n)])
+        @test findall(!iszero, rr.M[1, :]) == [1, 2]
+
+        # The centred design gives the p-values of the factors of the plain one.
+        fx = [ones(n) Fd]
+        p = StatsAPI.coeftable(StatsAPI.fit(tgt, fx, yd)).cols[4]
+        fc = [ones(n) Fd fill(2.0, n)]
+        fit_c = StatsAPI.fit(tgt, fc, yd)
+        @test isnan(StatsAPI.coeftable(fit_c).cols[4][1])
+        pc = PO.factor_pvalues(tgt, fit_c, fc, yd)
+        @test isapprox(pc[1:6], p[2:7]; rtol = 1e-8)
+        @test isnan(pc[7])
+        @test PO.factor_pvalues(tgt, StatsAPI.fit(tgt, fx, yd), fx, yd) == p[2:7]
+    end
+
     @testset "The retained width" begin
         # `PCA()` retains every component of a full-rank factor matrix and reduces nothing.
         # `PPCA()` retains one fewer, because `MultivariateStats` caps a latent-variable

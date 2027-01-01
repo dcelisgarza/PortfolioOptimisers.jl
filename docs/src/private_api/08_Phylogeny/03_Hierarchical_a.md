@@ -13,6 +13,7 @@ tree_order!
 hclust_merges
 branch_ordered_hclust
 validate_k_value
+best_scored_count
 valid_k_clusters
 cut_dispersion
 ```
