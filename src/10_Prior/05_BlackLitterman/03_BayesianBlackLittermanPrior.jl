@@ -479,7 +479,7 @@ The estimator checks the width of ``\\mathbf{P}``. A precomputed [`BlackLitterma
 13. Forward the factor block with [`forward_prior`](@ref). Replace `mu` and `sigma` with the posterior factor pair, and drop `chol`. Do not expand the block, because the reduction did not change the factor axis.
 14. Announce the departures once with [`announce_bl_departures`](@ref). [`investable_universe_names`](@ref) gives their names.
 15. Write both asset posteriors back onto the full asset universe with [`expand_moment`](@ref). A non-investable asset then carries `NaN` in `mu` and on the diagonal of `sigma`.
-16. Forward all of `prior_result` with [`forward_prior`](@ref). Replace `mu` and `sigma` with the expanded asset pair, drop `chol`, and replace `f_pr` with the block of step 13.
+16. Forward all of `prior_result` with [`forward_prior`](@ref). Replace `mu` and `sigma` with the expanded asset pair, state `one_period_sigma` with [`bbl_one_period_covariance`](@ref), drop `chol`, and replace `f_pr` with the block of step 13.
 
 # Arguments
 
@@ -688,6 +688,10 @@ function bbl_posterior(pe::BayesianBlackLittermanPrior, prior_result::AbstractPr
     posterior_sigma = compounded_covariance(vpr.mu, vpr.mu, vpr.sigma, k) +
                       M * lift_sigma * transpose(M)
     posterior_mu = M * compounded_mean(lift_mu, k) + b
+    one_period_sigma = bbl_one_period_covariance(stated_one_period_covariance(vpr), pe.mp,
+                                                 horizon, Mr, r_mu, r_sigma, posterior_X,
+                                                 moment_observation_count(prior_result, 2);
+                                                 nx = asset_names_at(nx, imsk), kwargs...)
     # The mean reads the unprocessed covariance, as in the other three members, so `pe.mp`
     # changes the covariance alone and `mu == rr.M * f_pr.mu + rr.b + rf` holds under it
     # with no horizon.
@@ -741,7 +745,59 @@ function bbl_posterior(pe::BayesianBlackLittermanPrior, prior_result::AbstractPr
     # regression is over data the views do not modify — so the factor block it projects is now
     # the posterior one.
     return forward_prior(prior_result; mu = posterior_mu, sigma = posterior_sigma,
-                         chol = nothing, one_period_sigma = nothing, f_pr = posterior_fpr)
+                         chol = nothing,
+                         one_period_sigma = expand_moment(one_period_sigma, imsk),
+                         f_pr = posterior_fpr)
+end
+"""
+    bbl_one_period_covariance(one_period_sigma::Nothing, args...; kwargs...) -> Nothing
+    bbl_one_period_covariance(one_period_sigma::MatNum, mp::AbstractMatrixProcessingEstimator,
+                              horizon::Number, M::MatNum, f_mu::VecNum, f_sigma::MatNum,
+                              X::MatNum, T::Number; kwargs...) -> MatNum
+
+Gives the covariance over one period that a [`BayesianBlackLittermanPrior`](@ref) states in `one_period_sigma`.
+
+The posterior covariance of this prior is the covariance of the wrapped prior plus the part of the factors. The part of the factors is new in each period, so it compounds whole. The wrapped prior can be a Black-Litterman posterior, or a factor model over one. It then holds the error of a mean, which is the same number in each period, and it states its own covariance over one period. The sum of the two parts over one period is the answer.
+
+# Algorithm
+
+ 1. Return `nothing` when the wrapped prior states no covariance over one period. The covariance over the horizon then gives the one over one period.
+ 2. Take the factor covariance to one period with [`compounded_covariance`](@ref), put it on the assets with `M`, and add the matrix of the wrapped prior.
+ 3. Process the sum with `mp`, as the posterior covariance is processed.
+
+# Arguments
+
+  - `one_period_sigma`: The covariance over one period that the wrapped prior states, or `nothing`.
+  - `mp`: The matrix processing of the posterior covariance.
+  - `horizon`: The horizon of the wrapped prior.
+  - `M`: The loadings of the ready factors.
+  - `f_mu`, `f_sigma`: The posterior factor moments over the horizon.
+  - `X`: The returns that the matrix processing reads.
+  - `T`: The number of observations of the covariance.
+  - `kwargs...`: Keyword arguments of [`sample_matrix_processing!`](@ref).
+
+# Returns
+
+  - `one_period_sigma::Option{<:MatNum}`: The covariance over one period, or `nothing`.
+
+# Related
+
+  - [`bbl_posterior`](@ref)
+  - [`stated_one_period_covariance`](@ref)
+  - [`one_period_posterior`](@ref)
+"""
+function bbl_one_period_covariance(::Nothing, args...; kwargs...)
+    return nothing
+end
+function bbl_one_period_covariance(one_period_sigma::MatNum,
+                                   mp::AbstractMatrixProcessingEstimator, horizon::Number,
+                                   M::MatNum, f_mu::VecNum, f_sigma::MatNum, X::MatNum,
+                                   T::Number; kwargs...)
+    k = one_period_exponent(CompoundedHorizonLift(), horizon)
+    sigma = one_period_sigma +
+            M * compounded_covariance(f_mu, f_mu, f_sigma, k) * transpose(M)
+    sample_matrix_processing!(mp, sigma, X, T; kwargs...)
+    return sigma
 end
 """
     lift_part(horizon::Nothing, moving, whole)

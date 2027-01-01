@@ -184,7 +184,7 @@ The prior processes the lifted cokurtosis with this estimator. Under `rsd = true
 
 # Interfaces
 
-A subtype of [`AbstractCokurtosisEstimator`](@ref) that goes into a [`HighOrderFactorPriorEstimator`](@ref) adds a method of this verb. The method returns `nothing` when the subtype needs no processing. The prior then does not process the lifted cokurtosis, and does not repair the sum. The constructor of the prior calls `assert_cokurtosis_processor` on `kte`.
+A subtype of [`AbstractCokurtosisEstimator`](@ref) that goes into a [`HighOrderFactorPriorEstimator`](@ref) adds a method of this verb. The method returns `nothing` when the subtype needs no processing. The prior then does not process the lifted cokurtosis, and does not repair the sum. The constructor of the prior calls `assert_cokurtosis_processor` on `kte`. A [`HighOrderPriorEstimator`](@ref) needs the method too, when its prior has a `horizon`. It repairs the cokurtosis over the horizon with the same estimator.
 
 # Algorithm
 

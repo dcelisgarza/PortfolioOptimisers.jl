@@ -1751,7 +1751,7 @@ julia> HighOrderPrior(;
                       S2 = PortfolioOptimisers.summation_matrix(2), sk = rand(2, 4),
                       V = rand(2, 2))
 HighOrderPrior
-       │  LowOrderPrior
+    pr ┼ LowOrderPrior
        │                  X ┼ 2×2 Matrix{Float64}
        │                o_X ┼ nothing
        │                 mu ┼ Vector{Float64}: [0.02, 0.03]

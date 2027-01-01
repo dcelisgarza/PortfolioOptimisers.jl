@@ -613,7 +613,7 @@ function view_mean_count(::Option{<:Number}, ::Option{<:Number}, T::Number)
     return T
 end
 function view_mean_count(::Nothing, horizon::Number, T::Number)
-    return T / horizon
+    return T / convert(float(typeof(T)), horizon)
 end
 """
     view_period_rate(k::Nothing, rf::Number) -> Tuple{Nothing, Number}
@@ -769,6 +769,7 @@ function process_covariance(one_period_sigma::MatNum, k::Option{<:Number},
         return sigma
     end
     mu = one_period_mean(pr)
+    h = convert(eltype(mu), h)
     l1 = log1p.(gross_return_covariance(mu, mu, one_period_sigma))
     lh = log1p.(gross_return_covariance(pr.mu, pr.mu, pr.sigma))
     s = l1 .- (lh .- h .* l1) ./ (h^2 - h)

@@ -600,6 +600,47 @@ function release_moment_slots(x, pr::AbstractPriorResult)
     end
 end
 """
+    joint_period_inputs(pr::AbstractPriorResult, r::BaseRM_VecBaseRM) -> Tuple
+    joint_period_inputs(horizon::Nothing, pr::AbstractPriorResult, r::BaseRM_VecBaseRM) -> Tuple
+    joint_period_inputs(horizon::Number, pr::AbstractPriorResult, r::BaseRM_VecBaseRM) -> Tuple
+
+Give a measure, or a vector of measures, and the prior result that fills its slots.
+
+A caller can fill the slots of a measure with [`factory`](@ref) before the call. Such a slot holds a moment over the horizon. When the measure reads the moments and the scenarios, the function empties that slot, and the moment over one period takes its place.
+
+# Algorithm
+
+ 1. Take the prior `prj` of the measure with [`joint_period_prior`](@ref).
+ 2. When `prj` is `pr`, return the measure itself. Otherwise, empty the slots that hold a moment of `pr` with [`release_moments`](@ref).
+
+# Arguments
+
+  - `horizon`: The horizon of `pr`, or `nothing`.
+  - $(arg_dict[:pr])
+  - $(arg_dict[:r])
+
+# Returns
+
+  - `(r', prj)::Tuple`: The measure, and `pr` or its image over one period. Both are the inputs when `pr` has no horizon.
+
+# Related
+
+  - [`joint_period_prior`](@ref)
+  - [`release_moments`](@ref)
+  - [`resolve_risk_inputs`](@ref)
+  - [`resolve_ucs_measure`](@ref)
+"""
+function joint_period_inputs(pr::AbstractPriorResult, r::BaseRM_VecBaseRM)
+    return joint_period_inputs(pr.horizon, pr, r)
+end
+function joint_period_inputs(::Nothing, pr::AbstractPriorResult, r::BaseRM_VecBaseRM)
+    return r, pr
+end
+function joint_period_inputs(::Number, pr::AbstractPriorResult, r::BaseRM_VecBaseRM)
+    prj = joint_period_prior(pr, r)
+    return prj === pr ? r : release_moments(r, pr), prj
+end
+"""
     holds_moments(x) -> Bool
 
 Decide if a measure or a return estimator holds a moment in a slot of [`PRIOR_MOMENT_SLOTS`](@ref).

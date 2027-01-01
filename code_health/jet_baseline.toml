@@ -338,6 +338,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/10_Prior/19_PriorScenarios_a.jl" = { raw = 0, reviewed = 0 }
 "src/10_Prior/19_PriorScenarios_b.jl" = { raw = 0, reviewed = 0 }
 "src/10_Prior/20_PriorReturnsSource.jl" = { raw = 0, reviewed = 0 }
+"src/10_Prior/21_HorizonComoments.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/01_Base_UncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/02_DeltaUncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/03_NormalUncertaintySets.jl" = { raw = 0, reviewed = 0 }
@@ -868,6 +869,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/10_Prior/19_PriorScenarios_a.jl" = { raw = 0, reviewed = 0 }
 "src/10_Prior/19_PriorScenarios_b.jl" = { raw = 0, reviewed = 0 }
 "src/10_Prior/20_PriorReturnsSource.jl" = { raw = 0, reviewed = 0 }
+"src/10_Prior/21_HorizonComoments.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/01_Base_UncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/02_DeltaUncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/03_NormalUncertaintySets.jl" = { raw = 0, reviewed = 0 }
@@ -1398,6 +1400,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/10_Prior/19_PriorScenarios_a.jl" = { raw = 0, reviewed = 0 }
 "src/10_Prior/19_PriorScenarios_b.jl" = { raw = 0, reviewed = 0 }
 "src/10_Prior/20_PriorReturnsSource.jl" = { raw = 0, reviewed = 0 }
+"src/10_Prior/21_HorizonComoments.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/01_Base_UncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/02_DeltaUncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/03_NormalUncertaintySets.jl" = { raw = 0, reviewed = 0 }
@@ -1928,6 +1931,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/10_Prior/19_PriorScenarios_a.jl" = { raw = 0, reviewed = 0 }
 "src/10_Prior/19_PriorScenarios_b.jl" = { raw = 0, reviewed = 0 }
 "src/10_Prior/20_PriorReturnsSource.jl" = { raw = 0, reviewed = 0 }
+"src/10_Prior/21_HorizonComoments.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/01_Base_UncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/02_DeltaUncertaintySets.jl" = { raw = 0, reviewed = 0 }
 "src/11_UncertaintySets/03_NormalUncertaintySets.jl" = { raw = 0, reviewed = 0 }

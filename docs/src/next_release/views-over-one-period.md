@@ -32,7 +32,7 @@ BlackLittermanPrior(; pe = EmpiricalPrior(; horizon = 252), sets = sets,
 
 **A constructor call by position changes.** Each of the four priors has the new field `view_period`. It comes after `tau` in a [`BlackLittermanPrior`](@ref), and after `horizon_lift` in the others. A [`LowOrderPrior`](@ref) has the new last field `one_period_sigma`, so a call by position takes one more argument. A call with keywords does not change.
 
-**A posterior states its covariance over one period.** The covariance of a Black-Litterman posterior holds the error of its mean, which is the same number in each period. It does not compound as the covariance of new returns does, so the moments over the horizon alone do not give the covariance over one period back. The result now holds it in `one_period_sigma`, with the horizon. Each reader that joins the moments and the scenarios takes it: an entropy pooling prior, a co-moment, the error of the mean in an uncertainty set, and a ratio or a sum with a risk of the scenarios. So their answers over a posterior do not change with the horizon. The field is `nothing` for each other prior.
+**A posterior states its covariance over one period.** The covariance of a Black-Litterman posterior holds the error of its mean, which is the same number in each period. It does not compound as the covariance of new returns does, so the moments over the horizon alone do not give the covariance over one period back. The result now holds it in `one_period_sigma`, with the horizon. Each reader that joins the moments and the scenarios takes it: an entropy pooling prior, a co-moment, the error of the mean in an uncertainty set, and a ratio or a sum with a risk of the scenarios. So their answers over a posterior do not change with the horizon. A prior that wraps such a posterior, or a factor model over one, states the field too. The field is `nothing` in each other case.
 
 When you replace `sigma` in such a result with [`forward_prior`](@ref), name `one_period_sigma` too. Pass `nothing` when your covariance compounds as the one of new returns.
 
@@ -52,6 +52,7 @@ The same rule holds for each quantity that joins the two parts of a prior:
 - A sum of an [`ArithmeticReturn`](@ref) and a [`LogarithmicReturn`](@ref).
 - A ratio of a [`LogarithmicReturn`](@ref) and a variance. Its variance describes one period.
 - A vector of measures such as `[StandardDeviation(), ConditionalValueatRisk()]`, and a [`RiskRatio`](@ref) of two such measures.
+- A [`GenericValueatRiskRange`](@ref) of a parametric tail and a tail of the scenarios. One measure joins the two parts here, so its bound describes one period too. This holds in a [`RiskTrackingError`](@ref) and in a ceiling of an allocation set.
 
 **The risk-free rate of a ratio has the period of its return.** State `rf` over one period for a risk of the scenarios, and over the horizon for a variance. A rate of 3 % over 252 days is 0.000117 for each day:
 
@@ -66,12 +67,13 @@ MeanRisk(; r = Variance(), obj = MaximumRatio(; rf = rf), opt = opt)
 
 - Compounding adds a positive skewness. Over a long horizon, the negative spectral coskewness `V` can be zero, and a [`NegativeSkewness`](@ref) alone then ranks no portfolio. Use a shorter horizon for it.
 - A co-moment estimator with [`DownsideDeviation`](@ref) raises an `ArgumentError` when the prior has a `horizon`. A downside co-moment over one period does not determine the one over the horizon. Use [`FullDeviation`](@ref), or remove the `horizon`.
+- A cokurtosis estimator of your own needs a method of [`cokurtosis_processor`](@ref) in a [`HighOrderPriorEstimator`](@ref) too, when the prior has a `horizon`. Before, only a [`HighOrderFactorPriorEstimator`](@ref) called it.
 
 **The coefficient `l` of a utility changes its meaning with the return.** With a risk of the scenarios, both parts now describe one period. State `l` as you do for a prior with no horizon.
 
 **A bound on one term keeps the horizon.** A `lb` of a return term bounds the mean over the horizon, and an `ub` of a variance bounds the variance over the horizon. The model states such a bound with a term of its own. So `res.ret` of a result can hold a second term, which is not in the return of the objective.
 
-**A value of your own keeps its period.** The rule moves the moments that a term takes from the prior. A `mu`, a `sigma` or a fitted uncertainty set that you state stays as it is. A ratio also moves the moments that an optimisation put in the `r` and the `ret` of its result, so you can give it both.
+**A value of your own keeps its period.** The rule moves the moments that a term takes from the prior. A `mu`, a `sigma` or a fitted uncertainty set that you state stays as it is. A moment of the same prior moves, also when `factory(r, pr)` or an optimisation put it in the measure. So you can give the `r` and the `ret` of a result to a ratio.
 
 **The penalty of a SRIC counts horizons.** This changes [`expected_sric`](@ref) and [`expected_risk_ret_sric`](@ref) for a ratio of the moments of a prior with a `horizon`. A sample of `T` periods holds `T / h` observations of a ratio over `h` periods, so the penalty is now `h` times larger. At 252 days and 1500 observations, the SRIC of one book goes from 2.018 to 1.355.
 

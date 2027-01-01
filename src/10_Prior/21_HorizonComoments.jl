@@ -441,8 +441,8 @@ function one_period_comoments(::Option{<:HighOrderPrior}, ::Nothing)
 end
 # `one_period_prior` documents every method. The factor block of a high order result names the
 # factor block of its low order result, so the two come from one call.
-function one_period_prior(::Number, pr::HighOrderPrior)
-    pr1 = one_period_prior(pr.pr)
+function one_period_prior(horizon::Number, pr::HighOrderPrior)
+    pr1 = one_period_prior(horizon, pr.pr)
     return one_period_comoments(pr, pr1; f_pr = one_period_comoments(pr.f_pr, pr1.f_pr))
 end
 

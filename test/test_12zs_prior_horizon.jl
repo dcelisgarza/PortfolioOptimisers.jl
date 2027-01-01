@@ -1083,10 +1083,13 @@ end
     nested(h) = BlackLittermanPrior(; pe = ph_bl(h; tau = 0.05), sets = ph_sets,
                                     views = LinearConstraintEstimator(;
                                                                       val = ["A2 == 0.0004"]))
+    # A Bayesian posterior adds the part of its factors to a posterior.
+    bb(h; k...) = ph_bbl(h; pe = FactorPrior(; pe = fb(h)), k...)
     cases = ((h -> ph_bl(h; tau = 0.05), nothing), (h -> ph_fbl(h; tau = 0.05), PHF),
              (h -> ph_fbl(h; tau = 0.05, horizon_lift = ScaledHorizonLift()), PHF),
              (h -> ph_aug(h; tau = 0.05), PHF), (h -> FactorPrior(; pe = fb(h)), PHF),
-             (nested, nothing))
+             (nested, nothing), (bb, PHF),
+             (h -> bb(h; horizon_lift = ScaledHorizonLift()), PHF))
     for (f, F) in cases
         fit(h) = isnothing(F) ? prior(f(h), PHX) : prior(f(h), PHX, F)
         @test isnothing(fit(nothing).one_period_sigma)
@@ -1111,6 +1114,14 @@ end
             w = fill(1 / PHN, PHN)
             @test expected_risk(r, w, pr) ≈ expected_risk(r, w, fit(1)) rtol = 1e-8
         end
+    end
+    # A Bayesian posterior over one period is the sum of the wrapped prior and its factors.
+    for h in (21, 252), vp in (OnePeriodViews(), HorizonViews())
+        views = isa(vp, HorizonViews) ? ph_hview(h) : PH_VIEW
+        pr = prior(bb(h; view_period = vp, views = views), PHX, PHF)
+        S1, M = prior(FactorPrior(; pe = fb(h)), PHX, PHF).one_period_sigma, pr.rr.M
+        q = PO.one_period_prior(pr)
+        @test q.sigma ≈ S1 + M * q.f_pr.sigma * M' rtol = 1e-10
     end
     # A posterior under a posterior compounds the new returns once, and the whole error of its
     # mean as one number.
@@ -1593,6 +1604,94 @@ end
     @test PO.states_risk_bound(GenericValueatRiskRange(; loss = tail(; ub = 0.1),
                                                        gain = tail()))
     @test !PO.states_risk_bound(GenericValueatRiskRange(; loss = tail(), gain = tail()))
+end
+
+# A range of a user that states its tails and the parts that it reads, and no `factory`.
+struct PHOwnRange{T1, T2, T3} <: PO.AbstractRangeRiskMeasure
+    settings::T1
+    loss::T2
+    gain::T3
+end
+PHOwnRange(; settings, loss, gain) = PHOwnRange(settings, loss, gain)
+PO.risk_input_kind(::PHOwnRange) = PO.WeightsReturnsFeesInput()
+PO.supports_precomputed_returns(::PHOwnRange) = false
+PO.range_tails(r::PHOwnRange) = PO.RangeTails(r.loss, r.gain)
+PO.range_risk_key(::PHOwnRange) = :ph_own_range_risk_
+PO.prior_reads(r::PHOwnRange) = PO.prior_reads(r.loss) .| PO.prior_reads(r.gain)
+
+@testset "One measure that joins the moments and the scenarios" begin
+    off = RiskMeasureSettings(; rke = false)
+    dvar = ValueatRisk(; settings = off, formulation = DistributionValueatRisk())
+    cvar = ConditionalValueatRisk(; settings = off)
+    range_of(s = RiskMeasureSettings()) = GenericValueatRiskRange(; settings = s,
+                                                                  loss = dvar, gain = cvar)
+    w, pr, pr1 = PH_RATIO_W, ph_ratio_prior(21), ph_ratio_prior(1)
+    # A slot that the caller filled from the prior takes the moment over one period.
+    sd = StandardDeviation()
+    for r in
+        (RiskRatio(; num = sd, den = cvar), [sd, ConditionalValueatRisk()], range_of())
+        @test expected_risk(factory(r, pr), w, pr) ≈ expected_risk(r, w, pr1)
+        q, p = PO.joint_period_inputs(pr, factory(r, pr))
+        @test isnothing(p.horizon)
+        @test !PO.holds_moments(q)
+        @test expected_risk(PO.resolve_ucs_measure(factory(r, pr), pr, nothing, nothing), w,
+                            pr.X) ≈ expected_risk(r, w, pr1)
+    end
+    # A moment of the caller, and a measure of the moments alone, keep what they hold.
+    own = [StandardDeviation(; sigma = 2 * pr.sigma), ConditionalValueatRisk()]
+    @test PO.joint_period_inputs(pr, own)[1] === own
+    r = factory(sd, pr)
+    @test PO.joint_period_inputs(pr, r) === (r, pr)
+    p0 = ph_ratio_prior(nothing)
+    @test PO.joint_period_inputs(p0, own) === (own, p0)
+    solve(r, p; k...) = optimise(MeanRisk(; r = r, k..., opt = ph_ratio_opt(p)))
+    a, b = solve(factory(range_of(), pr), pr), solve(range_of(), pr1)
+    @test isapprox(a.w, b.w; atol = 1e-3)
+    # A range of a user fits its tails on the prior over one period.
+    usv = UncertaintySetVariance(; settings = off,
+                                 ucs = DeltaUncertaintySet(; pe = nothing))
+    for loss in (dvar, usv)
+        a, b = [solve(PHOwnRange(RiskMeasureSettings(), loss, cvar), p) for p in (pr, pr1)]
+        @test isa(a.retcode, OptimisationSuccess)
+        @test isapprox(a.w, b.w; atol = 1e-5)
+    end
+    # A tracking error of such a measure.
+    wb = WeightsTracking(; w = fill(1 / PHN, PHN))
+    for tracking in (IndependentVariableTracking(), DependentVariableTracking()),
+        fill_slots in (identity, r -> factory(r, pr))
+
+        a, b = map(((pr, fill_slots(range_of())), (pr1, range_of()))) do (p, r)
+            tr = RiskTrackingError(; tr = wb, r = r, err = 0.004, tracking = tracking)
+            opt = JuMPOptimiser(; pe = p, slv = PH_RATIO_SLV, tr = tr)
+            return optimise(MeanRisk(; r = ConditionalValueatRisk(), obj = MaximumReturn(),
+                                     opt = opt))
+        end
+        @test isa(a.retcode, OptimisationSuccess)
+        @test isapprox(a.w, b.w; atol = 1e-3)
+    end
+    # A ceiling of a programme Allocation Set.
+    rd = ReturnsResult(; nx = ["A$i" for i in 1:PHN], X = PH_RATIO_X)
+    x0 = fill(1 / PHN, PHN)
+    ub = 1.02 * expected_risk(range_of(), x0, pr1)
+    a, b = map((21, 1)) do h
+        set = ProgrammeAllocationSet(; slv = PH_RATIO_SLV, pe = ph_emp(h),
+                                     r = range_of(RiskMeasureSettings(; ub = ub)))
+        set = PO.resolve_allocation_set(set, PHN, false, Float64)
+        step = PO.ProjectionStep(; rows = rd, ts = 1)
+        return PO.project(EuclideanProjection(), set, [zeros(PHN - 1); 1.0], x0, nothing,
+                          step)
+    end
+    @test isapprox(expected_risk(range_of(), a, pr1), ub; rtol = 1e-4)
+    @test isapprox(a, b; atol = 1e-3)
+end
+
+@testset "A horizon keeps the element type of the prior" begin
+    pr = prior(ph_bl(21.0; tau = 0.05f0, rf = 0.0f0, views_conf = [0.5f0]), Float32.(PHX))
+    @test eltype(pr.sigma) === Float32
+    for k in (nothing, 21.0)
+        @test eltype(PO.process_covariance(k, pr, pr.sigma)) === Float32
+    end
+    @test PO.view_mean_count(nothing, 21.0, 1500.0f0) === 1500.0f0 / 21.0f0
 end
 
 @testset "The parts of a prior that a measure reads" begin

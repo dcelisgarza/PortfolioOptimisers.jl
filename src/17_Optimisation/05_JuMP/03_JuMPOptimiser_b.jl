@@ -784,7 +784,8 @@ function joint_period_head(horizon::Number, est::AbstractRiskJuMPOptimisationEst
     end
     pr1 = one_period_prior(horizon, attrs.pr)
     if any(flags)
-        est = rebuild_struct(est, (; r = joint_period_measures(est, rs, flags, rd, pr1)))
+        r = joint_period_measures(est, rs, flags, rd, attrs.pr, pr1)
+        est = rebuild_struct(est, (; r = r))
     end
     if move_ret
         ret = joint_period_returns(est.opt.ret, attrs.ret, rd, attrs.pr, pr1)
@@ -815,9 +816,12 @@ function takes_one_period(r::AbstractRiskMeasure, scenarios::Bool)
 end
 """
     joint_period_measures(est::AbstractRiskJuMPOptimisationEstimator, rs::VecRM, flags::AbstractVector{Bool},
-                          rd::Option{<:ReturnsResult}, pr1::AbstractPriorResult) -> RM_VecRM
+                          rd::Option{<:ReturnsResult}, pr::AbstractPriorResult,
+                          pr1::AbstractPriorResult) -> RM_VecRM
 
 Resolve the marked measures of a head over one period, and keep each bound of the moments over the horizon.
+
+A slot that the caller filled from `pr` takes the moment over one period, as in [`resolve_risk_inputs`](@ref). The term of a bound keeps the slot of the caller.
 
 # Arguments
 
@@ -825,6 +829,7 @@ Resolve the marked measures of a head over one period, and keep each bound of th
   - `rs`: The measures of the head, as a vector.
   - `flags`: `true` for a measure that takes its moments over one period.
   - $(arg_dict[:rd])
+  - $(arg_dict[:pr])
   - `pr1`: The prior over one period.
 
 # Returns
@@ -838,7 +843,7 @@ Resolve the marked measures of a head over one period, and keep each bound of th
 """
 function joint_period_measures(est::AbstractRiskJuMPOptimisationEstimator, rs::VecRM,
                                flags::AbstractVector{Bool}, rd::Option{<:ReturnsResult},
-                               pr1::AbstractPriorResult)
+                               pr::AbstractPriorResult, pr1::AbstractPriorResult)
     terms = AbstractRiskMeasure[]
     bounds = AbstractRiskMeasure[]
     for (r, flag) in zip(rs, flags)
@@ -846,7 +851,7 @@ function joint_period_measures(est::AbstractRiskJuMPOptimisationEstimator, rs::V
             push!(terms, r)
             continue
         end
-        r1 = factory(ucs_risk_measure(r, rd, pr1), pr1, est.opt.slv)
+        r1 = resolve_ucs_measure(release_moments(r, pr), pr1, est.opt.slv, rd)
         if last(prior_reads(r)) || !states_risk_bound(r)
             push!(terms, r1)
         else
