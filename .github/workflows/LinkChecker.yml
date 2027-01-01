@@ -14,14 +14,14 @@ on:
       - map-*
       - dev-*
       - agents/**
-    tags: ["*"]
   pull_request:
 
 concurrency:
-  # Skip intermediate builds: always.
+  # Each run of `main` has a group of its own. In one group, a newer push replaces a run that
+  # still waits, and a release tag has no second run that gives its result (#3296).
   # Cancel intermediate builds: only of a pull request or of a branch other than `main`, whose
   # new head has runs of its own. ADR 0220.
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
   cancel-in-progress: ${{ startsWith(github.ref, 'refs/pull/') || (startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main') }}
 
 # Lychee reports through the job status. It opens no issue, so it writes nothing.

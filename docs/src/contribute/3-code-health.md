@@ -29,7 +29,7 @@ The two halves are deliberately separate.
 
 | | The gate | This loop |
 | --- | --- | --- |
-| Runs | on every push and pull request | when a person sits down |
+| Runs | on every push to a branch and every pull request | when a person sits down |
 | Asks | has a number risen? | can a number fall? |
 | Outcome | red or green | a commit |
 | Cannot | judge anything | be automated |
