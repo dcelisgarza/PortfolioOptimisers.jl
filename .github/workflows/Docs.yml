@@ -15,7 +15,7 @@ on:
       - dev-*
       - agents/**
     # `Docs` is the one workflow that runs on a release tag, because it publishes the site of the
-    # version. A tag names a commit of `main`, and each other workflow ran there. #3296.
+    # version. A tag names a commit of `main`, which has its own run of each other workflow. #3296.
     tags: ["*"]
   pull_request:
     branches:

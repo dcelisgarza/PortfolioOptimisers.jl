@@ -2229,14 +2229,26 @@ end
     end
     @testset "a release tag runs Docs alone" begin
         #=
-        A tag names a commit of `main`, where each push workflow ran already. The second runs held
-        the machines, and the tag of the next release waited for them (#3296).
+        A tag names a commit of `main`, which has its own run of each push workflow. The second runs
+        held the machines, and the tag of the next release waited for them (#3296). A `push` with no
+        filter of branches runs on each tag too, so each `push` states its branches first.
         =#
         root = joinpath(@__DIR__, "..", ".github", "workflows")
-        tagged = [file
-                  for file in readdir(root)
-                  if occursin(r"^ +tags(-ignore)?:"m, read(joinpath(root, file), String))]
-        @test tagged == ["Docs.yml"]
+        texts = [file => read(joinpath(root, file), String) for file in readdir(root)]
+        names_tag = r"^[^#\n]*\btags(-ignore)?[\"']?[ \t]*:"m
+        @test [f for (f, t) in texts if occursin(names_tag, t)] == ["Docs.yml"]
+        @test !any(t -> occursin(r"^on:.*\bpush\b"m, last(t)), texts)
+        pushes = [f for (f, t) in texts for _ in eachmatch(r"^  push:"m, t)]
+        filtered = [f for (f, t) in texts
+                    for _ in eachmatch(r"^  push:\n    branches:\n"m, t)]
+        @test !isempty(pushes)
+        @test pushes == filtered
+        # In a shared group, the next push to `main` replaces a run that still waits. The tag has its
+        # own run of `Docs`, and `JOSS` builds a draft of the paper that no release reads.
+        own = r"^  group: .*github\.run_id"m
+        gates = [f for (f, t) in texts if f in pushes && occursin("- feat-*\n", t)]
+        @test [f for (f, t) in texts if f in gates && !occursin(own, t)] ==
+              ["Docs.yml", "JOSS.yml"]
     end
     @testset "lands_on.sh refuses a sweep ticket on its own branch when main has no file" begin
         #=
