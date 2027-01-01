@@ -3,8 +3,8 @@
 
 The check fails when
 
-  (a) the newest `pages-build-deployment` run that no newer one replaced failed, or the site waits
-      for a deployment for longer than a day, or
+  (a) the newest `pages-build-deployment` run that ended, and that no newer one replaced, did not
+      succeed, or the site waits for a deployment for longer than a limit (24 hours by default), or
   (b) the expanded size of the `gh-pages` tree passes the limit (8 GiB by default).
 
 GitHub Pages refuses a site above 10 GiB, and it expands a symbolic link to a directory into a
@@ -114,20 +114,21 @@ def expanded_sizes(entries):
 
 def deploy_runs():
     return gh_json(["run", "list", "--repo", REPO, "--workflow", DEPLOY_WORKFLOW, "--limit", "100",
-                    "--json", "status,conclusion,createdAt,url"])
+                    "--json", "status,conclusion,createdAt,startedAt,url"])
 
 
 def deploy_failure(runs, now, wait_hours):
     """Return why the deployments `runs`, newest first, leave the site out of date, or `None`.
 
-    GitHub keeps one waiting deployment. A newer one replaces it, and the older one ends as
-    `cancelled`. That is not a failure, because the newer deployment holds the newer site. So a
+    A newer deployment replaces one that waits or runs, and the older one ends as `cancelled`. That
+    is not a failure, because the newer deployment holds the newer site. So a
     cancelled run counts only when it is the newest run. A chain of replaced runs can still keep
-    the site old, so a site that waits for longer than `wait_hours` is a failure.
+    the site old, so a site that waits for longer than `wait_hours` is a failure. The time of a run
+    is its `startedAt`, because a rerun keeps the `createdAt` of its first attempt.
 
     >>> def run(hour, status, conclusion=""):
     ...     return {"status": status, "conclusion": conclusion, "url": f"run {hour}",
-    ...             "createdAt": f"2027-01-01T{hour:02}:00:00Z"}
+    ...             "startedAt": f"2027-01-01T{hour:02}:00:00Z"}
     >>> now = datetime(2027, 1, 1, 12, tzinfo=timezone.utc)
     >>> ok, waits = run(1, "completed", "success"), run(9, "queued")
     >>> replaced = run(5, "completed", "cancelled")
@@ -162,7 +163,7 @@ def deploy_failure(runs, now, wait_hours):
         waiting = r
     if waiting is None:
         return None
-    hours = (now - datetime.fromisoformat(waiting["createdAt"].replace("Z", "+00:00"))).total_seconds() / 3600
+    hours = (now - datetime.fromisoformat(waiting["startedAt"].replace("Z", "+00:00"))).total_seconds() / 3600
     if hours <= wait_hours:
         return None
     return (f"The site has waited for a deployment for {hours:.0f} hours, since {waiting['url']}. "
@@ -181,7 +182,8 @@ def main():
     runs = deploy_runs()
     done = [r for r in runs if r["status"] == "completed"]
     if done:
-        report.append(f"Latest completed `{DEPLOY_WORKFLOW}`: **{done[0]['conclusion']}** at {done[0]['createdAt']} ({done[0]['url']}).")
+        replaced = ", replaced by a newer one" if done[0]["conclusion"] == "cancelled" and done[0] is not runs[0] else ""
+        report.append(f"Latest completed `{DEPLOY_WORKFLOW}`: **{done[0]['conclusion']}**{replaced}, at {done[0]['startedAt']} ({done[0]['url']}).")
     else:
         report.append(f"No completed `{DEPLOY_WORKFLOW}` run among the last {len(runs)}.")
     failure = deploy_failure(runs, datetime.now(timezone.utc), WAIT_HOURS)
