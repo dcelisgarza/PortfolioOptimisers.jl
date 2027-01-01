@@ -1217,11 +1217,11 @@ function covers_an_asset(ce::ImpliedVolatility, X::MatNum, pnl::Option{<:AssetPa
                          kwargs...)
     flags = coverage_keyword_flags(ce, X, pnl, dims, amsk; kwargs...)
     if !(any(flags) && reads_panel_fields(ce))
-        return parts_fit(ce, flags, X, dims; kwargs...)
+        return parts_fit(Statistics.cov, ce, flags, X, dims; kwargs...)
     end
     cmsk, Xc, kw = coverage_keyword_columns(coverage_sentinel(flags), X, dims; kwargs...)
-    return covers_an_asset(library_covariance_estimator(ce.ce), Xc,
-                           covered_field_panel(ce, pnl, cmsk); dims = dims, kw...)
+    return fits_a_correlation(library_covariance_estimator(ce.ce), Xc,
+                              covered_field_panel(ce, pnl, cmsk); dims = dims, kw...)
 end
 # The correlation of `ce.ce` over `X` is the only part that the observations weight, so the
 # count is the count of `ce.ce`. The fit keeps `ivpa` and gives every other keyword to `ce.ce`.

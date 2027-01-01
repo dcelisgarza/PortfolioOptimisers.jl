@@ -1390,7 +1390,7 @@ Give each constant return the `NaN` row and column of an undefined correlation, 
 The Pearson correlation of a constant return is `0 / 0` with every asset, itself included, so the library gives the asset a `NaN` row and column, see [`cov2cor_nan!`](@ref). The method depends on `est`:
 
   - **`StatsBase.SimpleCovariance`**, the Pearson correlation. The mean of a constant can differ from the constant by one unit in the last place. The variance is then about `1e-38`, not zero, and the row holds rounding noise, not `NaN`. So the method tests the data with [`constant_column_correlation!`](@ref), on the observations of positive weight.
-  - **Any other estimator.** An estimator such as a shrinkage defines the dependence of a constant, and keeps its values. Where its matrix holds a `NaN`, the method reads the variances `v` from the diagonal of the covariance of the same fit. It writes `NaN` on the diagonal entry of each zero variance with [`undefined_correlation_diagonal!`](@ref), because `StatsBase` computes a correlation as `cov2cor!(cov(...))`, which writes one on its diagonal. A matrix with no `NaN` needs no second fit.
+  - **Any other estimator.** An estimator such as a shrinkage defines the dependence of a constant, and keeps its values. The method looks for a `NaN` at a pair of assets whose diagonal entries are both not `NaN`. Where there is one, it reads the variances `v` from the diagonal of the covariance of the same fit. It writes `NaN` on the diagonal entry of each zero variance with [`undefined_correlation_diagonal!`](@ref), because `StatsBase` computes a correlation as `cov2cor!(cov(...))`, which writes one on its diagonal. A matrix with no such pair needs no second fit: an estimator of the library writes `NaN` on the diagonal of an undefined correlation itself. Its covariance can read parts that its correlation does not, such as the `ve` of a [`KendallCovariance`](@ref).
 
 # Arguments
 
@@ -1423,8 +1423,11 @@ function mark_constant_correlation!(::StatsBase.CovarianceEstimator,
                                     ce::AbstractCovarianceEstimator, rho::AbstractMatrix,
                                     X::MatNum, ::Option{<:StatsBase.AbstractWeights};
                                     dims::Int = 1, mean = nothing, kwargs...)
-    # A zero variance makes its row `NaN`, so a matrix with no `NaN` has none to mark.
-    if any(isnan, rho)
+    # A zero variance makes its row `NaN`, so a matrix with no `NaN` has none to mark. A `NaN`
+    # at a pair with a marked asset is that of the mark.
+    marked(i) = isnan(rho[i, i])
+    if any(isnan, rho) &&
+       any(c -> isnan(rho[c]) && !marked(c[1]) && !marked(c[2]), CartesianIndices(rho))
         v = LinearAlgebra.diag(Statistics.cov(ce, X; dims = dims, mean = mean, kwargs...))
         undefined_correlation_diagonal!(rho, v)
     end

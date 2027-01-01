@@ -595,6 +595,14 @@ function StatsAPI.fit(ce::SCovariance, X::MatNum; dims::Int = 1, mean = nothing,
                         ce.max_scale_iters, ce.degenerate)
     return srho_fit(ce.rho, X, mu, s * V, k, ce.q)
 end
+# The fit gives a fixed centre to the start, from `mean` or from `ce.me`. `part_read`
+# documents every method.
+function part_read(::Any, ce::SCovariance, name::Symbol, mean)
+    if name === :me
+        return isnothing(mean) ? (Statistics.mean, nothing) : nothing
+    end
+    return Statistics.cov, isnothing(mean) && isnothing(ce.me) ? nothing : 0
+end
 """
     s_rows_message(n::Integer, p::Integer, off_hull::Option{Bool}) -> Option{String}
 

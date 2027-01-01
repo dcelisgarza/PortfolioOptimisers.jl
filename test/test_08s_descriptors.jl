@@ -3337,6 +3337,12 @@ end
                                                                      ce = WindowedVariance(;
                                                                                            window = collect(1:40)),
                                                                      beta_min_obs = 1)
+        # A mask answers as the indices of its `true` entries (#3198).
+        from(k) = WindowedVariance(; window = [t >= k for t in 1:40])
+        @test_throws r"not mask-aware" ExpWeightedResidualVolatility(; ce = from(2),
+                                                                     beta_min_obs = 3)
+        @test ExpWeightedResidualVolatility(; ce = from(3), beta_min_obs = 3) isa
+              ExpWeightedResidualVolatility
         pol = CoveragePolicy()
         Xl = 0.01 .* randn(StableRNGs.StableRNG(2223), 40, 3)
         rdl = ewb_hand_panel(Xl, ones(40, 3))
