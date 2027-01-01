@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.6"
 julia_syntax = "1.0.2"
-commit = "28deaa7788"
+commit = "bfe5768dc1"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 144 }
@@ -198,11 +198,11 @@ commit = "28deaa7788"
 "src/05_Moments/32_CrossSectionalFactorModel/07_ReturnForecasts/16_TargetForecastPaths.jl" = { code = 106 }
 "src/05_Moments/32_CrossSectionalFactorModel/08_CrossSectionalRegressionDiagnostics_a.jl" = { code = 494 }
 "src/05_Moments/32_CrossSectionalFactorModel/08_CrossSectionalRegressionDiagnostics_b.jl" = { code = 30 }
-"src/05_Moments/32_CrossSectionalFactorModel/09_CrossSectionalExposureDiagnostics.jl" = { code = 382 }
+"src/05_Moments/32_CrossSectionalFactorModel/09_CrossSectionalExposureDiagnostics.jl" = { code = 387 }
 "src/05_Moments/32_CrossSectionalFactorModel/10_FactorModelSummary.jl" = { code = 290 }
 "src/05_Moments/32_CrossSectionalFactorModel/11_CrossSectionalIdiosyncraticDiagnostics.jl" = { code = 280 }
 "src/05_Moments/32_CrossSectionalFactorModel/12_CrossSectionalExposureIC.jl" = { code = 233 }
-"src/05_Moments/32_CrossSectionalFactorModel/13_CrossSectionalFactorisation.jl" = { code = 356 }
+"src/05_Moments/32_CrossSectionalFactorModel/13_CrossSectionalFactorisation.jl" = { code = 438 }
 "src/05_Moments/33_CoverageUniverse.jl" = { code = 495 }
 "src/05_Moments/34_PriceLevelExpectedReturns.jl" = { code = 362 }
 "src/05_Moments/35_CompositePriceLevelStatistics.jl" = { code = 276 }

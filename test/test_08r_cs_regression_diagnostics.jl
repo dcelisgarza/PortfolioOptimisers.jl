@@ -1016,6 +1016,12 @@ using Statistics
         ro = PortfolioOptimisers.cross_sectional_ranks([1.0, 1.0, 1.0], fill(true, 3),
                                                        :ordinal)
         @test ro == [1.0, 2.0, 3.0]
+        # The two zeros are equal keys, so they take the order of the asset axis too (#3273).
+        for (tr, rz) in
+            ((:ordinal, [1.0, 2.0, 4.0, 3.0]), (:average, [2.0, 2.0, 4.0, 2.0]))
+            @test PortfolioOptimisers.cross_sectional_ranks([0.0, -0.0, 1.0, -0.0],
+                                                            fill(true, 4), tr) == rz
+        end
         @test PortfolioOptimisers.cross_sectional_spearman_correlation(ones(5),
                                                                        collect(1.0:5.0);
                                                                        ties = :ordinal) ≈

@@ -26,6 +26,7 @@ cross_sectional_kept_columns
 cross_sectional_norm_pivot
 cross_sectional_dependence
 cross_sectional_combination_qr
+cross_sectional_refine
 cross_sectional_minimum_norm
 cross_sectional_coefficient_map
 assert_cross_sectional_rank
