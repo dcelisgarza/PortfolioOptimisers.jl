@@ -197,3 +197,16 @@ The suite runs in four jobs (ADR 0003, amendment of 2026-12-25). The required ch
 
 `test/test_49_coverage_attribution_census.jl` compares the name of the job with the context of the
 ruleset.
+
+## Amendment (2027-01-01): a release tag keeps the Docs run alone
+
+A release tag names a commit of `main`, and each push workflow ran on that commit already. Eight
+workflows ran on the tag a second time. The tag runs of v0.88.1 and v0.88.2 held eight machines, and
+`TagBot` waited for more than 80 minutes, while the next release waited for its tag. The maintainer
+ruled in the queue #3129 (#3296).
+
+`Test.yml`, `JET.yml`, `Aqua.yml`, `Complexity.yml`, `FormatCheck.yml`, `LinkChecker.yml` and
+`Paper.yml` lose the filter `tags: ["*"]`. `Docs.yml` keeps it, because it publishes the site of the
+version. Each commit of `main` keeps its runs. This replaces the words on a tag in item 1 of the
+amendment of 2026-11-24 and in item 2 of the amendment of 2026-12-14.
+`test/test_76_gate_tooling.jl` checks that no other workflow names a tag.

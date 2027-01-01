@@ -416,3 +416,9 @@ whole suite. The `coverage` job joins it, and the ratchet reads one `lcov.info` 
   the ratchet.
 
 `test/test_49_coverage_attribution_census.jl` pins these guards.
+
+## Amendment (2027-01-01): no run on a release tag
+
+The suite does not run on a release tag (#3296, and the amendment of ADR 0220 of the same day), so the
+gate does not run there. The tag names a commit of `main`, and the run of that commit holds its
+coverage.
