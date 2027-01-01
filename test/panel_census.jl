@@ -260,6 +260,10 @@ const CENSUS_EXEMPT = Dict{Symbol, String}(
                                            :fixed_centre_rows_message => "the row limit of a fit at a given centre: passes the panel to fit_rows_message or leaf_rows_message",
                                            :s_fit_message => "a step of the row limit of an SCovariance: passes the panel to leaf_rows_message and s_start_rows_message",
                                            :s_start_rows_message => "the row limit of the start of an S estimate: passes the panel to fit_rows_message or fixed_centre_rows_message",
+                                           # The warning of a forecast rule whose window never holds enough rows (#3095).
+                                           :warn_short_window => "logs a warning and gives no value: passes the panel to short_full_window",
+                                           :short_full_window => "a step of warn_short_window: the walk of the fields of a forecaster",
+                                           :window_stays_short => "a step of short_full_window: passes the panel to fit_rows_message",
                                            # The fallback of an online reader (#2501): the caller fits the window in `f`.
                                            :covered_window_fit => "reads coverage_flags after a raise of the fit of the caller, whose consumer the caller is",
                                            # An export of every stored cell. FeatureDistance reads the stack of feature_matrix

@@ -125,7 +125,10 @@ Where:
   - ``\\hat{\\mu}_i``: Expected return of asset ``i`` that the forecaster estimates after the row of period ``t``.
   - $(math_dict[:t_period])
 
-An entry of `NaN` marks an asset that the forecaster cannot price, and [`investable_mask`](@ref) reads it. A forecast of one in every asset is flat, and the step of every rule holds on a flat forecast. The refit arm also gives a flat forecast while it has fewer rows than [`forecast_min_rows`](@ref). It gives a flat forecast too when no asset is in the Coverage Universe of a plain forecaster in the head's frame, through [`covered_window_fit`](@ref). A forecaster over every row of the head can meet such rows, because an asset that lists late has a gap at its first rows.
+An entry of `NaN` marks an asset that the forecaster cannot price, and [`investable_mask`](@ref) reads it. A forecast of one in every asset is flat, and the step of every rule holds on a flat forecast. The refit arm gives a flat forecast too in two cases:
+
+  - The rows are too few for the forecaster. They can be fewer than [`forecast_min_rows`](@ref). They are also too few when [`fit_rows_message`](@ref) gives a cause from the number of assets. A robust scatter of ``p`` assets needs more than ``p`` rows, for example. Such rows are the normal start of a run, so the refit arm gives no message. No later row cures a window of a fixed length that is full and still too short. [`warn_short_window`](@ref) logs that one time.
+  - No asset is in the Coverage Universe of a plain forecaster in the head's frame, through [`covered_window_fit`](@ref). A forecaster over every row of the head can meet such rows. An asset that lists late has a gap at its first rows.
 
 A gap of the benchmark in the head's frame is a gap of an asset, as in the batch fit. A gap of a matrix benchmark at a cell is a gap of its asset. A gap of a vector benchmark, a Shared Series, drops its row from the fit of both arms.
 
@@ -134,7 +137,7 @@ A gap of the benchmark in the head's frame is a gap of an asset, as in the batch
 With no state, the refit arm:
 
  1. Take the forecaster `me` cut at the kept rows, the returns `X`, the Asset Panel `pnl` and the implied-volatility keywords `vols` with [`refit_rows`](@ref). The cut drops each row with a gap of a vector benchmark in the head's frame, as the batch [`prior`](@ref) does.
- 2. When `X` has fewer rows than [`forecast_min_rows`](@ref), return `nothing` and a flat forecast. Stop.
+ 2. The rows are too few when `X` has fewer than [`forecast_min_rows`](@ref), or when [`fit_rows_message`](@ref) gives a cause. In that case call [`warn_short_window`](@ref), and return `nothing` and a flat forecast. Stop.
  3. Estimate the expected returns with `mean(me, X, pnl; dims = 1, vols...)`, through [`covered_window_fit`](@ref). When no asset is in the Coverage Universe of `X`, `iv` and `pnl`, return `nothing` and a flat forecast. Stop. `X` is in the head's frame, so a gap of a matrix benchmark there is a gap of its asset, as a listing gap is.
  4. Return `nothing` and one plus the expected returns, through [`forecast_where_defined`](@ref).
 
@@ -162,13 +165,17 @@ With a [`ForecasterState`](@ref), the fold arm:
   - [`ForecastReversion`](@ref)
   - [`ForecastTracking`](@ref)
   - [`refit_rows`](@ref)
+  - [`warn_short_window`](@ref)
 """
 function forecast_relative(me::AbstractExpectedReturnsEstimator, ::Nothing,
                            x::AbstractVector, rows::Option{<:ReturnsResult},
                            step::Option{<:ProjectionStep})
     flat = () -> fill(one(eltype(x)), length(x))
-    return nothing, refit_rows(me, rows, x, step) do mec, X, pnl, vols
-               if size(X, 1) < forecast_min_rows(mec)
+    return nothing,
+           refit_rows(me, rows, x, step) do mec, X, pnl, vols
+               if size(X, 1) < forecast_min_rows(mec) ||
+                  !isnothing(fit_rows_message(mec, X, pnl))
+                   warn_short_window(mec, X, pnl)
                    return flat()
                end
                return covered_window_fit(flat, X, get(vols, :iv, nothing), pnl) do
@@ -199,6 +206,133 @@ function forecast_relative(::AbstractExpectedReturnsEstimator, st::ForecasterSta
            forecast_where_defined(one(eltype(x)) .+ vec(Statistics.mean(me)))
 end
 """
+    short_full_window(est, X::MatNum, pnl::Option{<:AssetPanel})
+    short_full_window(est::Union{WindowedExpectedReturns, WindowedCovariance,
+                                 WindowedVariance, WindowedCoskewness, WindowedCokurtosis},
+                      X::MatNum, pnl::Option{<:AssetPanel})
+    short_full_window(::Any, ::MatNum, ::Option{<:AssetPanel})
+
+Returns the first windowed estimator in a tree whose window is full and too short for its fit, or `nothing`.
+
+A forecaster with too few rows waits for more rows. A window of `w` rows never gives its inner estimator more than `w` of them. A full window that is too short thus stays too short. The function tells the two apart.
+
+# Algorithm
+
+ 1. Walk the fields of [`estimator_fields`](@ref) in order, and return the first answer that is not `nothing`.
+ 2. Return a windowed estimator itself when its inner estimator gives no answer and [`window_stays_short`](@ref) answers `true`.
+ 3. Otherwise, return `nothing`.
+
+# Arguments
+
+  - `est`: The estimator, or any value a field holds.
+  - $(arg_dict[:X])
+  - $(arg_dict[:pnl_moment])
+
+# Returns
+
+  - `est′`: The windowed estimator, or `nothing`.
+
+# Related
+
+  - [`warn_short_window`](@ref)
+  - [`fit_rows_message`](@ref)
+"""
+function short_full_window(est::Union{AbstractEstimator, StatsBase.CovarianceEstimator},
+                           X::MatNum, pnl::Option{<:AssetPanel})
+    for f in estimator_fields(est)
+        short = short_full_window(getfield(est, f), X, pnl)
+        if !isnothing(short)
+            return short
+        end
+    end
+    return nothing
+end
+function short_full_window(est::Union{WindowedExpectedReturns, WindowedCovariance,
+                                      WindowedVariance, WindowedCoskewness,
+                                      WindowedCokurtosis}, X::MatNum,
+                           pnl::Option{<:AssetPanel})
+    # The declaration of every windowed type sets the inner estimator as the first field.
+    short = short_full_window(getfield(est, 1), X, pnl)
+    if !isnothing(short)
+        return short
+    end
+    return window_stays_short(est, est.window, X, pnl) ? est : nothing
+end
+function short_full_window(::Any, ::MatNum, ::Option{<:AssetPanel})
+    return nothing
+end
+"""
+    window_stays_short(est, window::Integer, X::MatNum, pnl::Option{<:AssetPanel}) -> Bool
+    window_stays_short(est, window, X::MatNum, pnl::Option{<:AssetPanel}) -> Bool
+
+Returns whether the window of a windowed estimator is full on the rows `X`, and its fit needs more rows.
+
+The fit needs more rows in each of these cases:
+
+  - [`fit_rows_message`](@ref) gives a cause.
+  - The window holds one row, and [`holds_second_moment`](@ref) answers `true`.
+  - The window is below [`fit_min_rows`](@ref).
+
+Only a window that is a number of rows has a fixed length, so any other window answers `false`.
+
+# Arguments
+
+  - `est`: The windowed estimator.
+  - `window`: Its window.
+  - $(arg_dict[:X])
+  - $(arg_dict[:pnl_moment])
+
+# Returns
+
+  - `flag::Bool`: `true` when no later row gives the fit enough rows.
+
+# Related
+
+  - [`short_full_window`](@ref)
+"""
+function window_stays_short(est, window::Integer, X::MatNum, pnl::Option{<:AssetPanel})
+    needs = max(holds_second_moment(est) ? 2 : 1, fit_min_rows(est))
+    return size(X, 1) >= window &&
+           (window < needs || !isnothing(fit_rows_message(est, X, pnl)))
+end
+function window_stays_short(::Any, ::Any, ::MatNum, ::Option{<:AssetPanel})
+    return false
+end
+"""
+    warn_short_window(me::AbstractExpectedReturnsEstimator, X::MatNum, pnl::Option{<:AssetPanel}) -> nothing
+
+Logs one warning when a forecaster reads a full window that is too short for its fit.
+
+The refit arm of [`forecast_relative`](@ref) calls this function on rows that are too few for the forecaster. A forecaster that waits for more rows gives no message. A window of a fixed length that [`short_full_window`](@ref) finds gives a warning that names the estimator, its window and the number of assets. Each window logs it one time.
+
+# Arguments
+
+  - `me`: The forecaster.
+  - $(arg_dict[:X])
+  - $(arg_dict[:pnl_moment])
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`short_full_window`](@ref)
+  - [`forecast_relative`](@ref)
+  - [`log_limit`](@ref)
+"""
+function warn_short_window(me::AbstractExpectedReturnsEstimator, X::MatNum,
+                           pnl::Option{<:AssetPanel})
+    short = short_full_window(me, X, pnl)
+    if isnothing(short)
+        return nothing
+    end
+    name, window = nameof(typeof(short)), short.window
+    @warn("the forecaster `$(nameof(typeof(me)))` of an online selection rule reads a `$(name)` of $(window) observations, and its fit needs more of them over $(size(X, 2)) assets. No later row makes the window longer, so the forecast is flat while the window is too short, and the rule trades nothing on it. Give a longer window.",
+          maxlog = log_limit(:warn, 1), _id = @log_id(name, window))
+    return nothing
+end
+"""
     last_active_mask(pnl::Nothing)
     last_active_mask(pnl::AssetPanel)
 
@@ -225,7 +359,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Returns the number of rows that a forecaster needs before the refit arm of [`forecast_relative`](@ref) reads it.
 
-Below this number the refit arm gives a flat forecast.
+Below this number the refit arm gives a flat forecast. The number does not depend on the number of assets. [`fit_rows_message`](@ref) states a limit that does, and the refit arm reads both.
 
 # Mathematical definition
 
