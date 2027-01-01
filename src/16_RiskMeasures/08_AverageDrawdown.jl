@@ -170,7 +170,7 @@ Where:
 # Arguments
 
   - `dd::VecNum`: Drawdown series, every entry ``\\leq 0``. The function does not write it.
-  - `w`: Resolved observation weights, or `nothing` for the mean without weights.
+  - `w`: Resolved observation weights, or `nothing` for the mean without weights. An observation of zero weight does not enter, also when its drawdown is not finite.
 
 # Returns
 
@@ -184,12 +184,14 @@ Where:
   - [`absolute_drawdown_vec`](@ref)
   - [`relative_drawdown_vec`](@ref)
   - [`checked_observation_weights`](@ref)
+  - [`worst_case_dot`](@ref)
 """
 function average_drawdown(dd::VecNum, ::Nothing)
     return zero_safe_neg(Statistics.mean(dd))
 end
 function average_drawdown(dd::VecNum, w::VecNum)
-    return zero_safe_neg(LinearAlgebra.dot(w, dd) / sum(w))
+    # A drawdown of `-Inf` at an observation of zero weight has no term.
+    return zero_safe_neg(worst_case_dot(w, dd) / sum(w))
 end
 function (r::AverageDrawdown)(x::VecNum)
     return average_drawdown(absolute_drawdown_vec(x), checked_observation_weights(r.w, x))

@@ -320,6 +320,10 @@ A scenario with a return below -100 % lies outside the support. A move from it t
 
 When ``r < \\bar{d}``, no distribution on the support lies in the ball, and the measure has no value. The JuMP build and the functor then raise a [`SingularFitError`](@ref) that names the farthest observation and asset. The distance is a value of the window, so a solve of [`optimise`](@ref) catches the error, and its fallback chain runs. [`robust_tail_support_distance`](@ref) derives the projection.
 
+An infinite return of a scenario with positive weight has the value of its limit. An infinite loss of an asset is at an infinite distance from the support. The measure then has no value at any radius, and the error names that return.
+
+An infinite gain of an asset is inside the support. The measure is then ``-\\infty``, because its mean loss falls without bound. It is ``+\\infty`` when a short position turns such a gain into an infinite loss of the portfolio. [`infinite_robust_tail_risk`](@ref) derives the two limits. A return that is not finite in a scenario of zero weight does not enter.
+
 Where:
 
   - ``\\mathrm{DR\\text{-}CVaR}_{\\alpha, l, r}(\\boldsymbol{w})``: Distributionally Robust CVaR.
@@ -799,6 +803,8 @@ $(val_dict[:counterpart_tails])
 
 Computes the robust value of the definition at the weights `w`, the sum of the robust values of the two tails, each with [`robust_tail_risk`](@ref). The lower tail reads the net returns ``\\boldsymbol{x}`` of `w` and `X .+ 1`. The upper tail reads ``-\\boldsymbol{x}`` and `1 .- X`, as the JuMP formulation builds it. The value equals the risk expression of a JuMP optimisation at the same weights.
 
+An infinite loss of an asset is outside the support of the ball of the lower tail. An infinite gain is outside that of the upper tail. The functor then raises a [`SingularFitError`](@ref) that names the return, unless its scenario has zero weight.
+
 The robust value reads the weights and the scenario matrix, and a return series carries neither. The measure declares [`WeightsReturnsFeesInput`](@ref), and it has no functor on a return series.
 
 ## Arguments
@@ -1233,6 +1239,8 @@ Three consequences follow.
   - The radius multiplies a decision variable, so it cannot be factored out, and ``l`` does not scale the mean drawdown term. At ``r = 0`` the measure is ``\\mathbb{E}[d] + l \\, \\mathrm{CDaR}_{\\alpha}(d)``, not ``\\mathrm{CDaR}_{\\alpha}`` alone.
   - The rows read ``d_{t}(\\boldsymbol{w})``, and the robust premium reads the linear function ``-\\boldsymbol{w}^{\\intercal} \\mathbf{D}_{t}``. For long-only weights ``d_{t}(\\boldsymbol{w}) \\leq -\\boldsymbol{w}^{\\intercal} \\mathbf{D}_{t}``, with equality when every asset with a positive weight has its peak in the same period as the portfolio.
   - The sample lies inside the support when no asset's cumulative return falls more than one below its running peak. Otherwise the measure projects the asset drawdowns onto the support, with the radius ``r - \\bar{d}``, and refuses ``r < \\bar{d}``, as [`DistributionallyRobustConditionalValueatRisk`](@ref) does.
+
+An infinite gain of an asset gives it the drawdowns of the limit in [`absolute_drawdown_limit!`](@ref). They are finite, so a long position has a finite measure. A short position in the asset has an infinite drawdown, and the measure is then ``+\\infty``. An infinite loss of an asset is an infinite drawdown, at an infinite distance from the support. The measure refuses it at each radius.
 
 At ``\\alpha = 1`` the loss is linear, and the measure is ``1 + l`` times the worst mean loss of the ball. [`robust_mean_loss`](@ref) gives it in closed form.
 
