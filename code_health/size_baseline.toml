@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.6"
 julia_syntax = "1.0.2"
-commit = "6abf3db1d2"
+commit = "a631feaad7"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 144 }
@@ -29,9 +29,9 @@ commit = "6abf3db1d2"
 "ext/PortfolioOptimisersPlotsExt/PortfolioOptimisersPlotsExt.jl" = { code = 44 }
 "src/01_Base/01_DocstringDictionaries/01_Tables.jl" = { code = 17 }
 "src/01_Base/01_DocstringDictionaries/02_ArgDataAndMoments.jl" = { code = 313 }
-"src/01_Base/01_DocstringDictionaries/03_ArgPriorsAndUncertaintySets.jl" = { code = 148 }
+"src/01_Base/01_DocstringDictionaries/03_ArgPriorsAndUncertaintySets.jl" = { code = 151 }
 "src/01_Base/01_DocstringDictionaries/04_ArgPhylogenyAndConstraints.jl" = { code = 174 }
-"src/01_Base/01_DocstringDictionaries/05_ArgRiskMeasuresAndCosts.jl" = { code = 122 }
+"src/01_Base/01_DocstringDictionaries/05_ArgRiskMeasuresAndCosts.jl" = { code = 120 }
 "src/01_Base/01_DocstringDictionaries/06_ArgOptimisation.jl" = { code = 290 }
 "src/01_Base/01_DocstringDictionaries/07_FieldDict.jl" = { code = 3 }
 "src/01_Base/01_DocstringDictionaries/08_ValidationsAndReturns.jl" = { code = 99 }
@@ -380,7 +380,7 @@ commit = "6abf3db1d2"
 "src/16_RiskMeasures/22_NonOptimisationRiskMeasures.jl" = { code = 144 }
 "src/16_RiskMeasures/23_AdjustRiskContributions.jl" = { code = 258 }
 "src/16_RiskMeasures/24_ExpectedRisk.jl" = { code = 500 }
-"src/16_RiskMeasures/25_RiskMeasureTools.jl" = { code = 139 }
+"src/16_RiskMeasures/25_RiskMeasureTools.jl" = { code = 213 }
 "src/16_RiskMeasures/26_WorstCaseDistribution.jl" = { code = 284 }
 "src/17_Optimisation/01_Base_Optimisation/01_OptimisationTypes.jl" = { code = 136 }
 "src/17_Optimisation/01_Base_Optimisation/02_PipeRouting.jl" = { code = 72 }
@@ -412,13 +412,13 @@ commit = "6abf3db1d2"
 "src/17_Optimisation/04_Hierarchical/02_HierarchicalRiskParity.jl" = { code = 259 }
 "src/17_Optimisation/04_Hierarchical/03_SchurComplementHierarchicalRiskParity.jl" = { code = 499 }
 "src/17_Optimisation/04_Hierarchical/04_HierarchicalEqualRiskContribution.jl" = { code = 293 }
-"src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/01_JuMPOptimisationTypes.jl" = { code = 133 }
+"src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/01_JuMPOptimisationTypes.jl" = { code = 139 }
 "src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/02_JuMPModelAccessors.jl" = { code = 103 }
 "src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/03_JuMPModelState.jl" = { code = 125 }
 "src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/04_FrontierSweep.jl" = { code = 116 }
 "src/17_Optimisation/05_JuMP/01_Base_JuMPOptimisation/05_JuMPModelSetup.jl" = { code = 334 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/01_MIPIndicators.jl" = { code = 488 }
-"src/17_Optimisation/05_JuMP/02_JuMPConstraints/02_Returns_and_ObjectiveFunctions/01_ReturnEstimators.jl" = { code = 309 }
+"src/17_Optimisation/05_JuMP/02_JuMPConstraints/02_Returns_and_ObjectiveFunctions/01_ReturnEstimators.jl" = { code = 308 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/02_Returns_and_ObjectiveFunctions/02_ObjectiveFunctions.jl" = { code = 487 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/02_Returns_and_ObjectiveFunctions/03_ReturnConstraints.jl" = { code = 303 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/03_BudgetConstraints.jl" = { code = 469 }
@@ -436,7 +436,7 @@ commit = "6abf3db1d2"
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/15_ConcentrationConstraints.jl" = { code = 76 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/16_BigMConstant.jl" = { code = 225 }
 "src/17_Optimisation/05_JuMP/03_JuMPOptimiser_a.jl" = { code = 211 }
-"src/17_Optimisation/05_JuMP/03_JuMPOptimiser_b.jl" = { code = 279 }
+"src/17_Optimisation/05_JuMP/03_JuMPOptimiser_b.jl" = { code = 289 }
 "src/17_Optimisation/05_JuMP/04_MeanRisk.jl" = { code = 282 }
 "src/17_Optimisation/05_JuMP/05_FactorRiskContribution.jl" = { code = 219 }
 "src/17_Optimisation/05_JuMP/06_NearOptimalCentering_a.jl" = { code = 499 }
@@ -499,7 +499,7 @@ commit = "6abf3db1d2"
 "src/17_Optimisation/13_Blend/03_BlendPredictions.jl" = { code = 182 }
 "src/17_Optimisation/14_LevelledWeightProgramme.jl" = { code = 491 }
 "src/17_Optimisation/15_MovedWeightLevels.jl" = { code = 110 }
-"src/18_ExpectedReturns/01_ExpectedReturns.jl" = { code = 249 }
+"src/18_ExpectedReturns/01_ExpectedReturns.jl" = { code = 250 }
 "src/18_ExpectedReturns/02_BrinsonAttribution.jl" = { code = 37 }
 "src/18_ExpectedReturns/03_PerformanceSummary.jl" = { code = 495 }
 "src/18_ExpectedReturns/04_SharpeRatioInference.jl" = { code = 94 }

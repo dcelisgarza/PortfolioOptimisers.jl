@@ -223,9 +223,10 @@ Compute the risk, the return and their ratio on a prior that is reduced already.
 # Algorithm
 
  1. Take the prior of the ratio with [`joint_period_prior`](@ref). It describes one period when the ratio reads the moments and the scenarios of a prior with a horizon.
- 2. Resolve `r` against it with [`resolve_risk_inputs`](@ref), and compute the risk with [`expected_risk`](@ref) on the scenarios.
- 3. Resolve `ret` against it with [`joint_period_return`](@ref), and compute the return with [`resolved_expected_return`](@ref).
- 4. Divide the return, less the risk-free rate, by the risk.
+ 2. Empty the slots of `r` and `ret` that an optimisation filled with a moment over another period, with [`joint_period_terms`](@ref).
+ 3. Resolve `r` against the prior of step 1 with [`resolve_risk_inputs`](@ref), and compute the risk with [`expected_risk`](@ref) on the scenarios.
+ 4. Resolve `ret` against it with [`joint_period_return`](@ref), and compute the return with [`resolved_expected_return`](@ref).
+ 5. Divide the return, less the risk-free rate, by the risk.
 
 # Arguments
 
@@ -254,6 +255,7 @@ function reduced_risk_ret_ratio(sca::Option{<:AbstractScalariser}, r::BaseRM_Vec
     # Both axes read the prior itself, so a Deferred Quantity is fitted and an unstated slot
     # takes the field of the prior. A ratio joins its two axes, so both have one period.
     prj = joint_period_prior(pr, r, ret)
+    r, ret = joint_period_terms(pr, prj, r, ret)
     r, X = resolve_risk_inputs(r, prj)
     rk = expected_risk(sca, r, w, X, fees; kwargs...)
     rt = resolved_expected_return(joint_period_return(ret, pr, prj), w, w, pr.X, fees)
@@ -437,7 +439,7 @@ state the ratio again.
 
 ```math
 \\begin{align}
-P(\\mathrm{sr}) &= \\dfrac{N}{T \\, \\mathrm{sr}}\\,.
+P(\\mathrm{sr}) &= \\dfrac{h \\, N}{T \\, \\mathrm{sr}}\\,.
 \\end{align}
 ```
 
@@ -445,6 +447,7 @@ Where:
 
   - ``P(\\mathrm{sr})``: Estimation-error penalty of the ratio ``\\mathrm{sr}``.
   - ``\\mathrm{sr}``: Aggregate risk-adjusted return ratio to penalise.
+  - ``h``: Number of periods that the ratio spans. ``T`` observations of one period hold ``T / h`` observations of a ratio over ``h`` periods.
   - $(math_dict[:T])
   - $(math_dict[:N])
 
@@ -452,6 +455,7 @@ Where:
 
   - `sr`: Aggregate risk-adjusted return ratio.
   - `pr`: Prior result. Its returns matrix gives ``T`` and ``N``.
+  - `h`: Number of periods that the ratio spans, from [`ratio_period`](@ref).
 
 # Returns
 
@@ -463,9 +467,9 @@ Where:
   - [`expected_risk_ret_sric`](@ref)
   - [`AbstractPriorResult`](@ref)
 """
-function sric_penalty(sr::Number, pr::AbstractPriorResult)
+function sric_penalty(sr::Number, pr::AbstractPriorResult, h::Number)
     T, N = size(pr.X)
-    return N / (T * sr)
+    return h * N / (T * sr)
 end
 """
     expected_sric(r::BaseRM_VecBaseRM, ret::JRE_VecJRE, w::VecNum,
@@ -532,7 +536,7 @@ function expected_sric(r::BaseRM_VecBaseRM, ret::JRE_VecJRE, w::VecNum,
     # the prior could estimate.
     _, pr, w, fees = investable_reduction(pr, w, fees, strict)
     sr = last(reduced_risk_ret_ratio(sca, r, ret, w, pr, fees, rf; kwargs...))
-    return sr - sric_penalty(sr, pr)
+    return sr - sric_penalty(sr, pr, ratio_period(pr, r, ret))
 end
 """
     expected_risk_ret_sric(r::BaseRM_VecBaseRM, ret::JRE_VecJRE, w::VecNum,
@@ -599,7 +603,7 @@ function expected_risk_ret_sric(r::BaseRM_VecBaseRM, ret::JRE_VecJRE, w::VecNum,
                                 strict::Bool = false, kwargs...)
     _, pr, w, fees = investable_reduction(pr, w, fees, strict)
     rk, rt, sr = reduced_risk_ret_ratio(sca, r, ret, w, pr, fees, rf; kwargs...)
-    return rk, rt, sr - sric_penalty(sr, pr)
+    return rk, rt, sr - sric_penalty(sr, pr, ratio_period(pr, r, ret))
 end
 """
 $(DocStringExtensions.TYPEDEF)

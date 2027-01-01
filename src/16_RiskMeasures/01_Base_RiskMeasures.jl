@@ -637,6 +637,10 @@ To implement a new risk measure, subtype `AbstractRiskMeasure` with a `settings:
 
   - `supports_precomputed_returns(r::MyRiskMeasure) -> Bool`: Whether the risk of the measure is a function of the net return series alone. A [`WeightsReturnsFeesInput`](@ref) measure declares it, and the fallback for that kind throws rather than guessing. The other two kinds answer through the kind itself.
 
+## `prior_reads`
+
+  - `prior_reads(r::MyRiskMeasure) -> Tuple{Bool, Bool}`: Whether the measure reads the moments of a prior, and whether it reads its scenarios. The default answers through the kind. Under a prior with a `horizon`, a composite measure with no kind needs a method.
+
 ## `set_risk_constraints!`
 
   - `set_risk_constraints!(model::JuMP.Model, i, r::MyRiskMeasure, opt::RiskConstraintOwner, pr::AbstractPriorResult, args...; kwargs...)`: Builds the measure into the model of a `JuMP` optimiser, or of a programme Allocation Set, and returns its risk expression. There is no fallback.

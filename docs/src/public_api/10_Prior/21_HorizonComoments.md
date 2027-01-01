@@ -1,8 +1,8 @@
 ```@meta
-Description = "Horizon Co-moments: public API, public API of PortfolioOptimisers.jl: assert_compoundable_comoment."
+Description = "Horizon Co-moments, public API of PortfolioOptimisers.jl: assert_compoundable_comoment."
 ```
 
-# Horizon Co-moments: public API
+# Horizon Co-moments
 
 ## Functions
 

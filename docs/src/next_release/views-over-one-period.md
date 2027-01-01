@@ -67,4 +67,12 @@ MeanRisk(; r = Variance(), obj = MaximumRatio(; rf = rf), opt = opt)
 
 **A bound on one term keeps the horizon.** A `lb` of a return term bounds the mean over the horizon, and an `ub` of a variance bounds the variance over the horizon. The model states such a bound with a term of its own. So `res.ret` of a result can hold a second term, which is not in the return of the objective.
 
-**A value of your own keeps its period.** The rule moves the moments that a term takes from the prior. A `mu`, a `sigma` or a fitted uncertainty set that you state stays as it is. Resolve a measure inside the call, and not with `factory` before it, so that the call can give it the right moments.
+**A value of your own keeps its period.** The rule moves the moments that a term takes from the prior. A `mu`, a `sigma` or a fitted uncertainty set that you state stays as it is. A ratio also moves the moments that an optimisation put in the `r` and the `ret` of its result, so you can give it both.
+
+**The penalty of a SRIC counts horizons.** This changes [`expected_sric`](@ref) and [`expected_risk_ret_sric`](@ref) for a ratio of the moments of a prior with a `horizon`. A sample of `T` periods holds `T / h` observations of a ratio over `h` periods, so the penalty is now `h` times larger. At 252 days and 1500 observations, the SRIC of one book goes from 2.018 to 1.355.
+
+**An estimator of your own can need a method of [`PortfolioOptimisers.prior_reads`](@ref).** This is for a subtype of `AbstractJuMPReturnsEstimator`, and for a composite measure with no [`risk_input_kind`](@ref), under a prior with a `horizon`. The method states whether your type reads the moments and the scenarios of the prior. With no method, the call raises an error:
+
+```julia
+PortfolioOptimisers.prior_reads(::MyReturn) = (true, false)   # the moments alone
+```

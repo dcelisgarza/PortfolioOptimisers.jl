@@ -996,16 +996,9 @@ Resolve a return estimator against the prior of the quantity that it joins.
   - [`joint_period_prior`](@ref)
   - [`factory`](@ref)
 """
-function joint_period_return(ret::AbstractJuMPReturnsEstimator, ::AbstractPriorResult,
+function joint_period_return(ret::AbstractJuMPReturnsEstimator, pr::AbstractPriorResult,
                              prj::AbstractPriorResult)
-    return factory(ret, prj)
-end
-function joint_period_return(ret::ArithmeticReturn, pr::AbstractPriorResult,
-                             prj::AbstractPriorResult)
-    if prj !== pr && ret.mu == pr.mu
-        ret = rebuild_struct(ret, (; mu = nothing))
-    end
-    return factory(ret, prj)
+    return factory(prj === pr ? ret : release_moments(ret, pr), prj)
 end
 function joint_period_return(rets::VecJRE, pr::AbstractPriorResult,
                              prj::AbstractPriorResult)
@@ -1013,6 +1006,12 @@ function joint_period_return(rets::VecJRE, pr::AbstractPriorResult,
         return factory(rets, pr)
     end
     return [joint_period_return(ret, pr, prj) for ret in rets]
+end
+function release_moments(ret::AbstractJuMPReturnsEstimator, pr::AbstractPriorResult)
+    return release_moment_slots(ret, pr)
+end
+function holds_moments(ret::AbstractJuMPReturnsEstimator)
+    return holds_moment_slot(ret)
 end
 
 export JuMPReturnsSettings, ArithmeticReturn, LogarithmicReturn, NoReturn,

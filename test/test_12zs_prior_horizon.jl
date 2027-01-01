@@ -1284,6 +1284,80 @@ end
     end
 end
 
+@testset "A ratio of an optimisation result has one period" begin
+    sd, cvar, lr = StandardDeviation(), ConditionalValueatRisk(), LogarithmicReturn()
+    dvar = ValueatRisk(; formulation = DistributionValueatRisk())
+    for h in (21, 252)
+        pr = ph_ratio_prior(h)
+        chol = PO.forward_prior(pr; chol = cholesky(Symmetric(pr.sigma)).U)
+        for (r, p) in ((sd, pr), (sd, chol), (dvar, pr), ([sd, Variance()], pr),
+                       (RiskRatio(; num = sd, den = dvar), pr))
+            # The moments of the horizon beside a return of the scenarios, in a measure that an
+            # optimisation filled.
+            @test expected_ratio(factory(r, p), lr, PH_RATIO_W, p) ≈
+                  expected_ratio(r, lr, PH_RATIO_W, p)
+            # The moments of one period, beside a ratio of the horizon.
+            one = PO.one_period_prior(p)
+            @test expected_ratio(factory(r, one), factory(ArithmeticReturn(), one),
+                                 PH_RATIO_W, p) ≈
+                  expected_ratio(r, ArithmeticReturn(), PH_RATIO_W, p)
+        end
+        res = optimise(MeanRisk(; r = sd, obj = MinimumRisk(),
+                                opt = ph_ratio_opt(pr; ret = lr)))
+        @test expected_ratio(res.r, res.ret, res.w, pr) ≈ expected_ratio(sd, lr, res.w, pr)
+        res = optimise(MeanRisk(; r = cvar, obj = MaximumRatio(), opt = ph_ratio_opt(pr)))
+        @test expected_ratio(sd, res.ret, res.w, pr) ≈
+              expected_ratio(sd, ArithmeticReturn(), res.w, pr)
+        # A moment of the caller stays.
+        own = Variance(; sigma = 2 * pr.sigma)
+        @test first(expected_risk_ret_ratio(own, lr, PH_RATIO_W, pr)) ≈
+              2 * dot(PH_RATIO_W, pr.sigma, PH_RATIO_W)
+        # A sample of `T` periods holds `T / h` ratios over the horizon.
+        sr = expected_ratio(sd, ArithmeticReturn(), PH_RATIO_W, pr)
+        @test expected_sric(sd, ArithmeticReturn(), PH_RATIO_W, pr) ≈
+              sr - h * PHN / (PHT * sr)
+        sr = expected_ratio(cvar, lr, PH_RATIO_W, pr)
+        @test expected_sric(cvar, lr, PH_RATIO_W, pr) ≈ sr - PHN / (PHT * sr)
+    end
+end
+
+@testset "A term that moves keeps its settings and its rows" begin
+    pr = ph_ratio_prior(21)
+    ret = ArithmeticReturn(; settings = JuMPReturnsSettings(; scale = 3.0))
+    res = optimise(MeanRisk(; r = ConditionalValueatRisk(), obj = MaximumRatio(),
+                            opt = ph_ratio_opt(pr; ret = ret)))
+    @test res.ret.settings.scale == 3.0
+    sd = StandardDeviation(; settings = RiskMeasureSettings(; scale = 2.0))
+    res = optimise(MeanRisk(; r = sd, obj = MaximumRatio(),
+                            opt = ph_ratio_opt(pr; ret = LogarithmicReturn())))
+    @test res.r.settings.scale == 2.0
+    # The bound over the horizon repeats no row of the risk contributions.
+    rc = LinearConstraintEstimator(; val = ["A1 >= 0.2"])
+    rows(p) = begin
+        v = Variance(; rc = rc, settings = RiskMeasureSettings(; ub = 1.0))
+        opt = JuMPOptimiser(; pe = p, slv = PH_RATIO_SLV, sets = ph_sets)
+        m = optimise(MeanRisk(; r = [v, ConditionalValueatRisk()], opt = opt)).model
+        PO.JuMP.num_constraints(m; count_variable_in_set_constraints = false)
+    end
+    @test rows(pr) == rows(ph_ratio_prior(nothing))
+end
+
+struct PHOwnMeasure <: PO.AbstractNonOptimisationRiskMeasure end
+struct PHOwnReturn <: PO.AbstractJuMPReturnsEstimator
+    settings::JuMPReturnsSettings
+end
+@testset "An estimator of a user states the parts that it reads" begin
+    pr, ret = ph_ratio_prior(21), PHOwnReturn(JuMPReturnsSettings())
+    @test PO.joint_period_prior(ph_ratio_prior(nothing), PHOwnMeasure(), ret).horizon ===
+          nothing
+    @test_throws ArgumentError PO.joint_period_prior(pr, PHOwnMeasure())
+    @test_throws MethodError PO.joint_period_prior(pr, ret)
+    PO.prior_reads(::PHOwnMeasure) = (true, false)
+    PO.prior_reads(::PHOwnReturn) = (false, true)
+    @test Base.invokelatest(PO.joint_period_prior, pr, PHOwnMeasure()) === pr
+    @test isnothing(Base.invokelatest(PO.joint_period_prior, pr, PHOwnMeasure(), ret).horizon)
+end
+
 @testset "A bound alone keeps the horizon" begin
     h = 252
     pr, pr1 = ph_ratio_prior(h), ph_ratio_prior(1)

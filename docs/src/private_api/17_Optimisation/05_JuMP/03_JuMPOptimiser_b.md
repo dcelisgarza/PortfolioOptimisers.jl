@@ -18,6 +18,7 @@ joint_period_objective
 states_risk_bound
 takes_one_period
 joint_period_measures
+bound_term_measure
 joint_period_measure
 joint_period_returns
 PortfolioOptimisers.bind_data_benchmark(::JuMPOptimiser, ::ReturnsResult)

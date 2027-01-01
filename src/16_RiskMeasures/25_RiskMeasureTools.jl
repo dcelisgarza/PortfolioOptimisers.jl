@@ -424,7 +424,13 @@ State which parts of a prior result a quantity reads: its moments, and its scena
 
 The moments of a prior with a `horizon` describe the horizon, and its scenarios describe one period. A quantity that reads both parts needs one period for the two of them, and [`joint_period_prior`](@ref) gives it a prior that has one.
 
-The method for a measure reads [`risk_input_kind`](@ref). A measure of the weights reads the moments, and each other measure reads the scenarios. A measure of the scenarios that centres them on a mean reads the scenarios alone, because its [`factory`](@ref) takes that mean over one period. A composite measure reads what its parts read. A composite of your own, with no input kind, needs a method of its own.
+The method for a measure reads [`risk_input_kind`](@ref). A measure of the weights reads the moments, and each other measure reads the scenarios. A measure of the scenarios that centres them on a mean reads the scenarios alone, because its [`factory`](@ref) takes that mean over one period. A composite measure reads what its parts read.
+
+# Interfaces
+
+A return estimator of your own, and a composite measure of your own with no [`risk_input_kind`](@ref), need a method when the prior has a `horizon`. With no method, the call raises an error. A prior with no horizon never calls the function:
+
+  - `prior_reads(r::MyMeasure) -> Tuple{Bool, Bool}`: The parts that the measure reads, such as `(true, false)` for the moments alone. A composite joins the answers of its parts with `.|`.
 
 # Arguments
 
@@ -504,6 +510,231 @@ end
 function joint_period_prior(::Number, pr::AbstractPriorResult, xs...)
     return all(reduce((a, b) -> a .| b, map(prior_reads, xs))) ? one_period_prior(pr) : pr
 end
+"""
+    const PRIOR_MOMENT_SLOTS
 
+The names of the slots that [`factory`](@ref) fills with a moment of the prior result.
+
+A measure, a return estimator and a parametric quantile hold them. A slot has the name of the moment.
+
+# Related
+
+  - [`release_moments`](@ref)
+  - [`holds_moments`](@ref)
+"""
+const PRIOR_MOMENT_SLOTS = (:mu, :sigma, :chol, :kt, :sk, :V)
+"""
+    release_moments(x, pr::AbstractPriorResult)
+
+Empty each slot of a measure or of a return estimator that holds a moment of `pr`.
+
+An optimisation fills the slots of its measures and of its return estimators from its prior, and its result holds them filled. A quantity over another period then takes the moments of that period from [`factory`](@ref), which fills an empty slot alone. A slot whose value differs from the moment of `pr` belongs to the caller, and it stays. A fitted uncertainty set stays too, because its size belongs to the period of its fit.
+
+# Algorithm
+
+ 1. Compare each slot of [`PRIOR_MOMENT_SLOTS`](@ref) with the moment of `pr` of the same name, by value.
+ 2. Do the same for each measure, each return estimator and each parametric quantile that `x` holds.
+ 3. Rebuild `x` with [`rebuild_struct`](@ref) when a slot changes. When no slot changes, return `x` itself.
+
+# Arguments
+
+  - `x`: A measure, a return estimator, a parametric quantile, or a vector of them.
+  - $(arg_dict[:pr])
+
+# Returns
+
+  - `x'`: The same object with its moments of `pr` empty, or `x`.
+
+# Related
+
+  - [`holds_moments`](@ref)
+  - [`joint_period_terms`](@ref)
+  - [`joint_period_return`](@ref)
+"""
+function release_moments(x::Union{AbstractBaseRiskMeasure, DistributionValueatRisk},
+                         pr::AbstractPriorResult)
+    return release_moment_slots(x, pr)
+end
+function release_moments(xs::AbstractVector, pr::AbstractPriorResult)
+    released = [release_moments(x, pr) for x in xs]
+    return all(splat(===), zip(released, xs)) ? xs : released
+end
+function release_moments(x, ::AbstractPriorResult)
+    return x
+end
+"""
+    release_moment_slots(x, pr::AbstractPriorResult)
+
+Empty the slots of one object that hold a moment of `pr`, for [`release_moments`](@ref).
+
+# Arguments
+
+  - `x`: A measure, a return estimator or a parametric quantile.
+  - $(arg_dict[:pr])
+
+# Returns
+
+  - `x'`: The same object with its moments of `pr` empty, or `x`.
+
+# Related
+
+  - [`release_moments`](@ref)
+  - [`rebuild_struct`](@ref)
+"""
+function release_moment_slots(x, pr::AbstractPriorResult)
+    names = Symbol[]
+    vals = Any[]
+    for name in fieldnames(typeof(x))
+        val = getfield(x, name)
+        new = if name in PRIOR_MOMENT_SLOTS &&
+                 hasproperty(pr, name) &&
+                 val == getproperty(pr, name)
+            nothing
+        else
+            release_moments(val, pr)
+        end
+        if new !== val
+            push!(names, name)
+            push!(vals, new)
+        end
+    end
+    return isempty(names) ? x : rebuild_struct(x, NamedTuple{(names...,)}(vals))
+end
+"""
+    holds_moments(x) -> Bool
+
+Decide if a measure or a return estimator holds a moment in a slot of [`PRIOR_MOMENT_SLOTS`](@ref).
+
+# Arguments
+
+  - `x`: A measure, a return estimator, a parametric quantile, or a vector of them. Any other value holds no moment.
+
+# Returns
+
+  - `flag::Bool`: `true` when `x`, or an object that it holds, has an array in such a slot.
+
+# Related
+
+  - [`release_moments`](@ref)
+  - [`joint_period_terms`](@ref)
+"""
+function holds_moments(x::Union{AbstractBaseRiskMeasure, DistributionValueatRisk})
+    return holds_moment_slot(x)
+end
+function holds_moments(xs::AbstractVector)
+    return any(holds_moments, xs)
+end
+function holds_moments(::Any)
+    return false
+end
+"""
+    holds_moment_slot(x) -> Bool
+
+Decide if one object has an array in a slot of [`PRIOR_MOMENT_SLOTS`](@ref), for [`holds_moments`](@ref).
+
+# Arguments
+
+  - `x`: A measure, a return estimator or a parametric quantile.
+
+# Returns
+
+  - `flag::Bool`: `true` when a slot of `x`, or of an object that it holds, has an array.
+
+# Related
+
+  - [`holds_moments`](@ref)
+"""
+function holds_moment_slot(x)
+    return any(fieldnames(typeof(x))) do name
+        val = getfield(x, name)
+        return (name in PRIOR_MOMENT_SLOTS && isa(val, AbstractArray)) || holds_moments(val)
+    end
+end
+"""
+    joint_period_terms(pr::AbstractPriorResult, prj::AbstractPriorResult, r, ret) -> Tuple
+    joint_period_terms(horizon::Nothing, pr, prj, r, ret) -> Tuple
+    joint_period_terms(horizon::Number, pr, prj, r, ret) -> Tuple
+
+Empty the slots of the two parts of a ratio that hold a moment over the other period.
+
+An optimisation states its measures and its returns over the period that its own terms need. The parts `res.r` and `res.ret` of one result can each hold moments over one period, or over the horizon. A ratio of them reads one period for both parts, and [`factory`](@ref) fills the slots that this function empties.
+
+# Algorithm
+
+ 1. When `prj` describes one period, empty the slots that hold a moment of `pr`.
+ 2. When `prj` is `pr`, empty the slots that hold a moment of [`one_period_prior`](@ref). The function computes that prior only when a part holds a moment that `pr` does not.
+
+# Arguments
+
+  - `horizon`: The horizon of `pr`. With `nothing`, both parts are the answer themselves.
+  - $(arg_dict[:pr])
+  - `prj`: The answer of [`joint_period_prior`](@ref) for `r` and `ret`.
+  - `r`: Risk measure, or a vector of them.
+  - `ret`: Return estimator, or a vector of them.
+
+# Returns
+
+  - `(r', ret')::Tuple`: The two parts.
+
+# Related
+
+  - [`release_moments`](@ref)
+  - [`joint_period_prior`](@ref)
+  - [`reduced_risk_ret_ratio`](@ref)
+"""
+function joint_period_terms(pr::AbstractPriorResult, prj::AbstractPriorResult, r, ret)
+    return joint_period_terms(pr.horizon, pr, prj, r, ret)
+end
+function joint_period_terms(::Nothing, ::AbstractPriorResult, ::AbstractPriorResult, r, ret)
+    return r, ret
+end
+function joint_period_terms(::Number, pr::AbstractPriorResult, prj::AbstractPriorResult, r,
+                            ret)
+    own = (release_moments(r, pr), release_moments(ret, pr))
+    if prj !== pr
+        return own
+    elseif !any(holds_moments, own)
+        return r, ret
+    end
+    pr1 = one_period_prior(pr)
+    return release_moments(r, pr1), release_moments(ret, pr1)
+end
+"""
+    ratio_period(pr::AbstractPriorResult, r, ret) -> Number
+    ratio_period(horizon::Nothing, r, ret) -> Number
+    ratio_period(horizon::Number, r, ret) -> Number
+
+Give the number of periods that one observation of a ratio spans.
+
+A ratio of the moments of a prior with a `horizon` describes the horizon. A ratio that reads the scenarios describes one period, as [`joint_period_prior`](@ref) states.
+
+# Arguments
+
+  - `horizon`: The horizon of `pr`, or `nothing`.
+  - $(arg_dict[:pr])
+  - `r`: Risk measure, or a vector of them.
+  - `ret`: Return estimator, or a vector of them.
+
+# Returns
+
+  - `h::Number`: The horizon of `pr` for a ratio of the moments alone, and one in each other case.
+
+# Related
+
+  - [`prior_reads`](@ref)
+  - [`sric_penalty`](@ref)
+"""
+function ratio_period(pr::AbstractPriorResult, r, ret)
+    return ratio_period(pr.horizon, r, ret)
+end
+function ratio_period(::Nothing, r, ret)
+    return 1
+end
+function ratio_period(horizon::Number, r, ret)
+    moments, scenarios = prior_reads(r) .| prior_reads(ret)
+    return moments && !scenarios ? horizon : one(horizon)
+end
+
+public prior_reads
 export no_bounds_risk_measure, no_bounds_no_risk_expr_risk_measure,
        no_risk_expr_risk_measure, bounds_risk_measure, unit_scale_risk_measure

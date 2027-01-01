@@ -851,14 +851,42 @@ function joint_period_measures(est::AbstractRiskJuMPOptimisationEstimator, rs::V
             push!(terms, r1)
         else
             push!(terms, no_bounds_risk_measure(r1))
-            push!(bounds, no_risk_expr_risk_measure(r))
+            push!(bounds, bound_term_measure(r))
         end
     end
     return if isempty(bounds) && !isa(est.r, AbstractVector)
-        only(terms)
+        # A model reads no scale of a lone measure, and the result holds the one of the caller.
+        rebuild_struct(only(terms), (; settings = est.r.settings))
     else
         vcat(terms, bounds)
     end
+end
+"""
+    bound_term_measure(r::AbstractRiskMeasure) -> AbstractRiskMeasure
+    bound_term_measure(r::Variance) -> Variance
+
+Give the term that states the upper bound of a measure over the horizon, and nothing else.
+
+The term adds nothing to the risk expression. The risk contribution rows of a [`Variance`](@ref) belong to the term over one period. This term holds no `rc`, and the model states those rows once.
+
+# Arguments
+
+  - `r`: Risk measure of the caller, with an upper bound.
+
+# Returns
+
+  - `r'::AbstractRiskMeasure`: The term of the bound.
+
+# Related
+
+  - [`joint_period_measures`](@ref)
+  - [`no_risk_expr_risk_measure`](@ref)
+"""
+function bound_term_measure(r::AbstractRiskMeasure)
+    return no_risk_expr_risk_measure(r)
+end
+function bound_term_measure(r::Variance)
+    return rebuild_struct(no_risk_expr_risk_measure(r), (; rc = nothing))
 end
 """
     joint_period_measure(own::AbstractRiskMeasure, r::AbstractRiskMeasure) -> AbstractRiskMeasure
@@ -924,7 +952,12 @@ function joint_period_returns(ret::AbstractJuMPReturnsEstimator,
                               pr1::AbstractPriorResult)
     terms = joint_period_returns([unit_scale_returns_estimator(ret)],
                                  [unit_scale_returns_estimator(reth)], rd, pr, pr1)
-    return length(terms) == 1 ? only(terms) : terms
+    # A model reads no scale of a lone term, and the result holds the one of the caller.
+    return if length(terms) == 1
+        rebuild_struct(only(terms), (; settings = ret.settings))
+    else
+        terms
+    end
 end
 function joint_period_returns(rets::VecJRE, reths::VecJRE, rd::Option{<:ReturnsResult},
                               pr::AbstractPriorResult, pr1::AbstractPriorResult)
