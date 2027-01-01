@@ -198,14 +198,18 @@ function expected_return(ret::VecJRE, w::VecNum, pr::AbstractPriorResult,
     # The vector reduces once, so a held non-investable asset is named once and not once per
     # term. The sum over the terms is the one of the risk path, so the two cannot drift.
     _, pr, w, fees = investable_reduction(pr, w, fees, strict)
-    return resolved_expected_return(factory(ret, pr), w, w, pr.X, fees)
+    # An arithmetic term reads the mean and a logarithmic term reads the scenarios, so a sum
+    # of the two takes one period for both.
+    ret = joint_period_return(ret, pr, joint_period_prior(pr, ret))
+    return resolved_expected_return(ret, w, w, pr.X, fees)
 end
 function expected_return(ret::JRE_VecJRE, w::VecVecNum, pr::AbstractPriorResult,
                          fees::Option{<:Fees} = nothing; strict::Bool = false, kwargs...)
     # The population reduces once, on the mask any member holds an asset under, so the
     # diagnostic is raised once rather than once per member.
     _, pr, w, fees = investable_reduction(pr, w, fees, strict)
-    return resolved_expected_return(factory(ret, pr), w, w, pr.X, fees)
+    ret = joint_period_return(ret, pr, joint_period_prior(pr, ret))
+    return resolved_expected_return(ret, w, w, pr.X, fees)
 end
 """
     reduced_risk_ret_ratio(sca::Option{<:AbstractScalariser}, r::BaseRM_VecBaseRM, ret::JRE_VecJRE,
@@ -218,9 +222,10 @@ Compute the risk, the return and their ratio on a prior that is reduced already.
 
 # Algorithm
 
- 1. Resolve `r` against `pr` with [`resolve_risk_inputs`](@ref), and compute the risk with [`expected_risk`](@ref) on the scenarios.
- 2. Resolve `ret` against `pr` with [`factory`](@ref), and compute the return with [`resolved_expected_return`](@ref).
- 3. Divide the return, less the risk-free rate, by the risk.
+ 1. Take the prior of the ratio with [`joint_period_prior`](@ref). It describes one period when the ratio reads the moments and the scenarios of a prior with a horizon.
+ 2. Resolve `r` against it with [`resolve_risk_inputs`](@ref), and compute the risk with [`expected_risk`](@ref) on the scenarios.
+ 3. Resolve `ret` against it with [`joint_period_return`](@ref), and compute the return with [`resolved_expected_return`](@ref).
+ 4. Divide the return, less the risk-free rate, by the risk.
 
 # Arguments
 
@@ -230,7 +235,7 @@ Compute the risk, the return and their ratio on a prior that is reduced already.
   - `w`: Portfolio weights, on the reduced universe.
   - `pr`: Prior result, from [`investable_reduction`](@ref).
   - `fees`: Fees, from [`investable_reduction`](@ref), or `nothing`.
-  - `rf`: Risk-free rate.
+  - `rf`: Risk-free rate, over the period of the return of the ratio.
   - `kwargs...`: Keyword arguments that go to [`expected_risk`](@ref).
 
 # Returns
@@ -247,10 +252,11 @@ function reduced_risk_ret_ratio(sca::Option{<:AbstractScalariser}, r::BaseRM_Vec
                                 ret::JRE_VecJRE, w::VecNum, pr::AbstractPriorResult,
                                 fees::Option{<:Fees}, rf::Number; kwargs...)
     # Both axes read the prior itself, so a Deferred Quantity is fitted and an unstated slot
-    # takes the field of the prior.
-    r, X = resolve_risk_inputs(r, pr)
+    # takes the field of the prior. A ratio joins its two axes, so both have one period.
+    prj = joint_period_prior(pr, r, ret)
+    r, X = resolve_risk_inputs(r, prj)
     rk = expected_risk(sca, r, w, X, fees; kwargs...)
-    rt = resolved_expected_return(factory(ret, pr), w, w, pr.X, fees)
+    rt = resolved_expected_return(joint_period_return(ret, pr, prj), w, w, pr.X, fees)
     return rk, rt, (rt - rf) / rk
 end
 """
@@ -298,7 +304,7 @@ The function reduces the prior, the weights and the fees once, through [`investa
   - `w`: Portfolio weights.
   - `pr`: Prior result.
   - `fees`: Optional transaction fees.
-  - `rf`: Risk-free rate.
+  - `rf`: Risk-free rate, over the period of the return of the ratio.
   - `sca`: AbstractScalariser that reduces a vector `r` to one number. It has no effect on a single measure.
   - $(arg_dict[:strict_inv])
   - `kwargs...`: Keyword arguments that go to [`expected_risk`](@ref) and to [`expected_return`](@ref).
@@ -385,7 +391,7 @@ An [`AbstractNonRiskJuMPOptimisationResult`](@ref) has no `r`, because its solve
   - `w`: Portfolio weights.
   - `pr`: Prior result.
   - `fees`: Optional transaction fees.
-  - `rf`: Risk-free rate.
+  - `rf`: Risk-free rate, over the period of the return of the ratio.
   - `sca`: AbstractScalariser that reduces a vector `r` to one number. It has no effect on a single measure.
   - $(arg_dict[:strict_inv])
   - `kwargs...`: Keyword arguments that go to [`expected_risk`](@ref) and to [`expected_return`](@ref).
@@ -497,7 +503,7 @@ The function penalises the ratio of [`expected_ratio`](@ref), so the rule is the
   - `w`: Portfolio weights.
   - `pr`: Prior result.
   - `fees`: Optional transaction fees.
-  - `rf`: Risk-free rate.
+  - `rf`: Risk-free rate, over the period of the return of the ratio.
   - `sca`: AbstractScalariser that reduces a vector `r` to one number. It has no effect on a single measure.
   - $(arg_dict[:strict_inv]) The reduction also sets the number of assets of the penalty to the number of assets that the prior can estimate.
   - `kwargs...`: Keyword arguments that go to [`expected_ratio`](@ref).
@@ -564,7 +570,7 @@ The tuple is the tuple of [`expected_risk_ret_ratio`](@ref), with the penalty su
   - `w`: Portfolio weights.
   - `pr`: Prior result. Its returns matrix `X` gives the two counts of the penalty.
   - `fees`: Optional transaction fees.
-  - `rf`: Risk-free rate. It defaults to `0`.
+  - `rf`: Risk-free rate, over the period of the return of the ratio. It defaults to `0`.
   - `sca`: AbstractScalariser that reduces a vector `r` to one number. It has no effect on a single measure.
   - $(arg_dict[:strict_inv])
   - `kwargs...`: Keyword arguments that go to [`expected_risk_ret_ratio`](@ref).
@@ -708,6 +714,9 @@ deferred_slots(r::ExpectedReturn) = (; ret = r.ret)
 # moments of the return term from the prior, so the resolved measure reads the weights, the
 # returns matrix and the fees alone, and every composite of that path reaches it.
 risk_input_kind(::ExpectedReturn) = WeightsReturnsFeesInput()
+function prior_reads(r::ExpectedReturn)
+    return prior_reads(r.ret)
+end
 function (r::ExpectedReturn)(w::VecNum, X::MatNum, fees::Option{<:Fees} = nothing)
     return resolved_expected_return(r.ret, w, w, X, fees)
 end
@@ -910,6 +919,9 @@ end
 # Deferrable slots — see `deferred_slots`. Each axis is one item or a vector of them, and the
 # derived recursion resolves a vector element by element.
 deferred_slots(r::ExpectedReturnRiskRatio) = (; ret = r.ret, r = r.r)
+function prior_reads(r::ExpectedReturnRiskRatio)
+    return prior_reads(r.ret) .| prior_reads(r.r)
+end
 """
     reader_frames(r::Union{ExpectedReturn, ExpectedReturnRiskRatio}, path::AbstractString,
                   refit::Bool) -> ReturnsFrames

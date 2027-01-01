@@ -759,6 +759,7 @@ function near_optimal_centring_setup(noc::NearOptimalCentring, rd::Option{<:Retu
     # variance fits on them, before the corner solves and the risks of the corners read
     # them. So the anchors, the corner solves and the centring model read one fitted set.
     noc = bind_data_benchmark(noc, rd)
+    noc, attrs = joint_period_head(noc, attrs, rd)
     noc = ucs_risk_measure(noc, rd, attrs.pr)
     r = noc.r
     opt = jump_optimiser_from_attributes(noc.opt, attrs)

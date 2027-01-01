@@ -1,5 +1,5 @@
 ```@meta
-Description = "Black-Litterman views describe one period of the data when the prior has a horizon, and PriorExpectedReturns gives the mean over one period."
+Description = "Black-Litterman views and the ratios of a scenario risk describe one period of the data when the prior has a horizon."
 ```
 
 # [The period of a Black-Litterman view](@id migration-next-views-over-one-period)
@@ -37,3 +37,27 @@ EmpiricalPrior(; me = PriorExpectedReturns(; pe = EmpiricalPrior()), horizon = 2
 ```
 
 To get the mean over the horizon alone, read it from the prior, with `prior(EmpiricalPrior(; horizon = 252), X).mu`.
+
+**A ratio whose risk reads the scenarios takes its return over one period.** This changes [`expected_ratio`](@ref), [`expected_risk_ret_ratio`](@ref), [`expected_sric`](@ref), [`expected_risk_ret_sric`](@ref), [`ExpectedReturnRiskRatio`](@ref) and [`MaximumRatio`](@ref), when the prior has a `horizon`. Before, a ratio with a [`ConditionalValueatRisk`](@ref) put the mean over the horizon above a risk over one period. At a horizon of 252 days the ratio of one book was 26.7. It is now 0.096, at each horizon. A ratio with a variance keeps the horizon for both parts.
+
+The same rule holds for each quantity that joins the two parts of a prior:
+
+- [`MaximumUtility`](@ref) with a risk of the scenarios.
+- A sum of an [`ArithmeticReturn`](@ref) and a [`LogarithmicReturn`](@ref).
+- A ratio of a [`LogarithmicReturn`](@ref) and a variance. Its variance describes one period.
+- A vector of measures such as `[StandardDeviation(), ConditionalValueatRisk()]`, and a [`RiskRatio`](@ref) of two such measures.
+
+**The risk-free rate of a ratio has the period of its return.** State `rf` over one period for a risk of the scenarios, and over the horizon for a variance:
+
+```julia
+rf = 0.03                        # 3 % over 252 days
+rf1 = (1 + rf)^(1 / 252) - 1     # 0.000117 for each day
+MeanRisk(; r = ConditionalValueatRisk(), obj = MaximumRatio(; rf = rf1), opt = opt)
+MeanRisk(; r = Variance(), obj = MaximumRatio(; rf = rf), opt = opt)
+```
+
+**The coefficient `l` of a utility changes its meaning with the return.** With a risk of the scenarios, both parts now describe one period. State `l` as you do for a prior with no horizon.
+
+**A bound on one term keeps the horizon.** A `lb` of a return term bounds the mean over the horizon, and an `ub` of a variance bounds the variance over the horizon. The model states such a bound with a term of its own. So `res.ret` of a result can hold a second term, which is not in the return of the objective.
+
+**A value of your own keeps its period.** The rule moves the moments that a term takes from the prior. A `mu`, a `sigma` or a fitted uncertainty set that you state stays as it is. Resolve a measure inside the call, and not with `factory` before it, so that the call can give it the right moments.

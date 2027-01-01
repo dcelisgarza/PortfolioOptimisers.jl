@@ -1006,9 +1006,11 @@ function optimise_once(mr::MeanRisk, rd::Option{<:ReturnsResult} = nothing;
     # `rd`. Both are unchanged when every asset is investable.
     mr, rd = investable_view(mr, rd, attrs.pr, attrs.imsk)
     mr = bind_data_benchmark(mr, rd)
+    own = mr.r
+    mr, attrs = joint_period_head(mr, attrs, rd)
     mr = ucs_risk_measure(mr, rd, attrs.pr)
     # `let` binds the values that the closure reads, so lowering boxes none of them.
-    model, retcode, sol = let mr = mr, rd = rd
+    model, retcode, sol = let mr = mr, rd = rd, attrs = attrs
         scale_ceiling_solve(mr.opt.kceil, one(eltype(attrs.pr.X))) do fac
             # `local`, so each solve holds its own model and the closure boxes no variable.
             local model = build_mean_risk_model(mr, attrs, rd, str_names; blocks = blocks,
@@ -1025,7 +1027,8 @@ function optimise_once(mr::MeanRisk, rd::Option{<:ReturnsResult} = nothing;
                           jr = JuMPOptimisationResult(; jor = attrs, retcode = retcode,
                                                       sol = sol,
                                                       model = ifelse(save, model, nothing)),
-                          r = factory(mr.r, attrs.pr, mr.opt.slv), fb = nothing)
+                          r = factory(joint_period_measure(own, mr.r), attrs.pr,
+                                      mr.opt.slv), fb = nothing)
 end
 @pipe_delegates MeanRisk opt
 @pipe_route_sigma_ucs MeanRisk

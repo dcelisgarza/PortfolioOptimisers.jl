@@ -771,6 +771,10 @@ The step from the factor axis to the asset axis. It fits the loadings, rebuilds 
 The period of the returns that the views and the risk-free rate of a Black-Litterman prior describe, when the prior that it wraps has a horizon. It is the field `view_period` of each of the four priors, and a member of the family `AbstractViewPeriod`. The default `OnePeriodViews` states one period of the data, as a view of an entropy pooling prior does, and the posterior compounds to the horizon. `HorizonViews` states the whole horizon, for an opinion such as a yearly difference of two returns.
 *Avoid*: using it for the step between two folds, which is the rebalancing period of a cross-validation scheme.
 
+**Joint Period**
+The one period that the parts of a quantity share, when the quantity joins the moments of a prior with its scenarios. The moments of a prior with a horizon describe the horizon, and the scenarios describe one period of the data. A ratio, a utility, or a sum of terms that reads both takes its moments over one period. A quantity that reads the moments alone keeps the horizon.
+*Avoid*: using it for a bound. A bound of one term stands alone and keeps the horizon.
+
 **Horizon Lift**
 The rule by which a factor prior gives asset moments over the horizon of its factor prior. It is the field `horizon_lift` of each factor prior, and a member of the family `AbstractHorizonLift`. The default `CompoundedHorizonLift` takes the factor moments to one period, does the **Factor Lift** there, and compounds the asset moments, which is exact for independent periods. `ScaledHorizonLift` multiplies the intercept and the residual block by the horizon, which is its first-order form. A Prior Result states the horizon of its moments in its field `horizon`. Its scenarios and its loadings block stay over one period.
 *Avoid*: calling the horizon of a prior an annualisation. An annualisation scales a number of a report. Also the horizon of a Return Forecast evaluation, which is a window ahead of an observation.

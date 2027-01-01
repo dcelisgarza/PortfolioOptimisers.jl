@@ -415,6 +415,95 @@ function (r::MomentRiskMeasures)(x::VecNum)
     resolved = resolve_observation_weights(r, x)
     return moment_risk(resolved, calc_deviations_vec(resolved, x))
 end
+"""
+    prior_reads(r::AbstractBaseRiskMeasure) -> Tuple{Bool, Bool}
+    prior_reads(ret::AbstractJuMPReturnsEstimator) -> Tuple{Bool, Bool}
+    prior_reads(xs::AbstractVector) -> Tuple{Bool, Bool}
+
+State which parts of a prior result a quantity reads: its moments, and its scenarios.
+
+The moments of a prior with a `horizon` describe the horizon, and its scenarios describe one period. A quantity that reads both parts needs one period for the two of them, and [`joint_period_prior`](@ref) gives it a prior that has one.
+
+The method for a measure reads [`risk_input_kind`](@ref). A measure of the weights reads the moments, and each other measure reads the scenarios. A measure of the scenarios that centres them on a mean reads the scenarios alone, because its [`factory`](@ref) takes that mean over one period. A composite measure reads what its parts read. A composite of your own, with no input kind, needs a method of its own.
+
+# Arguments
+
+  - $(arg_dict[:r])
+  - `ret`: Return estimator.
+  - `xs`: Vector of measures or of return estimators. A return estimator outside the return expression, with `settings.rte = false`, reads nothing here.
+
+# Returns
+
+  - `(moments, scenarios)::Tuple{Bool, Bool}`: The parts that the quantity reads.
+
+# Related
+
+  - [`joint_period_prior`](@ref)
+  - [`joint_period_head`](@ref)
+  - [`risk_input_kind`](@ref)
+"""
+function prior_reads(r::AbstractBaseRiskMeasure)
+    moments = isa(risk_input_kind(r), WeightsInput)
+    return moments, !moments
+end
+function prior_reads(::Union{NoRisk, TurnoverRiskMeasure, EqualRisk})
+    return false, false
+end
+function prior_reads(::Union{ValueatRisk{<:Any, <:Any, <:Any, <:DistributionValueatRisk},
+                             ValueatRiskRange{<:Any, <:Any, <:Any, <:Any,
+                                              <:DistributionValueatRisk},
+                             VarianceSkewKurtosis})
+    return true, false
+end
+function prior_reads(r::Union{RiskRatio, NonOptimisationRiskRatio})
+    return prior_reads(r.num) .| prior_reads(r.den)
+end
+function prior_reads(r::GenericValueatRiskRange)
+    return prior_reads(r.loss) .| prior_reads(r.gain)
+end
+function prior_reads(r::Union{GainTail, RiskTrackingRiskMeasure})
+    return prior_reads(r.r)
+end
+function prior_reads(r::MeanReturnRiskRatio)
+    return prior_reads(r.ret) .| prior_reads(r.r)
+end
+function prior_reads(rs::AbstractVector)
+    return mapreduce(prior_reads, (a, b) -> a .| b, rs; init = (false, false))
+end
+"""
+    joint_period_prior(pr::AbstractPriorResult, xs...) -> AbstractPriorResult
+    joint_period_prior(horizon::Nothing, pr::AbstractPriorResult, xs...) -> AbstractPriorResult
+    joint_period_prior(horizon::Number, pr::AbstractPriorResult, xs...) -> AbstractPriorResult
+
+Give the prior result whose parts have one period for a quantity that joins `xs`.
+
+A quantity that reads the moments alone keeps the moments over the horizon. A quantity that reads the scenarios alone keeps `pr` too, because its scenarios describe one period already. A quantity that reads both takes [`one_period_prior`](@ref). A prior with no horizon is the answer itself, and the function then reads no entry of `xs`.
+
+# Arguments
+
+  - `horizon`: The horizon of `pr`, or `nothing`.
+  - $(arg_dict[:pr])
+  - `xs...`: The measures and the return estimators that the quantity joins. Each one has a method of [`prior_reads`](@ref).
+
+# Returns
+
+  - `pr'::AbstractPriorResult`: `pr`, or its image over one period.
+
+# Related
+
+  - [`prior_reads`](@ref)
+  - [`one_period_prior`](@ref)
+  - [`resolve_risk_inputs`](@ref)
+"""
+function joint_period_prior(pr::AbstractPriorResult, xs...)
+    return joint_period_prior(pr.horizon, pr, xs...)
+end
+function joint_period_prior(::Nothing, pr::AbstractPriorResult, xs...)
+    return pr
+end
+function joint_period_prior(::Number, pr::AbstractPriorResult, xs...)
+    return all(reduce((a, b) -> a .| b, map(prior_reads, xs))) ? one_period_prior(pr) : pr
+end
 
 export no_bounds_risk_measure, no_bounds_no_risk_expr_risk_measure,
        no_risk_expr_risk_measure, bounds_risk_measure, unit_scale_risk_measure

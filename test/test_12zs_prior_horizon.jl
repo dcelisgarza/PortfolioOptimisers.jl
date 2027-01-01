@@ -1000,3 +1000,189 @@ end
         end
     end
 end
+
+# A solver of the models below, and returns whose assets differ in both moments.
+const PH_RATIO_SLV = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                            settings = Dict("verbose" => false,
+                                            "max_step_fraction" => 0.85),
+                            check_sol = (; allow_local = true, allow_almost = true))
+const PH_RATIO_X = let x = randn(StableRNG(1), PHT, PHN)
+    0.0005 .+ 0.01 .* x .* range(0.7, 1.4; length = PHN)' .+ range(0, 4e-4; length = PHN)'
+end
+const PH_RATIO_W = normalize(collect(1.0:PHN), 1)
+ph_ratio_prior(h) = prior(EmpiricalPrior(; horizon = h), PH_RATIO_X)
+function ph_ratio_opt(pr; ret = ArithmeticReturn())
+    return JuMPOptimiser(; pe = pr, slv = PH_RATIO_SLV, ret = ret)
+end
+
+@testset "A ratio with a risk of the scenarios reads the return of one period" begin
+    w, ret = PH_RATIO_W, ArithmeticReturn()
+    pr1 = ph_ratio_prior(1)
+    rs = (ConditionalValueatRisk(), LowOrderMoment(), MaximumDrawdown(),
+          RiskRatio(; num = StandardDeviation(), den = ConditionalValueatRisk()),
+          [StandardDeviation(), ConditionalValueatRisk()],
+          GenericValueatRiskRange(;
+                                  loss = ValueatRisk(;
+                                                     formulation = DistributionValueatRisk()),
+                                  gain = ConditionalValueatRisk()))
+    for h in (21, 252)
+        pr = ph_ratio_prior(h)
+        for r in rs
+            a = expected_risk_ret_sric(r, ret, w, pr; rf = 1e-4)
+            b = expected_risk_ret_sric(r, ret, w, pr1; rf = 1e-4)
+            @test all(isapprox.(a, b; rtol = 1e-8))
+        end
+        # A measure of the moments keeps the horizon for both parts.
+        for r in (StandardDeviation(), Variance(),
+                  ValueatRisk(; formulation = DistributionValueatRisk()))
+            rk, rt, _ = expected_risk_ret_ratio(r, ret, w, pr)
+            @test rt ≈ dot(w, pr.mu)
+            @test rk ≈ expected_risk(factory(r, pr), w, pr.X)
+        end
+        @test expected_ratio(StandardDeviation(), ret, w, pr) ≈
+              dot(w, pr.mu) / sqrt(dot(w, pr.sigma, w))
+        # A return of the scenarios takes the covariance over one period too.
+        @test expected_ratio(StandardDeviation(), LogarithmicReturn(), w, pr) ≈
+              expected_ratio(StandardDeviation(), LogarithmicReturn(), w, pr1)
+        # The value of the measure is the value of the function.
+        err = ExpectedReturnRiskRatio(; r = ConditionalValueatRisk())
+        @test expected_risk(err, w, pr) ≈
+              expected_ratio(ConditionalValueatRisk(), ret, w, pr1)
+        # A return that an optimisation resolved holds the mean over the horizon.
+        @test expected_ratio(ConditionalValueatRisk(), factory(ret, pr), w, pr) ≈
+              expected_ratio(ConditionalValueatRisk(), ret, w, pr1)
+        # A mean of the caller stays as it is.
+        own = ArithmeticReturn(; mu = fill(0.01, PHN))
+        @test expected_ratio(ConditionalValueatRisk(), own, w, pr) ≈
+              expected_ratio(ConditionalValueatRisk(), own, w, pr1)
+    end
+end
+
+@testset "A sum of terms has one period" begin
+    w, pr1 = PH_RATIO_W, ph_ratio_prior(1)
+    rets = [ArithmeticReturn(), LogarithmicReturn()]
+    rs = [StandardDeviation(), ConditionalValueatRisk()]
+    out = [ArithmeticReturn(),
+           LogarithmicReturn(; settings = JuMPReturnsSettings(; rte = false))]
+    for h in (21, 252)
+        pr = ph_ratio_prior(h)
+        @test expected_return(rets, w, pr) ≈ expected_return(rets, w, pr1)
+        @test expected_return(rets, [w, reverse(w)], pr) ≈
+              expected_return(rets, [w, reverse(w)], pr1)
+        @test expected_risk(rs, w, pr) ≈ expected_risk(rs, w, pr1)
+        # A term outside the sum joins nothing, and a term alone keeps the horizon.
+        @test expected_return(out, w, pr) ≈ dot(w, pr.mu)
+        @test expected_return(ArithmeticReturn(), w, pr) ≈ dot(w, pr.mu)
+        @test expected_risk(StandardDeviation(), w, pr) ≈ sqrt(dot(w, pr.sigma, w))
+        # A measure that reads no part of the prior leaves the others over the horizon.
+        for r in (NoRisk(), TurnoverRiskMeasure(; w = fill(1 / PHN, PHN)))
+            @test expected_risk([StandardDeviation(), r], w, pr) ≈
+                  sqrt(dot(w, pr.sigma, w)) + expected_risk(r, w, pr)
+        end
+        hrp(p) = HierarchicalRiskParity(; opt = HierarchicalOptimiser(; pe = p), r = rs)
+        @test optimise(hrp(pr)).w ≈ optimise(hrp(pr1)).w
+    end
+end
+
+@testset "An objective that reads the scenarios does not move with the horizon" begin
+    cvar, sd = ConditionalValueatRisk(), StandardDeviation()
+    pr1 = ph_ratio_prior(1)
+    ucs = DeltaUncertaintySet(; pe = nothing, dmu = 0.1)
+    cases = ((cvar, ArithmeticReturn(), MaximumRatio(; rf = 1e-4)),
+             ([sd, cvar], ArithmeticReturn(), MaximumRatio()),
+             (cvar, ArithmeticReturn(), MaximumUtility(; l = 0.05)),
+             ([sd, cvar], ArithmeticReturn(), MinimumRisk()),
+             (sd, LogarithmicReturn(), MaximumRatio()),
+             (cvar, ArithmeticReturn(; ucs = ucs), MaximumRatio()),
+             (cvar, [ArithmeticReturn(), LogarithmicReturn()], MaximumReturn()))
+    for h in (21, 252), (r, ret, obj) in cases
+        pr = ph_ratio_prior(h)
+        res = optimise(MeanRisk(; r = r, obj = obj, opt = ph_ratio_opt(pr; ret = ret)))
+        res1 = optimise(MeanRisk(; r = r, obj = obj, opt = ph_ratio_opt(pr1; ret = ret)))
+        @test isa(res.retcode, OptimisationSuccess)
+        @test isapprox(res.w, res1.w; atol = 1e-3)
+        # The figures of the result are the ones that the model read.
+        @test all(isapprox.(expected_risk_ret_ratio(res.r, res.ret, res.w, pr),
+                            expected_risk_ret_ratio(res1.r, res1.ret, res.w, pr1);
+                            rtol = 1e-6))
+    end
+    # The moments alone keep the horizon, so the variance ratio moves with it.
+    pr = ph_ratio_prior(252)
+    res = optimise(MeanRisk(; r = sd, obj = MaximumRatio(), opt = ph_ratio_opt(pr)))
+    @test res.ret.mu == pr.mu
+    @test res.r.sigma == pr.sigma
+    # The budgets and the centring read the same terms.
+    for head in ((p -> RiskBudgeting(; r = [sd, cvar], opt = ph_ratio_opt(p))),
+                 (p -> NearOptimalCentring(; r = cvar, obj = MaximumRatio(), opt = ph_ratio_opt(p))),
+                 (p -> NearOptimalCentring(; r = [sd, cvar], obj = MinimumRisk(), opt = ph_ratio_opt(p))))
+        a, b = optimise(head(ph_ratio_prior(21))), optimise(head(pr1))
+        @test isapprox(a.w, b.w; atol = 1e-3)
+    end
+end
+
+@testset "A bound alone keeps the horizon" begin
+    h = 252
+    pr, pr1 = ph_ratio_prior(h), ph_ratio_prior(1)
+    cvar, w = ConditionalValueatRisk(), PH_RATIO_W
+    free = optimise(MeanRisk(; r = cvar, obj = MaximumRatio(), opt = ph_ratio_opt(pr)))
+    lb = 1.1 * dot(free.w, pr.mu)
+    ret = ArithmeticReturn(; settings = JuMPReturnsSettings(; lb = lb))
+    res = optimise(MeanRisk(; r = cvar, obj = MaximumRatio(),
+                            opt = ph_ratio_opt(pr; ret = ret)))
+    @test isapprox(dot(res.w, pr.mu), lb; rtol = 1e-5)
+    # The result reports the return of one period, and the term of the bound adds nothing.
+    @test expected_return(res.ret, res.w, pr) ≈ dot(res.w, pr1.mu)
+    # A bound of the risk does the same, and the result holds one measure for each of the
+    # caller.
+    sd(; k...) = StandardDeviation(; settings = RiskMeasureSettings(; k...))
+    free = optimise(MeanRisk(; r = [sd(), cvar], obj = MaximumReturn(),
+                             opt = ph_ratio_opt(pr)))
+    ub = 0.8 * sqrt(dot(free.w, pr.sigma, free.w))
+    for r in ([sd(; ub = ub), cvar], [cvar, sd(; ub = ub)])
+        res = optimise(MeanRisk(; r = r, obj = MaximumReturn(), opt = ph_ratio_opt(pr)))
+        @test isapprox(sqrt(dot(res.w, pr.sigma, res.w)), ub; rtol = 1e-4)
+        @test length(res.r) == 2
+        @test expected_risk(res.r, res.w, pr) ≈ expected_risk([sd(), cvar], res.w, pr1)
+    end
+    # One measure, and one term of the caller.
+    res = optimise(MeanRisk(; r = sd(; ub = ub), obj = MaximumUtility(; l = 1e-3),
+                            opt = ph_ratio_opt(pr; ret = LogarithmicReturn())))
+    @test isa(res.r, StandardDeviation)
+    @test res.r.settings.ub == ub
+    @test sqrt(dot(res.w, pr.sigma, res.w)) <= ub * (1 + 1e-4)
+    # A frontier of the return sweeps the mean over the horizon.
+    ret = ArithmeticReturn(; settings = JuMPReturnsSettings(; lb = Frontier(; N = 3)))
+    res = optimise(MeanRisk(; r = cvar, obj = MaximumUtility(),
+                            opt = ph_ratio_opt(pr; ret = ret)))
+    @test issorted([dot(wi, pr.mu) for wi in res.w]; lt = (a, b) -> a < b - 1e-6)
+    @test maximum(wi -> dot(wi, pr.mu), res.w) > 0.9 * maximum(pr.mu)
+    # A tail with a bound, in a range of two tails of the moments.
+    tail(; k...) = ValueatRisk(; formulation = DistributionValueatRisk(),
+                               settings = RiskMeasureSettings(; k...))
+    @test PO.states_risk_bound(GenericValueatRiskRange(; loss = tail(; ub = 0.1),
+                                                       gain = tail()))
+    @test !PO.states_risk_bound(GenericValueatRiskRange(; loss = tail(), gain = tail()))
+end
+
+@testset "The parts of a prior that a measure reads" begin
+    sd, cvar = StandardDeviation(), ConditionalValueatRisk()
+    reads = PO.prior_reads
+    dvar = ValueatRisk(; formulation = DistributionValueatRisk())
+    for r in (sd, Variance(), dvar, Kurtosis(), VarianceSkewKurtosis())
+        @test reads(r) == (true, false)
+    end
+    for r in (cvar, LowOrderMoment(), MaximumDrawdown(), MeanReturn(),
+              MeanReturnRiskRatio(; r = cvar), PO.GainTail(cvar))
+        @test reads(r) == (false, true)
+    end
+    @test reads(NoRisk()) == (false, false)
+    @test reads(NonOptimisationRiskRatio(; num = [sd, cvar], den = cvar)) == (true, true)
+    @test reads(RiskTrackingRiskMeasure(; tr = WeightsTracking(; w = PH_RATIO_W), r = sd)) ==
+          (true, false)
+    @test reads(ExpectedReturn()) == (true, false)
+    @test reads(ExpectedReturnRiskRatio(; r = cvar)) == (true, true)
+    @test reads(NoReturn()) == (false, false)
+    # No horizon is the prior itself.
+    pr = ph_ratio_prior(nothing)
+    @test PO.joint_period_prior(pr, ExpectedReturnRiskRatio(; r = cvar)) === pr
+end

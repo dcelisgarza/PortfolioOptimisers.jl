@@ -684,9 +684,11 @@ function optimise_once(frc::FactorRiskContribution, rd::Option{<:ReturnsResult} 
     # `rd`. Both are unchanged when every asset is investable.
     frc, rd = investable_view(frc, rd, attrs.pr, attrs.imsk)
     frc = bind_data_benchmark(frc, rd)
+    own = frc.r
+    frc, attrs = joint_period_head(frc, attrs, rd)
     frc = ucs_risk_measure(frc, rd, attrs.pr)
     # `let` binds the values that the closure reads, so lowering boxes none of them.
-    model, retcode, sol, rr, frc_plr = let frc = frc, rd = rd
+    model, retcode, sol, rr, frc_plr = let frc = frc, rd = rd, attrs = attrs
         scale_ceiling_solve(frc.opt.kceil, one(eltype(attrs.pr.X))) do fac
             # `local`, so each solve holds its own model and the closure boxes no variable.
             local model = JuMP.Model()
@@ -724,7 +726,8 @@ function optimise_once(frc::FactorRiskContribution, rd::Option{<:ReturnsResult} 
                                                                     model = ifelse(save,
                                                                                    model,
                                                                                    nothing)),
-                                        r = factory(frc.r, attrs.pr, frc.opt.slv), rr = rr,
+                                        r = factory(joint_period_measure(own, frc.r),
+                                                    attrs.pr, frc.opt.slv), rr = rr,
                                         frc_plr = frc_plr, fb = nothing)
 end
 """

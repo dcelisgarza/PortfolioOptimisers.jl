@@ -1427,8 +1427,9 @@ A reader that computes the values of a measure, and builds no model, calls it: [
 
 # Algorithm
 
- 1. When [`holds_ucs_estimator`](@ref) is `true`, return `factory(r, pr, slv, rd)`, which fits the sets on `rd` and `pr`. With no returns data, `rd = nothing` goes down the slot as it is, as a `JuMP` head passes it. A set that reads the prior result then fits on `pr`, inside a composite measure too. A set with a `pe` of its own refuses the call. A reference optimiser of a [`VarianceFraction`](@ref) that reads the returns matrix refuses it with the text of [`no_returns_data_refusal`](@ref).
- 2. Otherwise return `factory(r, pr, slv)`.
+ 1. Take `pr` over one period with [`joint_period_prior`](@ref), when `r` reads both the moments and the scenarios of a prior with a horizon.
+ 2. When [`holds_ucs_estimator`](@ref) is `true`, return `factory(r, pr, slv, rd)`, which fits the sets on `rd` and `pr`. With no returns data, `rd = nothing` goes down the slot as it is, as a `JuMP` head passes it. A set that reads the prior result then fits on `pr`, inside a composite measure too. A set with a `pe` of its own refuses the call. A reference optimiser of a [`VarianceFraction`](@ref) that reads the returns matrix refuses it with the text of [`no_returns_data_refusal`](@ref).
+ 3. Otherwise return `factory(r, pr, slv)`.
 
 # Arguments
 
@@ -1450,6 +1451,7 @@ A reader that computes the values of a measure, and builds no model, calls it: [
 """
 function resolve_ucs_measure(r::BaseRM_VecBaseRM, pr::AbstractPriorResult, slv,
                              rd::Option{<:ReturnsResult})
+    pr = joint_period_prior(pr, r)
     return if holds_ucs_estimator(r)
         factory(r, pr, slv, rd)
     else
