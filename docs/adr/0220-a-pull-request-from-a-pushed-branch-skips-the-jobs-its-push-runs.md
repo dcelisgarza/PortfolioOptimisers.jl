@@ -200,13 +200,18 @@ ruleset.
 
 ## Amendment (2027-01-01): a release tag keeps the Docs run alone
 
-A release tag names a commit of `main`, and each push workflow ran on that commit already. Eight
-workflows ran on the tag a second time. The tag runs of v0.88.1 and v0.88.2 held eight machines, and
-`TagBot` waited for more than 80 minutes, while the next release waited for its tag. The maintainer
-ruled in the queue #3129 (#3296).
+A release tag names a commit of `main`, and eight workflows ran on the tag after they ran on the
+commit. The tag runs of v0.88.1 and v0.88.2 held eight machines, and `TagBot` waited for more than 80
+minutes, while the next release waited for its tag. The maintainer ruled in the queue #3129 (#3296).
 
-`Test.yml`, `JET.yml`, `Aqua.yml`, `Complexity.yml`, `FormatCheck.yml`, `LinkChecker.yml` and
-`Paper.yml` lose the filter `tags: ["*"]`. `Docs.yml` keeps it, because it publishes the site of the
-version. Each commit of `main` keeps its runs. This replaces the words on a tag in item 1 of the
-amendment of 2026-11-24 and in item 2 of the amendment of 2026-12-14.
-`test/test_76_gate_tooling.jl` checks that no other workflow names a tag.
+1. **The trigger.** `Test.yml`, `JET.yml`, `Aqua.yml`, `Complexity.yml`, `FormatCheck.yml`,
+   `LinkChecker.yml` and `Paper.yml` lose the filter `tags: ["*"]`. `Docs.yml` keeps it, because it
+   publishes the site of the version. This replaces the words on a tag in item 1 of the amendment of
+   2026-11-24 and in item 2 of the amendment of 2026-12-14.
+2. **Each run of `main` has a group of its own.** Five of the seven shared one concurrency group for
+   `main`. A newer push cancelled no run that had started, but it replaced a run that still waited.
+   `main` has no `JET` result for v0.68.1 for that reason, and the run of its tag gave it. The group of
+   these five holds the number of the run on `main` now, as the groups of `Test.yml` and `Aqua.yml` do.
+
+`test/test_76_gate_tooling.jl` checks that no other workflow runs on a tag, and that each gate has a
+group of its own for each run of `main`.
