@@ -537,6 +537,7 @@ The Welford mean of one asset reads only the observations of that asset, so the 
   - [`partial_fit!`](@ref)
 """
 function port_opt_view(x::SimpleExpectedReturnsState, i, args...)
+    i = label_positions(nothing, i, "asset")
     return SimpleExpectedReturnsState(x.n, x.mu[i], coverage_counts_view(x.cvg, i))
 end
 """

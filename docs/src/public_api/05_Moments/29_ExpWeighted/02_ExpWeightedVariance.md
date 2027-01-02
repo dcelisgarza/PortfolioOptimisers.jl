@@ -1,5 +1,5 @@
 ```@meta
-Description = "Exp weighted variance, public API of PortfolioOptimisers.jl: ExpWeightedVariance, var, std, partial_fit!, merge_states."
+Description = "Exp weighted variance, public API of PortfolioOptimisers.jl: ExpWeightedVariance, var, std, partial_fit!, merge_states, port_opt_view."
 ```
 
 # Exp weighted variance
@@ -24,4 +24,5 @@ var(ce::ExpWeightedVariance; kwargs...)
 std(ce::ExpWeightedVariance, state::ExpWeightedVarianceState; kwargs...)
 std(ce::ExpWeightedVariance; kwargs...)
 merge_states(a::ExpWeightedVarianceState, b::ExpWeightedVarianceState)
+port_opt_view(x::ExpWeightedVarianceState, i, args...)
 ```

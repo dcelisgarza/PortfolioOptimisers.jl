@@ -110,6 +110,7 @@ Keywords correspond to the struct's fields.
       + Under the solver-free [`BestConstantRebalancedPortfolio`](@ref), each member is a `BestConstantRebalancedPortfolio`. An `ArgumentError` is thrown otherwise.
       + No member is a precomputed result. An `ArgumentError` is thrown otherwise.
   - No field of `opt` holds a [`SeedWindow`](@ref) at any depth, see [`assert_refit_windows`](@ref). An `ArgumentError` that names the field is thrown otherwise. The rule solves the leader again on its sample at each step. The constructor checks each value that a [`TimeDependent`](@ref) schedule in a field of `opt` states. The fold checks the value of a function.
+  - No field of `opt` holds an [`Online`](@ref) at any depth, see [`assert_refit_wrappers`](@ref). An `ArgumentError` that names the field is thrown otherwise. The head holds the rows of the fit itself.
 
 ## View parameters
 
@@ -185,6 +186,7 @@ FollowTheLeader
         assert_leader_budget(opt)
         assert_leader_chain(opt, opt.fb)
         assert_refit_windows((; opt), "a `FollowTheLeader`")
+        assert_refit_wrappers((; opt), "a `FollowTheLeader`")
         return new{T1, T2, T3, T4}(sel, opt, gamma, proj)
     end
 end
@@ -971,6 +973,7 @@ function Base.copy(x::FollowTheLeadingHistoryState)
                                         copy(x.born))
 end
 function port_opt_view(x::FollowTheLeadingHistoryState, i, args...)
+    i = label_positions(nothing, i, "asset")
     return FollowTheLeadingHistoryState(x.n, map(s -> rule_state_view(s, i, args...), x.st),
                                         map(h -> renormalised_view(h, i), x.h), copy(x.p),
                                         copy(x.born))
@@ -1017,7 +1020,7 @@ The steps of the Online Update:
 
  1. Set `t` to `st.n + 1`, and `r` to the return ``\\langle \\boldsymbol{h}, \\boldsymbol{x} \\rangle`` of the allocation `h` of each live copy. `st` is the state of the rule: what the rule keeps from one update to the next, here a [`FollowTheLeadingHistoryState`](@ref).
  2. Set `phat` to `st.p .* r .^ alg.alpha`, divided by its sum.
- 3. Step every live copy with its own Online Update, which gives its Rule State and its allocation for the next period.
+ 3. Step every live copy with its own Online Update, which gives its Rule State and its allocation for the next period. [`admit_rule_state`](@ref) widens the vector of the states where a step gives a state of another type.
  4. Start a new copy at the base rule's start from the uniform portfolio, projected onto `set` in the base rule's geometry, with the start period `t + 1`.
  5. Set `p` to `(1 - 1 / (t + 1)) .* phat`, followed by the share `1 / (t + 1)` of the new copy.
  6. Under `alg.prune`, keep the copies that `expert_alive` finds alive at `t + 1`, with their entries of `p`.
@@ -1204,21 +1207,25 @@ function online_update!(alg::FollowTheLeadingHistory, st::FollowTheLeadingHistor
     r = map(h -> LinearAlgebra.dot(investable_book(h, imsk, step), xc), st.h)
     q = st.p .* r .^ alg.alpha
     phat = q ./ sum(q)
+    sts = st.st
     for k in 1:K
-        st.st[k], st.h[k] = online_update!(alg.rule, st.st[k], st.h[k], x, rows, set, step)
+        s, st.h[k] = online_update!(alg.rule, sts[k], st.h[k], x, rows, set, step)
+        sts = admit_rule_state(sts, s)
+        sts[k] = s
     end
     # The newcomer starts where the base rule starts, on the set: a constant rebalanced
     # base answers its own allocation, so the projection follows the start, not the reverse.
     hn = expert_start_allocation(alg.rule, fill(one(eltype(w)) / length(w), length(w)))
     hn = project(projection_geometry(alg.rule), set, hn, hn, nothing, step)
-    push!(st.st, rule_state_seed(alg.rule, hn, set, step))
+    s = rule_state_seed(alg.rule, hn, set, step)
+    sts = push!(admit_rule_state(sts, s), s)
     push!(st.h, hn)
     push!(st.born, t + 1)
     share = one(eltype(phat)) / (t + 1)
     p = vcat((one(share) - share) .* phat, share)
     if alg.prune
         keep = findall(b -> expert_alive(b, t + 1), st.born)
-        keepat!(st.st, keep)
+        keepat!(sts, keep)
         keepat!(st.h, keep)
         keepat!(st.born, keep)
         p = p[keep]
@@ -1232,7 +1239,7 @@ function online_update!(alg::FollowTheLeadingHistory, st::FollowTheLeadingHistor
         q .+= p[k] .* investable_book(h, imsk, step)
     end
     wn = blend_projection(alg.proj, set, q, price_adjusted_allocation(w, x), imsk, step)
-    return FollowTheLeadingHistoryState(t, st.st, st.h, p, st.born), wn
+    return FollowTheLeadingHistoryState(t, sts, st.h, p, st.born), wn
 end
 export FollowTheLeader, ShortTermLossControlPortfolio, LowDimensionEnsemblePortfolio,
        FollowTheLeadingHistory

@@ -32,7 +32,7 @@ what the `@vprop` tag emits and what a hand-written method spells.
 narrowing of every `partial_fit!` method, which is how a fold reaches its own state. This
 file measures what the state answers once it is reached.
 =#
-using Test, PortfolioOptimisers, StatsBase, InteractiveUtils
+using Test, PortfolioOptimisers, StatsBase, InteractiveUtils, StableRNGs, Statistics, Dates
 
 const po = PortfolioOptimisers
 
@@ -173,12 +173,12 @@ Hosts whose `port_opt_view` is the identity a surface declares, so no view reach
 `cache`. Each is a `@concrete` struct rather than a `@propagatable` one, and each holds its
 own family state, which a view therefore never meets. The day one of them becomes
 `@propagatable` this list reds, and its state owes `port_opt_view` -- the exact slice for the
-exponentially weighted moments, the preprocessing steps and the rolling Descriptor, and the `nothing` refusal ADR 0107
-names for the two regime families, whose regime state reads the standardised innovation of
-every asset in the universe and so has no exact slice.
+preprocessing steps and the rolling Descriptor, and the `nothing` refusal ADR 0107 names for
+the two regime families, whose regime state reads the standardised innovation of every asset
+in the universe and so has no exact slice. The exponentially weighted moments left the list
+with #3219.
 =#
-const NO_VIEW_HOSTS = (ExpWeightedExpectedReturns, ExpWeightedVariance,
-                       ExpWeightedCovariance, RegimeAdjustedExpWeightedVariance,
+const NO_VIEW_HOSTS = (RegimeAdjustedExpWeightedVariance,
                        RegimeAdjustedExpWeightedCovariance, PricesToReturns, PriceGapFill,
                        MissingDataFilter, PriceJumpFilter, RollingLogReturn,
                        ExpWeightedMean, ExpWeightedVolumeRatio, DaysToCover, GrowthRate,
@@ -198,10 +198,7 @@ host is on `NO_VIEW_HOSTS`, and for no other reason: the pairing is what the cen
 so a state whose host gains a view channel is found by the host row and by this one. A state
 that owns `port_opt_view` while it is listed has paid the exemption, and the row is deleted.
 =#
-const UNVIEWED_STATES = (po.ExpWeightedExpectedReturnsState => ExpWeightedExpectedReturns,
-                         po.ExpWeightedVarianceState => ExpWeightedVariance,
-                         po.ExpWeightedCovarianceState => ExpWeightedCovariance,
-                         po.RegimeAdjustedVarianceState =>
+const UNVIEWED_STATES = (po.RegimeAdjustedVarianceState =>
                              RegimeAdjustedExpWeightedVariance,
                          po.RegimeAdjustedCovarianceState =>
                              RegimeAdjustedExpWeightedCovariance,
@@ -279,5 +276,146 @@ const UNVIEWED_STATES = (po.ExpWeightedExpectedReturnsState => ExpWeightedExpect
             @test S in STATES
             @test host in NO_VIEW_HOSTS
         end
+    end
+end
+
+# ------------------------------------------------------------- the view at one integer
+
+#=
+Issue #3219: a view at one integer dropped the asset axis of the state, and the next step threw an
+error that named no cause. Each state reads its index through `label_positions`, so one integer is
+the range of that integer. The walk is closed: a state that a view reaches and that has no row here
+reds, so a state added later states its instance the day it is written.
+=#
+const VIEW_R = 0.02 .* randn(StableRNG(3219), 30, 4)
+const VIEW_RD = ReturnsResult(; nx = ["A", "B", "C", "D"], X = VIEW_R,
+                              ts = Date(2020, 1, 1) .+ Day.(0:29),
+                              nb = ["A", "B", "C", "D"], B = VIEW_R ./ 2)
+
+# The first state of type `S` that the tree of a folded estimator holds.
+find_state(x, S::Type) = nothing
+function find_state(x::Union{po.AbstractEstimator, po.AbstractAlgorithm, po.AbstractResult,
+                             StatsBase.CovarianceEstimator}, S::Type)
+    if x isa S
+        return x
+    end
+    for f in fieldnames(typeof(x))
+        y = find_state(getfield(x, f), S)
+        isnothing(y) || return y
+    end
+    return nothing
+end
+
+moment(est) = partial_fit!(est, VIEW_R)
+returns(est) = partial_fit!(est, VIEW_RD)
+rule(alg) = returns(OnlinePortfolioSelection(; rule = alg))
+# Each folded tree that holds the state of the row.
+const VIEWED = (po.SampleBufferState => () -> returns(EqualWeighted()),
+                po.ReturnsBufferState => () -> returns(EqualWeighted()),
+                po.SimpleExpectedReturnsState => () -> moment(SimpleExpectedReturns()),
+                po.SimpleVarianceState => () -> moment(SimpleVariance()),
+                po.CovarianceState => () -> moment(Covariance(; cvg = CoveragePolicy())),
+                po.ExpWeightedExpectedReturnsState =>
+                    () -> moment(ExpWeightedExpectedReturns()),
+                po.ExpWeightedVarianceState => () -> moment(ExpWeightedVariance()),
+                po.ExpWeightedCovarianceState => () -> moment(ExpWeightedCovariance()),
+                po.CoskewnessPartialFitState => () -> moment(Coskewness()),
+                po.CokurtosisPartialFitState => () -> moment(Cokurtosis()),
+                po.PriceLevelForecastState =>
+                    () -> moment(PriceLevelExpectedReturns(;
+                                                           stat = ExponentialMovingAverage())),
+                po.SpectralSeriationState =>
+                    () -> po.SpectralSeriationState(; coordinates = [0.1, -0.4, -0.2, 0.3],
+                                                    order = [2, 3, 1, 4]),
+                po.PriorCarryState => () -> returns(EmpiricalPrior()),
+                po.PipelineBufferState => () -> po.PipelineBufferState(; data = VIEW_RD),
+                po.OnlinePortfolioSelectionState => () -> rule(NewtonStep()),
+                po.AllocationIterateState => () -> rule(PassiveAggressiveMeanReversion()),
+                po.NewtonStepState => () -> rule(NewtonStep()),
+                po.ExpertMixtureState =>
+                    () -> rule(ExpertMixture(;
+                                             experts = [NewtonStep(),
+                                                        ExponentiatedGradient()])),
+                po.ConfidenceWeightedMeanReversionState =>
+                    () -> rule(ConfidenceWeightedMeanReversion()),
+                po.ExpectationMaximisationState => () -> rule(ExpectationMaximisation()),
+                po.CumulativeWealthState => () -> rule(TopK(; k = 2)),
+                po.MirrorDescentState => () -> rule(MAEG(; etas = [0.05, 0.1], window = 5)),
+                po.FollowTheLeadingHistoryState => () -> rule(FollowTheLeadingHistory()),
+                po.AdaptiveSubgradientState => () -> rule(AdaptiveSubgradient()),
+                po.OptimisticMirrorDescentState =>
+                    () -> rule(MirrorDescent(; predictor = LastGradient())),
+                po.ForecasterState =>
+                    () -> rule(ForecastReversion(; me = SimpleExpectedReturns())))
+
+# The values of two states, field by field. An index of another type can change the type of an array.
+function same_values(a::T, b) where {T}
+    if a isa Union{Number, AbstractString, AbstractSet, AbstractDict} ||
+       iszero(fieldcount(T))
+        return isequal(a, b)
+    end
+    return nameof(T) === nameof(typeof(b)) &&
+           all(f -> same_values(getfield(a, f), getfield(b, f)), fieldnames(T))
+end
+function same_values(a::AbstractArray, b::AbstractArray)
+    return size(a) == size(b) && all(map(same_values, a, b))
+end
+
+@testset "A view at one integer is the view at the range of that integer" begin
+    refused = (po.CrossSectionalCarryState,)
+    @testset "$(nameof(S))" for S in STATES
+        if haskey(Dict(UNVIEWED_STATES), S) || S in refused
+            continue
+        end
+        k = findfirst(p -> first(p) === S, VIEWED)
+        @test !isnothing(k)
+        st = find_state(last(VIEWED[k])(), S)
+        @test st isa S
+        ref = po.port_opt_view(st, 3:3)
+        @test same_values(po.port_opt_view(st, 3), ref)
+        @test same_values(po.port_opt_view(st, [false, false, true, false]), ref)
+        @test same_values(po.port_opt_view(st, :), po.port_opt_view(st, 1:4))
+        # `true` is an `Integer`, and it names no asset.
+        @test_throws ArgumentError po.port_opt_view(st, true)
+    end
+    @test_throws ArgumentError po.port_opt_view(po.CrossSectionalCarryState(), 3)
+    x = VIEW_R[:, 3:3]
+    for (est, read) in
+        ((SimpleExpectedReturns(), mean), (SimpleVariance(), var), (Covariance(), cov),
+         (ExpWeightedExpectedReturns(; min_obs = 5), mean),
+         (ExpWeightedVariance(; min_obs = 5), var),
+         (ExpWeightedCovariance(; min_obs = 5), cov),
+         (Coskewness(), e -> first(coskewness(e))), (Cokurtosis(), cokurtosis))
+        v = po.port_opt_view(partial_fit!(est, VIEW_R[1:20, :]), 3)
+        @test read(partial_fit!(v, x[21:30, :])) ≈ read(partial_fit!(est, x)) rtol = 1e-10
+    end
+    # The pairs of an exponentially weighted covariance split at a late listing and at a holiday.
+    G = copy(VIEW_R)
+    G[1:8, 2] .= NaN
+    G[15, 3] = NaN
+    for kw in ((;), (; centring = PreCentred()), (; pair_variance = OwnRowVariance()),
+               (; holiday = ScaleHolidayPairs())), i in ([2, 3], [1, 4], 2)
+
+        est = ExpWeightedCovariance(; min_obs = 5, kw...)
+        whole = partial_fit!(est, G[1:20, :])
+        v = partial_fit!(po.port_opt_view(whole, i), G[21:30, vcat(i)])
+        @test cov(v) ≈ cov(partial_fit!(est, G[:, vcat(i)])) rtol = 1e-10
+        # The step of the view leaves the state that it came from.
+        @test cov(whole) == cov(partial_fit!(est, G[1:20, :]))
+    end
+    one(r, i) = po.port_opt_view(r, i, 3:3)
+    for pe in (EmpiricalPrior(), HighOrderPriorEstimator())
+        v = po.port_opt_view(partial_fit!(pe, po.port_opt_view(VIEW_RD, 1:20, :)), 3)
+        pr = prior(partial_fit!(v, one(VIEW_RD, 21:30)))
+        ref = prior(pe, one(VIEW_RD, 1:30))
+        @test pr.X == ref.X
+        @test pr.mu ≈ ref.mu rtol = 1e-10
+        @test pr.sigma ≈ ref.sigma rtol = 1e-10
+    end
+    for alg in (NewtonStep(), ConstantRebalancedPortfolio(; w = [0.4, 0.3, 0.2, 0.1]),
+                ForecastReversion(; me = SimpleExpectedReturns()))
+        opt = OnlinePortfolioSelection(; rule = alg, w0 = fill(0.25, 4))
+        v = po.port_opt_view(partial_fit!(opt, po.port_opt_view(VIEW_RD, 1:20, :)), 3)
+        @test optimise(partial_fit!(v, one(VIEW_RD, 21:30))).w ≈ [1.0]
     end
 end

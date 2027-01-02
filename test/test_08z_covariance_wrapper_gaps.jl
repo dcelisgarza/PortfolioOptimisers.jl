@@ -18,7 +18,8 @@ Issue #3042: the reduce-and-expand route of a plain estimator cut the sample to 
 and some of its keywords kept each asset and each observation. The co-moments of the factors of a
 prior read the keywords of the assets. Issue #3145: a prior with `dims = 2` turned the returns and not
 the masks or `iv`. Issue #3154: a window cut a mask, `iv` or a panel by position, with no check of its
-rows.
+rows. Issue #3198: a variance series read a mask as numbers, and a wrapper passed an index window the
+rows that the series had not reached.
 =#
 using Test, PortfolioOptimisers, Statistics, LinearAlgebra, StableRNGs, StatsBase
 
@@ -441,6 +442,210 @@ end
     vs = PO.variance_series(geodesic(windowed(PLAIN)), X_OUT, nothing)
     @test all(isnan, vs[10:36, 2]) && all(isfinite, vs[37:T, 2])
     @test all(isfinite, vs[10:T, [1, 3, 4]])
+end
+
+@testset "A variance series reads a window of indices or a mask at the rows seen" begin
+    Z = reshape([1.0, 2.0, 4.0, 8.0], 4, 1)
+    # Row 3 holds one observation, which has no variance, and row 4 holds 4 and 8.
+    for window in ([3, 4], Bool[0, 0, 1, 1], BitVector([0, 0, 1, 1])),
+        ve in (WindowedVariance(; window = window), WindowedCovariance(; window = window),
+               CorrelationCovariance(; ce = WindowedCovariance(; window = window)))
+
+        vs = PO.variance_series(ve, Z)
+        # A correlation has a unit variance, where it has one.
+        @test all(isnan, vs[1:2])
+        @test vs[4] ≈ (isa(ve, CorrelationCovariance) ? 1.0 : 8.0)
+    end
+    vs = PO.variance_series(WindowedVariance(; window = Bool[1, 0, 1, 1]), Z)
+    # The variances of 1, of 1 and 4, and of 1, 4 and 8.
+    @test isnan(vs[1]) && isnan(vs[2]) && vs[3] ≈ 4.5 && vs[4] ≈ 37 / 3
+    # A window of a window: positions 2 and 3 of the last three observations.
+    ce = WindowedCovariance(; ce = WindowedCovariance(; window = [2, 3]), window = 3)
+    vs = PO.variance_series(ce, Z)
+    @test isnan(vs[1]) && isnan(vs[2]) && vs[3] ≈ 2.0 && vs[4] ≈ 8.0
+    # The location of a variance reads a window of its own, and the series names the rows with none.
+    # Row 3 is the spread of 1, 2 and 4 about 4, and row 4 that of all four about 6.
+    me = WindowedExpectedReturns(; window = [3, 4])
+    for ve in (SimpleVariance(; me = me), Covariance(; me = me)),
+        pnl in (nothing, AssetPanel(; amsk = trues(4, 1), emsk = trues(4, 1)))
+
+        vs = PO.variance_series(ve, Z, pnl)
+        @test all(isnan, vs[1:2]) && vs[3] ≈ 6.5 && vs[4] ≈ 49 / 3
+    end
+    # A given mean takes the place of that location, so each row has its fit.
+    vs = PO.variance_series(SimpleVariance(; me = me), Z; mean = zeros(1, 1))
+    @test vs[2] ≈ 5.0 && vs[3] ≈ 10.5
+    # The last row is the batch fit, with the error of a window that goes past the sample.
+    late = CorrelationCovariance(; ce = WindowedCovariance(; window = [3, 5]))
+    @test_throws BoundsError var(late, Z)
+    @test_throws BoundsError PO.variance_series(late, Z)
+    @test_throws BoundsError PO.variance_series(WindowedVariance(; window = Bool[1, 1]), Z)
+    # The rows with no observation hold `NaN`, which a `Rational` cannot.
+    R = rationalize.(Z)
+    me = WindowedExpectedReturns(; window = [2, 3])
+    @test_throws ArgumentError PO.variance_series(SimpleVariance(; me = me), R)
+    # An estimator with no such window comes back as it is, at no cost.
+    est = geodesic(windowed(EW))
+    @test PO.seen_windows(est, nothing, 3, 9) === est
+    @test PO.index_window_fields(est) === ()
+    PO.seen_windows(est, nothing, 3, 9)
+    @test iszero(@allocated PO.seen_windows(est, nothing, 3, 9))
+
+    # A location that the fit does not read leaves each row its value. `Covariance` centres at
+    # its own `me`, and gives that centre to `ce`.
+    unread = WindowedExpectedReturns(; window = [3, 4])
+    for dev in (FullDeviation(), DownsideDeviation())
+        vs = PO.variance_series(Covariance(; ce = Covariance(; me = unread),
+                                           deviation = dev), X)
+        @test same(vs, PO.variance_series(Covariance(; deviation = dev), X))
+        @test all(isfinite, vs[2, :])
+    end
+    plain = GeneralCovariance(; ce = StatsBase.SimpleCovariance(; corrected = false))
+    vs = PO.variance_series(Covariance(; ce = Covariance(; me = unread, ce = plain)), R)
+    @test vs[1:2] == [0 // 1, 1 // 4]
+    # The correlation of a rank covariance reads no location.
+    for cor in (KendallCovariance, SpearmanCovariance)
+        vs = PO.variance_series(CorrelationCovariance(;
+                                                      ce = cor(;
+                                                               ve = SimpleVariance(;
+                                                                                   me = unread))),
+                                X)
+        @test all(isone, vs[3:T, :])
+        # Its covariance takes the deviations of `ve`, which read one.
+        vs = PO.variance_series(cor(; ve = SimpleVariance(; me = unread)), X)
+        @test all(isnan, vs[1:2, :]) && all(isfinite, vs[3:T, :])
+    end
+    # A fixed centre of an S estimate is that of its start, and the start reads no `me` then.
+    start = RobustStartS(; ce = MinimumCovarianceDeterminant(; me = unread))
+    fixed = SCovariance(; me = MedianExpectedReturns(), alg = start)
+    free = SCovariance(; alg = start)
+    @test PO.seen_windows(fixed, nothing, 2, T) === fixed
+    @test isnothing(PO.seen_windows(free, nothing, 2, T))
+    @test PO.seen_windows(free, nothing, 2, T; mean = zeros(1, N)) === free
+    own = SCovariance(; me = unread)
+    @test isnothing(PO.seen_windows(own, nothing, 2, T))
+    @test PO.seen_windows(own, nothing, 2, T; mean = zeros(1, N)) === own
+    # `TylerCovariance` gives no `mean` to `ve`, which then reads its own `me`.
+    late = WindowedExpectedReturns(; window = [3, 30])
+    tyler(me) = TylerCovariance(; ve = SimpleVariance(; me = me), shr = TylerShrinkage())
+    vs = PO.variance_series(tyler(late), X; mean = zeros(1, N))
+    @test all(isnan, vs[1:2, :])
+    for (t, rows) in ((15, [3]), (40, [3, 30]))
+        me = WindowedExpectedReturns(; window = rows)
+        @test vs[t, :] ≈ vec(var(tyler(me), X[1:t, :]; mean = zeros(1, N)))
+    end
+    # An index window out of order: the inner positions 1 and 2 are observations 4 and 1, so
+    # row 3 holds observation 1 alone.
+    ce(rows) = WindowedCovariance(;
+                                  ce = Covariance(;
+                                                  me = WindowedExpectedReturns(;
+                                                                               window = rows)),
+                                  window = [4, 1, 2])
+    vs = PO.variance_series(ce([1, 2]), Z)
+    # The mean is 1 over observations 1 and 2 at row 3, and 4.5 over the three at row 4.
+    @test vs[2] ≈ vs[3] ≈ 1.0 && vs[4] ≈ sum(abs2, [8, 1, 2] .- 4.5) / 2
+    @test PO.seen_positions([4, 1, 2], 1:2) == [2, 3]
+    @test PO.seen_positions(Bool[0, 1, 1, 1], [2, 4]) == 1:2
+    # Three windows deep. The sample of the middle window is observations 5, 2, 4 and 1.
+    deep = WindowedExpectedReturns(; me = WindowedExpectedReturns(; window = [1, 3, 4]),
+                                   window = [5, 2, 4, 1])
+    seen = PO.seen_windows(deep, nothing, 4, 6)
+    @test seen.window == [2, 4, 1] && seen.me.window == [2, 3]
+    @test isnothing(PO.seen_windows(deep, nothing, 0, 6))
+
+    mask = [t in 25:45 for t in 1:T]
+    for window in (findall(mask), mask), inner in (PLAIN, EW),
+        wrap in
+        (identity, geodesic, correlation, processed, lasso, fulllasso, thresholded, blocks)
+
+        ce = wrap(WindowedCovariance(; ce = inner, window = window))
+        vs = PO.variance_series(ce, X)
+        @test same(vs, PO.variance_series(ce, X, PNL))
+        @test same(PO.variance_series(ce, turned(X); dims = 2), turned(vs))
+        @test all(isnan, vs[1:24, :])
+        for t in (30, 40, 50, T)
+            rows = filter(<=(t), 25:45)
+            ct = wrap(WindowedCovariance(; ce = inner, window = rows))
+            @test same(vs[t, :], vec(var(ct, X[1:t, :])))
+        end
+    end
+    # A gap inside the window leaves its asset out of each later row, by hand at row 40.
+    Zg = copy(X)
+    Zg[30, 2] = NaN
+    vs = PO.variance_series(WindowedCovariance(; ce = PLAIN, window = mask), Zg, PNL)
+    @test all(isnan, vs[30:T, 2])
+    @test vs[40, 1] ≈ sum(abs2, X[25:40, 1] .- sum(X[25:40, 1]) / 16) / 15
+end
+
+# Two reviews each found a composition whose series wrote a `NaN` row for a fit with a value, so
+# the test generates the compositions. The oracle is the definition of the series: row `t` is the
+# fit of the rows `1` to `t`, with each index window cut to the positions that exist at row `t`.
+# A window with no position there has no fit. A fit that does not read the window has its value,
+# so the oracle gives that fit a position past the sample, which a fit that reads it refuses.
+@testset "Each row of a variance series is the fit of that row (#3198)" begin
+    rows, held = 14, 8
+    Z = X[1:rows, 1:3]
+    V = IV[1:rows, 1:3]
+    at(rows) = WindowedExpectedReturns(; window = rows)
+    centred(rows) = SimpleVariance(; me = at(rows))
+    # The places of an index window in an estimator.
+    places = (rows -> (; ve = WindowedVariance(; window = rows)),
+              rows -> (; ve = centred(rows)), rows -> (; me = at(rows)),
+              rows -> (; ce = WindowedCovariance(; window = rows)),
+              rows -> (; ce = Covariance(; me = at(rows))))
+    leaves = (KendallCovariance, LowerTailDependenceCovariance, MutualInformationCovariance,
+              GerberCovariance, SmythBrobyCovariance, Covariance)
+    # Each wrapper, with the number of rows that it gives to its inner estimator.
+    windows = ce -> WindowedCovariance(; ce = ce, window = held)
+    wraps = ((identity, rows), (windows, held),
+             (ce -> PortfolioOptimisersCovariance(; ce = ce), rows),
+             (ce -> Covariance(; ce = ce), rows),
+             (ce -> GeneralCovariance(; ce = ce), rows),
+             (ce -> GeodesicShrinkageCovariance(; ce = ce), rows),
+             (ce -> ThresholdedCovariance(; ce = ce), rows),
+             (ce -> windows(PortfolioOptimisersCovariance(; ce = ce)), held))
+    readers = (identity, ce -> CorrelationCovariance(; ce = ce),
+               ce -> ImpliedVolatility(; ce = ce, ppy = 252,
+                                       predictor = ImpliedVolatilityPremium()))
+    takes(leaf, slots) = all(k -> hasfield(leaf, k), keys(slots))
+    kws(est, t) = isa(est, ImpliedVolatility) ? (; iv = V[1:t, :], ivpa = 1.1) : (;)
+    value(est, t) = vec(var(est, Z[1:t, :]; kws(est, t)...))
+    function expected(build, n, window, t)
+        seen = filter(<=(min(t, n)), window)
+        return try
+            value(build(isempty(seen) ? [min(t, n) + 1] : seen), t)
+        catch e
+            isa(e, BoundsError) ? fill(NaN, 3) : rethrow()
+        end
+    end
+    wrong = String[]
+    checked = 0
+    for leaf in leaves, place in places, (wrap, n) in wraps, read in readers
+        takes(leaf, place([1])) || continue
+        build = rows -> read(wrap(leaf(; place(rows)...)))
+        window = [n - 4, n - 2]
+        est = build(window)
+        vs = PO.variance_series(est, Z; kws(est, rows)...)
+        checked += 1
+        if !all(t -> same(vs[t, :], expected(build, n, window, t)), 1:rows)
+            push!(wrong, string(typeof(est)))
+        end
+    end
+    @test isempty(wrong)
+    @test checked == 360
+    # A mean estimator over another one fits it also at the `mean` of a caller.
+    build = rows -> Covariance(;
+                               ce = SmythBrobyCovariance(;
+                                                         me = ExcessExpectedReturns(;
+                                                                                    me = at(rows))))
+    vs = PO.variance_series(build([10, 12]), Z)
+    @test all(t -> same(vs[t, :], expected(build, rows, [10, 12], t)), 1:rows)
+    # The regression of a predictor fits short blocks of rows, and a window in it counts the
+    # rows of one block, so no row of the series cuts it.
+    block = ImpliedVolatilityRegression(; ve = WindowedVariance(; window = [3, 4]),
+                                        window = 5)
+    est = ImpliedVolatility(; ce = PLAIN, ppy = 252, predictor = block)
+    @test PO.seen_windows(est, nothing, 2, T) === est
 end
 
 @testset "A mask that excludes no cell gives the bits of no mask" begin

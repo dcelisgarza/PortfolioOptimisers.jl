@@ -145,18 +145,16 @@ Measured under #667, by building each estimator and taking a `port_opt_view` of 
     `CustomValueExpectedReturns{<:VecNum}`, declares its axis with a `port_opt_view` method, and
     the three shapes are pinned one by one at the end of this testset. A leaf whose asset axis
     depends on a type parameter is the one case this census cannot read off the default instance.
-  - The five exponentially weighted and regime-adjusted estimators carry `cache`, bound to
-    `Option{<:AbstractPartialFitState}`. Its arrays ARE one entry per asset, and slicing them
-    would still change no answer: no consumer reads the cache, which is the exemption ADR 0106
-    grants and the reason ADR 0105 hides the field. `mean`, `var` and `cov` rebuild from the
-    sample they are handed, measured equal to the same verb on an estimator carrying no cache.
+  - The two regime-adjusted estimators carry `cache`, bound to
+    `Option{<:AbstractPartialFitState}`. Its arrays ARE one entry per asset, but the regime of
+    the state is one number that the fit takes over every asset, so no slice of the state is the
+    state of fewer assets (ADR 0107). The methods with a sample read no cache. The exponentially
+    weighted estimators have no such number, and a view of each one slices its state (#3219).
 
 A name added here must carry its own reason, and a leaf with a genuine per-asset field belongs in
 a `port_opt_view` method instead -- `CustomValueExpectedReturns{<:VecNum}` is the worked example.
 =#
 const VIEW_IDENTITY_ALLOWED = Set([:MedianExpectedReturns, :CustomValueExpectedReturns,
-                                   :ExpWeightedExpectedReturns, :ExpWeightedVariance,
-                                   :ExpWeightedCovariance,
                                    :RegimeAdjustedExpWeightedVariance,
                                    :RegimeAdjustedExpWeightedCovariance])
 
@@ -174,7 +172,7 @@ const VIEW_IDENTITY_ALLOWED = Set([:MedianExpectedReturns, :CustomValueExpectedR
     end
 
     # The census is worthless if it walked nothing, and the identity is the common case.
-    @test length(takers) >= 5
+    @test length(takers) >= 4
 
     # A leaf that takes the identity and is not accounted for.
     unexplained = sort(collect(setdiff(takers, VIEW_IDENTITY_ALLOWED)))

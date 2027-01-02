@@ -12,6 +12,8 @@ blend_member_view(p::Pipeline, i, X::MatNum)
 pipeline_member_view
 fold_blend
 member_schedule_error
+read_out_blend
+read_out_owner
 read_out_blend_members
 read_out_blend_member
 returns_result(bl::Blend)

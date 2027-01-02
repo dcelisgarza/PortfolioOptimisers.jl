@@ -5,6 +5,9 @@ A `SeedWindow` in a part of an `OnlinePortfolioSelection` that the head fits aga
 The rule keeps the window of the first fit, and a new fit has no first fit to remember. So the
 window rolled with each row, with no message. The constructor of the part refuses it by name. A
 forecaster that folds keeps it, which `test_42e_blend_online.jl` measures against the batch pass.
+
+The same parts refuse an `Online` (#3094). The head holds the rows, so the wrapper got no buffer, and
+the first step that fitted the part raised a `MethodError` that named no cause.
 =#
 @testset "A seed window in a part that the head fits again (#3164)" begin
     using Test, PortfolioOptimisers, StableRNGs, Dates
@@ -152,6 +155,59 @@ forecaster that folds keeps it, which `test_42e_blend_online.jl` measures agains
             (IndexWalkForward(20, 10; expand_train = true), OnlineIndexWalkForward(20, 10))
             @test occursin("a `FollowTheLeader` holds a `SeedWindow` at `opt.opt.pe.me.rule`",
                            message(() -> cross_val_predict(head, rd, cv)))
+        end
+    end
+
+    @testset "An `Online` in the same parts (#3094)" begin
+        plain = EmpiricalPrior()
+        sets = UniverseSets(; dict = Dict("nx" => ["A", "B", "C"]))
+        views = LinearConstraintEstimator(; val = ["A == 0.001"])
+        bl(pe) = BlackLittermanPrior(; pe = pe, sets = sets, views = views)
+        high(pe) = HighOrderPriorEstimator(; pe = pe)
+        inner(pe) = EmpiricalPrior(; me = PriorExpectedReturns(; pe = high(pe)))
+        pool(pe) = OpinionPoolingPrior(; pes = [EntropyPoolingPrior(; pe = inner(pe))])
+        # The constructor `f` takes the prior, and names the wrapper at `path`.
+        function unwrapped(f, holder, path)
+            f(plain)
+            @test_throws ArgumentError f(Online(plain))
+            return occursin("$holder holds an `Online` at `$path`",
+                            message(() -> f(Online(plain))))
+        end
+        set(pe; kw...) = ProgrammeAllocationSet(; slv = slv, pe = pe, kw...)
+        ub = RiskMeasureSettings(; ub = 0.1)
+        ucs(pe; kw...) = UncertaintySetVariance(; ucs = NormalUncertaintySet(; pe = bl(pe)),
+                                                kw...)
+        for (f, holder) in ((pe -> RiskLoss(; pe = pe), "a `RiskLoss`"),
+                            (set, "a `ProgrammeAllocationSet`"))
+            @test unwrapped(f ∘ bl, holder, "pe.pe")
+            @test unwrapped(f ∘ high, holder, "pe.pe")
+            # The fit reaches a prior in a vector, which no warm-up does.
+            @test unwrapped(f ∘ pool, holder, "pe.pes[1].pe.me.pe.pe")
+            @test unwrapped(f ∘ high ∘ inner, holder, "pe.pe.me.pe.pe")
+        end
+        @test unwrapped(pe -> RiskLoss(; r = [Variance(), ucs(pe)]), "a `RiskLoss`",
+                        "r[2].ucs.pe.pe")
+        @test unwrapped(pe -> set(plain; r = [ucs(pe; settings = ub)]),
+                        "a `ProgrammeAllocationSet`", "r[1].ucs.pe.pe")
+        @test unwrapped(ftl, "a `FollowTheLeader`", "opt.opt.pe")
+        @test unwrapped(ftl ∘ high, "a `FollowTheLeader`", "opt.opt.pe.pe")
+        @test unwrapped(pe -> ftl(TimeDependent([plain, high(pe)])), "a `FollowTheLeader`",
+                        "opt.opt.pe.val[2].pe")
+        @test unwrapped(pe -> ftl(TimeDependent(Returns(pe))), "a `FollowTheLeader`",
+                        "opt.opt.pe.val")
+        # The forecaster of a rule reads the same walk.
+        @test occursin("holds an `Online` at `pe.pes[1].pe.me.pe.pe`",
+                       message(() -> ForecastTracking(;
+                                                      me = PriorExpectedReturns(;
+                                                                                pe = pool(Online(plain))))))
+        # A weight finaliser resolves its wrapper, and an Online Scheme holds no rows.
+        wf = JuMPWeightFinaliser(; slv = slv, pe = Online(plain))
+        @test wf.pe isa Online
+        @test PO.refit_wrapper_path(OnlineIndexWalkForward(20, 10)) === nothing
+        for slots in ((; r = Variance(), pe = high(plain)),
+                      (; pe = plain, cbe = PO.ConstraintBlock(), r = nothing, ret = nothing))
+            @test Base.infer_return_type(PO.refit_wrapper_path, Tuple{typeof(slots)}) ===
+                  Nothing
         end
     end
 end

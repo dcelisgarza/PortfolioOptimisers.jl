@@ -238,7 +238,7 @@ function reduces_each_window(ce::CorrelationCovariance)
 end
 function covers_an_asset(ce::CorrelationCovariance, X::MatNum, pnl::Option{<:AssetPanel};
                          kwargs...)
-    return covers_an_asset(library_covariance_estimator(ce.ce), X, pnl; kwargs...)
+    return fits_a_correlation(library_covariance_estimator(ce.ce), X, pnl; kwargs...)
 end
 function fold_mask_keywords(ce::CorrelationCovariance, amsk, emsk)
     return fold_mask_keywords(ce.ce, amsk, emsk)

@@ -12,6 +12,7 @@ PortfolioOptimisers.is_time_dependent(alg::PortfolioOptimisers.AbstractOnlinePor
 PortfolioOptimisers.step_schedule_fields
 PortfolioOptimisers.resolve_slot_schedules
 PortfolioOptimisers.rule_state_view
+PortfolioOptimisers.admit_rule_state
 PortfolioOptimisers.price_adjusted_allocation
 PortfolioOptimisers.project_start
 PortfolioOptimisers.OnlinePortfolioSelectionState
@@ -20,4 +21,6 @@ PortfolioOptimisers.renormalised_view
 PortfolioOptimisers.statistic_before_rate
 PortfolioOptimisers.statistic_after_step
 PortfolioOptimisers.assert_refit_windows
+PortfolioOptimisers.refit_wrapper_path
+PortfolioOptimisers.assert_refit_wrappers
 ```

@@ -191,7 +191,8 @@ const CENSUS_EXEMPT = Dict{Symbol, String}(
                                            :wrapper_series_row => "a step of panel_series_row for a wrapper",
                                            :expanding_panel_series => "a step of variance_series: each row through panel_series_row",
                                            :fits_a_variance => "a step of wrapper_series_row, through covers_an_asset",
-                                           :windowed_probe => "a step of covers_an_asset and fits_a_variance on a windowed estimator",
+                                           :fits_a_correlation => "a step of covers_an_asset on an estimator that takes a correlation, through coverage_keyword_flags",
+                                           :windowed_probe => "a step of covers_an_asset, fits_a_variance and fits_a_correlation on a windowed estimator",
                                            :block_diagonal! => "a step of cov on a BlockDiagonalCovariance, whose case is below",
                                            :block_frame => "a step of cov on a BlockDiagonalCovariance",
                                            :implied_volatility_panel_moment => "a step of cov on an ImpliedVolatility, whose case is below",
@@ -259,6 +260,10 @@ const CENSUS_EXEMPT = Dict{Symbol, String}(
                                            :fixed_centre_rows_message => "the row limit of a fit at a given centre: passes the panel to fit_rows_message or leaf_rows_message",
                                            :s_fit_message => "a step of the row limit of an SCovariance: passes the panel to leaf_rows_message and s_start_rows_message",
                                            :s_start_rows_message => "the row limit of the start of an S estimate: passes the panel to fit_rows_message or fixed_centre_rows_message",
+                                           # The warning of a forecast rule whose window never holds enough rows (#3095).
+                                           :warn_short_window => "logs a warning and gives no value: passes the panel to short_full_window",
+                                           :short_full_window => "a step of warn_short_window: the walk of the fields of a forecaster",
+                                           :window_stays_short => "a step of short_full_window: passes the panel to fit_rows_message",
                                            # The fallback of an online reader (#2501): the caller fits the window in `f`.
                                            :covered_window_fit => "reads coverage_flags after a raise of the fit of the caller, whose consumer the caller is",
                                            # An export of every stored cell. FeatureDistance reads the stack of feature_matrix

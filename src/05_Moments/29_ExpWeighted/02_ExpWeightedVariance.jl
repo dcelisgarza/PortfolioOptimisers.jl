@@ -33,6 +33,18 @@ Keywords correspond to the struct's fields. The default `min_obs` is the half-li
   - $(val_dict[:decay])
   - $(val_dict[:min_obs])
 
+## Propagated parameters
+
+[`factory`](@ref) passes its arguments on to this `@fprop` field:
+
+  - `cache`: Carried unchanged through [`factory`](@ref).
+
+## View parameters
+
+[`port_opt_view`](@ref) takes the view of this `@vprop` field at the selected indices:
+
+  - `cache`: Sliced to the selected assets through [`port_opt_view`](@ref).
+
 # Mathematical definition
 
 Let ``x_{i, k}`` be the ``k``-th valid return of asset ``i`` since its last reset, ``k = 1, \\ldots, n_i``. Under [`EstimatedCentring`](@ref), the default, the location is the exponentially weighted mean of the returns, divided by the sum of its weights. The deviation of a return is taken from the location of the returns before it, and its square is divided by its exact factor, because the location is itself an estimate,
@@ -100,7 +112,7 @@ julia> pe.ve.window
   - [`scenario_fill`](@ref)
   - [`EmpiricalPrior`](@ref)
 """
-@concrete struct ExpWeightedVariance <: AbstractVarianceEstimator
+@propagatable @concrete struct ExpWeightedVariance <: AbstractVarianceEstimator
     """
     $(field_dict[:decay])
     """
@@ -116,7 +128,7 @@ julia> pe.ve.window
     """
     $(field_dict[:ew_cache])
     """
-    cache
+    @fprop @vprop cache
     function ExpWeightedVariance(decay::Number, min_obs::Int_Warmup,
                                  centring::AbstractCentring,
                                  cache::Option{<:AbstractPartialFitState})
@@ -835,6 +847,34 @@ It is the `copy` method of the [`AbstractPartialFitState`](@ref) interface, whic
 function Base.copy(x::ExpWeightedVarianceState)
     return ExpWeightedVarianceState(copy(x.variance), copy(x.location), copy(x.obs_count),
                                     copy(x.active))
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Slices an [`ExpWeightedVarianceState`](@ref) to the selected assets.
+
+The recursion of one asset reads the returns of that asset alone. The slice of the state is the state of the sliced universe, entry for entry. The slice copies by index and does not use a `view`. With a `view`, a later [`partial_fit!`](@ref) on the viewed estimator writes into the arrays of the original estimator.
+
+# Arguments
+
+  - `x`: The state to slice.
+  - `i`: The index or the indices of the assets to keep.
+  - `args...`: More positional arguments, which the method ignores.
+
+# Returns
+
+  - `state::ExpWeightedVarianceState`: The state of the same sample over the selected assets.
+
+# Related
+
+  - [`ExpWeightedVarianceState`](@ref)
+  - [`port_opt_view`](@ref)
+  - [`partial_fit!`](@ref)
+"""
+function port_opt_view(x::ExpWeightedVarianceState, i, args...)
+    i = label_positions(nothing, i, "asset")
+    return ExpWeightedVarianceState(x.variance[i], x.location[i], x.obs_count[i],
+                                    x.active[i])
 end
 
 # An exponentially weighted recursion folds in every configuration (see
