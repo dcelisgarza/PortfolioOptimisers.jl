@@ -2335,6 +2335,20 @@ end
             # The cost is a constant, or a multiple of the variable that scales the budget.
             @test (isa(k, VariableRef) ? coefficient(e, k) : constant(e)) ≈ sale[1]
         end
+        # A factor prior writes `NaN` in the `X` of an asset that it does not cover.
+        prf = prior(FactorPrior(), rdf)
+        @test all(isnan, prf.X[end, left]) && all(isfinite, prf.original_X[end, left])
+        a = optimise(head(linear(); pe = prf))
+        @test a.jr.jor.trading == left
+        @test a.w ≈ optimise(head(linear(); pe = FactorPrior()), rdf).w rtol = 1e-6
+        # A distance reader refuses asset 2, which has no variance, after the prior kept it.
+        Xr = copy(Xg)
+        Xr[:, 2] .= 0.0
+        ple = SemiDefinitePhylogenyEstimator(; pl = NetworkEstimator())
+        jor = po.resolve_jump_optimiser(JuMPOptimiser(; slv = slv, bgt = linear(),
+                                                      ple = ple),
+                                        ReturnsResult(; nx = nx, X = Xr))
+        @test jor.imsk == [1, 0, 1, 0] && jor.trading == left
         # Asset 1 is delisted. Its position is a column of another asset in the reduced prior.
         Xd = copy(X)
         Xd[end, 1] = NaN

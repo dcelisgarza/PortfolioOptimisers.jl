@@ -95,7 +95,7 @@ A cost budget pays for the sale of a held asset that leaves the Investable Mask,
 # Algorithm
 
  1. Take the active mask of the [`AssetPanel`](@ref) of `rd` as the listing, or `nothing` when `rd` states none.
- 2. Take the returns matrix of `rd`, or `pr.X` when `rd` is `nothing` or holds no matrix.
+ 2. Take the returns matrix of `rd`, or `pr.original_X` when `rd` is `nothing` or holds no matrix. The `X` of a factor prior is `NaN` at each asset that the prior does not cover, and `original_X` holds the returns that it received.
  3. Find the assets off the mask that trade at the last observation with [`trading_assets`](@ref).
 
 # Arguments
@@ -118,7 +118,9 @@ A cost budget pays for the sale of a held asset that leaves the Investable Mask,
 function investable_index(imsk::BitVector, rd::Option{<:ReturnsResult},
                           pr::AbstractPriorResult)
     listing = isnothing(rd) || isnothing(rd.pnl) ? nothing : rd.pnl.amsk
-    X = something(returns_matrix(rd), pr.X)
+    # A factor prior writes `NaN` in the `X` of an asset that it does not cover, so the
+    # returns that it received answer whether the asset trades.
+    X = something(returns_matrix(rd), pr.original_X)
     return InvestableIndex(imsk, trading_assets(listing, X, findall(!, imsk)))
 end
 """

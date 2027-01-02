@@ -212,9 +212,10 @@ function jump_optimiser_from_attributes(opt::JuMPOptimiser, attrs::ResolvedJuMPO
     # already holds (both `NearOptimalCentring` heads do), because a reverse hand list is the
     # same drop the comment above records — only pointing the other way.
     rename = (; pr = :pe, cbr = :cbe)
-    # `imsk` and `trading` have no field on the optimiser: they are the Investable Mask of the
-    # reduction, and the assets off it that still trade. A sub-problem built from this optimiser reads an
-    # already-reduced prior, so it derives no mask of its own and needs none carried in.
+    # `imsk` and `trading` have no field on the optimiser: they are the Investable Mask of
+    # the reduction, and the assets off it that still trade. A sub-problem built from this
+    # optimiser reads an already-reduced prior, so it derives no mask of its own and needs
+    # none carried in.
     af = filter(!in((:imsk, :trading)), fieldnames(ResolvedJuMPOptimiser))
     vals = map(af) do f
         return if f === :cbr
