@@ -966,6 +966,10 @@ const RULED_NOTHING_PAIRS = Dict{Tuple{Symbol, Symbol}, Tuple{String, String}}(#
                                                                                 :descriptor_field_values) =>
                                                                                    ("keep (b)",
                                                                                     "$POLICY: the `Nothing` arm derives the net returns from `cc`, `X`, `lag`, `kept` and `g0`, which the callee does not take, and `descriptor_field_values(rd, nothing)` gives `abs.(rd.X)`, another answer (#2093)"),
+                                                                               (:cross_sectional_fold_all_factors,
+                                                                                :with_fit_memory) =>
+                                                                                   ("keep (b)",
+                                                                                    "$POLICY: with no constrained Factor Family the `Nothing` arm folds the factor returns, which it builds from `csr`, `lv`, `cb` and `seed`. The callee takes none of them (#3260)"),
                                                                                (:windowed_inner,
                                                                                 :factory) =>
                                                                                    ("keep (b)",

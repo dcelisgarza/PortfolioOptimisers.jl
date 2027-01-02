@@ -612,7 +612,7 @@ function cross_sectional_rebase_state(pe::CrossSectionalFactorPrior,
                                        fcb = fcb,
                                        Z = reduce_exposures(factor_basis_slice(fcb, z),
                                                             st.Ms[:, :, z]), csr = csr,
-                                       lv1 = marks.lv1, lv = marks.lv, pe = pe.pe))
+                                       lv1 = marks.lv1, lv = marks.lv, pe = st.pe))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -803,7 +803,7 @@ end
 
 Folds the factor returns of every fitted observation into the factor prior of the carry fold of a Cross-Sectional Factor Prior.
 
-With a constrained Factor Family, the factor prior reads each observation on the zero-sum condition of the latest one, as [`latest_condition_returns`](@ref) states. A step moves that condition, so it moves every row of the sample, and a state of the factor prior would hold rows of a past condition. So the carry fold keeps no such state. It returns the factor prior as the caller configured it, and the call with no data folds it over the whole sample.
+With a constrained Factor Family, the factor prior reads each observation on the zero-sum condition of the latest one, as [`latest_condition_returns`](@ref) states. A step moves that condition, and with it every row of the sample. A state of the factor prior then holds rows of a past condition, so the carry fold keeps none. It returns the factor prior with no fold, and the call with no data folds it over the whole sample. [`with_fit_memory`](@ref) gives the factor prior its memories first. The call with no data then computes each bias factor of a regime statistic once in the stream.
 
 # Arguments
 
@@ -835,7 +835,7 @@ end
 function cross_sectional_fold_all_factors(pe::CrossSectionalFactorPrior,
                                           ::FactorFamilyBasis, ::CrossSectionalRegression,
                                           ::AbstractVector{Bool}, ::Any, ::Integer)
-    return pe.pe
+    return with_fit_memory(pe.pe)
 end
 """
     cross_sectional_step_factors(pe::CrossSectionalFactorPrior, st::CrossSectionalCarryState,
@@ -848,7 +848,7 @@ Folds the factor returns of a step into the factor prior of the carry fold of a 
 
 The factor prior folds the factor returns of the factors that are not empty. A step that marks no other factor folds the factor returns of its new observations into the folded prior. A step where a factor comes alive adds a column to the factor returns. The default factor covariance is not separable by column, so the function folds the factor prior again over every fitted factor return, with a return of zero for the new factor at each observation before the step. That fold reads every fitted observation, so its cost grows with the stream, and it happens at most once for each factor. The factor prior reads the factor returns under the Unfitted Return Mask of `pe`, with [`unfitted_factor_returns`](@ref). So the new factor has a gap at each fitted observation before the step, as in the batch fit, where no asset loads on it there. A step that marks no other factor reads the mark of its new observations alone, so it copies no row of the history.
 
-With a constrained Factor Family the step folds nothing into the factor prior, as [`cross_sectional_fold_all_factors`](@ref) states.
+With a constrained Factor Family the step folds nothing, and returns the factor prior of `st` with its memories, as [`cross_sectional_fold_all_factors`](@ref) states.
 
 # Arguments
 
@@ -893,9 +893,9 @@ function cross_sectional_step_factors(pe::CrossSectionalFactorPrior,
                                         cross_sectional_fold_factor_returns(fi, lv, cb))
 end
 function cross_sectional_step_factors(pe::CrossSectionalFactorPrior,
-                                      ::CrossSectionalCarryState, ::FactorFamilyBasis,
+                                      st::CrossSectionalCarryState, ::FactorFamilyBasis,
                                       ::CrossSectionalRegression, ::AbstractVector{Bool})
-    return pe.pe
+    return st.pe
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

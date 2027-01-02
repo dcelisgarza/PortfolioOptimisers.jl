@@ -66,8 +66,9 @@ function prior(pe::CrossSectionalFactorPrior, st::CrossSectionalCarryState;
     s = cross_sectional_prior_sample(pe, ca, (; csr = csr, fr = fr, bwr = bwr), lv)
     f = live_factor_returns(s)
     # Every row of the sample moves with the latest zero-sum condition, so a prior with a
-    # constrained family folds its factor prior here, over the whole sample.
-    fpe = isnothing(s.cs) ? st.pe : cross_sectional_refold_factors(pe.pe, f, st.seed)
+    # constrained family folds its factor prior here, over the whole sample. The factor prior
+    # of the state holds the constants of the earlier answers.
+    fpe = isnothing(s.cs) ? st.pe : cross_sectional_refold_factors(st.pe, f, st.seed)
     pr = cross_sectional_factor_prior(fpe, f; strict = strict, fill_labels = s.labels)
     f_pr = cross_sectional_factor_moments(pr, pe.f_mp, s; kwargs...)
     # The histories hold every observation after the warm-up, the last `Tf` of the

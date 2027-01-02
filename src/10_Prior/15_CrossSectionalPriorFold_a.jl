@@ -149,7 +149,7 @@ Keywords correspond to the struct's fields, and every field but `buf` and `tip` 
     """
     ve1
     """
-    The factor prior `pe` of the prior, folded over the factor returns, or the factor prior as it is when it does not fold.
+    The factor prior `pe` of the prior, folded over the factor returns, or the factor prior as it is when it does not fold. Under a constrained Factor Family it has no fold, and it holds the memories of [`with_fit_memory`](@ref). Each answer folds it over the whole sample.
     """
     pe
     """

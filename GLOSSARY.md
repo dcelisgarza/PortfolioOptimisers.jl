@@ -37,6 +37,10 @@ The Partial Fit States of the two members of an `EmpiricalPrior` from before its
 The record that a member of an `EmpiricalPrior` owns its arrays. A step writes over the arrays of a Spare State, and the estimator that held them before can still be in the hands of the caller. The step ends the lease of that estimator before its first write. Each later use of the prior then throws an `ArgumentError`: the call with no data, a step, `copy_states`, `partial_fit`, `merge_states` and a **Resume**. An estimator from one step ago keeps its lease. ADR 0107, amendment of 2026-12-24, #3086.
 *Avoid*: Lock, Ownership flag. A lease stops no write, and it ends when a later step takes the arrays.
 
+**Fit Memory**
+The constants that the fits of one estimator object share, in its field `memory`. A constant depends on the parameters of the estimator and not on the observations, such as the bias factors of a regime statistic. An outer fit that fits an estimator again many times gives it a memory with `with_fit_memory`, and the later fits then compute no constant again. The answer is the same to the bit. The carry fold of a constrained Factor Family is such an outer fit, see **Carry Fold**. It is not a Partial Fit State, because a fit with no memory gives the same answer (#3260).
+*Avoid*: Global cache. A memory belongs to one estimator object, and no other estimator reads it.
+
 **State Merge**
 The combination of two Partial Fit States, fitted on disjoint blocks of observations, into the state of the concatenated block. The verb is `merge_states`. The merge is a sum, not an overwrite in which the right operand wins. That is why the verb is not `Base.merge`. The merge makes an incremental fit parallel and associative. A sample split into any set of disjoint blocks gives the state of the whole sample, in whatever order the fit folds the blocks. A family whose state is not a sufficient statistic for its own block refuses the merge and names the reason. Its route is a sequential fit instead.
 

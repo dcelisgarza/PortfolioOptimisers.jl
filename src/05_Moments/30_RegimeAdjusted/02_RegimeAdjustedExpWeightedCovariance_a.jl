@@ -641,14 +641,15 @@ $(DocStringExtensions.FIELDS)
         debias::Option{<:AbstractRegimeDebias}                = ExactDebias(),
         holiday::Option{<:AbstractHolidayPairRule}            = nothing,
         pair_variance::AbstractPairVarianceRule               = SharedRowVariance(),
-        cache::Option{<:AbstractPartialFitState}              = nothing
+        cache::Option{<:AbstractPartialFitState}              = nothing,
+        memory::Option{<:FitMemory}                           = nothing
     ) -> RegimeAdjustedExpWeightedCovariance
 
     RegimeAdjustedExpWeightedCovariance(decay, cor_decay, min_obs, hac_lags, hac_vol,
                                         cor_vol, regime_method, regime_decay,
                                         regime_min_obs, regime_target, regime_mult_bounds,
                                         min_val, centring, debias, holiday, pair_variance,
-                                        cache)
+                                        cache, memory)
 
 Keywords correspond to the struct's fields. The default `min_obs` is the half-life of `decay`. Where `cor_decay` is not `nothing`, it is the half-life of the slower of the two decays. The default `regime_min_obs` is one half of the half-life of `decay`. [`HalfLifeWarmup`](@ref) states the rule and its rounding. The half-life of the default `regime_decay` is also one half of the half-life of `decay`, by the rule [`ScaledHalfLifeDecay`](@ref).
 
@@ -763,6 +764,10 @@ true
     Running state of an incremental fit, or `nothing` before the first call to [`partial_fit!`](@ref). It is the one Result this estimator holds, and its type bound is the enforcement of that exception. [`Statistics.cov(ce::RegimeAdjustedExpWeightedCovariance)`](@ref) reads it, and a fit over a matrix ignores it.
     """
     cache
+    """
+    $(field_dict[:fit_memory])
+    """
+    memory
     function RegimeAdjustedExpWeightedCovariance(decay::Number, cor_decay::Option{<:Number},
                                                  min_obs::Int_Warmup,
                                                  hac_lags::Option{<:Integer},
@@ -779,7 +784,8 @@ true
                                                  debias::Option{<:AbstractRegimeDebias},
                                                  holiday::Option{<:AbstractHolidayPairRule},
                                                  pair_variance::AbstractPairVarianceRule,
-                                                 cache::Option{<:AbstractPartialFitState})
+                                                 cache::Option{<:AbstractPartialFitState},
+                                                 memory::Option{<:FitMemory})
         assert_unit_interval(decay, :decay)
         if !isnothing(cor_decay)
             assert_unit_interval(cor_decay, :cor_decay)
@@ -802,23 +808,11 @@ true
                    typeof(hac_vol), typeof(cor_vol), typeof(regime_method),
                    typeof(regime_decay), typeof(regime_min_obs), typeof(regime_target),
                    typeof(regime_mult_bounds), typeof(min_val), typeof(centring),
-                   typeof(debias), typeof(holiday), typeof(pair_variance), typeof(cache)}(decay,
-                                                                                          cor_decay,
-                                                                                          min_obs,
-                                                                                          hac_lags,
-                                                                                          hac_vol,
-                                                                                          cor_vol,
-                                                                                          regime_method,
-                                                                                          regime_decay,
-                                                                                          regime_min_obs,
-                                                                                          regime_target,
-                                                                                          regime_mult_bounds,
-                                                                                          min_val,
-                                                                                          centring,
-                                                                                          debias,
-                                                                                          holiday,
-                                                                                          pair_variance,
-                                                                                          cache)
+                   typeof(debias), typeof(holiday), typeof(pair_variance), typeof(cache),
+                   typeof(memory)}(decay, cor_decay, min_obs, hac_lags, hac_vol, cor_vol,
+                                   regime_method, regime_decay, regime_min_obs,
+                                   regime_target, regime_mult_bounds, min_val, centring,
+                                   debias, holiday, pair_variance, cache, memory)
     end
 end
 # The pair bound reads `Tuple{Number, Number}` for the reason that the keyword constructor of
@@ -843,12 +837,14 @@ function RegimeAdjustedExpWeightedCovariance(; decay::Number = exp2(-inv(40.0)),
                                              debias::Option{<:AbstractRegimeDebias} = ExactDebias(),
                                              holiday::Option{<:AbstractHolidayPairRule} = nothing,
                                              pair_variance::AbstractPairVarianceRule = SharedRowVariance(),
-                                             cache::Option{<:AbstractPartialFitState} = nothing)::RegimeAdjustedExpWeightedCovariance
+                                             cache::Option{<:AbstractPartialFitState} = nothing,
+                                             memory::Option{<:FitMemory} = nothing)::RegimeAdjustedExpWeightedCovariance
     return RegimeAdjustedExpWeightedCovariance(decay, cor_decay, min_obs, hac_lags, hac_vol,
                                                cor_vol, regime_method, regime_decay,
                                                regime_min_obs, regime_target,
                                                regime_mult_bounds, min_val, centring,
-                                               debias, holiday, pair_variance, cache)
+                                               debias, holiday, pair_variance, cache,
+                                               memory)
 end
 """
     warmup_decays(decay::Number, cor_decay::Nothing) -> Tuple{Number}
@@ -1930,7 +1926,8 @@ function regime_adjusted_covariance_pass!(f, ce::RegimeAdjustedExpWeightedCovari
                                       centring_lag_records(ce.centring, ce.hac_lags,
                                                            overlap), Ref(0),
                                       regime_moment_state(ce, Tf, N),
-                                      regime_gap_state(ce, Tf))
+                                      regime_gap_state(ce.regime_method, ce.regime_target,
+                                                       Tf))
     else
         @argcheck(size(state.covariance, 1) == N,
                   DimensionMismatch("the state holds $(size(state.covariance, 1)) assets, and `X` holds $N"))
@@ -1942,6 +1939,7 @@ function regime_adjusted_covariance_pass!(f, ce::RegimeAdjustedExpWeightedCovari
         cache = process_observation!(cache, ce, Xi, emi, ami)
         f(i, cache)
     end
+    record_constants!(ce.memory, regime_bias_key(ce), cache.bias)
 
     return cache
 end

@@ -993,12 +993,18 @@ Makes the empty table of bias factors for a new state of a regime-adjusted varia
   - [`RegimeAdjustedVarianceState`](@ref)
 """
 function regime_bias_state(ce::RegimeAdjustedExpWeightedVariance, ::Type{T}) where {T}
-    return debiases(ce.debias) && !isnothing(ce.regime_method) ? T[] : nothing
+    return if debiases(ce.debias) && !isnothing(ce.regime_method)
+        recall_constants(ce.memory, regime_bias_key(ce), T[])
+    else
+        nothing
+    end
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
 
-Makes the empty store of bias factors for a new state of a regime-adjusted covariance estimator.
+Makes the store of bias factors for a new state of a regime-adjusted covariance estimator.
+
+The store is empty, or the copy that [`recall_constants`](@ref) gives when the [`FitMemory`](@ref) of the estimator holds the factors of an earlier fit.
 
 The regime target names the store with [`regime_bias_store`](@ref): the store of a
 [`DiagonalTarget`](@ref) holds the moments of one term of [`RegimeTermMoments`](@ref), a triple
@@ -1027,8 +1033,46 @@ function regime_bias_state(ce::RegimeAdjustedExpWeightedCovariance, ::Type{T}) w
         return nothing
     end
 
-    return regime_bias_store(ce.regime_target,
-                             has_separate_cor_decay(ce) ? ce.cor_decay : ce.decay, T)
+    store = regime_bias_store(ce.regime_target,
+                              has_separate_cor_decay(ce) ? ce.cor_decay : ce.decay, T)
+    return recall_constants(ce.memory, regime_bias_key(ce), store)
+end
+"""
+    regime_bias_key(ce::RegimeAdjustedExpWeightedVariance) -> Tuple
+    regime_bias_key(ce::RegimeAdjustedExpWeightedCovariance) -> Tuple
+
+Gives the parameters of a regime-adjusted estimator that its bias factors depend on.
+
+The factors depend on no return. The count of observations and the count of assets are the positions in the store, and not in the key.
+
+# Arguments
+
+  - `ce`: The estimator.
+
+# Returns
+
+  - `key::Tuple`: The decays, the regime method, the regime target of the covariance, the centring and the debias rule.
+
+# Related
+
+  - [`regime_bias_state`](@ref)
+  - [`recall_constants`](@ref)
+  - [`record_constants!`](@ref)
+"""
+function regime_bias_key(ce::RegimeAdjustedExpWeightedVariance)
+    return (ce.decay, ce.regime_method, ce.centring, ce.debias)
+end
+function regime_bias_key(ce::RegimeAdjustedExpWeightedCovariance)
+    return (ce.decay, ce.cor_decay, ce.regime_method, ce.regime_target, ce.centring,
+            ce.debias)
+end
+function with_fit_memory(ce::Union{RegimeAdjustedExpWeightedVariance,
+                                   RegimeAdjustedExpWeightedCovariance})
+    return if isnothing(ce.regime_method) || !debiases(ce.debias) || !isnothing(ce.memory)
+        ce
+    else
+        rebuild_struct(ce, (; memory = FitMemory()))
+    end
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

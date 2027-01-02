@@ -26,6 +26,12 @@ The values are the move of the covariance of the assets, as a share of its norm,
 
 **A factor prior that does not read gaps.** A plain `pe`, such as `EmpiricalPrior()`, states no moment for a member with a gap. The assets of that member then have no moment, for each choice of the dropped member, and the other assets keep theirs. Before, the same gap could take the moments of the dropped member too, or of no member. Give a `pe` that reads gaps, such as the default, or write `ufmask = UnmaskedUnfittedReturn()`.
 
-**The carry fold.** With a constrained family, `partial_fit!` folds no factor return into `pe`, and `prior` with no data folds `pe` over every carried observation. A step costs less than before, and the cost of an answer grows with the stream, also under `FoldOnly()`.
+**The carry fold.** With a constrained family, `partial_fit!` folds no factor return into `pe`, and `prior` with no data folds `pe` over every carried observation. A step costs less than before, and the cost of an answer grows with the stream, also under `FoldOnly()`. The state keeps the bias factors of the regime statistic, so only the first answer of a stream computes them.
+
+**An earlier state.** An estimator that a later `partial_fit!` started from, two or more steps ago, answers and steps again when the prior constrains a family. Before, and with no constrained family, it raises an `ArgumentError`.
+
+**A horizon.** A `pe` with a `horizon` gives one prior for each choice of the dropped member too, under each `horizon_lift`. The condition holds over one period, so the projection reads the moments over one period.
+
+**The fields of the two regime estimators.** `RegimeAdjustedExpWeightedCovariance` and `RegimeAdjustedExpWeightedVariance` have a last field `memory`, with the default `nothing`. A call with every argument by position gives one more value.
 
 **The regime multiplier after a missing return.** A `RegimeAdjustedExpWeightedCovariance` with `regime_target = MahalanobisTarget()` counted one direction too many when one column of its sample is an exact combination of the others and the sample has a missing return. The multiplier was then too small, about `1 / n` of the variance for `n` columns. Now it counts the directions of the returns. A sample with no missing return, or with no such combination, gives the same results.

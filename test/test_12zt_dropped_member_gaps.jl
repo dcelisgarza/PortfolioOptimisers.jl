@@ -339,6 +339,66 @@ end
         end
     end
 
+    @testset "The carry fold keeps the bias factors of the regime step" begin
+        memory(pe) = pe.ce.memory
+        bias(pe) = last(@atomic memory(pe).record)
+        sets = UniverseSets(; dict = Dict("nx" => string.(1:4)))
+        vw = LinearConstraintEstimator(; val = ["3 == 0.001"])
+        nested = EntropyPoolingPrior(; pe = default_pe, sets = sets, mu_views = vw)
+        rd = gap_data(holidays)
+        for (pe, inner) in ((default_pe, identity), (nested, x -> x.pe))
+            q = partial_fit!(est(nothing; pe = pe), rows(rd, 1:60))
+            @test isnothing((@atomic memory(inner(q.cache.pe)).record))
+            o = prior(q)
+            nodes = bias(inner(q.cache.pe)).nodes
+            @test !isempty(nodes)
+            q2 = partial_fit(q, rows(rd, 61:61))
+            @test memory(inner(q2.cache.pe)) !== memory(inner(q.cache.pe))
+            q = partial_fit!(q, rows(rd, 61:61))
+            p = prior(q)
+            # The next answer reads the nodes of the answer before it, and equals the batch fit.
+            held = bias(inner(q.cache.pe)).nodes
+            @test keys(held) == keys(nodes)
+            @test all(k -> held[k].ratio == nodes[k].ratio, keys(nodes))
+            b = prior(est(nothing; pe = pe), rows(rd, 1:61))
+            @test p.sigma == b.sigma && p.mu == b.mu && prior(q2).sigma == b.sigma
+            # The estimator of the caller holds no memory.
+            @test isnothing(memory(inner(pe)))
+        end
+        # A prior with no bias factor comes back as it is, and so does a schedule.
+        @test PO.with_fit_memory(ew) === ew
+        td = TimeDependent([default_pe])
+        @test PO.with_fit_memory(td) === td
+        v = [ew, ew]
+        @test PO.with_fit_memory(v) === v
+        @test !isnothing(memory(PO.with_fit_memory([ew, default_pe])[2]))
+        # A memory answers for the parameters that made it alone, and for one element type.
+        ce = PO.with_fit_memory(default_pe).ce
+        @test PO.with_fit_memory(ce) === ce
+        X = randn(StableRNG(3), 150, 3)
+        bare = PO.rebuild_struct(ce, (; memory = nothing))
+        @test cov(ce, X) == cov(bare, X) == cov(ce, X)
+        slow = PO.rebuild_struct(ce, (; decay = 0.99))
+        @test slow.memory === ce.memory
+        @test cov(slow, X) == cov(PO.rebuild_struct(slow, (; memory = nothing)), X)
+        @test cov(ce, Float32.(X)) == cov(bare, Float32.(X))
+        for target in (DiagonalTarget(), PortfolioTarget()), cd in (nothing, 0.97)
+            c = RegimeAdjustedExpWeightedCovariance(; regime_target = target,
+                                                    cor_decay = cd)
+            k = PO.with_fit_memory(c)
+            # The first fit makes the tables at their shortest length, and the third one reads
+            # them for a shorter sample than the second.
+            for r in (1:80, 1:150, 1:90)
+                @test cov(k, X[r, :]) == cov(c, X[r, :])
+            end
+        end
+        ve = PO.with_fit_memory(RegimeAdjustedExpWeightedVariance())
+        @test var(ve, X) == var(ve, X) == var(RegimeAdjustedExpWeightedVariance(), X)
+        @test !isempty(last(@atomic ve.memory.record))
+        off = RegimeAdjustedExpWeightedCovariance(; debias = nothing)
+        @test PO.with_fit_memory(off) === off
+    end
+
     @testset "The refit and the matrix processing read the mask" begin
         rd = gap_data(holidays)
         seen = SeenFamilySample(Ref(zeros(0, 0)))

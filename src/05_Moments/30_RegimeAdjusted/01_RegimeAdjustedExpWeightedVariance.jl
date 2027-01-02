@@ -586,12 +586,13 @@ $(DocStringExtensions.FIELDS)
         min_val::Number           = 1e-12,
         centring::AbstractCentring = EstimatedCentring(),
         debias::Option{<:AbstractRegimeDebias} = ExactDebias(),
-        cache::Option{<:AbstractPartialFitState} = nothing
+        cache::Option{<:AbstractPartialFitState} = nothing,
+        memory::Option{<:FitMemory} = nothing
     ) -> RegimeAdjustedExpWeightedVariance
 
     RegimeAdjustedExpWeightedVariance(decay, min_obs, hac_lags, regime_method,
                                       regime_decay, regime_min_obs, regime_mult_bounds, min_val,
-                                      centring, debias, cache)
+                                      centring, debias, cache, memory)
 
 Keywords correspond to the struct's fields. The default `min_obs` is the half-life of `decay`, and the default `regime_min_obs` is one half of it. [`HalfLifeWarmup`](@ref) states the rule and its rounding. The half-life of the default `regime_decay` is also one half of the half-life of `decay`, by the rule [`ScaledHalfLifeDecay`](@ref).
 
@@ -683,6 +684,10 @@ julia> ce.regime_min_obs(ce.decay)
     Running state of an incremental fit, or `nothing` before the first call to [`partial_fit!`](@ref). It is the one Result this estimator holds, and its type bound is the enforcement of that exception. [`Statistics.var(ce::RegimeAdjustedExpWeightedVariance)`](@ref) reads it, and a fit over a matrix ignores it.
     """
     cache
+    """
+    $(field_dict[:fit_memory])
+    """
+    memory
     function RegimeAdjustedExpWeightedVariance(decay::Number, min_obs::Int_Warmup,
                                                hac_lags::Option{<:Integer},
                                                regime_method::Option{<:AbstractRegimeAdjustedMethod},
@@ -692,7 +697,8 @@ julia> ce.regime_min_obs(ce.decay)
                                                                                   Number}},
                                                min_val::Number, centring::AbstractCentring,
                                                debias::Option{<:AbstractRegimeDebias},
-                                               cache::Option{<:AbstractPartialFitState})
+                                               cache::Option{<:AbstractPartialFitState},
+                                               memory::Option{<:FitMemory})
         assert_unit_interval(decay, :decay)
         assert_unit_interval(resolve_value(regime_decay, decay)::Number, :regime_decay)
         assert_regime_debias(regime_method, debias, :RegimeAdjustedExpWeightedVariance)
@@ -710,17 +716,10 @@ julia> ce.regime_min_obs(ce.decay)
         end
         return new{typeof(decay), typeof(min_obs), typeof(hac_lags), typeof(regime_method),
                    typeof(regime_decay), typeof(regime_min_obs), typeof(regime_mult_bounds),
-                   typeof(min_val), typeof(centring), typeof(debias), typeof(cache)}(decay,
-                                                                                     min_obs,
-                                                                                     hac_lags,
-                                                                                     regime_method,
-                                                                                     regime_decay,
-                                                                                     regime_min_obs,
-                                                                                     regime_mult_bounds,
-                                                                                     min_val,
-                                                                                     centring,
-                                                                                     debias,
-                                                                                     cache)
+                   typeof(min_val), typeof(centring), typeof(debias), typeof(cache),
+                   typeof(memory)}(decay, min_obs, hac_lags, regime_method, regime_decay,
+                                   regime_min_obs, regime_mult_bounds, min_val, centring,
+                                   debias, cache, memory)
     end
 end
 # `Tuple` is covariant, so `Tuple{Number, Number}` admits every pair of numbers. A form with a
@@ -740,11 +739,12 @@ function RegimeAdjustedExpWeightedVariance(; decay::Number = exp2(-inv(40.0)),
                                            min_val::Number = 1e-12,
                                            centring::AbstractCentring = EstimatedCentring(),
                                            debias::Option{<:AbstractRegimeDebias} = ExactDebias(),
-                                           cache::Option{<:AbstractPartialFitState} = nothing)::RegimeAdjustedExpWeightedVariance
+                                           cache::Option{<:AbstractPartialFitState} = nothing,
+                                           memory::Option{<:FitMemory} = nothing)::RegimeAdjustedExpWeightedVariance
     return RegimeAdjustedExpWeightedVariance(decay, min_obs, hac_lags, regime_method,
                                              regime_decay, regime_min_obs,
                                              regime_mult_bounds, min_val, centring, debias,
-                                             cache)
+                                             cache, memory)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -1574,6 +1574,7 @@ function regime_adjusted_variance_pass!(f, ce::RegimeAdjustedExpWeightedVariance
         cache = process_observation!(cache, ce, Xi, emi, ami)
         f(i, cache)
     end
+    record_constants!(ce.memory, regime_bias_key(ce), cache.bias)
 
     return cache
 end
