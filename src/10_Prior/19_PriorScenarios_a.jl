@@ -1075,7 +1075,7 @@ The fit and the call with no data of the carry fold reach it through [`cross_sec
 
  1. Take the ready factors of `f_pr` with [`ready_factor_mask`](@ref) and the determined assets with [`determined_asset_mask`](@ref). When no asset is determined, warn and return the `NaN` estimate with [`cross_sectional_no_asset_prior`](@ref).
  2. [`calibration_rows_message`](@ref) can give a cause: the Spanned Shrinkage of `pe` needs more observations than the fit holds. Under [`BodnarOkhrinParolya`](@ref), it also needs a factor covariance of rank two or more, or of rank one when the spanned part is zero. Then warn and return the `NaN` estimate with [`cross_sectional_no_asset_prior`](@ref). Otherwise, resolve the Spanned Shrinkage `lambda` and the Orthogonal Forecast Scale `c` with [`cross_sectional_calibration`](@ref), against the factor moments and the block `csfm`. The slots read the one-period image of `f_pr` from [`one_period_factor_moments`](@ref).
- 3. Write `b = c ap`, the Return Forecast Result and the resolved `lambda` and `c` onto the block with [`cross_sectional_forecast_block`](@ref), giving `rr`. Blend the spanned part into the mean of the estimated factors with [`cross_sectional_forecast_mu`](@ref) under the resolved `lambda`, and keep the mean of the observed factors, giving `f_mu`. The factor moments of this step are over the period that `pe.horizon_lift` states, and [`lift_residual`](@ref) puts the spanned part on that scale.
+ 3. Write `b = c ap`, the Return Forecast Result and the resolved `lambda` and `c` onto the block with [`cross_sectional_forecast_block`](@ref), giving `rr`. Blend the spanned part into the mean of the estimated factors with [`cross_sectional_forecast_mu`](@ref) under the resolved `lambda`, and keep the mean of the observed factors, giving `f_mu`. The factor moments of this step come from [`lift_factor_moments`](@ref), over the period that `pe.horizon_lift` states, and [`lift_residual`](@ref) puts the spanned part on that scale.
  4. Expand the blended factor moments onto the raw factor axis with [`cross_sectional_expand`](@ref), with the basis of the block.
  5. Take the investable assets `idx` with [`cross_sectional_investable`](@ref), from the active assets `am` of the latest observation, the latest idiosyncratic variances of `csfm.vs`, and the assets that the ready factors of the blended mean determine. When `idx` is empty, warn and return the `NaN` estimate with [`cross_sectional_no_asset_prior`](@ref).
  6. Lift the reduced factor distribution onto the assets with [`cross_sectional_lift`](@ref), and add `b` to the expected return it answers. Take the sum and the covariance to the horizon of `f_pr` with [`cross_sectional_compounded_lift`](@ref). A factor or idiosyncratic block can have no square root, and a moment can have no value at the horizon. When a step raises a [`SingularFitError`](@ref), warn and return the `NaN` estimate with [`cross_sectional_no_asset_prior`](@ref).
@@ -1130,11 +1130,12 @@ function cross_sectional_moment_prior(pe::CrossSectionalFactorPrior,
     # factor moments. The lift reads the moments over the period of `horizon_lift` (#3249).
     hl, horizon = pe.horizon_lift, f_pr.horizon
     kh = horizon_exponent(hl, horizon)
-    # The lift compounds what it reads, so it takes the root of the covariance over the
-    # horizon, and not the covariance over one period that a posterior states.
     f_pr1, f_prl = try
         one_period_factor_moments(f_pr, horizon),
-        one_period_factor_moments(rebuild_struct(f_pr, (; one_period_sigma = nothing)), kh)
+        lift_factor_moments(hl, horizon,
+                            latest_cross_section(csfm.fcb, csfm.M,
+                                                 view(csfm.bw, size(csfm.bw, 1), :)), f_pr,
+                            T)
     catch err
         return cross_sectional_no_asset_prior(err, @log_id(), f_pr, Xs, oX)
     end

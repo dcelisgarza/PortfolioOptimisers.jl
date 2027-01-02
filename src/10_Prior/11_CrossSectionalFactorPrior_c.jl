@@ -655,6 +655,63 @@ function projected_covariance(fp::FamilyProjection, sigma::MatNum,
     return Matrix(LinearAlgebra.Symmetric(support_product(fp.B, S, fp.B)))
 end
 """
+    lift_factor_moments(hl::AbstractHorizonLift, horizon::Option{<:Number},
+                        cs::Option{<:LatestCrossSection}, f_pr::FactorPriorMoments,
+                        T::Integer) -> FactorPriorMoments
+    lift_factor_moments(hl::ScaledHorizonLift, horizon::Number, cs::LatestCrossSection,
+                        f_pr::FactorPriorMoments, T::Integer) -> FactorPriorMoments
+
+Return the factor moments that the lift of a Cross-Sectional Factor Prior reads, on the reduced axis.
+
+[`CompoundedHorizonLift`](@ref) reads the moments over one period, and it compounds the moments of the assets. [`ScaledHorizonLift`](@ref) reads the moments over the horizon. Without a constrained Factor Family, these are the moments of `f_pr`.
+
+Under a family, the members hold the zero-sum condition over one period, and their compounded returns do not. The compounded moments of the reduced axis thus depend on the member that the prior drops. The second method compounds the moments of each raw factor, and projects them onto the condition, which gives one answer. When another factor is the sum of the members, as a market is, this projection moves no asset moment. The assets then have the moments that the raw exposures give on the compounded raw moments. With no such factor, the weighted mean of the compounded members leaves the model, as [`family_projection`](@ref) states.
+
+# Algorithm
+
+ 1. In the first method, take the one-period image of `f_pr` at the exponent of [`horizon_exponent`](@ref). Leave out the one-period covariance that a posterior states, because the lift compounds what it reads.
+ 2. In the second method, take the one-period image of `f_pr`, and expand it onto the raw axis.
+ 3. Compound the raw moments to the horizon with [`stated_compounded_moments`](@ref).
+ 4. Project the mean and the covariance with [`family_projection`](@ref), which leaves the members of `f_pr.un` out.
+
+# Arguments
+
+  - `hl`: The horizon lift of the prior.
+  - `horizon`: The horizon of `f_pr`, or `nothing`.
+  - `cs`: The latest cross-section, or `nothing` without a constrained Factor Family.
+  - `f_pr`: The factor moments on the reduced axis.
+  - `T`: The count of the fitted observations.
+
+# Returns
+
+  - `f_pr::FactorPriorMoments`: The moments that the lift reads.
+
+# Related
+
+  - [`factor_axis_moments`](@ref)
+  - [`one_period_factor_moments`](@ref)
+  - [`cross_sectional_moment_prior`](@ref)
+"""
+function lift_factor_moments(hl::AbstractHorizonLift, horizon::Option{<:Number},
+                             ::Option{<:LatestCrossSection}, f_pr::FactorPriorMoments,
+                             ::Integer)::FactorPriorMoments
+    return one_period_factor_moments(rebuild_struct(f_pr, (; one_period_sigma = nothing)),
+                                     horizon_exponent(hl, horizon))
+end
+function lift_factor_moments(::ScaledHorizonLift, horizon::Number, cs::LatestCrossSection,
+                             f_pr::FactorPriorMoments, T::Integer)::FactorPriorMoments
+    f_pr1 = lift_factor_moments(CompoundedHorizonLift(), horizon, cs, f_pr, T)
+    ex = cross_sectional_expand(cs.fcb, 1:T, f_pr1.mu, f_pr1.sigma)
+    mu, sigma = stated_compounded_moments(ex.mu, ex.sigma, horizon)
+    un = something(f_pr.un, UnpricedMembers(falses(length(mu)), falses(length(mu))))
+    fq, fp = family_projection(cs, un.mu), family_projection(cs, un.sigma)
+    A = fp.B * fp.Q
+    return rebuild_struct(f_pr,
+                          (; mu = support_product(fq.B * fq.Q, mu),
+                           sigma = Matrix(LinearAlgebra.Symmetric(support_product(A, sigma,
+                                                                                  A)))))
+end
+"""
     unpriced_loadings(un::Nothing, wmu::Bool, L::MatNum, M::MatNum) -> MatNum
     unpriced_loadings(un::UnpricedMembers, wmu::Bool, L::MatNum, M::MatNum) -> MatNum
 

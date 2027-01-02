@@ -30,6 +30,7 @@ PortfolioOptimisers.factor_axis_moments
 PortfolioOptimisers.projected_covariance
 PortfolioOptimisers.family_projection
 PortfolioOptimisers.family_directions!
+PortfolioOptimisers.lift_factor_moments
 PortfolioOptimisers.unpriced_loadings
 PortfolioOptimisers.unpriced_moments
 ```

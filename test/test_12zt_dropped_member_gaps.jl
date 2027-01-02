@@ -170,6 +170,69 @@ end
         end
     end
 
+    @testset "A horizon gives one prior" begin
+        # The condition holds over one period, and the compounded returns do not hold it.
+        rd = gap_data(holidays)
+        at(h) = EmpiricalPrior(; me = ew.me, ce = ew.ce, horizon = h)
+        fit(d, h, hl) = prior(est(d; pe = at(h), horizon_lift = hl, lambda = 1.0), rd)
+        one = fit(nothing, nothing, CompoundedHorizonLift())
+        rr = one.rr
+        # With no horizon, the two lifts are one.
+        @test same_prior(fit(nothing, nothing, ScaledHorizonLift()), one; rtol = 0)
+        # By hand: with a horizon, `pe` fits the log returns, and a horizon of one states its
+        # moments of one period. They go onto the latest condition: the weighted mean of the
+        # members leaves each of them and enters the market.
+        raw = prior(at(1), PO.cross_sectional_prior_sample(est(nothing), rr).f)
+        c = [0; PO.zero_sum_weights(rr.fcb)[end, 2:4]]
+        P = LinearAlgebra.I + [1, -1, -1, -1] * transpose(c) / sum(c)
+        m, S = P * raw.mu, P * raw.sigma * transpose(P)
+        (; M, esigma) = rr
+        for h in (21, 252)
+            ps = [fit(d, h, CompoundedHorizonLift()) for d in drops]
+            qs = [fit(d, h, ScaledHorizonLift()) for d in drops]
+            for k in eachindex(drops)
+                @test ps[k].horizon == qs[k].horizon == h
+                @test same_prior(ps[k], ps[1]) && same_prior(qs[k], qs[1])
+            end
+            # The exact lift compounds the moments of the assets over one period.
+            mu, sigma = PO.compounded_moments(M * m,
+                                              M * S * M' + LinearAlgebra.Diagonal(esigma),
+                                              h)
+            @test ps[1].mu ≈ mu rtol = 1e-10
+            @test ps[1].sigma ≈ sigma rtol = 1e-10
+            # The scaled lift compounds the moments of the raw factors, and adds the
+            # residual variances `h` times.
+            fm, fS = PO.compounded_moments(m, S, h)
+            @test qs[1].mu ≈ M * fm rtol = 1e-10
+            @test qs[1].sigma ≈ M * fS * M' + h * LinearAlgebra.Diagonal(esigma) rtol = 1e-10
+            # The published factor moments give those of the assets.
+            @test qs[1].sigma ≈
+                  M * qs[1].f_pr.sigma * M' + h * LinearAlgebra.Diagonal(esigma) rtol = 1e-10
+            @test LinearAlgebra.isposdef(qs[1].sigma)
+            # The carry fold and the members with no moment follow the same rule.
+            q = partial_fit!(est(nothing; pe = at(h), horizon_lift = ScaledHorizonLift(),
+                                 lambda = 1.0), rows(rd, 1:60))
+            @test same_prior(prior(partial_fit!(q, rows(rd, 61:T))), qs[1])
+            plain = [prior(est(d; pe = EmpiricalPrior(; horizon = h),
+                               horizon_lift = ScaledHorizonLift()), rd) for d in drops]
+            @test all(p -> same_prior(p, plain[1]), plain)
+            @test findall(isfinite, plain[1].mu) == findall(==("Software"), industry)
+        end
+        # With no market, the mean of the family is no combination of the other factors. The
+        # lifts still give one prior, and the published factor moments give its covariance.
+        alone(d, hl) = prior(CrossSectionalFactorPrior(; factors = factors[2:2],
+                                                       families = ["industry" => d],
+                                                       min_assets = 4, pe = at(21),
+                                                       horizon_lift = hl, lambda = 1.0), rd)
+        for hl in (CompoundedHorizonLift(), ScaledHorizonLift())
+            qs = [alone(d, hl) for d in drops]
+            @test all(q -> same_prior(q, qs[1]), qs)
+        end
+        q = alone(nothing, ScaledHorizonLift())
+        @test q.sigma ≈
+              q.rr.M * q.f_pr.sigma * q.rr.M' + 21 * LinearAlgebra.Diagonal(q.rr.esigma) rtol = 1e-10
+    end
+
     @testset "With no gap and constant ratios, a linear factor prior keeps its moments" begin
         # The reduced axis reads the same returns, so the moments of `pe` over it are those of
         # the prior.
