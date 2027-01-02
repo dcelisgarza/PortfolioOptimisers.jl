@@ -34,6 +34,7 @@ mean and `mu`. The oracle forecasts the local returns, and so does the prior.
 =#
 using Statistics, Clarabel
 include(joinpath(@__DIR__, "parity_harness.jl"))
+include(joinpath(@__DIR__, "parity_grid.jl"))
 
 function ccy_asset(name)
     return Matrix(CSV.read(testdata("CrossSectionalFactorPriorCurrency$(name).csv.gz"),
@@ -53,8 +54,11 @@ end
                                                             (("Plain", nothing),
                                                              ("Family",
                                                               ["industry" => nothing]))
-        pr = prior(CrossSectionalFactorPrior(; lambda = 1, factors = factors,
-                                             families = fam, pe = EmpiricalPrior()), fx.rd)
+        fpe = EmpiricalPrior()
+        pr = oracle_moments(fpe,
+                            prior(CrossSectionalFactorPrior(; lambda = 1, factors = factors,
+                                                            families = fam, pe = fpe),
+                                  fx.rd))
         F = ccy_asset("$(nm)FactorReturns")
         @test size(pr.f_pr.X) == size(F) == (119, 8)
         # Measured cell by cell, Plain and Family: maxrel 9.5e-13 and 3.2e-13 (factor
@@ -81,9 +85,10 @@ end
                                                                       ["industry" =>
                                                                            nothing]))
         # The defaults, with the oracle's raw regime statistic (#1428).
-        pr = prior(CrossSectionalFactorPrior(; lambda = 1, factors = factors,
-                                             families = fam, pe = PARITY_PE,
-                                             ve = PARITY_VE), fx.rd)
+        pr = oracle_moments(PARITY_PE,
+                            prior(CrossSectionalFactorPrior(; lambda = 1, factors = factors,
+                                                            families = fam, pe = PARITY_PE,
+                                                            ve = PARITY_VE), fx.rd))
         # Measured cell by cell, Plain and Family: maxrel 9.9e-15 and 2.3e-14 (factor mean),
         # 6.1e-15 and 2.5e-14 (factor covariance), 1.1e-13 and 1.4e-14 (`mu`), 6.8e-16 and
         # 1.1e-15 (idiosyncratic variance). The files of an older oracle gave 7.4e-15 to
@@ -253,16 +258,13 @@ end
 
     @testset "A factor prior of the live factors, placed on the whole factor axis" begin
         f = [0.01 0.0 0.02; -0.02 0.0 0.01; 0.03 0.0 -0.01; 0.0 0.0 0.02]
-        fm = PO.cross_sectional_factor_moments(EmpiricalPrior(), MatrixProcessing(), f,
-                                               BitVector([true, false, true]))
+        s = PO.FactorPriorSample(f, BitVector([true, false, true]), nothing, nothing)
+        fm = PO.cross_sectional_factor_moments(EmpiricalPrior(), MatrixProcessing(), s)
         ref = prior(EmpiricalPrior(), f[:, [1, 3]])
         @test fm.mu == [ref.mu[1], 0.0, ref.mu[2]]
         @test fm.sigma[[1, 3], [1, 3]] == ref.sigma
         @test all(iszero, fm.sigma[2, :]) && all(iszero, fm.sigma[:, 2])
         @test fm.X[:, [1, 3]] == ref.X && all(iszero, fm.X[:, 2])
-        @test_throws DimensionMismatch PO.cross_sectional_factor_moments(EmpiricalPrior(),
-                                                                         MatrixProcessing(),
-                                                                         f, trues(2))
     end
 
     @testset "A NestedClustered over the industry factors fits every cluster (#1372)" begin

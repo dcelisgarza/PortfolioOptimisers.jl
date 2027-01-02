@@ -511,7 +511,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Folds a move of the dropped member of a Factor Family into the state of the carry fold of a Cross-Sectional Factor Prior, before the step fits its new observations.
 
-A move runs no regression again over the observations of full rank. The raw factor returns of such an observation do not depend on the dropped member, as [`cross_sectional_move_basis`](@ref) states, so the factor returns under the new members are the columns of the raw factor returns that the new basis keeps. [`cross_sectional_move_solve`](@ref) solves each rank-deficient observation again in the new basis: an observation with an Unseen Member under [`SolvedUnseenMember`](@ref), or one with a dependent factor set. The residuals, the regression weights, the idiosyncratic variance, the standardised idiosyncratic returns and the Return Forecast rows do not depend on the dropped member either, so the state keeps them. The factor prior folds again over the new factor returns, because the default factor covariance is not separable by column: its regime multiplier reads every column. That fold reads every fitted observation, so its cost grows with the stream, and so does the test of the rank of [`cross_sectional_move_solve`](@ref). [`cross_sectional_move_marks`](@ref) gives the marks of the Empty Factors.
+A move runs no regression again over the observations of full rank. The raw factor returns of such an observation do not depend on the dropped member, as [`cross_sectional_move_basis`](@ref) states, so the factor returns under the new members are the columns of the raw factor returns that the new basis keeps. [`cross_sectional_move_solve`](@ref) solves each rank-deficient observation again in the new basis: an observation with an Unseen Member under [`SolvedUnseenMember`](@ref), or one with a dependent factor set. The residuals, the regression weights, the idiosyncratic variance, the standardised idiosyncratic returns and the Return Forecast rows do not depend on the dropped member either, so the state keeps them. The factor prior of a constrained family holds no state, because its sample moves with the latest zero-sum condition at every step. The test of the rank of [`cross_sectional_move_solve`](@ref) reads every fitted observation, so its cost grows with the stream. [`cross_sectional_move_marks`](@ref) gives the marks of the Empty Factors.
 
 The state equals the state of [`cross_sectional_fold_refit`](@ref) under the new members to rounding, on each fitted observation whose design has full rank on its columns that are not zero, and on each observation that the fold solves again. Under a [`CrossSectionalTargetRegression`](@ref) of a [`GeneralisedLinearModel`](@ref), the fit is iterative, and the two states agree to rounding when the two bases stop at the same iterate. `GLM` stops when the change in the deviance falls below `max(rtol * deviance, atol)`, with `rtol = 1e-6` and `atol = 1e-6` by default, and the `kwargs` of the target set them. A tolerance near the rounding of the deviance lets rounding stop the two bases one iteration apart at an observation, and the states then differ by that iteration there.
 
@@ -522,7 +522,7 @@ The state equals the state of [`cross_sectional_fold_refit`](@ref) under the new
  3. Expand the factor returns of the fitted observations onto the raw axis with [`cross_sectional_expand`](@ref), and keep the columns of the new basis.
  4. Mark the Empty Factors with [`cross_sectional_move_marks`](@ref).
  5. Solve the observations whose answer depends on the basis again, with [`cross_sectional_move_solve`](@ref).
- 6. Fold the factor prior over the factor returns of [`cross_sectional_fold_factor_returns`](@ref) with [`cross_sectional_refold_factors`](@ref).
+ 6. Carry the factor prior with no state, as [`cross_sectional_fold_all_factors`](@ref) states.
  7. Reduce the exposures of the last `lag` observations in the new basis, which the regression of the new observations reads.
 
 # Arguments
@@ -601,27 +601,18 @@ function cross_sectional_rebase_state(pe::CrossSectionalFactorPrior,
     d = axes(f, 1)
     uf = cross_sectional_unfitted(pe.unseen, factor_basis_slice(fcb, d), st.Ms[:, :, d],
                                   st.W)
-    cb = cross_sectional_observed_block(st.obs, 1:Tf, r,
-                                        buffer_fit_count(st.buf) - size(st.Ms, 3))
-    fo = cross_sectional_fold_factor_returns(unfitted_factor_returns(pe.ufmask, uf, f),
-                                             marks.lv, cb)
     # A move solves an observation again on the same span, so its residuals and its count stay.
     (; eps, n, edof, b, h1) = st.csr
+    csr = CrossSectionalRegression(; f = f, eps = eps, n = n, edof = edof, b = b, h1 = h1,
+                                   dc = cross_sectional_bit_mask(dc), uf = uf)
     return cross_sectional_carry_with(st,
                                       (;
                                        families = cross_sectional_dropped_names(pe.families,
                                                                                 fcb, st.nf),
                                        fcb = fcb,
                                        Z = reduce_exposures(factor_basis_slice(fcb, z),
-                                                            st.Ms[:, :, z]),
-                                       csr = CrossSectionalRegression(; f = f, eps = eps,
-                                                                      n = n, edof = edof,
-                                                                      b = b, h1 = h1,
-                                                                      dc = cross_sectional_bit_mask(dc),
-                                                                      uf = uf),
-                                       lv1 = marks.lv1, lv = marks.lv,
-                                       pe = cross_sectional_refold_factors(pe.pe, fo,
-                                                                           st.seed)))
+                                                            st.Ms[:, :, z]), csr = csr,
+                                       lv1 = marks.lv1, lv = marks.lv, pe = pe.pe))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -804,16 +795,66 @@ function cross_sectional_alive_folds(::Union{PseudoInverseFallback, DependentCol
     return true
 end
 """
-$(DocStringExtensions.TYPEDSIGNATURES)
+    cross_sectional_fold_all_factors(pe::CrossSectionalFactorPrior, ::Nothing,
+                                     csr::CrossSectionalRegression, lv::AbstractVector{Bool},
+                                     cb, seed::Integer)
+    cross_sectional_fold_all_factors(pe::CrossSectionalFactorPrior, ::FactorFamilyBasis, csr,
+                                     lv, cb, seed)
+
+Folds the factor returns of every fitted observation into the factor prior of the carry fold of a Cross-Sectional Factor Prior.
+
+With a constrained Factor Family, the factor prior reads each observation on the zero-sum condition of the latest one, as [`latest_condition_returns`](@ref) states. A step moves that condition, so it moves every row of the sample, and a state of the factor prior would hold rows of a past condition. So the carry fold keeps no such state. It returns the factor prior as the caller configured it, and the call with no data folds it over the whole sample.
+
+# Arguments
+
+  - `pe`: Cross-Sectional Factor Prior estimator.
+  - `fcb`: The Factor Family Basis, or `nothing`.
+  - `csr`: The regression of every fitted observation.
+  - `lv`: The mark of the factors that are not empty in the last pass.
+  - `cb`: The observed factors of those observations, or `nothing`.
+  - `seed`: Number of fitted observations to fold as one block.
+
+# Returns
+
+  - `pe`: The factor prior that the state carries.
+
+# Related
+
+  - [`cross_sectional_fold_refit`](@ref)
+  - [`cross_sectional_step_factors`](@ref)
+  - [`cross_sectional_refold_factors`](@ref)
+"""
+function cross_sectional_fold_all_factors(pe::CrossSectionalFactorPrior, ::Nothing,
+                                          csr::CrossSectionalRegression,
+                                          lv::AbstractVector{Bool}, cb, seed::Integer)
+    fi = unfitted_factor_returns(pe.ufmask, csr.uf, csr.f)
+    return cross_sectional_refold_factors(pe.pe,
+                                          cross_sectional_fold_factor_returns(fi, lv, cb),
+                                          seed)
+end
+function cross_sectional_fold_all_factors(pe::CrossSectionalFactorPrior,
+                                          ::FactorFamilyBasis, ::CrossSectionalRegression,
+                                          ::AbstractVector{Bool}, ::Any, ::Integer)
+    return pe.pe
+end
+"""
+    cross_sectional_step_factors(pe::CrossSectionalFactorPrior, st::CrossSectionalCarryState,
+                                 ::Nothing, csr::CrossSectionalRegression,
+                                 lv::AbstractVector{Bool})
+    cross_sectional_step_factors(pe::CrossSectionalFactorPrior, st::CrossSectionalCarryState,
+                                 ::FactorFamilyBasis, csr, lv)
 
 Folds the factor returns of a step into the factor prior of the carry fold of a Cross-Sectional Factor Prior.
 
-The factor prior folds the factor returns of the factors that are not empty. A step that marks no other factor folds the factor returns of its new observations into the folded prior. A step where a factor comes alive adds a column to the factor returns. The default factor covariance is not separable by column, so the function folds the factor prior again over every fitted factor return, with a return of zero for the new factor at each observation before the step. That fold reads every fitted observation, so its cost grows with the stream, and it happens at most once for each factor. The factor prior reads the factor returns under the Unfitted Return Mask of `pe`, with [`unfitted_factor_returns`](@ref) and the mark `csr.uf`. So the new factor has a gap at each fitted observation before the step, as in the batch fit, where no asset loads on it there. A step that marks no other factor reads the mark of its new observations alone, so it copies no row of the history.
+The factor prior folds the factor returns of the factors that are not empty. A step that marks no other factor folds the factor returns of its new observations into the folded prior. A step where a factor comes alive adds a column to the factor returns. The default factor covariance is not separable by column, so the function folds the factor prior again over every fitted factor return, with a return of zero for the new factor at each observation before the step. That fold reads every fitted observation, so its cost grows with the stream, and it happens at most once for each factor. The factor prior reads the factor returns under the Unfitted Return Mask of `pe`, with [`unfitted_factor_returns`](@ref). So the new factor has a gap at each fitted observation before the step, as in the batch fit, where no asset loads on it there. A step that marks no other factor reads the mark of its new observations alone, so it copies no row of the history.
+
+With a constrained Factor Family the step folds nothing into the factor prior, as [`cross_sectional_fold_all_factors`](@ref) states.
 
 # Arguments
 
   - `pe`: Cross-Sectional Factor Prior estimator.
   - `st`: The state before the step, whose histories hold the new observations as their last rows.
+  - `fcb`: The Factor Family Basis of every observation of the histories, or `nothing`.
   - `csr`: The regression of every fitted observation, the new observations last.
   - `lv`: The mark of the factors that are not empty in the last pass, after the step.
 
@@ -824,23 +865,20 @@ The factor prior folds the factor returns of the factors that are not empty. A s
 # Related
 
   - [`cross_sectional_fold_step`](@ref)
+  - [`cross_sectional_fold_all_factors`](@ref)
+  - [`cross_sectional_fold_factor_returns`](@ref)
   - [`cross_sectional_fold_factors`](@ref)
-  - [`cross_sectional_refold_factors`](@ref)
   - [`cross_sectional_alive_folds`](@ref)
 """
 function cross_sectional_step_factors(pe::CrossSectionalFactorPrior,
-                                      st::CrossSectionalCarryState,
+                                      st::CrossSectionalCarryState, ::Nothing,
                                       csr::CrossSectionalRegression,
                                       lv::AbstractVector{Bool})
     Tf = size(st.Ms, 3)
     if lv != st.lv
         cb = cross_sectional_observed_block(st.obs, 1:Tf, (pe.lag + 1):Tf,
                                             buffer_fit_count(st.buf) - Tf)
-        fi = unfitted_factor_returns(pe.ufmask, csr.uf, csr.f)
-        return cross_sectional_refold_factors(pe.pe,
-                                              cross_sectional_fold_factor_returns(fi, lv,
-                                                                                  cb),
-                                              st.seed)
+        return cross_sectional_fold_all_factors(pe, nothing, csr, lv, cb, st.seed)
     end
     # The fold reads the rows of the step alone, so the mask reads them alone, and the step
     # copies no row of the history.
@@ -853,6 +891,11 @@ function cross_sectional_step_factors(pe::CrossSectionalFactorPrior,
                                  view(csr.f, rn, :))
     return cross_sectional_fold_factors(st.pe,
                                         cross_sectional_fold_factor_returns(fi, lv, cb))
+end
+function cross_sectional_step_factors(pe::CrossSectionalFactorPrior,
+                                      ::CrossSectionalCarryState, ::FactorFamilyBasis,
+                                      ::CrossSectionalRegression, ::AbstractVector{Bool})
+    return pe.pe
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

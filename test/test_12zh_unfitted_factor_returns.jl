@@ -63,21 +63,24 @@ end
         pd = fit(csp(; alg = DependentColumnDrop(), unseen = SolvedUnseenMember()))
         uf = pd.rr.csr.uf
         @test count(pd.rr.csr.dc) == 220
-        @test all(pd.rr.csr.dc[uf])
-        kept = pd.rr.nf[po.retained_factor_indices(pd.rr.fcb)]
-        u = findfirst(==("industry=Utilities"), kept)
-        @test findall(view(uf, :, u)) == 177:250
+        # The mark is on the raw axis, and the regression holds no column of the dropped member.
+        ret = po.retained_factor_indices(pd.rr.fcb)
+        @test size(uf, 2) == length(pd.rr.nf) == length(ret) + 1
+        @test all(pd.rr.csr.dc[uf[:, ret]])
+        k = findfirst(==("industry=Utilities"), pd.rr.nf)
+        u = findfirst(==(k), ret)
+        @test findall(view(uf, :, k)) == 177:250
         @test count(uf) == 74
         # Under the solve of least norm the column of Utilities is zero once the lagged ratio
         # of the member is zero, and the solve gives it a round-off return there. Under
         # `SolvedUnseenMember()` the row before has a ratio, so the solve states its return
         # through the zero-sum condition, and the mark leaves it.
         pz = fit(csp())
-        @test findall(view(pz.rr.csr.uf, :, u)) == 176:250
+        @test findall(view(pz.rr.csr.uf, :, k)) == 176:250
         @test count(pz.rr.csr.uf) == 75
         @test maximum(abs, pz.rr.csr.f[176:250, u]) < 1e-14
         ps = fit(csp(; unseen = SolvedUnseenMember()))
-        @test findall(view(ps.rr.csr.uf, :, u)) == 177:250
+        @test findall(view(ps.rr.csr.uf, :, k)) == 177:250
         # The mark reads the design alone, so it does not depend on the solve algorithm.
         @test uf == ps.rr.csr.uf
         # The fit keeps the stated values, so the block does not depend on the rule.
@@ -297,25 +300,26 @@ end
                                              de = Distance(;
                                                            transform = VariationOfInformationDistance())))
         fz = randn(StableRNG(2467), 240, 10) .* 0.01
-        lv = trues(10)
+        function moments(f)
+            s = po.FactorPriorSample(f, trues(10), nothing, nothing)
+            return po.cross_sectional_factor_moments(GRID_PE, vmp, s)
+        end
         fg = copy(fz)
         fg[1:40, :] .= NaN
         fs = copy(fz)
         fs[1:40, :] .= 0.0
-        mg = po.cross_sectional_factor_moments(GRID_PE, vmp, fg, lv)
-        mc = po.cross_sectional_factor_moments(GRID_PE, vmp, fz[41:end, :], lv)
+        mg = moments(fg)
+        mc = moments(fz[41:end, :])
         @test all(isfinite, mg.sigma)
         @test isapprox(mg.sigma, mc.sigma; rtol = 1e-12)
         @test isapprox(mg.mu, mc.mu; rtol = 1e-12)
-        @test !isapprox(mg.sigma,
-                        po.cross_sectional_factor_moments(GRID_PE, vmp, fs, lv).sigma;
-                        rtol = 1e-6)
+        @test !isapprox(mg.sigma, moments(fs).sigma; rtol = 1e-6)
         # Two factors with no fitted observation in common have no distance, so `LoGo` raises,
         # as the warning of `MaskedUnfittedReturn` states.
         fn = copy(fz)
         fn[1:120, 1] .= NaN
         fn[121:240, 3] .= NaN
-        @test_throws DomainError po.cross_sectional_factor_moments(GRID_PE, vmp, fn, lv)
+        @test_throws DomainError moments(fn)
     end
 
     @testset "The carry fold reads the mark of the batch fit" begin
@@ -340,25 +344,29 @@ end
         end
     end
 
-    @testset "The mark reads the change of an Unseen Member" begin
-        # Three assets, three factors and two observations. At the second observation the
-        # change moves the zero-sum condition onto factor 2: its own column is zero, and its
-        # return reads factor 1. Factor 3 has no column and no row.
-        B = zeros(3, 3, 2)
-        B[:, 1, :] .= 1.0
-        B[1, 2, 1] = 1.0
-        B[2, 3, 1] = 1.0
-        W = ones(2, 3)
-        Pt = [1.0 0.0 0.0; -0.5 0.0 0.0; 0.0 0.0 0.0]
-        dd = po.UnseenMemberDesignResult(B, [2 => Pt])
-        @test po.cross_sectional_unfitted(dd, W) == Bool[0 0 0; 0 0 1]
-        # A zero weight takes the asset out of the sample.
-        W0 = copy(W)
-        W0[1, 2] = 0.0
-        @test po.cross_sectional_unfitted(dd, W0) == Bool[0 0 1; 0 0 1]
-        # The method with a rule takes the design of the rule.
+    @testset "The mark is on the raw axis, and it reads the rule of an Unseen Member" begin
+        # Two families of two and three members. No asset loads on `b1` at the first row, where
+        # the condition weighs it, nor on `b3` at the second row, where it has no weight.
+        fcb = FactorFamilyBasis(; fnm = ["a", "b"], fi = [[1, 2], [3, 4, 5]], di = [1, 2],
+                                ratios = [0.5 1.0 2.0; 0.5 1.0 0.0; 0.5 1.0 2.0], K = 5)
+        @test po.zero_sum_weights(fcb) ==
+              [1.0 0.5 1.0 1.0 2.0; 1.0 0.5 1.0 1.0 0.0; 1.0 0.5 1.0 1.0 2.0]
+        @test isnothing(po.zero_sum_weights(nothing))
+        B = cat([1.0 0 0 1 0; 0 1 0 0 1; 1 0 0 1 0; 0 1 0 0 1],
+                [1.0 0 1 0 0; 0 1 0 1 0; 1 0 0 1 0; 0 1 1 0 0],
+                [1.0 0 1 0 0; 0 1 0 1 0; 1 0 0 0 1; 0 1 0 0 1]; dims = 3)
+        W = ones(3, 4)
+        mark(rule, W) = po.cross_sectional_unfitted(rule, fcb, B, W)
+        # An Unseen Member is a gap alone.
+        @test mark(ZeroUnseenMember(), W) == Bool[0 0 1 0 0; 0 0 0 0 1; 0 0 0 0 0]
+        # No asset of positive weight sees the dropped member of `b` at the last row.
+        W[3, 2] = 0
+        @test mark(ZeroUnseenMember(), W) == Bool[0 0 1 0 0; 0 0 0 0 1; 0 0 0 1 0]
+        # The zero-sum condition states the return of a member that it weighs.
+        @test mark(SolvedUnseenMember(), W) == Bool[0 0 0 0 0; 0 0 0 0 1; 0 0 0 0 0]
+        # Without a family, each factor that the row does not see has the mark.
         @test po.cross_sectional_unfitted(ZeroUnseenMember(), nothing, B, W) ==
-              Bool[0 0 0; 0 1 1]
+              Bool[0 0 1 0 0; 0 0 0 0 1; 0 0 0 1 0]
     end
 
     @testset "The fill of the factor prior names the factor (#2726)" begin
@@ -396,20 +404,18 @@ end
         filled = [(1, 2), (2, 2)]
         base = po.scenario_fill_msg(filled, 2, 0.5, 1 / 6, nothing)
         @test po.scenario_fill_msg(nothing, X, filled, 2, 0.5, 1 / 6, nothing) == base
-        lb = po.FactorFillLabels(nothing, trues(2), ["a", "b"], nothing)
+        lb = po.FactorFillLabels(nothing, trues(2), ["a", "b"])
         @test po.scenario_fill_msg(lb, X, filled, 2, 0.5, 1 / 6, nothing) == base
         # A gap that the mask did not make is a gap of the factor returns, such as an observed
         # factor that starts late.
-        lb = po.FactorFillLabels(BitMatrix([0 0; 0 1; 0 0; 0 0]), trues(3), ["a", "b", "c"],
-                                 nothing)
+        lb = po.FactorFillLabels(BitMatrix([0 0; 0 1; 0 0; 0 0]), trues(3), ["a", "b", "c"])
         msg = po.scenario_fill_msg(lb, X, filled, 2, 0.5, 1 / 6, 0.25)
         @test occursin("The factors [\"b\"]", msg)
         @test occursin("At 1 of them", msg)
         @test occursin("starts late, make 1 of them.", msg)
         @test occursin("against a limit of 0.25", msg)
-        msg = po.scenario_fill_msg(po.FactorFillLabels(nothing, trues(3), ["a", "b", "c"],
-                                                       nothing), X, filled, 2, 0.5, 1 / 6,
-                                   nothing)
+        msg = po.scenario_fill_msg(po.FactorFillLabels(nothing, trues(3), ["a", "b", "c"]),
+                                   X, filled, 2, 0.5, 1 / 6, nothing)
         @test !occursin("At ", msg)
         @test occursin("starts late, make 2 of them.", msg)
         # The keyword is typed, so a value of another type raises at the call of each method of

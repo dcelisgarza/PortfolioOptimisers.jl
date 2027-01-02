@@ -106,7 +106,7 @@ function scenario_fill_msg(labels::FactorFillLabels, X::MatNum,
     if length(cols) != size(X, 2)
         return scenario_fill_msg(filled, wi, worst, frac, fill_limit)
     end
-    nf = cross_sectional_diagnostic_factor_names(labels.fcb, labels.nf)[cols]
+    nf = labels.nf[cols]
     # The rows of `X` are the last rows of the mask, and the mask covers the estimated factors.
     uf = labels.uf
     off = isnothing(uf) ? 0 : size(uf, 1) - size(X, 1)

@@ -723,7 +723,7 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
-The factor moments of a Cross-Sectional Factor Prior on the whole factor axis, with the scenario weights and the diagnostics of its factor prior.
+The factor moments of a Cross-Sectional Factor Prior on the factor axis of its loadings, with the scenario weights and the diagnostics.
 
 This type is an implementation detail and is not intended for direct use. [`cross_sectional_factor_moments`](@ref) makes it. [`cross_sectional_assemble`](@ref), [`cross_sectional_calibration`](@ref), [`cross_sectional_moment_prior`](@ref), [`one_period_factor_moments`](@ref) and [`cross_sectional_kept_cache`](@ref) read it.
 
@@ -733,7 +733,8 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    FactorPriorMoments(; X, mu, sigma, w, ens, eoc, kld, ow, pc, horizon, one_period_sigma) -> FactorPriorMoments
+    FactorPriorMoments(; X, mu, sigma, un, w, ens, eoc, kld, ow, pc, horizon,
+                       one_period_sigma) -> FactorPriorMoments
 
 Keywords correspond to the struct's fields. [`rebuild_struct`](@ref) calls this form when [`cross_sectional_kept_cache`](@ref) replaces `pc`.
 
@@ -744,17 +745,21 @@ Keywords correspond to the struct's fields. [`rebuild_struct`](@ref) calls this 
 """
 @concrete struct FactorPriorMoments
     """
-    `X`: The factor return scenarios on the whole factor axis, `observations × factors`.
+    `X`: The factor return scenarios, `observations × factors`.
     """
     X
     """
-    `mu`: The expected factor returns on the whole factor axis.
+    `mu`: The expected factor returns.
     """
     mu
     """
-    `sigma`: The processed factor covariance on the whole factor axis.
+    `sigma`: The processed factor covariance.
     """
     sigma
+    """
+    `un`: The members of a constrained Factor Family that the factor prior does not price, an [`UnpricedMembers`](@ref), or `nothing` when there is none.
+    """
+    un
     """
     `w`: The scenario weights divided by their sum, or `nothing`.
     """
@@ -788,9 +793,9 @@ Keywords correspond to the struct's fields. [`rebuild_struct`](@ref) calls this 
     """
     one_period_sigma
 end
-function FactorPriorMoments(; X, mu, sigma, w, ens, eoc, kld, ow, pc, horizon,
+function FactorPriorMoments(; X, mu, sigma, un, w, ens, eoc, kld, ow, pc, horizon,
                             one_period_sigma)::FactorPriorMoments
-    return FactorPriorMoments(X, mu, sigma, w, ens, eoc, kld, ow, pc, horizon,
+    return FactorPriorMoments(X, mu, sigma, un, w, ens, eoc, kld, ow, pc, horizon,
                               one_period_sigma)
 end
 """
@@ -1013,8 +1018,8 @@ A rule is a marker for dispatch, and it holds no data. The prior holds it in its
 ### Arguments
 
   - `ufmask`: The concrete subtype instance.
-  - `uf`: The unfitted-return mask of [`CrossSectionalRegression`](@ref), `observations × estimated factors`, or `nothing`.
-  - `f`: The factor returns, `observations × factors`, the estimated factors first and the observed factors after them.
+  - `uf`: The unfitted-return mask of [`CrossSectionalRegression`](@ref), `observations × estimated factors` on the raw factor axis, or `nothing`.
+  - `f`: The factor returns on the raw factor axis, `observations × factors`, the estimated factors first and the observed factors after them.
 
 ### Returns
 
@@ -1035,7 +1040,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Read an Unfitted Factor Return as a gap of the factor prior.
 
-This is the default Unfitted Return Mask of a [`CrossSectionalFactorPrior`](@ref). The stated value of the return is not an observation of the factor, so the prior gives `pe` and `f_mp` a `NaN` there. A mask-aware `pe`, such as the default, estimates the moments of the factor from the observations it has.
+This is the default Unfitted Return Mask of a [`CrossSectionalFactorPrior`](@ref). The stated value of the return is not an observation of the factor, so the prior gives `pe` and `f_mp` a `NaN` there. A mask-aware `pe`, such as the default, estimates the moments of the factor from the observations it has. With a constrained Factor Family, `pe` reads every member of the family, and a member with no asset at an observation is a gap alone. The other members keep their observation.
 
 It fills each gap with zero in its scenarios, see [`scenario_fill`](@ref). The scenarios of every asset that loads on the factor at the latest observation read that zero. Its notice names the factor, and `strict = true` refuses the fill. A plain `pe` states no moment for the factor, so the assets that load on it leave the Investable Mask, as for a gap of an observed factor.
 
@@ -1083,7 +1088,7 @@ The method that Julia selects is the algorithm.
 # Arguments
 
   - `ufmask`: The Unfitted Return Mask of the prior.
-  - `uf`: The unfitted-return mask of [`CrossSectionalRegression`](@ref), `observations × estimated factors`, or `nothing`.
+  - `uf`: The unfitted-return mask of [`CrossSectionalRegression`](@ref), `observations × estimated factors` on the raw factor axis, or `nothing`.
   - `f`: The factor returns, `observations × factors`, the estimated factors first.
 
 # Validation

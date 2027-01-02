@@ -344,8 +344,9 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
         stated = CrossSectionalFactorPrior(; lambda = 1, style...,
                                            families = ["style" => "style1"])
         @test isequal(sp[3].pr.sigma, batch(stated, 3).sigma)
-        # The choice moves on this stream, so the two rules differ after the first step.
-        @test maximum(abs, filter(isfinite, sp[3].pr.sigma - sb[3].pr.sigma)) > 1e-6
+        # The choice moves on this stream, and the prior does not depend on it (#3260).
+        @test sp[3].pr.sigma ≈ sb[3].pr.sigma rtol = 1e-12 nans = true
+        @test sp[3].pr.mu ≈ sb[3].pr.mu rtol = 1e-12 nans = true
         # A first block that the fit cannot price pins nothing, and its read is the `NaN`
         # estimate (#2602). The next block pins the choice of the fit over every row the buffer
         # holds, the first fit.
@@ -500,7 +501,7 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
             F = load(case, "$(src)FactorReturns")
             r0 = 0
             for k in 1:3
-                pr = out[k].pr
+                pr = oracle_moments(GRID_PE, out[k].pr)
                 n = edges[k + 1] - 1
                 @test parity_compare(pr.mu, mu[k, :]; name = "$(case) $(src) mu $(k)").ok
                 @test parity_compare(pr.sigma, S[((k - 1) * N + 1):(k * N), :];
@@ -532,15 +533,20 @@ include(joinpath(@__DIR__, "parity_grid.jl"))
         # the whole sample: the member with the largest sum of absolute benchmark-weighted
         # exposures. Under the batch choice the call with no data is the same function of the same
         # rows as the batch fit, whatever the split of the stream. The factor returns of the
-        # full basis are the same under either member, but the factor prior fits the reduced
-        # factor returns, whose time-varying ratios depend on the member, so its moments move
-        # with the member: here sigma by 7.4e-5 at the second step. `PinnedChoice()` is the
-        # oracle's rule, one keyword away. Measured against the oracle's batch fit: mu maxrel
-        # 2.7e-14, sigma maxscaled 1.4e-15 (4.1e-13 before #1576), factor returns maxrel
-        # 2.8e-13.
+        # full basis are the same under either member. The factor prior of the oracle fits the
+        # reduced factor returns, whose time-varying ratios depend on the member, so its
+        # moments move with the member: here sigma by 7.4e-5 at the second step. The factor
+        # prior of the library reads every member, so the two choices give one prior (#3260).
+        # `oracle_moments` states the rule of the oracle under the member of the fit. Measured
+        # against the oracle's batch fit: mu maxrel 2.7e-14, sigma maxscaled 1.4e-15 (4.1e-13
+        # before #1576), factor returns maxrel 2.8e-13.
         check(sb, "Style", "Prefix")
-        @test !parity_compare(sb[2].pr.sigma, load("Style", "FoldSigma")[(N + 1):(2N), :];
-                              scale = :array, name = "Style batch vs fold sigma 2",
-                              quiet = true).ok
+        for k in 1:3
+            @test parity_compare(sb[k].pr.sigma, sp[k].pr.sigma; rtol = 1e-10,
+                                 scale = :array, name = "Style batch vs pinned $(k)").ok
+        end
+        @test !parity_compare(oracle_moments(GRID_PE, sb[2].pr).sigma,
+                              load("Style", "FoldSigma")[(N + 1):(2N), :]; scale = :array,
+                              name = "Style batch vs fold sigma 2", quiet = true).ok
     end
 end

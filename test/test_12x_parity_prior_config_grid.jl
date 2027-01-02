@@ -121,17 +121,15 @@ end
 
 # Compare the scenarios of one fit with their formula, cell by cell. The oracle outputs that this
 # file stores hold no scenarios. The factors and the variances of the formula are at parity above,
-# so the formula carries the parity to the scenarios. The factor return of row `t` is stated in the
-# basis of row `t - lag`, so the check reads the rows whose basis the block holds.
+# so the formula carries the parity to the scenarios. The raw-axis factor returns hold the
+# condition of their own row, and the raw exposures of the latest observation read them as they
+# stand: the scenario of an asset does not depend on the condition of a family (#3260).
 function scenario_check(pr, amsk, nm::AbstractString)
     PO = PortfolioOptimisers
     rr = pr.rr
     T = size(pr.X, 1)
     rows = (rr.lag + 1):T
-    F = pr.f_pr.X[rows, :]
-    if PO.has_family_rebasis(rr)
-        F = PO.reduce_factor_returns(PO.factor_basis_slice(rr.fcb, 1:(T - rr.lag)), F)
-    end
+    F = something(rr.fr, pr.f_pr.X)[rows, :]
     am = amsk[(end - T + 1):end, :]
     eps = PO.leverage_one_residuals(MaskedLeverageOne(), rr.csr.h1, rr.csr.eps)
     Z = [am[t, j] ? eps[t, j] / sqrt(rr.vs[t, j]) : NaN for t in rows, j in axes(eps, 2)]
@@ -142,7 +140,7 @@ function scenario_check(pr, amsk, nm::AbstractString)
         return isempty(z) ? 0.0 : mean(z)
     end
     S = [isfinite(Z[t, j]) ? Z[t, j] : fill_value(t) for t in axes(Z, 1), j in axes(Z, 2)]
-    ex = F * transpose(rr.L) .+ S .* transpose(sqrt.(rr.vs[end, :]))
+    ex = F * transpose(rr.M) .+ S .* transpose(sqrt.(rr.vs[end, :]))
     @test parity_compare(pr.X[rows, :], ex; scale = :array, name = "$(nm) X").ok
     # Each asset that the prior prices has a finite scenario at every observation.
     imsk = PO.investable_mask(pr)
@@ -175,7 +173,7 @@ end
             pe = grid_prior(c, rdc)
             pr = prior(pe, rdc)
             fits[c] = pr
-            grid_check(pr, fix, c, rest)
+            grid_check(oracle_moments(pe.pe, pr), fix, c, rest)
             scenario_check(pr, rdc.pnl.amsk, "$(fix) $(c)")
             # The factor axis the prior declares before the fit is the axis it fits.
             ax = cross_sectional_factor_axis(pe, rdc)
@@ -188,7 +186,7 @@ end
         end
         @testset "$(c)" for (c, b) in GRID_FORECAST
             pr = prior(grid_prior(c, rd), rd)
-            grid_check(pr, fix, c, rest)
+            grid_check(oracle_moments(GRID_PE, pr, fits[b]), fix, c, rest)
             # The forecast enters the mean alone.
             p0 = fits[b]
             @test isequal(pr.rr.M, p0.rr.M) && isequal(pr.f_pr.sigma, p0.f_pr.sigma)
@@ -241,7 +239,7 @@ end
         @testset "The Factor Family Basis of $(c)" for c in
                                                        ("FamOne", "FamStated", "FamTwo")
             PO = PortfolioOptimisers
-            pr = fits[c]
+            pr = oracle_moments(GRID_PE, fits[c])
             fcb = pr.rr.fcb
             load(o) = parity_load("CrossSectionalFactorPrior", "Grid$(fix)$(c)", o)
             has(o) = o in grid_outputs(fix, c)

@@ -174,7 +174,7 @@ end
     end
 
     @testset "FoldOnly refuses a BatchChoice with an automatic member (#1605)" begin
-        # A move folds the factor prior again over every carried factor return, so its cost
+        # A move writes every carried factor return on the new factor axis, so its cost
         # grows with the stream. The message names both ways out.
         for name in ("FamOne", "FamTwo", "NeutFam")
             m = message(() -> CrossSectionalFactorPrior(; grid_config(name, rd)...,

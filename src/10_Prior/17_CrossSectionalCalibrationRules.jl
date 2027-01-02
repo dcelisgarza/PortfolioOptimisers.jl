@@ -1434,7 +1434,8 @@ The rule accepts every configuration. The carry fold fits a part that does not f
   - A Return Forecast with no fold of its rows fits again over every row at each call with no data.
   - A `ve` that does not fold fits every idiosyncratic return again at each step.
   - A factor prior `pe` that does not fold fits every factor return again at each call with no data.
-  - A [`BatchChoice`](@ref) with an automatic dropped member folds the factor prior again over every carried factor return at each step that moves the member.
+  - A [`BatchChoice`](@ref) with an automatic dropped member writes every carried factor return on the new factor axis at each step that moves the member.
+  - A constrained Factor Family makes each call with no data fold the factor prior again over every carried factor return. Each answer puts the returns on the zero-sum condition of its latest observation, as [`latest_condition_returns`](@ref) states. The steps fold no factor prior.
   - A `ce` that does not fold, such as a [`BlockDiagonalCovariance`](@ref), estimates the idiosyncratic correlation again at each call with no data. It reads every standardised idiosyncratic return. A `ce` that folds, such as a [`ThresholdedCovariance`](@ref) of an [`ExpWeightedCovariance`](@ref), folds the rows of each step. The default `nothing` reads no residual.
 
 [`FoldOnly`](@ref) refuses such a prior in its constructor instead.
@@ -1464,6 +1465,8 @@ $(DocStringExtensions.TYPEDEF)
 Accepts only a [`CrossSectionalFactorPrior`](@ref) whose every step of the carry fold has a cost that does not grow with the stream.
 
 The constructor of the prior refuses a configuration that holds a part from [`carry_growing_parts`](@ref), and names each such part and the method that it lacks. A bounded window passes. A factor whose Descriptors state a finite [`lookback`](@ref) makes the carry keep that many rows alone. On the configurations that the rule accepts, the carry fold runs the same step as under [`FoldOrRefit`](@ref), so the call with no data equals the batch fit. A step where an Empty Factor comes alive folds the factor prior again over every carried factor return, at most once for each factor, as [`cross_sectional_step_factors`](@ref) states. The data decide that step and the configuration does not, so the rule does not refuse it.
+
+With a constrained Factor Family the steps fold no factor prior, and each call with no data folds it over every carried factor return. That call is not a step, so the rule accepts the family.
 
 # Constructors
 
@@ -1499,7 +1502,7 @@ Each entry names the part and the method that it lacks. The test reads the confi
  3. List `ve` when [`supports_partial_fit`](@ref) answers `false`.
  4. List `pe` when [`carry_folds`](@ref) answers `false`.
  5. List `ce` when [`cross_sectional_correlation_folds`](@ref) answers `false`, because the idiosyncratic correlation then has no fold.
- 6. List `choice` with [`carry_choice_parts`](@ref) when it is a [`BatchChoice`](@ref) with an automatic dropped member, because a step that moves the member folds the factor prior again over every carried factor return.
+ 6. List `choice` with [`carry_choice_parts`](@ref) when it is a [`BatchChoice`](@ref) with an automatic dropped member, because a step that moves the member writes every carried factor return on the new factor axis.
 
 # Arguments
 
@@ -1536,7 +1539,7 @@ end
 
 Describes the Choice Rule of a [`CrossSectionalFactorPrior`](@ref) when its step cost on the carry fold grows with the stream.
 
-A [`BatchChoice`](@ref) chooses each automatic dropped member again at each step. A step that moves it folds the factor prior again over every carried factor return, as [`cross_sectional_fold_move`](@ref) states, so the cost of that step grows with the stream. A named member, or a [`PinnedChoice`](@ref), never moves.
+A [`BatchChoice`](@ref) chooses each automatic dropped member again at each step. A step that moves it writes every carried factor return on the new factor axis, as [`cross_sectional_fold_move`](@ref) states, so the cost of that step grows with the stream. A named member, or a [`PinnedChoice`](@ref), never moves.
 
 # Algorithm
 
@@ -1567,7 +1570,7 @@ function carry_choice_parts(::BatchChoice, families::AbstractVector{<:Pair})::Ve
     if isempty(auto)
         return String[]
     end
-    return ["`choice = BatchChoice()` chooses the dropped member of the Factor Families $(auto) again at each step, and a step that moves it folds the factor prior again over every carried factor return. Set `choice = PinnedChoice()`, or name the member to drop, as in \"$(first(auto))\" => \"$(first(auto))=<member>\""]
+    return ["`choice = BatchChoice()` chooses the dropped member of the Factor Families $(auto) again at each step, and a step that moves it writes every carried factor return on the new factor axis. Set `choice = PinnedChoice()`, or name the member to drop, as in \"$(first(auto))\" => \"$(first(auto))=<member>\""]
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

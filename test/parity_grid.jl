@@ -189,3 +189,41 @@ end
 function grid_prior(name::AbstractString, rd::ReturnsResult)
     return CrossSectionalFactorPrior(; lambda = 1, grid_config(name, rd)...)
 end
+
+# The moments of the fit `pr`, whose factor prior is `fpe`, under the rule of the oracle for a constrained family. The
+# oracle gives its factor prior the reduced axis, with no column for the dropped member, and
+# writes the moments on the condition of the latest observation along the axis of that member. So
+# its moments depend on the dropped member when the benchmark weights move. The library reads
+# every member (#3260), and `test_12zt` checks its rule. The regression, the basis, the lift and
+# the idiosyncratic part are the same, so this function changes the factor moments alone, and the
+# comparison with the oracle reads the rest of the fit. A fit with no family comes back unchanged.
+# A Return Forecast enters the factor mean beside the mean of `fpe`, which `p0` states: the same
+# fit with no forecast. `fpe` reads the factor returns from the observation `first` on, which a
+# seed window of the factor prior cuts at the first fit.
+function oracle_moments(fpe, pr, p0 = pr; first::Integer = 1)
+    PO = PortfolioOptimisers
+    rr = pr.rr
+    if isnothing(rr.fcb)
+        return pr
+    end
+    # The observed factors follow the estimated ones, and no family constrains them.
+    f = isnothing(rr.fx) ? rr.csr.f : hcat(rr.csr.f, rr.fx)
+    lv = trues(size(f, 2))
+    if !isnothing(rr.csr.lv)
+        lv[eachindex(rr.csr.lv)] = rr.csr.lv
+    end
+    q = prior(fpe, f[first:end, lv])
+    mu, sigma = zeros(length(lv)), zeros(length(lv), length(lv))
+    mu[lv], sigma[lv, lv] = q.mu, q.sigma
+    T = size(rr.fcb.ratios, 1)
+    f_mu = rr.lambda .* PO.expand_factor_returns(rr.fcb, mu, T) .+
+           (pr.f_pr.mu .- rr.lambda .* p0.f_pr.mu)
+    f_sigma = PO.expand_factor_covariance(rr.fcb, sigma, T)
+    M = rr.M
+    f_pr = PO.rebuild_struct(pr.f_pr, (; X = rr.fr, mu = f_mu, sigma = f_sigma))
+    return PO.rebuild_struct(pr,
+                             (; mu = pr.mu .+ M * (f_mu .- pr.f_pr.mu),
+                              sigma = pr.sigma .+
+                                      M * (f_sigma .- pr.f_pr.sigma) * transpose(M),
+                              chol = nothing, f_pr = f_pr))
+end
