@@ -5,7 +5,7 @@
 julia = "1.13.6"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "94dbbe87bf"
+commit = "02f635c12e"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { cyc = 7, cog = 6, arg = 5, macros = [] }
@@ -59,6 +59,7 @@ commit = "94dbbe87bf"
 "src/01_Base/17_ReturnsSource.jl" = { cyc = 3, cog = 2, arg = 4, macros = [] }
 "src/01_Base/18_CountFraction.jl" = { cyc = 3, cog = 3, arg = 2, macros = [] }
 "src/01_Base/19_UnknownEntryRules.jl" = { cyc = 2, cog = 1, arg = 2, macros = [] }
+"src/01_Base/20_FitMemory.jl" = { cyc = 3, cog = 3, arg = 3, macros = [] }
 "src/02_Tools/01_Operators.jl" = { cyc = 2, cog = 1, arg = 3, macros = [] }
 "src/02_Tools/02_ArrayViews.jl" = { cyc = 2, cog = 1, arg = 4, macros = [] }
 "src/02_Tools/03_TypeUtilities.jl" = { cyc = 4, cog = 6, arg = 3, macros = [] }
@@ -148,9 +149,9 @@ commit = "94dbbe87bf"
 "src/05_Moments/29_ExpWeighted/02_ExpWeightedVariance.jl" = { cyc = 5, cog = 7, arg = 6, macros = ["@propagatable"] }
 "src/05_Moments/29_ExpWeighted/03_ExpWeightedCovariance.jl" = { cyc = 5, cog = 7, arg = 6, macros = ["@propagatable"] }
 "src/05_Moments/29_ExpWeighted/04_ExpWeightedCentring.jl" = { cyc = 4, cog = 6, arg = 8, macros = [] }
-"src/05_Moments/30_RegimeAdjusted/01_RegimeAdjustedExpWeightedVariance.jl" = { cyc = 9, cog = 11, arg = 11, macros = ["@forward_properties"] }
-"src/05_Moments/30_RegimeAdjusted/02_RegimeAdjustedExpWeightedCovariance_a.jl" = { cyc = 12, cog = 26, arg = 17, macros = [] }
-"src/05_Moments/30_RegimeAdjusted/02_RegimeAdjustedExpWeightedCovariance_b.jl" = { cyc = 7, cog = 10, arg = 6, macros = [] }
+"src/05_Moments/30_RegimeAdjusted/01_RegimeAdjustedExpWeightedVariance.jl" = { cyc = 9, cog = 11, arg = 12, macros = ["@forward_properties"] }
+"src/05_Moments/30_RegimeAdjusted/02_RegimeAdjustedExpWeightedCovariance_a.jl" = { cyc = 12, cog = 26, arg = 18, macros = [] }
+"src/05_Moments/30_RegimeAdjusted/02_RegimeAdjustedExpWeightedCovariance_b.jl" = { cyc = 6, cog = 10, arg = 6, macros = [] }
 "src/05_Moments/30_RegimeAdjusted/03_MahalanobisRegimeBias.jl" = { cyc = 8, cog = 9, arg = 8, macros = [] }
 "src/05_Moments/30_RegimeAdjusted/04_HacState.jl" = { cyc = 4, cog = 4, arg = 8, macros = [] }
 "src/05_Moments/30_RegimeAdjusted/05_RegimeSwitches.jl" = { cyc = 4, cog = 4, arg = 4, macros = [] }
@@ -158,9 +159,9 @@ commit = "94dbbe87bf"
 "src/05_Moments/30_RegimeAdjusted/07_EstimatedMahalanobisBias.jl" = { cyc = 4, cog = 4, arg = 7, macros = [] }
 "src/05_Moments/30_RegimeAdjusted/08_SeparatePortfolioBias.jl" = { cyc = 5, cog = 6, arg = 6, macros = [] }
 "src/05_Moments/30_RegimeAdjusted/09_MahalanobisLevelClosure.jl" = { cyc = 6, cog = 7, arg = 7, macros = [] }
-"src/05_Moments/30_RegimeAdjusted/10_RegimeRank.jl" = { cyc = 8, cog = 11, arg = 7, macros = [] }
+"src/05_Moments/30_RegimeAdjusted/10_RegimeRank.jl" = { cyc = 7, cog = 11, arg = 8, macros = [] }
 "src/05_Moments/31_HigherMomentPartialFit.jl" = { cyc = 4, cog = 3, arg = 6, macros = [] }
-"src/05_Moments/32_CrossSectionalFactorModel/01_CrossSectionalRegression_a.jl" = { cyc = 6, cog = 9, arg = 9, macros = [] }
+"src/05_Moments/32_CrossSectionalFactorModel/01_CrossSectionalRegression_a.jl" = { cyc = 7, cog = 9, arg = 9, macros = [] }
 "src/05_Moments/32_CrossSectionalFactorModel/01_CrossSectionalRegression_b.jl" = { cyc = 4, cog = 6, arg = 0, macros = [] }
 "src/05_Moments/32_CrossSectionalFactorModel/02_CrossSectionalWeights.jl" = { cyc = 5, cog = 6, arg = 5, macros = [] }
 "src/05_Moments/32_CrossSectionalFactorModel/03_CrossSectionalFactorModel.jl" = { cyc = 8, cog = 15, arg = 26, macros = ["@forward_properties"] }
@@ -320,8 +321,9 @@ commit = "94dbbe87bf"
 "src/10_Prior/09_AssetPanelEstimators.jl" = { cyc = 5, cog = 7, arg = 8, macros = ["@propagatable"] }
 "src/10_Prior/10_Base_CrossSectionalFactorPrior.jl" = { cyc = 8, cog = 11, arg = 11, macros = [] }
 "src/10_Prior/11_CrossSectionalFactorPrior_a.jl" = { cyc = 9, cog = 11, arg = 35, macros = ["@propagatable"] }
-"src/10_Prior/11_CrossSectionalFactorPrior_b.jl" = { cyc = 7, cog = 11, arg = 9, macros = [] }
-"src/10_Prior/12_PriorPartialFit_a.jl" = { cyc = 3, cog = 4, arg = 10, macros = [] }
+"src/10_Prior/11_CrossSectionalFactorPrior_b.jl" = { cyc = 7, cog = 7, arg = 9, macros = [] }
+"src/10_Prior/11_CrossSectionalFactorPrior_c.jl" = { cyc = 7, cog = 8, arg = 6, macros = [] }
+"src/10_Prior/12_PriorPartialFit_a.jl" = { cyc = 3, cog = 5, arg = 10, macros = [] }
 "src/10_Prior/12_PriorPartialFit_b.jl" = { cyc = 9, cog = 13, arg = 7, macros = [] }
 "src/10_Prior/13_PriorExpectedReturns.jl" = { cyc = 4, cog = 7, arg = 7, macros = [] }
 "src/10_Prior/14_LowDimensionEnsemblePrior.jl" = { cyc = 4, cog = 3, arg = 7, macros = [] }
@@ -329,7 +331,7 @@ commit = "94dbbe87bf"
 "src/10_Prior/15_CrossSectionalPriorFold_b.jl" = { cyc = 8, cog = 10, arg = 6, macros = [] }
 "src/10_Prior/16_CrossSectionalForecastHistoryCarry.jl" = { cyc = 10, cog = 13, arg = 7, macros = [] }
 "src/10_Prior/17_CrossSectionalCalibrationRules.jl" = { cyc = 6, cog = 4, arg = 6, macros = [] }
-"src/10_Prior/18_CrossSectionalCarryHistories.jl" = { cyc = 3, cog = 3, arg = 4, macros = [] }
+"src/10_Prior/18_CrossSectionalCarryHistories.jl" = { cyc = 3, cog = 3, arg = 6, macros = [] }
 "src/10_Prior/19_PriorScenarios_a.jl" = { cyc = 10, cog = 7, arg = 10, macros = [] }
 "src/10_Prior/19_PriorScenarios_b.jl" = { cyc = 10, cog = 13, arg = 7, macros = [] }
 "src/10_Prior/20_PriorReturnsSource.jl" = { cyc = 6, cog = 7, arg = 7, macros = [] }

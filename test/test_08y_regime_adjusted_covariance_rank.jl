@@ -109,6 +109,68 @@ end
     @test all(>(0), s.moment[[1, 3], [1, 3]][[1, 4]])
 end
 
+@testset "the rank holds after a missing return (#3260)" begin
+    # Five columns under one zero-sum condition. A missing column leaves the condition of its
+    # row, and the others hold it between them.
+    c = [1.0, 2.0, 3.0, 4.0, 5.0]
+    condition!(x) = (on = isfinite.(x); x[on] .-= dot(c[on], x[on]) / sum(c[on]); x)
+    Z = 0.01 .* randn(StableRNG(3260), 400, 5)
+    whole = mapslices(condition!, copy(Z); dims = 2)
+    gap = copy(Z)
+    gap[250, 2] = NaN
+    gap[300, 4] = NaN
+    gap = mapslices(condition!, gap; dims = 2)
+    for regime_method in METHODS, cor_decay in (nothing, SEPARATE),
+        debias in (ExactDebias(), nothing)
+
+        ce = estimator(; regime_method, cor_decay, debias)
+        # Four columns have the directions of the five, so their multiplier is the reference.
+        # The block of five counted one direction too many after the gap.
+        for X in (whole, gap)
+            @test isapprox(multiplier(ce, X), multiplier(ce, X[:, [1, 2, 4, 5]]);
+                           rtol = 2e-2)
+        end
+        # The order of the columns is not a choice of the statistic after the gap. Before it,
+        # the separate path reads independent columns of a block that is not one moment.
+        rtol = isnothing(cor_decay) ? 1e-10 : 1e-5
+        @test isapprox(multiplier(ce, gap[:, [4, 1, 5, 3, 2]]), multiplier(ce, gap); rtol)
+        online = partial_fit!(ce, gap[1:249, :])
+        for t in 250:301
+            online = partial_fit!(online, gap[t:t, :])
+        end
+        online = partial_fit!(online, gap[302:end, :])
+        batch = state(ce, gap)
+        @test online.cache.regime_state === batch.regime_state
+        @test online.cache.gaps.G[] == batch.gaps.G[]
+    end
+    # A sample with no gap keeps no second moment, and a target that inverts nothing has none.
+    s = state(estimator(), whole)
+    @test isempty(s.gaps.G[]) && isempty(s.gaps.row)
+    @test isnothing(state(estimator(; regime_target = PortfolioTarget()), gap).gaps)
+    @test isnothing(state(estimator(; regime_method = nothing), gap).gaps)
+    s = state(estimator(), gap)
+    @test size(s.gaps.G[]) == (5, 5) && isapprox(norm(s.gaps.G[] * c), 0; atol = 1e-16)
+    t = copy(s)
+    @test t.gaps.G[] == s.gaps.G[] && t.gaps.G[] !== s.gaps.G[]
+    # Returns of full rank take the block as before, with a gap too.
+    free = copy(Z)
+    free[250, 2] = NaN
+    s = state(estimator(), free)
+    @test isnothing(PO.regime_gap_span(s.gaps, 1:5, 60.0))
+    # An asset that leaves the universe loses its rows.
+    amsk = trues(400, 5)
+    amsk[350:end, 2] .= false
+    s = state(estimator(), gap; amsk)
+    @test all(iszero, s.gaps.G[][2, :]) && all(>(0), diag(s.gaps.G[])[[1, 3, 4, 5]])
+    # A row that breaks the combination has a direction that no row before it had.
+    odd = copy(gap)
+    odd[end, :] .= [0.01, 0.02, 0.01, 0.03, 0.01]
+    # The debias rule skips it. The raw statistic reads the block, which can refuse it.
+    n = state(estimator(), odd[1:(end - 1), :]).n_regime_obs
+    @test state(estimator(), odd).n_regime_obs == n
+    @test isfinite(state(estimator(; debias = nothing), odd).regime_state)
+end
+
 @testset "the rank changes with time, and a step at a time gives the batch" begin
     # The fourth column is a combination up to row 150, and a factor of its own after it.
     X = copy(H)

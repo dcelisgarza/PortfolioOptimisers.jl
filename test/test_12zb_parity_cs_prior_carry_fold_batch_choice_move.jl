@@ -155,7 +155,7 @@ end
 
     @testset "A move of a batch choice folds and solves no row of full rank again (#1605), the grid and the targets" begin
         # The raw factor returns of an observation of full rank do not depend on the dropped
-        # member, so a move selects their columns and folds the factor prior again. The
+        # member, so a move selects their columns. The
         # residuals of the old observations are the ones of the step before, bit for bit. Under
         # `SolvedUnseenMember()`, the rule of the `grid_config` cases, the move also solves each
         # observation with an Unseen Member again (#1613). A `LinearModel` target gives the

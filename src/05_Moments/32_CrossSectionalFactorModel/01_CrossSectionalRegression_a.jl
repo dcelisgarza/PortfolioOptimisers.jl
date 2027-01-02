@@ -368,7 +368,7 @@ A factor whose column [`DependentColumnDrop`](@ref) dropped at an observation ta
 
 An Empty Factor has no nonzero exposure at a pair of positive weight, so the fit cannot estimate it at any observation and gives it a return of zero. `lv` records which factors the fit estimated. A refit of a [`CrossSectionalFactorPrior`](@ref) under new scenario weights reads it, so it fits the factor prior on the same factors as the fit.
 
-An Unfitted Factor Return is a return that the fit of an observation states with no data: the return of a factor that no pair of positive weight loads on there, or of an Unseen Member. `uf` marks these pairs of observation and factor. A factor that [`DependentColumnDrop`](@ref) dropped as a combination of other factors has data, so `dc` marks it and `uf` does not. A [`CrossSectionalFactorPrior`](@ref) writes it with [`cross_sectional_unfitted`](@ref), and its Unfitted Return Mask reads it.
+An Unfitted Factor Return is a return that the fit of an observation states with no data: the return of a factor that no pair of positive weight loads on there, or of an Unseen Member. `uf` marks these pairs of observation and factor. When a [`CrossSectionalFactorPrior`](@ref) constrains a Factor Family, `uf` is on the raw factor axis. It then has a column for the dropped member too, and more columns than `f`. A factor that [`DependentColumnDrop`](@ref) dropped as a combination of other factors has data, so `dc` marks it and `uf` does not. A [`CrossSectionalFactorPrior`](@ref) writes it with [`cross_sectional_unfitted`](@ref), and its Unfitted Return Mask reads it.
 
 # Fields
 
@@ -400,7 +400,7 @@ Keywords correspond to the struct's fields.
   - If provided, `size(h1) == size(eps)`.
   - If provided, `size(dc) == size(f)`.
   - If provided, `length(lv) == size(f, 2)`.
-  - If provided, `size(uf) == size(f)`.
+  - If provided, `size(uf, 1) == size(f, 1)` and `size(uf, 2) >= size(f, 2)`.
 
 ## View parameters
 
@@ -469,7 +469,7 @@ CrossSectionalRegression
     """
     lv
     """
-    Unfitted-return mask `observations × factors`, or `nothing`. An entry is true where the fit stated the return of the factor at the observation with no data: no pair of positive weight loads on the factor there, or the factor is an Unseen Member. A [`CrossSectionalFactorPrior`](@ref) writes it with [`cross_sectional_unfitted`](@ref). `nothing` states no record, as a result of [`cross_sectional_regression`](@ref), a result that a caller builds by hand, and a result that a carry fold joins from its steps do.
+    Unfitted-return mask `observations × factors`, or `nothing`. Its factor axis is the raw one: it has a column for each member of a constrained Factor Family, also for the dropped one. An entry is true where the fit stated the return of the factor at the observation with no data: no pair of positive weight loads on the factor there, or the factor is an Unseen Member. A [`CrossSectionalFactorPrior`](@ref) writes it with [`cross_sectional_unfitted`](@ref). `nothing` states no record, as a result of [`cross_sectional_regression`](@ref), a result that a caller builds by hand, and a result that a carry fold joins from its steps do.
     """
     uf
     function CrossSectionalRegression(f::MatNum, eps::MatNum, n::AbstractVector{<:Integer},
@@ -497,9 +497,14 @@ CrossSectionalRegression
             @argcheck(size(h1) == size(eps),
                       DimensionMismatch("h1 ($(size(h1, 1))×$(size(h1, 2))) must match eps ($(size(eps, 1))×$(size(eps, 2)))"))
         end
-        for (m, nm) in ((dc, :dc), (uf, :uf))
-            @argcheck(isnothing(m) || size(m) == size(f),
-                      DimensionMismatch("$nm ($(join(size(m), "×"))) must match f ($(size(f, 1))×$(size(f, 2)))"))
+        if !isnothing(dc)
+            @argcheck(size(dc) == size(f),
+                      DimensionMismatch("dc ($(size(dc, 1))×$(size(dc, 2))) must match f ($(size(f, 1))×$(size(f, 2)))"))
+        end
+        # A constrained Factor Family takes its dropped member out of `f`, and `uf` keeps it.
+        if !isnothing(uf)
+            @argcheck(size(uf, 1) == size(f, 1) && size(uf, 2) >= size(f, 2),
+                      DimensionMismatch("uf ($(size(uf, 1))×$(size(uf, 2))) must match the rows of f ($(size(f, 1))×$(size(f, 2))) and cover each of its columns"))
         end
         if !isnothing(lv)
             @argcheck(length(lv) == size(f, 2),

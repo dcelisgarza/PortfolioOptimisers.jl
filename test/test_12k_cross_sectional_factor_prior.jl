@@ -62,6 +62,7 @@ through a composite that forwards the sample untouched, and `test_08z` gates the
 =#
 using Statistics, Distributions, Dates, Random, Clarabel
 include(joinpath(@__DIR__, "test06c_setup.jl"))
+include(joinpath(@__DIR__, "parity_grid.jl"))
 
 # A prior of a caller that states each keyword of the returns-data method and takes no other.
 struct StatedKeywordPrior <: PortfolioOptimisers.AbstractLowOrderPriorEstimator_Asset end
@@ -1696,9 +1697,12 @@ end
     for (nm, fams) in (("", nothing), ("Family", ["industry" => nothing]))
         # The stored cases were fitted with a sample factor prior, so the factor mean is the
         # sample mean of the factor returns.
-        pr = prior(CrossSectionalFactorPrior(; factors = factors, families = fams,
-                                             pe = EmpiricalPrior(), rfe = rfe, lambda = 1.0,
-                                             c = 1.0), rd)
+        fpe = EmpiricalPrior()
+        pr = oracle_moments(fpe,
+                            prior(CrossSectionalFactorPrior(; factors = factors,
+                                                            families = fams, pe = fpe,
+                                                            rfe = rfe, lambda = 1.0,
+                                                            c = 1.0), rd))
         E = vec(Matrix(CSV.read(testdata("CrossSectionalFactorPrior$(nm)ForecastMu.csv.gz"),
                                 DataFrame)))
         @test length(E) == length(pr.mu)
@@ -3044,21 +3048,21 @@ end
         @test isapprox(pr1.mu[m1], pr0.mu[m1]; rtol = 1e-12)
         @test isapprox(pr1.sigma[m1, m1], pr0.sigma[m1, m1]; rtol = 1e-10)
     end
-    @testset "A constrained family expands the NaN to the factors that read it" begin
-        # Under a zero-sum industry family, the dropped industry is a combination of the
-        # retained ones, so it reads the factor of the gap, and so does each asset of the
-        # dropped industry. Every other raw factor and asset keeps its moments.
+    @testset "A constrained family gates the assets of its member alone (#3260)" begin
+        # The factor prior reads each industry on the raw axis, so entry 3 is raw factor 3 for
+        # every dropped member. That industry leaves the zero-sum condition of the moments,
+        # and the other assets keep the moments of the whole fit, those of the dropped
+        # industry too. The factor moments of the two fits differ, because they hold the
+        # condition of other members.
         pr0, pr1 = csfp_nan_pair(; lambda = 1, families = ["industry" => nothing])
-        fcb = pr1.rr.fcb
-        bad = sort([PO.retained_factor_indices(fcb)[3]; PO.dropped_factor_indices(fcb)])
-        good = setdiff(1:length(pr1.rr.nf), bad)
-        @test all(isnan, pr1.f_pr.sigma[bad, :])
-        @test isapprox(pr1.f_pr.sigma[good, good], pr0.f_pr.sigma[good, good]; rtol = 1e-12)
-        @test all(isfinite, pr1.f_pr.mu[good])
-        m1 = PO.investable_mask(pr1)
-        @test m1 == (PO.investable_mask(pr0) .& .!(.!iszero.(pr0.rr.L[:, 3])))
-        @test count(m1) > 10
-        @test isapprox(pr1.mu[m1], pr0.mu[m1]; rtol = 1e-12)
+        good = setdiff(1:length(pr1.rr.nf), 3)
+        @test !(3 in PO.dropped_factor_indices(pr1.rr.fcb))
+        @test all(isnan, pr1.f_pr.sigma[3, :]) && isnan(pr1.f_pr.mu[3])
+        @test all(isfinite, pr1.f_pr.sigma[good, good]) && all(isfinite, pr1.f_pr.mu[good])
+        m0, m1 = PO.investable_mask(pr0), PO.investable_mask(pr1)
+        @test m1 == (m0 .& iszero.(pr0.rr.M[:, 3]))
+        @test count(m1) > 40
+        @test isapprox(pr1.mu[m1], pr0.mu[m1]; rtol = 1e-10)
         @test isapprox(pr1.sigma[m1, m1], pr0.sigma[m1, m1]; rtol = 1e-10)
     end
     @testset "No determined asset gives the NaN estimate, and a warning counts the gaps" begin
@@ -3846,8 +3850,8 @@ refit reads it from the result of that fit, so it runs no regression (#1751, ADR
     T = size(prior(pe, rd).X, 1)
     w0 = StatsBase.pweights(fill(inv(T), T))
     q = PO.prior_probability_factory(pe, w0, rd.X, nothing, rd.pnl; kw...)
-    n = size(first(PO.cross_sectional_factor_scenarios(pe, rd.X, nothing, rd.pnl; kw...)),
-             1)
+    s, _, _ = PO.cross_sectional_factor_scenarios(pe, rd.X, nothing, rd.pnl; kw...)
+    n = size(s.f, 1)
     @test n == T
     ref = PO.rebuild_struct(PO.factory(pe, PO.scenario_weights(w0, n)),
                             (; pe = PO.factory(pe.pe, PO.scenario_weights(w0, n))))
@@ -3929,8 +3933,8 @@ end
 @testset "The refit keeps the cache of a pool in the factor slot (#2097)" begin
     PO = PortfolioOptimisers
     fm(pc) = PO.FactorPriorMoments(zeros(2, 1), zeros(1), zeros(1, 1), nothing, nothing,
-                                   (nothing, nothing), nothing, nothing, pc, nothing,
-                                   nothing)
+                                   nothing, (nothing, nothing), nothing, nothing, pc,
+                                   nothing, nothing)
     # A factor prior that carries a cache keeps it, and the record passes through unchanged.
     kept = fm((; tag = 1))
     @test PO.cross_sectional_kept_cache(kept, nothing) === kept

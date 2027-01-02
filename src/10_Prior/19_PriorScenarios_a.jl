@@ -620,16 +620,19 @@ function cross_sectional_regression_stage(pe::CrossSectionalFactorPrior, st::Exp
     end
     # The block records each factor return that the fit states with no data, so every route
     # that fits the factor prior reads one mark (#2439).
-    csr = rebuild_struct(csr, (; uf = cross_sectional_unfitted(ud, W)))
+    csr = rebuild_struct(csr, (; uf = cross_sectional_unfitted(ud, fbl, Bl, W)))
     # The rule of the prior states how the reported variance reads a Leverage-One Pair (#3165).
     Ev = leverage_one_variance_residuals(pe.variance_leverage_one_mask, pe.ve, csr.h1,
                                          csr.eps, 0)
     vs, vp = cross_sectional_variance_history(pe.ce, pe.ve, Ev, emr, amr)
     ca = cross_sectional_observed_append(cb, csr.f, view(fb.Ms, :, :, r[end]),
                                          view(Msw, :, :, r), nf, fam, fb.fcb)
-    fit = (; csr, W, vs, vp, cnt = variance_count(pe.ve, Ev, amr), amr, bwr, Xo = Xw[r, :],
-           r, hist = nothing, S = nothing, Sc = nothing, ce = nothing, idx = rw[r],
-           groups = cross_sectional_known_groups(pe.ce, rde.pnl, rw[r]),
+    # The factor return of row `t` is stated in the basis of row `t - lag`. The basis of the
+    # block covers its own rows alone, so the raw-axis history is expanded here (#1422).
+    fr = cross_sectional_expand(ca.fcb, r, pe.lag, ca.f)
+    fit = (; csr, fr, W, vs, vp, cnt = variance_count(pe.ve, Ev, amr), amr, bwr,
+           Xo = Xw[r, :], r, hist = nothing, S = nothing, Sc = nothing, ce = nothing,
+           idx = rw[r], groups = cross_sectional_known_groups(pe.ce, rde.pnl, rw[r]),
            ts = isnothing(ts) ? nothing : ts[rw[r]], forecast = nothing)
     tf = forecast_timestamps(pe.rfe, ts)
     rdf = isnothing(tf) ? rde : rebuild_struct(rde, (; ts = tf))
@@ -649,8 +652,8 @@ An entropy pooling prior around `pe` states its probabilities on the scenarios o
 # Algorithm
 
  1. Fit the regression of `pe` with [`cross_sectional_regression_stage`](@ref), giving the stage `rs`, with the factor returns `rs.ca.f` and the mask `rs.lv` of the factors that are not empty.
- 2. Read the factor returns of `rs.ca.f` under the Unfitted Return Mask of `pe` with [`unfitted_factor_returns`](@ref), and take the columns that `rs.lv` marks, as the fit of `pe.pe` reads them.
- 3. Return them with `rs`, and with the keyword arguments that the stage did not read.
+ 2. Take the sample of the factor prior from the stage with [`cross_sectional_prior_sample`](@ref), as the fit of `pe.pe` reads it.
+ 3. Return it with `rs`, and with the keyword arguments that the stage did not read.
 
 # Arguments
 
@@ -667,7 +670,7 @@ An entropy pooling prior around `pe` states its probabilities on the scenarios o
 
 # Returns
 
-  - `(f, rs, kw)::Tuple`: `f::Matrix`, the factor returns of `pe.pe`, one row per fitted observation; `rs::RegressionStage`, the output of [`cross_sectional_regression_stage`](@ref); and `kw`, the keyword arguments in `kwargs...`, which the rest of the fit reads.
+  - `(s, rs, kw)::Tuple`: `s::FactorPriorSample`, the factor returns of `pe.pe`, one row per fitted observation; `rs::RegressionStage`, the output of [`cross_sectional_regression_stage`](@ref); and `kw`, the keyword arguments in `kwargs...`, which the rest of the fit reads.
 
 # Related
 
@@ -685,8 +688,7 @@ function cross_sectional_factor_scenarios(pe::CrossSectionalFactorPrior, X::MatN
                                           ts::Option{<:VecDate} = nothing, kwargs...)
     rs = cross_sectional_regression_stage(pe, X, F, pnl; ne = ne, E = E, iv = iv,
                                           ivpa = ivpa, ts = ts)
-    fi = unfitted_factor_returns(pe.ufmask, rs.fit.csr.uf, rs.ca.f)
-    return all(rs.lv) ? fi : fi[:, rs.lv], rs, kwargs
+    return cross_sectional_prior_sample(pe, rs.ca, rs.fit, rs.lv), rs, kwargs
 end
 """
     cross_sectional_cached_block(pe::CrossSectionalFactorPrior, pr::Nothing, X::MatNum)
@@ -742,73 +744,6 @@ function cross_sectional_cached_block(pe::CrossSectionalFactorPrior, pr::LowOrde
     reads = (reads_forecast_history(pe.lambda) || reads_forecast_history(pe.c)) &&
             !isnothing(pe.rfe)
     return reads && isnothing(rr.hist) ? nothing : rr
-end
-"""
-$(DocStringExtensions.TYPEDEF)
-
-The factor returns that the factor prior of a [`CrossSectionalFactorPrior`](@ref) is fitted on, read from the block of a fit that stores the cache.
-
-This type is an implementation detail and is not intended for direct use. [`cross_sectional_cached_scenarios`](@ref) makes it. [`scenario_prior`](@ref) and [`scenario_factory`](@ref) read it. `fi` and `f` are matrices of one type, so a positional swap would be silent.
-
-# Fields
-
-$(DocStringExtensions.FIELDS)
-
-# Related
-
-  - [`cross_sectional_cached_scenarios`](@ref)
-  - [`cross_sectional_cached_block`](@ref)
-"""
-@concrete struct CachedFactorReturns
-    """
-    `fi`: The factor returns on the combined reduced factor axis that the factor prior and its matrix processing read, under the Unfitted Return Mask of the prior.
-    """
-    fi
-    """
-    `f`: The columns of `fi` of the factors that are not empty, which the factor prior reads.
-    """
-    f
-    """
-    `lv`: `true` at each factor of `fi` that is not empty.
-    """
-    lv
-end
-"""
-    cross_sectional_cached_scenarios(pe::CrossSectionalFactorPrior,
-                                     rr::CrossSectionalFactorModel) -> CachedFactorReturns
-
-Return the factor returns that the factor prior of a [`CrossSectionalFactorPrior`](@ref) is fitted on, from the block of a fit that stores the cache.
-
-The regression stage gives these factor returns to the fit, as [`cross_sectional_factor_scenarios`](@ref) states. The block of a fit with `cache_reg = true` holds the regression, its live-factor mask and its unfitted-return mask, so [`scenario_prior`](@ref) and [`scenario_factory`](@ref) read the same factor returns from it and run no regression.
-
-# Algorithm
-
- 1. Take the factor returns of the block with [`cross_sectional_factor_returns`](@ref), the estimated factors and then the observed ones, giving `fa`.
- 2. Read `fa` under the Unfitted Return Mask of `pe` and the mask `rr.csr.uf` with [`unfitted_factor_returns`](@ref), giving `fi`.
- 3. Extend the live-factor mask `rr.csr.lv` of the estimated factors with `true` for each observed factor, giving `lv`. An Observed Factor carries the return the caller observed, so it is never empty.
- 4. Take the columns of `fi` that `lv` marks, giving `f`.
-
-# Arguments
-
-  - `pe`: Cross-Sectional Factor Prior estimator.
-  - `rr`: The block of a fit that stores the cache, as [`cross_sectional_cached_block`](@ref) answers.
-
-# Returns
-
-  - `cf::CachedFactorReturns`: The factor returns `fi` of `fa` that the factor prior and its matrix processing read, its columns `f` of the factors that are not empty, and the mark `lv`, `true` at each factor of `fi` that is not empty.
-
-# Related
-
-  - [`CachedFactorReturns`](@ref)
-  - [`cross_sectional_cached_block`](@ref)
-  - [`cross_sectional_factor_scenarios`](@ref)
-"""
-function cross_sectional_cached_scenarios(pe::CrossSectionalFactorPrior,
-                                          rr::CrossSectionalFactorModel)
-    fa = cross_sectional_factor_returns(rr)
-    fi = unfitted_factor_returns(pe.ufmask, rr.csr.uf, fa)
-    lv = vcat(rr.csr.lv, trues(size(fa, 2) - length(rr.csr.lv)))
-    return CachedFactorReturns(fi, all(lv) ? fi : fi[:, lv], lv)
 end
 """
     cross_sectional_forecast_split(ofit::AbstractOrthogonalForecastFit, rf::Nothing,
@@ -1140,7 +1075,7 @@ The fit and the call with no data of the carry fold reach it through [`cross_sec
 
  1. Take the ready factors of `f_pr` with [`ready_factor_mask`](@ref) and the determined assets with [`determined_asset_mask`](@ref). When no asset is determined, warn and return the `NaN` estimate with [`cross_sectional_no_asset_prior`](@ref).
  2. [`calibration_rows_message`](@ref) can give a cause: the Spanned Shrinkage of `pe` needs more observations than the fit holds. Under [`BodnarOkhrinParolya`](@ref), it also needs a factor covariance of rank two or more, or of rank one when the spanned part is zero. Then warn and return the `NaN` estimate with [`cross_sectional_no_asset_prior`](@ref). Otherwise, resolve the Spanned Shrinkage `lambda` and the Orthogonal Forecast Scale `c` with [`cross_sectional_calibration`](@ref), against the factor moments and the block `csfm`. The slots read the one-period image of `f_pr` from [`one_period_factor_moments`](@ref).
- 3. Write `b = c ap`, the Return Forecast Result and the resolved `lambda` and `c` onto the block with [`cross_sectional_forecast_block`](@ref), giving `rr`. Blend the spanned part into the mean of the estimated factors with [`cross_sectional_forecast_mu`](@ref) under the resolved `lambda`, and keep the mean of the observed factors, giving `f_mu`. The factor moments of this step are over the period that `pe.horizon_lift` states, and [`lift_residual`](@ref) puts the spanned part on that scale.
+ 3. Write `b = c ap`, the Return Forecast Result and the resolved `lambda` and `c` onto the block with [`cross_sectional_forecast_block`](@ref), giving `rr`. Blend the spanned part into the mean of the estimated factors with [`cross_sectional_forecast_mu`](@ref) under the resolved `lambda`, and keep the mean of the observed factors, giving `f_mu`. The factor moments of this step come from [`lift_factor_moments`](@ref), over the period that `pe.horizon_lift` states, and [`lift_residual`](@ref) puts the spanned part on that scale.
  4. Expand the blended factor moments onto the raw factor axis with [`cross_sectional_expand`](@ref), with the basis of the block.
  5. Take the investable assets `idx` with [`cross_sectional_investable`](@ref), from the active assets `am` of the latest observation, the latest idiosyncratic variances of `csfm.vs`, and the assets that the ready factors of the blended mean determine. When `idx` is empty, warn and return the `NaN` estimate with [`cross_sectional_no_asset_prior`](@ref).
  6. Lift the reduced factor distribution onto the assets with [`cross_sectional_lift`](@ref), and add `b` to the expected return it answers. Take the sum and the covariance to the horizon of `f_pr` with [`cross_sectional_compounded_lift`](@ref). A factor or idiosyncratic block can have no square root, and a moment can have no value at the horizon. When a step raises a [`SingularFitError`](@ref), warn and return the `NaN` estimate with [`cross_sectional_no_asset_prior`](@ref).
@@ -1185,7 +1120,8 @@ function cross_sectional_moment_prior(pe::CrossSectionalFactorPrior,
     # zero loading on it, so the fit gives the `NaN` estimate only when no asset is
     # determined (#1510, #2587). The check runs before the calibration, which reads the
     # factor moments.
-    det = determined_asset_mask(L, ready_factor_mask(f_pr.mu, f_pr.sigma))
+    det = determined_asset_mask(unpriced_loadings(f_pr.un, true, L, csfm.M),
+                                ready_factor_mask(f_pr.mu, f_pr.sigma))
     if !any(det)
         return cross_sectional_no_asset_prior("the factor prior read the $T observation(s) left after the Descriptor warm-up and the exposure lag, and stated $(count(!isfinite, f_pr.mu)) non-finite factor mean(s) and $(count(!isfinite, f_pr.sigma)) non-finite factor covariance entr(ies), so the moments of no asset are determined. The warm-up of the Descriptors and the warm-up of the factor prior add up, so a window must cover both. Give more observations, shorten the warm-up of the Descriptors, or give pe a factor prior that estimates from fewer observations.",
                                               @log_id(), f_pr, Xs, oX)
@@ -1194,11 +1130,12 @@ function cross_sectional_moment_prior(pe::CrossSectionalFactorPrior,
     # factor moments. The lift reads the moments over the period of `horizon_lift` (#3249).
     hl, horizon = pe.horizon_lift, f_pr.horizon
     kh = horizon_exponent(hl, horizon)
-    # The lift compounds what it reads, so it takes the root of the covariance over the
-    # horizon, and not the covariance over one period that a posterior states.
     f_pr1, f_prl = try
         one_period_factor_moments(f_pr, horizon),
-        one_period_factor_moments(rebuild_struct(f_pr, (; one_period_sigma = nothing)), kh)
+        lift_factor_moments(hl, horizon,
+                            latest_cross_section(csfm.fcb, csfm.M,
+                                                 view(csfm.bw, size(csfm.bw, 1), :)), f_pr,
+                            T)
     catch err
         return cross_sectional_no_asset_prior(err, @log_id(), f_pr, Xs, oX)
     end
@@ -1217,9 +1154,14 @@ function cross_sectional_moment_prior(pe::CrossSectionalFactorPrior,
     f_mu = @views vcat(cross_sectional_forecast_mu(lambda, f_prl.mu[1:Ke],
                                                    lift_residual(hl, horizon, sp.g)),
                        f_prl.mu[(Ke + 1):end])
+    # The blend at `lambda = 0` reads no factor mean, so a member with no mean has its own
+    # assets priced there, and a member with no variance has none.
+    wmu = !iszero(lambda)
+    L = unpriced_loadings(f_pr.un, wmu, L, csfm.M)
     # The block's basis covers its own rows, so the moments expand with the ratios of its
     # last row, the last fitted observation.
-    ex = cross_sectional_expand(csfm.fcb, 1:T, f_mu, f_prl.sigma)
+    ex = unpriced_moments(f_pr.un, wmu,
+                          cross_sectional_expand(csfm.fcb, 1:T, f_mu, f_prl.sigma))
     # The blend at `lambda = 0` reads no factor mean, so the investable assets read the
     # ready factors of the blended mean, which hold every factor ready before it.
     rdy = ready_factor_mask(f_mu, f_pr.sigma)
@@ -1327,15 +1269,16 @@ function scenario_factory(pe::CrossSectionalFactorPrior, w,
                           pnl::Option{<:AssetPanel}; strict::Bool = false,
                           cache_reg::Bool = false, kwargs...)
     rr = cross_sectional_cached_block(pe, pr, X)
-    f = if isnothing(rr)
+    s = if isnothing(rr)
         first(cross_sectional_factor_scenarios(pe, X, F, pnl; kwargs...))
     else
-        cross_sectional_cached_scenarios(pe, rr).f
+        cross_sectional_prior_sample(pe, rr)
     end
     return rebuild_struct(pe,
                           (;
-                           pe = scenario_factory(pe.pe, w, scenario_factor_result(pr), f,
-                                                 nothing, nothing; strict = strict)))
+                           pe = scenario_factory(pe.pe, w, scenario_factor_result(pr),
+                                                 live_factor_returns(s), nothing, nothing;
+                                                 strict = strict)))
 end
 # The refit of an entropy pooling prior fits the factor prior of `scenario_factory` on the
 # factor returns of the regression. A fit that stores the cache gives the regression, the
@@ -1348,26 +1291,22 @@ function scenario_prior(pe::CrossSectionalFactorPrior, w, pr::Option{<:AbstractP
     rr = cross_sectional_cached_block(pe, pr, X)
     pf = scenario_factor_result(pr)
     if isnothing(rr)
-        f, rs, kw = cross_sectional_factor_scenarios(pe, X, F, pnl; kwargs...)
-        fpe = scenario_factory(pe.pe, w, pf, f, nothing, nothing; strict = strict)
-        fi = unfitted_factor_returns(pe.ufmask, rs.fit.csr.uf, rs.ca.f)
-        fl = FactorFillLabels(rs.fit.csr.uf, rs.lv, rs.ca.nf, rs.ca.fcb)
-        f_pr = cross_sectional_kept_cache(cross_sectional_factor_moments(fpe, pe.f_mp, fi,
-                                                                         rs.lv;
+        s, rs, kw = cross_sectional_factor_scenarios(pe, X, F, pnl; kwargs...)
+        fpe = scenario_factory(pe.pe, w, pf, live_factor_returns(s), nothing, nothing;
+                               strict = strict)
+        f_pr = cross_sectional_kept_cache(cross_sectional_factor_moments(fpe, pe.f_mp, s;
                                                                          strict = strict,
-                                                                         fill_labels = fl,
                                                                          kw...), pf)
         return cross_sectional_assemble(pe, f_pr, rs.ca, rs.fit, rs.rde;
                                         cache_reg = cache_reg, kw...)
     end
     # The refit runs no regression stage, so it drops the keywords that the stage alone reads.
     kw = Base.structdiff(values(kwargs), NamedTuple{(:ne, :E, :iv, :ivpa, :ts)})
-    (; fi, f, lv) = cross_sectional_cached_scenarios(pe, rr)
-    fpe = scenario_factory(pe.pe, w, pf, f, nothing, nothing; strict = strict)
-    fl = FactorFillLabels(rr.csr.uf, lv, rr.nf, rr.fcb)
-    f_pr = cross_sectional_kept_cache(cross_sectional_factor_moments(fpe, pe.f_mp, fi, lv;
+    s = cross_sectional_prior_sample(pe, rr)
+    fpe = scenario_factory(pe.pe, w, pf, live_factor_returns(s), nothing, nothing;
+                           strict = strict)
+    f_pr = cross_sectional_kept_cache(cross_sectional_factor_moments(fpe, pe.f_mp, s;
                                                                      strict = strict,
-                                                                     fill_labels = fl,
                                                                      kw...), pf)
     (; g, ap) = cross_sectional_forecast_split(pe.ofit, rr.forecast, rr, pe.cre)
     sp = SplitReturnForecast(rr.forecast, g, ap, rr.hist)
@@ -1413,9 +1352,9 @@ function scenario_count(pe::CrossSectionalFactorPrior, X::MatNum, F::Option{<:Ma
     if !isnothing(n)
         return n
     end
-    f, _, _ = cross_sectional_factor_scenarios(pe, X, F, pnl; ne = ne, E = E, iv = iv,
+    s, _, _ = cross_sectional_factor_scenarios(pe, X, F, pnl; ne = ne, E = E, iv = iv,
                                                ivpa = ivpa, kwargs...)
-    return scenario_count(pe.pe, f, nothing, nothing; strict = strict)
+    return scenario_count(pe.pe, live_factor_returns(s), nothing, nothing; strict = strict)
 end
 function assert_scenario_model(pe::CrossSectionalFactorPrior)
     return assert_scenario_model(pe.pe)

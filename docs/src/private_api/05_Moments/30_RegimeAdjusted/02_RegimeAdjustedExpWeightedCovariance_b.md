@@ -21,6 +21,7 @@ regime_law_correction
 exp_weight_cross_sum
 inverse_volatility_bias
 regime_bias_state
+regime_bias_key
 safe_regime_cholesky
 mahalanobis_bias
 mahalanobis_bias_sums

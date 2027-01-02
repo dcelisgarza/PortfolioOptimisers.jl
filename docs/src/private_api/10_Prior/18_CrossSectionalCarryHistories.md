@@ -24,7 +24,7 @@ PortfolioOptimisers.cross_sectional_carry_own
 PortfolioOptimisers.cross_sectional_carry_with
 ```
 
-A step that moves the dropped member of a family of factors under a [`BatchChoice`](@ref) rewrites the histories in the new basis, and solves again only the observations that are rank-deficient. The functions below decide whether the move folds, rewrite the basis from its own ratios, mark the Empty Factors in the new basis, solve again each observation whose answer depends on the basis, and fold the factor prior again over the factor returns of the new basis.
+A step that moves the dropped member of a family of factors under a [`BatchChoice`](@ref) rewrites the histories in the new basis, and solves again only the observations that are rank-deficient. The functions below decide whether the move folds, rewrite the basis from its own ratios, mark the Empty Factors in the new basis, and solve again each observation whose answer depends on the basis. They also fold the factor prior again over every factor return when a factor comes alive.
 
 ```@docs
 PortfolioOptimisers.cross_sectional_fold_move
@@ -36,6 +36,7 @@ PortfolioOptimisers.cross_sectional_move_row_marks
 PortfolioOptimisers.cross_sectional_move_solve
 PortfolioOptimisers.cross_sectional_move_dropped!
 PortfolioOptimisers.cross_sectional_refold_factors
+PortfolioOptimisers.cross_sectional_fold_all_factors
 ```
 
 A step where a factor that was empty at every fitted observation comes alive keeps those observations, because the factor had a return of zero at each of them. The functions below decide whether the regression estimator keeps the answer of an observation whose design gains a zero column, and fold the factor prior over the factor returns of the step, or again over every fitted factor return when a factor comes alive.

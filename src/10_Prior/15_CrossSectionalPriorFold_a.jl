@@ -7,7 +7,7 @@ A [`CrossSectionalFactorPrior`](@ref) with no `cache` seeds this state at its fi
 
 The idiosyncratic correlation folds too when [`cross_sectional_correlation_folds`](@ref) answers `true` for its `ce`. The Return Forecast, and a `ce` that does not fold, refit at the call with no data from the carried rows. A Return Forecast that computes its history one observation at a time, as [`folds_forecast_rows`](@ref) answers, folds too: the state carries its Descriptor scores and its rows, and a step computes the rows of its new observations alone.
 
-Two choices read every fitted observation: the automatic dropped member of a Factor Family under a [`BatchChoice`](@ref), and the mark of the Empty Factors. A step that moves the dropped member solves no observation of full rank again: [`cross_sectional_fold_move`](@ref) selects the columns of the raw factor returns that the new member keeps, and folds the factor prior again over them. That fold reads every fitted factor return, so its cost grows with the stream. The move solves each rank-deficient observation again with [`cross_sectional_move_solve`](@ref): an observation with an Unseen Member under [`SolvedUnseenMember`](@ref), or one with a dependent factor set. Under a [`CrossSectionalTargetRegression`](@ref) whose target answers `false` to [`is_basis_invariant`](@ref), a move fits every carried observation again, as [`cross_sectional_move_basis`](@ref) states. Under a [`GeneralisedLinearModel`](@ref) target the move folds too, because its iterative fit takes the same iterates in every basis. A step where an Empty Factor comes alive solves no fitted observation again: the factor has a return of zero at each of them, and [`cross_sectional_step_factors`](@ref) folds the factor prior again over every fitted factor return. That fold reads every fitted observation, so its cost grows with the stream, and it happens at most once for each factor. Under a regression estimator that changes the answer of an observation whose design gains a zero column, as [`cross_sectional_alive_folds`](@ref) answers, that step fits every carried observation again.
+Two choices read every fitted observation: the automatic dropped member of a Factor Family under a [`BatchChoice`](@ref), and the mark of the Empty Factors. A step that moves the dropped member solves no observation of full rank again: [`cross_sectional_fold_move`](@ref) selects the columns of the raw factor returns that the new member keeps. It writes every fitted factor return, so its cost grows with the stream. The move solves each rank-deficient observation again with [`cross_sectional_move_solve`](@ref): an observation with an Unseen Member under [`SolvedUnseenMember`](@ref), or one with a dependent factor set. Under a [`CrossSectionalTargetRegression`](@ref) whose target answers `false` to [`is_basis_invariant`](@ref), a move fits every carried observation again, as [`cross_sectional_move_basis`](@ref) states. Under a [`GeneralisedLinearModel`](@ref) target the move folds too, because its iterative fit takes the same iterates in every basis. A step where an Empty Factor comes alive solves no fitted observation again: the factor has a return of zero at each of them, and [`cross_sectional_step_factors`](@ref) folds the factor prior again over every fitted factor return. That fold reads every fitted observation, so its cost grows with the stream, and it happens at most once for each factor. Under a regression estimator that changes the answer of an observation whose design gains a zero column, as [`cross_sectional_alive_folds`](@ref) answers, that step fits every carried observation again.
 
 A prior whose tree reads the Exogenous Series, as [`reads_exogenous_series`](@ref) answers, folds an observed factor too. The buffer and the carried rows hold the series. The returns net of the observed factors are derived series: the batch fit derives each row from the observed exposures of the row `lag` observations before it, and the first `lag` rows of the sample from the exposure of the same row. So the state derives each row one time, and carries it.
 
@@ -149,7 +149,7 @@ Keywords correspond to the struct's fields, and every field but `buf` and `tip` 
     """
     ve1
     """
-    The factor prior `pe` of the prior, folded over the factor returns, or the factor prior as it is when it does not fold.
+    The factor prior `pe` of the prior, folded over the factor returns, or the factor prior as it is when it does not fold. Under a constrained Factor Family it has no fold, and it holds the memories of [`with_fit_memory`](@ref). Each answer folds it over the whole sample.
     """
     pe
     """
@@ -728,7 +728,7 @@ function cross_sectional_fold_pass(pe::CrossSectionalFactorPrior, blk::NamedTupl
     else
         csr = unseen_member_returns(cross_sectional_live_regression(pe.cre, ud.Z, Xr, W, lv,
                                                                     t0).csr, ud.P)
-        uf = cross_sectional_unfitted(ud, W)
+        uf = cross_sectional_unfitted(ud, fcb, B, W)
         LiveRegression(assert_cross_sectional_no_intercept(rebuild_struct(csr, (; uf = uf))),
                        lv)
     end
@@ -870,7 +870,7 @@ Applies the Choice Rule of a Cross-Sectional Factor Prior at a step of its carry
 
 The caller passes `pe.families`, and the method reads the type of the field and no type parameter of the prior.
 
-A pinned choice keeps the dropped members of the first fit, which the state records. A batch choice with no constrained Factor Family chooses nothing. A batch choice chooses each automatic member again over every observation after the warm-up. It reads the sums that the state carries, with the rule of [`factor_family_basis`](@ref): the member with the largest sum of absolute benchmark-weighted exposures, and the first such member on a tie. The state adds the rows to the sums in the order of the batch fit, so the two choose the same member. When the member moves, [`cross_sectional_fold_move`](@ref) folds the move: it solves no observation of full rank again, and folds the factor prior again over every fitted factor return.
+A pinned choice keeps the dropped members of the first fit, which the state records. A batch choice with no constrained Factor Family chooses nothing. A batch choice chooses each automatic member again over every observation after the warm-up. It reads the sums that the state carries, with the rule of [`factor_family_basis`](@ref): the member with the largest sum of absolute benchmark-weighted exposures, and the first such member on a tie. The state adds the rows to the sums in the order of the batch fit, so the two choose the same member. When the member moves, [`cross_sectional_fold_move`](@ref) folds the move: it solves no observation of full rank again, and writes every fitted factor return on the new factor axis.
 
 # Arguments
 
@@ -1122,9 +1122,7 @@ function cross_sectional_fold_refit(pe::CrossSectionalFactorPrior,
     E = leverage_one_variance_residuals(pe.variance_leverage_one_mask, pe.ve, reg.csr.h1,
                                         reg.csr.eps, 0)
     V, P, ve = cross_sectional_fold_variance(pe.ce, pe.ve, E, blk.em, blk.am, seed)
-    f = cross_sectional_fold_factor_returns(unfitted_factor_returns(pe.ufmask, reg.csr.uf,
-                                                                    reg.csr.f), reg.lv, cb)
-    pf = cross_sectional_refold_factors(pe.pe, f, seed)
+    pf = cross_sectional_fold_all_factors(pe, fb.fcb, reg.csr, reg.lv, cb, seed)
     return cross_sectional_carry_with(st,
                                       (;
                                        families = cross_sectional_dropped_names(pe.families,
@@ -1194,7 +1192,7 @@ function cross_sectional_fold_step(pe::CrossSectionalFactorPrior,
                                        W = cross_sectional_fold_append(st.W, reg.W),
                                        vs = cross_sectional_fold_append(st.vs, V), vp = P,
                                        ve = ve, ve1 = reg.ve1, lv1 = reg.lv1, lv = reg.lv,
-                                       pe = cross_sectional_step_factors(pe, st, csr,
+                                       pe = cross_sectional_step_factors(pe, st, fcb, csr,
                                                                          reg.lv)))
 end
 """

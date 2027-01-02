@@ -1,11 +1,11 @@
 ```@meta
-Description = "Prior Scenarios (a), private API of PortfolioOptimisers.jl: RegressionStage, CachedFactorReturns, scenario_fill_pairs, scenario_fill_msg, …"
+Description = "Prior Scenarios (a), private API of PortfolioOptimisers.jl: RegressionStage, scenario_fill_pairs, scenario_fill_msg, resolve_fill_limit, scenario_window, …"
 ```
 
 # [Prior Scenarios (a): private API](@id private-api-prior-scenarios)
 
 A prior result carries its scenarios in `X`. A cap on the number of scenarios keeps the last rows of the observations. The scenario fill writes zero into each gap of an investable asset, so that a risk measure that reads the scenarios reads a complete matrix. The functions below find the entries to fill, resolve the limit on the filled share, keep the rows under the cap, cut a nested prior result to the rows that a wrapping prior keeps, put the probabilities of the scenarios on the rows that the moments read, and report the filled entries. The function that fills them is on the page of part (b). A Cross-Sectional Factor Prior reads its scenarios from the factor returns of its regression, so two functions fit that regression and give those rows to an entropy pooling prior around it.
-A fit with `cache_reg = true` stores a cache, and six functions store it or read it, so the refit of an entropy pooling prior runs no regression. They store the cache on the block, find the block of the cache, and read its factor returns. They split the return forecast of the block, and run the steps of the assembly that read the factor moments. The last one keeps the cache of a pool in the factor slot.
+A fit with `cache_reg = true` stores a cache, and five functions store it or read it, so the refit of an entropy pooling prior runs no regression. They store the cache on the block, and find the block of the cache. They split the return forecast of the block, and run the steps of the assembly that read the factor moments. The last one keeps the cache of a pool in the factor slot.
 
 Four more functions give the return forecast of a Cross-Sectional Factor Prior. They cut the family basis to the row of a split, split a forecast into the part that the factors explain and an alpha, fit the return forecast of the block, and blend the forecast into the factor means. The function that gives the return scenarios of the assets is on the page of part (b). Three more functions count the scenarios of a prior with only the steps that drop rows, and check the rows that the exposure lag leaves. Two functions state the effective count of the moments of an empirical prior, and fit its mean together with the count that the fit states.
 
@@ -13,7 +13,6 @@ Four more functions give the return forecast of a Cross-Sectional Factor Prior. 
 
 ```@docs
 PortfolioOptimisers.RegressionStage
-PortfolioOptimisers.CachedFactorReturns
 ```
 
 ## Functions
@@ -28,7 +27,6 @@ PortfolioOptimisers.scenario_weights
 PortfolioOptimisers.cross_sectional_regression_stage
 PortfolioOptimisers.cross_sectional_factor_scenarios
 PortfolioOptimisers.cross_sectional_cached_block
-PortfolioOptimisers.cross_sectional_cached_scenarios
 PortfolioOptimisers.cross_sectional_forecast_split
 PortfolioOptimisers.cross_sectional_split_basis
 PortfolioOptimisers.cross_sectional_alpha_split

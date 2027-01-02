@@ -173,36 +173,26 @@ end
         @test all(x -> isnothing(x.pe.cache.pe.pe.cache), sn)
     end
 
-    @testset "FoldOnly refuses a BatchChoice with an automatic member (#1605)" begin
-        # A move folds the factor prior again over every carried factor return, so its cost
-        # grows with the stream. The message names both ways out.
-        for name in ("FamOne", "FamTwo", "NeutFam")
-            m = message(() -> CrossSectionalFactorPrior(; grid_config(name, rd)...,
-                                                        carry = FoldOnly()))
+    @testset "FoldOnly refuses a constrained Factor Family (#1605, #3260)" begin
+        # Each answer folds `pe` again over every carried factor return, on the condition of
+        # its latest observation, so a named member and a pinned one are refused too.
+        for name in ("FamOne", "FamTwo", "NeutFam", "FamStated"),
+            choice in (BatchChoice(), PinnedChoice())
+
+            cfg = (; grid_config(name, rd)..., choice = choice)
+            m = message(() -> CrossSectionalFactorPrior(; cfg..., carry = FoldOnly()))
             @test startswith(m, "ArgumentError: carry = FoldOnly() refuses")
-            @test occursin("`choice = BatchChoice()` chooses the dropped member", m)
-            @test occursin("Set `choice = PinnedChoice()`", m)
-            @test occursin("\"industry\" => \"industry=<member>\"", m)
+            @test occursin("the constrained Factor Families [\"industry\"", m)
+            @test occursin("Use carry = FoldOrRefit()", m)
             @test count("\n  - ", m) == 1
-            @test isa(CrossSectionalFactorPrior(; grid_config(name, rd)...,
-                                                choice = PinnedChoice(),
-                                                carry = FoldOnly()),
-                      CrossSectionalFactorPrior)
+            @test isa(CrossSectionalFactorPrior(; cfg...), CrossSectionalFactorPrior)
         end
+        # The message names every family.
         @test occursin("[\"industry\", \"region\"]",
                        message(() -> CrossSectionalFactorPrior(;
                                                                grid_config("FamTwo", rd)...,
                                                                carry = FoldOnly())))
-        # A named member never moves, and a prior with no family has no choice to make.
-        @test isa(CrossSectionalFactorPrior(; grid_config("FamStated", rd)...,
-                                            carry = FoldOnly()), CrossSectionalFactorPrior)
-        @test isempty(po.carry_choice_parts(BatchChoice(), nothing))
-        @test isempty(po.carry_choice_parts(BatchChoice(),
-                                            ["industry" => "industry=Banks"]))
-        @test isempty(po.carry_choice_parts(PinnedChoice(), ["industry" => nothing]))
-        @test length(po.carry_choice_parts(BatchChoice(),
-                                           ["industry" => "industry=Banks",
-                                            "region" => nothing])) == 1
+        @test isempty(po.carry_family_parts(nothing))
     end
 
     @testset "A bounded window and a ve that folds pass FoldOnly, and the carry equals the batch fit" begin

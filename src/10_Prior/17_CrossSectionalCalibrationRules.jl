@@ -1434,7 +1434,7 @@ The rule accepts every configuration. The carry fold fits a part that does not f
   - A Return Forecast with no fold of its rows fits again over every row at each call with no data.
   - A `ve` that does not fold fits every idiosyncratic return again at each step.
   - A factor prior `pe` that does not fold fits every factor return again at each call with no data.
-  - A [`BatchChoice`](@ref) with an automatic dropped member folds the factor prior again over every carried factor return at each step that moves the member.
+  - A constrained Factor Family makes each call with no data fold the factor prior again over every carried factor return. Each answer puts the returns on the zero-sum condition of its latest observation, as [`latest_condition_returns`](@ref) states. The steps fold no factor prior. A [`BatchChoice`](@ref) with an automatic dropped member also writes every carried factor return on the new factor axis at each step that moves the member.
   - A `ce` that does not fold, such as a [`BlockDiagonalCovariance`](@ref), estimates the idiosyncratic correlation again at each call with no data. It reads every standardised idiosyncratic return. A `ce` that folds, such as a [`ThresholdedCovariance`](@ref) of an [`ExpWeightedCovariance`](@ref), folds the rows of each step. The default `nothing` reads no residual.
 
 [`FoldOnly`](@ref) refuses such a prior in its constructor instead.
@@ -1461,9 +1461,11 @@ struct FoldOrRefit <: AbstractCarryRule end
 """
 $(DocStringExtensions.TYPEDEF)
 
-Accepts only a [`CrossSectionalFactorPrior`](@ref) whose every step of the carry fold has a cost that does not grow with the stream.
+Accepts only a [`CrossSectionalFactorPrior`](@ref) whose carry fold has a cost that does not grow with the stream, at each step and at each call with no data.
 
 The constructor of the prior refuses a configuration that holds a part from [`carry_growing_parts`](@ref), and names each such part and the method that it lacks. A bounded window passes. A factor whose Descriptors state a finite [`lookback`](@ref) makes the carry keep that many rows alone. On the configurations that the rule accepts, the carry fold runs the same step as under [`FoldOrRefit`](@ref), so the call with no data equals the batch fit. A step where an Empty Factor comes alive folds the factor prior again over every carried factor return, at most once for each factor, as [`cross_sectional_step_factors`](@ref) states. The data decide that step and the configuration does not, so the rule does not refuse it.
+
+The rule refuses each constrained Factor Family, with an automatic dropped member and with a named one. Each call with no data then folds the factor prior over every carried factor return, as [`carry_family_parts`](@ref) states. [`FoldOrRefit`](@ref) accepts the family.
 
 # Constructors
 
@@ -1499,11 +1501,11 @@ Each entry names the part and the method that it lacks. The test reads the confi
  3. List `ve` when [`supports_partial_fit`](@ref) answers `false`.
  4. List `pe` when [`carry_folds`](@ref) answers `false`.
  5. List `ce` when [`cross_sectional_correlation_folds`](@ref) answers `false`, because the idiosyncratic correlation then has no fold.
- 6. List `choice` with [`carry_choice_parts`](@ref) when it is a [`BatchChoice`](@ref) with an automatic dropped member, because a step that moves the member folds the factor prior again over every carried factor return.
+ 6. List the constrained Factor Families with [`carry_family_parts`](@ref), because each call with no data folds the factor prior again over every carried factor return.
 
 # Arguments
 
-  - `cfg`: The prior, or a `NamedTuple` of its fields `factors`, `pe`, `ve`, `rfe`, `ce`, `choice` and `families`.
+  - `cfg`: The prior, or a `NamedTuple` of its fields `factors`, `pe`, `ve`, `rfe`, `ce` and `families`.
 
 # Returns
 
@@ -1527,47 +1529,41 @@ function carry_growing_parts(cfg::Union{CrossSectionalFactorPrior, NamedTuple}):
                                    "the factor prior `pe` ($(nameof(typeof(cfg.pe)))) does not fold, so it fits every factor return again. It needs a method of `carry_folds`, beside `partial_fit!` and `prior` with no data. An `EmpiricalPrior` folds when its `me` and `ce` answer `supports_partial_fit`"),
                 carry_growing_part(!cross_sectional_correlation_folds(cfg.ce),
                                    "`ce` ($(nameof(typeof(cfg.ce)))) does not fold, so it estimates the idiosyncratic correlation again over every row. Set `ce = nothing` for a diagonal, or give an estimator that answers `supports_partial_fit`, such as a `ThresholdedCovariance` of one"),
-                carry_choice_parts(cfg.choice, cfg.families))
+                carry_family_parts(cfg.families))
 end
 """
-    carry_choice_parts(choice::AbstractChoiceRule, families) -> Vector{String}
-    carry_choice_parts(choice::BatchChoice, families::AbstractVector{<:Pair})
-        -> Vector{String}
+    carry_family_parts(families::Nothing) -> Vector{String}
+    carry_family_parts(families::AbstractVector{<:Pair}) -> Vector{String}
 
-Describes the Choice Rule of a [`CrossSectionalFactorPrior`](@ref) when its step cost on the carry fold grows with the stream.
+Describes the constrained Factor Families of a [`CrossSectionalFactorPrior`](@ref), which make the cost of its carry fold grow with the stream.
 
-A [`BatchChoice`](@ref) chooses each automatic dropped member again at each step. A step that moves it folds the factor prior again over every carried factor return, as [`cross_sectional_fold_move`](@ref) states, so the cost of that step grows with the stream. A named member, or a [`PinnedChoice`](@ref), never moves.
+Each call with no data puts every carried factor return on the zero-sum condition of its latest observation, as [`latest_condition_returns`](@ref) states, and folds the factor prior over them again. The condition moves with the benchmark weights, so no state of an earlier step holds it. This is true for each dropped member and under each Choice Rule.
 
 # Algorithm
 
 The method that Julia selects is the algorithm.
 
- 1. A rule other than [`BatchChoice`](@ref), or a prior with no constrained Factor Family, does not grow.
- 2. A [`BatchChoice`](@ref) grows when a family names no dropped member.
+ 1. A prior with no constrained Factor Family does not grow.
+ 2. A prior with one or more of them grows.
 
 # Arguments
 
-  - `choice`: The Choice Rule of the prior.
   - `families`: The constrained Factor Families of the prior, or `nothing`.
 
 # Returns
 
-  - `parts::Vector{String}`: One description when the choice grows, and an empty vector otherwise.
+  - `parts::Vector{String}`: One description that names the families, and an empty vector for `nothing`.
 
 # Related
 
   - [`carry_growing_parts`](@ref)
-  - [`cross_sectional_fold_choice`](@ref)
+  - [`cross_sectional_fold_all_factors`](@ref)
 """
-function carry_choice_parts(::AbstractChoiceRule, ::Any)::Vector{String}
+function carry_family_parts(::Nothing)::Vector{String}
     return String[]
 end
-function carry_choice_parts(::BatchChoice, families::AbstractVector{<:Pair})::Vector{String}
-    auto = [String(first(p)) for p in families if isnothing(last(p))]
-    if isempty(auto)
-        return String[]
-    end
-    return ["`choice = BatchChoice()` chooses the dropped member of the Factor Families $(auto) again at each step, and a step that moves it folds the factor prior again over every carried factor return. Set `choice = PinnedChoice()`, or name the member to drop, as in \"$(first(auto))\" => \"$(first(auto))=<member>\""]
+function carry_family_parts(families::AbstractVector{<:Pair})::Vector{String}
+    return ["the constrained Factor Families $(map(String ∘ first, families)) in `families` make each call with no data fold the factor prior again over every carried factor return, on the zero-sum condition of the latest observation. No dropped member and no `choice` changes this"]
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1643,7 +1639,7 @@ The method that Julia selects is the algorithm.
 # Arguments
 
   - `carry`: The Carry Rule of the prior.
-  - `cfg`: The prior, or a `NamedTuple` of its fields `factors`, `pe`, `ve`, `rfe`, `ce`, `choice` and `families`.
+  - `cfg`: The prior, or a `NamedTuple` of its fields `factors`, `pe`, `ve`, `rfe`, `ce` and `families`.
 
 # Validation
 

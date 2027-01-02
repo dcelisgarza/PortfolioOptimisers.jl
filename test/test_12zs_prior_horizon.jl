@@ -1205,7 +1205,10 @@ end
                               sets = UniverseSets(; dict = Dict("nx" => ph_nf[lv])))
     g = prior(two, PHF[:, lv])
     s = copy(g.one_period_sigma)
-    fm = PO.cross_sectional_factor_moments(g, MatrixProcessing(; pdm = nothing), PHF, lv)
+    smp = PO.FactorPriorSample(PHF, lv,
+                               PO.FactorFillLabels(falses(size(PHF)), BitVector(lv), ph_nf),
+                               nothing)
+    fm = PO.cross_sectional_factor_moments(g, MatrixProcessing(; pdm = nothing), smp)
     @test fm.one_period_sigma[lv, lv] == s
     @test all(iszero, fm.one_period_sigma[2, :])
     # A result of a caller and a lift with no answer state no covariance.

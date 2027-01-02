@@ -549,14 +549,6 @@ const RULED_REBUILDS = Dict{Tuple{Symbol, Symbol}, Tuple{String, String}}(#
                                                                               (NO_REBUILD,
                                                                                "`cv` is a cross-validation scheme, another type: the record reads its evaluation switches (#2110, #2103)"),
                                                                           (:scenario_prior,
-                                                                           :FactorFillLabels) =>
-                                                                              (NO_REBUILD,
-                                                                               "`rr` is the `CrossSectionalFactorModel` of `cross_sectional_cached_block`, another type, and the labels read its names (#2726)"),
-                                                                          (:prior,
-                                                                           :FactorFillLabels) =>
-                                                                              (NO_REBUILD,
-                                                                               "`ca` is the `AppendedFactorModel` of `cross_sectional_carry_append`, another type, and the labels read its names (#2726)"),
-                                                                          (:scenario_prior,
                                                                            :SplitReturnForecast) =>
                                                                               (NO_REBUILD,
                                                                                "`rr` is the `CrossSectionalFactorModel` of `cross_sectional_cached_block`, another type (#2097)"),
@@ -974,6 +966,10 @@ const RULED_NOTHING_PAIRS = Dict{Tuple{Symbol, Symbol}, Tuple{String, String}}(#
                                                                                 :descriptor_field_values) =>
                                                                                    ("keep (b)",
                                                                                     "$POLICY: the `Nothing` arm derives the net returns from `cc`, `X`, `lag`, `kept` and `g0`, which the callee does not take, and `descriptor_field_values(rd, nothing)` gives `abs.(rd.X)`, another answer (#2093)"),
+                                                                               (:cross_sectional_fold_all_factors,
+                                                                                :with_fit_memory) =>
+                                                                                   ("keep (b)",
+                                                                                    "$POLICY: with no constrained Factor Family the `Nothing` arm folds the factor returns, which it builds from `csr`, `lv`, `cb` and `seed`. The callee takes none of them (#3260)"),
                                                                                (:windowed_inner,
                                                                                 :factory) =>
                                                                                    ("keep (b)",

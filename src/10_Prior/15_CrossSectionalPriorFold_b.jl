@@ -61,11 +61,16 @@ function prior(pe::CrossSectionalFactorPrior, st::CrossSectionalCarryState;
     csr = st.csr
     r, ca = cross_sectional_carry_append(pe, st)
     lv = vcat(st.lv, trues(size(ca.f, 2) - length(st.lv)))
-    fi = unfitted_factor_returns(pe.ufmask, csr.uf, ca.f)
-    fl = FactorFillLabels(csr.uf, lv, ca.nf, ca.fcb)
-    pr = cross_sectional_factor_prior(st.pe, all(lv) ? fi : fi[:, lv]; strict = strict,
-                                      fill_labels = fl)
-    f_pr = cross_sectional_factor_moments(pr, pe.f_mp, fi, lv; kwargs...)
+    fr = cross_sectional_expand(ca.fcb, r, pe.lag, ca.f)
+    bwr = view(st.bw, r, :)
+    s = cross_sectional_prior_sample(pe, ca, (; csr = csr, fr = fr, bwr = bwr), lv)
+    f = live_factor_returns(s)
+    # Every row of the sample moves with the latest zero-sum condition, so a prior with a
+    # constrained family folds its factor prior here, over the whole sample. The factor prior
+    # of the state holds the constants of the earlier answers.
+    fpe = isnothing(s.cs) ? st.pe : cross_sectional_refold_factors(st.pe, f, st.seed)
+    pr = cross_sectional_factor_prior(fpe, f; strict = strict, fill_labels = s.labels)
+    f_pr = cross_sectional_factor_moments(pr, pe.f_mp, s; kwargs...)
     # The histories hold every observation after the warm-up, the last `Tf` of the
     # observations with no Shared Series gap that the fold read, so the fitted rows sit at
     # these positions of the folded returns that a fit keeps. The buffer keeps every folded
@@ -77,8 +82,8 @@ function prior(pe::CrossSectionalFactorPrior, st::CrossSectionalCarryState;
                                          csr.eps, 0)
     # A state with no rows and no estimator for the correlation holds no finite standardised
     # return, so the published variances give the same rows.
-    fit = (; csr = csr, W = st.W, vs = st.vs, vp = st.vs,
-           cnt = variance_count(st.ve, Ev, amr), amr = amr, bwr = view(st.bw, r, :),
+    fit = (; csr = csr, fr = fr, W = st.W, vs = st.vs, vp = st.vs,
+           cnt = variance_count(st.ve, Ev, amr), amr = amr, bwr = bwr,
            Xo = view(st.X, r, :), r = r, hist = st.hist, S = st.S, Sc = st.Sc, ce = st.ce,
            idx = idx, groups = cross_sectional_known_groups(pe.ce, st.win.pnl, idx),
            ts = nothing, forecast = if folds_forecast_rows(pe.rfe)
