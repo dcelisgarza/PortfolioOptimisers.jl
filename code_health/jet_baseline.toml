@@ -415,7 +415,8 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/17_Optimisation/02_CrossValidation/15_Resume.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/02_CrossValidation/16_LogWealthRegret.jl" = { raw = 8, reviewed = 0 }
 "src/17_Optimisation/02_CrossValidation/17_CovarianceForecastStep.jl" = { raw = 0, reviewed = 0 }
-"src/17_Optimisation/03_NaiveOptimisation.jl" = { raw = 0, reviewed = 0 }
+"src/17_Optimisation/03_NaiveOptimisation/01_NaiveOptimisation.jl" = { raw = 0, reviewed = 0 }
+"src/17_Optimisation/03_NaiveOptimisation/02_PreviousWeights.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/04_Hierarchical/01_Base_ClusteringOptimisation.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/04_Hierarchical/02_HierarchicalRiskParity.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/04_Hierarchical/03_SchurComplementHierarchicalRiskParity.jl" = { raw = 0, reviewed = 0 }
@@ -531,6 +532,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/21_Pipeline/11_WeightsToShares.jl" = { raw = 0, reviewed = 0 }
 "src/21_Pipeline/12_OnlineBlend.jl" = { raw = 0, reviewed = 0 }
 "src/21_Pipeline/13_RowlessOwner.jl" = { raw = 0, reviewed = 0 }
+"src/21_Pipeline/14_MovingUniverse.jl" = { raw = 0, reviewed = 0 }
 "src/22_Plotting.jl" = { raw = 0, reviewed = 0 }
 "src/23_Aliases.jl" = { raw = 0, reviewed = 0 }
 "src/24_Report/01_PredictionWeights.jl" = { raw = 0, reviewed = 0 }
@@ -950,7 +952,8 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/17_Optimisation/02_CrossValidation/15_Resume.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/02_CrossValidation/16_LogWealthRegret.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/02_CrossValidation/17_CovarianceForecastStep.jl" = { raw = 0, reviewed = 0 }
-"src/17_Optimisation/03_NaiveOptimisation.jl" = { raw = 0, reviewed = 0 }
+"src/17_Optimisation/03_NaiveOptimisation/01_NaiveOptimisation.jl" = { raw = 0, reviewed = 0 }
+"src/17_Optimisation/03_NaiveOptimisation/02_PreviousWeights.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/04_Hierarchical/01_Base_ClusteringOptimisation.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/04_Hierarchical/02_HierarchicalRiskParity.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/04_Hierarchical/03_SchurComplementHierarchicalRiskParity.jl" = { raw = 0, reviewed = 0 }
@@ -1066,6 +1069,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/21_Pipeline/11_WeightsToShares.jl" = { raw = 0, reviewed = 0 }
 "src/21_Pipeline/12_OnlineBlend.jl" = { raw = 0, reviewed = 0 }
 "src/21_Pipeline/13_RowlessOwner.jl" = { raw = 0, reviewed = 0 }
+"src/21_Pipeline/14_MovingUniverse.jl" = { raw = 0, reviewed = 0 }
 "src/22_Plotting.jl" = { raw = 0, reviewed = 0 }
 "src/23_Aliases.jl" = { raw = 0, reviewed = 0 }
 "src/24_Report/01_PredictionWeights.jl" = { raw = 0, reviewed = 0 }
@@ -1485,7 +1489,8 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/17_Optimisation/02_CrossValidation/15_Resume.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/02_CrossValidation/16_LogWealthRegret.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/02_CrossValidation/17_CovarianceForecastStep.jl" = { raw = 0, reviewed = 0 }
-"src/17_Optimisation/03_NaiveOptimisation.jl" = { raw = 0, reviewed = 0 }
+"src/17_Optimisation/03_NaiveOptimisation/01_NaiveOptimisation.jl" = { raw = 0, reviewed = 0 }
+"src/17_Optimisation/03_NaiveOptimisation/02_PreviousWeights.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/04_Hierarchical/01_Base_ClusteringOptimisation.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/04_Hierarchical/02_HierarchicalRiskParity.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/04_Hierarchical/03_SchurComplementHierarchicalRiskParity.jl" = { raw = 0, reviewed = 0 }
@@ -1601,6 +1606,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/21_Pipeline/11_WeightsToShares.jl" = { raw = 0, reviewed = 0 }
 "src/21_Pipeline/12_OnlineBlend.jl" = { raw = 0, reviewed = 0 }
 "src/21_Pipeline/13_RowlessOwner.jl" = { raw = 0, reviewed = 0 }
+"src/21_Pipeline/14_MovingUniverse.jl" = { raw = 0, reviewed = 0 }
 "src/22_Plotting.jl" = { raw = 0, reviewed = 0 }
 "src/23_Aliases.jl" = { raw = 0, reviewed = 0 }
 "src/24_Report/01_PredictionWeights.jl" = { raw = 0, reviewed = 0 }
@@ -2020,7 +2026,8 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/17_Optimisation/02_CrossValidation/15_Resume.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/02_CrossValidation/16_LogWealthRegret.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/02_CrossValidation/17_CovarianceForecastStep.jl" = { raw = 0, reviewed = 0 }
-"src/17_Optimisation/03_NaiveOptimisation.jl" = { raw = 0, reviewed = 0 }
+"src/17_Optimisation/03_NaiveOptimisation/01_NaiveOptimisation.jl" = { raw = 0, reviewed = 0 }
+"src/17_Optimisation/03_NaiveOptimisation/02_PreviousWeights.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/04_Hierarchical/01_Base_ClusteringOptimisation.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/04_Hierarchical/02_HierarchicalRiskParity.jl" = { raw = 0, reviewed = 0 }
 "src/17_Optimisation/04_Hierarchical/03_SchurComplementHierarchicalRiskParity.jl" = { raw = 0, reviewed = 0 }
@@ -2136,6 +2143,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/21_Pipeline/11_WeightsToShares.jl" = { raw = 0, reviewed = 0 }
 "src/21_Pipeline/12_OnlineBlend.jl" = { raw = 0, reviewed = 0 }
 "src/21_Pipeline/13_RowlessOwner.jl" = { raw = 0, reviewed = 0 }
+"src/21_Pipeline/14_MovingUniverse.jl" = { raw = 0, reviewed = 0 }
 "src/22_Plotting.jl" = { raw = 0, reviewed = 0 }
 "src/23_Aliases.jl" = { raw = 0, reviewed = 0 }
 "src/24_Report/01_PredictionWeights.jl" = { raw = 0, reviewed = 0 }

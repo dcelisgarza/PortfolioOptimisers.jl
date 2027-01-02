@@ -1165,7 +1165,7 @@ A universe step, such as an [`AbstractAssetSelector`](@ref) or a [`MissingDataFi
 
  1. Find the index of the assets of the `returns` slot in `nx0` with [`universe_index`](@ref). No index means that no cut happened, or that the slot is empty, and the step runs unchanged.
  2. A data step runs unchanged, because it reads the data slot and holds no value for each asset of a later universe.
- 3. Read the returns of the slot over the input universe with a [`UniverseMatrix`](@ref), and view the step with [`pipeline_step_view`](@ref).
+ 3. Read the returns of the slot over the input universe with a [`UniverseMatrix`](@ref), and view the step at the [`SurvivorIndex`](@ref) with [`pipeline_step_view`](@ref).
 
 # Arguments
 
@@ -1188,7 +1188,8 @@ function universe_step_view(step, nx0, ctx::PipelineContext)
     if isnothing(idx) || is_data_step(step)
         return step
     end
-    return pipeline_step_view(step, idx, UniverseMatrix(ctx.returns.X, idx, length(nx0)))
+    return pipeline_step_view(step, SurvivorIndex(idx),
+                              UniverseMatrix(ctx.returns.X, idx, length(nx0)))
 end
 """
     input_universe(rd::AbstractReturnsResult)

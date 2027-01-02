@@ -643,3 +643,24 @@
         @test isperm(r.order) && isperm(r0.order)
     end
 end
+
+# A prediction names the investable assets alone, and the map from these names to the universe
+# of the pipeline met a memory with an entry for each asset.
+@testset "An online Pipeline carries a spectral order past an asset with no history (#3303)" begin
+    using Test, PortfolioOptimisers, StableRNGs, Dates
+    X = 0.01 .* randn(StableRNG(3), 90, 6)
+    X[1:40, 3] .= NaN
+    rd = ReturnsResult(; nx = ["A$i" for i in 1:6], X = X,
+                       ts = Date(2024, 1, 1) .+ Day.(1:90))
+    cv = OnlineIndexWalkForward(30, 30)
+    for hrp in (HierarchicalRiskParity(; ser = SpectralSeriation()),
+                SchurComplementHierarchicalRiskParity(; ser = SpectralSeriation()))
+        alone = cross_val_predict(hrp, rd, cv)
+        piped = cross_val_predict(Pipeline(; steps = (hrp,)), rd, cv)
+        @test iszero(alone.pred[1].res.w[3])
+        @test all(p.res.w == q.res.w for (p, q) in zip(alone.pred, piped.pred))
+        @test isequal(alone.opt.ser.cache.coordinates,
+                      piped.opt.steps[end].ser.cache.coordinates)
+        @test alone.opt.ser.cache.order == piped.opt.steps[end].ser.cache.order
+    end
+end

@@ -455,6 +455,50 @@ signed_if_integer(::Type{T}) where {T <: Union{UInt64, UInt128}} = widen_if_inte
 signed_if_integer(::Type{T}) where {T} = T
 signed_if_integer(x::Integer) = convert(signed_if_integer(typeof(x)), x)
 signed_if_integer(x::Number) = x
+"""
+    holding_tolerance(::Type{T}) where {T} -> T
+    holding_tolerance(::Type{T}) where {T <: Union{Integer, Rational}} -> T
+
+Return the largest weight of type `T` that is no holding, as a share of the gross weight of the book.
+
+A solver stops near a zero weight and not on it. An interior-point solver stops when the product of each weight and its reduced cost is about the gap ``\\mu``. An asset that is near to its entry in the book has a reduced cost as small as its weight. It thus keeps a weight of about ``\\sqrt{\\mu}``.
+
+The tolerance of the solver gives ``\\mu``, and the number type of the model does not. A usual tolerance is ``10^{-8}``, which is about ``\\sqrt{\\epsilon}`` of a `Float64`. A type with a coarser epsilon cannot reach that gap, and its own epsilon takes the place. The share does not grow with the number of assets. A solver with a looser tolerance leaves more, and this function does not see the solver.
+
+# Algorithm
+
+ 1. `T` is a subtype of `Integer` or `Rational`: return `zero(T)`. These types do not round, and no solver gives them.
+ 2. `T` is any other type: take the larger of `eps(T)` and `sqrt(eps(Float64))`, and return its square root.
+
+# Arguments
+
+  - `T`: The number type of the weights.
+
+# Returns
+
+  - `tol::T`: The share, a non-negative value of type `T`.
+
+# Examples
+
+```jldoctest
+julia> PortfolioOptimisers.holding_tolerance(Float64)
+0.0001220703125
+
+julia> PortfolioOptimisers.holding_tolerance(Float32)
+0.00034526698f0
+
+julia> PortfolioOptimisers.holding_tolerance(Rational{Int})
+0//1
+```
+
+# Related
+
+  - [`PreviousWeights`](@ref)
+  - [`lost_holdings`](@ref)
+  - [`weights_bound_tolerance`](@ref)
+"""
+holding_tolerance(::Type{T}) where {T} = sqrt(max(eps(T), convert(T, sqrt(eps(Float64)))))
+holding_tolerance(::Type{T}) where {T <: Union{Integer, Rational}} = zero(T)
 
 export concrete_typed_array
 public traverse_concrete_subtypes

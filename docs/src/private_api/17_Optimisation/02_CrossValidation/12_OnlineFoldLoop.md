@@ -27,6 +27,7 @@ PortfolioOptimisers.thread_online_folds!
 PortfolioOptimisers.online_folds
 PortfolioOptimisers.online_step_fold
 PortfolioOptimisers.one_previous_portfolio
+PortfolioOptimisers.place_fold_weights
 PortfolioOptimisers.carry_fold_state(est, ::Any, ::Any = nothing)
 PortfolioOptimisers.step_context
 ```

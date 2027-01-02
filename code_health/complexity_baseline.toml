@@ -409,7 +409,8 @@ commit = "c7183caeca"
 "src/17_Optimisation/02_CrossValidation/15_Resume.jl" = { cyc = 4, cog = 5, arg = 10, macros = ["@forward_properties"] }
 "src/17_Optimisation/02_CrossValidation/16_LogWealthRegret.jl" = { cyc = 5, cog = 6, arg = 7, macros = ["@propagatable"] }
 "src/17_Optimisation/02_CrossValidation/17_CovarianceForecastStep.jl" = { cyc = 9, cog = 10, arg = 6, macros = [] }
-"src/17_Optimisation/03_NaiveOptimisation.jl" = { cyc = 4, cog = 4, arg = 10, macros = ["@propagatable"] }
+"src/17_Optimisation/03_NaiveOptimisation/01_NaiveOptimisation.jl" = { cyc = 4, cog = 4, arg = 10, macros = ["@propagatable"] }
+"src/17_Optimisation/03_NaiveOptimisation/02_PreviousWeights.jl" = { cyc = 3, cog = 3, arg = 4, macros = ["@propagatable"] }
 "src/17_Optimisation/04_Hierarchical/01_Base_ClusteringOptimisation.jl" = { cyc = 3, cog = 2, arg = 8, macros = ["@forward_properties", "@propagatable"] }
 "src/17_Optimisation/04_Hierarchical/02_HierarchicalRiskParity.jl" = { cyc = 8, cog = 9, arg = 8, macros = ["@pipe_delegates", "@pipe_route_sigma_ucs", "@propagatable"] }
 "src/17_Optimisation/04_Hierarchical/03_SchurComplementHierarchicalRiskParity.jl" = { cyc = 11, cog = 16, arg = 11, macros = ["@propagatable"] }
@@ -525,6 +526,7 @@ commit = "c7183caeca"
 "src/21_Pipeline/11_WeightsToShares.jl" = { cyc = 5, cog = 5, arg = 10, macros = ["@forward_properties"] }
 "src/21_Pipeline/12_OnlineBlend.jl" = { cyc = 4, cog = 5, arg = 5, macros = [] }
 "src/21_Pipeline/13_RowlessOwner.jl" = { cyc = 2, cog = 3, arg = 3, macros = [] }
+"src/21_Pipeline/14_MovingUniverse.jl" = { cyc = 5, cog = 4, arg = 4, macros = [] }
 "src/22_Plotting.jl" = { cyc = 5, cog = 8, arg = 4, macros = [] }
 "src/23_Aliases.jl" = { cyc = 2, cog = 2, arg = 9, macros = [] }
 "src/24_Report/01_PredictionWeights.jl" = { cyc = 1, cog = 1, arg = 2, macros = [] }

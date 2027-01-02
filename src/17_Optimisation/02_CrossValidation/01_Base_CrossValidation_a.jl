@@ -1740,6 +1740,31 @@ function collapse_benchmark(B::MatNum, w::VecVecNum, hw::HeldWeightsResult)
     return [vec(sum(B ⊙ U; dims = 2)) for U in weight_path(hw, w)]
 end
 """
+    fold_result(res::AbstractOptimisationResult, X::MatNum) -> AbstractOptimisationResult
+
+Give a failed result with no weights the weights of a failed fold: `NaN` at each asset of the window `X`.
+
+`optimise(opt)` with no returns data cannot know the number of assets when the head holds no weights. A [`PreviousWeights`](@ref) in the online arm with nothing to hold is such a head. Its result thus has `nothing` in `w`. The batch arm gives the same failure with `NaN` weights. A fold has the window, so it writes those weights, and the two arms agree.
+
+# Arguments
+
+  - `res`: The result of the fit of the fold.
+  - $(arg_dict[:X])
+
+# Returns
+
+  - `res′`: The result with the `NaN` weights, or `res` itself when it holds weights.
+
+# Related
+
+  - [`failed_hold_weights`](@ref)
+  - [`predict`](@ref)
+  - [`PreviousWeights`](@ref)
+"""
+function fold_result(res::AbstractOptimisationResult, X::MatNum)
+    return isnothing(res.w) ? rebuild_struct(res, (; w = failed_hold_weights(X))) : res
+end
+"""
     investable_fold_view(imsk::Nothing, w, rd::ReturnsResult, fees::Option{<:Fees})
     investable_fold_view(imsk::BitVector, w, rd::ReturnsResult, fees::Option{<:Fees})
 

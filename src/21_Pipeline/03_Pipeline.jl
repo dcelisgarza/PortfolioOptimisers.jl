@@ -1309,7 +1309,8 @@ A vector of index vectors predicts on each window and returns one result per win
 
 # Keyword Arguments
 
-  - `wd`, `hwd`, `fa`, `store_weight_path`, `strict`, `w_prev`: The keywords of [`predict(res::AbstractNonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref), passed on.
+  - `wd`, `hwd`, `fa`, `store_weight_path`, `strict`: The keywords of [`predict(res::AbstractNonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref), passed on.
+  - `w_prev`: The previous weights of the same method, one for each asset of the window. [`kept_weights`](@ref) views them at the assets that the fitted steps keep.
 
 # Validation
 
@@ -1345,7 +1346,7 @@ function StatsAPI.predict(res::PipelineResult, data::AbstractPricesResult,
     assert_universe_aligned(res, rd)
     return StatsAPI.predict(opt, rd; wd = wd, hwd = hwd, fa = fa,
                             store_weight_path = store_weight_path, strict = strict,
-                            w_prev = w_prev)
+                            w_prev = kept_weights(pr, rd, w_prev))
 end
 function StatsAPI.predict(res::PipelineResult, data::AbstractPricesResult,
                           test_idxs::VecVecInt, cols = Colon(); kwargs...)
@@ -1362,16 +1363,16 @@ function StatsAPI.predict(res::PipelineResult, data::AbstractReturnsResult,
     @argcheck(!isnothing(res.ctx.opt),
               IsNothingError("the pipeline produced no optimisation result; add a terminal optimisation step before predicting"))
     opt = weights_source_result(res)
-    rd = if isa(test_idx, Colon) && isa(cols, Colon)
+    window = if isa(test_idx, Colon) && isa(cols, Colon)
         data
     else
         port_opt_view(data, test_idx, cols)
     end
-    rd, kept = apply_fitted_steps_keeping(res.results, rd)
+    rd, kept = apply_fitted_steps_keeping(res.results, window)
     assert_universe_aligned(res, rd)
     pred = StatsAPI.predict(opt, rd; wd = wd, hwd = hwd, fa = fa,
                             store_weight_path = store_weight_path, strict = strict,
-                            w_prev = w_prev)
+                            w_prev = kept_weights(window, rd, w_prev))
     return pipeline_fold_prediction(pred, test_idx, kept)
 end
 function StatsAPI.predict(res::PipelineResult, data::AbstractReturnsResult,

@@ -147,6 +147,46 @@ function one_previous_portfolio(est, w_prev::VecVecNum)
     return throw(ArgumentError("`$(typeof(est).name.name)` reads the previous fold's weights (`needs_previous_weights` is `true`), but the previous fold gave a population of $(length(w_prev)) portfolios, one per point of a frontier sweep. Each fold resolves its own frontier span from its own data, so a sweep point at one fold is not the same portfolio as the point with the same index at the next fold, and no one portfolio is the previous one. A frontier sweep and a term that reads the previous weights (a turnover, a tracking error, a fee, or a custom constraint or objective on the weights) contradict each other in a walk-forward. Optimise one portfolio per fold, or fix the previous weights of the term, for example `fixed = true` on a turnover, so that no fold reads them."))
 end
 """
+    place_fold_weights(est, rd, prev, w)
+    place_fold_weights(est::ScheduledOnlineEstimator, rd, prev, w)
+    place_fold_weights(pipe::AbstractPipelineEstimator, rd, prev::PredictionResult, w::VecNum_VecVecNum)
+
+Place the weights `w` of the fold `prev` on the assets of the input data `rd` of the next fold.
+
+Every reader of the previous weights indexes them by the assets of `rd`: [`factory`](@ref), the [`TimeDependentContext`](@ref) and [`predict`](@ref). The Result of an optimiser holds one weight for each asset of `rd`, so the fallback returns `w` itself. A step of a [`Pipeline`](@ref) can keep other assets at each fold, so its weights are over the assets that `prev` kept. The method for a `Pipeline` finds each of these assets by its name.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. An optimiser, or a fold with no previous weights: return `w`.
+ 2. A [`ScheduledOnlineEstimator`](@ref): place the weights for the estimator that it holds.
+ 3. A `Pipeline`: find the position in `rd` of each asset of `prev` with [`universe_index`](@ref). With no index, the two universes are the same, or a callable step states a universe of its own, so return `w`. Otherwise put each weight at its position, with a zero at each other asset, through [`scatter_weights`](@ref).
+
+The names of `prev` leave out the assets off the Investable Mask of its Result. Their weight is zero, so step 3 views `w` at the Investable Mask of the Result first.
+
+# Arguments
+
+  - `est`: The estimator of the fold loop.
+  - `rd`: The input data of the fold, prices or returns.
+  - `prev`: The prediction of the last threadable fold, or `nothing`.
+  - `w`: The weights that [`previous_weights`](@ref) reads from `prev`, one portfolio or a population, or `nothing`.
+
+# Returns
+
+  - `w::Option{<:VecNum_VecVecNum}`: The weights over the assets of `rd`.
+
+# Related
+
+  - [`fold_loop`](@ref)
+  - [`previous_weights`](@ref)
+  - [`universe_index`](@ref)
+  - [`result_investable_mask`](@ref)
+"""
+function place_fold_weights(::Any, ::Any, ::Any, w)
+    return w
+end
+"""
     step_context(td::Bool, i::Integer, n::Integer, rd, train_idx, test_idx, w_prev, path_id)
 
 Returns the context against which the online arm resolves the Step Schedules of fold `i`, or `nothing` when `td` is `false`.
@@ -558,6 +598,9 @@ function fit_and_predict(est::ScheduledOnlineEstimator, rd::Prices_RR,
                          kwargs...)
     return fit_and_predict(est.step, rd, train_idx, test_idx, cols; kwargs...)
 end
+function place_fold_weights(est::ScheduledOnlineEstimator, rd, prev, w)
+    return place_fold_weights(est.est, rd, prev, w)
+end
 function carry_fold_state(est::ScheduledOnlineEstimator, pred::PredictionResult)
     return rebuild_struct(est, (; step = carry_fold_state(est.step, pred)))
 end
@@ -572,7 +615,7 @@ The online arm and the resumed arm of [`fold_loop`](@ref) share this body, so a 
 
  1. Test once whether `est` is a [`ScheduledOnlineEstimator`](@ref), which alone holds a Step Schedule, giving `td_flag`.
  2. For each fold `i` in `folds`, take the last row of its training window, giving `stop`.
- 3. Build the context of the fold through [`step_context`](@ref), with the weights that [`previous_weights`](@ref) reads from `prev`, giving `ctx`. Put the entries of the fold in place of the Step Schedules with [`swap_step_schedules`](@ref). A swap gives a cold `est`, and sets `last_end` to the row before the first training row.
+ 3. Read the weights of `prev` with [`previous_weights`](@ref), and place them on the assets of `rd` with [`place_fold_weights`](@ref). Build the context of the fold with them through [`step_context`](@ref), giving `ctx`. Put the entries of the fold in place of the Step Schedules with [`swap_step_schedules`](@ref). A swap gives a cold `est`, and sets `last_end` to the row before the first training row.
  4. When `stop > last_end`, fold the rows `(last_end + 1):stop` of `rd` into `est` through [`online_step_fold`](@ref), and set `last_end` to `stop`. Otherwise the fold gained no row, which is the case of fold 1 after the warm-up, and `est` does not change.
  5. Call `fit_fold(i, prev, stepped_estimator(est), rd, nothing)`, which makes the per-fold copy as the batch arms make it, giving the prediction of fold `i`. Store it at `predictions[i - first(folds) + 1]`.
  6. Write the memory of the fit into `est` through [`carry_fold_state`](@ref). An estimator with no memory of its fit does not change.
@@ -615,7 +658,8 @@ function thread_online_folds!(predictions, fit_fold, est, folds::AbstractUnitRan
     for i in folds
         stop = last(train_idx[i])
         ctx = step_context(td_flag, i, n, rd, train_idx, test_idx,
-                           previous_weights(pws, prev), path_id)
+                           place_fold_weights(est, rd, prev, previous_weights(pws, prev)),
+                           path_id)
         (est, last_end) = swap_step_schedules(est, ctx, last_end, pws)
         if stop > last_end
             est = online_step_fold(est, port_opt_view(rd, (last_end + 1):stop, :))

@@ -1368,3 +1368,315 @@ end
         @test on.ctx.opt.w ≈ off.ctx.opt.w rtol = 1e-10
     end
 end
+
+# The fold loop read the weights of the last fold on the assets that the fold selected, and
+# handed them on as weights over the input universe. Each step then sliced them at positions
+# in the input universe, so a selection that moves gave a wrong weight or a `BoundsError`.
+@testset "A moving selection reads the previous weights by name (#3303)" begin
+    using Test, PortfolioOptimisers, Clarabel, Dates, TimeSeries, StableRNGs
+    po = PortfolioOptimisers
+    nx = ["a", "b", "c", "d"]
+    # Blocks of ten rows. The selector keeps the two assets of the block with the least risk.
+    block(v) = [v[j] * (-1)^(t ÷ j) for t in 1:10, j in 1:4]
+    ac, ab = block([0.01, 0.05, 0.02, 0.05]), block([0.01, 0.02, 0.05, 0.05])
+    bd = block([0.05, 0.02, 0.05, 0.01])
+    function carrier(blocks...)
+        X = vcat(blocks...)
+        return ReturnsResult(; nx = nx, X = X, ts = Date(2024, 1, 1) .+ Day.(1:size(X, 1)))
+    end
+    sel = ScoreSelector(; score = SCM(), rule = RankRule(; best = 2))
+    wf(; kw...) = IndexWalkForward(10, 10; kw...)
+    on(; kw...) = OnlineIndexWalkForward(10, 10; kw...)
+    pipe_of(opt) = Pipeline(; steps = (sel, opt))
+    hold = PreviousWeights(; fb = InverseVolatility())
+    universes(r) = [collect(p.rd.nx) for p in r.pred]
+    targets(r) = [collect(p.res.w) for p in r.pred]
+    solved(r) = [isa(p.res.retcode, OptimisationSuccess) for p in r.pred]
+    w1 = optimise(InverseVolatility(), po.port_opt_view(carrier(ac), [1, 3])).w
+
+    @testset "An asset that leaves stays in cash, and an empty book goes to the fallback" begin
+        r = cross_val_predict(pipe_of(hold), carrier(ac, ab, ab), wf())
+        @test universes(r) == [["a", "c"], ["a", "b"]]
+        @test targets(r) == [w1, [w1[1], 0]]
+        r = cross_val_predict(pipe_of(hold), carrier(ac, bd, bd), wf())
+        @test universes(r) == [["a", "c"], ["b", "d"]]
+        @test targets(r)[2] ==
+              optimise(InverseVolatility(), po.port_opt_view(carrier(bd), [2, 4])).w
+        # With no fallback the fit fails, and the failure names the cause.
+        alone = pipe_of(PreviousWeights(; w = fill(0.25, 4)))
+        r = cross_val_predict(alone, carrier(ac, bd, bd), wf())
+        @test targets(r)[1] == [0.25, 0.25]
+        @test solved(r) == [true, false]
+        @test occursin("has nothing to hold", r.pred[2].res.retcode.res)
+        @test all(isnan, r.pred[2].res.w)
+        # A book of cash alone is a book, so the head holds it.
+        cash = PreviousWeights(; w = zeros(4), fb = InverseVolatility())
+        r = cross_val_predict(pipe_of(cash), carrier(ac, bd, bd), wf())
+        @test solved(r) == [true, true]
+        @test targets(r) == [zeros(2), zeros(2)]
+    end
+
+    @testset "An asset that comes back was sold" begin
+        r = cross_val_predict(pipe_of(hold), carrier(ac, ab, ac, ac), wf())
+        @test universes(r) == [["a", "c"], ["a", "b"], ["a", "c"]]
+        @test targets(r) == [w1, [w1[1], 0], [w1[1], 0]]
+    end
+
+    @testset "Batch and online agree, and so does Online(pipe)" begin
+        # Each block has more rows of the new regime, so the expanding window moves too.
+        for last in ((ab, ab, ab), (bd, bd, bd))
+            rd = carrier(ac, last...)
+            for opt in (hold,
+                        InverseVolatility(;
+                                          fees = Fees(;
+                                                      tn = Turnover(; w = fill(0.25, 4), val = 0.01))),
+                        Blend(; members = [hold, EqualWeighted()], fb = hold))
+                off = cross_val_predict(pipe_of(opt), rd, wf(; expand_train = true))
+                @test length(unique(universes(off))) > 1
+                for pipe in (pipe_of(opt), Online(pipe_of(opt)))
+                    r = cross_val_predict(pipe, rd, on())
+                    @test universes(r) == universes(off)
+                    @test all(isapprox.(targets(r), targets(off); rtol = 1e-10))
+                    @test all(isapprox(p.rd.X, q.rd.X; rtol = 1e-10)
+                              for (p, q) in zip(r.pred, off.pred))
+                end
+            end
+        end
+    end
+
+    @testset "An owner whose group drops the gaps of a benchmark reads the same book" begin
+        rd0 = carrier(ac, bd, bd, bd, bd, bd)
+        B = vec(sum(rd0.X; dims = 2)) ./ 8
+        B[[4, 15, 30, 41]] .= NaN
+        rd = ReturnsResult(; nx = nx, X = rd0.X, ts = rd0.ts, nb = ["m"], B = B)
+        slv(kw...) = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                            settings = Dict("verbose" => false, kw...))
+        pex = EmpiricalPrior(; x_src = ExcessSource())
+        fees = Fees(; tn = Turnover(; w = fill(0.25, 4), val = 0.01))
+        fails = MeanRisk(; opt = JuMPOptimiser(; slv = slv("max_iter" => 1), pe = pex),
+                         fb = PreviousWeights(; fees = fees, fb = InverseVolatility()))
+        tr = TrackingError(; tr = WeightsTracking(; w = fill(0.25, 4)), err = 2.0)
+        blend = Blend(; members = [hold, EqualWeighted()], fees = fees,
+                      wf = JuMPWeightFinaliser(; slv = slv(), pe = pex, tr = tr))
+        for opt in (fails, blend)
+            pipe = pipe_of(opt)
+            @test last(po.pipeline_gap_sources(pipe.steps)) === ExcessSource()
+            off = cross_val_predict(pipe, rd, wf(; expand_train = true))
+            @test length(unique(universes(off))) == 3
+            r = cross_val_predict(pipe, rd, on())
+            @test all(isapprox.(targets(r), targets(off); rtol = 1e-6))
+            @test all(isapprox(p.rd.X, q.rd.X; rtol = 1e-6)
+                      for (p, q) in zip(r.pred, off.pred))
+            opt === fails || continue
+            # Each fold holds the book of the last one by name, or starts again.
+            for (p, q) in zip(r.pred, r.pred[2:end])
+                book = Dict(zip(p.rd.nx, p.res.w))
+                kept = [get(book, n, 0.0) for n in q.rd.nx]
+                @test all(iszero, kept) ? sum(q.res.w) ≈ 1 : q.res.w == kept
+            end
+        end
+    end
+
+    @testset "Each reader of the previous weights gets them over the input universe" begin
+        rd = carrier(ac, ab, ab)
+        placed = [w1[1], 0, w1[2], 0]
+        seen = Any[]
+        bounds = ctx -> (push!(seen, ctx.w_prev); WeightBounds(; lb = 0.0, ub = 1.0))
+        fees = Fees(; tn = Turnover(; w = fill(0.25, 4), val = 0.01))
+        opt = InverseVolatility(; fees = fees,
+                                wb = TimeDependent(PreviousWeightsFunction(bounds)))
+        r = cross_val_predict(pipe_of(opt), rd, wf())
+        @test seen[1] === nothing && seen[2] == placed
+        @test [collect(p.res.fees.tn.w) for p in r.pred] == [[0.25, 0.25], [w1[1], 0]]
+        # A `Blend` of Pipelines after a selection views each member itself.
+        r = cross_val_predict(pipe_of(Blend(; members = [hold, hold])), rd, wf())
+        @test targets(r)[2] ≈ [w1[1], 0] rtol = 1e-14
+        # Price data names its assets in the price matrix.
+        P = 100 .* cumprod(vcat(ones(1, 4), 1 .+ rd.X); dims = 1)
+        pr = PricesResult(; X = TimeArray(Date(2024, 1, 1) .+ Day.(0:30), P, nx))
+        r = cross_val_predict(Pipeline(; steps = (PricesToReturns(), sel, hold)), pr,
+                              IndexWalkForward(11, 10))
+        @test universes(r) == [["a", "c"], ["a", "b"]]
+        @test targets(r)[2] == [targets(r)[1][1], 0]
+        # The paths of a resampling scheme hold their own assets.
+        r = cross_val_predict(pipe_of(hold), carrier(ac, ab, bd, ac, ac),
+                              MultipleRandomised(wf(); subset_size = 3, n_subsets = 3,
+                                                 seed = 7))
+        for path in r.pred, (p, q) in zip(path.pred, path.pred[2:end])
+            book = Dict(zip(p.rd.nx, p.res.w))
+            kept = [get(book, n, 0.0) for n in q.rd.nx]
+            @test all(iszero, kept) ? sum(q.res.w) ≈ 1 : q.res.w == kept
+        end
+    end
+
+    @testset "A fold that fails under a drift holds what remains" begin
+        slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                     settings = Dict("verbose" => false))
+        # Two assets with a cap of 0.1 cannot hold a budget of one.
+        wb = TimeDependent([WeightBounds(; lb = 0.0, ub = u) for u in (1.0, 0.1, 1.0)])
+        fees = Fees(; tn = Turnover(; w = fill(0.25, 4), val = 1e-5))
+        opt = pipe_of(MeanRisk(; opt = JuMPOptimiser(; slv = slv, wb = wb, fees = fees)))
+        drift = (; wd = SelfFinancingDrift())
+        for (blocks, cv) in
+            (((ac, ab, ac, ac), wf(; drift...)), ((ac, ab, ab, ab), on(; drift...)))
+            r = cross_val_predict(opt, carrier(blocks...), cv)
+            @test solved(r) == [true, false, true]
+            held = [Dict(zip(p.rd.nx, p.hw.w)) for p in r.pred]
+            kept = intersect(r.pred[1].rd.nx, r.pred[2].rd.nx)
+            @test all(iszero(held[2][n]) for n in setdiff(r.pred[2].rd.nx, kept))
+            @test any(held[2][n] > 0 for n in kept)
+            @test collect(r.pred[3].res.fees.tn.w) ≈
+                  [get(held[2], n, 0.0) for n in r.pred[3].rd.nx] rtol = 1e-12
+        end
+    end
+
+    @testset "A resumed run and a step schedule read the same book" begin
+        rd = carrier(ac, ab, ab, ab, ab)
+        full = cross_val_predict(pipe_of(hold), rd, on())
+        @test length(unique(universes(full))) > 1
+        old = cross_val_predict(pipe_of(hold), carrier(ac, ab, ab), on())
+        new = cross_val_predict(Resume(old), rd, on())
+        @test universes(new) == universes(full)[3:4]
+        @test targets(new) == targets(full)[3:4]
+        # A schedule in the fallback steps with the head.
+        step = PreviousWeights(; fb = TimeDependent([InverseVolatility() for _ in 1:4]))
+        r = cross_val_predict(pipe_of(step), rd, on())
+        @test isa(r.opt, po.ScheduledOnlineEstimator)
+        @test universes(r) == universes(full)
+        @test all(isapprox.(targets(r), targets(full); rtol = 1e-12))
+    end
+
+    @testset "The placement and the view of the weights" begin
+        rd = carrier(ac)
+        # An asset that the optimiser could not invest in has no name in the prediction.
+        X = copy(rd.X)
+        X[:, 3] .= NaN
+        rdg = po.port_opt_view(ReturnsResult(; nx = nx, X = X), [4, 3, 1])
+        prev = predict(optimise(EqualWeighted(), rdg), rdg)
+        @test prev.res.w == [0.5, 0, 0.5]
+        place(est, w) = po.place_fold_weights(est, rd, prev, w)
+        pipe = pipe_of(hold)
+        @test place(pipe, prev.res.w) == [0.5, 0, 0, 0.5]
+        @test place(pipe, [[0.2, 0, 0.8], [0.6, 0, 0.4]]) ==
+              [[0.8, 0, 0, 0.2], [0.4, 0, 0, 0.6]]
+        # An optimiser keeps the universe, so it gets the same vector.
+        @test place(hold, prev.res.w) === prev.res.w
+        @test isnothing(place(pipe, nothing))
+        @test_throws DimensionMismatch po.scatter_weights([0.5, 0.5], [1], 3)
+        # `predict` takes the previous weights over the assets of its window.
+        res = fit(pipe_of(PreviousWeights(; w = [0, 0.5, 0, 0.5])), rd)
+        @test isa(res.ctx.opt.retcode, OptimisationFailure)
+        for data in (rd, po.port_opt_view(rd, 1:10, :))
+            pred = predict(res, data; wd = SelfFinancingDrift(),
+                           w_prev = [0.4, 0.3, 0.2, 0.1])
+            @test pred.hw.w ≈
+                  po.held_weights_result(SelfFinancingDrift(), [0.4, 0.2], rd.X[:, [1, 3]],
+                                         false, nothing)[1].w
+        end
+        @test_throws DimensionMismatch predict(res, rd; w_prev = [0.4, 0.2])
+        @test po.kept_weights(rd, prev.rd, [[1.0, 2, 3, 4], [5.0, 6, 7, 8]]) ==
+              [[4, 1], [8, 5]]
+        @test po.kept_weights(rd, rd, [0.4, 0.2]) == [0.4, 0.2]
+    end
+
+    @testset "Only the cut of a selection takes the whole book away" begin
+        w = [0.5, 0, 0.5, 0]
+        pw = PreviousWeights(; w = w)
+        cut(x, i) = po.port_opt_view(x, po.SurvivorIndex(i))
+        @test cut(pw, [1, 2]).w == [0.5, 0]
+        gone = cut(pw, [2, 4])
+        @test gone.w === po.NoAssetRemains() && cut(gone, [1]).w === gone.w
+        @test po.port_opt_view(gone, [1]).w === gone.w
+        # A cluster or a subset slices, also where the book holds nothing.
+        @test po.port_opt_view(pw, [2, 4]).w == [0, 0]
+        @test isnothing(cut(PreviousWeights(), [2, 4]).w)
+        @test cut(PreviousWeights(; w = zeros(4)), [2, 4]).w == [0, 0]
+        # New weights fill the head again.
+        @test po.factory(gone, [0.5, 0.5]).w == [0.5, 0.5]
+        res = optimise(gone)
+        @test isa(res.retcode, OptimisationFailure) && isnothing(res.w)
+        @test occursin("selection step", res.retcode.res)
+        @test occursin("`w` is `nothing`", optimise(PreviousWeights()).retcode.res)
+        i = po.SurvivorIndex([3, 1])
+        @test i == [3, 1] && view(w, i) == [0.5, 0.5] && isa(i[[2]], Vector{Int})
+        @test po.selection_index(i) === i.idx && po.inner_index(i) === i
+    end
+
+    @testset "What a solver leaves near zero is no holding" begin
+        # The selector keeps assets 1 and 3, and the book is asset 2 but for the rest of a solver.
+        rd = carrier(ac)
+        fitted(w; kw...) = fit(pipe_of(PreviousWeights(; w = w, kw...)), rd).ctx.opt
+        iv = InverseVolatility()
+        dust = [2.4e-7, 1.0, 2.1e-7, 0.0]
+        @test isa(fitted(dust).retcode, OptimisationFailure)
+        res = fitted(dust; fb = iv)
+        @test res.w ≈ w1 rtol = 1e-14
+        # The field states the share, and zero means an exact zero.
+        @test fitted(dust; tol = 0, fb = iv).w == dust[[1, 3]]
+        @test fitted([0.01, 0.99, 0, 0]; fb = iv).w == [0.01, 0]
+        @test fitted([0.01, 0.99, 0, 0]; tol = 0.02, fb = iv).w ≈ w1
+        # The share is of the gross weight, and the sum of the rest counts.
+        @test fitted([-0.3, 1.0, 0.3, 0]; fb = iv).w == [-0.3, 0.3]
+        @test_throws DomainError PreviousWeights(; tol = 1)
+        @test_throws DomainError PreviousWeights(; tol = -0.1)
+        pw = PreviousWeights(; w = dust, tol = 0.5)
+        @test po.factory(pw, dust).tol == 0.5
+        @test po.port_opt_view(pw, po.SurvivorIndex([2])).tol == 0.5
+        # With no number the type of the weights gives the share, and an exact type gives zero.
+        keeps(w) = isa(po.port_opt_view(PreviousWeights(; w = w), po.SurvivorIndex([1])).w,
+                       AbstractVector)
+        for (T, val) in ((Float64, 2.0^-13), (Float32, sqrt(eps(Float32))))
+            tol = po.holding_tolerance(T)
+            @test isa(tol, T) && tol == val
+            @test !keeps(T[tol / 2, 1]) && keeps(T[2tol, 1])
+        end
+        @test keeps([1 // 10^12, 1 // 1]) && !keeps([0 // 1, 1 // 1]) && !keeps([0, 1])
+        # A cluster slices, whatever the share.
+        @test po.port_opt_view(pw, [1, 3]).w == dust[[1, 3]]
+    end
+
+    @testset "The head as the fallback of another optimiser, and inside a meta-optimiser" begin
+        slv = Solver(; name = :none, solver = nothing)
+        bad(fb) = MeanRisk(; opt = JuMPOptimiser(; slv = slv), fb = fb)
+        rd = carrier(ac, bd, bd, bd)
+        alone = PreviousWeights(; w = fill(0.25, 4))
+        for cv in (wf(), wf(; expand_train = true), on())
+            r = cross_val_predict(pipe_of(bad(alone)), rd, cv)
+            @test solved(r) == solved(cross_val_predict(pipe_of(alone), rd, cv))
+            @test solved(r)[1] && !all(solved(r))
+            r = cross_val_predict(pipe_of(bad(hold)), rd, cv)
+            @test all(isapprox.(targets(r),
+                                targets(cross_val_predict(pipe_of(hold), rd, cv));
+                                rtol = 1e-12))
+        end
+        # A head with no weights and no fallback fails its first fold, online as in batch.
+        for est in (PreviousWeights(), Pipeline(; steps = (PreviousWeights(),))),
+            cv in (wf(; expand_train = true), on())
+
+            r = cross_val_predict(est, rd, cv)
+            @test !any(solved(r)) && all(w -> length(w) == 4 && all(isnan, w), targets(r))
+        end
+        # Two clusters of two assets each. The book holds the assets of one of them.
+        X = randn(StableRNG(5), 60, 1) .* [1 1 0 0] .+
+            randn(StableRNG(6), 60, 1) .* [0 0 1 1] .+ 0.1 .* randn(StableRNG(7), 60, 4)
+        rdc = ReturnsResult(; nx = nx, X = 0.01 .* X)
+        nco(w, fb = nothing) = NestedClustered(; opti = bad(PreviousWeights(; w = w)),
+                                               opto = EqualWeighted(), fb = fb)
+        res = optimise(nco([0.5, 0.5, 0, 0]), rdc)
+        @test isa(res.retcode, OptimisationSuccess)
+        @test sort([r.w for r in res.resi]) == [[0, 0], [0.5, 0.5]]
+        @test res.w == [0.25, 0.25, 0, 0]
+        # After a selection the same holds while one held asset remains. With none, each
+        # cluster fails, and so does the whole.
+        all4 = ScoreSelector(; score = SCM(), rule = RankRule(; best = 4))
+        X5 = hcat(rdc.X, 5 .* rdc.X[:, 1])
+        rd5 = ReturnsResult(; nx = [nx; "e"], X = X5)
+        inside(w, fb = nothing) = fit(Pipeline(; steps = (all4, nco(w, fb))), rd5).ctx
+        @test inside([0.5, 0, 0, 0, 0.5]).returns.nx == nx
+        @test inside([0.5, 0.5, 0, 0, 0]).opt.w == res.w
+        none = inside([0, 0, 0, 0, 1.0]).opt
+        @test isa(none.retcode, OptimisationFailure)
+        @test all(isa(r.retcode, OptimisationFailure) for r in none.resi)
+        @test inside([0, 0, 0, 0, 1.0], EqualWeighted()).opt.w == fill(0.25, 4)
+    end
+end

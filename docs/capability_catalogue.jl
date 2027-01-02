@@ -185,6 +185,11 @@ const NOT_A_CHOICE = Dict{Symbol, Symbol}(
                                           # The capability is the tracking measure, and a caller
                                           # never holds the request.
                                           :TrackedRiskBound => :internal,
+                                          # The value that the cut of a `Pipeline` puts into `w`
+                                          # of a `PreviousWeights` whose every held asset left.
+                                          # The capability is the head, and a caller never
+                                          # writes the value.
+                                          :NoAssetRemains => :internal,
                                           # The geometry token that `AdaptiveSubgradient`
                                           # constructs at every step from the gradient mass
                                           # it has accrued (ADR 0168). The capability is

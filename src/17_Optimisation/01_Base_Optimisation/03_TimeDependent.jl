@@ -204,7 +204,7 @@ It holds the position of the fold in the enumeration of `split`, and the data th
 
 The field `rd` is the input data of the fold loop, which can be a view of a subset of the assets. So a function reads the current universe and timestamps. An optimiser fold loop gives returns. The [`Pipeline`](@ref) fold loop gives the prices or returns that it received, before any step of the pipeline changes them.
 
-The field `w_prev` holds weights only when the fold loop runs in sequence and a previous fold exists. The field `path_id` holds a value only under a scheme with many paths.
+The field `w_prev` holds weights only when the fold loop runs in sequence and a previous fold exists. It has one weight for each asset of `rd`. A step of a `Pipeline` can keep other assets at each fold, and an asset that the previous fold left out has a zero weight. The field `path_id` holds a value only under a scheme with many paths.
 
 # Fields
 

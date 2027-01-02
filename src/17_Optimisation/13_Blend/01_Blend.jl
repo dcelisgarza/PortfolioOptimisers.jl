@@ -870,8 +870,8 @@ The struct's `## View parameters` states what each field does.
   - [`blend_member_view`](@ref)
 """
 function port_opt_view(bl::Blend, i, X::MatNum, args...)::Blend
-    # A member reads no departure of its parent, so its view takes a plain index.
-    j = selection_index(i)
+    # A member reads no departure of its parent.
+    j = inner_index(i)
     members = map_blend_members(m -> blend_member_view(m, j, X), bl.members)
     return rebuild_struct(bl,
                           (; members = members, wb = port_opt_view(bl.wb, i),

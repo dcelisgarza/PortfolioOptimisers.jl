@@ -1236,7 +1236,7 @@ function view_owner(est, idx, X0::MatNum)
     if idx == 1:size(X0, 2)
         return est
     end
-    return port_opt_view(map_recursions(shed_recursion, est), idx, X0)
+    return port_opt_view(map_recursions(shed_recursion, est), SurvivorIndex(idx), X0)
 end
 """
     carry_fold_state(pipe::Pipeline, pred::PredictionResult)
