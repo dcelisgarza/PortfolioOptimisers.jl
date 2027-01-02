@@ -18,7 +18,7 @@ View of a value at the asset index `i`, where the value can be `nothing`, a scal
 
 # Algorithm
 
-The method that Julia selects is the algorithm. Each step is one method, and no method allocates a copy of the data. Each view takes the index through [`selection_index`](@ref), so an [`InvestableIndex`](@ref) gives the view that its vector of integers gives.
+The method that Julia selects is the algorithm. Each step is one method, and no method allocates a copy of the data. Each view takes the index through [`selection_index`](@ref), so an [`InvestableIndex`](@ref) or a [`SurvivorIndex`](@ref) gives the view that its vector of integers gives.
 
  1. `x` carries no asset axis, because it is `nothing`, a scalar, a pair, a dictionary, a value algorithm, a set of dynamic weights, an estimator, an algorithm or a `StatsBase.CovarianceEstimator`: return `x` itself.
  2. `x` is a vector: return `view(x, i)`, one entry per selected asset.
@@ -198,7 +198,7 @@ Holds the index of the investable assets, and the mask that it comes from.
 
 The index of a view names the assets that stay. It does not say what the other assets are. In a cluster, a subset or a selection of columns, they are assets of another part, and nothing happens to them. At the entry of a fit they left the **Investable Mask**, and each position in one of them is sold. The entry gives this index to its views, so a type that charges the sale can tell the two cases apart. [`WeightsTracking`](@ref) is that type: the fee of its benchmark goes through [`investable_fees_view`](@ref) at the mask. Every other type reads the index as a vector of integers, and the view of an array takes that vector alone.
 
-A meta-optimiser gives a plain vector to the view of its inner optimisers, through [`selection_index`](@ref), because a fit charges a forced exit at its outer level only.
+A meta-optimiser gives a plain vector to the view of its inner optimisers, through [`inner_index`](@ref), because a fit charges a forced exit at its outer level only.
 
 # Fields
 
@@ -249,16 +249,71 @@ Base.size(i::InvestableIndex) = size(i.idx)
 Base.IndexStyle(::Type{InvestableIndex}) = IndexLinear()
 Base.@propagate_inbounds Base.getindex(i::InvestableIndex, k::Int) = i.idx[k]
 """
+$(DocStringExtensions.TYPEDEF)
+
+The index of the assets that the selection steps of a `Pipeline` kept.
+
+It is a vector of the positions of the assets in the input universe, so each view that reads a vector of integers reads it. Its type also says that a step left out the other assets. A view of a [`PreviousWeights`](@ref) reads that difference. A selection that leaves out the whole book leaves nothing to hold. A cluster in which the book holds nothing holds zeros.
+
+The index can also name the assets that the steps left out, in `out`. A book that holds one of them sells it, and the view of a [`WeightsTracking`](@ref) charges that sale to its benchmark. A fit charges the sale at its outer level only, so [`inner_index`](@ref) clears `out`.
+
+An index of this index, such as the index of a cluster, is a plain vector of integers.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    SurvivorIndex(idx::AbstractVector{<:Integer}, out = nothing) -> SurvivorIndex
+
+# Examples
+
+```jldoctest
+julia> i = PortfolioOptimisers.SurvivorIndex([3, 1])
+2-element PortfolioOptimisers.SurvivorIndex{Nothing}:
+ 3
+ 1
+
+julia> i[[2]]
+1-element Vector{Int64}:
+ 1
+```
+
+# Related
+
+  - [`InvestableIndex`](@ref)
+  - [`selection_index`](@ref)
+  - [`port_opt_view`](@ref)
+  - [`PreviousWeights`](@ref)
+"""
+@concrete struct SurvivorIndex <: AbstractVector{Int}
+    """
+    The position in the input universe of each asset that the steps kept.
+    """
+    idx::Vector{Int}
+    """
+    The [`LeftOutAssets`](@ref) whose sale the view charges, or `nothing` when it charges none.
+    """
+    out
+    function SurvivorIndex(idx::AbstractVector{<:Integer}, out = nothing)
+        return new{typeof(out)}(idx, out)
+    end
+end
+Base.size(i::SurvivorIndex) = size(i.idx)
+Base.IndexStyle(::Type{<:SurvivorIndex}) = IndexLinear()
+Base.@propagate_inbounds Base.getindex(i::SurvivorIndex, k::Int) = i.idx[k]
+"""
     selection_index(i)
-    selection_index(i::InvestableIndex) -> Vector{Int}
+    selection_index(i::Union{InvestableIndex, SurvivorIndex}) -> Vector{Int}
 
-Give the index of a view as a selection, which says nothing about the assets that it leaves out.
+Give the index of a view as plain positions, which say nothing about the assets that they leave out.
 
-A meta-optimiser calls it before it views an inner optimiser. A fit charges a forced exit at its outer level only, so the inner optimiser must not read the departures of its parent. The view of an array calls it too, because an array has no use for the mask.
+The view of an array calls it, because an array has no use for the reason of a cut.
 
 # Algorithm
 
- 1. On an [`InvestableIndex`](@ref), return its `idx`.
+ 1. On an [`InvestableIndex`](@ref) or a [`SurvivorIndex`](@ref), return its `idx`.
  2. On any other index, return it.
 
 # Arguments
@@ -272,17 +327,71 @@ A meta-optimiser calls it before it views an inner optimiser. A fit charges a fo
 # Related
 
   - [`InvestableIndex`](@ref)
+  - [`SurvivorIndex`](@ref)
+  - [`inner_index`](@ref)
   - [`nothing_scalar_array_view`](@ref)
   - [`port_opt_view`](@ref)
-  - [`NestedClustered`](@ref)
-  - [`Stacking`](@ref)
-  - [`SubsetResampling`](@ref)
 """
 function selection_index(i)
     return i
 end
-function selection_index(i::InvestableIndex)
+function selection_index(i::Union{InvestableIndex, SurvivorIndex})
     return i.idx
+end
+"""
+    inner_index(i)
+    inner_index(i::InvestableIndex) -> Vector{Int}
+    inner_index(i::SurvivorIndex) -> SurvivorIndex{Nothing}
+
+Give the index at which a meta-optimiser views its inner optimisers.
+
+A fit charges a forced exit at its outer level only, so an inner optimiser must not read the departures of its parent. An [`InvestableIndex`](@ref) thus becomes its plain positions. A [`SurvivorIndex`](@ref) stays one, because a selection step of a [`Pipeline`](@ref) takes the assets away from the inner optimisers too. The result names no asset to sell.
+
+# Arguments
+
+  - `i`: Indices of the assets that the view keeps.
+
+# Returns
+
+  - `i`: The same indices, with no Investable Mask and no asset to sell.
+
+# Related
+
+  - [`selection_index`](@ref)
+  - [`port_opt_view`](@ref)
+  - [`NestedClustered`](@ref)
+  - [`Stacking`](@ref)
+  - [`SubsetResampling`](@ref)
+  - [`member_index`](@ref)
+"""
+function inner_index(i)
+    return i
+end
+function inner_index(i::InvestableIndex)
+    return i.idx
+end
+function inner_index(i::SurvivorIndex)
+    return SurvivorIndex(i.idx)
+end
+"""
+    member_index(i)
+    member_index(i::SurvivorIndex) -> SurvivorIndex
+
+Give the index at which a [`Blend`](@ref) views its members.
+
+A member is an optimiser of its own, with a fee of its own. It charges the sale of an asset that a selection step of a [`Pipeline`](@ref) left out, so a [`SurvivorIndex`](@ref) passes unchanged. Any other index goes through [`inner_index`](@ref).
+
+# Related
+
+  - [`inner_index`](@ref)
+  - [`SurvivorIndex`](@ref)
+  - [`Blend`](@ref)
+"""
+function member_index(i)
+    return inner_index(i)
+end
+function member_index(i::SurvivorIndex)
+    return i
 end
 """
     view_child(v, i, args...)
@@ -845,4 +954,5 @@ function all_finite(X::Union{LinearAlgebra.Transpose{<:Number, <:AbstractMatrix}
     return all_finite(parent(X))
 end
 
-public port_opt_view, obs_weights_view, InvestableIndex, selection_index
+public port_opt_view, obs_weights_view, InvestableIndex, SurvivorIndex, selection_index,
+       inner_index, member_index

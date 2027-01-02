@@ -10,6 +10,7 @@ IndependentVariableTracking
 DependentVariableTracking
 WeightsTracking
 port_opt_view(tr::WeightsTracking, i::PortfolioOptimisers.InvestableIndex, args...)
+port_opt_view(tr::WeightsTracking, i::PortfolioOptimisers.SurvivorIndex, args...)
 ReturnsTracking
 DataBenchmarkTracking
 TrackingError

@@ -696,7 +696,7 @@ $(val_dict[:count_fraction_grid])
 
   - The method reads the returns matrix `X`. When `pe` holds a prior result, the method uses `pe.X` in place of `X`, so the fields that read a matrix read the observations of the prior.
   - `pe`, `wb`, `sets` and `cache` recurse through [`port_opt_view`](@ref) with the index alone.
-  - `fees`, `wf` and `opti` recurse through [`port_opt_view`](@ref) with the index and the matrix, and `fb` through [`view_child`](@ref). `opti` takes the index through [`selection_index`](@ref), because an inner optimiser reads no departure of its parent.
+  - `fees`, `wf` and `opti` recurse through [`port_opt_view`](@ref) with the index and the matrix, and `fb` through [`view_child`](@ref). `opti` takes the index through [`inner_index`](@ref), because an inner optimiser reads no departure of its parent.
   - `cle` is viewed through [`port_opt_view`](@ref), because the clustering runs again over the viewed assets. A [`PrecomputedDistance`](@ref) in it keeps the assets of the view.
   - `opto` passes through unchanged. It solves over one synthetic asset for each cluster, so an asset index of the universe does not index it.
 
@@ -988,8 +988,8 @@ function port_opt_view(nco::NestedClustered, i, X::MatNum, args...)
     wb = port_opt_view(nco.wb, i)
     fees = port_opt_view(nco.fees, i, X)
     sets = port_opt_view(nco.sets, i)
-    # An inner head reads no departure of its parent, so its view takes a plain index.
-    opti = port_opt_view(nco.opti, selection_index(i), X)
+    # An inner head reads no departure of its parent, so its view takes the inner index.
+    opti = port_opt_view(nco.opti, inner_index(i), X)
     return NestedClustered(; pe = pe, cle = port_opt_view(nco.cle, i, X), wb = wb,
                            fees = fees, sets = sets, opti = opti, opto = nco.opto,
                            cv = nco.cv, scorer = nco.scorer,

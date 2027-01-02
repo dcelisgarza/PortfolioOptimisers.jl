@@ -72,7 +72,7 @@
         @test prior(EmpiricalPrior(), permutedims(rds.X); dims = 2).sigma ≈ pr1.sigma
     end
 
-    @testset "The docstrings of 03_NaiveOptimisation.jl against numbers" begin
+    @testset "The docstrings of 01_NaiveOptimisation.jl against numbers" begin
         using Dates, Statistics, Random
         po = PortfolioOptimisers
         rng = StableRNG(875)

@@ -990,7 +990,7 @@ end
 
 Split a fold's net return series over the assets that produced it.
 
-This is the fold-taking method of [`calc_net_asset_returns`](@ref), and the mirror of [`calc_net_returns(res::AbstractOptimisationResult, X, fees)`](@ref). It finds the asset returns, the weight path and the fee of the fold, so a caller that holds a fold reaches the split in one call. The fee is spread over the length of the fold as [`predict`](@ref) spread it, so the rows of the result sum to the series the fold stored, to rounding.
+This is the fold-taking method of [`calc_net_asset_returns`](@ref), and the mirror of [`calc_net_returns(res::AbstractOptimisationResult, X, fees)`](@ref). It finds the asset returns, the weight path and the fee of the fold, so a caller that holds a fold reaches the split in one call. The fee is spread over the length of the fold as [`predict`](@ref) spread it, so the rows of the result sum to the series the fold stored, to rounding. A fold whose selection step left out an asset of the previous book is the exception. The stored series pays for the sale, and the result has no column for it. [`calc_selection_exit_fees`](@ref) gives that cost from the fee of the result.
 
 A fold that carries no Held Weights record raises. `pred.rd.X` is the **portfolio** series, not the asset returns, so a fold whose scheme set neither `wd` nor a `DriftedWeights` source keeps no matrix to split.
 
@@ -1021,6 +1021,7 @@ A fold that carries no Held Weights record raises. `pred.rd.X` is the **portfoli
   - [`weight_path`](@ref)
   - [`PredictionResult`](@ref)
   - [`fold_fees`](@ref)
+  - [`calc_selection_exit_fees`](@ref)
 """
 function calc_net_asset_returns(pred::PredictionResult{<:Any, <:HeldWeightsResult},
                                 fees::Option{<:Fees} = nothing)
@@ -1738,6 +1739,31 @@ function collapse_benchmark(B::MatNum, w::VecNum, hw::HeldWeightsResult)
 end
 function collapse_benchmark(B::MatNum, w::VecVecNum, hw::HeldWeightsResult)
     return [vec(sum(B ⊙ U; dims = 2)) for U in weight_path(hw, w)]
+end
+"""
+    fold_result(res::AbstractOptimisationResult, X::MatNum) -> AbstractOptimisationResult
+
+Give a failed result with no weights the weights of a failed fold: `NaN` at each asset of the window `X`.
+
+`optimise(opt)` with no returns data cannot know the number of assets when the head holds no weights. A [`PreviousWeights`](@ref) in the online arm with nothing to hold is such a head. Its result thus has `nothing` in `w`. The batch arm gives the same failure with `NaN` weights. A fold has the window, so it writes those weights, and the two arms agree.
+
+# Arguments
+
+  - `res`: The result of the fit of the fold.
+  - $(arg_dict[:X])
+
+# Returns
+
+  - `res′`: The result with the `NaN` weights, or `res` itself when it holds weights.
+
+# Related
+
+  - [`failed_hold_weights`](@ref)
+  - [`predict`](@ref)
+  - [`PreviousWeights`](@ref)
+"""
+function fold_result(res::AbstractOptimisationResult, X::MatNum)
+    return isnothing(res.w) ? rebuild_struct(res, (; w = failed_hold_weights(X))) : res
 end
 """
     investable_fold_view(imsk::Nothing, w, rd::ReturnsResult, fees::Option{<:Fees})

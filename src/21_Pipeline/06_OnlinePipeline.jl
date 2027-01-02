@@ -1034,17 +1034,19 @@ function fit_pipeline_from_state(pipe::Pipeline, cache::Option{<:ReturnsBufferSt
     rd = port_opt_view(rd0, :, idx)
     ctx = PipelineContext(; prices = held_prices(pipe, k), returns = rd)
     gsrcs = pipeline_gap_sources(pipe.steps)
+    # A pipeline that starts from prices keeps the last row of its input.
+    data = something(last_price_row(pipe, k), rd0)
     for i in 1:(k - 1)
         step = pipe.steps[i]
         if is_data_step(step)
             continue
         end
-        step = universe_step_view(step, rd0.nx, ctx)
+        step = universe_step_view(step, rd0.nx, ctx, data)
         fitted[i], ctx = run_group_step(maybe_inject_step(step, ctx), ctx, gsrcs[i])
     end
-    fitted[k], ctx = fit_owner_from_state(owner, idx, rd0.X, ctx, gsrcs[k])
+    fitted[k], ctx = fit_owner_from_state(owner, idx, rd0, data, ctx, gsrcs[k])
     for i in (k + 1):n
-        step = universe_step_view(pipe.steps[i], rd0.nx, ctx)
+        step = universe_step_view(pipe.steps[i], rd0.nx, ctx, data)
         fitted[i], ctx = run_group_step(maybe_inject_step(step, ctx), ctx, gsrcs[i])
     end
     return PipelineResult(pipe.names, steps_form(pipe.steps, fitted), ctx,
@@ -1154,14 +1156,14 @@ function fit_data_step_from_state(sel::AbstractAssetSelector, rd0::ReturnsResult
     return res, idx[pos]
 end
 """
-    fit_owner_from_state(pe::AbstractPriorEstimator, idx, X0::MatNum, ctx::PipelineContext,
-                         gsrc::Option{<:ExcessSource})
-    fit_owner_from_state(opt::AbstractPortfolioOptimiser, idx, X0::MatNum,
+    fit_owner_from_state(pe::AbstractPriorEstimator, idx, rd0::ReturnsResult, data::Prices_RR,
                          ctx::PipelineContext, gsrc::Option{<:ExcessSource})
+    fit_owner_from_state(opt::AbstractPortfolioOptimiser, idx, rd0::ReturnsResult,
+                         data::Prices_RR, ctx::PipelineContext, gsrc::Option{<:ExcessSource})
 
 Reads the row owner of a folded [`Pipeline`](@ref) out over the surviving assets, and writes its slot.
 
-The method views the state of the owner to the surviving assets `idx`, the indices into the columns of `X0`, the returns of the input universe, through [`view_owner`](@ref) before it reads the owner out. The view is a slice by asset. A state fitted over the full universe, viewed to a set of columns and read out, is the batch fit over that set. A prior owner reads out through `prior(pe)`. The method injects the context into an optimisation owner and reads it out through [`read_out_owner`](@ref). The clustering, the constraints and every uncertainty set thus come from the rebuilt `ReturnsResult`, as batch fits them.
+The method views the state of the owner to the surviving assets `idx`, the indices into the columns of `rd0.X`, the returns of the input universe, through [`view_owner`](@ref) before it reads the owner out. The view is a slice by asset. A state fitted over the full universe, viewed to a set of columns and read out, is the batch fit over that set. A prior owner reads out through `prior(pe)`. The method injects the context into an optimisation owner and reads it out through [`read_out_owner`](@ref). The clustering, the constraints and every uncertainty set thus come from the rebuilt `ReturnsResult`, as batch fits them.
 
 An [`OnlinePortfolioSelection`](@ref) head has no such view. Its allocation is a path, its projection couples the assets, and its wealth reads each of them. When every asset survives and the context changes nothing in the head, its state is the recursion over the rows, and the method reads it. Otherwise the method runs the recursion again over the returns data of the context with [`refold_recursion`](@ref). This is what the batch fit does, and it costs one Causal Pass over the rows.
 
@@ -1170,8 +1172,9 @@ A [`PreviousWeights`](@ref) holds such a head when its fallback is one, and a [`
 # Arguments
 
   - `pe`, `opt`: The row owner, with its state.
-  - `idx`: The indices into the columns of `X0` of the assets that survive the steps before the owner.
-  - `X0`: The returns of every observation folded, over the input universe of the pipeline.
+  - `idx`: The indices into the columns of `rd0.X` of the assets that survive the steps before the owner.
+  - `rd0`: The returns data of every observation folded, over the input universe of the pipeline.
+  - `data`: The input data over its last row: the [`last_price_row`](@ref) of a pipeline that starts from prices, or `rd0`. The charge of a sale reads it.
   - `ctx`: The pipeline context, whose returns data holds the surviving assets.
   - `gsrc`: The source of the gap drop of the owner, see [`pipeline_gap_sources`](@ref). The states that a prior folds already hold it.
 
@@ -1189,18 +1192,20 @@ A [`PreviousWeights`](@ref) holds such a head when its fallback is one, and a [`
   - [`map_recursions`](@ref)
   - [`refold_recursion`](@ref)
 """
-function fit_owner_from_state(pe::AbstractPriorEstimator, idx, X0::MatNum,
-                              ctx::PipelineContext, ::Option{<:ExcessSource})
-    pe = view_owner(pe, idx, X0)
+function fit_owner_from_state(pe::AbstractPriorEstimator, idx, rd0::ReturnsResult,
+                              data::Prices_RR, ctx::PipelineContext,
+                              ::Option{<:ExcessSource})
+    pe = view_owner(pe, idx, rd0, data)
     pr = prior(pe)
     @argcheck(length(pr.mu) == length(idx),
               ArgumentError("the `$(typeof(pe).name.name)` owning the rows read out over $(length(pr.mu)) assets where $(length(idx)) survive the universe steps before it: its state has no asset view, so a selection that moves between two steps cannot be expressed as a view of it. Put the universe steps after the prior, or hold a prior whose state `port_opt_view` slices."))
     return pr, set_slot(ctx, :prior, pr)
 end
-function fit_owner_from_state(opt::AbstractPortfolioOptimiser, idx, X0::MatNum,
-                              ctx::PipelineContext, gsrc::Option{<:ExcessSource})
+function fit_owner_from_state(opt::AbstractPortfolioOptimiser, idx, rd0::ReturnsResult,
+                              data::Prices_RR, ctx::PipelineContext,
+                              gsrc::Option{<:ExcessSource})
     assert_shared_series_rows(shared_series_rows(ctx.returns, gsrc, false))
-    run = inject_context(view_owner(opt, idx, X0), ctx)
+    run = inject_context(view_owner(opt, idx, rd0, data), ctx)
     if run !== opt
         run = map_recursions(o -> refold_recursion(o, ctx.returns, gsrc), run)
     end
@@ -1208,19 +1213,22 @@ function fit_owner_from_state(opt::AbstractPortfolioOptimiser, idx, X0::MatNum,
     return res, set_slot(ctx, :opt, res)
 end
 """
-    view_owner(est, idx, X0::MatNum)
+    view_owner(est, idx, rd0::ReturnsResult, data::Prices_RR = rd0)
 
-Views the row owner's state to the surviving assets, and leaves it alone when every asset of `X0` survives in its own order.
+Views the row owner's state to the surviving assets, and leaves it alone when every asset of `rd0` survives in its own order.
 
-The view reads `X0`, the returns of the input universe of the pipeline, because `idx` indexes its columns. Every caller of [`port_opt_view`](@ref) passes the matrix of the universe that the index reads, so a view that checks a memory or a stated order against `size(X0, 2)` sees the universe of that memory. A risk measure that holds its own higher moments views them at `idx` and reads the columns `idx` of that matrix, as in [`cross_val_predict`](@ref) with `cols`.
+The view reads `rd0.X`, the returns of the input universe of the pipeline, because `idx` indexes its columns. Every caller of [`port_opt_view`](@ref) passes the matrix of the universe that the index reads, so a view that checks a memory or a stated order against its width sees the universe of that memory. A risk measure that holds its own higher moments views them at `idx` and reads the columns `idx` of that matrix, as in [`cross_val_predict`](@ref) with `cols`.
 
 The recursion of an [`OnlinePortfolioSelection`](@ref) head has no view that is used, because [`fit_owner_from_state`](@ref) runs it again. [`shed_recursion`](@ref) drops its state first, so a rule whose state has no view is not refused.
+
+Before the view, [`state_selection_exits`](@ref) writes the charges of the sale of the other assets into the fees of the owner. [`universe_step_view`](@ref) does the same for a step.
 
 # Arguments
 
   - `est`: The row owner.
-  - `idx`: The indices into the columns of `X0` of the assets that survive the steps before the owner.
-  - `X0`: The returns of every observation folded, over the input universe of the pipeline.
+  - `idx`: The indices into the columns of `rd0.X` of the assets that survive the steps before the owner.
+  - `rd0`: The returns data of every observation folded, over the input universe of the pipeline.
+  - `data`: The input data over its last row: the [`last_price_row`](@ref) of a pipeline that starts from prices, or `rd0`. The charge of a sale reads it.
 
 # Returns
 
@@ -1232,11 +1240,13 @@ The recursion of an [`OnlinePortfolioSelection`](@ref) head has no view that is 
   - [`shed_recursion`](@ref)
   - [`port_opt_view`](@ref)
 """
-function view_owner(est, idx, X0::MatNum)
-    if idx == 1:size(X0, 2)
+function view_owner(est, idx, rd0::ReturnsResult, data::Prices_RR = rd0)
+    if idx == axes(rd0.X, 2)
         return est
     end
-    return port_opt_view(map_recursions(shed_recursion, est), idx, X0)
+    i = SurvivorIndex(idx, LeftOutAssets(data, idx, rd0.X))
+    est = state_selection_exits(map_recursions(shed_recursion, est), i.out)
+    return port_opt_view(est, i, rd0.X)
 end
 """
     carry_fold_state(pipe::Pipeline, pred::PredictionResult)

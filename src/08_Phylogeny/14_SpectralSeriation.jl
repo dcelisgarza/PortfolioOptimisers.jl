@@ -140,10 +140,12 @@ Place a spectral seriation state over the assets `idx` of a universe of `N` asse
 
 This is the inverse of the view [`port_opt_view`](@ref) at `idx`. Asset `j` of `x` is asset `idx[j]` of the universe. An asset of the universe outside `idx` takes the coordinate `NaN`, as an asset outside the Investable Mask does in [`seriation_state`](@ref). So the next fit reads no memory for it. `nothing` means that the assets of `x` are the universe, see [`universe_map`](@ref), so the method returns `x`.
 
+The names of the assets of a [`PredictionResult`](@ref) leave out each asset off the Investable Mask of the fit. A `umap` from those names has one entry for each asset that `x` orders, and `x` is then viewed at these assets first.
+
 # Arguments
 
   - `x`: The state over the assets `idx`.
-  - `umap`: The position in the universe of each asset of `x`, `idx`, and the number of assets of the universe, `N`, or `nothing`.
+  - `umap`: `idx` and `N`, or `nothing`. `idx` holds the position in the universe of each asset of `x`, or of each asset that `x` orders. `N` is the number of assets of the universe.
 
 # Returns
 
@@ -158,6 +160,9 @@ This is the inverse of the view [`port_opt_view`](@ref) at `idx`. Asset `j` of `
 function expand_seriation_state(x::SpectralSeriationState,
                                 umap::Tuple{AbstractVector{<:Integer}, Integer})
     idx, N = umap
+    if length(idx) != length(x.coordinates)
+        x = port_opt_view(x, sort(x.order))
+    end
     c = fill(convert(eltype(x.coordinates), NaN), N)
     c[idx] .= x.coordinates
     return SpectralSeriationState(c, idx[x.order])

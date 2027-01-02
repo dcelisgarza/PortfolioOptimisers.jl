@@ -1218,6 +1218,9 @@ const RULED_DEFAULTS = Dict{Symbol, Tuple{String, String}}(#
                                                            :pipeline_step_factory =>
                                                                ("keep (b)",
                                                                 "a policy of the pipeline: only the optimiser and a nested pipeline take the weights (#2074)"),
+                                                           :place_fold_weights =>
+                                                               ("keep (default)",
+                                                                "one step of both arms: an estimator that keeps its universe, which is every estimator but a `Pipeline`, gives one weight for each asset of the input data, so its weights pass through, as in `carry_fold_state` (#3303)"),#
                                                            :carry_fold_state =>
                                                                ("keep (default)",
                                                                 "one step of the online arm: an estimator that keeps no memory of its fit, which is every estimator but a spectral seriation in HRP or Schur, passes through, as a traversal owns the identity on a leaf (#2174)"),

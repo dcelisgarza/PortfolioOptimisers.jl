@@ -1,5 +1,5 @@
 ```@meta
-Description = "Fees, private API of PortfolioOptimisers.jl: AbstractFeeAmortisation, FeesE_Fees, calc_periodic_fees, calc_one_off_fees, calc_asset_periodic_fees, …"
+Description = "Fees, private API of PortfolioOptimisers.jl: AbstractFeeAmortisation, FeesE_Fees, SelectionExits, calc_periodic_fees, calc_one_off_fees, …"
 ```
 
 # Fees: private API
@@ -7,6 +7,7 @@ Description = "Fees, private API of PortfolioOptimisers.jl: AbstractFeeAmortisat
 ```@docs
 AbstractFeeAmortisation
 FeesE_Fees
+SelectionExits
 calc_periodic_fees
 calc_one_off_fees
 calc_asset_periodic_fees

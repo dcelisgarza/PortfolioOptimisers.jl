@@ -232,6 +232,7 @@ end
     and the forward census reads it too.
     =#
     kept_forwards = Dict{Tuple{Symbol, Symbol}, String}(#
+                                                        (:inner_index, :SurvivorIndex) => "(interface) the method of a public verb for the index of a selection: it builds the index again without the assets to sell, and the caller holds an index of any type",
                                                         (:precomputed_similarity, :precomputed_block) => "(b) the slot `S` of a `PrecomputedDistance` holds a matrix or an algorithm, so its caller cannot pass one form to one owner: the matrix arm reads the rows, and `distance_to_similarity` takes no matrix (#2923)",
                                                         (:precomputed_similarity, :distance_to_similarity) => "(b) the slot `S` of a `PrecomputedDistance` holds a matrix or an algorithm, so its caller cannot pass one form to one owner: the algorithm arm maps the distance, and `precomputed_block` takes no algorithm (#2923)",
                                                         (:warmup_count, :resolve_value) => "(interface) one method for each estimator: the arguments of the rule are the decays that the estimator holds, one or two, and many functions share `resolve_value` (rule 3, #2923)",

@@ -4136,18 +4136,19 @@ end
         @test PO.input_universe(rd) == ["A3", "A1"]
         # A step with no cut before it, and a data step, run unchanged.
         iv = InverseVolatility()
-        @test PO.universe_step_view(iv, ["A3", "A1"], ctx) === iv
-        @test PO.universe_step_view(sel, nx, ctx) === sel
+        rd6 = ReturnsResult(; nx = nx, X = X6)
+        @test PO.universe_step_view(iv, ["A3", "A1"], ctx, rd) === iv
+        @test PO.universe_step_view(sel, nx, ctx, rd6) === sel
         # A callable, a wrapped callable and a precomputed result run unchanged.
         f = c -> c.returns
         @test PO.pipeline_step_view(f, [3, 1], rd.X) === f
         fps = PipelineStep(; est = f, writes = :opt)
         @test PO.pipeline_step_view(fps, [3, 1], rd.X).est === f
         res = optimise(EqualWeighted(), rd)
-        @test PO.universe_step_view(res, nx, ctx) === res
+        @test PO.universe_step_view(res, nx, ctx, rd6) === res
         # A vector bound keeps the values of the kept assets, in the order of the slot.
         wb = WeightBounds(; lb = 0.0, ub = collect(0.1:0.1:0.6))
-        v = PO.universe_step_view(InverseVolatility(; wb = wb), nx, ctx)
+        v = PO.universe_step_view(InverseVolatility(; wb = wb), nx, ctx, rd6)
         @test v.wb.ub == [0.3, 0.1]
     end
 end

@@ -1084,8 +1084,8 @@ Where:
 
  1. If `fees` is `nothing`, return zero, because no asset left the universe.
  2. Set `fee` to zero.
- 3. If `lq` is not `nothing`, add `T` times the contraction of `lq.val` with `abs.(prev_cash * lq.w)`.
- 4. If `flq` is not `nothing`, add [`calc_fixed_liquidation_fees`](@ref) of `flq`, which charges the long and the short positions that left.
+ 3. Add the charge of `lq` and `flq` with [`add_exit_charge`](@ref). It charges the long and the short positions that left.
+ 4. Add the charge of `fees.exits`, the assets that a selection step of a [`Pipeline`](@ref) left out, in the same way.
  5. Return `fee`.
 
 # Arguments
@@ -1111,17 +1111,56 @@ function allocation_liquidation_fee(::Nothing, T::Number, prev_cash::Number)
 end
 function allocation_liquidation_fee(fees::Fees, T::Number, prev_cash::Number)
     fee = zero(promote_type(typeof(T), typeof(prev_cash)))
-    lq = fees.lq
+    fee = add_exit_charge(fee, fees, fees.kwargs, T, prev_cash)
+    return add_exit_charge(fee, fees.exits, fees.kwargs, T, prev_cash)
+end
+"""
+    add_exit_charge(fee::Number, exits::Nothing, kwargs::NamedTuple, T::Number, prev_cash::Number)
+    add_exit_charge(fee::Number, exits::Union{Fees, SelectionExits}, kwargs::NamedTuple, T::Number, prev_cash::Number)
+
+Add to `fee` the charge of the two liquidation rates `lq` and `flq` that `exits` holds.
+
+[`allocation_liquidation_fee`](@ref) calls it on the fee itself for the assets that left the Investable Mask. It also calls it on the field `exits` of the fee, for the assets that a selection step of a [`Pipeline`](@ref) left out.
+
+# Algorithm
+
+ 1. With no `exits`, return `fee`.
+ 2. If `lq` is not `nothing`, add `T` times the contraction of `lq.val` with `abs.(prev_cash * lq.w)`.
+ 3. If `flq` is not `nothing`, add [`calc_fixed_liquidation_fees`](@ref) of `flq`.
+
+# Arguments
+
+  - `fee`: The charge so far.
+  - `exits`: The value that holds `lq` and `flq`, or `nothing`.
+  - `kwargs`: Forwarded to `isapprox`, to decide how near zero a weight counts as zero.
+  - `T`: Horizon, in periods.
+  - `prev_cash`: Cash that the portfolio held before the trade.
+
+# Returns
+
+  - `fee::Number`: The charge with that of `exits`.
+
+# Related
+
+  - [`allocation_liquidation_fee`](@ref)
+  - [`SelectionExits`](@ref)
+"""
+function add_exit_charge(fee::Number, ::Nothing, ::NamedTuple, ::Number, ::Number)
+    return fee
+end
+function add_exit_charge(fee::Number, exits::Union{Fees, SelectionExits},
+                         kwargs::NamedTuple, T::Number, prev_cash::Number)
+    lq = exits.lq
     if !isnothing(lq)
         # Per period: the rate contracted with the money the forced exit sold. `lq.w` is a
         # weight, so that money is `prev_cash * lq.w`, the rule `tn` is read under.
         fee += T * dot_scalar(lq.val, abs.(prev_cash * lq.w))
     end
-    flq = fees.flq
+    flq = exits.flq
     if !isnothing(flq)
         # One time: a currency amount, charged once per position the exit sold. Both sides
         # of the book are charged, which is what `calc_fixed_liquidation_fees` sums.
-        fee += calc_fixed_liquidation_fees(flq, fees.kwargs)
+        fee += calc_fixed_liquidation_fees(flq, kwargs)
     end
     return fee
 end
