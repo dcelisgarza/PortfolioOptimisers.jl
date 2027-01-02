@@ -264,8 +264,8 @@ function set_liquidation_fees!(model::JuMP.Model, lq::Turnover)
     return nothing
 end
 """
-    set_fixed_liquidation_fees!(::JuMP.Model, ::Nothing, ::NamedTuple)
-    set_fixed_liquidation_fees!(model::JuMP.Model, flq::Turnover, kwargs::NamedTuple)
+    set_fixed_liquidation_fees!(::JuMP.Model, ::Nothing, ::Option{<:Number})
+    set_fixed_liquidation_fees!(model::JuMP.Model, flq::Turnover, tol::Option{<:Number})
 
 Add the fixed cost of a forced exit to the one-off fee of the JuMP model.
 
@@ -284,7 +284,7 @@ Where:
   - ``F_{\\text{flq}}``: Fixed liquidation fee.
   - ``v_i``: Fixed fee of the ``i``-th asset that left, the `val` of `flq`. A scalar applies to every such asset.
   - ``w_{\\text{flq},i}``: Previous weight of the ``i``-th asset that left, the `w` of `flq`. A long and a short position both pay.
-  - ``1\\left\\{\\cdot\\right\\}``: Indicator function. ``w \\neq 0`` is `!isapprox(w, 0; kwargs...)`.
+  - ``1\\left\\{\\cdot\\right\\}``: Indicator function. ``w \\neq 0`` is [`is_holding`](@ref)`(w, tol)`.
 
 # Algorithm
 
@@ -313,7 +313,7 @@ Where:
 
   - $(arg_dict[:model])
   - `flq`: The fixed liquidation charge, or `nothing`.
-  - `kwargs`: Forwarded to `isapprox`, to decide how near zero a weight counts as zero.
+  - $(arg_dict[:tol_hold])
 
 # Returns
 
@@ -328,19 +328,20 @@ Where:
   - [`calc_fixed_liquidation_fees`](@ref)
   - [`set_liquidation_fees!`](@ref)
 """
-function set_fixed_liquidation_fees!(::JuMP.Model, ::Nothing, ::NamedTuple)
+function set_fixed_liquidation_fees!(::JuMP.Model, ::Nothing, ::Option{<:Number})
     return nothing
 end
-function set_fixed_liquidation_fees!(model::JuMP.Model, flq::Turnover, kwargs::NamedTuple)
+function set_fixed_liquidation_fees!(model::JuMP.Model, flq::Turnover,
+                                     tol::Option{<:Number})
     k = get_k(model)
-    val = calc_fixed_liquidation_fees(flq, kwargs)
+    val = calc_fixed_liquidation_fees(flq, tol)
     JuMP.@expression(model, flq_fixed, val * k)
     add_to_one_time_fees!(model, flq_fixed)
     return nothing
 end
 """
-    set_selection_exit_fees!(::JuMP.Model, ::Nothing, ::NamedTuple)
-    set_selection_exit_fees!(model::JuMP.Model, exits::SelectionExits, kwargs::NamedTuple)
+    set_selection_exit_fees!(::JuMP.Model, ::Nothing, ::Option{<:Number})
+    set_selection_exit_fees!(model::JuMP.Model, exits::SelectionExits, tol::Option{<:Number})
 
 Add the cost of the sale of the assets that a selection step of a [`Pipeline`](@ref) left out to the fees of the JuMP model.
 
@@ -370,7 +371,7 @@ Steps 3 and 4 each run only when `exits` states the rate.
 
   - $(arg_dict[:model])
   - `exits`: The charges of the assets that the selection left out, or `nothing`.
-  - `kwargs`: Forwarded to `isapprox`, to decide how near zero a weight counts as zero.
+  - $(arg_dict[:tol_hold])
 
 # Returns
 
@@ -383,11 +384,11 @@ Steps 3 and 4 each run only when `exits` states the rate.
   - [`set_liquidation_fees!`](@ref)
   - [`set_fixed_liquidation_fees!`](@ref)
 """
-function set_selection_exit_fees!(::JuMP.Model, ::Nothing, ::NamedTuple)
+function set_selection_exit_fees!(::JuMP.Model, ::Nothing, ::Option{<:Number})
     return nothing
 end
 function set_selection_exit_fees!(model::JuMP.Model, exits::SelectionExits,
-                                  kwargs::NamedTuple)
+                                  tol::Option{<:Number})
     k = get_k(model)
     if !isnothing(exits.lq)
         val = calc_liquidation_fees(exits)
@@ -395,7 +396,7 @@ function set_selection_exit_fees!(model::JuMP.Model, exits::SelectionExits,
         add_to_fees!(model, fexit_prop)
     end
     if !isnothing(exits.flq)
-        val = calc_fixed_liquidation_fees(exits, kwargs)
+        val = calc_fixed_liquidation_fees(exits, tol)
         JuMP.@expression(model, fexit_fixed, val * k)
         add_to_one_time_fees!(model, fexit_fixed)
     end
@@ -414,7 +415,7 @@ These are the proportional fees `l` and `s`, the turnover fee `tn`, and the two 
  1. Charge `fees.l` and `fees.s` through [`set_proportional_fees!`](@ref). It charges the parts of the weights, or the weights themselves when `fees.s` is a credit on a model with a short part.
  2. Charge `fees.tn` through [`set_turnover_fees!`](@ref).
  3. Charge `fees.lq` through [`set_liquidation_fees!`](@ref).
- 4. Charge `fees.flq` through [`set_fixed_liquidation_fees!`](@ref), with `fees.kwargs`.
+ 4. Charge `fees.flq` through [`set_fixed_liquidation_fees!`](@ref), with `fees.tol`.
  5. Charge `fees.exits` through [`set_selection_exit_fees!`](@ref).
  6. When the model holds no `:fee_fa`, register `fees.fa` under it. [`set_net_portfolio_returns!`](@ref) reads it as the clock of the one-off fee.
 
@@ -703,8 +704,8 @@ function set_non_fixed_fees!(model::JuMP.Model, fees::Fees)
     set_proportional_fees!(model, fees.l, fees.s)
     set_turnover_fees!(model, fees.tn)
     set_liquidation_fees!(model, fees.lq)
-    set_fixed_liquidation_fees!(model, fees.flq, fees.kwargs)
-    set_selection_exit_fees!(model, fees.exits, fees.kwargs)
+    set_fixed_liquidation_fees!(model, fees.flq, fees.tol)
+    set_selection_exit_fees!(model, fees.exits, fees.tol)
     # The clock decides whether the one-off terms are spread at all, and it belongs to the
     # fee, so the fee builder registers it. The holding period they are spread over is the
     # observation count of the fit, which the head has already registered as `:T`.
