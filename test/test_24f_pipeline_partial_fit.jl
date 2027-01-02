@@ -2184,3 +2184,228 @@ end
         @test isnothing(po.last_price_row(pipe, 2))
     end
 end
+
+# A cost budget priced the trades of the assets of the fit alone, so the sale of an asset that
+# a selection or the Investable Mask took away needed no cash.
+@testset "A cost budget pays for the sale of an asset that leaves the universe (#3307)" begin
+    using Test, PortfolioOptimisers, Clarabel, HiGHS, Pajarito, JuMP, StableRNGs
+    po = PortfolioOptimisers
+    nx = ["A$i" for i in 1:4]
+    # The selector leaves out the two assets with the largest variance.
+    X = 0.01 .* randn(StableRNG(3), 120, 4) .* [1 4 1.2 5] .+ [0.002 0.001 0.001 0.001]
+    rd = ReturnsResult(; nx = nx, X = X)
+    sel = ScoreSelector(; score = SCM(), rule = RankRule(; best = 2))
+    kept, left = [1, 3], [2, 4]
+    # The twin leaves the same assets to the Investable Mask. They trade on the last row.
+    Xg = copy(X)
+    Xg[1:60, left] .= NaN
+    rdg = ReturnsResult(; nx = nx, X = Xg)
+    # The other twin lets the optimiser sell them.
+    cap = WeightBounds(; lb = 0.0, ub = [1.0, 0.0, 1.0, 0.0])
+    slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                 settings = Dict("verbose" => false, "tol_gap_abs" => 1e-12,
+                                 "tol_gap_rel" => 1e-12, "tol_feas" => 1e-12),
+                 check_sol = (; allow_local = true, allow_almost = true))
+    w0 = [0.3, 0.2, 0.2, 0.3]
+    vp, vn = [0.01, 0.02, 0.03, 0.04], [0.05, 0.1, 0.02, 0.06]
+    linear(; kw...) = BudgetCosts(; w = w0, vp = vp, vn = vn, kw...)
+    impact(; kw...) = BudgetMarketImpact(; w = w0, vp = vp, vn = vn, beta = 0.5, kw...)
+    sale = [0.1 * 0.2 + 0.06 * 0.3, 0.1 * 0.2^2 + 0.06 * 0.3^2]
+    head(bgt; obj = MaximumReturn(), slv = slv, fb = nothing, kw...) = MeanRisk(; obj = obj,
+                                                                                fb = fb,
+                                                                                opt = JuMPOptimiser(;
+                                                                                                    slv = slv,
+                                                                                                    bgt = bgt,
+                                                                                                    kw...))
+    chosen(opt) = fit(Pipeline(; steps = (sel, opt)), rd).ctx.opt
+
+    @testset "Each cut needs the cash that the optimiser needs" begin
+        for obj in (MaximumReturn(), MaximumRatio(; rf = 1e-4), MinimumRisk()),
+            (bgt, c) in zip((linear(; bgt = BudgetRange(; lb = 0.8, ub = 1.0)),
+                             impact(; bgt = BudgetRange(; lb = 0.8, ub = 1.0))), sale)
+
+            twin = optimise(head(bgt; obj = obj, wb = cap), rd)
+            a, b = chosen(head(bgt; obj = obj)), optimise(head(bgt; obj = obj), rdg)
+            @test all(isa(r.retcode, OptimisationSuccess) for r in (twin, a, b))
+            @test a.w ≈ twin.w[kept] rtol = 1e-4
+            # The mask keeps its own assets, so the moments of the kept ones are the same.
+            @test b.w ≈ twin.w rtol = 1e-4
+            # The identity from the weights alone.
+            p = isa(bgt, BudgetCosts) ? 1 : 2
+            d = a.w .- w0[kept]
+            paid = sum(vp[kept] .* max.(d, 0) .^ p) + sum(vn[kept] .* max.(-d, 0) .^ p)
+            @test sum(a.w) + paid + c <= 1 + 1e-6
+            # The impact also lowers the return, so its budget can leave cash.
+            if isa(obj, MaximumReturn) && p == 1
+                @test sum(a.w) + paid + c ≈ 1 atol = 1e-6
+            end
+        end
+    end
+
+    @testset "The return of a market impact budget pays the sale too" begin
+        bgt = impact(; exit_cost = 0.05)
+        at(ret) = optimise(head(bgt; ret = ret), rd)
+        mic(on) = ArithmeticReturn(; settings = JuMPReturnsSettings(; mic = on))
+        res = at(mic(true))
+        m = res.model
+        @test value(m[:cost_bgt_expr]) >= 0.05
+        @test value(m[:ret]) ≈
+              sum(res.w .* prior(EmpiricalPrior(), rd).mu) - value(m[:cost_bgt_expr]) rtol = 1e-6
+        @test value(at(mic(false)).model[:cost_bgt_expr]) >= 0.05
+        # With no charge on the return the ceiling binds, so the identity is exact.
+        a = chosen(head(impact(); ret = mic(false)))
+        d = a.w .- w0[kept]
+        @test sum(a.w) +
+              sum(vp[kept] .* max.(d, 0) .^ 2) +
+              sum(vn[kept] .* max.(-d, 0) .^ 2) +
+              sale[2] ≈ 1 atol = 1e-6
+    end
+
+    @testset "The exact budget holds the sale" begin
+        mip = Solver(; name = :pajarito,
+                     solver = optimizer_with_attributes(Pajarito.Optimizer,
+                                                        "verbose" => false,
+                                                        "oa_solver" =>
+                                                            optimizer_with_attributes(HiGHS.Optimizer,
+                                                                                      MOI.Silent() =>
+                                                                                          true),
+                                                        "conic_solver" =>
+                                                            optimizer_with_attributes(Clarabel.Optimizer,
+                                                                                      "verbose" =>
+                                                                                          false)))
+        res = chosen(head(linear(; xbgt = true); obj = MinimumRisk(), slv = mip))
+        d = res.w .- w0[kept]
+        @test sum(res.w) +
+              sum(vp[kept] .* max.(d, 0)) +
+              sum(vn[kept] .* max.(-d, 0)) +
+              sale[1] ≈ 1 atol = 1e-6
+    end
+
+    @testset "A delisted asset pays nothing, and a short position is bought back" begin
+        i = po.SurvivorIndex(kept, po.LeftOutAssets(rd, kept, rd.X))
+        @test po.sold_assets(i) == left
+        @test po.port_opt_view(linear(), i).exit_cost ≈ sale[1]
+        @test po.port_opt_view(impact(), i).exit_cost ≈ sale[2]
+        # Asset 2 has no last return, so it does not trade.
+        Xd = copy(X)
+        Xd[end, 2] = NaN
+        rdd = ReturnsResult(; nx = nx, X = Xd)
+        pr = prior(EmpiricalPrior(), rd)
+        imsk = BitVector([1, 0, 1, 0])
+        @test po.investable_index(imsk, rdd, pr).trading == [4]
+        @test po.port_opt_view(linear(), po.investable_index(imsk, rdd, pr)).exit_cost ≈
+              0.06 * 0.3
+        # With no returns data the prior gives the last row, and a stated listing decides.
+        @test po.investable_index(imsk, nothing, pr).trading == left
+        amsk = trues(size(X))
+        amsk[end, 4] = false
+        rdl = ReturnsResult(; nx = nx, X = Xd,
+                            pnl = AssetPanel(; amsk = amsk, emsk = amsk .& isfinite.(Xd)))
+        @test po.investable_index(imsk, rdl, pr).trading == [2]
+        short = BudgetCosts(; w = [0.5, -0.2, 0.5, 0.2], vp = vp, vn = vn)
+        @test po.budget_exit_cost(short, left) ≈ 0.02 * 0.2 + 0.06 * 0.2
+        @test iszero(po.budget_exit_cost(linear(), Int[]))
+    end
+
+    @testset "A fit with no returns data reads the whole universe of its prior" begin
+        charge(r) = constant(r.model[:cost_bgt_expr])
+        for bgt in (1.0, linear(), impact())
+            b = optimise(head(bgt), rdg)
+            # The prior is a result, or the head reads the state of its online steps.
+            for o in (head(bgt; pe = prior(EmpiricalPrior(), rdg)),
+                      po.partial_fit!(head(bgt), rdg))
+                a = optimise(o)
+                @test a.w ≈ b.w rtol = 1e-6
+                @test a.jr.jor.trading == left
+            end
+        end
+        # Each other head takes the positions from the bundle too. A factor head fits its
+        # regression, so it needs the returns data.
+        F = X[:, kept] * [0.6 0.2; 0.3 0.7] .+ 0.002 .* randn(StableRNG(5), 120, 2)
+        rdf = ReturnsResult(; nx = nx, X = Xg, nf = ["F1", "F2"], F = F)
+        pr = prior(EmpiricalPrior(), rdf)
+        for (H, data) in
+            ((RiskBudgeting, ()), (RelaxedRiskBudgeting, ()), (NearOptimalCentring, ()),
+             (FactorRiskContribution, (rdf,)))
+            mk(pe) = H(; opt = JuMPOptimiser(; slv = slv, bgt = linear(), pe = pe))
+            a, b = optimise(mk(pr), data...), optimise(mk(EmpiricalPrior()), rdf)
+            @test a.jr.jor.trading == left
+            @test a.w ≈ b.w rtol = 1e-6
+            e, k = a.model[:cost_bgt_expr], a.model[:k]
+            # The cost is a constant, or a multiple of the variable that scales the budget.
+            @test (isa(k, VariableRef) ? coefficient(e, k) : constant(e)) ≈ sale[1]
+        end
+        # A factor prior writes `NaN` in the `X` of an asset that it does not cover.
+        prf = prior(FactorPrior(), rdf)
+        @test all(isnan, prf.X[end, left]) && all(isfinite, prf.original_X[end, left])
+        a = optimise(head(linear(); pe = prf))
+        @test a.jr.jor.trading == left
+        @test a.w ≈ optimise(head(linear(); pe = FactorPrior()), rdf).w rtol = 1e-6
+        # A distance reader refuses asset 2, which has no variance, after the prior kept it.
+        Xr = copy(Xg)
+        Xr[:, 2] .= 0.0
+        ple = SemiDefinitePhylogenyEstimator(; pl = NetworkEstimator())
+        jor = po.resolve_jump_optimiser(JuMPOptimiser(; slv = slv, bgt = linear(),
+                                                      ple = ple),
+                                        ReturnsResult(; nx = nx, X = Xr))
+        @test jor.imsk == [1, 0, 1, 0] && jor.trading == left
+        # Asset 1 is delisted. Its position is a column of another asset in the reduced prior.
+        Xd = copy(X)
+        Xd[end, 1] = NaN
+        prd = prior(EmpiricalPrior(), ReturnsResult(; nx = nx, X = Xd))
+        res = optimise(head(linear(); pe = prd))
+        @test res.jr.jor.imsk == [0, 1, 1, 1] && isempty(res.jr.jor.trading)
+        @test iszero(charge(res))
+        @test charge(optimise(head(linear(); pe = prior(EmpiricalPrior(), rdg)))) ≈ sale[1]
+    end
+
+    @testset "Each fold pays for the exits from the book before it" begin
+        t = 1:260
+        vol = 1 .+ 3 .* sin.(t ./ 25 .+ [0 1.5 3 4.5]) .^ 2
+        rw = ReturnsResult(; nx = nx,
+                           X = 0.01 .* randn(StableRNG(7), 260, 4) .* vol .+ 0.001)
+        res = cross_val_predict(Pipeline(; steps = (sel, head(linear()))), rw,
+                                IndexWalkForward(60, 40))
+        prev, charged = w0, 0
+        for p in res.pred
+            idx = Int.(indexin(p.rd.nx, nx))
+            out = setdiff(1:4, idx)
+            c = sum(vn[out] .* max.(prev[out], 0))
+            @test constant(p.res.model[:cost_bgt_expr]) ≈ c atol = 1e-7
+            charged += c > 1e-3
+            prev = zeros(4)
+            prev[idx] = p.res.w
+        end
+        @test charged >= 2
+    end
+
+    @testset "Each sale is charged once" begin
+        outer = po.SurvivorIndex([1, 3, 4], po.LeftOutAssets(rd, [1, 3, 4], rd.X))
+        once = po.port_opt_view(linear(), outer)
+        @test once.exit_cost ≈ 0.1 * 0.2
+        # A second cut adds its own sale, and a view of a part keeps the cost.
+        twice = po.port_opt_view(once, po.InvestableIndex(BitVector([1, 1, 0]), [3]))
+        @test twice.exit_cost ≈ sale[1] && twice.w == w0[kept]
+        @test po.port_opt_view(twice, [1]).exit_cost == twice.exit_cost
+        # An inner optimiser sells nothing.
+        for i in (outer, po.InvestableIndex(BitVector([1, 0, 1, 1]), [2]))
+            @test iszero(po.port_opt_view(linear(), po.inner_index(i)).exit_cost)
+        end
+        # A schedule takes the cost in each entry, and new weights keep it.
+        td = po.port_opt_view(TimeDependent([linear(), 1.0]; default = linear()), outer)
+        @test td.val[1].exit_cost ≈ 0.1 * 0.2 && td.default.exit_cost ≈ 0.1 * 0.2
+        @test factory(once, [0.4, 0.3, 0.3]).exit_cost == once.exit_cost
+        @test all(x -> x(; exit_cost = 0.01).exit_cost == 0.01, (linear, impact))
+        @test_throws DomainError linear(; exit_cost = -0.1)
+        @test_throws DomainError impact(; exit_cost = Inf)
+    end
+
+    @testset "The fallback and the online step pay it" begin
+        bad = head(1.0; wb = WeightBounds(; lb = 0.0, ub = 0.1), fb = head(linear()))
+        @test sum(chosen(bad).w) ≈ sum(chosen(head(linear())).w) rtol = 1e-6
+        @test sum(optimise(bad, rdg).w) ≈ sum(optimise(head(linear()), rdg).w) rtol = 1e-6
+        pipe = Pipeline(; steps = (sel, head(linear())))
+        on = fit(po.partial_fit!(pipe, rd)).ctx.opt
+        @test on.w ≈ chosen(head(linear())).w rtol = 1e-6
+    end
+end

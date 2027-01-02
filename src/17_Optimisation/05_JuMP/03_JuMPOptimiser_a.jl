@@ -1,7 +1,7 @@
 """
 $(DocStringExtensions.TYPEDEF)
 
-Holds the Result of the resolution of a JuMP head: the prior result, the fees, the return terms, the scalariser, the Investable Mask and the Resolved Constraint Block.
+Holds the Result of the resolution of a JuMP head: the prior result, the fees, the return terms, the scalariser, the Investable Mask, the Resolved Constraint Block and the assets off the mask that still trade.
 
 [`resolve_jump_optimiser`](@ref) makes the bundle once for each `optimise` call, and [`assemble_jump_model!`](@ref) reads it. So each builder of the model reads a result, and no builder resolves an estimator again. The constraints of the feasible set are in the [`ResolvedConstraintBlock`](@ref) in `cbr`. The owner keeps the fees, the return terms and the scalariser, because the objective reads them.
 
@@ -19,7 +19,7 @@ $(DocStringExtensions.FIELDS)
 
     ResolvedJuMPOptimiser(;
         pr::AbstractPriorResult, fees::Option{<:Fees}, ret::JRE_VecJRE, sca::Option{<:AbstractScalariser},
-        imsk::Option{<:BitVector} = nothing, cbr::Rcb_VecRcb
+        imsk::Option{<:BitVector} = nothing, cbr::Rcb_VecRcb, trading::Vector{Int} = Int[]
     ) -> ResolvedJuMPOptimiser
 
 Keywords correspond to the struct's fields. Make the bundle with [`resolve_jump_optimiser`](@ref). The constructor checks the types of the fields and no value, because the resolution checked the values.
@@ -76,18 +76,23 @@ true
     $(field_dict[:cbr])
     """
     cbr
+    """
+    $(field_dict[:trading])
+    """
+    trading::Vector{Int}
     function ResolvedJuMPOptimiser(pr::AbstractPriorResult, fees::Option{<:Fees},
                                    ret::JRE_VecJRE, sca::Option{<:AbstractScalariser},
-                                   imsk::Option{<:BitVector}, cbr::Rcb_VecRcb)
+                                   imsk::Option{<:BitVector}, cbr::Rcb_VecRcb,
+                                   trading::Vector{Int} = Int[])
         return new{typeof(pr), typeof(fees), typeof(imsk), typeof(cbr)}(pr, fees, ret, sca,
-                                                                        imsk, cbr)
+                                                                        imsk, cbr, trading)
     end
 end
 function ResolvedJuMPOptimiser(; pr::AbstractPriorResult, fees::Option{<:Fees},
                                ret::JRE_VecJRE, sca::Option{<:AbstractScalariser},
-                               imsk::Option{<:BitVector} = nothing,
-                               cbr::Rcb_VecRcb)::ResolvedJuMPOptimiser
-    return ResolvedJuMPOptimiser(pr, fees, ret, sca, imsk, cbr)
+                               imsk::Option{<:BitVector} = nothing, cbr::Rcb_VecRcb,
+                               trading::Vector{Int} = Int[])::ResolvedJuMPOptimiser
+    return ResolvedJuMPOptimiser(pr, fees, ret, sca, imsk, cbr, trading)
 end
 # The bundle held one field for each resolved constraint before it held the block, and the
 # tests, the examples and the methods of a custom term read them, such as `jor.wb` (ADR 0237).
@@ -124,7 +129,7 @@ The function does not report the reduction, because [`investable_reduction`](@re
  1. Check that every [`UniverseSets`](@ref) in the tree of the head names the columns of `rd`, in order, with [`assert_universe_axis_order`](@ref). The bundle checks the universes of the [`JuMPOptimiser`](@ref) of the head. This step reaches the universes that the head holds outside it, such as the universe of a risk budget.
  2. When `imsk` is `nothing`, every asset is investable. Return `optimiser` and `rd` unchanged, with no allocation.
  3. Take the returns matrix `X` from `rd.X`, or from `pr.X` when there are no returns data or they hold no matrix. When the head holds a fitted prior, [`port_opt_view`](@ref) reads the matrix of that prior and ignores `X`, so the two choices give the same view.
- 4. Make the index `idx = InvestableIndex(imsk)` of the investable assets. It holds the positions `findall(imsk)` and the mask, so a view can tell a departure from a selection, as [`InvestableIndex`](@ref) states.
+ 4. Make the index `idx` of the investable assets, an [`InvestableIndex`](@ref). It holds the positions `findall(imsk)`, the mask and `trading`. The bundle found `trading` on the prior before the reduction, and `pr` holds no column of an asset off the mask. A view can thus tell a departure from a selection, as [`InvestableIndex`](@ref) states.
  5. View `optimiser` at `idx` with [`port_opt_view`](@ref). Then declare the names that the mask leaves out on the Non-Investable Axis of the sets that the head holds, with [`non_investable_universe`](@ref). The generic method returns a head with no such sets unchanged. A risk budget keyed by name resolves after this step.
  6. View `rd` at the positions of `idx`, and return the two views.
 
@@ -134,6 +139,7 @@ The function does not report the reduction, because [`investable_reduction`](@re
   - $(arg_dict[:rd])
   - $(arg_dict[:pr])
   - $(arg_dict[:imsk])
+  - $(arg_dict[:trading])
 
 # Validation
 
@@ -146,20 +152,22 @@ The function does not report the reduction, because [`investable_reduction`](@re
 # Related
 
   - [`investable_mask`](@ref)
+  - [`investable_index`](@ref)
   - [`resolve_jump_optimiser`](@ref)
   - [`port_opt_view`](@ref)
 """
 function investable_view(optimiser::AbstractJuMPOptimisationEstimator,
-                         rd::Option{<:ReturnsResult}, ::AbstractPriorResult, ::Nothing)
+                         rd::Option{<:ReturnsResult}, ::AbstractPriorResult, ::Nothing,
+                         ::Vector{Int})
     assert_universe_axis_order(optimiser, rd)
     return optimiser, rd
 end
 function investable_view(optimiser::AbstractJuMPOptimisationEstimator,
                          rd::Option{<:ReturnsResult}, pr::AbstractPriorResult,
-                         imsk::BitVector)
+                         imsk::BitVector, trading::Vector{Int})
     assert_universe_axis_order(optimiser, rd)
     X = something(returns_matrix(rd), pr.X)
-    idx = InvestableIndex(imsk)
+    idx = InvestableIndex(imsk, trading)
     # The head takes the view that `investable_reduction` took of the optimiser for the
     # bundle, so it declares the Non-Investable Axis on the sets that it holds. It reports
     # nothing, because `investable_reduction` reported the departure.

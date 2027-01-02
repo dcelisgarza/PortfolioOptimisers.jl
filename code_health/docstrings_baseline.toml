@@ -15,7 +15,7 @@ commit = "b0bd54d7d67"
 "src/01_Base/01_DocstringDictionaries/02_ArgDataAndMoments.jl" = { long_sentence = 30, long_paragraph = 2, modal = 2, so_opener = 1, words = 8243 }
 "src/01_Base/01_DocstringDictionaries/03_ArgPriorsAndUncertaintySets.jl" = { long_sentence = 21, long_paragraph = 5, words = 4980 }
 "src/01_Base/01_DocstringDictionaries/04_ArgPhylogenyAndConstraints.jl" = { long_sentence = 28, long_paragraph = 3, semicolon = 1, history = 1, emdash = 3, words = 4522 }
-"src/01_Base/01_DocstringDictionaries/05_ArgRiskMeasuresAndCosts.jl" = { long_sentence = 36, long_paragraph = 1, modal = 1, semicolon = 3, so_opener = 1, history = 1, private_word = 12, emdash = 7, words = 3751 }
+"src/01_Base/01_DocstringDictionaries/05_ArgRiskMeasuresAndCosts.jl" = { long_sentence = 35, long_paragraph = 1, modal = 1, semicolon = 3, so_opener = 1, history = 1, private_word = 12, emdash = 7, words = 3751 }
 "src/01_Base/01_DocstringDictionaries/06_ArgOptimisation.jl" = { long_sentence = 40, long_paragraph = 1, semicolon = 3, so_opener = 2, history = 2, private_word = 2, words = 6865 }
 "src/01_Base/01_DocstringDictionaries/08_ValidationsAndReturns.jl" = { long_sentence = 3, so_opener = 1, private_word = 1, words = 1552 }
 "src/01_Base/01_DocstringDictionaries/09_MathDataAndMoments.jl" = { long_sentence = 1, private_word = 4, words = 2548 }
@@ -359,7 +359,7 @@ commit = "b0bd54d7d67"
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/02_Returns_and_ObjectiveFunctions/01_ReturnEstimators.jl" = { long_sentence = 9, long_paragraph = 3, so_opener = 6, rationale = 1, private_word = 4, words = 3173 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/02_Returns_and_ObjectiveFunctions/02_ObjectiveFunctions.jl" = { long_sentence = 5, long_paragraph = 3, so_opener = 5, rationale = 1, words = 7586 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/02_Returns_and_ObjectiveFunctions/03_ReturnConstraints.jl" = { long_sentence = 1, so_opener = 5, words = 2897 }
-"src/17_Optimisation/05_JuMP/02_JuMPConstraints/03_BudgetConstraints.jl" = { long_sentence = 34, modal = 4, semicolon = 7, so_opener = 7, emdash = 4, bold_label = 4, words = 4846 }
+"src/17_Optimisation/05_JuMP/02_JuMPConstraints/03_BudgetConstraints.jl" = { long_sentence = 34, modal = 4, semicolon = 4, so_opener = 7, emdash = 4, bold_label = 4, words = 5077 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/04_WeightConstraints.jl" = { long_sentence = 19, modal = 1, semicolon = 6, so_opener = 3, unknown_section = 1, words = 3320 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/05_SDPConstraints.jl" = { long_sentence = 8, long_paragraph = 1, modal = 3, so_opener = 10, unknown_section = 2, words = 3011 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/06_IntegerPhylogenyConstraints.jl" = { long_sentence = 3, summary_link = 1, words = 907 }

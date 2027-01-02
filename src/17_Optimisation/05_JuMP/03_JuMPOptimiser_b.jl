@@ -21,7 +21,8 @@ A distance reader of a block, its `cte` or its `ple`, can refuse an asset that i
  3. Resolve the fees on the universe of the caller with [`fees_constraints`](@ref).
  4. Resolve stage 1 of the block of `opt` over the universe of the caller, with [`resolve_constraint_block_names`](@ref).
  5. Resolve every block through the shared entry [`resolve_block_entry`](@ref). The entry intersects the mask with the mask of each entry of `blocks`. The resolver of the head, [`resolve_jump_head_block`](@ref), places the fees on the axes that the mask leaves, reduces the prior, the optimiser and `rd` to the mask, and resolves stage 2 of the block of `opt`. The entry resolves each entry of `blocks` at the mask, and it fits again on a refusal.
- 6. Fit the uncertainty set of each return term on the reduced prior and returns data with [`ucs_returns_estimator`](@ref). Resolve the return terms against the prior with [`factory`](@ref), and return the bundle. Its `cbr` is the block Result of `opt` when `blocks` is empty, and the vector of every block Result otherwise.
+ 6. Fit the uncertainty set of each return term on the reduced prior and returns data with [`ucs_returns_estimator`](@ref). Resolve the return terms against the prior with [`factory`](@ref).
+ 7. Find the assets off the mask that still trade with [`investable_index`](@ref), on the prior before the reduction. Return the bundle. Its `cbr` is the block Result of `opt` when `blocks` is empty, and the vector of every block Result otherwise.
 
 # Arguments
 
@@ -85,8 +86,11 @@ function resolve_jump_optimiser(opt::JuMPOptimiser, rd::Option{<:ReturnsResult};
     # builder reads. So the builder, the corners of a frontier and the anchors of a centring
     # read one set, and the value of a term is the worst case that the model bounds.
     ret = factory(ucs_returns_estimator(optr.ret, rdr, prr), prr)
+    # The head views itself at the mask after this call, and the reduced prior holds no column
+    # of an asset off the mask. So the full prior finds here the assets that still trade.
+    trading = isnothing(imsk) ? Int[] : investable_index(imsk, rd, pr).trading
     return ResolvedJuMPOptimiser(; pr = prr, fees = fees, ret = ret, sca = optr.sca,
-                                 imsk = imsk, cbr = cbr)
+                                 imsk = imsk, cbr = cbr, trading = trading)
 end
 """
     resolve_jump_head_block(imsk::Option{BitVector}, opt::JuMPOptimiser,
@@ -177,7 +181,7 @@ end
 
 Repackages a [`ResolvedJuMPOptimiser`](@ref) into a [`JuMPOptimiser`](@ref).
 
-The function maps the fields of the bundle onto the fields of the optimiser: `pr` onto `pe`, and `fees`, `ret` and `sca` onto the fields of the same name. It maps the block Result of the owner, [`owner_block`](@ref) of `cbr`, onto the block `cbe` with [`constraint_block_from_resolved`](@ref), which holds the rename table of the block (`lcsr` to `lcse`, `ctr` to `cte`, …). Every other field of `opt` keeps its value. The list of fields comes from the fields of the bundle, so the function drops no field. The Investable Mask `imsk` has no field on the optimiser, and the function leaves it out.
+The function maps the fields of the bundle onto the fields of the optimiser: `pr` onto `pe`, and `fees`, `ret` and `sca` onto the fields of the same name. It maps the block Result of the owner, [`owner_block`](@ref) of `cbr`, onto the block `cbe` with [`constraint_block_from_resolved`](@ref), which holds the rename table of the block (`lcsr` to `lcse`, `ctr` to `cte`, …). Every other field of `opt` keeps its value. The list of fields comes from the fields of the bundle, so the function drops no field. The Investable Mask `imsk` and the positions `trading` have no field on the optimiser, and the function leaves them out.
 
 [`near_optimal_centring_setup`](@ref) calls it to build the optimiser of its sub-problems, while it gives the same `attrs` to [`assemble_jump_model!`](@ref). So the resolution runs once, and no sub-problem resolves a slot again. An optimiser holds one block, so the blocks after the first reach a sub-problem as the keyword `blocks` of the entry, from [`constraint_block_steps`](@ref).
 
@@ -208,10 +212,11 @@ function jump_optimiser_from_attributes(opt::JuMPOptimiser, attrs::ResolvedJuMPO
     # already holds (both `NearOptimalCentring` heads do), because a reverse hand list is the
     # same drop the comment above records — only pointing the other way.
     rename = (; pr = :pe, cbr = :cbe)
-    # `imsk` is the one bundle field with no field on the optimiser: it is the Investable
-    # Mask the reduction derived. A sub-problem built from this optimiser reads an
-    # already-reduced prior, so it derives no mask of its own and needs none carried in.
-    af = filter(!=(:imsk), fieldnames(ResolvedJuMPOptimiser))
+    # `imsk` and `trading` have no field on the optimiser: they are the Investable Mask of
+    # the reduction, and the assets off it that still trade. A sub-problem built from this
+    # optimiser reads an already-reduced prior, so it derives no mask of its own and needs
+    # none carried in.
+    af = filter(!in((:imsk, :trading)), fieldnames(ResolvedJuMPOptimiser))
     vals = map(af) do f
         return if f === :cbr
             constraint_block_from_resolved(opt.cbe, owner_block(attrs.cbr))

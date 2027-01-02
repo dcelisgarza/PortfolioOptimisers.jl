@@ -1,10 +1,11 @@
 ```@meta
-Description = "Investable universe, private API of PortfolioOptimisers.jl: investable_reduction, coverage_reduction, expand_investable_weights, failed_hold_weights, …"
+Description = "Investable universe, private API of PortfolioOptimisers.jl: investable_index, investable_reduction, coverage_reduction, expand_investable_weights, …"
 ```
 
 # Investable universe: private API
 
 ```@docs
+investable_index
 investable_reduction(pr::AbstractPriorResult, opt::AbstractOptimisationEstimator, rd::Option{<:ReturnsResult}, ::Nothing)
 coverage_reduction(opt::AbstractOptimisationEstimator, rd::ReturnsResult)
 expand_investable_weights

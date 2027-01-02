@@ -86,6 +86,44 @@ function non_investable_universe(opt, ::VecStr)
     return opt
 end
 """
+    investable_index(imsk::BitVector, rd::Option{<:ReturnsResult}, pr::AbstractPriorResult) -> InvestableIndex
+
+Make the index of the investable assets, with the assets off the mask that still trade.
+
+A cost budget pays for the sale of a held asset that leaves the Investable Mask, and nobody can sell a delisted asset. The view of the budget has no data, so the entry of the fit finds the assets that trade.
+
+# Algorithm
+
+ 1. Take the active mask of the [`AssetPanel`](@ref) of `rd` as the listing, or `nothing` when `rd` states none.
+ 2. Take the returns matrix of `rd`, or `pr.original_X` when `rd` is `nothing` or holds no matrix. The `X` of a factor prior is `NaN` at each asset that the prior does not cover, and `original_X` holds the returns that it received.
+ 3. Find the assets off the mask that trade at the last observation with [`trading_assets`](@ref).
+
+# Arguments
+
+  - $(arg_dict[:imsk])
+  - $(arg_dict[:rd]) It is over the universe before the reduction.
+  - $(arg_dict[:pr])
+
+# Returns
+
+  - `idx::InvestableIndex`: The index of the assets on the mask.
+
+# Related
+
+  - [`InvestableIndex`](@ref)
+  - [`trading_assets`](@ref)
+  - [`investable_reduction`](@ref)
+  - [`investable_view`](@ref)
+"""
+function investable_index(imsk::BitVector, rd::Option{<:ReturnsResult},
+                          pr::AbstractPriorResult)
+    listing = isnothing(rd) || isnothing(rd.pnl) ? nothing : rd.pnl.amsk
+    # A factor prior writes `NaN` in the `X` of an asset that it does not cover, so the
+    # returns that it received answer whether the asset trades.
+    X = something(returns_matrix(rd), pr.original_X)
+    return InvestableIndex(imsk, trading_assets(listing, X, findall(!, imsk)))
+end
+"""
     investable_reduction(pr::AbstractPriorResult, opt::AbstractOptimisationEstimator,
                          rd::Option{<:ReturnsResult}, imsk::Nothing)
     investable_reduction(pr::AbstractPriorResult, opt::AbstractOptimisationEstimator,
@@ -105,7 +143,7 @@ A call with the mask announces nothing. The entry of a fit composes its mask in 
 
 The optimiser is viewed with `pr.X`, the *unreduced* returns matrix, because [`port_opt_view`](@ref) slices a tracking estimator against it by the same asset index. The view of the prior is a new object and does not change `pr`, so the view of the optimiser reads the full matrix.
 
-The mask stays a `BitVector` because the expansion needs the length of the full universe, and nothing else carries that length once the prior is reduced. The view of the optimiser takes the [`InvestableIndex`](@ref) of the mask instead. It holds the positions `findall(imsk)` and the mask. The views of the prior and of the returns data take these positions. The view of a benchmark that pays its own exits reads the mask to tell a departure from a selection.
+The mask stays a `BitVector` because the expansion needs the length of the full universe, and nothing else carries that length once the prior is reduced. The view of the optimiser takes the [`InvestableIndex`](@ref) of the mask instead. It holds the positions `findall(imsk)`, the mask and the assets off the mask that still trade. The views of the prior and of the returns data take these positions. The view of a benchmark that pays its own exits reads the mask to tell a departure from a selection. The view of a cost budget reads the assets that trade.
 
 # Algorithm
 
@@ -113,7 +151,7 @@ The mask stays a `BitVector` because the expansion needs the length of the full 
  2. Check that every [`UniverseSets`](@ref) in the tree of the optimiser names the columns of the *unreduced* `rd`, in order, with [`assert_universe_axis_order`](@ref). Both methods that take a mask do it, because a caller can pass a mask that it composed itself.
  3. Return the mask, the prior, the optimiser and the returns data unchanged when the mask is `nothing`.
  4. Otherwise read the departed names `ni` off the *unreduced* `rd.nx` with [`non_investable_names`](@ref).
- 5. Take a [`port_opt_view`](@ref) of the optimiser at `InvestableIndex(imsk)`, and of the prior and the returns data at its positions `findall(imsk)`.
+ 5. Take a [`port_opt_view`](@ref) of the optimiser at the [`investable_index`](@ref) of the mask, and of the prior and the returns data at its positions `findall(imsk)`.
  6. Declare the Non-Investable Axis on the viewed optimiser with [`non_investable_universe`](@ref), and return it beside the mask and the other two views. The axis is declared after the view because the view drops it, so a name-keyed constraint stated for a departed asset resolves here and nowhere deeper.
 
 # Arguments
@@ -135,6 +173,7 @@ The mask stays a `BitVector` because the expansion needs the length of the full 
 # Related
 
   - [`investable_mask`](@ref)
+  - [`investable_index`](@ref)
   - [`expand_investable_weights`](@ref)
   - [`port_opt_view`](@ref)
   - [`non_investable_names`](@ref)
@@ -149,7 +188,7 @@ end
 function investable_reduction(pr::AbstractPriorResult, opt::AbstractOptimisationEstimator,
                               rd::Option{<:ReturnsResult}, imsk::BitVector)
     assert_universe_axis_order(opt, rd)
-    idx = InvestableIndex(imsk)
+    idx = investable_index(imsk, rd, pr)
     # Read the departed names before the view, declare them after it: the view drops the
     # Non-Investable Axis, so this function is the one place a name-keyed constraint stated
     # for an asset that left can still be resolved.

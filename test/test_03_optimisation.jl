@@ -2339,7 +2339,7 @@ end
                                                                                              0.5))),
                            opt = JuMPOptimiser(; slv))
         imsk = BitVector([1, 1, 0, 1, 1])
-        rbv, rdv = PO.investable_view(rb, rd, prior(EmpiricalPrior(), rd), imsk)
+        rbv, rdv = PO.investable_view(rb, rd, prior(EmpiricalPrior(), rd), imsk, Int[])
         @test rbv.rba.sets.dict["ni"] == ["C"]
         @test rbv.rba.sets.dict["nx"] == ["A", "B", "D", "E"]
         @test rdv.nx == ["A", "B", "D", "E"]
@@ -2518,7 +2518,8 @@ end
                                                            rd)
         # The bundle holds the block Result, and the forward rule keeps the old reads.
         jor = PO.resolve_jump_optimiser(o, rd)
-        @test fieldnames(ResolvedJuMPOptimiser) == (:pr, :fees, :ret, :sca, :imsk, :cbr)
+        @test fieldnames(ResolvedJuMPOptimiser) ==
+              (:pr, :fees, :ret, :sca, :imsk, :cbr, :trading)
         @test jor.cbr isa ResolvedConstraintBlock
         @test jor.wb === jor.cbr.wb && jor.tn === jor.cbr.tn && jor.lcsr === jor.cbr.lcsr
         @test jor.cbr.pr === jor.pr && jor.cbr.l2c == 0.9

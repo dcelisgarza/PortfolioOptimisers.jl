@@ -682,7 +682,7 @@ function optimise_once(frc::FactorRiskContribution, rd::Option{<:ReturnsResult} 
     # vector, a risk measure holding per-asset data, tracking, a custom term — and hands
     # them to `assemble_jump_model!` itself, so it takes the same view of itself and of
     # `rd`. Both are unchanged when every asset is investable.
-    frc, rd = investable_view(frc, rd, attrs.pr, attrs.imsk)
+    frc, rd = investable_view(frc, rd, attrs.pr, attrs.imsk, attrs.trading)
     frc = bind_data_benchmark(frc, rd)
     own = frc.r
     frc, attrs = joint_period_head(frc, attrs, rd)

@@ -196,7 +196,7 @@ $(DocStringExtensions.TYPEDEF)
 
 Holds the index of the investable assets, and the mask that it comes from.
 
-The index of a view names the assets that stay. It does not say what the other assets are. In a cluster, a subset or a selection of columns, they are assets of another part, and nothing happens to them. At the entry of a fit they left the **Investable Mask**, and each position in one of them is sold. The entry gives this index to its views, so a type that charges the sale can tell the two cases apart. [`WeightsTracking`](@ref) is that type: the fee of its benchmark goes through [`investable_fees_view`](@ref) at the mask. Every other type reads the index as a vector of integers, and the view of an array takes that vector alone.
+The index of a view names the assets that stay. It does not say what the other assets are. In a cluster, a subset or a selection of columns, they are assets of another part, and nothing happens to them. At the entry of a fit they left the **Investable Mask**, and each position in one of them is sold. The entry gives this index to its views, so a type that charges the sale can tell the two cases apart. Two families do. The fee of the benchmark of a [`WeightsTracking`](@ref) goes through [`investable_fees_view`](@ref) at the mask. A cost budget, [`BudgetCosts`](@ref) or [`BudgetMarketImpact`](@ref), pays for the sale of each asset of `trading`. Every other type reads the index as a vector of integers, and the view of an array takes that vector alone.
 
 A meta-optimiser gives a plain vector to the view of its inner optimisers, through [`inner_index`](@ref), because a fit charges a forced exit at its outer level only.
 
@@ -207,10 +207,11 @@ $(DocStringExtensions.FIELDS)
 # Constructors
 
     InvestableIndex(
-        imsk::BitVector
+        imsk::BitVector,
+        trading::Vector{Int} = Int[]
     ) -> InvestableIndex
 
-`idx` is `findall(imsk)`.
+`idx` is `findall(imsk)`. [`investable_index`](@ref) finds `trading` at the entry of a fit.
 
 # Examples
 
@@ -230,6 +231,7 @@ true
   - [`selection_index`](@ref)
   - [`investable_reduction`](@ref)
   - [`coverage_reduction`](@ref)
+  - [`sold_assets`](@ref)
   - [`WeightsTracking`](@ref)
 """
 struct InvestableIndex <: AbstractVector{Int}
@@ -241,8 +243,12 @@ struct InvestableIndex <: AbstractVector{Int}
     Investable Mask, over the universe before the reduction.
     """
     imsk::BitVector
-    function InvestableIndex(imsk::BitVector)
-        return new(findall(imsk), imsk)
+    """
+    Positions of the assets off the mask that still trade at the last observation of the fit. [`investable_index`](@ref) finds them. It is empty when the caller of the constructor gives none.
+    """
+    trading::Vector{Int}
+    function InvestableIndex(imsk::BitVector, trading::Vector{Int} = Int[])
+        return new(findall(imsk), imsk, trading)
     end
 end
 Base.size(i::InvestableIndex) = size(i.idx)
@@ -255,7 +261,7 @@ The index of the assets that the selection steps of a `Pipeline` kept.
 
 It is a vector of the positions of the assets in the input universe, so each view that reads a vector of integers reads it. Its type also says that a step left out the other assets. A view of a [`PreviousWeights`](@ref) reads that difference. A selection that leaves out the whole book leaves nothing to hold. A cluster in which the book holds nothing holds zeros.
 
-The index can also name the assets that the steps left out, in `out`. A book that holds one of them sells it, and the view of a [`WeightsTracking`](@ref) charges that sale to its benchmark. A fit charges the sale at its outer level only, so [`inner_index`](@ref) clears `out`.
+The index can also name the assets that the steps left out, in `out`. A book that holds one of them sells it. The view of a [`WeightsTracking`](@ref) charges that sale to its benchmark, and the view of a cost budget charges it to the budget. A fit charges the sale at its outer level only, so [`inner_index`](@ref) clears `out`.
 
 An index of this index, such as the index of a cluster, is a plain vector of integers.
 
@@ -337,6 +343,45 @@ function selection_index(i)
 end
 function selection_index(i::Union{InvestableIndex, SurvivorIndex})
     return i.idx
+end
+"""
+    sold_assets(i::InvestableIndex) -> Vector{Int}
+    sold_assets(i::SurvivorIndex) -> AbstractVector{Int}
+    sold_assets(i::SurvivorIndex{Nothing}) -> Vector{Int}
+
+Give the positions of the assets that a cut takes out of the universe of a fit and that still trade.
+
+A book that holds one of them sells it, and the optimiser does not choose that sale. A delisted asset is not one of them, because nobody can trade it.
+
+# Algorithm
+
+ 1. On an [`InvestableIndex`](@ref), return its `trading`.
+ 2. On a [`SurvivorIndex`](@ref), return the trading assets of its `out`.
+ 3. On a [`SurvivorIndex`](@ref) whose `out` is `nothing`, return an empty vector. An inner optimiser sells nothing.
+
+# Arguments
+
+  - `i`: The index of the assets that the cut keeps.
+
+# Returns
+
+  - `j`: The positions in the universe before the cut.
+
+# Related
+
+  - [`InvestableIndex`](@ref)
+  - [`SurvivorIndex`](@ref)
+  - [`LeftOutAssets`](@ref)
+  - [`budget_exit_cost`](@ref)
+"""
+function sold_assets(i::InvestableIndex)
+    return i.trading
+end
+function sold_assets(i::SurvivorIndex)
+    return i.out.trading
+end
+function sold_assets(::SurvivorIndex{Nothing})
+    return Int[]
 end
 """
     inner_index(i)
