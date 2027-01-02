@@ -1057,10 +1057,67 @@ This is the second half of [`shared_series_view`](@ref). A caller that finds the
 """
 function shared_series_cut(rd::ReturnsResult, x_src::Option{<:AbstractReturnsSource},
                            rows::Option{<:VecInt})::ReturnsResult
-    @argcheck(isnothing(rows) || !isempty(rows),
-              IsEmptyError("every observation has a gap in a Shared Series, the vector benchmark under `x_src = ExcessSource()` or the factor returns, so the fit keeps no observation. Fill the gaps of the series, or remove the series from the input. A filter that drops the observations with a gap drops every observation here."))
+    assert_shared_series_rows(rows)
     rd = isnothing(rows) ? rd : port_opt_view(rd, rows, :)
     return benchmark_estimation_mask(rd, x_src)
+end
+"""
+    assert_shared_series_rows(rows::Option{<:VecInt}) -> Nothing
+
+Refuse the observations `rows` that a fit keeps when none is left.
+
+# Arguments
+
+  - `rows`: The positions of the kept observations, or `nothing` when the fit keeps every observation.
+
+# Validation
+
+  - At least one observation is kept. An [`IsEmptyError`](@ref) is thrown otherwise.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`shared_series_cut`](@ref)
+  - [`shared_series_rows`](@ref)
+"""
+function assert_shared_series_rows(rows::Option{<:VecInt})::Nothing
+    @argcheck(isnothing(rows) || !isempty(rows),
+              IsEmptyError("every observation has a gap in a Shared Series, the vector benchmark under `x_src = ExcessSource()` or the factor returns, so the fit keeps no observation. Fill the gaps of the series, or remove the series from the input. A filter that drops the observations with a gap drops every observation here."))
+    return nothing
+end
+"""
+    shared_series_kept(rd::ReturnsResult, x_src::Option{<:AbstractReturnsSource}) -> Option{ReturnsResult}
+
+Return the observations of a block with no gap in the vector benchmark, or `nothing` when the block holds gaps alone.
+
+An online step folds one block at a time, and a block can hold one observation. A block with no observation left is thus no error, and the caller takes no step. [`shared_series_view`](@ref) is the same cut for a fit, which refuses such data.
+
+# Arguments
+
+  - $(arg_dict[:rd])
+  - $(arg_dict[:x_src_read])
+
+# Returns
+
+  - `rd::Option{ReturnsResult}`: `rd` itself when the block meets no gap, its view when an observation is left, and `nothing` otherwise.
+
+# Related
+
+  - [`shared_series_view`](@ref)
+  - [`shared_series_rows`](@ref)
+  - [`fold_optimiser`](@ref)
+"""
+function shared_series_kept(rd::ReturnsResult,
+                            x_src::Option{<:AbstractReturnsSource})::Option{ReturnsResult}
+    rows = shared_series_rows(rd, x_src, false)
+    return if !isnothing(rows) && isempty(rows)
+        nothing
+    else
+        shared_series_cut(rd, x_src, rows)
+    end
 end
 """
     shared_series_estimator(est, rows::Nothing, T::Integer) -> typeof(est)

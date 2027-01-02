@@ -883,7 +883,7 @@ The asset axis runs through `nx`, `X`, a matrix benchmark with its names, and th
 # Arguments
 
   - `x`: The state to slice.
-  - `i`: Indices of the assets to keep, as a vector or a range. A single integer is not accepted, because the names must stay a vector.
+  - `i`: Index or indices of the assets to keep.
   - `args...`: More positional arguments, which go to the slice of the returns buffer.
 
 # Returns
@@ -896,6 +896,7 @@ The asset axis runs through `nx`, `X`, a matrix benchmark with its names, and th
   - [`port_opt_view`](@ref)
 """
 function port_opt_view(x::ReturnsBufferState, i, args...)
+    i = label_positions(nothing, i, "asset")
     matrix_benchmark = isa(x.B, SampleBufferState)
     return ReturnsBufferState(; n = x.n, nx = nothing_scalar_array_view(x.nx, i),
                               X = isnothing(x.X) ? nothing : port_opt_view(x.X, i, args...),

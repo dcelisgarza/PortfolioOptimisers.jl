@@ -445,6 +445,7 @@ The rule, the set and the fee take their own views. The Start Allocation is slic
   - [`port_opt_view`](@ref)
 """
 function port_opt_view(opt::OnlinePortfolioSelection, i, args...)
+    i = label_positions(nothing, i, "asset")
     return OnlinePortfolioSelection(; rule = port_opt_view(opt.rule, i, args...),
                                     set = port_opt_view(opt.set, i, args...),
                                     w0 = renormalised_view(opt.w0, i), relist = opt.relist,

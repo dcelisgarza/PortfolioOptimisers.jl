@@ -397,6 +397,18 @@ Keywords correspond to the struct's fields. The default `min_obs` is the half-li
   - $(val_dict[:decay])
   - $(val_dict[:min_obs])
 
+## Propagated parameters
+
+[`factory`](@ref) passes its arguments on to this `@fprop` field:
+
+  - `cache`: Carried unchanged through [`factory`](@ref).
+
+## View parameters
+
+[`port_opt_view`](@ref) takes the view of this `@vprop` field at the selected indices:
+
+  - `cache`: Sliced to the selected assets through [`port_opt_view`](@ref).
+
 # Examples
 
 ```jldoctest
@@ -427,7 +439,8 @@ julia> pe.me.window
   - [`scenario_fill`](@ref)
   - [`EmpiricalPrior`](@ref)
 """
-@concrete struct ExpWeightedExpectedReturns <: AbstractExpectedReturnsEstimator
+@propagatable @concrete struct ExpWeightedExpectedReturns <:
+                               AbstractExpectedReturnsEstimator
     """
     $(field_dict[:decay])
     """
@@ -443,7 +456,7 @@ julia> pe.me.window
     """
     $(field_dict[:ew_cache])
     """
-    cache
+    @fprop @vprop cache
     function ExpWeightedExpectedReturns(decay::Number, min_obs::Int_Warmup,
                                         debias::Option{<:AbstractZeroStartDebias},
                                         cache::Option{<:AbstractPartialFitState})
@@ -1082,6 +1095,33 @@ This is the `copy` method of the [`AbstractPartialFitState`](@ref) interface. [`
 """
 function Base.copy(x::ExpWeightedExpectedReturnsState)
     return ExpWeightedExpectedReturnsState(copy(x.mu), copy(x.obs_count), copy(x.active))
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Slices an [`ExpWeightedExpectedReturnsState`](@ref) to the selected assets.
+
+The recursion of one asset reads the returns of that asset alone. The slice of the state is the state of the sliced universe, entry for entry. The slice copies by index and does not use a `view`. With a `view`, a later [`partial_fit!`](@ref) on the viewed estimator writes into the arrays of the original estimator.
+
+# Arguments
+
+  - `x`: The state to slice.
+  - `i`: The index or the indices of the assets to keep.
+  - `args...`: More positional arguments, which the method ignores.
+
+# Returns
+
+  - `state::ExpWeightedExpectedReturnsState`: The state of the same sample over the selected assets.
+
+# Related
+
+  - [`ExpWeightedExpectedReturnsState`](@ref)
+  - [`port_opt_view`](@ref)
+  - [`partial_fit!`](@ref)
+"""
+function port_opt_view(x::ExpWeightedExpectedReturnsState, i, args...)
+    i = label_positions(nothing, i, "asset")
+    return ExpWeightedExpectedReturnsState(x.mu[i], x.obs_count[i], x.active[i])
 end
 
 # An exponentially weighted recursion folds in every configuration (see

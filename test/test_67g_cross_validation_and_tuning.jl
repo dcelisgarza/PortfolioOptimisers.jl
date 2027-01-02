@@ -21,7 +21,7 @@ Eight groups:
  6. the downstream readers — `Resume`, `performance_summary` and `log_wealth_regret` —
     consume a stepped run;
  7. a search scores the head in sample, over every arm that writes a train score (#1240);
- 8. the head refuses `Online(head)` and refuses to own a Pipeline's rows, and the routes
+ 8. the head refuses `Online(head)` and owns a Pipeline's rows, and the routes
     those two messages name all work (#1241, #1242).
 =#
 
@@ -383,23 +383,25 @@ Eight groups:
         @test size(wc) == size(wo)
         @test wc != wo
 
-        # A head does not own a Pipeline's rows: its read-out is the recursion, so it
-        # rebuilds no carrier for the universe steps to refit over. The head folded every
-        # row and then died at the read-out; it is now refused at both doors.
+        # A head owns the rows of a Pipeline (#3194). It keeps no returns data, so the Pipeline
+        # keeps the rows, and each fold is the batch expanding walk-forward.
         sel = ScoreSelector(; score = SCM(), rule = RankRule(; best = 3))
         bare() = Pipeline(; steps = [:opt => eg()])
         with_sel() = Pipeline(; steps = [:sel => sel, :opt => eg()])
         for p in (bare, with_sel)
-            @test_throws ArgumentError po.assert_online_entry(p())
-            @test_throws ArgumentError partial_fit!(p(), rows(rd, 1:1))
-            @test_throws ArgumentError cross_val_predict(p(), rd,
-                                                         OnlineIndexWalkForward(20, 5))
+            @test isnothing(po.assert_online_entry(p()))
+            on = cross_val_predict(p(), rd, OnlineIndexWalkForward(20, 5))
+            off = cross_val_predict(p(), rd, IndexWalkForward(20, 5; expand_train = true))
+            @test length(on.pred) == length(off.pred)
+            for (a, b) in zip(on.pred, off.pred)
+                @test a.res.w == b.res.w && a.rd.nx == b.rd.nx
+            end
         end
 
-        # A carrier would not mend it either: the read-out expresses a selection as a view
-        # of the owner's state, and a view of a recursion is not the recursion over those
-        # columns. The allocation is a path, the projection couples the columns, and the
-        # wealth factor reads every one of them. Two rules show the gap at two sizes.
+        # The read-out does not express a selection as a view of the state of the head,
+        # because a view of a recursion is not the recursion over those columns. The
+        # allocation is a path, the projection couples the columns, and the wealth factor
+        # reads every one of them. Two rules show the gap at two sizes.
         function view_gap(alg, idx)
             h = OPS(; rule = alg)
             for t in 1:size(rd.X, 1)
@@ -412,7 +414,7 @@ Eight groups:
         @test view_gap(AntiCorrelation(), [2, 4]) > 0.4
         @test view_gap(AdaptiveSubgradient(), [1, 3]) > 1e-2
 
-        # And the routes the messages name all work. A prior step in front makes the prior
+        # The two other routes of a head in a Pipeline. A prior step in front makes the prior
         # the row owner; `Online(pipe)` refits every step and equals the batch fit.
         @test isa(cross_val_predict(Pipeline(;
                                              steps = [:pe => EmpiricalPrior(),

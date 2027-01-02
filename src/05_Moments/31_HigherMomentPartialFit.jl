@@ -462,6 +462,8 @@ The slice copies by index and does not `view`, so a later [`partial_fit!`](@ref)
   - [`partial_fit!`](@ref)
 """
 function port_opt_view(x::CoskewnessPartialFitState, i, args...)
+    # The pairs read each asset by its position, so a mask or a `Colon` gives positions first.
+    i = axes(x.mu, 1)[label_positions(nothing, i, "asset")]
     idx = fourth_moment_index_generator(length(x.mu), i)
     return CoskewnessPartialFitState(x.n, x.mu[i], x.M2[i, i], x.M3[i, idx])
 end
@@ -589,6 +591,8 @@ The slice copies by index and does not `view`, so a later [`partial_fit!`](@ref)
   - [`partial_fit!`](@ref)
 """
 function port_opt_view(x::CokurtosisPartialFitState, i, args...)
+    # The pairs read each asset by its position, so a mask or a `Colon` gives positions first.
+    i = axes(x.mu, 1)[label_positions(nothing, i, "asset")]
     idx = fourth_moment_index_generator(length(x.mu), i)
     return CokurtosisPartialFitState(x.n, x.mu[i], x.M2[i, i], x.M3[i, idx], x.M4[idx, idx])
 end

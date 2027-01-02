@@ -128,6 +128,7 @@ function port_opt_view(x::SpectralSeriationState, i, X::MatNum, args...)
     return port_opt_view(x, i)
 end
 function port_opt_view(x::SpectralSeriationState, i, args...)
+    i = axes(x.coordinates, 1)[label_positions(nothing, i, "asset")]
     return SpectralSeriationState(x.coordinates[i],
                                   seriation_view_order(x.order, i, length(x.coordinates)))
 end

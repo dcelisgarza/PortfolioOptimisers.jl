@@ -54,7 +54,7 @@ A partial-fit state holds the quantities that an estimator needs to fold one mor
 
 # Interfaces
 
-To implement a new partial-fit state, subtype `AbstractPartialFitState` and implement the two methods below.
+To implement a new partial-fit state, subtype `AbstractPartialFitState` and implement the two methods below. A state that has an asset axis implements the third one too.
 
 ## Merging two states
 
@@ -93,12 +93,34 @@ To implement a new partial-fit state, subtype `AbstractPartialFitState` and impl
 
  1. Call the constructor of the state by name. Pass `copy` of each array field, and pass each scalar field unchanged. The method names its constructor and does not find it by reflection, as the prior results do. A family that the library does not know then gets a `MethodError` that names this method, and not a state that reflection built.
 
+## Selecting the assets of a state
+
+  - `port_opt_view(x::MyState, i, args...) -> MyState`: Returns the state of the same observations over the assets `i`.
+
+[`port_opt_view`](@ref) of an estimator calls this method on its `cache`. The next step folds rows of the selected assets into the view. Each array thus keeps its asset axis, and none aliases an array of `x`.
+
+### Arguments
+
+  - `x`: The state to slice.
+  - `i`: The assets to keep: one integer, a vector of integers, a range, a mask or a `Colon`.
+
+### Returns
+
+  - `state::MyState`: The state over the assets `i`.
+
+### Algorithm
+
+ 1. Read one integer `n` as the range `n:n`, so an array that it indexes keeps its asset axis.
+ 2. Index each array that has an asset axis, and pass the other fields through. Refuse the view with a message when the state of a set of assets is not a slice of the state.
+
 # Related
 
   - [`AbstractResult`](@ref)
   - [`merge_states`](@ref)
   - [`assert_mergeable_states`](@ref)
   - [`chan_merge`](@ref)
+  - [`port_opt_view`](@ref)
+  - [`label_positions`](@ref)
 """
 abstract type AbstractPartialFitState <: AbstractResult end
 """

@@ -585,6 +585,7 @@ end
     window_leaves_warmup(window::Nothing, beta_min_obs::Integer) -> Bool
     window_leaves_warmup(window::Integer, beta_min_obs::Integer) -> Bool
     window_leaves_warmup(window::VecInt, beta_min_obs::Integer) -> Bool
+    window_leaves_warmup(window::AbstractVector{<:Bool}, beta_min_obs::Integer) -> Bool
 
 Answer whether some window of a windowed variance series holds no row of the warm-up of the residual of an [`ExpWeightedResidualVolatility`](@ref), the observations before `max(beta_min_obs, 2)`.
 
@@ -593,6 +594,7 @@ Answer whether some window of a windowed variance series holds no row of the war
   - No window is an expanding window, which holds observation `1`, so the answer is `false`.
   - An integer window drops the first observations once it is full, so the answer is `true`.
   - An index window keeps its first index at every row that keeps an observation, so the answer is `true` when that index is not in the warm-up.
+  - A mask keeps the observations of its `true` entries, so the answer is `true` when it has none in the warm-up.
 
 # Arguments
 
@@ -616,6 +618,9 @@ function window_leaves_warmup(::Integer, ::Integer)
 end
 function window_leaves_warmup(window::VecInt, beta_min_obs::Integer)
     return minimum(window) >= max(beta_min_obs, 2)
+end
+function window_leaves_warmup(window::AbstractVector{<:Bool}, beta_min_obs::Integer)
+    return !any(view(window, 1:min(length(window), max(beta_min_obs, 2) - 1)))
 end
 """
     ew_residual_returns(X::AbstractMatrix{<:Real}, rm::AbstractVector{<:Real},

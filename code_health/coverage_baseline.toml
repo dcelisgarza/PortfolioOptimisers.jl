@@ -140,6 +140,7 @@ commit = "391be5e"
 "src/05_Moments/26_Windowed/04_WindowedCoskewness.jl" = { lines = 3, misses = 0 }
 "src/05_Moments/26_Windowed/05_WindowedCokurtosis.jl" = { lines = 3, misses = 0 }
 "src/05_Moments/26_Windowed/06_WindowedPreamble.jl" = { lines = 84, misses = 0 }
+"src/05_Moments/26_Windowed/07_FitProbes.jl" = { lines = 106, misses = 0 }
 "src/05_Moments/27_MedianExpectedReturns.jl" = { lines = 19, misses = 0 }
 "src/05_Moments/28_CustomValueExpectedReturns.jl" = { lines = 25, misses = 0 }
 "src/05_Moments/29_ExpWeighted/01_ExpWeightedExpectedReturns.jl" = { lines = 78, misses = 0 }
@@ -522,6 +523,7 @@ commit = "391be5e"
 "src/21_Pipeline/10_BlendMembers.jl" = { lines = 38, misses = 0 }
 "src/21_Pipeline/11_WeightsToShares.jl" = { lines = 120, misses = 1 }
 "src/21_Pipeline/12_OnlineBlend.jl" = { lines = 127, misses = 0 }
+"src/21_Pipeline/13_RowlessOwner.jl" = { lines = 27, misses = 0 }
 "src/22_Plotting.jl" = { lines = 48, misses = 0 }
 "src/23_Aliases.jl" = { lines = 43, misses = 0 }
 "src/24_Report/01_PredictionWeights.jl" = { lines = 26, misses = 0 }

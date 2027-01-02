@@ -111,6 +111,8 @@ The constructor of [`ConstraintBlock`](@ref) checks each slot on its own: the va
 
   - No field of `pe`, `cbe`, `r` or `ret` holds a [`SeedWindow`](@ref) at any depth, see [`assert_refit_windows`](@ref). An `ArgumentError` that names the field is thrown otherwise. The set fits its prior and its readers again over the rows at each step.
 
+  - No field of `pe`, `cbe`, `r` or `ret` holds an [`Online`](@ref) at any depth, see [`assert_refit_wrappers`](@ref). An `ArgumentError` that names the field is thrown otherwise. The head holds the rows of the fit itself.
+
 ## View parameters
 
 `ProgrammeAllocationSet` defines its own [`port_opt_view`](@ref) method rather than deriving one from field tags.
@@ -277,6 +279,7 @@ ProgrammeAllocationSet
         assert_data_benchmark_prior(cbe.tr, pe, :tr, :ProgrammeAllocationSet)
         assert_data_benchmark_prior(r, pe, :r, :ProgrammeAllocationSet)
         assert_refit_windows((; pe, cbe, r, ret), "a `ProgrammeAllocationSet`")
+        assert_refit_wrappers((; pe, cbe, r, ret), "a `ProgrammeAllocationSet`")
         return new{typeof(pe), typeof(slv), typeof(cbe), typeof(r), typeof(ret), typeof(sc),
                    typeof(so), typeof(strict)}(pe, slv, cbe, r, ret, sc, so, strict)
     end

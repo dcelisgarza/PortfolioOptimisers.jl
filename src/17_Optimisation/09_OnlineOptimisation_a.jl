@@ -459,9 +459,11 @@ end
     fold_optimiser(opt::AbstractPortfolioOptimiser, rd::ReturnsResult,
                    gsrc::Option{<:AbstractReturnsSource}, emsk::Bool = false)
 
-Takes the online step of an optimiser, with the marks of a gap of a vector benchmark under the group source `gsrc`.
+Takes the online step of an optimiser, without the gaps of a vector benchmark under the group source `gsrc`.
 
-This is the step of [`partial_fit!`](@ref), which passes the source of the group of `opt` itself, see [`group_source`](@ref). A [`Pipeline`](@ref) whose optimiser owns the rows passes the source of the group of the Pipeline instead, because the steps whose values the optimiser receives join that group, see [`pipeline_gap_sources`](@ref). An optimiser that holds no prior marks no gap, so it ignores `gsrc`.
+This is the step of [`partial_fit!`](@ref), which passes the source of the group of `opt` itself, see [`group_source`](@ref). A [`Pipeline`](@ref) whose optimiser owns the rows passes the source of the group of the Pipeline instead, because the steps whose values the optimiser receives join that group, see [`pipeline_gap_sources`](@ref).
+
+The batch step of that Pipeline drops each observation with a gap before the optimiser reads the returns data ([`run_group_step`](@ref)). An optimiser that holds a prior folds every observation, and its prior marks the gaps. Any other optimiser has no marks. Each part of it that takes a step folds the observations that [`shared_series_kept`](@ref) keeps. Its own context holds every observation, and [`read_out_owner`](@ref) drops the gaps when the Pipeline reads it out.
 
 `optimise(opt)` with no returns gives the rebuilt returns data to the optimisers that `opt` holds. `fit(pipe)` with no data gives it to the other steps of the Pipeline. `emsk` states that one of those steps reads the estimation mask. The step records the mask when `emsk` is `true`, or when [`members_read_estimation_mask`](@ref) answers `true` for `opt`.
 
@@ -471,14 +473,14 @@ The method that Julia selects is the algorithm.
 
  1. A JuMP head or a hierarchical head refuses a [`ReturnsTracking`](@ref) in its tree, through [`assert_step_tracks_no_series`](@ref). It folds the bundle it holds in `opt` under `gsrc` with the method of step 2. The bundle does not see the risk measures of the head, nor its fallback, so the head passes `gsrc`. It passes `true` for `emsk` when one of its own members reads the mask. It rebuilds itself around the result.
  2. A configuration or a meta-optimiser refuses a `ReturnsTracking` in the same way, and folds through `fold_returns` under `gsrc`. It then steps the prior of its weight finaliser under `gsrc`, with [`step_head_finaliser`](@ref).
- 3. A head that holds no prior checks that `rd.X` is present, and folds `rd` into its own context with [`fold_context`](@ref). It then steps the prior of its weight finaliser. A [`Blend`](@ref) also steps its members.
- 4. Any other optimiser takes its step through [`partial_fit!`](@ref), and ignores `emsk`.
+ 3. A head that holds no prior checks that `rd.X` is present, and folds `rd` into its own context with [`fold_context`](@ref). It then steps the prior of its weight finaliser over the observations that `gsrc` keeps. A [`Blend`](@ref) also steps its members over them.
+ 4. Any other optimiser takes its step through [`partial_fit!`](@ref) over the observations that `gsrc` keeps, and ignores `emsk`. It takes no step when `gsrc` keeps none.
 
 # Arguments
 
   - `opt`: The optimiser to fold into.
   - `rd`: The returns data to fold, `observations × assets`.
-  - `gsrc`: The source that decides the marks of a gap of a vector benchmark, see [`group_source`](@ref).
+  - `gsrc`: The source that decides the gaps of a vector benchmark, see [`group_source`](@ref).
   - `emsk`: Whether a reader outside `opt` reads the estimation mask of the rebuilt returns data, see [`steps_read_estimation_mask`](@ref).
 
 # Validation
@@ -518,7 +520,7 @@ function fold_optimiser(opt::Union{JuMPOptimiser,
 end
 function fold_optimiser(opt::Union{EqualWeighted, RandomWeighted,
                                    BestConstantRebalancedPortfolio}, rd::ReturnsResult,
-                        ::Option{<:AbstractReturnsSource}, emsk::Bool = false)
+                        gsrc::Option{<:AbstractReturnsSource}, emsk::Bool = false)
     @argcheck(!isnothing(rd.X), IsNothingError("rd.X cannot be nothing"))
     max_history = isnothing(opt.cache) ? nothing : opt.cache.max_history
     emsk = emsk || members_read_estimation_mask(opt)
@@ -526,11 +528,13 @@ function fold_optimiser(opt::Union{EqualWeighted, RandomWeighted,
                          (;
                           cache = fold_context(opt.cache, rd, max_history, true, true, true,
                                                emsk)))
-    return step_head_finaliser(opt, rd)
+    kept = shared_series_kept(rd, gsrc)
+    return isnothing(kept) ? opt : step_head_finaliser(opt, kept)
 end
 function fold_optimiser(opt::AbstractPortfolioOptimiser, rd::ReturnsResult,
-                        ::Option{<:AbstractReturnsSource}, ::Bool = false)
-    return partial_fit!(opt, rd)
+                        gsrc::Option{<:AbstractReturnsSource}, ::Bool = false)
+    kept = shared_series_kept(rd, gsrc)
+    return isnothing(kept) ? opt : partial_fit!(opt, kept)
 end
 """
     optimiser_shared_series_rows(rd::ReturnsResult,
@@ -939,135 +943,6 @@ end
 function partial_fit!(opt::PreviousWeights, rd::ReturnsResult)
     return rebuild_struct(opt, (; fb = step_fallback(opt.fb, rd)))
 end
-"""
-    step_fallback(fb::AbstractPortfolioOptimiser, rd::ReturnsResult)
-    step_fallback(fb, rd::ReturnsResult)
-
-Folds the rows of an online step into the fallback of a head that rebuilds no returns data.
-
-Two heads read out with no returns data to hand on: an [`OnlinePortfolioSelection`](@ref) head reads out a Recursion Result, and a [`PreviousWeights`](@ref) reads only its `w`. So their fallback gets no rows when `optimise(opt)` runs with no data. A fallback that steps with the head holds its own state, and `optimise(fb)` with no data reads that state out as the online step of any optimiser does. So every fallback that the batch verb admits also answers online, and so does the fallback of a `PreviousWeights` that is itself a fallback. A fallback estimator steps through [`partial_fit!`](@ref). Any other value passes unchanged: `nothing`, and a precomputed result, which answers itself.
-
-In the fold loop, the entry of a schedule in the fallback of a `PreviousWeights` is in place before this step, see [`resolve_step_schedules`](@ref). A fallback of an `OnlinePortfolioSelection` head that holds a Step Schedule does not step. A swap of its entry must not start the recursion of the head again. The head keeps its rows instead, and [`fallback_result`](@ref) fits the entry of the fold on them.
-
-# Arguments
-
-  - `fb`: The fallback of the head.
-  - `rd`: The returns data of the step.
-
-# Validation
-
-  - Everything [`partial_fit!`](@ref) refuses on `fb`.
-
-# Returns
-
-  - `fb`: The fallback, stepped when it is an estimator.
-
-# Related
-
-  - [`partial_fit!`](@ref)
-  - [`read_out_fallback`](@ref)
-  - [`OnlinePortfolioSelection`](@ref)
-  - [`PreviousWeights`](@ref)
-"""
-function step_fallback(fb::AbstractPortfolioOptimiser, rd::ReturnsResult)
-    return partial_fit!(fb, rd)
-end
-function step_fallback(fb, ::ReturnsResult)
-    return fb
-end
-"""
-    fallback_result(fb, ::Nothing; kwargs...)
-    fallback_result(fb, rows::ReturnsBufferState; kwargs...)
-
-Returns the Result of the fallback `fb` of a head that reads out with no data.
-
-A fallback that stepped with the head holds its own state, and the head keeps no rows for it. The first method reads that state out. A fallback that holds a Step Schedule does not step, see [`holds_step_schedule`](@ref), and the head keeps every row for it in `rows`. The fold loop puts the entry of the fold in `fb`, and the second method fits it on these rows, as the batch walk-forward does. It runs only at a fold whose head fails, so an entry that no fold needs costs no fit.
-
-# Algorithm
-
- 1. With no kept rows, return `optimise(fb; kwargs...)`.
- 2. With kept rows, refuse an entry that is not the configuration alone with [`assert_online_entry`](@ref). The entry of a function schedule meets its first check here. Then rebuild the returns data of the rows with [`returns_result`](@ref), giving `rd`.
- 3. When no [`Online`](@ref) is in `fb`, return the batch answer of `fb` on `rd`, from [`batch_optimise`](@ref). A precomputed result answers itself.
- 4. Otherwise resolve the wrappers with [`update_online_estimator`](@ref), fold `rd` with [`partial_fit!`](@ref), and read the state out. The batch verb refuses a wrapper, and each entry declares its own window.
-
-# Arguments
-
-  - `fb`: The fallback of the head, with the entry of the fold in place.
-  - `rows`: The rows that the head keeps for the fallback.
-  - `kwargs`: The keyword arguments of `optimise`, passed on unchanged.
-
-# Validation
-
-  - Everything that `optimise` refuses on `fb`.
-  - With kept rows, everything that [`assert_online_entry`](@ref) refuses on `fb`.
-
-# Returns
-
-  - `res::AbstractOptimisationResult`: The Result of the fallback.
-
-# Related
-
-  - [`read_out_fallback`](@ref)
-  - [`step_fallback`](@ref)
-  - [`holds_step_schedule`](@ref)
-  - [`OnlinePortfolioSelection`](@ref)
-"""
-function fallback_result(fb, ::Nothing; kwargs...)
-    return optimise(fb; kwargs...)
-end
-function fallback_result(fb, rows::ReturnsBufferState; kwargs...)
-    assert_online_entry(fb)
-    rd = returns_result(rows, rows.X)
-    if isnothing(online_wrapper_path(fb))
-        return batch_optimise(fb, rd; kwargs...)
-    end
-    return optimise(partial_fit!(update_online_estimator(fb), rd); kwargs...)
-end
-"""
-    read_out_fallback(opt::AbstractPortfolioOptimiser, res::AbstractOptimisationResult, rows::Option{<:ReturnsBufferState} = nothing; kwargs...)
-
-Walks the fallback chain of a head that reads out with no data, after its own result `res`. The two callers are the methods of `optimise(opt)` with no data for [`OnlinePortfolioSelection`](@ref) and [`PreviousWeights`](@ref).
-
-The batch verb hands the returns data of the head to each fallback. A head that reads out with no data has none to hand on. Each fallback then answers from the rows that [`step_fallback`](@ref) folded into it, or from the rows that the head keeps for it. The chain of the answer then starts with the failed pair of the head, and the chain that the fallback walked follows it, as in the batch verb.
-
-# Algorithm
-
- 1. Return `res` when [`any_solved`](@ref) holds of its return code, or when `opt.fb` is `nothing`.
- 2. Otherwise warn, and read the fallback out with [`fallback_result`](@ref), giving `fbres`.
- 3. Return `fbres` through [`factory`](@ref) with the chain of the failed pair of `opt` and `res`, followed by the chain of `fbres` when the fallback is an estimator that walked one. A precomputed result answers itself, and its own `fb` is not a chain that this function walked.
-
-# Arguments
-
-  - `opt`: The head, with its [`TimeDependent`](@ref) schedules reset.
-  - `res`: The result of the head with no data.
-  - `rows`: The rows that the head keeps for a fallback that did not step, or `nothing`.
-  - `kwargs`: The keyword arguments of `optimise` with no data on the fallback, passed on unchanged.
-
-# Returns
-
-  - `res::AbstractOptimisationResult`: `res`, or the Result of the fallback chain when `res` failed.
-
-# Related
-
-  - [`fallback_result`](@ref)
-  - [`step_fallback`](@ref)
-  - [`optimise`](@ref)
-  - [`FbChain`](@ref)
-"""
-function read_out_fallback(opt::AbstractPortfolioOptimiser, res::AbstractOptimisationResult,
-                           rows::Option{<:ReturnsBufferState} = nothing; kwargs...)
-    if any_solved(res.retcode) || isnothing(opt.fb)
-        return res
-    end
-    fb = Tuple{AbstractPortfolioOptimiser, AbstractOptimisationResult}[(opt, res)]
-    @warn("Using fallback method. Please ignore previous optimisation failure warnings.",
-          maxlog = log_limit(:warn), _id = @log_id(typeof(opt)))
-    fbres = fallback_result(opt.fb, rows; kwargs...)
-    if isa(opt.fb, AbstractPortfolioOptimiser) && isa(fbres.fb, FbChain)
-        append!(fb, fbres.fb)
-    end
-    return factory(fbres, fb)
-end
 function partial_fit!(opt::AbstractFiniteAllocationOptimisationEstimator, ::ReturnsResult)
     return throw(ArgumentError("a `$(typeof(opt))` has no online step: a finite allocation converts a weight vector and prices into share counts and reads no returns window, so there is nothing to fold. Take the step on the optimiser that produces the weights, and allocate its result with `optimise(da, FiniteAllocationInput(res; prices))`, or end a `Pipeline` with a `WeightsToShares` step, which allocates at the last price row."))
 end
@@ -1260,7 +1135,7 @@ end
 
 The names of the assets of the Fold Context of an optimiser that keeps a fold memory.
 
-An optimisation step that owns the rows of a [`Pipeline`](@ref) keeps the Fold Context of the pipeline. So the names of its context are the input universe of the pipeline, see [`universe_names(::Pipeline, ::PipelineBufferState)`](@ref). HRP and Schur forward to the bundle that they hold, as [`held_timestamps`](@ref) does. A [`Blend`](@ref) forwards to its state. That is the [`ReturnsBufferState`](@ref) of its member step, or the [`PipelineBufferState`](@ref) of `Online(blend)`, which gives the names of the input that it buffers.
+An optimisation step that owns the rows of a [`Pipeline`](@ref) keeps the Fold Context of the pipeline. The pipeline itself keeps it for a [`PreviousWeights`](@ref) and for an [`OnlinePortfolioSelection`](@ref) head. So the names of its context are the input universe of the pipeline, see [`universe_names(::Pipeline, ::PipelineBufferState)`](@ref). HRP and Schur forward to the bundle that they hold, as [`held_timestamps`](@ref) does. A [`Blend`](@ref) forwards to its state. That is the [`ReturnsBufferState`](@ref) of its member step, or the [`PipelineBufferState`](@ref) of `Online(blend)`, which gives the names of the input that it buffers.
 
 # Arguments
 

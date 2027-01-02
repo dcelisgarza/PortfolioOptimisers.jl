@@ -8,7 +8,7 @@ jet = "0.13.7"
 filter = "AnyFrameModule"
 attribution = "deepest_repository_frame"
 load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
-commit = "5682291103"
+commit = "3435aff619"
 
 [run.main]
 load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
@@ -147,6 +147,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/05_Moments/26_Windowed/04_WindowedCoskewness.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/26_Windowed/05_WindowedCokurtosis.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/26_Windowed/06_WindowedPreamble.jl" = { raw = 1, reviewed = 1 }
+"src/05_Moments/26_Windowed/07_FitProbes.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/27_MedianExpectedReturns.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/28_CustomValueExpectedReturns.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/29_ExpWeighted/01_ExpWeightedExpectedReturns.jl" = { raw = 0, reviewed = 0 }
@@ -529,6 +530,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/21_Pipeline/10_BlendMembers.jl" = { raw = 0, reviewed = 0 }
 "src/21_Pipeline/11_WeightsToShares.jl" = { raw = 0, reviewed = 0 }
 "src/21_Pipeline/12_OnlineBlend.jl" = { raw = 0, reviewed = 0 }
+"src/21_Pipeline/13_RowlessOwner.jl" = { raw = 0, reviewed = 0 }
 "src/22_Plotting.jl" = { raw = 0, reviewed = 0 }
 "src/23_Aliases.jl" = { raw = 0, reviewed = 0 }
 "src/24_Report/01_PredictionWeights.jl" = { raw = 0, reviewed = 0 }
@@ -680,6 +682,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/05_Moments/26_Windowed/04_WindowedCoskewness.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/26_Windowed/05_WindowedCokurtosis.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/26_Windowed/06_WindowedPreamble.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/26_Windowed/07_FitProbes.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/27_MedianExpectedReturns.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/28_CustomValueExpectedReturns.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/29_ExpWeighted/01_ExpWeightedExpectedReturns.jl" = { raw = 0, reviewed = 0 }
@@ -1062,6 +1065,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/21_Pipeline/10_BlendMembers.jl" = { raw = 0, reviewed = 0 }
 "src/21_Pipeline/11_WeightsToShares.jl" = { raw = 0, reviewed = 0 }
 "src/21_Pipeline/12_OnlineBlend.jl" = { raw = 0, reviewed = 0 }
+"src/21_Pipeline/13_RowlessOwner.jl" = { raw = 0, reviewed = 0 }
 "src/22_Plotting.jl" = { raw = 0, reviewed = 0 }
 "src/23_Aliases.jl" = { raw = 0, reviewed = 0 }
 "src/24_Report/01_PredictionWeights.jl" = { raw = 0, reviewed = 0 }
@@ -1213,6 +1217,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/05_Moments/26_Windowed/04_WindowedCoskewness.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/26_Windowed/05_WindowedCokurtosis.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/26_Windowed/06_WindowedPreamble.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/26_Windowed/07_FitProbes.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/27_MedianExpectedReturns.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/28_CustomValueExpectedReturns.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/29_ExpWeighted/01_ExpWeightedExpectedReturns.jl" = { raw = 0, reviewed = 0 }
@@ -1595,6 +1600,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/21_Pipeline/10_BlendMembers.jl" = { raw = 0, reviewed = 0 }
 "src/21_Pipeline/11_WeightsToShares.jl" = { raw = 0, reviewed = 0 }
 "src/21_Pipeline/12_OnlineBlend.jl" = { raw = 0, reviewed = 0 }
+"src/21_Pipeline/13_RowlessOwner.jl" = { raw = 0, reviewed = 0 }
 "src/22_Plotting.jl" = { raw = 0, reviewed = 0 }
 "src/23_Aliases.jl" = { raw = 0, reviewed = 0 }
 "src/24_Report/01_PredictionWeights.jl" = { raw = 0, reviewed = 0 }
@@ -1746,6 +1752,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/05_Moments/26_Windowed/04_WindowedCoskewness.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/26_Windowed/05_WindowedCokurtosis.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/26_Windowed/06_WindowedPreamble.jl" = { raw = 0, reviewed = 0 }
+"src/05_Moments/26_Windowed/07_FitProbes.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/27_MedianExpectedReturns.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/28_CustomValueExpectedReturns.jl" = { raw = 0, reviewed = 0 }
 "src/05_Moments/29_ExpWeighted/01_ExpWeightedExpectedReturns.jl" = { raw = 0, reviewed = 0 }
@@ -2128,6 +2135,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/21_Pipeline/10_BlendMembers.jl" = { raw = 0, reviewed = 0 }
 "src/21_Pipeline/11_WeightsToShares.jl" = { raw = 0, reviewed = 0 }
 "src/21_Pipeline/12_OnlineBlend.jl" = { raw = 0, reviewed = 0 }
+"src/21_Pipeline/13_RowlessOwner.jl" = { raw = 0, reviewed = 0 }
 "src/22_Plotting.jl" = { raw = 0, reviewed = 0 }
 "src/23_Aliases.jl" = { raw = 0, reviewed = 0 }
 "src/24_Report/01_PredictionWeights.jl" = { raw = 0, reviewed = 0 }

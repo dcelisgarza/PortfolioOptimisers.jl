@@ -402,6 +402,42 @@ function rule_state_view(st, ::Any, args...)
     return throw(ArgumentError("the state of a rule of type `$(typeof(st))` has no `port_opt_view`, so the head's state cannot be sliced by asset: a state with a per-asset axis is an `AbstractPartialFitState` that writes its own view, and one with none is `nothing`."))
 end
 """
+    admit_rule_state(st::AbstractVector{T}, s::S) where {T, S <: T} -> typeof(st)
+    admit_rule_state(st::AbstractVector, s) -> Vector
+
+Returns a vector with the entries of `st`, the Rule States of the experts of a rule, that can hold the state `s`.
+
+An update can change the type of a Rule State. The seed of a rule that reads a forecast holds a forecaster with no state, and the first update gives the forecaster one. A vector of the states of the seed then has an element type that the new state does not fit. This function joins the two types, as [`replace_step`](@ref) does for the steps of a [`Pipeline`](@ref). A rule whose state keeps its type gets its own vector back, so each update writes in place and allocates nothing for it.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. `s` has the element type of `st`: return `st`.
+ 2. Otherwise: return a copy of `st` whose element type joins the two types, with `Base.promote_typejoin`.
+
+# Arguments
+
+  - `st`: The Rule States, one for each expert.
+  - `s`: The state that the caller stores.
+
+# Returns
+
+  - `st′`: `st` itself, or the copy with the wider element type.
+
+# Related
+
+  - [`ExpertMixture`](@ref)
+  - [`FollowTheLeadingHistory`](@ref)
+  - [`replace_step`](@ref)
+"""
+function admit_rule_state(st::AbstractVector{T}, ::S) where {T, S <: T}
+    return st
+end
+function admit_rule_state(st::AbstractVector, s)
+    return Vector{Base.promote_typejoin(eltype(st), typeof(s))}(st)
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Returns the Price-Adjusted Allocation, the book that the fund holds at the end of a period before it trades.
@@ -663,6 +699,7 @@ The method slices `w` and renormalises it. It sends the state of the rule to its
   - [`port_opt_view`](@ref)
 """
 function port_opt_view(x::OnlinePortfolioSelectionState, i, args...)
+    i = label_positions(nothing, i, "asset")
     return OnlinePortfolioSelectionState(; n = x.n, w = renormalised_view(x.w, i),
                                          st = rule_state_view(x.st, i, args...),
                                          X = port_opt_view(x.X, i, args...),
@@ -713,7 +750,7 @@ function renormalised_view(w::AbstractVector, ::Nothing)
     return w
 end
 function renormalised_view(w::AbstractVector, i)
-    v = w[i]
+    v = w[label_positions(nothing, i, "asset")]
     s = sum(v)
     return below_rounding(s, w) ? fill(one(s) / length(v), length(v)) : v ./ s
 end
@@ -965,6 +1002,115 @@ function assert_refit_windows(slots::NamedTuple, holder::AbstractString)::Nothin
     path = seed_window_path(slots)
     @argcheck(isnothing(path),
               ArgumentError("$holder holds a `SeedWindow` at `$path`, and an online selection head fits that part again at each step. No window is kept from one step to the next there, so the rule acts as `RollingWindow()` does. Set it to `RollingWindow()`, which gives the same numbers."))
+    return nothing
+end
+"""
+    refit_wrapper_path(est)
+    refit_wrapper_path(v::Union{AbstractVector, Tuple, NamedTuple, AbstractDict})
+    refit_wrapper_path(p::Pair)
+    refit_wrapper_path(td::TimeDependent)
+    refit_wrapper_path(::Online)
+    refit_wrapper_path(::Online{<:AbstractCrossValidationEstimator})
+    refit_wrapper_path(::Any)
+
+Names the first [`Online`](@ref) in an estimator that an [`OnlinePortfolioSelection`](@ref) fits again over its rows at each step, or answers `nothing`.
+
+[`online_wrapper_path`](@ref) reads the fields that the warm-up of an online run resolves. No warm-up resolves a wrapper in an estimator that the head fits again, so each place that the fit reaches counts here. As in [`seed_window_path`](@ref), the walk reads every field of an estimator and of an algorithm. It reads the elements of a container and the value of a Pair too. It thus finds a wrapper in a prior of an [`OpinionPoolingPrior`](@ref), or in one risk measure of a vector.
+
+The types of the fields decide the answer, so a tree with no wrapper costs nothing at run time. The exception is a vector or a dictionary whose elements have different types, because the walk reads each element.
+
+# Algorithm
+
+The method that Julia selects is the algorithm.
+
+ 1. An estimator or an algorithm: walk every field in order, and answer the first path found. [`tree_path`](@ref) puts the name of the field before it.
+ 2. A container: walk its elements with [`element_path`](@ref). A Pair: walk its value.
+ 3. A schedule: walk the values that it states with [`schedule_wrapper_path`](@ref).
+ 4. An [`Online`](@ref): answer `""`, the empty path. An Online Scheme, which is the cross-validation of a meta-optimiser and holds no rows, answers `nothing`.
+ 5. Any other value: answer `nothing`.
+
+# Arguments
+
+  - `est`: The estimator or the algorithm, or any value a field holds.
+  - `v`: A container that a field holds.
+  - `p`: A Pair that a vector holds.
+  - `td`: A schedule that a field holds.
+
+# Returns
+
+  - `path::Option{<:String}`: The path of the first wrapper found, `""` when `est` is itself one, or `nothing`.
+
+# Related
+
+  - [`assert_refit_wrappers`](@ref)
+  - [`online_wrapper_path`](@ref)
+  - [`seed_window_path`](@ref)
+"""
+@generated function refit_wrapper_path(est::Union{AbstractEstimator, AbstractAlgorithm,
+                                                  StatsBase.CovarianceEstimator})
+    # One read for each field, as in `seed_window_path`: a step rebuilds some of the parts that
+    # make this check in their constructors.
+    reads = [:(path = refit_wrapper_path(getfield(est, $(QuoteNode(f))));
+             isnothing(path) || return tree_path($(QuoteNode(f)), path))
+             for f in fieldnames(est)]
+    return Expr(:block, reads..., :(return nothing))
+end
+function refit_wrapper_path(v::Union{AbstractVector, Tuple, NamedTuple, AbstractDict})
+    return element_path(refit_wrapper_path, v)
+end
+function refit_wrapper_path(p::Pair)
+    return refit_wrapper_path(p.second)
+end
+function refit_wrapper_path(td::TimeDependent)
+    return schedule_wrapper_path(refit_wrapper_path, td)
+end
+function refit_wrapper_path(::Online)
+    return ""
+end
+function refit_wrapper_path(::Online{<:AbstractCrossValidationEstimator})
+    return nothing
+end
+function refit_wrapper_path(::Any)
+    return nothing
+end
+"""
+    assert_refit_wrappers(slots::NamedTuple, holder::AbstractString) -> nothing
+
+Refuses an [`Online`](@ref) in an estimator that an [`OnlinePortfolioSelection`](@ref) fits again over its rows at each step.
+
+A wrapper declares that an online run gives the estimator a buffer of rows. The head holds the rows itself and gives them to the fit at each step, so it seeds no buffer for such an estimator. With no check, the first step that fits the estimator raises a `MethodError` that names no cause. The constructor of each part of the head that holds such an estimator calls this function beside [`assert_refit_windows`](@ref). A schedule that is a function has no value at construction. The fold that resolves it builds the part again, and the constructor then checks the value.
+
+# Algorithm
+
+ 1. Find the first wrapper in `slots` with [`refit_wrapper_path`](@ref).
+ 2. Refuse the estimator when the path is not `nothing`, and name the path.
+
+# Arguments
+
+  - `slots`: The fields that hold the estimators, by name.
+  - `holder`: The part of the head that holds them, as the message starts with it.
+
+# Validation
+
+  - No field in the tree of a slot holds an [`Online`](@ref). An `ArgumentError` that names the path is thrown otherwise.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`refit_wrapper_path`](@ref)
+  - [`assert_refit_windows`](@ref)
+  - [`assert_forecaster`](@ref)
+  - [`RiskLoss`](@ref)
+  - [`ProgrammeAllocationSet`](@ref)
+  - [`FollowTheLeader`](@ref)
+"""
+function assert_refit_wrappers(slots::NamedTuple, holder::AbstractString)::Nothing
+    path = refit_wrapper_path(slots)
+    @argcheck(isnothing(path),
+              ArgumentError("$holder holds an `Online` at `$path`, and an online selection head fits that part again at each step, over the rows that the head holds. The wrapper gets no rows there. Give the estimator with no wrapper. To read the last rows alone, use a windowed estimator, such as `WindowedCovariance`."))
     return nothing
 end
 public online_update!, rule_state_seed, projection_geometry, AbstractLearningRateSchedule,

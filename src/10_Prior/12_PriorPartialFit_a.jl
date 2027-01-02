@@ -369,7 +369,7 @@ The slice of a state that lost its arrays is a state that lost its arrays, and t
   - [`port_opt_view`](@ref)
 """
 function port_opt_view(x::PriorCarryState, i, args...)
-    sel = (1:size(x.buf.X, 2))[isa(i, Integer) ? (i:i) : i]
+    sel = axes(x.buf.X, 2)[label_positions(nothing, i, "asset")]
     named = Set{Int}(j for (j, k) in enumerate(sel) if k in x.named)
     lease = all(owns_arrays, x.lease) ? (ArrayLease(), ArrayLease()) : x.lease
     return PriorCarryState(port_opt_view(x.buf, sel, args...), named, x.cmsk[sel], nothing,

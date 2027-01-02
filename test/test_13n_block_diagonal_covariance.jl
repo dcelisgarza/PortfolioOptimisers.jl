@@ -536,6 +536,25 @@ end
               Covariance(; me = VarianceExpectedReturns(; ce = b)))
         @test fits(e, 60) && all(isfinite, var(e, X[1:60, :]; groups = H[1:60, :]))
     end
+    # The correlation of a rank, lower tail or mutual information estimator does not read the
+    # deviations of its `ve`, and its covariance does. Each wrapper passes the correlation on.
+    for leaf in
+        (KendallCovariance, LowerTailDependenceCovariance, MutualInformationCovariance),
+        wrap in (identity, ce -> PortfolioOptimisersCovariance(; ce = ce),
+                 ce -> Covariance(; ce = ce), ce -> GeneralCovariance(; ce = ce),
+                 ce -> WindowedCovariance(; ce = ce, window = 50))
+
+        inner = wrap(leaf(; ve = po))
+        @test !fits(inner, 60) && fits(inner, 61)
+        @test_throws ArgumentError var(inner, X[1:60, :]; groups = H[1:60, :])
+        for (e, kw) in ((CorrelationCovariance(; ce = inner), (;)),
+                        (ImpliedVolatility(; ce = inner, ppy = 252,
+                                           predictor = ImpliedVolatilityPremium()),
+                         (; iv = IV[1:60, :], ivpa = 1.1)))
+            @test fits(e, 60; kw...)
+            @test all(isfinite, var(e, X[1:60, :]; groups = H[1:60, :], kw...))
+        end
+    end
     # A fit at the `mean` of the caller reads no `me`, and `SmythBrobyCovariance` reads it anyway.
     # A `Covariance` gives its centre to its `ce`, so the `me` of that `ce` is not read.
     centre = (; mean = zeros(1, 6))

@@ -24,6 +24,7 @@ partial_fit!(me::ExpWeightedExpectedReturns, x::VecNum; amsk::Option{<:AbstractV
 mean(me::ExpWeightedExpectedReturns, state::ExpWeightedExpectedReturnsState; kwargs...)
 mean(me::ExpWeightedExpectedReturns; kwargs...)
 merge_states(a::ExpWeightedExpectedReturnsState, b::ExpWeightedExpectedReturnsState)
+port_opt_view(x::ExpWeightedExpectedReturnsState, i, args...)
 ```
 
 ## References

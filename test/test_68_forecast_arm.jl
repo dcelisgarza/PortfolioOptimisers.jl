@@ -743,6 +743,65 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         end
     end
 
+    # Issue #3215: the vector of the expert states had the type of the seed, and a forecaster that
+    # has folded a row has another type.
+    @testset "A rule over experts holds an expert that reads a forecast" begin
+        bounds = BoundedAllocationSet(; wb = WeightBounds(; lb = 0, ub = 0.6))
+        fold = ForecastReversion(; me = SimpleExpectedReturns())
+        optimistic = MirrorDescent(;
+                                   predictor = ForecastGradient(;
+                                                                me = SimpleExpectedReturns()))
+        for base in (fold, ForecastTracking(; me = SimpleExpectedReturns()), optimistic,
+                     ForecastReversion(; me = MedianExpectedReturns())),
+            set in (BoundedAllocationSet(), bounds)
+            # The copy of the first period is the base rule run alone, and its weight comes from the
+            # returns of the copies, so the mixture of one expert is the base rule.
+            opt = OPS(; rule = base, set = set)
+            for t in (1, 2, 9)
+                @test optimise(OPS(; rule = ExpertMixture(; experts = [base]), set = set),
+                               rows(rd, 1:t)).w ≈ optimise(opt, rows(rd, 1:t)).w atol = 1e-12
+            end
+            flh = OPS(; rule = FollowTheLeadingHistory(; rule = base, prune = false),
+                      set = set)
+            st = po.partial_fit!(flh, rows(rd, 1:9)).cache.st
+            @test length(st.st) == length(st.h) == 10
+            # Each copy is the base rule run alone from the row of its start. A forecaster that is
+            # fitted again reads each row of the head, so it has no such twin.
+            for (k, b) in enumerate(st.born[1:9])
+                isnothing(po.rows_needed(base)) && continue
+                @test st.h[k] ≈ optimise(opt, rows(rd, b:9)).w atol = 1e-12
+            end
+            # The stepped head is the batch head, pruned or not.
+            for prune in (true, false)
+                h = OPS(; rule = FollowTheLeadingHistory(; rule = base, prune = prune),
+                        set = set)
+                o = po.partial_fit!(po.partial_fit!(h, rows(rd, 1:7)), rows(rd, 8:12))
+                @test optimise(o).w == optimise(h, rows(rd, 1:12)).w
+                @test optimise(po.partial_fit(o, rows(rd, 13:14))).w ==
+                      optimise(h, rows(rd, 1:14)).w
+                @test optimise(o).w == optimise(h, rows(rd, 1:12)).w
+                @test length(optimise(po.port_opt_view(o, [1, 3])).w) == 2
+            end
+        end
+        # A mixture of a rule with a state of one type and a rule whose state changes type, and a
+        # mixture inside a mixture.
+        experts = [NewtonStep(), fold, ConstantRebalancedPortfolio(), optimistic]
+        mix = ExpertMixture(; experts = experts)
+        st = po.partial_fit!(OPS(; rule = mix), rows(rd, 1:9)).cache.st
+        for (k, e) in enumerate(experts)
+            @test st.h[k] ≈ optimise(OPS(; rule = e), rows(rd, 1:9)).w atol = 1e-12
+        end
+        nested = ExpertMixture(; experts = [ExpertMixture(; experts = [fold]), mix])
+        st = po.partial_fit!(OPS(; rule = nested), rows(rd, 1:9)).cache.st
+        @test st.h[2] ≈ optimise(OPS(; rule = mix), rows(rd, 1:9)).w atol = 1e-12
+        # A state that fits keeps its vector, and the other state widens a copy.
+        v = [1.0, 2.0]
+        @test po.admit_rule_state(v, 3.0) === v
+        @test iszero(@allocated po.admit_rule_state(v, 3.0))
+        w = po.admit_rule_state(v, nothing)
+        @test w == v && w !== v && nothing isa eltype(w)
+    end
+
     @testset "The deviations from the papers, each pinned where the docstring states it" begin
         # The spatial median is not invariant to scaling each asset by its own price. The library
         # reads it on the path with every asset's last level at one; the paper's raw-price median
@@ -1182,5 +1241,115 @@ of the ADRs; the papers' defaults are asserted where they decide the shape of th
         # The window is addressable as the constructor's docstring says.
         alg = MovingAverageReversion()
         @test alg.me.stat.window == 5
+    end
+end
+
+# Issue #3095: a fit that needs more rows than assets raised a `DomainError` at the first rows,
+# and the run stopped.
+@testset "A forecaster with too few rows for its assets" begin
+    using Test, PortfolioOptimisers, StableRNGs, Statistics, Dates
+    po = PortfolioOptimisers
+    OPS = OnlinePortfolioSelection
+    nx = ["A", "B", "C", "D"]
+    rows(r, i) = po.port_opt_view(r, i, :)
+    rng3 = StableRNG(2992)
+    Y = 0.01 .* randn(rng3, 60, 4)
+    ry = ReturnsResult(; nx = nx, X = Y, ts = Date(2020, 1, 1) .+ Day.(0:59))
+    robust = RobustExpectedReturns(; ce = MinimumCovarianceDeterminant())
+    bop = ShrunkExpectedReturns(; shr = BodnarOkhrinParolya())
+    windowed(w) = WindowedExpectedReturns(; me = robust, window = w)
+    nested(w) = PriorExpectedReturns(;
+                                     pe = EmpiricalPrior(;
+                                                         ce = PortfolioOptimisersCovariance(;
+                                                                                            ce = WindowedCovariance(;
+                                                                                                                    ce = MinimumCovarianceDeterminant(),
+                                                                                                                    window = w))))
+    function forecast(me, X)
+        r = ReturnsResult(; nx = string.(1:size(X, 2)), X = X)
+        return last(po.forecast_relative(me, nothing, 1 .+ X[end, :], r, nothing))
+    end
+    # The first row count with no limit. The small-sample factor of the MCD needs more rows
+    # than one above the number of assets.
+    first_fit(me) = findfirst(t -> isnothing(po.fit_rows_message(me, Y[1:t, :])), 1:60)
+    k = first_fit(robust)
+    @test k > 5
+    @test first_fit(bop) == 5
+    # The forecast is flat while the fit has too few rows, in silence, and then the estimate.
+    for me in (robust, bop)
+        @test_logs min_level = Base.CoreLogging.Warn begin
+            for t in 2:(first_fit(me) - 1)
+                @test forecast(me, Y[1:t, :]) == ones(4)
+            end
+        end
+        for t in (first_fit(me), 60)
+            @test forecast(me, Y[1:t, :]) ≈ 1 .+ vec(mean(me, Y[1:t, :])) rtol = 1e-12
+        end
+        # A direct fit keeps its named error.
+        @test_throws DomainError mean(me, Y[1:(first_fit(me) - 1), :])
+    end
+    # An asset that lists late leaves the fit of the other assets its rows.
+    Z = hcat(Y[1:k, :], [fill(NaN, k - 1); 0.01])
+    zhat = forecast(robust, Z)
+    @test isnan(zhat[5]) && zhat[1:4] ≈ forecast(robust, Y[1:k, :])
+    # The run is the recursion of the estimate from the row where the fit has its rows: the
+    # rows before it hold, and a reversion holds on a flat forecast.
+    opt = OPS(; rule = ForecastReversion(; me = robust))
+    w = fill(0.25, 4)
+    alg = opt.rule
+    set = po.resolve_allocation_set(BoundedAllocationSet(), 4, false, Float64)
+    for t in 1:(k + 4)
+        x = 1 .+ Y[t, :]
+        wh = po.price_adjusted_allocation(w, x)
+        xhat = t < k ? ones(4) : 1 .+ vec(mean(robust, Y[1:t, :]))
+        w = po.project(alg.proj, set,
+                       po.forecast_step(alg, w, wh, xhat, nothing, x, nothing, nothing), wh,
+                       nothing, nothing)
+    end
+    @test optimise(opt, rows(ry, 1:(k + 4))).w ≈ w rtol = 1e-10
+    pred = @test_logs min_level = Base.CoreLogging.Warn cross_val_predict(opt, ry,
+                                                                          OnlineIndexWalkForward(20,
+                                                                                                 10))
+    @test length(pred.pred) == 4
+    @test pred.pred[1].res.w ≈ optimise(opt, rows(ry, 1:20)).w rtol = 1e-10
+    # A full window that is too short says so one time for the run, at the root and below it.
+    for (me, name) in
+        ((windowed(3), "WindowedExpectedReturns"), (nested(3), "WindowedCovariance"),
+         (WindowedExpectedReturns(; me = ShrunkExpectedReturns(), window = 1),
+          "WindowedExpectedReturns"))
+        o = OPS(; rule = ForecastReversion(; me = me))
+        res = @test_logs (:warn, Regex("`$(name)` of [13] observations")) min_level = Base.CoreLogging.Warn optimise(o,
+                                                                                                                     rows(ry,
+                                                                                                                          1:20))
+        # The reversion holds its iterate on a flat forecast, which a rule that reads a
+        # constant mean gives too.
+        flat = ForecastReversion(; me = WindowedExpectedReturns(; me = bop, window = 2))
+        @test res.w == optimise(OPS(; rule = flat), rows(ry, 1:20)).w
+    end
+    # A window that is long enough says nothing while it fills.
+    for me in (windowed(30), nested(30), windowed(k))
+        o = OPS(; rule = ForecastReversion(; me = me))
+        res = @test_logs min_level = Base.CoreLogging.Warn optimise(o, rows(ry, 1:20))
+        @test sum(res.w) ≈ 1
+    end
+    @test isnothing(po.short_full_window(windowed(30), Y[1:3, :], nothing))
+    @test po.short_full_window(windowed(3), Y[1:3, :], nothing).window == 3
+    @test isnothing(po.short_full_window(WindowedExpectedReturns(; me = robust,
+                                                                 window = [1, 2, 3]),
+                                         Y[1:3, :], nothing))
+    # The answer names the window that is short, also below a window that still grows. A field
+    # that can hold any value can hold one that is no estimator.
+    short = po.short_full_window(WindowedExpectedReturns(; me = windowed(3), window = 30),
+                                 Y[1:3, :], nothing)
+    @test short.window == 3
+    @test isnothing(po.short_full_window(nothing, Y[1:3, :], nothing))
+    # An optimistic step reads its hint through the same arm.
+    hint = MirrorDescent(; predictor = ForecastGradient(; me = robust))
+    @test sum(optimise(OPS(; rule = hint), rows(ry, 1:20)).w) ≈ 1
+    # The check costs a forecaster with no such limit nothing.
+    for me in (SimpleExpectedReturns(), ShrunkExpectedReturns())
+        # A local name of the module is no constant, and its call would allocate.
+        limit(me, X) = @allocated PortfolioOptimisers.fit_rows_message(me, X, nothing)
+        limit(me, Y)
+        @test iszero(limit(me, Y))
     end
 end
