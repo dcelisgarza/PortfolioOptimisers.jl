@@ -286,3 +286,40 @@ at `[1, 3, 4, 5, 6]` charged it at `0.007`. No test viewed a fee twice.
   `investable_fees_view`, and `mark_fees` goes. An unmarked fee beside a mask was marked as a
   reduced one and failed on its width, and an unmarked carrier with no mask charged the whole book.
   A fee that a caller reduced by hand states its mask in `imsk`.
+
+## Amendment (2027-01-01): a selection exit is not a forced liquidation (#3303)
+
+A step of a `Pipeline` can leave out an asset that the book holds. The book must sell it. The view of the step
+cut `lq` and `flq` with the column of the asset, and the turnover term reads only the assets that remain. So the
+sale was free. The maintainer ruled on 2027-01-01 how the library charges it.
+
+- **The sale is charged at `lq` when the caller states it, and at the turnover rate `tn` of the asset otherwise.**
+  `flq` is charged when it is stated. This ADR refuses to call a forced liquidation a turnover, because the market
+  took the asset away and no order of the strategy sells it. A selection exit is the other case. The asset trades,
+  and the strategy chose to leave it out. The sale costs what it costs when the optimiser sets the weight to zero:
+  with `tn` at 10 basis points, the sale of a third of the book costs 3.33 basis points.
+- **No turnover bound limits the sale**, as for a forced liquidation. The optimiser does not see the asset.
+- **An asset that a step leaves out because it delisted keeps the rule of this ADR**: `lq` and `flq`, and nothing
+  when they are not stated. The listing that the
+  data states at the last training row decides alone (ruled 2027-01-02): the active mask of returns, or the Listing Span
+  of prices. So a listed asset with a holiday on that row pays for its sale, and a stale price of a delisted asset does
+  not. With no listing, the last return, or the last price, must be finite.
+- **`Fees` gains the field `exits`, a `SelectionExits` with `lq` and `flq` of its own.** The third carrier exists
+  because the fit has no column for the asset, so neither axis of a reduced fee names it. The `Pipeline` writes it at
+  the cut, on the fee resolved over the input universe, where the names of the asset resolve. Both rates are a rate
+  for each period, so each verb that gives a total charges the carrier as it charges `lq`.
+- **The split over the assets has no entry for the sale** (ruled 2027-01-02). The split keeps one entry for each asset
+  of the fit. `calc_selection_exit_fees(T, fees)` gives the cost of the sales, as an amortised part and a part charged
+  once, on the clock of the fee. The split and that cost sum to the total fee. Refused: an entry for the assets that
+  left, because each reader of the split matches it to the columns of the fit.
+- **The benchmark of a `WeightsTracking` pays its sale too.** Its fee is resolved and can be deep in a risk measure. The
+  `SurvivorIndex` carries the assets that left, and the view of the benchmark reads them. At the Investable Mask the
+  benchmark did this already.
+- **A view of a fee at a plain index drops the carrier.** Such a view is a part of the book, and each part would charge
+  the whole sale again.
+- **Each asset is charged once.** An asset in `exits` is on no mask of the fit. A fit charges the exit at its outer
+  level only, and a sub-problem drops the carrier, as it drops `lq`.
+
+Refused: a free sale; `lq` and `flq` alone, because a caller who states only `tn` then pays for a sale of the
+optimiser and not for the same sale of the selector; the rate `tn` on a delisted asset, because a fit with no
+selector does not charge it.

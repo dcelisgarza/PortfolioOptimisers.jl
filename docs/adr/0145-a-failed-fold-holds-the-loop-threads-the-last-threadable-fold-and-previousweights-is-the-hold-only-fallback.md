@@ -178,3 +178,24 @@ whose every point solved. The maintainer ruled that the chain runs only when no 
   precedent is `member_vector`.
 - **A failed vector holds no population.** Under a source, a fold whose chain failed on one vector,
   after a fold that gave a population, keeps its `NaN` weights. The record has the shape of `w`.
+
+## Amendment (2027-01-01): the previous weights go to the next fold by name (#3303)
+
+The steps of a `Pipeline` can keep other assets at each fold. The Fold Loop handed on the weights of the last fold
+by position, so the next fold read the weight of another asset, or raised a `BoundsError`.
+
+- **The threaded weights are over the input universe.** `place_fold_weights` puts each weight at its asset by name,
+  with a zero at each other asset. An estimator that keeps its universe gets the same vector back.
+  `predict(::PipelineResult, data; w_prev)` reads the weights over the assets of `data`.
+- **`PreviousWeights` holds the assets that remain at their weights, with the rest in cash and no rescale.**
+- **When a selection leaves none of the held assets, the head fails**, and its fallback answers. The assets that remain
+  hold nothing when their gross weight is at most the share `tol` of the gross weight of the book (ruled 2027-01-02).
+  `tol` is a field. `nothing` takes the share from the number type of the weights, because the head sees no solver, and
+  the library adds no hidden context for it. An exact type takes zero. The value is
+  the square root of the gap that a solver reaches, `sqrt(max(eps(T), sqrt(eps(Float64))))`, 1.2e-4 for `Float64`. An
+  asset near its entry keeps a weight of about the root of the gap. Measured over 266 fits with Clarabel: 6 leave more,
+  at most 4.4e-3. The smallest weight that an optimum holds, over 216 of them, is 8.3e-4. Refused: `sqrt(eps)` and `cbrt(eps)`, which
+  miss 200 and 48 of these fits, and `eps(T)^(1/4)`, which is 1.9e-2 for `Float32` and above real holdings. The cut of the
+  `Pipeline` decides it: it gives its views a `SurvivorIndex`, and the head then holds a `NoAssetRemains` in `w`.
+  The failure names this cause. `inner_index` passes the index to the inner heads of a meta-optimiser. A plain view is a slice, so a cluster or a subset in which the book holds nothing
+  holds zeros (#1339). A book in cash stays a hold.
