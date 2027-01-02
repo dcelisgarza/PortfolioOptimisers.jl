@@ -589,7 +589,7 @@ end
         m = JuMP.Model()
         m[:k] = k
         PO.set_liquidation_fees!(m, lq)
-        PO.set_fixed_liquidation_fees!(m, lq, (; atol = 1e-8))
+        PO.set_fixed_liquidation_fees!(m, lq, nothing)
         # The proportional charge prices the traded amount, the fixed one each position sold.
         @test JuMP.value(m[:flq_prop]) ≈ (0.01 * 0.1 + 0.02 * 0.2) * k
         @test JuMP.value(m[:flq_fixed]) ≈ (0.01 + 0.02) * k
@@ -603,9 +603,15 @@ end
         @test JuMP.coefficient(m[:one_time_fees], x) == 3
         @test JuMP.constant(m[:fees]) ≈ (0.01 * 0.1 + 0.02 * 0.2) * k
     end
+    # The sale of the assets that a selection left out passes over the rest of a solver (#3309).
+    m = JuMP.Model()
+    m[:k] = 2.5
+    exits = PO.SelectionExits(; flq = Turnover(; w = [0.1, 2.4e-7], val = [0.01, 0.02]))
+    PO.set_selection_exit_fees!(m, exits, nothing)
+    @test JuMP.value(m[:one_time_fees]) ≈ 0.01 * 2.5
     m = JuMP.Model()
     @test isnothing(PO.set_liquidation_fees!(m, nothing))
-    @test isnothing(PO.set_fixed_liquidation_fees!(m, nothing, (;)))
+    @test isnothing(PO.set_fixed_liquidation_fees!(m, nothing, nothing))
     @test !haskey(m, :fees)
     @test !haskey(m, :one_time_fees)
 end

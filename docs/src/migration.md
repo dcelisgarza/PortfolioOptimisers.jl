@@ -5883,3 +5883,27 @@ CrossSectionalFactorPrior(; factors, families = ["industry" => "industry=Banks"]
 **The regime multiplier after a missing return.** A `RegimeAdjustedExpWeightedCovariance` with `regime_target = MahalanobisTarget()` counted one direction too many when one column of its sample is an exact combination of the others and the sample has a missing return. The multiplier was then wrong. Now it counts the directions of the returns. A sample with no missing return, or with no such combination, gives the same results.
 
 The default `CrossSectionalFactorPrior` with no constrained family reads this multiplier too. Its factor returns hold such a combination when its factors are collinear, such as a market beside every industry. In a simulation with 11 industries, one holiday of one industry made the systematic covariance of the assets 13.5 % larger than the one of the same model with the constrained family. The two now differ by 2e-7.
+
+## From v0.92.0 to v0.93.0
+
+### [A very small weight is no holding](@id migration-next-small-weight-is-no-holding)
+
+A solver stops near a zero weight and not on it. Three parts of the library read such a rest as a holding. Each of them now asks [`PortfolioOptimisers.is_holding`](@ref), the rule that [`PreviousWeights`](@ref) already has. The number type of the weight gives the limit, about `1.2e-4` for `Float64`. An exact type, such as `Rational`, has a limit of zero.
+
+**A fixed fee charges the positions that the book holds.** The fixed rates `fl`, `fs` and `flq` of a [`Fees`](@ref) charged each weight above `1e-8`, and an interior-point solver leaves more than that on each asset. So a book of 31 positions in 100 assets paid for 100. The charge falls for each portfolio whose solver left such rests, and the net returns rise by the same amount. The proportional rates do not change.
+
+**The field `tol` takes the place of the field `kwargs`** in [`Fees`](@ref) and [`FeesEstimator`](@ref). It is the largest weight that is no holding. State the old value to get the old charge:
+
+```julia
+#! Before
+Fees(; fl = 1e-4, kwargs = (; atol = 1e-8))
+
+#! Now
+Fees(; fl = 1e-4, tol = 1e-8)
+```
+
+State a larger `tol` when the tolerance of your solver is loose, and a smaller one when your book holds real weights below the default, such as a book of ten thousand assets.
+
+**A missing return at such a weight gives no warning**, and `strict = true` does not refuse it. This changes no return, because a missing return counts as zero in each case. The report of a weight on an asset that is not investable follows the same rule.
+
+**[`factor_attribution`](@ref) reads an unknown entry at such a weight as zero.** One rest on an asset in the warm-up of its variance made the total of the attribution `NaN`. [`EntrywiseUnknown`](@ref) has a new field `tol`, and `EntrywiseUnknown(; tol = 0)` keeps the exact test.

@@ -1210,6 +1210,11 @@ end
     # when they read as zero.
     @test PO.attribution_unknown_keep(EntrywiseUnknown(), w) == [true, false, true]
     @test PO.attribution_unknown_keep(ZeroUnknown(), w) == falses(3)
+    # The rest that a solver leaves near zero is no holding, and `tol` states the limit (#3309).
+    wd = [0.5, 2.4e-7, 0.5]
+    @test PO.attribution_unknown_keep(EntrywiseUnknown(), wd) == [true, false, true]
+    @test PO.attribution_unknown_keep(EntrywiseUnknown(; tol = 0), wd) == trues(3)
+    @test_throws DomainError EntrywiseUnknown(; tol = -1)
     keep = BitVector([true, false, false])
     A = [NaN 1.0; NaN 2.0; 3.0 NaN]
     @test isequal(PO.attribution_unknown_rows(A, keep), [NaN 1.0; 0.0 2.0; 3.0 0.0])
@@ -1280,6 +1285,16 @@ end
         fin(x) = isfinite(x) ? x : zero(x)
         @test fz.fbd.exposure ≈ transpose(fin.(pr.rr.M)) * bad
         @test fz.abd.weight[j] == 0.1
+        # The rest that a solver leaves on that asset is no holding, so it makes no number
+        # unknown and no report (#3309). `tol = 0` keeps the exact test.
+        rest = copy(w)
+        rest[j] = 2.4e-7
+        fr = factor_attribution(rest, pr; assets = true, strict = true)
+        f0 = factor_attribution(w, pr; assets = true, strict = true)
+        @test fr.total.vol_contrib ≈ f0.total.vol_contrib rtol = 1e-5
+        @test fr.idio.vol_contrib ≈ f0.idio.vol_contrib rtol = 1e-5
+        @test all(isfinite, fr.abd.vol_contrib)
+        @test isnan(factor_attribution(rest, pr; unknown = EntrywiseUnknown(; tol = 0)).total.vol_contrib)
         logs, far = Test.collect_test_logs(() -> factor_attribution(bad, pr, rd.X))
         @test count(holds, logs) == 1
         @test isfinite(far.total.vol_contrib)

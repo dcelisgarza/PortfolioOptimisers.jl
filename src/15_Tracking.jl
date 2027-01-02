@@ -362,60 +362,60 @@ The `fixed` flag decides whether the benchmark changes. [`factory(tn::Turnover, 
 julia> tr = WeightsTracking(; fees = Fees(; l = 0.002), w = [0.5, 0.5])
 WeightsTracking
    fees ┼ Fees
-        │       tn ┼ nothing
-        │        l ┼ Float64: 0.002
-        │        s ┼ nothing
-        │       fl ┼ nothing
-        │       fs ┼ nothing
-        │       lq ┼ nothing
-        │      flq ┼ nothing
-        │       fa ┼ nothing
-        │   kwargs ┴ @NamedTuple{atol::Float64}: (atol = 1.0e-8,)
+        │    tn ┼ nothing
+        │     l ┼ Float64: 0.002
+        │     s ┼ nothing
+        │    fl ┼ nothing
+        │    fs ┼ nothing
+        │    lq ┼ nothing
+        │   flq ┼ nothing
+        │    fa ┼ nothing
+        │   tol ┴ nothing
       w ┼ Vector{Float64}: [0.5, 0.5]
   fixed ┴ Bool: false
 
 julia> PortfolioOptimisers.factory(tr, [0.6, 0.4])
 WeightsTracking
    fees ┼ Fees
-        │       tn ┼ nothing
-        │        l ┼ Float64: 0.002
-        │        s ┼ nothing
-        │       fl ┼ nothing
-        │       fs ┼ nothing
-        │       lq ┼ nothing
-        │      flq ┼ nothing
-        │       fa ┼ nothing
-        │   kwargs ┴ @NamedTuple{atol::Float64}: (atol = 1.0e-8,)
+        │    tn ┼ nothing
+        │     l ┼ Float64: 0.002
+        │     s ┼ nothing
+        │    fl ┼ nothing
+        │    fs ┼ nothing
+        │    lq ┼ nothing
+        │   flq ┼ nothing
+        │    fa ┼ nothing
+        │   tol ┴ nothing
       w ┼ Vector{Float64}: [0.6, 0.4]
   fixed ┴ Bool: false
 
 julia> tr = WeightsTracking(; fees = Fees(; l = 0.002), w = [0.5, 0.5], fixed = true)
 WeightsTracking
    fees ┼ Fees
-        │       tn ┼ nothing
-        │        l ┼ Float64: 0.002
-        │        s ┼ nothing
-        │       fl ┼ nothing
-        │       fs ┼ nothing
-        │       lq ┼ nothing
-        │      flq ┼ nothing
-        │       fa ┼ nothing
-        │   kwargs ┴ @NamedTuple{atol::Float64}: (atol = 1.0e-8,)
+        │    tn ┼ nothing
+        │     l ┼ Float64: 0.002
+        │     s ┼ nothing
+        │    fl ┼ nothing
+        │    fs ┼ nothing
+        │    lq ┼ nothing
+        │   flq ┼ nothing
+        │    fa ┼ nothing
+        │   tol ┴ nothing
       w ┼ Vector{Float64}: [0.5, 0.5]
   fixed ┴ Bool: true
 
 julia> PortfolioOptimisers.factory(tr, [0.1, 0.1])
 WeightsTracking
    fees ┼ Fees
-        │       tn ┼ nothing
-        │        l ┼ Float64: 0.002
-        │        s ┼ nothing
-        │       fl ┼ nothing
-        │       fs ┼ nothing
-        │       lq ┼ nothing
-        │      flq ┼ nothing
-        │       fa ┼ nothing
-        │   kwargs ┴ @NamedTuple{atol::Float64}: (atol = 1.0e-8,)
+        │    tn ┼ nothing
+        │     l ┼ Float64: 0.002
+        │     s ┼ nothing
+        │    fl ┼ nothing
+        │    fs ┼ nothing
+        │    lq ┼ nothing
+        │   flq ┼ nothing
+        │    fa ┼ nothing
+        │   tol ┴ nothing
       w ┼ Vector{Float64}: [0.5, 0.5]
   fixed ┴ Bool: true
 ```

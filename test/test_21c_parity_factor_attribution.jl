@@ -788,6 +788,13 @@ end
     Bh = cat(B, B; dims = 3)
     @test isnothing(PO.attribution_leverage_split(EntrywiseUnknown(), h1,
                                                   [0.5 0.5 0.0; 0.5 0.0 0.5], Bh))
+    # The rest that a solver leaves near zero is no holding on either side (#3309).
+    @test isnothing(PO.attribution_leverage_split(EntrywiseUnknown(), lev,
+                                                  [0.5, 2.4e-7, 0.5], B))
+    @test PO.attribution_leverage_split(EntrywiseUnknown(; tol = 0), lev,
+                                        [0.5, 2.4e-7, 0.5], B).assets == lev
+    @test isnothing(PO.attribution_leverage_split(EntrywiseUnknown(), h1,
+                                                  [0.5 0.5 0.0; 0.5 2.4e-7 0.5], Bh))
     lv = PO.attribution_leverage_split(EntrywiseUnknown(), h1, [0.5 0.0 0.5; 0.5 0.5 0.0],
                                        Bh)
     @test lv.assets == lev && lv.factors == [false, true, false]

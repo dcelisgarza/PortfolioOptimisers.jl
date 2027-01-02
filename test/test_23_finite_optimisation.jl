@@ -337,8 +337,8 @@ end
         @test lift.flq.val == [0.0, 10.0, 0.0, 0.0]
         # A lift charges what the reduced fee charged: the entries it added are zero.
         @test isapprox(PO.calc_liquidation_fees(red.lq), PO.calc_liquidation_fees(lift.lq))
-        @test isapprox(PO.calc_fixed_liquidation_fees(red.flq, red.kwargs),
-                       PO.calc_fixed_liquidation_fees(lift.flq, lift.kwargs))
+        @test isapprox(PO.calc_fixed_liquidation_fees(red.flq, red.tol),
+                       PO.calc_fixed_liquidation_fees(lift.flq, lift.tol))
         # A fee that states neither carrier owes no forced exit, and neither does a
         # `nothing` fee: the two methods answer a zero in the type the horizon and the
         # cash promote to.
@@ -898,7 +898,7 @@ end
     fees = Fees(; lq = lq, flq = flq)
     @test PO.allocation_liquidation_fee(fees, 3, 1e4) ≈
           3 * 1e4 * PO.calc_liquidation_fees(lq) +
-          PO.calc_fixed_liquidation_fees(flq, fees.kwargs)
+          PO.calc_fixed_liquidation_fees(flq, fees.tol)
     @test PO.allocation_liquidation_fee(fees, 3, 1e4) ≈ 3 * 1e4 * (0.0025 + 0.008) + 12.0
     fees = Fees(; lq = Turnover(; w = [0.25, -0.4], val = 0.01))
     @test PO.allocation_liquidation_fee(fees, 3, 1e4) ≈ 3 * 1e4 * 0.01 * 0.65

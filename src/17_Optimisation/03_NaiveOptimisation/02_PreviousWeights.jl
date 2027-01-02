@@ -114,10 +114,7 @@ PreviousWeights
         if isa(w, VecNum)
             assert_finite(w, :w)
         end
-        if !isnothing(tol)
-            @argcheck(0 <= tol < 1,
-                      DomainError(tol, "0 <= tol < 1 must hold. Got\ntol => $tol"))
-        end
+        assert_holding_tolerance(tol)
         assert_time_dependent_substitution(PreviousWeights, (; w, fees, tol, fb),
                                            naive_optimiser_td_defaults())
         return new{typeof(w), typeof(fees), typeof(tol), typeof(fb)}(w, fees, tol, fb)

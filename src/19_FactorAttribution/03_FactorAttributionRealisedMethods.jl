@@ -517,7 +517,7 @@ end
 
 Return the assets and the factors whose variance split the attribution does not identify, or `nothing`.
 
-A Leverage-One Pair has a direction of the design of its own. At its row the data identify only the sum of the factor return of that direction and the own return of the asset, so every own variance from zero upwards fits the data equally well. [`ZeroUnknown`](@ref) reads the split as fitted, so it marks nothing. [`EntrywiseUnknown`](@ref) marks every asset that the portfolio holds at a row where the mask marks it, and every factor whose only member at that row is the asset.
+A Leverage-One Pair has a direction of the design of its own. At its row the data identify only the sum of the factor return of that direction and the own return of the asset, so every own variance from zero upwards fits the data equally well. [`ZeroUnknown`](@ref) reads the split as fitted, so it marks nothing. [`EntrywiseUnknown`](@ref) marks every asset that the portfolio holds, by [`is_holding`](@ref) under its `tol`, at a row where the mask marks it, and every factor whose only member at that row is the asset.
 
 The predicted method reads an asset mask and one set of loadings, through [`attribution_marked_assets`](@ref). The realised method reads the mask and the weights row by row.
 
@@ -547,9 +547,9 @@ end
 function attribution_leverage_split(::EntrywiseUnknown, ::Nothing, args...)::Nothing
     return nothing
 end
-function attribution_leverage_split(::EntrywiseUnknown, lev::AbstractVector{Bool},
+function attribution_leverage_split(rule::EntrywiseUnknown, lev::AbstractVector{Bool},
                                     w::VecNum, M::MatNum)
-    held = BitVector(lev .& .!iszero.(w))
+    held = BitVector(lev .& is_holding.(w, rule.tol))
     if !any(held)
         return nothing
     end
@@ -559,13 +559,13 @@ function attribution_leverage_split(::EntrywiseUnknown, lev::AbstractVector{Bool
     end
     return LeverageSplitResult(held, fac)
 end
-function attribution_leverage_split(::EntrywiseUnknown, h1::AbstractMatrix{Bool},
+function attribution_leverage_split(rule::EntrywiseUnknown, h1::AbstractMatrix{Bool},
                                     W::VecNum_MatNum, B::MatNum_Arr3Num)
     held = falses(size(h1, 2))
     fac = falses(size(B, 2))
     for t in axes(h1, 1)
         wt = attribution_weights(W, t)
-        for i in findall(view(h1, t, :) .& .!iszero.(wt))
+        for i in findall(view(h1, t, :) .& is_holding.(wt, rule.tol))
             held[i] = true
             attribution_sole_factors!(fac, attribution_slice(B, t), i)
         end
@@ -933,7 +933,7 @@ end
 
 Return the assets whose unknown entries stay unknown in a predicted attribution.
 
-An entry of an asset with a weight of zero adds nothing to a sum, so its value is irrelevant, and it is replaced by zero under either rule. [`EntrywiseUnknown`](@ref) keeps the unknown entries of every held asset, so a sum that reads one is `NaN`. [`ZeroUnknown`](@ref) keeps none.
+An entry of an asset that the portfolio does not hold adds nothing to a sum, so its value is irrelevant, and it is replaced by zero under either rule. [`EntrywiseUnknown`](@ref) keeps the unknown entries of every asset that [`is_holding`](@ref) finds under its `tol`, so a sum that reads one is `NaN`. [`ZeroUnknown`](@ref) keeps none.
 
 # Arguments
 
@@ -950,8 +950,8 @@ An entry of an asset with a weight of zero adds nothing to a sum, so its value i
   - [`attribution_unknown_rows`](@ref)
   - [`attribution_unknown_block`](@ref)
 """
-function attribution_unknown_keep(::EntrywiseUnknown, w::VecNum)
-    return .!iszero.(w)
+function attribution_unknown_keep(rule::EntrywiseUnknown, w::VecNum)
+    return is_holding.(w, rule.tol)
 end
 function attribution_unknown_keep(::ZeroUnknown, w::VecNum)
     return falses(length(w))

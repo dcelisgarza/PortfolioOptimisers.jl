@@ -27,8 +27,8 @@
         # carriers. The result alone carries the mark of the mask a door reduced it on,
         # because an estimator is never reduced (#1067), and the exits that a `Pipeline`
         # writes at the cut of a selection (#3303).
-        @test fn_r[(end - 3):end] == (:fa, :kwargs, :imsk, :exits)
-        @test fn_e[(end - 1):end] == (:fa, :kwargs)
+        @test fn_r[(end - 3):end] == (:fa, :tol, :imsk, :exits)
+        @test fn_e[(end - 1):end] == (:fa, :tol)
         @test :imsk ∉ fn_e && :exits ∉ fn_e
     end
 
@@ -138,7 +138,7 @@
         @test v.imsk == imsk
 
         # The clock and the tolerance ride through untouched.
-        @test v.kwargs == fees.kwargs
+        @test v.tol == fees.tol
         @test v.fa === fees.fa
 
         # Every asset investable means nothing exited, so both carriers go. A `Turnover`
@@ -193,7 +193,7 @@
             @test ve.s === fest.s
             @test collect(ve.tn.w) == collect(ve.lq.w) == collect(ve.flq.w) == [0.4, 0.3]
             @test ve.dl === fest.dl
-            @test ve.kwargs == fest.kwargs
+            @test ve.tol == fest.tol
         end
     end
 
@@ -794,9 +794,9 @@
         @test !occursin("imsk", sprint(show, MIME("text/plain"), fees))
         @test occursin("imsk", sprint(show, MIME("text/plain"), red))
         @test PortfolioOptimisers.show_fields(fees) ==
-              (:tn, :l, :s, :fl, :fs, :lq, :flq, :fa, :kwargs)
+              (:tn, :l, :s, :fl, :fs, :lq, :flq, :fa, :tol)
         @test PortfolioOptimisers.show_fields(red) ==
-              (:tn, :l, :s, :fl, :fs, :lq, :flq, :fa, :kwargs, :imsk)
+              (:tn, :l, :s, :fl, :fs, :lq, :flq, :fa, :tol, :imsk)
     end
 end
 @testset "The docstrings of 13_Fees.jl against numbers" begin
@@ -863,8 +863,18 @@ end
         @test !PO.needs_previous_weights(Fees(; l = 0.01, fl = 1.0))
     end
     @testset "The fixed boundary and the scalar and vector rates of the turnover" begin
-        @test iszero(calc_fixed_fees([1e-9], 1.0, (; atol = 1e-8), .>=))
-        @test calc_fixed_fees([1e-7], 1.0, (; atol = 1e-8), .>=) == 1.0
+        @test iszero(calc_fixed_fees([1e-9], 1.0, 1e-8, .>=))
+        @test calc_fixed_fees([1e-7], 1.0, 1e-8, .>=) == 1.0
+        # A forced exit of a rest that the solver left is no exit (#3309).
+        flqd = Turnover(; w = [0.2, 2.4e-7, -3e-7], val = [4.0, 5.0, 6.0])
+        @test PO.calc_fixed_liquidation_fees(flqd, nothing) == 4.0
+        @test PO.calc_fixed_liquidation_fees(flqd, 0) == 15.0
+        # The assets that a selection left out pay by the same test.
+        exd = PO.SelectionExits(; flq = flqd)
+        @test PO.calc_fixed_liquidation_fees(exd, nothing) == 4.0
+        @test PO.calc_selection_exit_fees(2, Fees(; exits = exd)) == (0, 4.0)
+        @test PO.calc_selection_exit_fees(2, Fees(; exits = exd, tol = 0)) == (0, 15.0)
+        @test PO.calc_asset_fixed_liquidation_fees([0.5], flqd, nothing) == [4.0, 0.0, 0.0]
         w4 = [0.6, -0.4, 0.0, 0.25]
         t4 = [0.1, 0.2, 0.3, 0.4]
         a = calc_fees(w4, Turnover(; w = t4, val = 0.02))
