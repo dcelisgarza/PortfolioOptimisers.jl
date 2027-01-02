@@ -574,3 +574,26 @@ so its returns are `NaN`, and the series of the path keeps them. `expected_risk`
   ratio kernels call it for each half at every evaluation.
 - The drawdown and histogram figures of a path read the finite returns alone, as their docstrings
   state. Their lines describe the returns that the figure draws.
+
+## Amendment (2027-01-02)
+
+([#3309](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3309)). The body defines a
+Held Gap at a weight that is not zero. An interior-point solver stops near a zero weight and not on
+it, so each asset of the universe has such a weight, and the report named assets that the book does
+not hold. `strict = true` refused the fold for them.
+
+- **A holding is a weight above a tolerance, and one function decides it.** `is_holding(w, tol)` takes
+  `holding_tolerance` of the number type of the weight when `tol` is `nothing`, about `1.2e-4` for
+  `Float64`, and zero for an exact type. The value is the square root of the accuracy of the solve
+  (#3303). The maintainer ruled the rule and its readers on 2027-01-02.
+- The readers are `held_gap_pairs`, `report_row_gaps` and `held_non_investable`, the fixed terms of a
+  `Fees`, and `EntrywiseUnknown` in a factor attribution.
+- **A `tol` is a field where it changes a result**: `Fees.tol`, in place of `kwargs`, and
+  `EntrywiseUnknown.tol`. The report has none here, because each missing return counts as zero in
+  each case. The maintainer ruled a setting for it on 2027-01-02, and #3320 adds it.
+- A zero that the library writes itself keeps the exact test.
+
+| Refused option | Why it was refused |
+| --- | --- |
+| `1e-8` at each reader, as the fixed fees had | Clarabel leaves more than `1e-8` on each asset of a universe of 20, 100 and 400. |
+| A share of the gross weight, as `PreviousWeights` reads a whole book | One asset is asked at a time, and a caller can hold a part of the weights alone. |
