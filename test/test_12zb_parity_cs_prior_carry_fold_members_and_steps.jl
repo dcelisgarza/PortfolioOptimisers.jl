@@ -267,7 +267,8 @@ end
             @test near(bo.pe, batch(pe, k))
             @test isequal(brd.X, rd.X[1:edges[k + 1], :])
         end
-        @test optimise(o).w == optimise(InverseVolatility(; pe = pe), rd).w
+        # The two fits read arrays of their own, so the last bit can differ on another machine.
+        @test optimise(o).w ≈ optimise(InverseVolatility(; pe = pe), rd).w rtol = 1e-12
         # `partial_fit` copies the state, so the earlier prior answers as it did.
         e1 = partial_fit!(pe, rows(rd, 1:90))
         p1 = prior(e1)
