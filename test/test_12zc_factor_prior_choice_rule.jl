@@ -33,6 +33,9 @@ set over every observation.
         return out
     end
     rows(k) = 1:edges[k + 1]
+    # A principal component has no sign of its own, and the last bits decide the one that a fit
+    # gives, so two projections agree when each column agrees up to its sign.
+    same_axes(p, q; rtol) = isapprox(p, q .* sign.(sum(p .* q; dims = 1)); rtol = rtol)
     # A read-out over a view of the buffer and a batch fit over a matrix copy of the same rows
     # differ in the last bit, at most 3e-16 relative on this data.
     same(a, b) = isapprox(a.mu, b.mu; rtol = 1e-12) &&
@@ -178,11 +181,11 @@ set over every observation.
             first_fit = po.pin_regression_choice(DimensionReductionRegression(; kw...,
                                                                               choice = PinnedChoice()),
                                                  X[rows(1), :], F[rows(1), :]).proj
-            @test isapprox(proj, first_fit; rtol = 1e-12)
+            @test same_axes(proj, first_fit; rtol = 1e-12)
             last_fit = po.pin_regression_choice(DimensionReductionRegression(; kw...,
                                                                              choice = PinnedChoice()),
                                                 X, F).proj
-            @test !isapprox(last_fit, proj; rtol = 1e-3)
+            @test !same_axes(last_fit, proj; rtol = 1e-3)
             for k in 1:3
                 b = prior(FactorPrior(; re = DimensionReductionRegression(; kw...)),
                           X[rows(k), :], F[rows(k), :])
@@ -308,7 +311,7 @@ set over every observation.
         unweighted = po.pin_regression_choice(DimensionReductionRegression(; pca...,
                                                                            choice = PinnedChoice()),
                                               X[rows(1), :], F[rows(1), :]).proj
-        @test !isapprox(proj, unweighted; rtol = 1e-3)
+        @test !same_axes(proj, unweighted; rtol = 1e-3)
         e = partial_fit!(e, X[61:120, :], F[61:120, :])
         @test e.pe.re.proj === proj
         @test same(prior(e), prior(pool(dr(; proj = proj)), X[rows(2), :], F[rows(2), :]))
@@ -342,7 +345,7 @@ set over every observation.
             e = online(host(dr(; choice = PinnedChoice())))
             e = partial_fit!(e, X[rows(1), :], F[rows(1), :])
             proj = e.pe.re.proj
-            @test isapprox(proj, proj0; rtol = 1e-12)
+            @test same_axes(proj, proj0; rtol = 1e-12)
             @test same(prior(e), b)
             e = partial_fit!(e, X[61:120, :], F[61:120, :])
             @test e.pe.re.proj === proj

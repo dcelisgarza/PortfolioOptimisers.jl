@@ -1414,9 +1414,9 @@ $(DocStringExtensions.TYPEDEF)
 
 The names and the unfitted-return mask of the factors of a cross-sectional factor prior.
 
-The factor prior of a [`CrossSectionalFactorPrior`](@ref) reads these factors. With these labels, the notice of a [`scenario_fill`](@ref) over them names factors, not assets. [`cross_sectional_diagnostic_factor_names`](@ref) maps the names onto the reduced axis.
+The factor prior of a [`CrossSectionalFactorPrior`](@ref) reads these factors. With these labels, the notice of a [`scenario_fill`](@ref) over them names factors, not assets. Every field is on the raw factor axis, as the factor prior is.
 
-This type is an implementation detail and is not intended for direct use. Three calls make it: the batch fit, the refit under new scenario weights, and the call with no data of the carry fold. Each passes it as the keyword `fill_labels` to the fit of the factor prior, through [`cross_sectional_factor_moments`](@ref) or [`cross_sectional_factor_prior`](@ref). The `prior` methods of [`EmpiricalPrior`](@ref) take the keyword, and [`scenario_fill_msg`](@ref) reads it.
+This type is an implementation detail and is not intended for direct use. [`cross_sectional_prior_sample`](@ref) makes it. Each fit of the factor prior gets it as the keyword `fill_labels`, through [`cross_sectional_factor_moments`](@ref) or [`cross_sectional_factor_prior`](@ref). The `prior` methods of [`EmpiricalPrior`](@ref) take the keyword, and [`scenario_fill_msg`](@ref) reads it.
 
 # Fields
 
@@ -1425,7 +1425,7 @@ $(DocStringExtensions.FIELDS)
 # Related
 
   - [`scenario_fill_msg`](@ref)
-  - [`cross_sectional_diagnostic_factor_names`](@ref)
+  - [`cross_sectional_prior_sample`](@ref)
   - [`MaskedUnfittedReturn`](@ref)
 """
 @concrete struct FactorFillLabels
@@ -1434,17 +1434,13 @@ $(DocStringExtensions.FIELDS)
     """
     uf
     """
-    `lv`: `true` at each factor that the factor prior reads, one entry per factor of the reduced axis, the estimated factors first.
+    `lv`: `true` at each factor that the factor prior reads, one entry per factor, the estimated factors first.
     """
     lv
     """
-    `nf`: The name of each factor of the raw axis, which the reduced axis reads through `fcb`.
+    `nf`: The name of each factor.
     """
     nf
-    """
-    `fcb`: The Factor Family Basis that maps the raw factor axis to the reduced one, or `nothing`.
-    """
-    fcb
 end
 """
     cross_sectional_design_labels(csfm::CrossSectionalFactorModel, labels::Option{<:VecStr})

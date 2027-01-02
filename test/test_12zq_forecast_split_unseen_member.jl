@@ -49,8 +49,9 @@ member a coefficient of zero, as the factor regression does.
     rows(rd, r) = PO.port_opt_view(rd, r, :)
 
     @testset "The default factor covariance does not depend on the dropped member" begin
-        # The regime multiplier of `PortfolioTarget` reads one portfolio of the factors, so the
-        # `lambda` that reads the factor moments depended on the dropped member.
+        # The regime multiplier of `PortfolioTarget` reads one portfolio of the factors. It reads
+        # every member (#3260), so the `lambda` that reads the factor moments depends on the
+        # dropped member under no target.
         rd = split_data(; constant = true)
         ce(; kw...) = EmpiricalPrior(; me = ExpWeightedExpectedReturns(),
                                      ce = RegimeAdjustedExpWeightedCovariance(;
@@ -62,7 +63,8 @@ member a coefficient of zero, as the factor regression does.
         l = lambdas(base.pe)
         @test all(x -> isapprox(x, l[1]; rtol = 1e-8), l)
         @test l == lambdas(ce(; regime_target = MahalanobisTarget()))
-        @test maximum(lambdas(ce())) - minimum(lambdas(ce())) > 1e-3
+        p = lambdas(ce(; regime_target = PortfolioTarget()))
+        @test all(x -> isapprox(x, p[1]; rtol = 1e-8), p)
     end
 
     @testset "A member with no forecast" begin

@@ -58,6 +58,7 @@ commit = "391be5e"
 "src/01_Base/17_ReturnsSource.jl" = { lines = 60, misses = 0 }
 "src/01_Base/18_CountFraction.jl" = { lines = 17, misses = 0 }
 "src/01_Base/19_UnknownEntryRules.jl" = { lines = 6, misses = 0 }
+"src/01_Base/20_FitMemory.jl" = { lines = 21, misses = 0 }
 "src/02_Tools/01_Operators.jl" = { lines = 37, misses = 0 }
 "src/02_Tools/02_ArrayViews.jl" = { lines = 69, misses = 0 }
 "src/02_Tools/03_TypeUtilities.jl" = { lines = 30, misses = 0 }
@@ -157,7 +158,7 @@ commit = "391be5e"
 "src/05_Moments/30_RegimeAdjusted/07_EstimatedMahalanobisBias.jl" = { lines = 174, misses = 2 }
 "src/05_Moments/30_RegimeAdjusted/08_SeparatePortfolioBias.jl" = { lines = 84, misses = 0 }
 "src/05_Moments/30_RegimeAdjusted/09_MahalanobisLevelClosure.jl" = { lines = 244, misses = 0 }
-"src/05_Moments/30_RegimeAdjusted/10_RegimeRank.jl" = { lines = 62, misses = 0 }
+"src/05_Moments/30_RegimeAdjusted/10_RegimeRank.jl" = { lines = 130, misses = 0 }
 "src/05_Moments/31_HigherMomentPartialFit.jl" = { lines = 113, misses = 0 }
 "src/05_Moments/32_CrossSectionalFactorModel/01_CrossSectionalRegression_a.jl" = { lines = 262, misses = 0 }
 "src/05_Moments/32_CrossSectionalFactorModel/01_CrossSectionalRegression_b.jl" = { lines = 18, misses = 0 }
@@ -320,6 +321,7 @@ commit = "391be5e"
 "src/10_Prior/10_Base_CrossSectionalFactorPrior.jl" = { lines = 285, misses = 0 }
 "src/10_Prior/11_CrossSectionalFactorPrior_a.jl" = { lines = 192, misses = 0 }
 "src/10_Prior/11_CrossSectionalFactorPrior_b.jl" = { lines = 12, misses = 0 }
+"src/10_Prior/11_CrossSectionalFactorPrior_c.jl" = { lines = 162, misses = 0 }
 "src/10_Prior/12_PriorPartialFit_a.jl" = { lines = 263, misses = 0 }
 "src/10_Prior/12_PriorPartialFit_b.jl" = { lines = 38, misses = 0 }
 "src/10_Prior/13_PriorExpectedReturns.jl" = { lines = 33, misses = 0 }

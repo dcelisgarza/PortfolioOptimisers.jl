@@ -99,11 +99,14 @@ end
 """
     cross_sectional_unfitted(rule::AbstractUnseenMemberRule, fcb::Option{<:FactorFamilyBasis},
                              B::Arr3Num, W::MatNum) -> BitMatrix
-    cross_sectional_unfitted(ud::UnseenMemberDesignResult, W::MatNum) -> BitMatrix
+    cross_sectional_unfitted(ud::UnseenMemberDesignResult, fcb::Option{<:FactorFamilyBasis},
+                             B::Arr3Num, W::MatNum) -> BitMatrix
 
 Mark each Unfitted Factor Return of the regression of a [`CrossSectionalFactorPrior`](@ref): each pair of observation and estimated factor whose return the fit states with no data.
 
-The fit of an observation regresses on its design, changed by the Unseen Member rule, and maps the coefficients to the factor returns with the change ``\\mathbf{C}_{t}`` of [`unseen_member_design`](@ref). A coefficient reads data when its column of the design is not zero at a pair of positive weight. A factor return is unfitted when every coefficient that it reads reads no data. So a factor that no asset of the sample loads on and an Unseen Member under [`ZeroUnseenMember`](@ref) are unfitted, whatever value the solve gives them. A member that carries the zero-sum condition of an observation whose dropped member is unseen reads the other members, so it is fitted.
+The mark is on the raw factor axis, so the dropped member of a constrained Factor Family has its own column, and one mark holds for each choice of that member. An observation sees a factor when an asset of positive weight loads on it. A factor that the observation does not see is unfitted, whatever value the solve gives it. So an Unseen Member under [`ZeroUnseenMember`](@ref) is a gap alone, and the other members of its family keep their returns.
+
+[`SolvedUnseenMember`](@ref) changes no design, and it keeps an Unseen Member in the zero-sum condition of the observation. That condition states the return of the member from the returns of the other members, which read data, so the member is fitted.
 
 A factor that [`DependentColumnDrop`](@ref) dropped as a combination of other factors is fitted too. Its return of zero and the returns of the other factors are one solution of the fit, and the fitted returns need them together. The covariance of the fitted returns reads the zero as an observation. A gap in its place makes that covariance depend on the dropped factor.
 
@@ -111,23 +114,25 @@ A factor that [`DependentColumnDrop`](@ref) dropped as a combination of other fa
 
 ```math
 \\begin{align}
-s_{tj} &= \\mathbb{1}\\left[\\exists\\, i : w_{ti} > 0,\\ \\tilde{B}_{tij} \\neq 0\\right]\\,, \\\\
-u_{tk} &= \\prod_{j : C_{t,kj} \\neq 0} \\left(1 - s_{tj}\\right)\\,.
+s_{tk} &= \\mathbb{1}\\left[\\exists\\, i : w_{ti} > 0,\\ B_{tik} \\neq 0\\right]\\,, \\\\
+u_{tk} &= \\left(1 - s_{tk}\\right) \\left(1 - \\mathbb{1}\\left[c_{t}(k) \\neq 0,\\ \\mathbf{C}_{t} = \\mathbf{I}\\right]\\right)\\,.
 \\end{align}
 ```
 
 Where:
 
-  - ``\\tilde{B}_{tij}``: Exposure of asset ``i`` to column ``j`` of the changed design of observation ``t``.
+  - ``B_{tik}``: Raw exposure of asset ``i`` to factor ``k`` at observation ``t``.
   - ``w_{ti}``: Regression weight of asset ``i`` at observation ``t``.
-  - ``\\mathbf{C}_{t}``: The change of observation ``t``, the identity when the design has none.
+  - ``s_{tk}``: Whether observation ``t`` sees factor ``k``.
+  - $(math_dict[:c_tj_fcb]) It is zero for a factor outside every constrained family.
+  - ``\\mathbf{C}_{t}``: The change of the design of observation ``t`` under the Unseen Member rule, the identity when the rule makes none.
   - ``u_{tk}``: The mark of factor ``k`` at observation ``t``.
 
 # Algorithm
 
  1. The method with a rule reduces `B` through `fcb` with [`reduce_exposures`](@ref), and changes the design with [`unseen_member_design`](@ref) under `rule`, giving `ud`. The batch fit holds `ud` already, and calls the method over it.
- 2. For each observation, mark each column of `ud.Z` that is not zero at a pair of positive weight in `W`.
- 3. Read the change of the observation with [`unseen_member_change_at`](@ref). Without one, mark each factor whose own column has no data. With one, mark each factor whose row of the change reads only columns with no data.
+ 2. For each observation, mark each factor of `B` with no nonzero exposure at a pair of positive weight in `W`.
+ 3. At an observation that the rule did not change, take the mark off each member that the zero-sum condition weighs, with [`zero_sum_weights`](@ref).
 
 # Arguments
 
@@ -139,7 +144,7 @@ Where:
 
 # Returns
 
-  - `uf::BitMatrix`: The mark, `observations × reduced factors`.
+  - `uf::BitMatrix`: The mark, `observations × raw factors`.
 
 # Related
 
@@ -147,28 +152,24 @@ Where:
   - [`unfitted_factor_returns`](@ref)
   - [`UnseenMemberDesignResult`](@ref)
   - [`unseen_member_design`](@ref)
+  - [`cross_sectional_prior_sample`](@ref)
 """
 function cross_sectional_unfitted(rule::AbstractUnseenMemberRule,
                                   fcb::Option{<:FactorFamilyBasis}, B::Arr3Num,
                                   W::MatNum)::BitMatrix
     ud = unseen_member_design(rule, fcb, B, reduce_exposures(fcb, B), W)
-    return cross_sectional_unfitted(ud, W)
+    return cross_sectional_unfitted(ud, fcb, B, W)
 end
-function cross_sectional_unfitted(ud::UnseenMemberDesignResult, W::MatNum)::BitMatrix
-    B = ud.Z
+function cross_sectional_unfitted(ud::UnseenMemberDesignResult,
+                                  fcb::Option{<:FactorFamilyBasis}, B::Arr3Num,
+                                  W::MatNum)::BitMatrix
+    c = zero_sum_weights(fcb)
     uf = falses(size(B, 3), size(B, 2))
-    s = falses(size(B, 2))
     for t in axes(B, 3)
-        for j in axes(B, 2)
-            s[j] = any(i -> W[t, i] > zero(eltype(W)) && !iszero(B[i, j, t]), axes(B, 1))
-        end
-        Pt = unseen_member_change_at(ud.P, t)
+        stated = !isnothing(c) && isnothing(unseen_member_change_at(ud.P, t))
         for k in axes(B, 2)
-            uf[t, k] = if isnothing(Pt)
-                !s[k]
-            else
-                all(j -> iszero(Pt[k, j]) || !s[j], axes(Pt, 2))
-            end
+            seen = any(i -> W[t, i] > zero(eltype(W)) && !iszero(B[i, k, t]), axes(B, 1))
+            uf[t, k] = !seen && !(stated && !iszero(c[t, k]))
         end
     end
     return uf
@@ -234,100 +235,6 @@ function cross_sectional_lookback(pe::CrossSectionalFactorPrior, L::Option{<:Int
                                   f::Function)::Option{<:Integer}
     lr = isnothing(pe.rfe) ? 1 : f(pe.rfe)
     return isnothing(L) || isnothing(lr) ? nothing : max(L + pe.lag, lr)
-end
-"""
-$(DocStringExtensions.TYPEDSIGNATURES)
-
-Fit the factor prior of a Cross-Sectional Factor Prior on the factors that are not empty, and give every Empty Factor a zero mean and a zero variance.
-
-An Empty Factor has a return of zero at every fitted observation, from [`cross_sectional_live_regression`](@ref). A covariance estimator that turns the covariance into a correlation divides by the zero volatility of such a factor, and gives `NaN`. So the function fits `pe` and processes the covariance with `f_mp` on the other factors only. It then puts the answer on the whole factor axis, with a zero return in every scenario, a zero mean, and a zero row and column of the covariance at each Empty Factor. When no factor is empty, the moments are those that `pe` states over `f`.
-
-The method over `pr` takes the factor prior already fitted on the factors that are not empty. The carry fold of a [`CrossSectionalFactorPrior`](@ref) reads its folded factor prior out and gives the result to it, so both routes process and expand the moments with one code.
-
-# Algorithm
-
- 1. Take the columns of `f` at `lv`, giving `fl`. When every factor is in `lv`, `fl` is `f`.
- 2. Fit `pe` on `fl` with `fill_labels`, giving `pr`. The method over `pr` starts at step 1 and then goes to step 3.
- 3. Process the covariance of `pr` in place with `f_mp`, over `fl`, with [`matrix_processing_block!`](@ref). So `pe` and `f_mp` read one sample, and a step of `f_mp` that reads the values of `fl` reads a gap of it as a gap. The denoising step reads the count of the covariance of `pr` from [`moment_observation_count`](@ref), and not the number of rows of `fl`. A factor prior with a warm-up can state `NaN` for one factor and finite moments for the others, so the processing reads the block of the finite variances, and every entry outside it keeps its `NaN`. A covariance with no finite variance has no block, and is not processed.
- 4. When every factor is in `lv`, return the scenarios, the mean and the covariance of `pr`. Otherwise, write them into the columns at `lv` of a zero scenario matrix `X`, the entries at `lv` of a zero mean `mu`, and the block at `lv` of a zero covariance `sigma`.
- 5. Divide the scenario weights of `pr` by their sum with [`cross_sectional_scenario_weights`](@ref).
-
-# Arguments
-
-  - `pe`: The factor prior estimator.
-  - `pr`: The factor prior that `pe` states over the columns of `f` at `lv`.
-  - `f_mp`: Matrix processing estimator of the factor covariance.
-  - `f`: The factor returns that `pe` and `f_mp` read, `observations × factors`. A caller passes the factor returns of the regression with the gaps of [`unfitted_factor_returns`](@ref).
-  - `lv`: `true` at each factor that is not empty.
-  - $(arg_dict[:strict]) It is forwarded to `pe`.
-  - `fill_labels`: The names of the factors, which a notice of the fill of `pe` names, see [`FactorFillLabels`](@ref), or `nothing`. It is forwarded to `pe`.
-  - `kwargs...`: Additional keyword arguments passed to `matrix_processing!`.
-
-# Validation
-
-  - `lv` has one entry per column of `f`. Raises a `DimensionMismatch`.
-  - The covariance of `pr` is a new matrix, because step 3 processes it in place.
-  - The rules of [`matrix_processing_block!`](@ref) and [`cross_sectional_scenario_weights`](@ref).
-
-# Returns
-
-  - `fm::FactorPriorMoments`: The factor return scenarios `X`, the expected factor returns `mu` and the processed factor covariance `sigma` of `pr` on the whole factor axis; the scenario weights `w` of `pr` divided by their sum, or `nothing`; the effective number of scenarios `ens`, the effective counts of the moments `eoc`, the Kullback-Leibler divergence `kld`, the original weights `ow` and the `horizon` of `pr`; and the cache `pc` of an opinion pool. A mean that `pr` does not state is `NaN`, and so are the row and the column of a factor that the factor prior states no variance for.
-
-# Related
-
-  - [`FactorPriorMoments`](@ref)
-  - [`cross_sectional_live_regression`](@ref)
-  - [`cross_sectional_lift`](@ref)
-  - [`CrossSectionalFactorPrior`](@ref)
-"""
-function cross_sectional_factor_moments(pe::AbstractLowOrderPriorEstimator_Asset_AssetFactor,
-                                        f_mp::AbstractMatrixProcessingEstimator, f::MatNum,
-                                        lv::AbstractVector{Bool}; strict::Bool = false,
-                                        cache_reg::Bool = false,
-                                        fill_labels::Option{<:FactorFillLabels} = nothing,
-                                        kwargs...)
-    @argcheck(length(lv) == size(f, 2),
-              DimensionMismatch("lv ($(length(lv))) must have one entry per column of f ($(size(f, 2)))"))
-    return cross_sectional_factor_moments(prior(pe, all(lv) ? f : f[:, lv]; strict = strict,
-                                                cache_reg = cache_reg,
-                                                fill_labels = fill_labels), f_mp, f, lv;
-                                          kwargs...)
-end
-function cross_sectional_factor_moments(pr::LowOrderPrior,
-                                        f_mp::AbstractMatrixProcessingEstimator, f::MatNum,
-                                        lv::AbstractVector{Bool}; kwargs...)
-    @argcheck(length(lv) == size(f, 2),
-              DimensionMismatch("lv ($(length(lv))) must have one entry per column of f ($(size(f, 2)))"))
-    live = all(lv)
-    fl = live ? f : f[:, lv]
-    # A factor with no variance has no row to process, so the processing reads the block of
-    # the finite variances, and the `NaN` frame around it stays as it is. With no finite
-    # variance there is no block, and the assembly refuses the fit by name (#1510).
-    if any(isfinite, LinearAlgebra.diag(pr.sigma))
-        for s in filter(!isnothing, (pr.sigma, pr.one_period_sigma))
-            matrix_processing_block!(f_mp, s, fl, moment_observation_count(pr, 2);
-                                     kwargs...)
-        end
-    end
-    one_period_sigma = pr.one_period_sigma
-    if live
-        X, mu, sigma = pr.X, pr.mu, pr.sigma
-    else
-        K = length(lv)
-        X = zeros(eltype(pr.X), size(pr.X, 1), K)
-        X[:, lv] = pr.X
-        mu = zeros(eltype(pr.mu), K)
-        mu[lv] = pr.mu
-        sigma = zeros(eltype(pr.sigma), K, K)
-        sigma[lv, lv] = pr.sigma
-        if !isnothing(one_period_sigma)
-            one_period_sigma = zeros(eltype(pr.one_period_sigma), K, K)
-            one_period_sigma[lv, lv] = pr.one_period_sigma
-        end
-    end
-    return FactorPriorMoments(X, mu, sigma, cross_sectional_scenario_weights(pr.w), pr.ens,
-                              pr.eoc, pr.kld, pr.ow, opinion_pooling_cache(pr), pr.horizon,
-                              one_period_sigma)
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

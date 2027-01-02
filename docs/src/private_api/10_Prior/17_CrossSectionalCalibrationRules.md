@@ -29,5 +29,5 @@ PortfolioOptimisers.carry_growing_parts
 PortfolioOptimisers.assert_systematic_repair
 PortfolioOptimisers.carry_growing_part
 PortfolioOptimisers.carry_forecast_parts
-PortfolioOptimisers.carry_choice_parts
+PortfolioOptimisers.carry_family_parts
 ```

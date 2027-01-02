@@ -57,6 +57,14 @@ function Statistics.cov(ce::CountedColumnCovariance, X::PortfolioOptimisers.MatN
     return cov(Covariance(), X; kwargs...)
 end
 
+# An estimator of another package, which returns the covariance matrix it holds.
+struct ForeignCovariance{T} <: StatsBase.CovarianceEstimator
+    sigma::T
+end
+function Statistics.cov(ce::ForeignCovariance, ::AbstractMatrix; kwargs...)
+    return copy(ce.sigma)
+end
+
 # A value whose plain and weighted means miss it, over every count and weight of `cases`.
 function rounding_constant(T::Integer, ws...)
     return first(c
@@ -777,4 +785,17 @@ end
         @test CCM.matched_rows(sel, zeros(0, 0), [flat, ramp], ramp) == [2]
         @test isempty(CCM.matched_rows(sel, zeros(0, 0), [flat, ramp], flat))
     end
+end
+
+@testset "The correlation of an estimator of another package marks a variance of zero" begin
+    # `StatsBase` gives the constant asset a one on the diagonal and `NaN` beside it.
+    S = [4.0 1.0 0.0; 1.0 9.0 0.0; 0.0 0.0 0.0] .* 1e-4
+    X = randn(StableRNG(3289), 20, 3)
+    rho = cor(GeneralCovariance(; ce = ForeignCovariance(S)), X)
+    @test all(isnan, rho[3, :]) && all(isnan, rho[:, 3])
+    @test rho[1:2, 1:2] ≈ [1 1/6; 1/6 1]
+    # With no constant asset the matrix stays as the estimator gives it.
+    P = S + Diagonal([0, 0, 1e-4])
+    @test cor(GeneralCovariance(; ce = ForeignCovariance(P)), X) ==
+          cor(ForeignCovariance(P), X)
 end

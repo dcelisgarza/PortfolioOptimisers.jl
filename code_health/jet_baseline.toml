@@ -65,6 +65,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/01_Base/17_ReturnsSource.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/18_CountFraction.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/19_UnknownEntryRules.jl" = { raw = 0, reviewed = 0 }
+"src/01_Base/20_FitMemory.jl" = { raw = 0, reviewed = 0 }
 "src/02_Tools/01_Operators.jl" = { raw = 0, reviewed = 0 }
 "src/02_Tools/02_ArrayViews.jl" = { raw = 0, reviewed = 0 }
 "src/02_Tools/03_TypeUtilities.jl" = { raw = 0, reviewed = 0 }
@@ -327,6 +328,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/10_Prior/10_Base_CrossSectionalFactorPrior.jl" = { raw = 0, reviewed = 0 }
 "src/10_Prior/11_CrossSectionalFactorPrior_a.jl" = { raw = 0, reviewed = 0 }
 "src/10_Prior/11_CrossSectionalFactorPrior_b.jl" = { raw = 0, reviewed = 0 }
+"src/10_Prior/11_CrossSectionalFactorPrior_c.jl" = { raw = 0, reviewed = 0 }
 "src/10_Prior/12_PriorPartialFit_a.jl" = { raw = 0, reviewed = 0 }
 "src/10_Prior/12_PriorPartialFit_b.jl" = { raw = 0, reviewed = 0 }
 "src/10_Prior/13_PriorExpectedReturns.jl" = { raw = 0, reviewed = 0 }
@@ -602,6 +604,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/01_Base/17_ReturnsSource.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/18_CountFraction.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/19_UnknownEntryRules.jl" = { raw = 0, reviewed = 0 }
+"src/01_Base/20_FitMemory.jl" = { raw = 0, reviewed = 0 }
 "src/02_Tools/01_Operators.jl" = { raw = 0, reviewed = 0 }
 "src/02_Tools/02_ArrayViews.jl" = { raw = 0, reviewed = 0 }
 "src/02_Tools/03_TypeUtilities.jl" = { raw = 0, reviewed = 0 }
@@ -864,6 +867,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/10_Prior/10_Base_CrossSectionalFactorPrior.jl" = { raw = 0, reviewed = 0 }
 "src/10_Prior/11_CrossSectionalFactorPrior_a.jl" = { raw = 0, reviewed = 0 }
 "src/10_Prior/11_CrossSectionalFactorPrior_b.jl" = { raw = 0, reviewed = 0 }
+"src/10_Prior/11_CrossSectionalFactorPrior_c.jl" = { raw = 0, reviewed = 0 }
 "src/10_Prior/12_PriorPartialFit_a.jl" = { raw = 0, reviewed = 0 }
 "src/10_Prior/12_PriorPartialFit_b.jl" = { raw = 0, reviewed = 0 }
 "src/10_Prior/13_PriorExpectedReturns.jl" = { raw = 0, reviewed = 0 }
@@ -1139,6 +1143,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/01_Base/17_ReturnsSource.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/18_CountFraction.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/19_UnknownEntryRules.jl" = { raw = 0, reviewed = 0 }
+"src/01_Base/20_FitMemory.jl" = { raw = 0, reviewed = 0 }
 "src/02_Tools/01_Operators.jl" = { raw = 0, reviewed = 0 }
 "src/02_Tools/02_ArrayViews.jl" = { raw = 0, reviewed = 0 }
 "src/02_Tools/03_TypeUtilities.jl" = { raw = 0, reviewed = 0 }
@@ -1401,6 +1406,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/10_Prior/10_Base_CrossSectionalFactorPrior.jl" = { raw = 0, reviewed = 0 }
 "src/10_Prior/11_CrossSectionalFactorPrior_a.jl" = { raw = 0, reviewed = 0 }
 "src/10_Prior/11_CrossSectionalFactorPrior_b.jl" = { raw = 0, reviewed = 0 }
+"src/10_Prior/11_CrossSectionalFactorPrior_c.jl" = { raw = 0, reviewed = 0 }
 "src/10_Prior/12_PriorPartialFit_a.jl" = { raw = 0, reviewed = 0 }
 "src/10_Prior/12_PriorPartialFit_b.jl" = { raw = 0, reviewed = 0 }
 "src/10_Prior/13_PriorExpectedReturns.jl" = { raw = 0, reviewed = 0 }
@@ -1676,6 +1682,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/01_Base/17_ReturnsSource.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/18_CountFraction.jl" = { raw = 0, reviewed = 0 }
 "src/01_Base/19_UnknownEntryRules.jl" = { raw = 0, reviewed = 0 }
+"src/01_Base/20_FitMemory.jl" = { raw = 0, reviewed = 0 }
 "src/02_Tools/01_Operators.jl" = { raw = 0, reviewed = 0 }
 "src/02_Tools/02_ArrayViews.jl" = { raw = 0, reviewed = 0 }
 "src/02_Tools/03_TypeUtilities.jl" = { raw = 0, reviewed = 0 }
@@ -1938,6 +1945,7 @@ load_set = ["CovarianceEstimation", "GraphRecipes", "StatsPlots"]
 "src/10_Prior/10_Base_CrossSectionalFactorPrior.jl" = { raw = 0, reviewed = 0 }
 "src/10_Prior/11_CrossSectionalFactorPrior_a.jl" = { raw = 0, reviewed = 0 }
 "src/10_Prior/11_CrossSectionalFactorPrior_b.jl" = { raw = 0, reviewed = 0 }
+"src/10_Prior/11_CrossSectionalFactorPrior_c.jl" = { raw = 0, reviewed = 0 }
 "src/10_Prior/12_PriorPartialFit_a.jl" = { raw = 0, reviewed = 0 }
 "src/10_Prior/12_PriorPartialFit_b.jl" = { raw = 0, reviewed = 0 }
 "src/10_Prior/13_PriorExpectedReturns.jl" = { raw = 0, reviewed = 0 }

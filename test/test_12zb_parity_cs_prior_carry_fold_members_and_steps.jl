@@ -180,12 +180,12 @@ end
         # is a round-off zero on both sides, measured maxrel 1.9 and maxabs 1.5e-16. The floor
         # is at most 6e-14 of the largest factor return, and every other cell measured maxrel
         # 5.7e-13.
-        function check(out, unit_case, src)
+        function check(out, unit_case, src; fpe = GRID_PE, first::Integer = 1)
             load(o) = parity_load("CrossSectionalFactorPrior", unit_case, "$(src)$(o)")
             mu, S, F = load("Mu"), load("Sigma"), load("FactorReturns")
             r0 = 0
             for k in 1:3
-                pr = out[k].pr
+                pr = oracle_moments(fpe, out[k].pr; first = first)
                 n = edges[k + 1] - 1
                 @test parity_compare(pr.mu, mu[k, :]; name = "$(unit_case) mu $(k)").ok
                 @test parity_compare(pr.sigma, S[((k - 1) * N + 1):(k * N), :];
@@ -230,14 +230,31 @@ end
                                                                                  min_obs = 5,
                                                                                  centring = PreCentred()),
                                                       window = 60, rule = SeedWindow()))
+        # The first fit has 89 factor returns, so its window starts at the one at 30. The same
+        # estimator with no window then reads each return from that one on.
+        whole = EmpiricalPrior(; me = seed.me.me, ce = seed.ce.ce)
         ss = pinned((; style..., pe = seed))
-        check(ss, "CarrySeedStyle", "Fold")
-        check(pinned((; industry..., pe = seed)), "CarrySeedIndustry", "Fold")
+        check(ss, "CarrySeedStyle", "Fold"; fpe = whole, first = 30)
+        check(pinned((; industry..., pe = seed)), "CarrySeedIndustry", "Fold"; fpe = whole,
+              first = 30)
+        # The prior itself reads the same rows, on the condition of the latest one (#3260).
+        for k in 1:3
+            rr = ss[k].pr.rr
+            cs = po.latest_cross_section(rr.fcb, rr.M, view(rr.bw, size(rr.bw, 1), :))
+            s = po.cross_sectional_prior_sample(ss[k].pe.ufmask, rr.csr.uf, rr.fr,
+                                                trues(size(rr.csr.uf, 2)), rr.nf, cs)
+            fm = po.cross_sectional_factor_moments(prior(whole, s.f[30:end, :]),
+                                                   ss[k].pe.f_mp, s)
+            f_mu, f_sigma = ss[k].pr.f_pr.mu, ss[k].pr.f_pr.sigma
+            ret = po.retained_factor_indices(rr.fcb)
+            @test f_mu[ret] ≈ fm.mu rtol = 1e-10
+            @test f_sigma[ret, ret] ≈ fm.sigma rtol = 1e-10
+        end
         # The first fit is the batch fit, and the window of the first fit alone moves the
-        # later calls with no data away from it: sigma by 19 % of its largest entry at the last step.
+        # later calls with no data away from it: sigma by 2 % of its largest entry at the last step.
         spe = CrossSectionalFactorPrior(; lambda = 1, style..., pe = seed)
         @test agrees(ss[1].pr, batch(spe, 1))
-        @test relerr(ss[3].pr.sigma, batch(spe, 3).sigma) > 0.1
+        @test relerr(ss[3].pr.sigma, batch(spe, 3).sigma) > 1e-2
     end
 
     @testset "On the online step of an optimiser" begin
@@ -250,7 +267,8 @@ end
             @test near(bo.pe, batch(pe, k))
             @test isequal(brd.X, rd.X[1:edges[k + 1], :])
         end
-        @test optimise(o).w == optimise(InverseVolatility(; pe = pe), rd).w
+        # The two fits read arrays of their own, so the last bit can differ on another machine.
+        @test optimise(o).w ≈ optimise(InverseVolatility(; pe = pe), rd).w rtol = 1e-12
         # `partial_fit` copies the state, so the earlier prior answers as it did.
         e1 = partial_fit!(pe, rows(rd, 1:90))
         p1 = prior(e1)
@@ -307,8 +325,18 @@ end
         @test st4.Ms isa SubArray && parent(st4.Ms) === parent(st2.Ms)
         @test parent(st4.csr.f) === parent(st2.csr.f) && parent(st4.vs) === parent(st2.vs)
         @test size(st2.Ms, 3) + 2 == size(st4.Ms, 3)
-        # The estimator that the last step started from reads its own rows after it. A step
-        # writes over the arrays of each earlier one, so that one refuses its use (#3086).
+        # A constrained family folds no factor prior (#3260), and each other history grows at its
+        # end. So every earlier estimator answers its own rows, and steps from them.
+        @test all(k -> agrees(prior(s[k].pe), s[k].pr), 1:4)
+        for k in 1:2
+            i = [1:e[k + 1]; 93]
+            @test agrees(prior(partial_fit!(s[k].pe, rows(rd, 93:93))),
+                         prior(pe, rows(rd, i)))
+            @test agrees(prior(s[k].pe), s[k].pr)
+        end
+        # With no constrained family, the factor prior folds. The estimator that the last step
+        # started from reads its own rows after it. A step writes over the arrays of each
+        # earlier one, so that one refuses its use (#3086).
         function rows_agree(x, b)
             return same(x.rr.csr.f, b.rr.csr.f) &&
                    same(x.rr.vs, b.rr.vs) &&
@@ -316,10 +344,12 @@ end
                    same(x.rr.rw, b.rr.rw) &&
                    x.rr.idx == b.rr.idx
         end
-        @test all(k -> rows_agree(prior(s[k].pe), s[k].pr), 3:4)
+        sf = stream(CrossSectionalFactorPrior(; lambda = 1, grid_config("Base", rd)...), rd,
+                    e)
+        @test all(k -> rows_agree(prior(sf[k].pe), sf[k].pr), 3:4)
         for k in 1:2
-            @test_throws ArgumentError prior(s[k].pe)
-            @test_throws ArgumentError partial_fit!(s[k].pe, rows(rd, 93:93))
+            @test_throws ArgumentError prior(sf[k].pe)
+            @test_throws ArgumentError partial_fit!(sf[k].pe, rows(rd, 93:93))
         end
         # A second step of the state before the last one copies its histories, so the later
         # state and the Result read out of it keep their rows.

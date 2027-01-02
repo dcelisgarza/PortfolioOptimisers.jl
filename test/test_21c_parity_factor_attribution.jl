@@ -198,6 +198,8 @@ end
                                                    unseen = SolvedUnseenMember(),
                                                    ufmask = UnmaskedUnfittedReturn(),
                                                    kw...), rd)
+    # The factor prior of the oracle reads the axis without the dropped member.
+    oracle_fit(; kw...) = oracle_moments(GRID_PE, fit(; kw...))
     load(c, o) = parity_load(FA_UNIT, replace(c, "Arr" => ""), o)
     cmp(a, b, name; kw...) = parity_compare(a, b; name = name, kw...).ok
     prb = fit()
@@ -215,7 +217,7 @@ end
         cases["PredBase"] = (fa_pack(factor_attribution(wb, prb; assets = true)), prb)
         cases["PredPpy"] = (fa_pack(factor_attribution(wc, prb; assets = true, ppy = 252)),
                             prb)
-        prf = fit(; factors = ind, families = ["industry" => nothing])
+        prf = oracle_fit(; factors = ind, families = ["industry" => nothing])
         cases["PredFam"] = (fa_pack(factor_attribution(fa_clean_weights(prf, X), prf;
                                                        assets = true)), prf)
         cases["RealBase"] = (fa_pack(factor_attribution(wb, prb, X; assets = true)), prb,
@@ -230,13 +232,14 @@ end
                                                         assets = true)), prb, Wh, reth)
         cases["SeWarmup"] = (fa_pack(factor_attribution(wc, prb, X; se = true)), prb)
         for (c, p) in (("SeFull", fit(; ve = ve1)),
-                       ("SeFam", fit(; ve = ve1, factors = ind, families = ["industry" => nothing])),
+                       ("SeFam",
+                        oracle_fit(; ve = ve1, factors = ind, families = ["industry" => nothing])),
                        ("SeFamTwo",
-                        fit(; ve = ve1,
-                            factors = [ind;
-                                       "region" =>
-                                           OneHotExposure(; field = "currency", family = "region")],
-                            families = ["industry" => nothing, "region" => nothing])),
+                        oracle_fit(; ve = ve1,
+                                   factors = [ind;
+                                              "region" => OneHotExposure(; field = "currency",
+                                                                         family = "region")],
+                                   families = ["industry" => nothing, "region" => nothing])),
                        ("SeRankDef", fit(; ve = ve1, factors = ind)),
                        ("SeCurrency", fit(; ve = ve1, factors = [base; "ccy" => CurrencyExposure()])),
                        ("SeMacro",
@@ -895,7 +898,8 @@ end
         # The oracle's shares are a printout of four digits, so each bound is half a unit of
         # the last digit. Measured maxabs 3.5e-5 at most, and 2.1e-7 on the idiosyncratic
         # share of the equal weights.
-        zp = factor_attribution(w3, pr; unknown = ZeroUnknown())
+        # The predicted shares read the factor moments on the axis without the dropped member.
+        zp = factor_attribution(w3, oracle_moments(pe.pe, pr); unknown = ZeroUnknown())
         @test zp.sys.pct_var ≈ 1.0 rtol = 1e-12
         @test parity_compare([zp.fbd.pct_var[ut]], [0.8604]; rtol = 0.0, atol = 5e-5,
                              name = "zp.fbd.pct_var[ut]").ok

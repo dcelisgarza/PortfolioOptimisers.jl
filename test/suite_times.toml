@@ -127,6 +127,7 @@ test_12zf_parity_seriation = 74
 test_12zg_carry_rule = 291
 test_12zh_unfitted_factor_returns = 269
 test_12zj_online_step_records_what_the_tree_reads = 662
+test_12zt_dropped_member_gaps = 332
 test_13_phylogeny = 285
 test_13b_feature_routing = 323
 test_13c_feature_views = 303
