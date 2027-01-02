@@ -313,6 +313,7 @@ The Carry Rule `carry` states what the carry fold does with a part that has no f
   - A `ve` that does not fold, as [`supports_partial_fit`](@ref) answers, fits every idiosyncratic return again at each step.
   - A factor prior `pe` that does not fold, as [`carry_folds`](@ref) answers, fits every factor return again at each call with no data.
   - A `ce` that does not fold, such as a [`BlockDiagonalCovariance`](@ref), estimates the idiosyncratic correlation again at each call with no data. It reads every standardised idiosyncratic return. A `ce` that folds, such as a [`ThresholdedCovariance`](@ref) of an [`ExpWeightedCovariance`](@ref), folds the rows of each step.
+  - A constrained Factor Family, as `families` states, makes each call with no data fold `pe` again over every carried factor return. Each answer reads them on the zero-sum condition of its latest observation.
 
 [`FoldOnly`](@ref) makes the constructor refuse each of these parts, and names it. A batch fit and the refit under [`Online`](@ref) ignore the rule.
 
@@ -604,7 +605,7 @@ julia> CrossSectionalFactorPrior(; factors = ["mkt" => ConstantExposure()], lag 
     """
     ex
     """
-    Choice Rule of the dropped member of each Factor Family whose member is `nothing` in `families`. Under [`BatchChoice`](@ref), the default, each fit chooses again over every observation. Under [`PinnedChoice`](@ref), the online step writes the choice of the first fit into `families` of the estimator that it returns. The two agree in a batch fit. On the carry fold, a step that moves the member under [`BatchChoice`](@ref) solves no observation of full rank again: it selects the columns of the raw factor returns that the new member keeps, for every carried observation, as [`cross_sectional_fold_move`](@ref) states. So [`FoldOnly`](@ref) refuses [`BatchChoice`](@ref) with an automatic member.
+    Choice Rule of the dropped member of each Factor Family whose member is `nothing` in `families`. Under [`BatchChoice`](@ref), the default, each fit chooses again over every observation. Under [`PinnedChoice`](@ref), the online step writes the choice of the first fit into `families` of the estimator that it returns. The two agree in a batch fit. On the carry fold, a step that moves the member under [`BatchChoice`](@ref) solves no observation of full rank again: it selects the columns of the raw factor returns that the new member keeps, for every carried observation, as [`cross_sectional_fold_move`](@ref) states. [`FoldOnly`](@ref) refuses a constrained Factor Family under each rule.
     """
     choice
     """
@@ -681,7 +682,7 @@ julia> CrossSectionalFactorPrior(; factors = ["mkt" => ConstantExposure()], lag 
         assert_forecast_history_rule(lambda, rfe, :lambda)
         assert_forecast_history_rule(c, rfe, :c)
         assert_orthogonal_forecast_fit(ofit, rfe)
-        assert_carry_rule(carry, (; factors, pe, ve, rfe, ce, choice, families))
+        assert_carry_rule(carry, (; factors, pe, ve, rfe, ce, families))
         assert_systematic_repair(srep, mp)
         assert_matrix_processing_posdef(mp)
         # `fieldtypes` is inferred for each number of fields. `map(typeof, fs)` is not, for a tuple
