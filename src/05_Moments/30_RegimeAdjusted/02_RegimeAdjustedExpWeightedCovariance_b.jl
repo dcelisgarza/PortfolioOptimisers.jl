@@ -1084,13 +1084,17 @@ estimated block that the regime method reads, where `ce.debias` is `ExactDebias(
 
 The distance reads one direction for each independent column. An exact combination of the other
 columns adds no direction. The bias factor and the regime method then read the rank of the block,
-not the count of its columns.
+not the count of its columns. After a missing return, the pairs of the block read different
+observations, so its own rank does not show a combination that each observation holds. The state
+then keeps a second moment of the returns with a zero at each gap, and the rank comes from it.
 
 # Algorithm
 
- 1. Take ``K``, the smallest count of observations among the contributing assets, and the scored
-    columns of [`regime_scored_columns`](@ref). Return `nothing` where it refuses the
-    observation. Let ``r`` be the count of those columns.
+ 1. Take ``K``, the smallest count of observations among the contributing assets. After a missing
+    return, read the directions of [`regime_gap_span`](@ref). Where it finds them, return the
+    statistic of [`regime_span_statistic`](@ref). Else take the scored columns of
+    [`regime_scored_columns`](@ref), and return `nothing` where it refuses the observation. Let
+    ``r`` be the count of those columns.
  2. Where `ce.debias` is `nothing`, the factor is one. Else read the decay of the correlation
     structure: `cor_decay` on the separate path, else `decay`. Find the factor of
     `ce.regime_method` at ``r`` with [`mahalanobis_regime_bias!`](@ref). Multiply it by the factor
@@ -1119,6 +1123,8 @@ not the count of its columns.
 
   - [`MahalanobisTarget`](@ref)
   - [`regime_scored_columns`](@ref)
+  - [`regime_gap_span`](@ref)
+  - [`regime_block_statistic`](@ref)
   - [`mahalanobis_regime_bias!`](@ref)
   - [`variance_noise_bias!`](@ref)
   - [`update_regime!`](@ref)
@@ -1128,38 +1134,23 @@ function regime_target_statistic(target::MahalanobisTarget,
                                  ce::RegimeAdjustedExpWeightedCovariance, X::VecNum,
                                  idx::AbstractVector{<:Integer})
     K = centring_terms(ce.centring, minimum(view(cache.obs_count, idx)))
+    h = (one(ce.decay) - ce.decay^cache.rows[]) / (one(ce.decay) - ce.decay)
+    span = regime_gap_span(cache.gaps, idx, h)
+    if !isnothing(span)
+        return regime_span_statistic(target, cache, ce, X[idx], idx, K, span...)
+    end
     scored = regime_scored_columns(target, cache, ce, X, idx, K)
     if isnothing(scored)
         return nothing
     end
     cols, chol = scored
+    if isnothing(chol)
+        return regime_block_statistic(target, cache, ce,
+                                      regime_covariance_block(cache, ce, cols), X[cols], K)
+    end
     r = length(cols)
-    # The separate path reads the pre-centred law at `cor_decay`.
-    decay, law = if has_separate_cor_decay(ce)
-        ce.cor_decay, PreCentred()
-    else
-        ce.decay, ce.centring
-    end
-    b = if !debiases(ce.debias)
-        one(ce.decay)
-    else
-        mahalanobis_regime_bias!(cache.bias.nodes, ce.regime_method, decay, K, r, law,
-                                 ce.debias, target.recursion) *
-        variance_noise_bias!(cache.bias, ce, K, r)
-    end
-    if !isnothing(chol)
-        return mahalanobis_distance(chol, X[cols]) / b, r
-    end
-    # The block is young while the gate under `ExactDebias()` is closed, as for the portfolio
-    # target.
-    young = !regime_bias_open(ExactDebias(), r, K)
-    C = indefinite_block(target.indefinite, regime_covariance_block(cache, ce, cols), young)
-    if isnothing(C)
-        return nothing
-    end
-    stats = regime_statistic(target, X[cols], C, cols, ce.min_val)
-
-    return isnothing(stats) ? nothing : (stats / b, r)
+    return mahalanobis_distance(chol, X[cols]) /
+           mahalanobis_row_bias(target, cache, ce, K, r), r
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1842,7 +1833,8 @@ function Base.copy(x::RegimeAdjustedCovarianceState)
                                          deepcopy(x.bias), deepcopy(x.overlap),
                                          deepcopy(x.hac), deepcopy(x.hac_variance),
                                          deepcopy(x.lag_records), Ref(x.rows[]),
-                                         isnothing(x.moment) ? nothing : copy(x.moment))
+                                         isnothing(x.moment) ? nothing : copy(x.moment),
+                                         deepcopy(x.gaps))
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)

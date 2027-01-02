@@ -230,6 +230,7 @@ unique_key_dict!(arg_dict, :arg_dict,
                  :ra_cor_state => "`cor_state`: Running exponentially weighted correlation state, or `nothing` where one decay governs both the variance and the correlation.",#
                  :ra_cor_weight => "`cor_weight`: Running total of the weights that each pair of assets holds in `cor_state`. It takes the step of `cor_state` on a unit outer product, so a pair gains weight only at an observation where both of its assets are valid. It is `nothing` where one decay governs both the variance and the correlation.",#
                  :ra_moment => "`moment`: Running exponentially weighted second moment of the deviations at `decay`, which the rank test of a [`MahalanobisTarget`](@ref) reads on the separate correlation path. It is `nothing` on the path with one decay, under every other target, and with no regime method.",#
+                 :ra_gaps => "`gaps`: The [`RegimeGapMoment`](@ref) that the rank test of a [`MahalanobisTarget`](@ref) reads after the first missing return. It is empty before that return, and `nothing` under every other target and with no regime method.",#
                  :ra_XXt => "`XXt`: Working matrix for the products of the current deviations, each one over its exact factor.",#
                  :ra_Xi => "`Xi`: Working array for the current centred returns.",#
                  # Plain exponentially weighted estimators.

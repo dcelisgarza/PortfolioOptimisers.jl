@@ -221,6 +221,384 @@ function regime_independent_columns(G::MatNum, x::VecNum, h::Number)
     return sort!(p[1:(length(x) - d)]), inside
 end
 """
+$(DocStringExtensions.TYPEDEF)
+
+The second moment of the returns that the rank test of the Mahalanobis target reads once a return is missing.
+
+A pair of the covariance ages on the observations that its two assets share. After one gap the pairs read different observations, so the block is not one second moment. An exact combination of the returns then leaves an eigenvalue of the size of the weight of the gap, and not zero. The rank test of the block misses the combination, and the statistic counts a direction that the returns do not have. The regime multiplier is then wrong.
+
+This moment reads each observation as one vector, and a gap in it as zero. It is positive semidefinite, and it keeps a combination that holds over the returns present at each observation. The members of a Factor Family under a zero-sum condition have such a combination. A member with no asset leaves the condition, and the other members keep it.
+
+This type is an implementation detail and is not intended for direct use.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Related
+
+  - [`regime_gap_row!`](@ref)
+  - [`regime_gap_step!`](@ref)
+  - [`regime_gap_span`](@ref)
+  - [`RegimeAdjustedCovarianceState`](@ref)
+"""
+@concrete struct RegimeGapMoment
+    """
+    `G`: A reference to the running exponentially weighted second moment, `assets × assets`. The matrix is empty before the first gap.
+    """
+    G
+    """
+    `row`: The returns of the current observation, with zero at a gap. It is empty before the first gap.
+    """
+    row
+end
+"""
+    regime_gap_state(method::Option{<:AbstractRegimeAdjustedMethod},
+                     target::AbstractRegimeAdjustedTarget, ::Type{T}) -> Nothing
+    regime_gap_state(method::AbstractRegimeAdjustedMethod, target::MahalanobisTarget,
+                     ::Type{T}) -> RegimeGapMoment
+
+Makes the [`RegimeGapMoment`](@ref) of a new state, which holds no number before the first gap.
+
+Only [`MahalanobisTarget`](@ref) inverts the block, so every other target keeps no moment. An estimator with no regime method keeps none either.
+
+# Arguments
+
+  - `method`: Regime-adjustment method, or `nothing`.
+  - `target`: Regime-adjustment target.
+  - `T`: Element type of the state.
+
+# Returns
+
+  - `gaps::Option{<:RegimeGapMoment}`: The empty moment, or `nothing`.
+
+# Related
+
+  - [`regime_gap_row!`](@ref)
+  - [`regime_moment_state`](@ref)
+"""
+function regime_gap_state(::Option{<:AbstractRegimeAdjustedMethod},
+                          ::AbstractRegimeAdjustedTarget, ::Type)
+    return nothing
+end
+function regime_gap_state(::AbstractRegimeAdjustedMethod, ::MahalanobisTarget,
+                          ::Type{T}) where {T}
+    return RegimeGapMoment(Ref(zeros(T, 0, 0)), zeros(T, 0))
+end
+"""
+    regime_gap_row!(::Nothing, cache::RegimeAdjustedCovarianceState, X::VecNum,
+                    valid::AbstractVector{<:Bool}) -> Nothing
+    regime_gap_row!(gaps::RegimeGapMoment, cache::RegimeAdjustedCovarianceState, X::VecNum,
+                    valid::AbstractVector{<:Bool}) -> Nothing
+
+Gives the returns of an observation to the [`RegimeGapMoment`](@ref) of a state, and starts the moment at the first observation with a missing return.
+
+Before the first gap, every pair of the state reads every observation. The state is then one second moment of the deviations, and the moment starts from a copy of it. A state with no gap starts no moment, so it pays nothing.
+
+# Algorithm
+
+ 1. Return when the moment is empty, every asset is valid, and each asset has every observation before this one.
+ 2. When the moment is empty, start it from the second moment of the separate path. On the path with one decay, start it from the covariance state.
+ 3. Write the returns of the observation into `gaps.row`, with zero at each asset that is not valid.
+
+# Arguments
+
+  - `gaps`: The moment of `cache`, modified in place, or `nothing`.
+  - `cache`: Online covariance computation cache, which counts the current observation in `rows`.
+  - `X`: Returns of the current observation.
+  - `valid`: Assets with a finite return that are active.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`RegimeGapMoment`](@ref)
+  - [`process_observation!`](@ref)
+"""
+function regime_gap_row!(::Nothing, ::RegimeAdjustedCovarianceState, ::VecNum,
+                         ::AbstractVector{<:Bool})
+    return nothing
+end
+function regime_gap_row!(gaps::RegimeGapMoment, cache::RegimeAdjustedCovarianceState,
+                         X::VecNum, valid::AbstractVector{<:Bool})
+    if isempty(gaps.row)
+        K = cache.rows[] - 1
+        if all(i -> valid[i] && cache.obs_count[i] == K, eachindex(valid))
+            return nothing
+        end
+        gaps.G[] = copy(something(cache.moment, cache.covariance))
+        resize!(gaps.row, length(valid))
+    end
+    gaps.row .= ifelse.(valid, X, zero(eltype(X)))
+    return nothing
+end
+"""
+    regime_gap_step!(::Nothing, decay::Number) -> Nothing
+    regime_gap_step!(gaps::RegimeGapMoment, decay::Number) -> Nothing
+
+Advances the [`RegimeGapMoment`](@ref) of a state by the observation that it holds. An empty moment stays empty.
+
+# Arguments
+
+  - `gaps`: The moment, modified in place, or `nothing`.
+  - `decay`: Decay factor of the state.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`regime_moment_step!`](@ref)
+  - [`regime_gap_row!`](@ref)
+"""
+function regime_gap_step!(::Nothing, ::Number)
+    return nothing
+end
+function regime_gap_step!(gaps::RegimeGapMoment, decay::Number)
+    if !isempty(gaps.row)
+        regime_moment_step!(gaps.G[], gaps.row, decay)
+    end
+    return nothing
+end
+"""
+    regime_gap_reset!(::Nothing, idx::AbstractVector{<:Bool}) -> Nothing
+    regime_gap_reset!(gaps::RegimeGapMoment, idx::AbstractVector{<:Bool}) -> Nothing
+
+Clears the entries of the [`RegimeGapMoment`](@ref) of each asset that leaves the universe. An empty moment holds none.
+
+# Arguments
+
+  - `gaps`: The moment, modified in place, or `nothing`.
+  - `idx`: `true` at each asset that leaves the universe.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`regime_moment_reset!`](@ref)
+  - [`apply_active_mask!`](@ref)
+"""
+function regime_gap_reset!(::Nothing, ::AbstractVector{<:Bool})
+    return nothing
+end
+function regime_gap_reset!(gaps::RegimeGapMoment, idx::AbstractVector{<:Bool})
+    return isempty(gaps.row) ? nothing : regime_moment_reset!(gaps.G[], idx)
+end
+"""
+    regime_gap_span(gaps::RegimeGapMoment, idx::AbstractVector{<:Integer},
+                    h::Number) -> Option{Tuple{Matrix, Bool}}
+
+Finds the directions of the scored assets after a gap, from the [`RegimeGapMoment`](@ref).
+
+On a block that is one second moment, every set of independent columns gives one distance, so [`regime_independent_columns`](@ref) can name columns. After a gap the pairs of the block read different observations, and each set of columns gives another distance. The statistic then reads the span of the returns, which has no choice of columns and does not depend on their order.
+
+The combinations come from every asset of the state, and not from the scored ones alone. An asset with a gap has a zero in the observation. A combination that the observation keeps then holds over the assets that are present. During a long suspension of one member of a Factor Family, the other members hold the condition between them at each observation. The rows before the suspension hide that direction from a test of the scored assets alone.
+
+# Algorithm
+
+ 1. Return `nothing` when the moment is empty. The block of the statistic is then one second moment, and its own rank is the rank of the returns.
+ 2. Take the assets with a second moment above zero, and factorise their block. Return `nothing` when each pivot share is above the root of [`regime_rank_tolerance`](@ref), because the returns then have full rank.
+ 3. Scale the block to a unit diagonal. Take the eigenvectors of its eigenvalues of at most that tolerance, which are the combinations of the returns.
+ 4. Keep the combinations that read no asset that is present and not scored. Return `nothing` when none reads a scored asset.
+ 5. Return `nothing` when the observation has a gap and breaks a combination: the missing return then carries the rest of it.
+ 6. Take the directions of the scored assets that are orthogonal to the combinations, in the units of the returns.
+
+# Arguments
+
+  - `gaps`: The moment. [`MahalanobisTarget`](@ref) alone calls this function, and its state always holds one.
+  - `idx`: Index of the assets that contribute to the statistic.
+  - `h`: Effective count of the observations in the moment.
+
+# Returns
+
+  - `(V, inside)::Option{<:Tuple{Matrix, Bool}}`: The directions of the returns, `assets × directions`, and whether the observation is in their span. `nothing` when the returns of the assets have full rank.
+
+# Related
+
+  - [`regime_span_statistic`](@ref)
+  - [`regime_independent_columns`](@ref)
+"""
+function regime_gap_span(gaps::RegimeGapMoment, idx::AbstractVector{<:Integer}, h::Number)
+    if isempty(gaps.row)
+        return nothing
+    end
+    g = LinearAlgebra.diag(gaps.G[])
+    J = findall(>(zero(eltype(g))), g)
+    G = view(gaps.G[], J, J)
+    tol = regime_rank_tolerance(eltype(G), length(J), h)
+    chol = LinearAlgebra.cholesky(LinearAlgebra.Hermitian(G, :L); check = false)
+    if regular_pivots(chol, G, sqrt(tol))
+        return nothing
+    end
+    si = inv.(sqrt.(g[J]))
+    mu, E = LinearAlgebra.eigen(LinearAlgebra.Hermitian(si .* G .* transpose(si), :L))
+    U = E[:, 1:count(<=(tol), mu)]
+    x = si .* view(gaps.row, J)
+    scored = J .∈ Ref(idx)
+    U *= LinearAlgebra.nullspace(U[.!scored .& .!iszero.(x), :]; atol = sqrt(tol))
+    Us = U[scored, :]
+    V = LinearAlgebra.nullspace(transpose(Us); atol = sqrt(tol))
+    if size(V, 2) == size(V, 1)
+        return nothing
+    end
+    inside = all(<=(sqrt(tol)), abs.(transpose(Us) * x[scored]))
+    return inside || all(!iszero, x) ? (si[scored] .* V, inside) : nothing
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Scores an observation in the span of the returns, after a gap.
+
+# Mathematical definition
+
+```math
+\\begin{align}
+d^{2} &= \\left(\\mathbf{V}^{\\intercal} \\boldsymbol{x}\\right)^{\\intercal} \\left(\\mathbf{V}^{\\intercal} \\mathbf{C} \\mathbf{V}\\right)^{-1} \\mathbf{V}^{\\intercal} \\boldsymbol{x}\\,.
+\\end{align}
+```
+
+Where:
+
+  - ``\\mathbf{V}``: The directions of [`regime_gap_span`](@ref), ``n \\times r``.
+  - ``\\mathbf{C}``: The covariance block of the scored assets.
+  - ``\\boldsymbol{x}``: The deviations of the observation on them.
+
+# Algorithm
+
+ 1. Where the observation is out of the span, it has a direction that no observation before it had. Return `nothing` under a debias rule, as [`regime_dependent_columns`](@ref) does.
+ 2. Return `nothing` where the target or the gate refuses the count ``r`` of the directions.
+ 3. Pass ``\\mathbf{V}^{\\intercal} \\mathbf{C} \\mathbf{V}`` and ``\\mathbf{V}^{\\intercal} \\boldsymbol{x}`` to [`regime_block_statistic`](@ref).
+
+# Arguments
+
+  - `target::MahalanobisTarget`: Mahalanobis regime-adjustment target.
+  - `cache::RegimeAdjustedCovarianceState`: Online covariance computation cache.
+  - `ce::RegimeAdjustedExpWeightedCovariance`: Covariance estimator configuration.
+  - `x::VecNum`: Current centred returns of the assets of `idx`.
+  - `idx::AbstractVector{<:Integer}`: Index of the assets that contribute to the statistic.
+  - `K::Integer`: Smallest count of observations among those assets.
+  - `V::MatNum`: The directions.
+  - `inside::Bool`: Whether the observation is in their span.
+
+# Returns
+
+  - `(stats, r)::Option{<:Tuple{Vector, Integer}}`: The statistic and its count of directions, or `nothing` where the observation takes no regime update.
+
+# Related
+
+  - [`regime_gap_span`](@ref)
+  - [`regime_target_statistic`](@ref)
+"""
+function regime_span_statistic(target::MahalanobisTarget,
+                               cache::RegimeAdjustedCovarianceState,
+                               ce::RegimeAdjustedExpWeightedCovariance, x::VecNum,
+                               idx::AbstractVector{<:Integer}, K::Integer, V::MatNum,
+                               inside::Bool)
+    C = regime_covariance_block(cache, ce, idx)
+    if !inside && !debiases(ce.debias)
+        return regime_block_statistic(target, cache, ce, C, x, K)
+    end
+    r = size(V, 2)
+    if !inside || r < min_active_assets(target) || !regime_bias_open(ce.debias, r, K)
+        return nothing
+    end
+    S = transpose(V) * C * V
+    return regime_block_statistic(target, cache, ce, (S .+ transpose(S)) ./ 2,
+                                  transpose(V) * x, K)
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Returns the Mahalanobis statistic of one observation over a block, divided by its bias.
+
+# Algorithm
+
+ 1. Pass the block through [`indefinite_block`](@ref) with the rule of `target.indefinite`. Return `nothing` where it refuses the block.
+ 2. Read the statistic with [`regime_statistic`](@ref), and divide it by [`mahalanobis_row_bias`](@ref).
+
+# Arguments
+
+  - `target::MahalanobisTarget`: Mahalanobis regime-adjustment target.
+  - `cache::RegimeAdjustedCovarianceState`: Online covariance computation cache.
+  - `ce::RegimeAdjustedExpWeightedCovariance`: Covariance estimator configuration.
+  - `C::MatNum`: The covariance block, `directions × directions`.
+  - `x::VecNum`: The deviations of the observation on the same directions.
+  - `K::Integer`: Smallest count of observations among the scored assets.
+
+# Returns
+
+  - `(stats, r)::Option{<:Tuple{Vector, Integer}}`: The statistic and its count of directions, or `nothing` where the observation takes no regime update.
+
+# Related
+
+  - [`regime_target_statistic`](@ref)
+  - [`regime_span_statistic`](@ref)
+"""
+function regime_block_statistic(target::MahalanobisTarget,
+                                cache::RegimeAdjustedCovarianceState,
+                                ce::RegimeAdjustedExpWeightedCovariance, C::MatNum,
+                                x::VecNum, K::Integer)
+    r = length(x)
+    # The block is young while the gate under `ExactDebias()` is closed, as for the portfolio
+    # target.
+    young = !regime_bias_open(ExactDebias(), r, K)
+    C = indefinite_block(target.indefinite, C, young)
+    if isnothing(C)
+        return nothing
+    end
+    stats = regime_statistic(target, x, C, Base.OneTo(r), ce.min_val)
+    return if isnothing(stats)
+        nothing
+    else
+        stats / mahalanobis_row_bias(target, cache, ce, K, r), r
+    end
+end
+"""
+$(DocStringExtensions.TYPEDSIGNATURES)
+
+Returns the bias factor of the Mahalanobis statistic over `r` directions and `K` observations.
+
+The separate path reads the pre-centred law at `cor_decay`. The factor is one where `ce.debias` is `nothing`.
+
+# Arguments
+
+  - `target::MahalanobisTarget`: Mahalanobis regime-adjustment target.
+  - `cache::RegimeAdjustedCovarianceState`: Online covariance computation cache. Its store of bias factors can grow.
+  - `ce::RegimeAdjustedExpWeightedCovariance`: Covariance estimator configuration.
+  - `K::Integer`: Smallest count of observations among the scored assets.
+  - `r::Integer`: Count of the directions of the statistic.
+
+# Returns
+
+  - `b::Number`: The bias factor.
+
+# Related
+
+  - [`mahalanobis_regime_bias!`](@ref)
+  - [`variance_noise_bias!`](@ref)
+"""
+function mahalanobis_row_bias(target::MahalanobisTarget,
+                              cache::RegimeAdjustedCovarianceState,
+                              ce::RegimeAdjustedExpWeightedCovariance, K::Integer,
+                              r::Integer)
+    if !debiases(ce.debias)
+        return one(ce.decay)
+    end
+    decay, law = if has_separate_cor_decay(ce)
+        ce.cor_decay, PreCentred()
+    else
+        ce.decay, ce.centring
+    end
+    return mahalanobis_regime_bias!(cache.bias.nodes, ce.regime_method, decay, K, r, law,
+                                    ce.debias, target.recursion) *
+           variance_noise_bias!(cache.bias, ce, K, r)
+end
+"""
 $(DocStringExtensions.TYPEDSIGNATURES)
 
 Computes the squared Mahalanobis distance of one observation from the Cholesky factor of a block.

@@ -977,6 +977,10 @@ $(DocStringExtensions.FIELDS)
     $(field_dict[:ra_moment])
     """
     moment
+    """
+    $(field_dict[:ra_gaps])
+    """
+    gaps
 end
 """
 $(DocStringExtensions.TYPEDSIGNATURES)
@@ -1589,7 +1593,7 @@ function update_regime!(cache::RegimeAdjustedCovarianceState,
                                          c.cor_weight, c.shared, c.XXt, c.Xi, c.location,
                                          c.obs_count, c.active, rs, c.n_regime_obs + 1,
                                          c.bias, c.overlap, c.hac, c.hac_variance,
-                                         c.lag_records, c.rows, c.moment)
+                                         c.lag_records, c.rows, c.moment, c.gaps)
 end
 function update_regime!(cache::RegimeAdjustedCovarianceState,
                         ::RegimeAdjustedExpWeightedCovariance{<:Any, <:Any, <:Any, <:Any,
@@ -1614,7 +1618,8 @@ state, so a later listing starts from zero.
     Find the assets with a deviation: under [`EstimatedCentring`](@ref), a valid asset with a
     valid return before; under [`PreCentred`](@ref), every valid asset.
  2. Advance the location, and store the deviations ``u_{t}`` in `cache.Xi`, with zero for an asset
-    with no deviation.
+    with no deviation. At the first missing return, start the second moment of
+    [`regime_gap_row!`](@ref).
  3. Divide each deviation by the root of its centring factor, and advance the regime state with
     [`update_regime!`](@ref).
  4. Make the outer product ``\\Delta`` of the deviations, each product divided by its exact
@@ -1626,6 +1631,7 @@ state, so a later listing starts from zero.
     Move the squares of `cache.shared` with [`shared_row_step!`](@ref) on the diagonal of
     ``\\Delta``.
     Repair the covariance state under the rule of `ce.holiday` with [`holiday_step!`](@ref).
+    On both paths, step the second moment of [`regime_gap_step!`](@ref).
  6. Where `hac_lags` is not `nothing`, step the HAC states with [`hac_covariance_step!`](@ref),
     and push the record of the lag.
  7. Advance the overlap of the locations, add one to the count of each valid asset, and apply
@@ -1667,6 +1673,7 @@ function process_observation!(cache::RegimeAdjustedCovarianceState,
     dev, _ = centring_location!(ce.centring, cache.location, cache.obs_count,
                                 ifelse.(valid, X, zero(T)), valid, ce.decay)
     cache.Xi .= ifelse.(dvalid, dev, zero(T))
+    regime_gap_row!(cache.gaps, cache, X, valid)
 
     # The statistic reads each deviation over the root of its own factor.
     Xs = similar(cache.Xi)
@@ -1693,6 +1700,7 @@ function process_observation!(cache::RegimeAdjustedCovarianceState,
         holiday_step!(ce.holiday, cache.covariance, cache.shared, dvalid, ce.decay)
         nothing
     end
+    regime_gap_step!(cache.gaps, ce.decay)
     hac_covariance_step!(cache.hac, cache, ce, inv_sigma, dvalid, f, F)
 
     centring_lag_push!(cache.lag_records, cache.obs_count, valid, cache.overlap)
@@ -1754,6 +1762,7 @@ function apply_active_mask!(cache, ce, amsk::AbstractVector{<:Bool})
             cache.cor_weight[:, newly_inactive] .= zero(T)
             regime_moment_reset!(cache.moment, newly_inactive)
         end
+        regime_gap_reset!(cache.gaps, newly_inactive)
         cache.location[newly_inactive] .= T(NaN)
         centring_reset!(cache.overlap, newly_inactive)
         hac_reset!(cache.hac, newly_inactive)
@@ -1920,7 +1929,8 @@ function regime_adjusted_covariance_pass!(f, ce::RegimeAdjustedExpWeightedCovari
                                                 OwnRowVariance(), Tf, N, N),
                                       centring_lag_records(ce.centring, ce.hac_lags,
                                                            overlap), Ref(0),
-                                      regime_moment_state(ce, Tf, N))
+                                      regime_moment_state(ce, Tf, N),
+                                      regime_gap_state(ce, Tf))
     else
         @argcheck(size(state.covariance, 1) == N,
                   DimensionMismatch("the state holds $(size(state.covariance, 1)) assets, and `X` holds $N"))
