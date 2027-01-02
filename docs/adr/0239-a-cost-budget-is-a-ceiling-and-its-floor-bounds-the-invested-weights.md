@@ -87,3 +87,32 @@ convex power is not convex, so no mixed-integer row makes its floor exact.
   arguments. `xbgt = true` gives the exact equality of v0.33 without its false charge, with a
   mixed-integer solver.
 - The migration guide names the break, and `GLOSSARY.md` defines the Cost Budget.
+
+## Amendment (2027-01-02)
+
+([#3307](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3307)). The charge read the
+trades of the assets of the fit alone. A selection step of a `Pipeline`, or the Investable Mask, can
+take a held asset out of the universe, and the model then has no variable for its sale. That sale
+needed no cash. With four assets at 0.25, a rate of 0.1 and the maximum return, two forced sales left
+`sum(w) = 0.864` when a bound of zero forced them, and 0.909 when a cut made them.
+
+- **The budget pays for the sale of a held asset that a cut takes out of the universe, when the asset
+  still trades at the last observation of the fit.** The cost is a constant, at the rates and the
+  exponent of the budget, so the same trade needs the same cash whoever makes it. A delisted asset
+  pays nothing, as with the turnover rate of a fee (ADR 0121). The maintainer ruled both parts on
+  2027-01-02.
+- The view at the cut writes the cost into the field `exit_cost` of `BudgetCosts` and
+  `BudgetMarketImpact`. `SurvivorIndex` and `InvestableIndex` name the assets that are sold, and
+  `sold_assets` reads them. `inner_index` names none, so a fit charges a sale at its outer level only.
+- `resolve_jump_optimiser` finds the assets off the mask that still trade, on the prior before the
+  reduction, and the bundle holds them in `trading`. A head reads them there, because a fit with no
+  returns data leaves it the reduced prior alone.
+- `cost_bgt_expr` holds `k * exit_cost`. The ceiling, the exact floor and the return term of a market
+  impact read that expression, so none of them can miss it.
+- `exit_cost` is a number, and its default is zero. A budget with no such sale builds the same model
+  as before.
+
+| Refused option | Why it was refused |
+| --- | --- |
+| Lower the `bgt` of the budget at the cut | The return term of a market impact reads the charge and not `bgt`, so it would miss the sale. It also lowers the floor of the invested weights. |
+| A variable for each sold asset, fixed at zero | The prior has no moments for the asset, and the cost is known before the solve. |
