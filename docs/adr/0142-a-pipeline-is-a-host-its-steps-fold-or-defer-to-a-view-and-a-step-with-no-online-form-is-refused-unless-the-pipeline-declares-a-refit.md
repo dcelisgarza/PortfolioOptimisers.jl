@@ -333,3 +333,10 @@ precomputed result is still refused there, because it holds no rows. The amendme
 that date to
 [ADR 0140](0140-a-walk-forward-declares-its-fold-fit-and-the-online-arm-threads-the-estimator-from-a-cold-start.md)
 holds the rule.
+
+## Amendment (2027-01-01, #3194)
+
+**The Pipeline holds a Fold Context for an owner that keeps no returns data too.** The decision says that it
+holds one only when a prior step owns the rows, because each optimiser host holds its own. A `PreviousWeights`
+and an `OnlinePortfolioSelection` head are the two optimisers that hold none. The amendment of the same date to
+ADR 0155 gives the rule of the read-out.

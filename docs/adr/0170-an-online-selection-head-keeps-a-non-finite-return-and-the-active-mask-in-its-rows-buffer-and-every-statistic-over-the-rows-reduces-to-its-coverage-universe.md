@@ -705,3 +705,16 @@ Rejected alternatives:
    `ParkUnpricedAsset()`, and the family takes it with no change to the field.
 3. **A schedule on the field.** The rule is a property of the user's reading of a missing price, not
    of time.
+
+## Amendment (2027-01-01, #3095)
+
+**A forecaster with too few rows for its assets gives the flat forecast.** A forecast rule refits its
+forecaster over the rows that the head holds. Before, the head counted the rows alone
+(`forecast_min_rows`), so a robust estimator, whose limit depends on the number of assets
+(`fit_rows_message`), stopped the run at its first step. Now the refit gives the flat forecast while
+`fit_rows_message` gives a cause, so the rule trades nothing on it, as with a forecast that no asset has. It is
+the answer that the head gives on its first rows already.
+
+A window of a fixed length that is full and still too short never grows. The head then logs one warning for
+each window, which names the window and the number of assets. The run goes on. An error would end a run whose
+assets can become fewer at a later step.

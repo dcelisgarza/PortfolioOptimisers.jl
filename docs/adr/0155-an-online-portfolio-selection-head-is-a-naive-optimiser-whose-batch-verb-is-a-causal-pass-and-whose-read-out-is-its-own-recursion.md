@@ -318,3 +318,34 @@ Considered and not taken:
   state that the head already has.
 - **Lift the cap of the buffer of the rules.** A rule that reads no rows would then get rows, and a
   fallback must not change the recursion.
+
+## Amendment (2027-01-01, #3194)
+
+**A head owns the rows of a Pipeline. The Pipeline keeps them.** The section *A head does not own a
+Pipeline's rows* refused the head, and the maintainer ruled on 2026-12-28
+([#3194](https://github.com/dcelisgarza/PortfolioOptimisers.jl/issues/3194)) that the Pipeline keeps the rows
+instead. Each of the two reasons of that section has an answer:
+
+1. **The head holds no carrier, so the Pipeline holds it.** The Pipeline folds each block into a Fold Context
+   of its own, as it does for a prior step. The recursion starts at the first row, so a head has no cap. A
+   `PreviousWeights` has the same need and the same answer, under the cap that its fallback declares
+   (`fold_context_cap`), so a selector before it reads the window of the fallback. Before, it took the step, and `fit(pipe)` with no data then raised. `returns_result` still has no
+   method for either.
+2. **A view of a recursion is not the recursion over those columns, so the read-out does not use one.** When
+   every asset survives the steps before the head, and no step changes the head, the read-out reads the state.
+   Otherwise `refold_recursion` runs the recursion again over the rows of the context, which is the batch fit by
+   definition. It costs one Causal Pass over the rows at each fold with a universe step. `map_recursions` finds a head
+   at each place that takes the step: the owner, its fallback, and each member of a `Blend` at any depth. The state
+   of the head is dropped before the view, so a rule whose state has no view is not refused. An optimiser that is
+   not a head keeps its state, whose view is exact, so it keeps the window that an `Online` in its prior declares.
+
+The batch step of a Pipeline drops a gap of a vector benchmark of the group before the optimiser reads the
+rows. The online step gives each part of the owner the block with the same rows dropped, and the context keeps the raw
+rows. It is the rule for a head, for a naive optimiser, for the members and the weight finaliser of a `Blend`, and for a
+fallback. A cap that a member of a `Blend` declares counts the rows with no gap.
+
+The fold loop refuses a head with a turnover fee when the walk-forward threads no Previous-Weights Source. That
+check now reads the row owner of a Pipeline too.
+
+Considered and not taken: **run the recursion again at each read-out, with no state.** A Pipeline with no
+universe step would then pay a pass over all rows at each fold for an answer that the state holds.
