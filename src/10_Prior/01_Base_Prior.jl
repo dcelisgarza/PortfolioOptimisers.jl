@@ -1595,7 +1595,7 @@ end
 
 Find the assets a portfolio holds and the Investable Mask excludes.
 
-A non-investable asset carries `NaN` in `mu` and on the diagonal of `sigma`, so it has no moment. The reduction of a portfolio that holds no such asset loses nothing. A portfolio that holds such an asset needs a report to the caller, and this function finds those assets. A weight path holds an asset when one of its rows holds it. A population holds an asset when one of its members holds it.
+A non-investable asset carries `NaN` in `mu` and on the diagonal of `sigma`, so it has no moment. The reduction of a portfolio that holds no such asset loses nothing. A portfolio that holds such an asset needs a report to the caller, and this function finds those assets. A weight path holds an asset when one of its rows holds it. A population holds an asset when one of its members holds it. [`is_holding`](@ref) is the test of one weight, so the rest that a solver leaves near zero is no holding.
 
 # Arguments
 
@@ -1608,18 +1608,21 @@ A non-investable asset carries `NaN` in `mu` and on the diagonal of `sigma`, so 
 
 # Related
 
+  - [`is_holding`](@ref)
   - [`investable_mask`](@ref)
   - [`investable_weights_view`](@ref)
   - [`attribution_investable_diagnostic`](@ref)
 """
 function held_non_investable(imsk::BitVector, w::VecNum)
-    return findall(i -> !imsk[i] && !iszero(w[i]), eachindex(imsk))
+    return findall(i -> !imsk[i] && is_holding(w[i], nothing), eachindex(imsk))
 end
 function held_non_investable(imsk::BitVector, w::VecVecNum)
-    return findall(i -> !imsk[i] && any(wi -> !iszero(wi[i]), w), eachindex(imsk))
+    return findall(i -> !imsk[i] && any(wi -> is_holding(wi[i], nothing), w),
+                   eachindex(imsk))
 end
 function held_non_investable(imsk::BitVector, W::MatNum)
-    return findall(i -> !imsk[i] && any(!iszero, view(W, :, i)), eachindex(imsk))
+    return findall(i -> !imsk[i] && any(x -> is_holding(x, nothing), view(W, :, i)),
+                   eachindex(imsk))
 end
 """
     investable_weights_view(imsk::Nothing, w)

@@ -60,7 +60,6 @@ end
             SequentialRelativisticValueatRiskViewConstraint StressCentrality"""),
         ("kwargs", "empty, because `Graphs.prim_mst` takes no keyword; the other two trees forward it",
          "PrimTree"),
-        ("kwargs", "they go to `isapprox`", "Fees FeesEstimator"),
         ("kwargs", "the keywords of the call of an inner fit", """
             GraphicalLassoSample SharedRowSample"""),
         ("val", "the one payload of a type that names it", """

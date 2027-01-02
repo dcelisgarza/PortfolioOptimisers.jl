@@ -273,6 +273,7 @@ end
                                                                     7)
         @test isnan(rgap[2])
         @test_nowarn po.report_row_gaps(rgap, [0.5, 0.0, 0.5], nothing, nx[1:3], false, 7)
+        @test_nowarn po.report_row_gaps(rgap, [0.5, 1e-7, 0.5], nothing, nx[1:3], true, 7)
         @test_nowarn po.report_row_gaps(rgap, [0.5, 0.5, 0.0], [true, false, true], nx[1:3],
                                         true, 7)
         @test_throws ArgumentError po.report_row_gaps(rgap, [0.5, 0.5, 0.0], nothing,

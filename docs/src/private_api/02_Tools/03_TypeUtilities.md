@@ -14,4 +14,6 @@ float_if_integer
 widen_if_integer
 signed_if_integer
 holding_tolerance
+is_holding
+assert_holding_tolerance
 ```

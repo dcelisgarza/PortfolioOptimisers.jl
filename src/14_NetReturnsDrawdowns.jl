@@ -426,7 +426,7 @@ end
 
 Find the Held Gaps of a window.
 
-A **Held Gap** is an `(observation, asset)` pair at which the portfolio's weight is non-zero and the asset's return is missing. It arises where the universe changes after the fit: an asset that was investable on the training window and delists inside the test window. A pair with a **zero** weight contributes nothing whatever it holds, and is never a Held Gap.
+A **Held Gap** is an `(observation, asset)` pair at which the portfolio holds the asset, by [`is_holding`](@ref), and the asset's return is missing. It arises where the universe changes after the fit: an asset that was investable on the training window and delists inside the test window. A pair with a **zero** weight contributes nothing whatever it holds, and is never a Held Gap. A solver stops near a zero weight and not on it, so a weight of at most [`holding_tolerance`](@ref) is no holding either.
 
 The weight argument's type is the picker, as it is for [`calc_net_returns`](@ref). A [`VecNum`](@ref) is one target weight vector, and it weighs every observation, so a whole column is held or none of it is. A [`MatNum`](@ref) is a weight path, and each pair is judged by the weight held through its own observation. A [`VecVecNum`](@ref) is a population, and a column is held when any member holds it.
 
@@ -445,6 +445,7 @@ The weight argument's type is the picker, as it is for [`calc_net_returns`](@ref
 
 # Related
 
+  - [`is_holding`](@ref)
   - [`filter_held_gaps`](@ref)
   - [`calc_net_returns`](@ref)
   - [`attribution_net_returns`](@ref)
@@ -452,7 +453,7 @@ The weight argument's type is the picker, as it is for [`calc_net_returns`](@ref
 function held_gap_pairs(w::VecNum, X::MatNum)
     @argcheck(length(w) == size(X, 2),
               DimensionMismatch("w must have one entry for each column of X: length(w) = $(length(w)), size(X, 2) = $(size(X, 2))"))
-    return [(t, i) for i in axes(X, 2) if !iszero(w[i])
+    return [(t, i) for i in axes(X, 2) if is_holding(w[i], nothing)
             for t in axes(X, 1) if !isfinite(X[t, i])]
 end
 function held_gap_pairs(w::VecVecNum, X::MatNum)
@@ -460,14 +461,14 @@ function held_gap_pairs(w::VecVecNum, X::MatNum)
         @argcheck(length(wi) == size(X, 2),
                   DimensionMismatch("each weight vector of w must have one entry for each column of X: length(wi) = $(length(wi)), size(X, 2) = $(size(X, 2))"))
     end
-    return [(t, i) for i in axes(X, 2) if any(!iszero(wi[i]) for wi in w)
+    return [(t, i) for i in axes(X, 2) if any(is_holding(wi[i], nothing) for wi in w)
             for t in axes(X, 1) if !isfinite(X[t, i])]
 end
 function held_gap_pairs(W::MatNum, X::MatNum)
     @argcheck(size(W) == size(X),
               DimensionMismatch("a weight path must have the size of X: size(W) = $(size(W)), size(X) = $(size(X))"))
     return [(t, i) for i in axes(X, 2)
-            for t in axes(X, 1) if !iszero(W[t, i]) && !isfinite(X[t, i])]
+            for t in axes(X, 1) if is_holding(W[t, i], nothing) && !isfinite(X[t, i])]
 end
 """
     filter_held_gaps(w::Union{VecNum, VecVecNum, MatNum}, X::MatNum, strict::Bool;
@@ -483,7 +484,7 @@ A point-in-time panel carries a `NaN` at every `(observation, asset)` pair where
 
 The window can be the `X` of a [`ReturnsResult`](@ref), or the scenarios `X` of a prior result. These two methods filter that matrix alone, and return the same data with the new matrix. A [`HighOrderPrior`](@ref) holds its scenarios in the low order prior of its field `pr`, so its method filters that prior. The original returns `o_X` of a prior keep their gaps, because the figures of a prior do not read them. [`factor_risk_contribution`](@ref) reads them, and it filters them there.
 
-A **Held Gap** takes the library's strictness policy through [`strict_diagnostic`](@ref): a warning names the pairs and the pair contributes zero, or an `ArgumentError` names them under `strict`. A zero weight at a gap is silent. Nothing is renormalised, so the missing weight sits in cash on that observation, which is the one reading that invents no trade the weights never stated.
+A **Held Gap** takes the library's strictness policy through [`strict_diagnostic`](@ref): a warning names the pairs and the pair contributes zero, or an `ArgumentError` names them under `strict`. A gap at a weight that is no holding is silent. Nothing is renormalised, so the missing weight sits in cash on that observation, which is the one reading that invents no trade the weights never stated.
 
 [`calc_net_returns`](@ref) stays the plain product. A scan there is paid at each of its call sites on every evaluation; a scan here is paid once, on a window the fold already multiplies once.
 

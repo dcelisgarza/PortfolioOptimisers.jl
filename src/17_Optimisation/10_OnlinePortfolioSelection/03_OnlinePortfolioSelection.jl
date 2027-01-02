@@ -1074,7 +1074,7 @@ $(DocStringExtensions.TYPEDSIGNATURES)
 
 Names the Held Gaps of one row of returns, and writes nothing.
 
-The function passes over a non-finite cell that the row's active mask marks inactive, because an inactive asset has no return by definition. It also passes over a non-finite cell at which the recursion's weight is zero. Every other non-finite cell is a Held Gap, and [`strict_diagnostic`](@ref) reports them all in one [`held_gap_msg`](@ref). The report is a warning by default and a refusal under `strict`. The function does not fill the row. The buffer keeps the cell as it is, and the Online Update reads it as one through [`row_relatives`](@ref).
+The function passes over a non-finite cell that the row's active mask marks inactive, because an inactive asset has no return by definition. It also passes over a non-finite cell at which the recursion holds nothing, by [`is_holding`](@ref). Every other non-finite cell is a Held Gap, and [`strict_diagnostic`](@ref) reports them all in one [`held_gap_msg`](@ref). The report is a warning by default and a refusal under `strict`. The function does not fill the row. The buffer keeps the cell as it is, and the Online Update reads it as one through [`row_relatives`](@ref).
 
 # Arguments
 
@@ -1104,7 +1104,7 @@ function report_row_gaps(r::AbstractVector, w::AbstractVector,
                          strict::Bool, obs::Integer)::Nothing
     held = Tuple{Int, Int}[]
     for i in eachindex(r)
-        if isfinite(r[i]) || (!isnothing(amsk) && !amsk[i]) || iszero(w[i])
+        if isfinite(r[i]) || (!isnothing(amsk) && !amsk[i]) || !is_holding(w[i], nothing)
             continue
         end
         push!(held, (obs, i))
