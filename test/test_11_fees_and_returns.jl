@@ -304,28 +304,37 @@ include(joinpath(@__DIR__, "parity_harness.jl"))
                               Tuple{Vector{Float64}, Vector{Float64}, Int, Fees}))
         @test isempty(methods(calc_total_asset_fees,
                               Tuple{Vector{Float64}, Vector{Float64}, Int, Fees}))
-        @test calc_fixed_fees([0.6, -0.4], 3.0, (; atol = 1e-8), .>=) == 3.0
-        @test calc_fixed_fees([0.6, -0.4], 7.0, (; atol = 1e-8), .<) == 7.0
+        @test calc_fixed_fees([0.6, -0.4], 3.0, nothing, .>=) == 3.0
+        @test calc_fixed_fees([0.6, -0.4], 7.0, nothing, .<) == 7.0
 
-        # `kwargs` decides how near zero counts as zero, and `atol` moves the boundary.
-        @test Fees(; fl = 2.0).kwargs == (; atol = 1e-8)
-        @test sum(calc_fees([1e-9, 0.5], 21, Fees(; fl = 2.0))) == 2.0
-        @test sum(calc_fees([1e-7, 0.5], 21, Fees(; fl = 2.0))) == 4.0
-        @test sum(calc_fees([1e-7, 0.5], 21, Fees(; fl = 2.0, kwargs = (; atol = 1e-6)))) ==
-              2.0
-        @test sum(calc_fees([1e-9, 0.5], 21, Fees(; fl = 2.0, kwargs = (; atol = 1e-10)))) ==
-              4.0
+        # Issue #3309: a solver stops near a zero weight and not on it. The default tolerance
+        # is that of the number type, and the field `tol` moves the boundary.
+        @test isnothing(Fees(; fl = 2.0).tol)
+        @test isnothing(FeesEstimator(; fl = 2.0).tol)
+        wdust = [0.6, 0.4, 2.4e-7, 1e-4, -3e-7, 0.0]
+        @test sum(calc_fees(wdust, 21, Fees(; fl = 2.0, fs = 3.0))) == 4.0
+        @test calc_asset_fixed_fees(wdust, 2.0, nothing, .>=) == [2, 2, 0, 0, 0, 0]
+        @test calc_asset_fixed_fees(wdust, fill(3.0, 6), nothing, .<) == zeros(6)
+        @test calc_fixed_fees(wdust, 2.0, 1e-8, .>=) == 8.0
+        @test calc_fixed_fees(wdust, 3.0, 0, .<) == 3.0
+        @test calc_fixed_fees([2e-4, 0.5], 2.0, nothing, .>=) == 4.0
+        @test calc_fixed_fees([0.05, 0.5], 2.0, 0.1, .>=) == 2.0
+        # The tolerance follows the type of each weight, and exact weights have none.
+        @test calc_fixed_fees(Float32[2e-4, 0.5], 2.0f0, nothing, .>=) == 2.0f0
+        @test calc_fixed_fees([1 // 10^6, 1 // 2], 2, nothing, .>=) == 4
+        @test_throws DomainError Fees(; fl = 2.0, tol = -1e-8)
+        @test_throws DomainError Fees(; fl = 2.0, tol = NaN)
+        @test_throws DomainError FeesEstimator(; fl = 2.0, tol = 1.0)
 
         # Issue #546: `calc_asset_fixed_fees` on a vector rate used to raise a
         # `DimensionMismatch` whenever the selected side held a near-zero weight, because
         # it wrote one entry per charged position into one slot per selected position.
-        @test calc_asset_fixed_fees([0.6, 0.0, 0.25], [2.0, 3.0, 4.0], (; atol = 1e-8),
-                                    .>=) == [2.0, 0.0, 4.0]
-        @test sum(calc_asset_fixed_fees([0.6, 0.0, 0.25], [2.0, 3.0, 4.0], (; atol = 1e-8),
-                                        .>=)) ==
-              calc_fixed_fees([0.6, 0.0, 0.25], [2.0, 3.0, 4.0], (; atol = 1e-8), .>=)
-        @test calc_asset_fixed_fees([-0.6, 0.0, -0.25], [2.0, 3.0, 4.0], (; atol = 1e-8),
-                                    .<) == [2.0, 0.0, 4.0]
+        @test calc_asset_fixed_fees([0.6, 0.0, 0.25], [2.0, 3.0, 4.0], nothing, .>=) ==
+              [2.0, 0.0, 4.0]
+        @test sum(calc_asset_fixed_fees([0.6, 0.0, 0.25], [2.0, 3.0, 4.0], nothing, .>=)) ==
+              calc_fixed_fees([0.6, 0.0, 0.25], [2.0, 3.0, 4.0], nothing, .>=)
+        @test calc_asset_fixed_fees([-0.6, 0.0, -0.25], [2.0, 3.0, 4.0], nothing, .<) ==
+              [2.0, 0.0, 4.0]
 
         # The turnover term, against the two expressions computed by hand.
         tnc = Turnover(; w = tns.w, val = fill(0.02, 4))
@@ -345,10 +354,10 @@ include(joinpath(@__DIR__, "parity_harness.jl"))
         w32 = Float32[0.6, -0.4]
         @test typeof(calc_fees(w32, nothing, .>=)) === Float32
         @test typeof(calc_fees(w32, nothing)) === Float32
-        @test typeof(calc_fixed_fees(w32, nothing, (; atol = 1e-8), .>=)) === Float32
+        @test typeof(calc_fixed_fees(w32, nothing, nothing, .>=)) === Float32
         @test eltype(calc_asset_fees(w32, nothing, .>=)) === Float32
         @test eltype(calc_asset_fees(w32, nothing)) === Float32
-        @test eltype(calc_asset_fixed_fees(w32, nothing, (; atol = 1e-8), .>=)) === Float32
+        @test eltype(calc_asset_fixed_fees(w32, nothing, nothing, .>=)) === Float32
 
         # Each default fills its own field and never a neighbour's.
         fsets = UniverseSets(; dict = Dict("nx" => ["A", "B", "C"]))
@@ -369,12 +378,12 @@ include(joinpath(@__DIR__, "parity_harness.jl"))
         @test fr2.tn.val == [0.05, 0.05, 0.3]
         @test fr2.tn.w == [0.2, 0.3, 0.5]
 
-        # Issue #546: `fees_constraints` used to drop the estimator's `kwargs`, so the
-        # `atol` a caller set never reached the fixed-fee boundary.
-        festk = FeesEstimator(; fl = Dict("A" => 2.0), dfl = 2.0, kwargs = (; atol = 1e-4))
-        @test fees_constraints(festk, fsets).kwargs === festk.kwargs
-        @test sum(calc_fees([1e-5, 0.5, 0.5], 21, fees_constraints(festk, fsets))) == 4.0
-        @test sum(calc_fees([1e-5, 0.5, 0.5], 21,
+        # Issue #546: `fees_constraints` used to drop the estimator's tolerance, so the
+        # value a caller set never reached the fixed-fee boundary.
+        festk = FeesEstimator(; fl = Dict("A" => 2.0), dfl = 2.0, tol = 1e-3)
+        @test fees_constraints(festk, fsets).tol === festk.tol
+        @test sum(calc_fees([5e-4, 0.5, 0.5], 21, fees_constraints(festk, fsets))) == 4.0
+        @test sum(calc_fees([5e-4, 0.5, 0.5], 21,
                             fees_constraints(FeesEstimator(; fl = Dict("A" => 2.0),
                                                            dfl = 2.0), fsets))) == 6.0
 
@@ -425,8 +434,8 @@ include(joinpath(@__DIR__, "parity_harness.jl"))
                        calc_fees(wf, fee0.l, .>=) - calc_fees(wf, fee0.s, .<) +
                        calc_fees(wf, tnf))
         @test isapprox(oneoff,
-                       calc_fixed_fees(wf, fee0.fl, fee0.kwargs, .>=) +
-                       calc_fixed_fees(wf, fee0.fs, fee0.kwargs, .<))
+                       calc_fixed_fees(wf, fee0.fl, fee0.tol, .>=) +
+                       calc_fixed_fees(wf, fee0.fs, fee0.tol, .<))
 
         # A `nothing` clock reports the two halves apart, whatever count it is handed.
         @test all(isapprox.(calc_fees(wf, 3, fee0), (periodic, oneoff)))
@@ -569,7 +578,7 @@ include(joinpath(@__DIR__, "parity_harness.jl"))
         @test ov.s == feeA.s
         @test ov.fl == feeA.fl
         @test ov.fs == feeA.fs
-        @test ov.kwargs == feeA.kwargs
+        @test ov.tol == feeA.tol
         # The override charges the fee the report states, and leaves the fee it was
         # given untouched.
         @test calc_net_returns(wf2, Xf2, ov) == calc_net_returns(wf2, Xf2, fee0)

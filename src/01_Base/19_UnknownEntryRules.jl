@@ -147,6 +147,24 @@ A portfolio that holds a Leverage-One Pair has an exact total and an unknown spl
 
 In a union of graphs, it is the default rule of [`GraphUnion`](@ref) and [`graph_union`](@ref). The union is in force at a row only when every part has a graph in force there. So the keys of a union series start at the latest first key of its parts, and a row before that key comes before the first key of the union. At a later key, the union is `nothing` when any part has `nothing` in force.
 
+A solver stops near a zero weight and not on it, so the attribution asks [`is_holding`](@ref) which assets the portfolio holds. An unknown entry of an asset that it does not hold reads as zero. A union of graphs does not read `tol`.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    EntrywiseUnknown(;
+        tol::Option{<:Number} = nothing
+    ) -> EntrywiseUnknown
+
+Keywords correspond to the struct's fields.
+
+## Validation
+
+  - `0 <= tol < 1` when `tol` is not `nothing`, else a `DomainError`.
+
 # Related
 
   - [`AbstractUnknownEntryRule`](@ref)
@@ -154,8 +172,21 @@ In a union of graphs, it is the default rule of [`GraphUnion`](@ref) and [`graph
   - [`KindwiseUnknown`](@ref)
   - [`factor_attribution`](@ref)
   - [`GraphUnion`](@ref)
+  - [`is_holding`](@ref)
 """
-struct EntrywiseUnknown <: AbstractUnknownEntryRule end
+@concrete struct EntrywiseUnknown <: AbstractUnknownEntryRule
+    """
+    $(field_dict[:tol_hold])
+    """
+    tol
+    function EntrywiseUnknown(tol::Option{<:Number})::EntrywiseUnknown
+        assert_holding_tolerance(tol)
+        return new{typeof(tol)}(tol)
+    end
+end
+function EntrywiseUnknown(; tol::Option{<:Number} = nothing)::EntrywiseUnknown
+    return EntrywiseUnknown(tol)
+end
 """
 $(DocStringExtensions.TYPEDEF)
 

@@ -459,11 +459,13 @@ signed_if_integer(x::Number) = x
     holding_tolerance(::Type{T}) where {T} -> T
     holding_tolerance(::Type{T}) where {T <: Union{Integer, Rational}} -> T
 
-Return the largest weight of type `T` that is no holding, as a share of the gross weight of the book.
+Return the largest weight of type `T` that is no holding.
 
 A solver stops near a zero weight and not on it. An interior-point solver stops when the product of each weight and its reduced cost is about the gap ``\\mu``. An asset that is near to its entry in the book has a reduced cost as small as its weight. It thus keeps a weight of about ``\\sqrt{\\mu}``.
 
-The tolerance of the solver gives ``\\mu``, and the number type of the model does not. A usual tolerance is ``10^{-8}``, which is about ``\\sqrt{\\epsilon}`` of a `Float64`. A type with a coarser epsilon cannot reach that gap, and its own epsilon takes the place. The share does not grow with the number of assets. A solver with a looser tolerance leaves more, and this function does not see the solver.
+The tolerance of the solver gives ``\\mu``, and the number type of the model does not. A usual tolerance is ``10^{-8}``, which is about ``\\sqrt{\\epsilon}`` of a `Float64`. A type with a coarser epsilon cannot reach that gap, and its own epsilon takes the place. The value does not grow with the number of assets. A solver with a looser tolerance leaves more, and this function does not see the solver.
+
+The weights are shares of a capital of one. [`PreviousWeights`](@ref) asks about the whole book and compares the value with a share of the gross weight. [`is_holding`](@ref) asks about one asset and compares it with the weight.
 
 # Algorithm
 
@@ -476,7 +478,7 @@ The tolerance of the solver gives ``\\mu``, and the number type of the model doe
 
 # Returns
 
-  - `tol::T`: The share, a non-negative value of type `T`.
+  - `tol::T`: The largest weight, a non-negative value of type `T`.
 
 # Examples
 
@@ -493,12 +495,87 @@ julia> PortfolioOptimisers.holding_tolerance(Rational{Int})
 
 # Related
 
+  - [`is_holding`](@ref)
   - [`PreviousWeights`](@ref)
   - [`lost_holdings`](@ref)
   - [`weights_bound_tolerance`](@ref)
 """
 holding_tolerance(::Type{T}) where {T} = sqrt(max(eps(T), convert(T, sqrt(eps(Float64)))))
 holding_tolerance(::Type{T}) where {T <: Union{Integer, Rational}} = zero(T)
+"""
+    is_holding(w::Number, tol::Nothing) -> Bool
+    is_holding(w::Number, tol::Number) -> Bool
+
+Whether the weight `w` of an asset is a holding, or a rest that the solver left near zero.
+
+Three parts of the library ask this question about a weight of a solver. They are the fixed terms of a [`Fees`](@ref), the report of a Held Gap, and the unknown entries of a factor attribution. A weight that the library sets to zero itself keeps the exact test.
+
+The value is a share of the capital. It is no share of the gross weight, because a caller can hold a part of the weights alone. A weight that is `NaN` is a holding, because nothing states that it is none.
+
+# Algorithm
+
+ 1. With a `tol` of `nothing`, take [`holding_tolerance`](@ref) of the type of `w`.
+ 2. Return `false` when the size of `w` is at most that value, and `true` otherwise.
+
+# Arguments
+
+  - `w`: The weight of one asset.
+  - $(arg_dict[:tol_hold])
+
+# Returns
+
+  - `flag::Bool`: `true` when `w` is a holding.
+
+# Examples
+
+```jldoctest
+julia> PortfolioOptimisers.is_holding(2.4e-7, nothing)
+false
+
+julia> PortfolioOptimisers.is_holding(2.4e-7, 0)
+true
+
+julia> PortfolioOptimisers.is_holding(-0.01, nothing)
+true
+```
+
+# Related
+
+  - [`holding_tolerance`](@ref)
+  - [`assert_holding_tolerance`](@ref)
+  - [`calc_fixed_fees`](@ref)
+  - [`held_gap_pairs`](@ref)
+"""
+is_holding(w::Number, ::Nothing) = is_holding(w, holding_tolerance(typeof(w)))
+is_holding(w::Number, tol::Number) = !(abs(w) <= tol)
+"""
+    assert_holding_tolerance(tol::Option{<:Number}) -> Nothing
+
+Check the tolerance that decides when a weight is a holding.
+
+# Arguments
+
+  - $(arg_dict[:tol_hold])
+
+# Validation
+
+  - `0 <= tol < 1` when `tol` is not `nothing`, else a `DomainError`.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`is_holding`](@ref)
+  - [`Fees`](@ref)
+  - [`PreviousWeights`](@ref)
+"""
+assert_holding_tolerance(::Nothing)::Nothing = nothing
+function assert_holding_tolerance(tol::Number)::Nothing
+    @argcheck(0 <= tol < 1, DomainError(tol, "0 <= tol < 1 must hold. Got\ntol => $tol"))
+    return nothing
+end
 
 export concrete_typed_array
 public traverse_concrete_subtypes

@@ -1817,7 +1817,7 @@ end
             let fe = Fees(; tn = Turnover(; w = third, val = 1e-3), kw...)
                 r = fit(Pipeline(; steps = (two, InverseVolatility(; fees = fe))), rd3).ctx.opt
                 (po.calc_liquidation_fees(r.fees.exits),
-                 po.calc_fixed_liquidation_fees(r.fees.exits, r.fees.kwargs))
+                 po.calc_fixed_liquidation_fees(r.fees.exits, r.fees.tol))
             end
         lq, flq = Turnover(; w = third, val = 0.03), Turnover(; w = third, val = 0.2)
         @test all(sale(; lq = lq) .≈ (0.01, 0))

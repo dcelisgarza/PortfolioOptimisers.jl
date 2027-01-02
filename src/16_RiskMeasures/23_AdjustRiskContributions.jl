@@ -538,8 +538,8 @@ function fixed_fee_terms(fees::Fees, ::Union{Nothing, FirstObservationFees})
                !iszero(calc_liquidation_fees(fees.exits))
     one_off = any(!iszero,
                   (something(fees.fl, false), something(fees.fs, false),
-                   calc_fixed_liquidation_fees(fees.flq, fees.kwargs),
-                   calc_fixed_liquidation_fees(fees.exits, fees.kwargs)))
+                   calc_fixed_liquidation_fees(fees.flq, fees.tol),
+                   calc_fixed_liquidation_fees(fees.exits, fees.tol)))
     return (periodic, one_off)
 end
 function fixed_fee_terms(fees::Fees, ::AmortisedFees)

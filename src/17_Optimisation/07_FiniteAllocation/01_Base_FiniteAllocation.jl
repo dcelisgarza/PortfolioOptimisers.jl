@@ -1078,7 +1078,7 @@ Where:
   - ``\\boldsymbol{w}_{\\text{lq}}``, ``\\boldsymbol{w}_{\\text{flq}}``: Previous weights of the assets that left, `lq.w` and `flq.w`.
   - ``\\boldsymbol{f}_{\\text{lq}}``: Liquidation rate per period, `lq.val`. A scalar applies to every asset.
   - ``\\boldsymbol{f}_{\\text{flq}}``: Fixed liquidation amount per position, `flq.val`. A scalar applies to every asset.
-  - ``1\\left\\{\\cdot\\right\\}``: Elementwise indicator, `1` where the condition holds and `0` elsewhere. ``\\boldsymbol{w}_{\\text{flq}} \\neq 0`` is `!isapprox(w, 0; kwargs...)` with the `kwargs` of the fee.
+  - ``1\\left\\{\\cdot\\right\\}``: Elementwise indicator, `1` where the condition holds and `0` elsewhere. ``\\boldsymbol{w}_{\\text{flq}} \\neq 0`` is [`is_holding`](@ref)`(w, tol)` with the `tol` of the fee.
 
 # Algorithm
 
@@ -1111,12 +1111,12 @@ function allocation_liquidation_fee(::Nothing, T::Number, prev_cash::Number)
 end
 function allocation_liquidation_fee(fees::Fees, T::Number, prev_cash::Number)
     fee = zero(promote_type(typeof(T), typeof(prev_cash)))
-    fee = add_exit_charge(fee, fees, fees.kwargs, T, prev_cash)
-    return add_exit_charge(fee, fees.exits, fees.kwargs, T, prev_cash)
+    fee = add_exit_charge(fee, fees, fees.tol, T, prev_cash)
+    return add_exit_charge(fee, fees.exits, fees.tol, T, prev_cash)
 end
 """
-    add_exit_charge(fee::Number, exits::Nothing, kwargs::NamedTuple, T::Number, prev_cash::Number)
-    add_exit_charge(fee::Number, exits::Union{Fees, SelectionExits}, kwargs::NamedTuple, T::Number, prev_cash::Number)
+    add_exit_charge(fee::Number, exits::Nothing, tol::Option{<:Number}, T::Number, prev_cash::Number)
+    add_exit_charge(fee::Number, exits::Union{Fees, SelectionExits}, tol::Option{<:Number}, T::Number, prev_cash::Number)
 
 Add to `fee` the charge of the two liquidation rates `lq` and `flq` that `exits` holds.
 
@@ -1132,7 +1132,7 @@ Add to `fee` the charge of the two liquidation rates `lq` and `flq` that `exits`
 
   - `fee`: The charge so far.
   - `exits`: The value that holds `lq` and `flq`, or `nothing`.
-  - `kwargs`: Forwarded to `isapprox`, to decide how near zero a weight counts as zero.
+  - $(arg_dict[:tol_hold])
   - `T`: Horizon, in periods.
   - `prev_cash`: Cash that the portfolio held before the trade.
 
@@ -1145,11 +1145,11 @@ Add to `fee` the charge of the two liquidation rates `lq` and `flq` that `exits`
   - [`allocation_liquidation_fee`](@ref)
   - [`SelectionExits`](@ref)
 """
-function add_exit_charge(fee::Number, ::Nothing, ::NamedTuple, ::Number, ::Number)
+function add_exit_charge(fee::Number, ::Nothing, ::Option{<:Number}, ::Number, ::Number)
     return fee
 end
 function add_exit_charge(fee::Number, exits::Union{Fees, SelectionExits},
-                         kwargs::NamedTuple, T::Number, prev_cash::Number)
+                         tol::Option{<:Number}, T::Number, prev_cash::Number)
     lq = exits.lq
     if !isnothing(lq)
         # Per period: the rate contracted with the money the forced exit sold. `lq.w` is a
@@ -1160,7 +1160,7 @@ function add_exit_charge(fee::Number, exits::Union{Fees, SelectionExits},
     if !isnothing(flq)
         # One time: a currency amount, charged once per position the exit sold. Both sides
         # of the book are charged, which is what `calc_fixed_liquidation_fees` sums.
-        fee += calc_fixed_liquidation_fees(flq, kwargs)
+        fee += calc_fixed_liquidation_fees(flq, tol)
     end
     return fee
 end

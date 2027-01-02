@@ -118,6 +118,18 @@ w_out = [0.5, 0.0, 0.0, 0.35, 0.15]
          0.5 0.0 0.5
          0.5 0.3 0.2]
     @test PO.held_gap_pairs(U, Y) == [(3, 3)]
+    # The rest that a solver leaves near zero is no holding, so its gap is no Held Gap, and the
+    # Investable Mask drops no holding with it (#3309). A weight above the tolerance is one.
+    d = [0.5, 2.4e-7, 0.5]
+    @test PO.held_gap_pairs(d, Y) == [(3, 3)]
+    @test PO.held_gap_pairs([d, d], Y) == [(3, 3)]
+    @test PO.held_gap_pairs(vcat(d', d', d'), Y) == [(3, 3)]
+    @test PO.held_gap_pairs([0.5, 2e-4, 0.5], Y) == [(2, 2), (3, 3)]
+    @test PO.filter_held_gaps([1.0, 2.4e-7, -3e-7], Y, true) == Yf
+    imsk = BitVector([true, false, false])
+    @test PO.held_non_investable(imsk, d) == [3]
+    @test PO.held_non_investable(imsk, [d, d]) == [3]
+    @test PO.held_non_investable(imsk, vcat(d', d')) == [3]
     # Weights of a wrong size raise the error of the product, also on a gapped window.
     @test_throws DimensionMismatch PO.held_gap_pairs([0.5, 0.5], Y)
     @test_throws DimensionMismatch PO.held_gap_pairs([[0.5, 0.3, 0.2], [0.5, 0.5]], Y)

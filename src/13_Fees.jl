@@ -87,11 +87,11 @@ $(DocStringExtensions.TYPEDEF)
 
 Names the per-asset fee rates, for [`fees_constraints`](@ref) to align to a universe.
 
-Every fee field accepts a dictionary, a pair, or a vector of pairs keyed by asset or group name. The matching `d*` field fills every asset that the keys miss. Each default fills only its own field. `l` draws on `dl`, `s` on `ds`, `fl` on `dfl` and `fs` on `dfs`, and none draws on a neighbour's default. [`fees_constraints`](@ref) resolves the names against a [`UniverseSets`](@ref) and returns a [`Fees`](@ref), whose fee fields are plain per-asset vectors and whose `kwargs` is the `kwargs` of this estimator.
+Every fee field accepts a dictionary, a pair, or a vector of pairs keyed by asset or group name. The matching `d*` field fills every asset that the keys miss. Each default fills only its own field. `l` draws on `dl`, `s` on `ds`, `fl` on `dfl` and `fs` on `dfs`, and none draws on a neighbour's default. [`fees_constraints`](@ref) resolves the names against a [`UniverseSets`](@ref) and returns a [`Fees`](@ref), whose fee fields are plain per-asset vectors and whose `tol` is the `tol` of this estimator.
 
 !!! warning
 
-    `l`, `s`, `tn` and `lq` are rates per period, and each of them charges on every observation of a return series. `fa` affects none of the four. `fl`, `fs` and `flq` charge each non-zero position one time for the whole holding period. On a return series they are a fraction of capital, and in the finite allocation they are a currency amount. `fa` names the clock they fall on, and a `nothing` `fa` charges them on the first observation. The units of the fees and returns must also be consistent.
+    `l`, `s`, `tn` and `lq` are rates per period, and each of them charges on every observation of a return series. `fa` affects none of the four. `fl`, `fs` and `flq` charge each position one time for the whole holding period. On a return series they are a fraction of capital, and in the finite allocation they are a currency amount. `fa` names the clock they fall on, and a `nothing` `fa` charges them on the first observation. The units of the fees and returns must also be consistent.
 
 # Fields
 
@@ -112,7 +112,7 @@ $(DocStringExtensions.FIELDS)
         dfl::Option{<:Number} = nothing,
         dfs::Option{<:Number} = nothing,
         fa::Option{<:AbstractFeeAmortisation} = nothing,
-        kwargs::NamedTuple = (; atol = 1e-8)
+        tol::Option{<:Number} = nothing
     ) -> FeesEstimator
 
 Keywords correspond to the struct's fields.
@@ -151,23 +151,23 @@ julia> FeesEstimator(; tn = TurnoverEstimator(; w = [0.2, 0.3, 0.5], val = Dict(
                      l = Dict("A" => 0.001, "B" => 0.002), s = ["A" => 0.001, "B" => 0.002],
                      fl = Dict("A" => 5.0), fs = ["B" => 10.0])
 FeesEstimator
-      tn ┼ TurnoverEstimator
-         │       w ┼ Vector{Float64}: [0.2, 0.3, 0.5]
-         │     val ┼ Dict{String, Float64}: Dict("A" => 0.1)
-         │    dval ┼ nothing
-         │   fixed ┴ Bool: false
-       l ┼ Dict{String, Float64}: Dict("B" => 0.002, "A" => 0.001)
-       s ┼ Vector{Pair{String, Float64}}: ["A" => 0.001, "B" => 0.002]
-      fl ┼ Dict{String, Float64}: Dict("A" => 5.0)
-      fs ┼ Vector{Pair{String, Float64}}: ["B" => 10.0]
-      lq ┼ nothing
-     flq ┼ nothing
-      dl ┼ nothing
-      ds ┼ nothing
-     dfl ┼ nothing
-     dfs ┼ nothing
-      fa ┼ nothing
-  kwargs ┴ @NamedTuple{atol::Float64}: (atol = 1.0e-8,)
+   tn ┼ TurnoverEstimator
+      │       w ┼ Vector{Float64}: [0.2, 0.3, 0.5]
+      │     val ┼ Dict{String, Float64}: Dict("A" => 0.1)
+      │    dval ┼ nothing
+      │   fixed ┴ Bool: false
+    l ┼ Dict{String, Float64}: Dict("B" => 0.002, "A" => 0.001)
+    s ┼ Vector{Pair{String, Float64}}: ["A" => 0.001, "B" => 0.002]
+   fl ┼ Dict{String, Float64}: Dict("A" => 5.0)
+   fs ┼ Vector{Pair{String, Float64}}: ["B" => 10.0]
+   lq ┼ nothing
+  flq ┼ nothing
+   dl ┼ nothing
+   ds ┼ nothing
+  dfl ┼ nothing
+  dfs ┼ nothing
+   fa ┼ nothing
+  tol ┴ nothing
 ```
 
 # Related
@@ -235,9 +235,9 @@ FeesEstimator
     """
     fa
     """
-    $(field_dict[:kwargs_fee])
+    $(field_dict[:tol_hold])
     """
-    kwargs
+    tol
     function FeesEstimator(tn::Option{<:TnE_Tn}, l::Option{<:VectorEstValType},
                            s::Option{<:VectorEstValType}, fl::Option{<:VectorEstValType},
                            fs::Option{<:VectorEstValType}, lq::Option{<:TnE_Tn} = nothing,
@@ -245,7 +245,7 @@ FeesEstimator
                            ds::Option{<:Number} = nothing, dfl::Option{<:Number} = nothing,
                            dfs::Option{<:Number} = nothing,
                            fa::Option{<:AbstractFeeAmortisation} = nothing,
-                           kwargs::NamedTuple = (; atol = 1e-8))::FeesEstimator
+                           tol::Option{<:Number} = nothing)::FeesEstimator
         assert_nonempty_nonneg_finite_val(l, :l)
         # A negative short rate is a credit, and `Fees` checks it against `l` after the
         # resolution, because only then do the two rates sit on one asset axis.
@@ -256,10 +256,11 @@ FeesEstimator
         assert_nonempty_finite_val(ds, :ds)
         assert_nonempty_nonneg_finite_val(dfl, :dfl)
         assert_nonempty_nonneg_finite_val(dfs, :dfs)
+        assert_holding_tolerance(tol)
         return new{typeof(tn), typeof(l), typeof(s), typeof(fl), typeof(fs), typeof(lq),
                    typeof(flq), typeof(dl), typeof(ds), typeof(dfl), typeof(dfs),
-                   typeof(fa), typeof(kwargs)}(tn, l, s, fl, fs, lq, flq, dl, ds, dfl, dfs,
-                                               fa, kwargs)
+                   typeof(fa), typeof(tol)}(tn, l, s, fl, fs, lq, flq, dl, ds, dfl, dfs, fa,
+                                            tol)
     end
 end
 function FeesEstimator(; tn::Option{<:TnE_Tn} = nothing,
@@ -271,8 +272,8 @@ function FeesEstimator(; tn::Option{<:TnE_Tn} = nothing,
                        dl::Option{<:Number} = nothing, ds::Option{<:Number} = nothing,
                        dfl::Option{<:Number} = nothing, dfs::Option{<:Number} = nothing,
                        fa::Option{<:AbstractFeeAmortisation} = nothing,
-                       kwargs::NamedTuple = (; atol = 1e-8))::FeesEstimator
-    return FeesEstimator(tn, l, s, fl, fs, lq, flq, dl, ds, dfl, dfs, fa, kwargs)
+                       tol::Option{<:Number} = nothing)::FeesEstimator
+    return FeesEstimator(tn, l, s, fl, fs, lq, flq, dl, ds, dfl, dfs, fa, tol)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -336,13 +337,13 @@ The long and short components key on the sign of the position, not on the sign o
 
 Two more fields charge a forced exit. `lq` is a proportional rate and `flq` a fixed amount, and both price the sale to zero of the positions of the assets that left the Investable Mask. Each is a [`Turnover`](@ref) whose `w` holds the previous weights of those assets.
 
-A fixed fee is a charge per position held, whatever its size. Only a non-zero position pays one, and `isapprox` receives `kwargs` to decide how near zero counts as zero.
+A fixed fee is a charge per position held, whatever its size. A solver stops near a zero weight and not on it, so a weight of at most `tol` is no position and pays none. With `tol = nothing`, [`holding_tolerance`](@ref) gives the value for the number type of the weight. [`is_holding`](@ref) is the test. State `tol` when the tolerance of the solver is loose, or when the book holds real weights below the default, such as a book of thousands of assets.
 
 A fee value is either a scalar, which applies to all assets, or a vector of per-asset values. [`calc_fees`](@ref) computes the portfolio fees and [`calc_asset_fees`](@ref) the per asset fees.
 
 !!! warning
 
-    `l`, `s`, `tn` and `lq` are rates per period, and each of them charges on every observation of a return series. `fa` affects none of the four. `fl`, `fs` and `flq` charge each non-zero position one time for the whole holding period. On a return series they are a fraction of capital, and in the finite allocation they are a currency amount. `fa` names the clock they fall on, and a `nothing` `fa` charges them on the first observation. The units of the fees and returns must also be consistent.
+    `l`, `s`, `tn` and `lq` are rates per period, and each of them charges on every observation of a return series. `fa` affects none of the four. `fl`, `fs` and `flq` charge each position one time for the whole holding period. On a return series they are a fraction of capital, and in the finite allocation they are a currency amount. `fa` names the clock they fall on, and a `nothing` `fa` charges them on the first observation. The units of the fees and returns must also be consistent.
 
 ## The axis a fee is on
 
@@ -411,7 +412,7 @@ Where:
   - ``+,\\, -``: Superscripts for the long and the short fees. Brokers sometimes charge different fees for long and short positions.
   - ``\\text{Tn},\\, \\text{p},\\, \\text{f}``: Subscripts for the turnover, the proportional and the fixed fees. A [`Turnover`](@ref) holds the turnover fee, and its `val` is the per asset fee rate.
   - ``1\\left\\{\\cdot\\right\\}``: Elementwise (Hadamard) indicator function. It is `1` when the condition is true and `0` otherwise. It selects the long fee where the asset weight is non-negative and the short fee otherwise.
-  - ``\\boldsymbol{w} \\neq 0``: Evaluated as `!isapprox(w, 0; kwargs...)`, so `kwargs` decides how near zero counts as zero. Only the fixed terms use this test, ``\\boldsymbol{w}_{\\text{flq}} \\neq 0`` included, because a proportional fee on a zero weight is zero.
+  - ``\\boldsymbol{w} \\neq 0``: Evaluated as [`is_holding`](@ref)`(w, tol)`, so a weight of at most `tol` counts as zero. Only the fixed terms use this test, ``\\boldsymbol{w}_{\\text{flq}} \\neq 0`` included, because a proportional fee on a zero weight is zero.
   - ``\\odot``: Elementwise (Hadamard) product.
 
 The turnover term is the linear transaction cost of Equations 1 and 2 of [pogue1969](@cite), with one rate on the two sides of the trade. The proportional and the fixed fees key on the sign of the position, not of the trade, so they price a holding.
@@ -449,7 +450,7 @@ A long-only model needs no pinning, because it holds no short side to bound.
 
 `l`, `s`, `tn` and `lq` are rates per period. Each of them charges one time per observation of a return series, and `fa` affects none of them.
 
-`fl`, `fs` and `flq` charge each non-zero position one time for the whole holding period, as a fraction of capital on a return series and as a currency amount in the finite allocation. The `fa` field names the clock they fall on. Both [`calc_fees`](@ref) and [`calc_asset_fees`](@ref) return a pair, `(amortised, one_time)`.
+`fl`, `fs` and `flq` charge each position one time for the whole holding period, as a fraction of capital on a return series and as a currency amount in the finite allocation. The `fa` field names the clock they fall on. Both [`calc_fees`](@ref) and [`calc_asset_fees`](@ref) return a pair, `(amortised, one_time)`.
 
 A `nothing` `fa` puts the fixed charges in `one_time`, and [`charge_fees`](@ref) subtracts that from the first observation alone. An [`AmortisedFees`](@ref) divides them by the observation count and adds them to `amortised`, so every observation carries an equal share and `one_time` is zero.
 
@@ -472,7 +473,7 @@ $(DocStringExtensions.FIELDS)
         lq::Option{<:Turnover} = nothing,
         flq::Option{<:Turnover} = nothing,
         fa::Option{<:AbstractFeeAmortisation} = nothing,
-        kwargs::NamedTuple = (; atol = 1e-8),
+        tol::Option{<:Number} = nothing,
         imsk::Option{<:BitVector} = nothing,
         exits::Option{<:SelectionExits} = nothing
     ) -> Fees
@@ -515,18 +516,18 @@ The pretty-printer shows `imsk` and `exits` only when they are set, so a fee tha
 julia> Fees(; tn = Turnover(; w = [0.2, 0.3, 0.5], val = [0.1, 0.0, 0.0]), l = [0.001, 0.002, 0.0],
             s = [0.001, 0.002, 0.0], fl = [5.0, 0.0, 0.0], fs = [0.0, 10.0, 0.0])
 Fees
-      tn ┼ Turnover
-         │       w ┼ Vector{Float64}: [0.2, 0.3, 0.5]
-         │     val ┼ Vector{Float64}: [0.1, 0.0, 0.0]
-         │   fixed ┴ Bool: false
-       l ┼ Vector{Float64}: [0.001, 0.002, 0.0]
-       s ┼ Vector{Float64}: [0.001, 0.002, 0.0]
-      fl ┼ Vector{Float64}: [5.0, 0.0, 0.0]
-      fs ┼ Vector{Float64}: [0.0, 10.0, 0.0]
-      lq ┼ nothing
-     flq ┼ nothing
-      fa ┼ nothing
-  kwargs ┴ @NamedTuple{atol::Float64}: (atol = 1.0e-8,)
+   tn ┼ Turnover
+      │       w ┼ Vector{Float64}: [0.2, 0.3, 0.5]
+      │     val ┼ Vector{Float64}: [0.1, 0.0, 0.0]
+      │   fixed ┴ Bool: false
+    l ┼ Vector{Float64}: [0.001, 0.002, 0.0]
+    s ┼ Vector{Float64}: [0.001, 0.002, 0.0]
+   fl ┼ Vector{Float64}: [5.0, 0.0, 0.0]
+   fs ┼ Vector{Float64}: [0.0, 10.0, 0.0]
+   lq ┼ nothing
+  flq ┼ nothing
+   fa ┼ nothing
+  tol ┴ nothing
 ```
 
 # Related
@@ -601,9 +602,9 @@ Fees
     """
     fa
     """
-    $(field_dict[:kwargs_fee])
+    $(field_dict[:tol_hold])
     """
-    kwargs
+    tol
     """
     $(field_dict[:imsk_fees])
     """
@@ -616,7 +617,7 @@ Fees
                   fl::Option{<:Num_VecNum}, fs::Option{<:Num_VecNum},
                   lq::Option{<:Turnover} = nothing, flq::Option{<:Turnover} = nothing,
                   fa::Option{<:AbstractFeeAmortisation} = nothing,
-                  kwargs::NamedTuple = (; atol = 1e-8), imsk::Option{<:BitVector} = nothing,
+                  tol::Option{<:Number} = nothing, imsk::Option{<:BitVector} = nothing,
                   exits::Option{<:SelectionExits} = nothing)::Fees
         assert_nonempty_nonneg_finite_val(l, :l)
         assert_nonempty_finite_val(s, :s)
@@ -628,18 +629,17 @@ Fees
         isnothing(tn) || assert_finite(tn.val, "tn.val")
         isnothing(lq) || assert_finite(lq.val, "lq.val")
         isnothing(flq) || assert_finite(flq.val, "flq.val")
+        assert_holding_tolerance(tol)
         return new{typeof(tn), typeof(l), typeof(s), typeof(fl), typeof(fs), typeof(lq),
-                   typeof(flq), typeof(fa), typeof(kwargs), typeof(imsk), typeof(exits)}(tn,
-                                                                                         l,
-                                                                                         s,
-                                                                                         fl,
-                                                                                         fs,
-                                                                                         lq,
-                                                                                         flq,
-                                                                                         fa,
-                                                                                         kwargs,
-                                                                                         imsk,
-                                                                                         exits)
+                   typeof(flq), typeof(fa), typeof(tol), typeof(imsk), typeof(exits)}(tn, l,
+                                                                                      s, fl,
+                                                                                      fs,
+                                                                                      lq,
+                                                                                      flq,
+                                                                                      fa,
+                                                                                      tol,
+                                                                                      imsk,
+                                                                                      exits)
     end
 end
 function Fees(; tn::Option{<:Turnover} = nothing, l::Option{<:Num_VecNum} = nothing,
@@ -647,9 +647,9 @@ function Fees(; tn::Option{<:Turnover} = nothing, l::Option{<:Num_VecNum} = noth
               fs::Option{<:Num_VecNum} = nothing, lq::Option{<:Turnover} = nothing,
               flq::Option{<:Turnover} = nothing,
               fa::Option{<:AbstractFeeAmortisation} = nothing,
-              kwargs::NamedTuple = (; atol = 1e-8), imsk::Option{<:BitVector} = nothing,
+              tol::Option{<:Number} = nothing, imsk::Option{<:BitVector} = nothing,
               exits::Option{<:SelectionExits} = nothing)::Fees
-    return Fees(tn, l, s, fl, fs, lq, flq, fa, kwargs, imsk, exits)
+    return Fees(tn, l, s, fl, fs, lq, flq, fa, tol, imsk, exits)
 end
 """
     assert_short_fee_convex(l::Option{<:Num_VecNum}, s::Nothing)
@@ -725,7 +725,7 @@ Return the fields the pretty-printer renders for a [`Fees`](@ref). These are the
   - [`set_show_nothing_fields!`](@ref)
 """
 function show_fields(fees::Fees)
-    names = (:tn, :l, :s, :fl, :fs, :lq, :flq, :fa, :kwargs)
+    names = (:tn, :l, :s, :fl, :fs, :lq, :flq, :fa, :tol)
     names = isnothing(fees.imsk) ? names : (names..., :imsk)
     return isnothing(fees.exits) ? names : (names..., :exits)
 end
@@ -744,7 +744,7 @@ A `nothing` `fa` on the scheme inherits the fee's clock, so the verb returns the
 
  1. On a `nothing` `fa`, return `fees` unchanged, whether it is a [`Fees`](@ref) or `nothing`.
  2. On a stated `fa` and a `nothing` `fees`, return `nothing`. There is no fee to charge, so there is no clock to state.
- 3. On a stated `fa` and a [`Fees`](@ref), rebuild the fee with that `fa` with [`rebuild_struct`](@ref). The five fee fields, the two liquidation charges `lq` and `flq`, `kwargs` and the mark `imsk` stay the same.
+ 3. On a stated `fa` and a [`Fees`](@ref), rebuild the fee with that `fa` with [`rebuild_struct`](@ref). The five fee fields, the two liquidation charges `lq` and `flq`, `tol` and the mark `imsk` stay the same.
 
 # Arguments
 
@@ -861,8 +861,8 @@ function strip_liquidation_charges(fees::Fees, ::Nothing;
         fees
     else
         Fees(; tn = fees.tn, l = fees.l, s = fees.s, fl = fees.fl, fs = fees.fs,
-             lq = nothing, flq = nothing, fa = fees.fa, kwargs = fees.kwargs,
-             imsk = fees.imsk, exits = exits)
+             lq = nothing, flq = nothing, fa = fees.fa, tol = fees.tol, imsk = fees.imsk,
+             exits = exits)
     end
 end
 """
@@ -956,7 +956,7 @@ function investable_fees_view(fees::Fees, ::Nothing, imsk::BitVector, n::Integer
                 fs = port_opt_view(fees.fs, i),
                 lq = ex ? port_opt_view(fees.lq, j) : nothing,
                 flq = ex ? port_opt_view(fees.flq, j) : nothing, fa = fees.fa,
-                kwargs = fees.kwargs, imsk = imsk, exits = fees.exits)
+                tol = fees.tol, imsk = imsk, exits = fees.exits)
 end
 function investable_fees_view(fees::Fees, mark::BitVector, imsk::BitVector, ::Integer)
     @argcheck(mark == imsk,
@@ -1060,7 +1060,7 @@ The field `exits` holds assets that a [`Pipeline`](@ref) left out, so `i` cannot
  1. Slice `tn`, `l`, `s`, `fl` and `fs` at `i`.
  2. On an unmarked fee, slice `lq` and `flq` at `i` too. On a marked fee, set the two to `nothing`.
  3. Keep `exits` on an unmarked fee when `i` is a [`SurvivorIndex`](@ref). Set it to `nothing` otherwise.
- 4. Rebuild the fee with no mark. Keep `fa` and `kwargs`.
+ 4. Rebuild the fee with no mark. Keep `fa` and `tol`.
 
 # Arguments
 
@@ -1086,8 +1086,8 @@ function port_opt_view(fees::Fees, i, args...)::Fees
     return Fees(; tn = port_opt_view(fees.tn, i), l = port_opt_view(fees.l, i),
                 s = port_opt_view(fees.s, i), fl = port_opt_view(fees.fl, i),
                 fs = port_opt_view(fees.fs, i), lq = port_opt_view(lq, i),
-                flq = port_opt_view(flq, i), fa = fees.fa, kwargs = fees.kwargs,
-                imsk = nothing, exits = exits)
+                flq = port_opt_view(flq, i), fa = fees.fa, tol = fees.tol, imsk = nothing,
+                exits = exits)
 end
 """
     lift_fees(fees::Nothing)
@@ -1106,7 +1106,7 @@ Every per-asset field comes back with length `length(imsk)`, with a zero whereve
  1. On a `nothing` `fees`, or an unmarked one, return `fees` unchanged. An unmarked fee is a caller's statement on the full universe, or the fee of an optimisation that reduced on nothing, and either is on the full universe already.
  2. Lift `tn` at `fees.imsk` with [`lift_turnover`](@ref), and `l`, `s`, `fl` and `fs` with [`lift_fee_rate`](@ref).
  3. Lift `lq` and `flq` at `.!fees.imsk`, the complement that `lq` and `flq` are on, with the same verb as step 2.
- 4. Rebuild through the keyword constructor. Keep `fa`, `kwargs` and `exits`, and set `imsk` to `nothing`.
+ 4. Rebuild through the keyword constructor. Keep `fa`, `tol` and `exits`, and set `imsk` to `nothing`.
 
 # Arguments
 
@@ -1163,7 +1163,7 @@ function lift_fees(fees::Fees, imsk::BitVector)::Fees
     return Fees(; tn = lift_turnover(fees.tn, imsk), l = lift_fee_rate(fees.l, imsk),
                 s = lift_fee_rate(fees.s, imsk), fl = lift_fee_rate(fees.fl, imsk),
                 fs = lift_fee_rate(fees.fs, imsk), lq = lift_turnover(fees.lq, cmsk),
-                flq = lift_turnover(fees.flq, cmsk), fa = fees.fa, kwargs = fees.kwargs,
+                flq = lift_turnover(fees.flq, cmsk), fa = fees.fa, tol = fees.tol,
                 imsk = nothing, exits = fees.exits)
 end
 """
@@ -1252,7 +1252,7 @@ Seven fields carry a specification keyed by name: the three turnover fields `tn`
  4. Resolve `fees.fl` the same way against `fees.dfl` into `fl`.
  5. Resolve `fees.fs` the same way against `fees.dfs` into `fs`.
  6. Resolve `fees.lq` and `fees.flq` the same way as step 1, over the full universe of `sets`. [`investable_fees_view`](@ref) moves them to the complement of the Investable Mask later.
- 7. Build a [`Fees`](@ref) from the seven resolved fields, `fees.fa` unchanged, and `fees.kwargs` unchanged. `fees.kwargs` sets how near zero a weight must be for the fixed terms to treat it as zero.
+ 7. Build a [`Fees`](@ref) from the seven resolved fields, `fees.fa` and `fees.tol` unchanged.
 
 # Arguments
 
@@ -1282,18 +1282,18 @@ julia> fees = FeesEstimator(;
 
 julia> fees_constraints(fees, sets)
 Fees
-      tn ┼ Turnover
-         │       w ┼ Vector{Float64}: [0.2, 0.3, 0.5]
-         │     val ┼ Vector{Float64}: [0.1, 0.0, 0.0]
-         │   fixed ┴ Bool: false
-       l ┼ Vector{Float64}: [0.001, 0.002, 0.0]
-       s ┼ Vector{Float64}: [0.001, 0.002, 0.0]
-      fl ┼ Vector{Float64}: [5.0, 0.0, 0.0]
-      fs ┼ Vector{Float64}: [0.0, 10.0, 0.0]
-      lq ┼ nothing
-     flq ┼ nothing
-      fa ┼ nothing
-  kwargs ┴ @NamedTuple{atol::Float64}: (atol = 1.0e-8,)
+   tn ┼ Turnover
+      │       w ┼ Vector{Float64}: [0.2, 0.3, 0.5]
+      │     val ┼ Vector{Float64}: [0.1, 0.0, 0.0]
+      │   fixed ┴ Bool: false
+    l ┼ Vector{Float64}: [0.001, 0.002, 0.0]
+    s ┼ Vector{Float64}: [0.001, 0.002, 0.0]
+   fl ┼ Vector{Float64}: [5.0, 0.0, 0.0]
+   fs ┼ Vector{Float64}: [0.0, 10.0, 0.0]
+   lq ┼ nothing
+  flq ┼ nothing
+   fa ┼ nothing
+  tol ┴ nothing
 
 julia> fees = FeesEstimator(;
                             tn = TurnoverEstimator(; w = [0.2, 0.3, 0.5], val = Dict("A" => 0.1),
@@ -1303,18 +1303,18 @@ julia> fees = FeesEstimator(;
 
 julia> fees_constraints(fees, sets)
 Fees
-      tn ┼ Turnover
-         │       w ┼ Vector{Float64}: [0.2, 0.3, 0.5]
-         │     val ┼ Vector{Float64}: [0.1, 0.0, 0.0]
-         │   fixed ┴ Bool: true
-       l ┼ Vector{Float64}: [0.001, 0.002, 0.0]
-       s ┼ Vector{Float64}: [0.001, 0.002, 0.0]
-      fl ┼ Vector{Float64}: [5.0, 0.0, 0.0]
-      fs ┼ Vector{Float64}: [0.0, 10.0, 0.0]
-      lq ┼ nothing
-     flq ┼ nothing
-      fa ┼ nothing
-  kwargs ┴ @NamedTuple{atol::Float64}: (atol = 1.0e-8,)
+   tn ┼ Turnover
+      │       w ┼ Vector{Float64}: [0.2, 0.3, 0.5]
+      │     val ┼ Vector{Float64}: [0.1, 0.0, 0.0]
+      │   fixed ┴ Bool: true
+    l ┼ Vector{Float64}: [0.001, 0.002, 0.0]
+    s ┼ Vector{Float64}: [0.001, 0.002, 0.0]
+   fl ┼ Vector{Float64}: [5.0, 0.0, 0.0]
+   fs ┼ Vector{Float64}: [0.0, 10.0, 0.0]
+   lq ┼ nothing
+  flq ┼ nothing
+   fa ┼ nothing
+  tol ┴ nothing
 ```
 
 # Related
@@ -1343,8 +1343,7 @@ function fees_constraints(fees::FeesEstimator, sets::UniverseSets;
                 lq = turnover_constraints(fees.lq, sets; datatype = datatype,
                                           strict = strict),
                 flq = turnover_constraints(fees.flq, sets; datatype = datatype,
-                                           strict = strict), fa = fees.fa,
-                kwargs = fees.kwargs)
+                                           strict = strict), fa = fees.fa, tol = fees.tol)
 end
 """
     fees_constraints(fees::Option{<:Fees}, args...; kwargs...)
@@ -1375,18 +1374,18 @@ julia> fees = Fees(; tn = Turnover(; w = [0.2, 0.3, 0.5], val = [0.1, 0.0, 0.0])
 
 julia> fees_constraints(fees)
 Fees
-      tn ┼ Turnover
-         │       w ┼ Vector{Float64}: [0.2, 0.3, 0.5]
-         │     val ┼ Vector{Float64}: [0.1, 0.0, 0.0]
-         │   fixed ┴ Bool: false
-       l ┼ Vector{Float64}: [0.001, 0.002, 0.0]
-       s ┼ nothing
-      fl ┼ nothing
-      fs ┼ nothing
-      lq ┼ nothing
-     flq ┼ nothing
-      fa ┼ nothing
-  kwargs ┴ @NamedTuple{atol::Float64}: (atol = 1.0e-8,)
+   tn ┼ Turnover
+      │       w ┼ Vector{Float64}: [0.2, 0.3, 0.5]
+      │     val ┼ Vector{Float64}: [0.1, 0.0, 0.0]
+      │   fixed ┴ Bool: false
+    l ┼ Vector{Float64}: [0.001, 0.002, 0.0]
+    s ┼ nothing
+   fl ┼ nothing
+   fs ┼ nothing
+   lq ┼ nothing
+  flq ┼ nothing
+   fa ┼ nothing
+  tol ┴ nothing
 
 julia> fees_constraints(nothing)
 
@@ -1518,9 +1517,9 @@ function calc_fees(w::VecNum, tn::Turnover{<:Any, <:VecNum})
     return LinearAlgebra.dot(tn.val, abs.(w - tn.w))
 end
 """
-    calc_fixed_fees(w::VecNum, ::Nothing, kwargs::NamedTuple, ::Function)
-    calc_fixed_fees(w::VecNum, fees::Number, kwargs::NamedTuple, op::Function)
-    calc_fixed_fees(w::VecNum, fees::VecNum, kwargs::NamedTuple, op::Function)
+    calc_fixed_fees(w::VecNum, ::Nothing, tol::Option{<:Number}, ::Function)
+    calc_fixed_fees(w::VecNum, fees::Number, tol::Option{<:Number}, op::Function)
+    calc_fixed_fees(w::VecNum, fees::VecNum, tol::Option{<:Number}, op::Function)
 
 Compute the fixed portfolio fees for the assets the portfolio holds.
 
@@ -1528,9 +1527,9 @@ A fixed fee is a charge per position held, whatever its size. [`Fees`](@ref) sta
 
 # Algorithm
 
- 1. On a `nothing` `fees`, return `zero(eltype(w))`. The method reads neither `kwargs` nor `op`.
+ 1. On a `nothing` `fees`, return `zero(eltype(w))`. The method reads neither `tol` nor `op`.
  2. Otherwise build `idx1`, the mask of the assets that `op` selects against a zero of the promoted element type.
- 3. Build `idx2`, the mask of the selected positions that `isapprox` does not call zero. The method forwards `kwargs` to `isapprox`, so its `atol` sets the boundary. Under the default `atol = 1e-8` a weight of `1e-9` pays no fee and a weight of `1e-7` pays one.
+ 3. Build `idx2`, the mask of the selected positions that [`is_holding`](@ref) finds under `tol`. With `tol = nothing` and `Float64` weights, a weight of `1e-4` pays no fee and a weight of `2e-4` pays one.
  4. On a `Number` `fees`, scale the count of the positions that `idx2` marks by the one rate.
  5. On a `VecNum` `fees`, sum the rates of the positions that `idx2` marks.
 
@@ -1544,7 +1543,7 @@ A fixed fee is a charge per position held, whatever its size. [`Fees`](@ref) sta
       + `Number`: One rate for every asset that `op` selects.
       + `VecNum`: One rate per asset.
 
-  - `kwargs`: Named tuple of keyword arguments that decides how small an asset weight must be for `isapprox` to call it zero.
+  - $(arg_dict[:tol_hold])
 
   - `op`: Broadcast comparison that selects the assets, `.>=` for the long side and `.<` for the short side. A `nothing` `fees` does not read it.
 
@@ -1555,7 +1554,7 @@ A fixed fee is a charge per position held, whatever its size. [`Fees`](@ref) sta
 # Examples
 
 ```jldoctest
-julia> calc_fixed_fees([0.1, 0.2], 0.01, (; atol = 1e-6), .>=)
+julia> calc_fixed_fees([0.1, 0.2], 0.01, nothing, .>=)
 0.02
 ```
 
@@ -1568,17 +1567,17 @@ julia> calc_fixed_fees([0.1, 0.2], 0.01, (; atol = 1e-6), .>=)
   - [`calc_asset_fixed_fees`](@ref)
   - [`calc_net_returns`](@ref)
 """
-function calc_fixed_fees(w::VecNum, ::Nothing, kwargs::NamedTuple, op::Function)
+function calc_fixed_fees(w::VecNum, ::Nothing, tol::Option{<:Number}, op::Function)
     return zero(eltype(w))
 end
-function calc_fixed_fees(w::VecNum, fees::Number, kwargs::NamedTuple, op::Function)
+function calc_fixed_fees(w::VecNum, fees::Number, tol::Option{<:Number}, op::Function)
     idx1 = op(w, zero(promote_type(eltype(w), eltype(fees))))
-    idx2 = .!isapprox.(w[idx1], zero(promote_type(eltype(w), eltype(fees))); kwargs...)
+    idx2 = is_holding.(w[idx1], tol)
     return fees * sum(idx2)
 end
-function calc_fixed_fees(w::VecNum, fees::VecNum, kwargs::NamedTuple, op::Function)
+function calc_fixed_fees(w::VecNum, fees::VecNum, tol::Option{<:Number}, op::Function)
     idx1 = op(w, zero(promote_type(eltype(w), eltype(fees))))
-    idx2 = .!isapprox.(w[idx1], zero(promote_type(eltype(w), eltype(fees))); kwargs...)
+    idx2 = is_holding.(w[idx1], tol)
     return sum(fees[idx1][idx2])
 end
 """
@@ -1588,7 +1587,7 @@ Compute total fees for portfolio weights.
 
 Sums the proportional, fixed, turnover and liquidation fees. [`calc_asset_fees(w::VecNum, fees::Fees)`](@ref) splits the same total over the assets, and its sum is this number up to the order of summation.
 
-The verb returns a pair, `(amortised, one_time)`. `l`, `s`, `tn` and `lq` are rates per period, so they charge on every observation and go into `amortised`. `fl`, `fs` and `flq` charge each non-zero position one time for the whole holding period, as a fraction of capital on the weights this verb takes. So `fees.fa` decides where they go. A `nothing` `fa` puts them in `one_time`, and an [`AmortisedFees`](@ref) divides them by `T`, adds them to `amortised` and leaves `one_time` zero.
+The verb returns a pair, `(amortised, one_time)`. `l`, `s`, `tn` and `lq` are rates per period, so they charge on every observation and go into `amortised`. `fl`, `fs` and `flq` charge each position one time for the whole holding period, as a fraction of capital on the weights this verb takes. So `fees.fa` decides where they go. A `nothing` `fa` puts them in `one_time`, and an [`AmortisedFees`](@ref) divides them by `T`, adds them to `amortised` and leaves `one_time` zero.
 
 `T` is the observation count the calling site charges over, and the site always knows it, so no fee stores one. [`charge_fees`](@ref) passes the length of the series it applies the pair to, and [`calc_total_fees`](@ref) contracts the pair to the cost of a whole holding period.
 
@@ -1760,9 +1759,9 @@ function calc_asset_fees(w::VecNum, tn::Turnover{<:Any, <:VecNum})
     return tn.val ⊙ abs.(w - tn.w)
 end
 """
-    calc_asset_fixed_fees(w::VecNum, ::Nothing, kwargs::NamedTuple, ::Function)
-    calc_asset_fixed_fees(w::VecNum, fees::Number, kwargs::NamedTuple, op::Function)
-    calc_asset_fixed_fees(w::VecNum, fees::VecNum, kwargs::NamedTuple, op::Function)
+    calc_asset_fixed_fees(w::VecNum, ::Nothing, tol::Option{<:Number}, ::Function)
+    calc_asset_fixed_fees(w::VecNum, fees::Number, tol::Option{<:Number}, op::Function)
+    calc_asset_fixed_fees(w::VecNum, fees::VecNum, tol::Option{<:Number}, op::Function)
 
 Compute the per asset fixed portfolio fees for the assets the portfolio holds.
 
@@ -1770,10 +1769,10 @@ This is the elementwise form of [`calc_fixed_fees`](@ref), and its entries sum t
 
 # Algorithm
 
- 1. On a `nothing` `fees`, return a vector with one zero per asset, in the element type of `w`. The method reads neither `kwargs` nor `op`.
+ 1. On a `nothing` `fees`, return a vector with one zero per asset, in the element type of `w`. The method reads neither `tol` nor `op`.
  2. Otherwise allocate `fees_w`, a vector with one zero per asset, in the promoted element type. An asset the masks of steps 3 and 4 leave out keeps its zero.
  3. Build `idx1`, the mask of the assets that `op` selects against a zero of the promoted element type.
- 4. Build `idx2`, the mask of the selected positions that `isapprox` does not call zero. The method forwards `kwargs` to `isapprox`, so its `atol` sets the boundary.
+ 4. Build `idx2`, the mask of the selected positions that [`is_holding`](@ref) finds under `tol`.
  5. On a `Number` `fees`, write the one rate times `idx2` into the selected entries of `fees_w`.
  6. On a `VecNum` `fees`, write the selected per-asset rates times `idx2` into the selected entries of `fees_w`.
 
@@ -1787,7 +1786,7 @@ This is the elementwise form of [`calc_fixed_fees`](@ref), and its entries sum t
       + `Number`: One rate for every asset that `op` selects.
       + `VecNum`: One rate per asset.
 
-  - `kwargs`: Named tuple of keyword arguments that decides how small an asset weight must be for `isapprox` to call it zero.
+  - $(arg_dict[:tol_hold])
 
   - `op`: Broadcast comparison that selects the assets, `.>=` for the long side and `.<` for the short side. A `nothing` `fees` does not read it.
 
@@ -1798,7 +1797,7 @@ This is the elementwise form of [`calc_fixed_fees`](@ref), and its entries sum t
 # Examples
 
 ```jldoctest
-julia> calc_asset_fixed_fees([0.1, 0.2], 0.01, (; atol = 1e-6), .>=)
+julia> calc_asset_fixed_fees([0.1, 0.2], 0.01, nothing, .>=)
 2-element Vector{Float64}:
  0.01
  0.01
@@ -1813,20 +1812,20 @@ julia> calc_asset_fixed_fees([0.1, 0.2], 0.01, (; atol = 1e-6), .>=)
   - [`calc_fixed_fees`](@ref)
   - [`calc_net_returns`](@ref)
 """
-function calc_asset_fixed_fees(w::VecNum, ::Nothing, ::NamedTuple, ::Function)
+function calc_asset_fixed_fees(w::VecNum, ::Nothing, ::Option{<:Number}, ::Function)
     return zeros(eltype(w), length(w))
 end
-function calc_asset_fixed_fees(w::VecNum, fees::Number, kwargs::NamedTuple, op::Function)
+function calc_asset_fixed_fees(w::VecNum, fees::Number, tol::Option{<:Number}, op::Function)
     fees_w = zeros(promote_type(eltype(w), eltype(fees)), length(w))
     idx1 = op(w, zero(promote_type(eltype(w), eltype(fees))))
-    idx2 = .!isapprox.(w[idx1], zero(promote_type(eltype(w), eltype(fees))); kwargs...)
+    idx2 = is_holding.(w[idx1], tol)
     fees_w[idx1] = fees * idx2
     return fees_w
 end
-function calc_asset_fixed_fees(w::VecNum, fees::VecNum, kwargs::NamedTuple, op::Function)
+function calc_asset_fixed_fees(w::VecNum, fees::VecNum, tol::Option{<:Number}, op::Function)
     fees_w = zeros(promote_type(eltype(w), eltype(fees)), length(w))
     idx1 = op(w, zero(promote_type(eltype(w), eltype(fees))))
-    idx2 = .!isapprox.(w[idx1], zero(promote_type(eltype(w), eltype(fees))); kwargs...)
+    idx2 = is_holding.(w[idx1], tol)
     fees_w[idx1] = fees[idx1] ⊙ idx2
     return fees_w
 end
@@ -1993,13 +1992,13 @@ function calc_liquidation_fees(exits::SelectionExits)
     return calc_liquidation_fees(exits.lq)
 end
 """
-    calc_fixed_liquidation_fees(::Nothing, ::NamedTuple)
-    calc_fixed_liquidation_fees(flq::Turnover, kwargs::NamedTuple)
-    calc_fixed_liquidation_fees(exits::SelectionExits, kwargs::NamedTuple)
+    calc_fixed_liquidation_fees(::Nothing, ::Option{<:Number})
+    calc_fixed_liquidation_fees(flq::Turnover, tol::Option{<:Number})
+    calc_fixed_liquidation_fees(exits::SelectionExits, tol::Option{<:Number})
 
 Charge the fixed cost of the positions a forced exit sells.
 
-This is the fixed counterpart of [`calc_liquidation_fees`](@ref), and it takes no weight vector for the same reason. `flq` is on the complement of the Investable Mask. The verb charges its amount once for each entry whose absolute previous weight is not `isapprox` to zero under `kwargs`, the threshold `fl` and `fs` already use.
+This is the fixed counterpart of [`calc_liquidation_fees`](@ref), and it takes no weight vector for the same reason. `flq` is on the complement of the Investable Mask. The verb charges its amount once for each entry whose previous weight is a holding under `tol`, the test that `fl` and `fs` use.
 
 A liquidated short is a trade as much as a liquidated long, so the verb charges both sides. It calls [`calc_fixed_fees`](@ref) twice against `flq.w`, once under `.>=` and once under `.<`. [`calc_one_off_fees`](@ref) uses the same pattern for `fl` and `fs`, and here one rate serves both sides. The two selections are disjoint, so no entry pays twice.
 
@@ -2016,7 +2015,7 @@ The charge is fixed per position, so it falls one time for the whole holding per
 
   - `flq`: The fixed liquidation charge, or `nothing`.
   - `exits`: The charges of the assets that a selection left out.
-  - `kwargs`: Forwarded to `isapprox` to decide how near zero counts as zero.
+  - $(arg_dict[:tol_hold])
 
 # Returns
 
@@ -2025,11 +2024,11 @@ The charge is fixed per position, so it falls one time for the whole holding per
 # Examples
 
 ```jldoctest
-julia> PortfolioOptimisers.calc_fixed_liquidation_fees(nothing, (; atol = 1e-8))
+julia> PortfolioOptimisers.calc_fixed_liquidation_fees(nothing, nothing)
 false
 
 julia> PortfolioOptimisers.calc_fixed_liquidation_fees(Turnover(; w = [0.25, -0.4],
-                                                                val = [5.0, 7.0]), (; atol = 1e-8))
+                                                                val = [5.0, 7.0]), nothing)
 12.0
 ```
 
@@ -2041,15 +2040,15 @@ julia> PortfolioOptimisers.calc_fixed_liquidation_fees(Turnover(; w = [0.25, -0.
   - [`calc_one_off_fees`](@ref)
   - [`calc_liquidation_fees`](@ref)
 """
-function calc_fixed_liquidation_fees(::Nothing, ::NamedTuple)
+function calc_fixed_liquidation_fees(::Nothing, ::Option{<:Number})
     return false
 end
-function calc_fixed_liquidation_fees(flq::Turnover, kwargs::NamedTuple)
-    return calc_fixed_fees(flq.w, flq.val, kwargs, .>=) +
-           calc_fixed_fees(flq.w, flq.val, kwargs, .<)
+function calc_fixed_liquidation_fees(flq::Turnover, tol::Option{<:Number})
+    return calc_fixed_fees(flq.w, flq.val, tol, .>=) +
+           calc_fixed_fees(flq.w, flq.val, tol, .<)
 end
-function calc_fixed_liquidation_fees(exits::SelectionExits, kwargs::NamedTuple)
-    return calc_fixed_liquidation_fees(exits.flq, kwargs)
+function calc_fixed_liquidation_fees(exits::SelectionExits, tol::Option{<:Number})
+    return calc_fixed_liquidation_fees(exits.flq, tol)
 end
 """
     calc_selection_exit_fees(T::Number, fees::Option{<:Fees}) -> Tuple{Number, Number}
@@ -2101,7 +2100,7 @@ function calc_selection_exit_fees(::Number, ::Nothing)
 end
 function calc_selection_exit_fees(T::Number, fees::Fees)
     val = calc_liquidation_fees(fees.exits)
-    fixed = calc_fixed_liquidation_fees(fees.exits, fees.kwargs)
+    fixed = calc_fixed_liquidation_fees(fees.exits, fees.tol)
     return if isa(fees.fa, AmortisedFees)
         (val + fixed / T, false)
     else
@@ -2157,8 +2156,8 @@ function calc_asset_liquidation_fees(w::VecNum, lq::Turnover)
     return calc_asset_fees(zeros(eltype(w), length(lq.w)), lq)
 end
 """
-    calc_asset_fixed_liquidation_fees(w::VecNum, ::Nothing, ::NamedTuple)
-    calc_asset_fixed_liquidation_fees(w::VecNum, flq::Turnover, kwargs::NamedTuple)
+    calc_asset_fixed_liquidation_fees(w::VecNum, ::Nothing, ::Option{<:Number})
+    calc_asset_fixed_liquidation_fees(w::VecNum, flq::Turnover, tol::Option{<:Number})
 
 Split the fixed cost of a forced exit over the assets that left.
 
@@ -2173,7 +2172,7 @@ This is the per asset counterpart of [`calc_fixed_liquidation_fees`](@ref). It i
 
   - `w`: Portfolio weights, read for their element type.
   - `flq`: The fixed liquidation charge, or `nothing`.
-  - `kwargs`: Forwarded to `isapprox` to decide how near zero counts as zero.
+  - $(arg_dict[:tol_hold])
 
 # Returns
 
@@ -2184,8 +2183,7 @@ This is the per asset counterpart of [`calc_fixed_liquidation_fees`](@ref). It i
 ```jldoctest
 julia> PortfolioOptimisers.calc_asset_fixed_liquidation_fees([0.5, 0.5],
                                                              Turnover(; w = [-0.4, 0.25],
-                                                                      val = [7.0, 5.0]),
-                                                             (; atol = 1e-8))
+                                                                      val = [7.0, 5.0]), nothing)
 2-element Vector{Float64}:
  7.0
  5.0
@@ -2198,12 +2196,12 @@ julia> PortfolioOptimisers.calc_asset_fixed_liquidation_fees([0.5, 0.5],
   - [`calc_asset_one_off_fees`](@ref)
   - [`calc_asset_liquidation_fees`](@ref)
 """
-function calc_asset_fixed_liquidation_fees(w::VecNum, ::Nothing, ::NamedTuple)
+function calc_asset_fixed_liquidation_fees(w::VecNum, ::Nothing, ::Option{<:Number})
     return zeros(eltype(w), 0)
 end
-function calc_asset_fixed_liquidation_fees(::VecNum, flq::Turnover, kwargs::NamedTuple)
-    return calc_asset_fixed_fees(flq.w, flq.val, kwargs, .>=) +
-           calc_asset_fixed_fees(flq.w, flq.val, kwargs, .<)
+function calc_asset_fixed_liquidation_fees(::VecNum, flq::Turnover, tol::Option{<:Number})
+    return calc_asset_fixed_fees(flq.w, flq.val, tol, .>=) +
+           calc_asset_fixed_fees(flq.w, flq.val, tol, .<)
 end
 """
     calc_periodic_fees(w::VecNum, fees::Fees)
@@ -2345,10 +2343,10 @@ julia> PortfolioOptimisers.calc_one_off_fees([0.5, 0.5], fees)
   - [`calc_asset_one_off_fees`](@ref)
 """
 function calc_one_off_fees(w::VecNum, fees::Fees)
-    return calc_fixed_fees(w, fees.fl, fees.kwargs, .>=) +
-           calc_fixed_fees(w, fees.fs, fees.kwargs, .<) +
-           calc_fixed_liquidation_fees(fees.flq, fees.kwargs) +
-           calc_fixed_liquidation_fees(fees.exits, fees.kwargs)
+    return calc_fixed_fees(w, fees.fl, fees.tol, .>=) +
+           calc_fixed_fees(w, fees.fs, fees.tol, .<) +
+           calc_fixed_liquidation_fees(fees.flq, fees.tol) +
+           calc_fixed_liquidation_fees(fees.exits, fees.tol)
 end
 """
     calc_asset_one_off_fees(w::VecNum, fees::Fees)
@@ -2395,9 +2393,9 @@ julia> PortfolioOptimisers.calc_asset_one_off_fees([0.5, 0.5], fees)
   - [`calc_one_off_fees`](@ref)
 """
 function calc_asset_one_off_fees(w::VecNum, fees::Fees)
-    return (calc_asset_fixed_fees(w, fees.fl, fees.kwargs, .>=) +
-            calc_asset_fixed_fees(w, fees.fs, fees.kwargs, .<),
-            calc_asset_fixed_liquidation_fees(w, fees.flq, fees.kwargs))
+    return (calc_asset_fixed_fees(w, fees.fl, fees.tol, .>=) +
+            calc_asset_fixed_fees(w, fees.fs, fees.tol, .<),
+            calc_asset_fixed_liquidation_fees(w, fees.flq, fees.tol))
 end
 """
     calc_total_fees(w::VecNum, T::Number, fees::Option{<:Fees})
