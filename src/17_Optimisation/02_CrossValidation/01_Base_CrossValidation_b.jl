@@ -245,7 +245,7 @@ timeline, the record is `NaN` and nothing throws.
 # Algorithm
 
  1. For the index methods, view the rows `test_idx` and the columns `cols` of `rd` with [`port_opt_view`](@ref).
- 2. View the weights and the window at the Investable Mask of `res` with [`investable_fold_view`](@ref). The fee of the result is on the investable universe already, and is not viewed.
+ 2. Give a failed result with no weights the weights of a failed fold with [`fold_result`](@ref). View the weights and the window at the Investable Mask of `res` with [`investable_fold_view`](@ref). The fee of the result is on the investable universe already, and is not viewed.
  3. Override the clock of the fee with `fa` through [`override_fee_amortisation`](@ref).
  4. Set every non-finite entry of the window to zero with [`filter_held_gaps`](@ref), giving `Xf`. A Held Gap warns, or raises an `ArgumentError` under `strict`, through [`strict_diagnostic`](@ref).
  5. Compute the net return series from the weights, `Xf`, the fee and `wd` with [`calc_net_returns`](@ref).
@@ -299,6 +299,7 @@ function StatsAPI.predict(res::AbstractNonFiniteAllocationOptimisationResult,
     # fees are already on that universe, because the result carries what it solved on. The
     # record expands back to the caller's universe on the way out, because the next fold's
     # turnover reads its held weights.
+    res = fold_result(res, rd.X)
     imsk = result_investable_mask(res)
     w, rdv, fees = investable_fold_view(imsk, res.w, rd, extract_fees(res, nothing))
     # The clock the series is charged on is the caller's, not the fit's: `fa` overrides
@@ -322,6 +323,7 @@ function StatsAPI.predict(res::AbstractNonFiniteAllocationOptimisationResult,
                           store_weight_path::Bool = false, strict::Bool = false,
                           w_prev::Option{<:VecNum_VecVecNum} = nothing)
     rdi = port_opt_view(rd, test_idx, cols)
+    res = fold_result(res, rdi.X)
     fees = extract_fees(res, nothing)
     # The mask view and the Held Gap filter, in that order — see the whole-sample method.
     imsk = result_investable_mask(res)
@@ -631,7 +633,8 @@ The record holds everything the fold loop gives its callback. `est` and `rd` are
 resolved: the loop took the asset view, swapped every [`TimeDependent`](@ref) schedule for its
 value at fold `i`, and threaded in the weights of the previous fold. `train` and `test` are the
 windows of this fold, so a callback never indexes `train_idx` or `test_idx` itself. `w_prev`
-holds the weights that were threaded, a second time, so that a failed fold can hold them.
+holds the weights that were threaded, a second time, so that a failed fold can hold them. They
+are over the assets of `rd`.
 [`held_start_weights`](@ref) reads it inside `predict`.
 
 `train === nothing` says *the estimator holds its window*. The online arm of the loop,
@@ -843,7 +846,7 @@ The arms run under [`IN_FOLD`](@ref). The walk of step 5 below does not enter a 
  2. When `cv` is not an Online Scheme ([`folds_are_stepped`](@ref)), refuse an [`Online`](@ref) anywhere in `est` with [`assert_batch_entry`](@ref). When `n > 1`, refuse a [`ReturnsTracking`](@ref) series too, with [`assert_folds_track_no_series`](@ref). The batch arms refit every fold from its training window and run no warm-up, so the loop refuses both once here and not once per fold on the workers of `ex`.
  3. Choose the arm: [`online_folds`](@ref) for an Online Scheme; [`run_folds`](@ref) when [`folds_are_time_ordered`](@ref) holds of `cv` and `est` [`needs_previous_weights`](@ref); and [`parallel_folds`](@ref) otherwise.
  4. For fold `i`, take the view of `(est, rd)` that `fold_view(i)` gives, or `(est, rd)` when `fold_view` is `nothing`. An asset-resampling scheme gives a view.
- 5. Read the previous weights with [`previous_weights`](@ref), giving `w_prev`, and swap every [`TimeDependent`](@ref) schedule for its value at fold `i` against a [`TimeDependentContext`](@ref). The swap runs first, so a per-fold entry that it swaps in also receives the weights of step 6.
+ 5. Read the previous weights with [`previous_weights`](@ref), and place them on the assets of the input data with [`place_fold_weights`](@ref), giving `w_prev`. Swap every [`TimeDependent`](@ref) schedule for its value at fold `i` against a [`TimeDependentContext`](@ref). The swap runs first, so a per-fold entry that it swaps in also receives the weights of step 6.
  6. When `w_prev` is not `nothing` and `est` needs previous weights, thread them in through [`factory`](@ref). [`one_previous_portfolio`](@ref) refuses the population of a frontier, because no one portfolio of it is the previous one.
  7. Call `fit_fold` with the [`Fold`](@ref) of fold `i`.
 
@@ -888,7 +891,9 @@ function fold_loop(fit_fold, est, n::Integer, ex::FLoops.Transducers.Executor,
     # The per-fold copy. `esti` is the fold's estimator before resolution: the configuration
     # in the batch arms, the threaded estimator in the online arm.
     function resolve(i, prev, esti, rdi, train)
-        w_prev = previous_weights(pws, prev)
+        # A `Pipeline` keeps other assets at each fold, so its weights go back to the assets
+        # of the input data, which every reader below indexes.
+        w_prev = place_fold_weights(esti, rdi, prev, previous_weights(pws, prev))
         # Resolve time-dependent entries first, so a freshly swapped-in per-fold entry also
         # receives the previous weights from the factory pass below. The online arm builds
         # the same record earlier in the fold, for the schedules its step reads.

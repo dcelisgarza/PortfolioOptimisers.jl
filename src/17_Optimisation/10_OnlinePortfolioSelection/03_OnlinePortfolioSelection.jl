@@ -1408,7 +1408,7 @@ function update_online_estimator(opt::Union{OnlinePortfolioSelection{<:Any, <:An
                                                                      <:Any, <:Any, <:Any,
                                                                      <:Any,
                                                                      <:AbstractPortfolioOptimiser},
-                                            PreviousWeights{<:Any, <:Any,
+                                            PreviousWeights{<:Any, <:Any, <:Any,
                                                             <:AbstractPortfolioOptimiser}})
     return if holds_step_schedule(opt.fb)
         opt

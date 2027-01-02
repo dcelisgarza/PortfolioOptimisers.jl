@@ -16,7 +16,7 @@ RealisedWeights
 HeldWeightsResult
 held_weights_drift
 calc_net_returns(w::VecNum, X::MatNum, args...)
-calc_net_returns(w::MatNum, X::MatNum, args...)
+calc_net_returns(w::MatNum, X::MatNum, fees::Option{<:Fees} = nothing, imsk::Option{<:BitVector} = nothing)
 calc_net_returns(w::VecVecNum, X::MatNum, fees, wd::AbstractWeightDrift, obs = nothing)
 calc_net_asset_returns
 calc_turnover

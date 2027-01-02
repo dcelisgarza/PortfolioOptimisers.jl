@@ -185,6 +185,11 @@ const NOT_A_CHOICE = Dict{Symbol, Symbol}(
                                           # The capability is the tracking measure, and a caller
                                           # never holds the request.
                                           :TrackedRiskBound => :internal,
+                                          # The value that the cut of a `Pipeline` puts into `w`
+                                          # of a `PreviousWeights` whose every held asset left.
+                                          # The capability is the head, and a caller never
+                                          # writes the value.
+                                          :NoAssetRemains => :internal,
                                           # The geometry token that `AdaptiveSubgradient`
                                           # constructs at every step from the gradient mass
                                           # it has accrued (ADR 0168). The capability is
@@ -1141,10 +1146,11 @@ const CATALOGUE = [Section("Core abstractions",
                    Section("Turnover",
                            [Prose("The turnover is the absolute difference, asset by asset, between the current weights and a vector of benchmark weights. You can use it as a constraint, as the base of a fee, or as a risk measure. [`turnover_constraints`](@ref), [`TurnoverEstimator`](@ref) and [`Turnover`](@ref) implement it.")]),
                    Section("Fees",
-                           [Prose("Every optimisation except `BudgetedHindsightPath` can include fees, the naive ones too. A finite allocation takes them in its input, [`FiniteAllocationInput`](@ref). [`calc_fees`](@ref) and [`calc_asset_fees`](@ref) compute the fees of a portfolio and of each asset, which you can subtract from the expected returns. The proportional and turnover rates apply in every period, and the two fixed amounts apply one time for the whole holding period. [`calc_total_fees`](@ref) and [`calc_total_asset_fees`](@ref) therefore give the cost over a horizon you state."),
+                           [Prose("Every optimisation except `BudgetedHindsightPath` can include fees, the naive ones too. A finite allocation takes them in its input, [`FiniteAllocationInput`](@ref). [`calc_fees`](@ref) and [`calc_asset_fees`](@ref) compute the fees of a portfolio and of each asset, which you can subtract from the expected returns. The proportional and turnover rates apply in every period, and the two fixed amounts apply one time for the whole holding period. [`calc_total_fees`](@ref) and [`calc_total_asset_fees`](@ref) therefore give the cost over a horizon you state. A selection step of a [`Pipeline`](@ref) can leave out an asset that the book holds. [`calc_selection_exit_fees`](@ref) gives the cost of that sale, which the fees of each asset do not hold."),
                             Cap(:fees_constraints),
                             Cap(:calc_fixed_fees, :calc_asset_fixed_fees),
                             Cap(:calc_total_fees, :calc_total_asset_fees),
+                            Cap(:calc_selection_exit_fees),
                             Group(Cap(:FeesEstimator, :Fees),
                                   [Note("Proportional long"), Note("Proportional short"),
                                    Note("Fixed long"), Note("Fixed short"),

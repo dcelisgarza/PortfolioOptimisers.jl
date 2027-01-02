@@ -344,7 +344,7 @@ $(val_dict[:count_fraction_grid])
 
   - The method reads the returns matrix `X` as its third argument. When `pe` holds a prior result, the method replaces `X` with `pe.X`, so it views the children against the observations of that prior.
   - `pe`, `wb`, `sets` and `cache` recurse through [`port_opt_view`](@ref) with the index alone.
-  - `fees`, `wf` and `opti` recurse through [`port_opt_view`](@ref) with that matrix. `opti` takes the index through [`selection_index`](@ref), because an inner optimiser reads no departure of its parent.
+  - `fees`, `wf` and `opti` recurse through [`port_opt_view`](@ref) with that matrix. `opti` takes the index through [`inner_index`](@ref), because an inner optimiser reads no departure of its parent.
   - `fb` recurses through [`view_child`](@ref) with that matrix.
   - `scale` stays unchanged. It holds one entry for each inner optimiser, not one for each asset.
   - `opto` stays unchanged. It solves over one synthetic asset for each inner optimiser, so a value for each asset of `opto`, such as a weight bound or a fold memory, is a value for each inner optimiser.
@@ -714,8 +714,8 @@ function port_opt_view(st::Stacking, i, X::MatNum, args...)::Stacking
     wb = port_opt_view(st.wb, i)
     fees = port_opt_view(st.fees, i, X)
     sets = port_opt_view(st.sets, i)
-    # An inner head reads no departure of its parent, so its view takes a plain index.
-    opti = port_opt_view(st.opti, selection_index(i), X)
+    # An inner head reads no departure of its parent, so its view takes the inner index.
+    opti = port_opt_view(st.opti, inner_index(i), X)
     return Stacking(; pe = pe, wb = wb, fees = fees, sets = sets, scale = st.scale,
                     opti = opti, opto = st.opto, cv = st.cv, scorer = st.scorer,
                     wf = port_opt_view(st.wf, i, X), min_solved = st.min_solved, ex = st.ex,

@@ -122,7 +122,7 @@ PortfolioOptimisersCovariance = { 1 = ["ce"], 2 = ["mp"], 3 = ["cache"] }
 PositionConstraint = { 2 = ["pos"] }
 PredictionResult = { 1 = ["rd"], 2 = ["hw"] }
 PredictionReturnsResult = { 2 = ["X"] }
-PreviousWeights = { 3 = ["fb"] }
+PreviousWeights = { 4 = ["fb"] }
 PriceLevelExpectedReturns = { 2 = ["cache"] }
 RadialityCentrality = { 1 = ["ov"] }
 RegimeAdjustedExpWeightedCovariance = { 7 = ["regime_method"], 17 = ["cache"] }

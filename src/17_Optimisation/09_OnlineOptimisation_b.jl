@@ -483,7 +483,7 @@ end
 
 Reads out a [`PreviousWeights`](@ref) with no returns data, with or without a fallback.
 
-The head holds `w` when `w` is set, as the batch verb does. With `w` unset the head fails, and the batch verb hands its returns data to the fallback. Here no returns data exists to hand on, so the fallback reads itself out from the rows that [`partial_fit!`](@ref) folded into it through [`step_fallback`](@ref). So the head answers online as it answers in batch, also when it is the fallback of an [`OnlinePortfolioSelection`](@ref) head. A head with no fallback takes this method too, and [`read_out_fallback`](@ref) returns its Result as it is: the held weights, or a failure when `w` is `nothing`.
+The head holds `w` when `w` is set, as the batch verb does. With nothing to hold the head fails, and the batch verb hands its returns data to the fallback. Here no returns data exists to hand on, so the fallback reads itself out from the rows that [`partial_fit!`](@ref) folded into it through [`step_fallback`](@ref). So the head answers online as it answers in batch, also when it is the fallback of an [`OnlinePortfolioSelection`](@ref) head. A head with no fallback takes this method too, and [`read_out_fallback`](@ref) returns its Result as it is. That is the held weights, or a failure when the head has nothing to hold.
 
 # Algorithm
 

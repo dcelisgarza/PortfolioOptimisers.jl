@@ -7,7 +7,7 @@ Compute the net portfolio returns. If `fees` is not `nothing`, it deducts the co
 
 The fee is two scalars on two clocks. [`calc_fees`](@ref) contracts the whole weight vector into a per period number and a one-time number: the first is subtracted from every row of ``\\mathbf{X}\\boldsymbol{w}``, so a `T`-row matrix charges it `T` times, and the second lands on the clock `fees.fa` names, the first row by default. That is why the [`Fees`](@ref) rates must be stated per period of `X`, and the two fixed amounts for the whole holding period.
 
-The per asset returns sum to this series. `vec(sum(calc_net_asset_returns(w, X, fees); dims = 2))` reproduces `calc_net_returns(w, X, fees)`, because [`calc_asset_fees`](@ref) splits over the assets what [`calc_fees`](@ref) contracts into a scalar. The two sides add in a different order, so the identity holds to rounding and not to `==`.
+The per asset returns sum to this series. `vec(sum(calc_net_asset_returns(w, X, fees); dims = 2))` reproduces `calc_net_returns(w, X, fees)`, because [`calc_asset_fees`](@ref) splits over the assets what [`calc_fees`](@ref) contracts into a scalar. The two sides add in a different order, so the identity holds to rounding and not to `==`. There is one exception. This series also pays the sale of each asset that a selection step of a `Pipeline` left out, which is in `fees.exits`. The split has no column for that asset, and [`calc_selection_exit_fees`](@ref) gives the difference.
 
 **This verb is the plain product, and a non-finite entry poisons its whole observation.** `0 * NaN` is `NaN`, so a zero weight does not save the row: one `NaN` in `X[t, i]` makes `val[t]` non-finite whatever `w[i]` holds. The verb takes no finiteness check, because the library calls it at many sites, and a scan here is paid at each of them on every evaluation. A gapped panel is scored through [`predict(res::AbstractNonFiniteAllocationOptimisationResult, rd::ReturnsResult)`](@ref), which reduces the window to the Investable Mask and filters the Held Gaps once with [`filter_held_gaps`](@ref) before it reaches this verb. [`performance_summary`](@ref), the plots of a figure from weights and returns, and the value-level verbs of a [`ReturnsResult`](@ref), such as [`expected_risk`](@ref), filter them too.
 
@@ -109,9 +109,7 @@ Both clocks charge the same total when the horizon is the length of `r`. They di
   - [`calc_one_off_fees`](@ref)
   - [`charge_asset_fees`](@ref)
 """
-function charge_fees(r::VecNum, ::VecNum, ::Nothing)
-    return r
-end
+charge_fees(r::VecNum, ::VecNum, ::Nothing) = r
 function charge_fees(r::VecNum, w::VecNum, fees::Fees)
     amortised, one_time = calc_fees(w, length(r), fees)
     val = r .- amortised
@@ -149,7 +147,7 @@ end
 
 Subtract a per asset fee from a per asset return matrix, on the clock the fee states and in the columns it was priced on.
 
-The per asset twin of [`charge_fees`](@ref). Its row sums are the series that verb returns, up to the order of summation.
+The per asset twin of [`charge_fees`](@ref). Its row sums are the series that verb returns, up to the order of summation, less the charge of `fees.exits`. The sale of an asset that a selection step of a `Pipeline` left out has no column here, and [`calc_selection_exit_fees`](@ref) gives its cost.
 
 A reduced [`Fees`](@ref) lives on **two** axes: the five per asset fields were sliced to the Investable Mask by [`investable_fees_view`](@ref), and the two liquidation charges, `lq` and `flq`, to its complement. `R` and `w` span the caller's own universe, so `imsk` is what reunites them, and each axis is charged in the columns it owns through [`charge_fee_axis!`](@ref). A liquidated asset earns no return, so its column of `R` is zero and holds its charge alone: the charge is neither smeared over the assets that stayed nor carried in a matrix of its own.
 
@@ -186,6 +184,7 @@ A reduced [`Fees`](@ref) lives on **two** axes: the five per asset fields were s
   - [`assert_fee_axis_width`](@ref)
   - [`calc_asset_periodic_fees`](@ref)
   - [`calc_asset_one_off_fees`](@ref)
+  - [`calc_selection_exit_fees`](@ref)
   - [`charge_fees`](@ref)
 """
 function charge_asset_fees(R::MatNum, w::VecNum, fees::Fees, ::Nothing = nothing)
@@ -581,7 +580,7 @@ function held_gap_msg(held::AbstractVector{<:Tuple{Integer, Integer}},
     return "a portfolio cannot earn a return an asset did not have. Assets $(assets) carry a non-finite return at $(length(held)) held (observation, asset) pair(s), the first at observation $(first(held)[1]). Those pairs contribute zero, so the weight of a missing asset sits in cash on that observation and the series understates the portfolio by whatever it would have earned. Pass `strict = true` to refuse instead, zero the weights over the observations the asset is inactive, or pass a weight history."
 end
 """
-    calc_net_returns(w::MatNum, X::MatNum, args...)
+    calc_net_returns(w::MatNum, X::MatNum, fees::Option{<:Fees} = nothing, imsk::Option{<:BitVector} = nothing)
 
 Compute the net portfolio returns of a weight path.
 
@@ -589,13 +588,13 @@ Compute the net portfolio returns of a weight path.
 
 **The weight argument's type is the picker.** A [`VecNum`](@ref) is one target weight vector, and it weighs every observation. A [`MatNum`](@ref) is a path, and it weighs each observation by the row that belongs to it. A scorer that forwards its weights to this verb therefore reads a path with no change of its own: [`performance_summary`](@ref) is bound [`ArrNum`](@ref) and admits both today.
 
-This method states no arithmetic of its own. It sums the per asset split of the same path along the asset axis, so the two cannot drift apart, and the fee it charges is the one [`calc_net_asset_returns`](@ref) charges. At constant weights every row of the path is the same vector, so the answer is the one the [`VecNum`](@ref) methods give. The two sides add in a different order, so that identity holds to rounding and not to `==`.
+The fee is the one that the [`VecNum`](@ref) methods charge, from the first row of the path. [`charge_fees`](@ref) charges each term in full, also the exit of an asset that has no column in `X`. At constant weights every row of the path is the same vector, so the answer is the one the `VecNum` methods give. The rows of [`calc_net_asset_returns`](@ref) on the same path sum to this series, less the charge of `fees.exits`, see [`calc_selection_exit_fees`](@ref). The sums add in a different order, so each identity holds to rounding and not to `==`.
 
 # Mathematical definition
 
 ```math
 \\begin{align}
-\\boldsymbol{R}(\\mathbf{X},\\, \\mathbf{U}) &= \\left(\\mathbf{X} \\odot \\mathbf{U} \\ominus \\boldsymbol{F}_{\\text{t}}(\\mathbf{U}_{1,\\cdot})^{\\intercal}\\right) \\boldsymbol{1}
+\\boldsymbol{R}(\\mathbf{X},\\, \\mathbf{U}) &= \\left(\\mathbf{X} \\odot \\mathbf{U}\\right) \\boldsymbol{1} \\ominus F_{\\text{t}}(\\mathbf{U}_{1,\\cdot})
 \\end{align}
 ```
 
@@ -605,26 +604,27 @@ Where:
   - ``\\mathbf{X}``: `T × N` matrix of asset returns (observations × assets).
   - ``\\mathbf{U}``: `T × N` weight path, whose row ``t`` holds the weights carried through observation ``t``.
   - ``\\mathbf{U}_{1,\\cdot}``: First row of the path, which is the target weights.
-  - ``\\boldsymbol{F}_{\\text{t}}(\\boldsymbol{w})``: `N × 1` per asset vector of total portfolio fees computed using [`calc_fees`](@ref).
+  - ``F_{\\text{t}}(\\boldsymbol{w})``: Total fees computed using [`calc_fees`](@ref).
   - ``\\boldsymbol{1}``: `N × 1` vector of ones, which sums along the asset axis.
   - ``\\odot``: Elementwise (Hadamard) multiplication.
   - ``\\ominus``: Elementwise (Hadamard) subtraction.
 
 # Algorithm
 
- 1. Split the path over the assets with [`calc_net_asset_returns`](@ref), which scales each observation by the weights held through it and charges the fee from the path's first row.
- 2. Sum that `T × N` matrix along its asset axis, giving the `T × 1` portfolio net return series.
+ 1. Scale each observation of `X` by the weights held through it, giving `X ⊙ w`, and sum that `T × N` matrix along its asset axis. The result is the `T × 1` gross portfolio return series.
+ 2. With no `fees`, return that series unchanged.
+ 3. Otherwise charge the series with [`charge_fees`](@ref) from the first row of the path. A `BitVector` `imsk` views that row at the assets on the mask, because the fee holds its rates for those assets alone.
 
 # Validation
 
-  - `size(w) == size(X)`, else the broadcast inside [`calc_net_asset_returns`](@ref) raises a `DimensionMismatch`. A fold's path has the size of the fold's asset returns by construction, and [`assert_held_weights_shape`](@ref) checks a stored one.
+  - `size(w) == size(X)`, else the broadcast of step 1 raises a `DimensionMismatch`. A fold's path has the size of the fold's asset returns by construction, and [`assert_held_weights_shape`](@ref) checks a stored one.
 
 # Arguments
 
   - `w`: Weight path (observations × assets).
   - `X`: Asset return matrix (observations × assets).
   - `fees`: [`Fees`](@ref) structure.
-  - `args...`: Additional arguments (ignored).
+  - `imsk`: The Investable Mask that the fee was reduced on, or `nothing` when no asset left.
 
 # Returns
 
@@ -645,13 +645,16 @@ julia> calc_net_returns([0.5 0.5; 0.6 0.4], [0.01 0.02; 0.03 0.04])
   - [`ArrNum`](@ref)
   - [`weight_path`](@ref): Makes the path this method reads.
   - [`SelfFinancingDrift`](@ref)
-  - [`calc_net_asset_returns`](@ref): The per asset split this method sums.
+  - [`charge_fees`](@ref): Charges the fee on the series.
+  - [`calc_net_asset_returns`](@ref): The per asset split of this series.
   - [`performance_summary`](@ref): Scores the series this method forms.
   - [`expected_risk`](@ref): Scores a path through this method on a [`NetReturnsInput`](@ref) measure.
   - [`Fees`](@ref)
 """
-function calc_net_returns(w::MatNum, X::MatNum, args...)
-    return vec(sum(calc_net_asset_returns(w, X, args...); dims = 2))
+function calc_net_returns(w::MatNum, X::MatNum, fees::Option{<:Fees} = nothing,
+                          imsk::Option{<:BitVector} = nothing)
+    r = vec(sum(X ⊙ w; dims = 2))
+    return isnothing(fees) ? r : charge_fees(r, view(w, 1, something(imsk, :)), fees)
 end
 """
     calc_net_asset_returns(w::VecNum, X::MatNum, args...)
@@ -659,7 +662,7 @@ end
 
 Compute the per asset net portfolio returns. If `fees` is not `nothing`, it deducts the computed fees from the gross returns.
 
-The rows sum to the portfolio series. `vec(sum(calc_net_asset_returns(w, X, fees); dims = 2))` reproduces [`calc_net_returns(w, X, fees)`](@ref), because [`calc_asset_fees`](@ref) splits over the assets what [`calc_fees`](@ref) contracts into a scalar. The two sides add in a different order, so the identity holds to rounding and not to `==`: on ``\\boldsymbol{w} = [0.6,\\, -0.4,\\, 0,\\, 0.25]`` with all four rate fields set, the largest difference measured `6.9e-18`.
+The rows sum to the portfolio series. `vec(sum(calc_net_asset_returns(w, X, fees); dims = 2))` reproduces [`calc_net_returns(w, X, fees)`](@ref), because [`calc_asset_fees`](@ref) splits over the assets what [`calc_fees`](@ref) contracts into a scalar. The sale of an asset that a selection step of a `Pipeline` left out has no column here, so the rows leave out the charge of `fees.exits`. [`calc_selection_exit_fees`](@ref) gives that charge. The two sides add in a different order, so the identity holds to rounding and not to `==`: on ``\\boldsymbol{w} = [0.6,\\, -0.4,\\, 0,\\, 0.25]`` with all four rate fields set, the largest difference measured `6.9e-18`.
 
 Each per asset fee is two vectors on two clocks, as it is for [`calc_net_returns`](@ref). The `N × 1` per period vector is subtracted from every row of ``\\mathbf{X} \\odot \\boldsymbol{w}^{\\intercal}``, so a `T`-row matrix charges it `T` times, and the `N × 1` one-time vector lands on the clock `fees.fa` names, the first row by default.
 
@@ -717,6 +720,7 @@ julia> calc_net_asset_returns([0.5, 0.5], [0.01 0.02; 0.03 0.04])
   - [`MatNum`](@ref)
   - [`calc_net_returns`](@ref): The portfolio series this matrix sums to along `dims = 2`.
   - [`calc_asset_fees`](@ref): Computes the per asset vector that step 3 subtracts.
+  - [`calc_selection_exit_fees`](@ref): The part of the fee that has no column here.
   - [`calc_fees`](@ref)
   - [`Fees`](@ref)
 """
@@ -735,7 +739,7 @@ Compute the per asset net portfolio returns of a weight path.
 
 `w` is a `T × N` weight path: row `t` holds the weights the portfolio carried **through** observation `t`. [`weight_path`](@ref) is the verb that makes one, under a Weight Drift or at constant weights, so this method reads a drifted window the way the [`VecNum`](@ref) methods above read a constant one.
 
-The rows sum to the portfolio series of that same path. The wealth ratio of an observation is the weights held through it contracted with that observation's asset returns, so `vec(sum(calc_net_asset_returns(U, X, fees); dims = 2))` reproduces the series [`calc_net_returns`](@ref) forms from the same fold under the same drift. The two sides add in a different order, so the identity holds to rounding and not to `==`.
+The rows sum to the portfolio series of that same path. The wealth ratio of an observation is the weights held through it contracted with that observation's asset returns, so `vec(sum(calc_net_asset_returns(U, X, fees); dims = 2))` reproduces the series [`calc_net_returns`](@ref) forms from the same fold under the same drift, less the charge of `fees.exits`. Those assets have no column here, and [`calc_selection_exit_fees`](@ref) gives their charge. The two sides add in a different order, so the identity holds to rounding and not to `==`.
 
 The fee is charged from the **first** row of the path. That row is the target weights, because nothing has drifted when the window opens, and it is the vector the portfolio series charges its own fee from. The same two `N × 1` vectors are therefore subtracted here as there: the per period one from every row, and the one-time one on the clock `fees.fa` names.
 
@@ -795,6 +799,7 @@ julia> calc_net_asset_returns([0.5 0.5; 0.6 0.4], [0.01 0.02; 0.03 0.04])
   - [`SelfFinancingDrift`](@ref)
   - [`calc_net_returns`](@ref): The portfolio series this matrix sums to along `dims = 2`.
   - [`calc_asset_fees`](@ref): Computes the per asset vector that step 3 subtracts.
+  - [`calc_selection_exit_fees`](@ref): The part of the fee that has no column here.
   - [`Fees`](@ref)
 """
 function calc_net_asset_returns(w::MatNum, X::MatNum, args...)
@@ -1493,8 +1498,7 @@ function calc_net_returns(w::VecNum, X::MatNum, fees, wd::AbstractWeightDrift,
     if !all(isfinite, w)
         return fill(convert(promote_type(eltype(X), eltype(w)), NaN), size(X, 1))
     end
-    P = drift_position_values(wd, w, X)
-    V = drift_wealth(P, w)
+    V = drift_wealth(drift_position_values(wd, w, X), w)
     assert_positive_wealth(V, obs)
     return charge_fees(drift_returns(V), w, fees)
 end

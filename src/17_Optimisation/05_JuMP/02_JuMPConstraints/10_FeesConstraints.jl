@@ -339,6 +339,69 @@ function set_fixed_liquidation_fees!(model::JuMP.Model, flq::Turnover, kwargs::N
     return nothing
 end
 """
+    set_selection_exit_fees!(::JuMP.Model, ::Nothing, ::NamedTuple)
+    set_selection_exit_fees!(model::JuMP.Model, exits::SelectionExits, kwargs::NamedTuple)
+
+Add the cost of the sale of the assets that a selection step of a [`Pipeline`](@ref) left out to the fees of the JuMP model.
+
+The model holds no weight for these assets, so each charge is a constant times `k`, as the charges of [`set_liquidation_fees!`](@ref) and [`set_fixed_liquidation_fees!`](@ref) are. A model can hold both kinds of exit, so these constants have names of their own.
+
+# Algorithm
+
+ 1. On a `nothing` `exits`, do nothing. No selection left out an asset with a rate for its sale.
+ 2. Otherwise read `k`.
+ 3. Register the charge of `exits.lq` from [`calc_liquidation_fees`](@ref), and add it to the fee per period through [`add_to_fees!`](@ref).
+ 4. Register the charge of `exits.flq` from [`calc_fixed_liquidation_fees`](@ref), and add it to the one-time fee through [`add_to_one_time_fees!`](@ref).
+
+Steps 3 and 4 each run only when `exits` states the rate.
+
+# JuMP formulation
+
+## Variables
+
+  - `k`: read from the model.
+
+## Expressions
+
+  - `fexit_prop`: The proportional charge times `k`.
+  - `fexit_fixed`: The fixed charge times `k`.
+
+# Arguments
+
+  - $(arg_dict[:model])
+  - `exits`: The charges of the assets that the selection left out, or `nothing`.
+  - `kwargs`: Forwarded to `isapprox`, to decide how near zero a weight counts as zero.
+
+# Returns
+
+  - `nothing`.
+
+# Related
+
+  - [`SelectionExits`](@ref)
+  - [`set_non_fixed_fees!`](@ref)
+  - [`set_liquidation_fees!`](@ref)
+  - [`set_fixed_liquidation_fees!`](@ref)
+"""
+function set_selection_exit_fees!(::JuMP.Model, ::Nothing, ::NamedTuple)
+    return nothing
+end
+function set_selection_exit_fees!(model::JuMP.Model, exits::SelectionExits,
+                                  kwargs::NamedTuple)
+    k = get_k(model)
+    if !isnothing(exits.lq)
+        val = calc_liquidation_fees(exits)
+        JuMP.@expression(model, fexit_prop, val * k)
+        add_to_fees!(model, fexit_prop)
+    end
+    if !isnothing(exits.flq)
+        val = calc_fixed_liquidation_fees(exits, kwargs)
+        JuMP.@expression(model, fexit_fixed, val * k)
+        add_to_one_time_fees!(model, fexit_fixed)
+    end
+    return nothing
+end
+"""
     set_non_fixed_fees!(model::JuMP.Model, fees::Fees)
     set_non_fixed_fees!(model::JuMP.Model, ::Nothing)
 
@@ -352,7 +415,8 @@ These are the proportional fees `l` and `s`, the turnover fee `tn`, and the two 
  2. Charge `fees.tn` through [`set_turnover_fees!`](@ref).
  3. Charge `fees.lq` through [`set_liquidation_fees!`](@ref).
  4. Charge `fees.flq` through [`set_fixed_liquidation_fees!`](@ref), with `fees.kwargs`.
- 5. When the model holds no `:fee_fa`, register `fees.fa` under it. [`set_net_portfolio_returns!`](@ref) reads it as the clock of the one-off fee.
+ 5. Charge `fees.exits` through [`set_selection_exit_fees!`](@ref).
+ 6. When the model holds no `:fee_fa`, register `fees.fa` under it. [`set_net_portfolio_returns!`](@ref) reads it as the clock of the one-off fee.
 
 # Arguments
 
@@ -372,6 +436,7 @@ These are the proportional fees `l` and `s`, the turnover fee `tn`, and the two 
   - [`set_turnover_fees!`](@ref)
   - [`set_liquidation_fees!`](@ref)
   - [`set_fixed_liquidation_fees!`](@ref)
+  - [`set_selection_exit_fees!`](@ref)
   - [`set_fixed_fees!`](@ref)
   - [`Fees`](@ref)
 """
@@ -639,6 +704,7 @@ function set_non_fixed_fees!(model::JuMP.Model, fees::Fees)
     set_turnover_fees!(model, fees.tn)
     set_liquidation_fees!(model, fees.lq)
     set_fixed_liquidation_fees!(model, fees.flq, fees.kwargs)
+    set_selection_exit_fees!(model, fees.exits, fees.kwargs)
     # The clock decides whether the one-off terms are spread at all, and it belongs to the
     # fee, so the fee builder registers it. The holding period they are spread over is the
     # observation count of the fit, which the head has already registered as `:T`.

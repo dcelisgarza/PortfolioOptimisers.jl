@@ -663,19 +663,33 @@ end
 
 Return the last price row that the [`PricesToReturns`](@ref) step before the row owner `k` of a folded [`Pipeline`](@ref) holds, or `nothing`.
 
-`fit(pipe)` with no data reads it into the `prices` slot, so an allocation step after the owner allocates at the last price row folded. A pipeline with no allocation step reads nothing.
+`fit(pipe)` with no data reads it into the `prices` slot, so an allocation step after the owner allocates at the last price row folded. A pipeline with no allocation step reads nothing. [`last_price_row`](@ref) finds the row.
 
 Internal machinery, not part of the user-facing API.
 
 # Related
 
   - [`fit_pipeline_from_state`](@ref)
+  - [`last_price_row`](@ref)
   - [`PricesToReturnsState`](@ref)
 """
 function held_prices(pipe::Pipeline, k::Integer)
-    if !is_allocation_step(pipe.steps[end])
-        return nothing
-    end
+    return is_allocation_step(pipe.steps[end]) ? last_price_row(pipe, k) : nothing
+end
+"""
+    last_price_row(pipe::Pipeline, k::Integer) -> Option{<:PricesResult}
+
+Return the last price row that a folded [`Pipeline`](@ref) holds in a [`PricesToReturns`](@ref) step before its row owner `k`. Return `nothing` when no such step holds one.
+
+The row holds the Listing Span of the prices. The charge of the sale of an asset that a selection leaves out thus reads the row that the batch fit reads, see [`trading_assets`](@ref).
+
+# Related
+
+  - [`held_prices`](@ref)
+  - [`view_owner`](@ref)
+  - [`PricesToReturnsState`](@ref)
+"""
+function last_price_row(pipe::Pipeline, k::Integer)
     for i in (k - 1):-1:1
         est = step_estimator(pipe.steps[i])
         if isa(est, PricesToReturns) && isa(est.cache, PricesToReturnsState)

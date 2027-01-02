@@ -27,6 +27,7 @@ VecVecPredRes
 VecPredRes_MultiPredRes
 mapreduce_RetMtx(rd::AbstractVector{<:PredictionReturnsResult{<:Any, <:VecNum}}, sym = :X)
 quantile_by_measure
+fold_result
 investable_fold_view
 fold_fees
 threads_weights

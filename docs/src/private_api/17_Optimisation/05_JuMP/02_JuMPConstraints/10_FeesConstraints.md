@@ -16,4 +16,5 @@ set_proportional_fees!
 set_fixed_fees!
 set_liquidation_fees!
 set_fixed_liquidation_fees!
+set_selection_exit_fees!
 ```

@@ -25,10 +25,11 @@
         @test findfirst(==(:flq), fn_e) == findfirst(==(:lq), fn_e) + 1
         # Both types keep their clock and their `isapprox` keywords together after the
         # carriers. The result alone carries the mark of the mask a door reduced it on,
-        # last, because an estimator is never reduced (#1067).
-        @test fn_r[(end - 2):end] == (:fa, :kwargs, :imsk)
+        # because an estimator is never reduced (#1067), and the exits that a `Pipeline`
+        # writes at the cut of a selection (#3303).
+        @test fn_r[(end - 3):end] == (:fa, :kwargs, :imsk, :exits)
         @test fn_e[(end - 1):end] == (:fa, :kwargs)
-        @test :imsk ∉ fn_e
+        @test :imsk ∉ fn_e && :exits ∉ fn_e
     end
 
     @testset "Both default to nothing, so a caller that states none is unchanged" begin
