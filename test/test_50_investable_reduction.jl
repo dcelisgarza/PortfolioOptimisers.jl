@@ -220,12 +220,12 @@ end
     @test size(rdo.F, 2) == length(nf)
     # And the head-side view, which reduces what the bundle does not carry.
     mr = MeanRisk(; w_ini = collect(1:N) ./ sum(1:N), opt = opt)
-    mro, rdo = PortfolioOptimisers.investable_view(mr, rd, prn, imsk)
+    mro, rdo = PortfolioOptimisers.investable_view(mr, rd, prn, imsk, Int[])
     @test length(mro.w_ini) == length(keep)
     @test mro.w_ini == (collect(1:N) ./ sum(1:N))[keep]
     @test size(rdo.X, 2) == length(keep)
     # The `nothing` method leaves both alone.
-    mro, rdo = PortfolioOptimisers.investable_view(mr, rd, pr, nothing)
+    mro, rdo = PortfolioOptimisers.investable_view(mr, rd, pr, nothing, Int[])
     @test mro === mr
     @test rdo === rd
 end

@@ -1004,7 +1004,7 @@ function optimise_once(mr::MeanRisk, rd::Option{<:ReturnsResult} = nothing;
     # vector, a risk measure holding per-asset data, tracking, a custom term — and hands
     # them to `assemble_jump_model!` itself, so it takes the same view of itself and of
     # `rd`. Both are unchanged when every asset is investable.
-    mr, rd = investable_view(mr, rd, attrs.pr, attrs.imsk)
+    mr, rd = investable_view(mr, rd, attrs.pr, attrs.imsk, attrs.trading)
     mr = bind_data_benchmark(mr, rd)
     own = mr.r
     mr, attrs = joint_period_head(mr, attrs, rd)

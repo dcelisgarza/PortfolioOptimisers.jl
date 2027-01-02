@@ -6,7 +6,7 @@
 [provenance]
 julia = "1.13.6"
 julia_syntax = "1.0.2"
-commit = "02f635c12e"
+commit = "f54d71a9b9"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { code = 144 }
@@ -441,6 +441,7 @@ commit = "02f635c12e"
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/14_ConstraintBlock.jl" = { code = 500 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/15_ConcentrationConstraints.jl" = { code = 76 }
 "src/17_Optimisation/05_JuMP/02_JuMPConstraints/16_BigMConstant.jl" = { code = 225 }
+"src/17_Optimisation/05_JuMP/02_JuMPConstraints/17_BudgetExitCosts.jl" = { code = 25 }
 "src/17_Optimisation/05_JuMP/03_JuMPOptimiser_a.jl" = { code = 211 }
 "src/17_Optimisation/05_JuMP/03_JuMPOptimiser_b.jl" = { code = 288 }
 "src/17_Optimisation/05_JuMP/04_MeanRisk.jl" = { code = 282 }

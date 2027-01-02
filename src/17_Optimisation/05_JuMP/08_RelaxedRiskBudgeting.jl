@@ -807,7 +807,7 @@ function optimise_once(rrb::RelaxedRiskBudgeting, rd::Option{<:ReturnsResult} = 
     # vector, a risk measure holding per-asset data, tracking, a custom term — and hands
     # them to `assemble_jump_model!` itself, so it takes the same view of itself and of
     # `rd`. Both are unchanged when every asset is investable.
-    rrb, rd = investable_view(rrb, rd, attrs.pr, attrs.imsk)
+    rrb, rd = investable_view(rrb, rd, attrs.pr, attrs.imsk, attrs.trading)
     rrb = bind_data_benchmark(rrb, rd)
     rrb = ucs_risk_measure(rrb, rd, attrs.pr)
     model = JuMP.Model()

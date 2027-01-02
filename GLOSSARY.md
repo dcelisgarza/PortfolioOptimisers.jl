@@ -1347,6 +1347,7 @@ The distinction between a budget that *bounds* the realised exposure and one tha
 
 **Cost Budget**
 A net budget that charges the cost of the trade against the budget: `BudgetCosts` and `BudgetMarketImpact`. It is a ceiling: the weights and their costs together must not exceed `bgt`, and the unused part of the budget is cash. The floor of a `BudgetRange` in its `bgt` bounds the invested weights alone. An equality, or a floor that holds the cost, is not convex, and its relaxation charges a buy and a sale of one asset together and holds that charge as cash. `BudgetCosts(; xbgt = true)` pins the budget exactly with one binary for each asset, under a mixed-integer solver. ADR 0239, #2128.
+The budget also pays for a sale that the optimiser does not choose: a held asset that a selection step of a Pipeline, or the Investable Mask, takes out of the universe while it still trades. The view at that cut writes the cost into `exit_cost`, at the rates of the budget, so the same trade needs the same cash whoever makes it. A delisted asset pays nothing. #3307.
 *Avoid*: a self-financing equality on the parts of the trade.
 
 **Time-Dependent Input (Schedule)**

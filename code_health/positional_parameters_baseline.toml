@@ -157,6 +157,7 @@ StatedCorrelation = { 2 = ["inferred"] }
 SteinShrinkage = { 1 = ["shr"] }
 StepwiseRegression = { 1 = ["crit"], 2 = ["direction"], 4 = ["choice"] }
 StressCentrality = { 3 = ["ov"] }
+SurvivorIndex = { 1 = ["out"] }
 ThirdCentralMoment = { 2 = ["w"], 3 = ["mu"], 4 = ["ve"] }
 ThresholdedCovariance = { 4 = ["cache"] }
 TimeDependent = { 1 = ["val"], 2 = ["default"] }

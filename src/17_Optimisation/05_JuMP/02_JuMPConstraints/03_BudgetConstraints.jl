@@ -148,7 +148,7 @@ Linear cost budget ([`BudgetCosts`](@ref)):
 
 ```math
 \\begin{align}
-\\sum_i w_i + \\boldsymbol{v}_p^\\intercal \\boldsymbol{w}_p + \\boldsymbol{v}_n^\\intercal \\boldsymbol{w}_n \\in [k\\,\\mathrm{lb},\\; k\\,\\mathrm{ub}]\\,.
+\\sum_i w_i + \\boldsymbol{v}_p^\\intercal \\boldsymbol{w}_p + \\boldsymbol{v}_n^\\intercal \\boldsymbol{w}_n + k\\,c \\in [k\\,\\mathrm{lb},\\; k\\,\\mathrm{ub}]\\,.
 \\end{align}
 ```
 
@@ -158,13 +158,14 @@ Where:
   - $(math_dict[:k_budget])
   - ``\\boldsymbol{w}_p``, ``\\boldsymbol{w}_n``: Positive and negative weight increments.
   - ``\\boldsymbol{v}_p``, ``\\boldsymbol{v}_n``: Cost coefficient vectors for positive and negative changes.
+  - ``c``: The `exit_cost` of the budget, the cost of the sale of the assets that a cut took out of the universe.
   - ``\\mathrm{lb}``, ``\\mathrm{ub}``: Lower and upper budget bounds.
 
 Power-law market-impact budget ([`BudgetMarketImpact`](@ref)):
 
 ```math
 \\begin{align}
-\\sum_i w_i + \\boldsymbol{v}_p^\\intercal \\boldsymbol{w}_p^{1/\\beta} + \\boldsymbol{v}_n^\\intercal \\boldsymbol{w}_n^{1/\\beta} \\in [k\\,\\mathrm{lb},\\; k\\,\\mathrm{ub}]\\,.
+\\sum_i w_i + \\boldsymbol{v}_p^\\intercal \\boldsymbol{w}_p^{1/\\beta} + \\boldsymbol{v}_n^\\intercal \\boldsymbol{w}_n^{1/\\beta} + k\\,c \\in [k\\,\\mathrm{lb},\\; k\\,\\mathrm{ub}]\\,.
 \\end{align}
 ```
 
@@ -175,6 +176,7 @@ Where:
   - ``\\boldsymbol{w}_p``, ``\\boldsymbol{w}_n``: Positive and negative weight increments.
   - ``\\boldsymbol{v}_p``, ``\\boldsymbol{v}_n``: Market-impact cost coefficient vectors.
   - ``\\beta \\in (0, 1)``: Reciprocal of the market impact exponent, so the realised power law is ``1/\\beta``.
+  - ``c``: The `exit_cost` of the budget, as above.
   - ``\\mathrm{lb}``, ``\\mathrm{ub}``: Lower and upper budget bounds.
 
 The power is raised through a three-dimensional power cone, one per asset per sign, so the
@@ -223,11 +225,13 @@ The rows are Equations 1 to 3 of [pogue1969](@cite) with one linear segment on e
 
 **`xbgt = true` pins the budget exactly**, as the `xbgt` of [`JuMPOptimiser`](@ref) pins the long and short parts. One binary for each asset keeps the buy or the sale of the asset at zero, so the charge is the cost of the trade, and a floor that holds the cost is exact. A scalar `bgt` then pins `sum(w)` plus the cost, and the floor of a [`BudgetRange`](@ref) holds the cost. [`set_cost_budget_mip_constraints!`](@ref) writes these rows, and the problem needs a mixed-integer solver. [`BudgetMarketImpact`](@ref) has no such option.
 
+The budget also pays for a sale that the optimiser does not choose. A selection step of a [`Pipeline`](@ref) or the Investable Mask can take a held asset out of the universe. The view at that cut writes the cost of the sale into `exit_cost`, at the rates of this budget. The same trade then needs the same cash, whoever makes it. A delisted asset pays nothing, because nobody can trade it.
+
 # Mathematical definition
 
 ```math
 \\begin{align}
-\\boldsymbol{1}^\\intercal \\boldsymbol{w} + \\boldsymbol{v}_p^\\intercal \\boldsymbol{w}_p + \\boldsymbol{v}_n^\\intercal \\boldsymbol{w}_n &\\leq k\\,\\mathrm{ub}\\,, \\\\
+\\boldsymbol{1}^\\intercal \\boldsymbol{w} + \\boldsymbol{v}_p^\\intercal \\boldsymbol{w}_p + \\boldsymbol{v}_n^\\intercal \\boldsymbol{w}_n + k\\,c &\\leq k\\,\\mathrm{ub}\\,, \\\\
 \\boldsymbol{1}^\\intercal \\boldsymbol{w} &\\geq k\\,\\mathrm{lb}\\,, \\\\
 \\boldsymbol{w} - k\\,\\boldsymbol{w}_0 &= \\boldsymbol{w}_p - \\boldsymbol{w}_n\\,, \\\\
 \\boldsymbol{w}_p &\\leq k\\,\\boldsymbol{u}_p\\,, \\\\
@@ -244,10 +248,11 @@ Where:
   - ``\\boldsymbol{w}_p``, ``\\boldsymbol{w}_n``: Positive and negative weight increments.
   - ``\\boldsymbol{v}_p``, ``\\boldsymbol{v}_n``: Cost coefficient vectors for positive and negative changes.
   - ``\\boldsymbol{u}_p``, ``\\boldsymbol{u}_n``: Upper limits on the positive and negative increments. An entry `Inf` gives its increment no limit, see [`set_trade_bound_constraints!`](@ref).
+  - ``c``: The cost of the sale of each held asset that left the universe, `exit_cost`. [`budget_exit_cost`](@ref) gives it, and it is zero when no such asset was sold.
   - ``\\mathrm{ub}``: Ceiling of the weights and their costs. A scalar `bgt` gives it, and a [`BudgetRange`](@ref) gives its `ub`. A `ub` of `nothing` writes no ceiling.
   - ``\\mathrm{lb}``: Floor of the invested weights, the `lb` of a [`BudgetRange`](@ref). A scalar `bgt`, and a `lb` of `nothing`, write no floor.
 
-The rows above are those of `xbgt = false`. With `xbgt = true`, the floor holds the cost, ``\\boldsymbol{1}^\\intercal \\boldsymbol{w} + \\boldsymbol{v}_p^\\intercal \\boldsymbol{w}_p + \\boldsymbol{v}_n^\\intercal \\boldsymbol{w}_n \\geq k\\,\\mathrm{lb}``, a scalar `bgt` is also its ``\\mathrm{lb}``, and [`set_cost_budget_mip_constraints!`](@ref) states the complementarity rows.
+The rows above are those of `xbgt = false`. With `xbgt = true`, the floor holds the cost, ``\\boldsymbol{1}^\\intercal \\boldsymbol{w} + \\boldsymbol{v}_p^\\intercal \\boldsymbol{w}_p + \\boldsymbol{v}_n^\\intercal \\boldsymbol{w}_n + k\\,c \\geq k\\,\\mathrm{lb}``, a scalar `bgt` is also its ``\\mathrm{lb}``, and [`set_cost_budget_mip_constraints!`](@ref) states the complementarity rows.
 
 Every row is homogeneous in ``(\\boldsymbol{w}, k)``. Under [`MaximumRatio`](@ref), the start portfolio ``\\boldsymbol{w}_0``, the caps and the budget therefore scale with ``k``, and the weights do not depend on `ohf` while the ceiling binds. Where it does not bind, `ohf` sets the share of cash, see the warning below. Every other objective fixes ``k = 1``.
 
@@ -288,7 +293,8 @@ $(DocStringExtensions.FIELDS)
         up::Num_VecNum = 1.0,
         un::Num_VecNum = 1.0,
         fixed::Bool = false,
-        xbgt::Bool = false
+        xbgt::Bool = false,
+        exit_cost::Number = zero(eltype(w))
     ) -> BudgetCosts
 
 Keywords correspond to the struct's fields.
@@ -302,6 +308,7 @@ Keywords correspond to the struct's fields.
   - If `up` is a vector: `!isempty(up)` and all elements `>= 0`. If scalar: `>= 0`.
   - If `un` is a vector: `!isempty(un)` and all elements `>= 0`. If scalar: `>= 0`.
   - If `xbgt` is `true`: each entry of `up` and of `un` is finite. A `DomainError` is thrown otherwise.
+  - `exit_cost` is finite and `>= 0`.
 
 ## View parameters
 
@@ -312,6 +319,8 @@ Keywords correspond to the struct's fields.
   - `vn`: Sliced to the selected indices through [`port_opt_view`](@ref).
   - `up`: Sliced to the selected indices through [`port_opt_view`](@ref).
   - `un`: Sliced to the selected indices through [`port_opt_view`](@ref).
+
+At an [`InvestableIndex`](@ref) or a [`SurvivorIndex`](@ref), the view also adds the cost of the sale of the other assets to `exit_cost`, see [`budget_exit_cost`](@ref). Every other view keeps `exit_cost`.
 
 # Related
 
@@ -361,8 +370,13 @@ Keywords correspond to the struct's fields.
     $(field_dict[:xbgt_cost])
     """
     xbgt
+    """
+    $(field_dict[:exit_cost])
+    """
+    exit_cost
     function BudgetCosts(bgt::Num_BgtRg, w::VecNum, vp::Num_VecNum, vn::Num_VecNum,
-                         up::Num_VecNum, un::Num_VecNum, fixed::Bool, xbgt::Bool)
+                         up::Num_VecNum, un::Num_VecNum, fixed::Bool, xbgt::Bool,
+                         exit_cost::Number = zero(eltype(w)))
         if isa(bgt, Number)
             @argcheck(isfinite(bgt), IsNonFiniteError("bgt must be finite, got $bgt"))
         end
@@ -380,14 +394,17 @@ Keywords correspond to the struct's fields.
                       DomainError((up, un),
                                   "xbgt = true gates the buy and the sale of each asset with a binary variable, and the row of each gate needs a finite bound of the trade. Give finite up and un, or set xbgt = false"))
         end
+        assert_nonempty_nonneg_finite_val(exit_cost, :exit_cost)
         return new{typeof(bgt), typeof(w), typeof(vp), typeof(vn), typeof(up), typeof(un),
-                   typeof(fixed), typeof(xbgt)}(bgt, w, vp, vn, up, un, fixed, xbgt)
+                   typeof(fixed), typeof(xbgt), typeof(exit_cost)}(bgt, w, vp, vn, up, un,
+                                                                   fixed, xbgt, exit_cost)
     end
 end
 function BudgetCosts(; bgt::Num_BgtRg = 1.0, w::VecNum, vp::Num_VecNum = 1.0,
                      vn::Num_VecNum = 1.0, up::Num_VecNum = 1.0, un::Num_VecNum = 1.0,
-                     fixed::Bool = false, xbgt::Bool = false)
-    return BudgetCosts(bgt, w, vp, vn, up, un, fixed, xbgt)
+                     fixed::Bool = false, xbgt::Bool = false,
+                     exit_cost::Number = zero(eltype(w)))
+    return BudgetCosts(bgt, w, vp, vn, up, un, fixed, xbgt, exit_cost)
 end
 """
 $(DocStringExtensions.TYPEDEF)
@@ -406,7 +423,7 @@ Section 6.3 of [mosek2023c](@cite) states this cost, charges it against the budg
 
 ```math
 \\begin{align}
-\\boldsymbol{1}^\\intercal \\boldsymbol{w} + \\boldsymbol{v}_p^\\intercal \\boldsymbol{\\iota}_p + \\boldsymbol{v}_n^\\intercal \\boldsymbol{\\iota}_n &\\leq k\\,\\mathrm{ub}\\,, \\\\
+\\boldsymbol{1}^\\intercal \\boldsymbol{w} + \\boldsymbol{v}_p^\\intercal \\boldsymbol{\\iota}_p + \\boldsymbol{v}_n^\\intercal \\boldsymbol{\\iota}_n + k\\,c &\\leq k\\,\\mathrm{ub}\\,, \\\\
 \\boldsymbol{1}^\\intercal \\boldsymbol{w} &\\geq k\\,\\mathrm{lb}\\,, \\\\
 (\\iota_{p,i},\\; k,\\; w_{p,i}) &\\in \\mathcal{K}_{\\mathrm{pow}}^\\beta \\quad \\forall i = 1,\\dots,N\\,, \\\\
 (\\iota_{n,i},\\; k,\\; w_{n,i}) &\\in \\mathcal{K}_{\\mathrm{pow}}^\\beta \\quad \\forall i = 1,\\dots,N\\,, \\\\
@@ -428,6 +445,7 @@ Where:
   - ``\\boldsymbol{v}_p``, ``\\boldsymbol{v}_n``: Market impact cost coefficients for positive and negative trades.
   - ``\\boldsymbol{u}_p``, ``\\boldsymbol{u}_n``: Upper limits on the positive and negative increments. An entry `Inf` gives its increment no limit, see [`set_trade_bound_constraints!`](@ref).
   - ``\\mathcal{K}_{\\mathrm{pow}}^\\beta``: Three-dimensional power cone of exponent ``\\beta``.
+  - ``c``: The cost of the sale of each held asset that left the universe, `exit_cost`. [`budget_exit_cost`](@ref) gives it, and it is zero when no such asset was sold.
   - ``\\mathrm{ub}``: Ceiling of the weights and their costs. A scalar `bgt` gives it, and a [`BudgetRange`](@ref) gives its `ub`. A `ub` of `nothing` writes no ceiling.
   - ``\\mathrm{lb}``: Floor of the invested weights, the `lb` of a [`BudgetRange`](@ref). A scalar `bgt`, and a `lb` of `nothing`, write no floor.
 
@@ -474,7 +492,8 @@ $(DocStringExtensions.FIELDS)
         up::Num_VecNum = 1.0,
         un::Num_VecNum = 1.0,
         beta::Number = 2/3,
-        fixed::Bool = false
+        fixed::Bool = false,
+        exit_cost::Number = zero(eltype(w))
     ) -> BudgetMarketImpact
 
 Keywords correspond to the struct's fields.
@@ -488,6 +507,7 @@ Keywords correspond to the struct's fields.
   - If `up` is a vector: `!isempty(up)` and all elements `>= 0`. If scalar: `>= 0`.
   - If `un` is a vector: `!isempty(un)` and all elements `>= 0`. If scalar: `>= 0`.
   - `0 < beta < 1`.
+  - `exit_cost` is finite and `>= 0`.
 
 ## View parameters
 
@@ -498,6 +518,8 @@ Keywords correspond to the struct's fields.
   - `vn`: Sliced to the selected indices through [`port_opt_view`](@ref).
   - `up`: Sliced to the selected indices through [`port_opt_view`](@ref).
   - `un`: Sliced to the selected indices through [`port_opt_view`](@ref).
+
+At an [`InvestableIndex`](@ref) or a [`SurvivorIndex`](@ref), the view also adds the cost of the sale of the other assets to `exit_cost`, see [`budget_exit_cost`](@ref). Every other view keeps `exit_cost`.
 
 # Related
 
@@ -548,8 +570,13 @@ Keywords correspond to the struct's fields.
     $(field_dict[:fixed])
     """
     fixed
+    """
+    $(field_dict[:exit_cost])
+    """
+    exit_cost
     function BudgetMarketImpact(bgt::Num_BgtRg, w::VecNum, vp::Num_VecNum, vn::Num_VecNum,
-                                up::Num_VecNum, un::Num_VecNum, beta::Number, fixed::Bool)
+                                up::Num_VecNum, un::Num_VecNum, beta::Number, fixed::Bool,
+                                exit_cost::Number = zero(eltype(w)))
         if isa(bgt, Number)
             @argcheck(isfinite(bgt), IsNonFiniteError("bgt must be finite, got $bgt"))
         end
@@ -565,14 +592,17 @@ Keywords correspond to the struct's fields.
         @argcheck(zero(beta) < beta < one(beta),
                   DomainError(beta,
                               "beta must satisfy 0 < beta < 1; the power cone is degenerate at both endpoints, and a solver reports SLOW_PROGRESS. The realised power law exponent is 1/beta, so beta = 2/3 charges the volume raised to 3/2"))
+        assert_nonempty_nonneg_finite_val(exit_cost, :exit_cost)
         return new{typeof(bgt), typeof(w), typeof(vp), typeof(vn), typeof(up), typeof(un),
-                   typeof(beta), typeof(fixed)}(bgt, w, vp, vn, up, un, beta, fixed)
+                   typeof(beta), typeof(fixed), typeof(exit_cost)}(bgt, w, vp, vn, up, un,
+                                                                   beta, fixed, exit_cost)
     end
 end
 function BudgetMarketImpact(; bgt::Num_BgtRg = 1.0, w::VecNum, vp::Num_VecNum = 1.0,
                             vn::Num_VecNum = 1.0, up::Num_VecNum = 1.0,
-                            un::Num_VecNum = 1.0, beta::Number = 2 / 3, fixed::Bool = false)
-    return BudgetMarketImpact(bgt, w, vp, vn, up, un, beta, fixed)
+                            un::Num_VecNum = 1.0, beta::Number = 2 / 3, fixed::Bool = false,
+                            exit_cost::Number = zero(eltype(w)))
+    return BudgetMarketImpact(bgt, w, vp, vn, up, un, beta, fixed, exit_cost)
 end
 """
     factory(bgt::BudgetCosts, w::VecNum)
@@ -1079,12 +1109,12 @@ function offset_bound(b::Number, s::Number)::Number
     return b + s
 end
 """
-    set_cost_budget_constraints!(model, vp, vn, val_or_bgt, w, cp, cn, xbgt)
+    set_cost_budget_constraints!(model::JuMP.Model, val::Number, w::VecNum, cost, xbgt::Bool)
+    set_cost_budget_constraints!(model::JuMP.Model, bgt::BudgetRange, w::VecNum, cost, xbgt::Bool)
 
-Charge the trading costs against the portfolio budget.
+Write the rows of a budget that pays the trading costs `cost`.
 
-Registers the `cost_bgt_expr` expression and the rows of the budget. Two overloads handle the
-two budget shapes. A fixed value writes the ceiling `cost_bgt`, under which the weights and
+A fixed value writes the ceiling `cost_bgt`, under which the weights and
 their costs together must stay. A [`BudgetRange`](@ref) writes that ceiling at its `ub` as
 `cost_bgt_ub`, and a floor of the invested weights alone at its `lb` as `cost_bgt_lb`.
 
@@ -1095,21 +1125,18 @@ cost fits the budget. [`BudgetCosts`](@ref) gives the sources. With `xbgt = true
 left out here, and [`set_cost_budget_mip_constraints!`](@ref) adds a floor that holds the cost,
 under a complementary split.
 
-The **charged quantity** is a positional argument, not a field read from the model, because
-the two cost families charge different quantities. [`BudgetCosts`](@ref) charges the raw
-increments `wp` and `wn`; [`BudgetMarketImpact`](@ref) charges the power-cone variables `wip`
-and `win`, which bound the increments raised to `1/beta`. Both pass the same coefficient
-vectors.
+The caller builds `cost` and registers it as `cost_bgt_expr`, because the two cost families
+charge different quantities. [`BudgetCosts`](@ref) charges the raw increments `wp` and `wn`.
+[`BudgetMarketImpact`](@ref) charges the power-cone variables `wip` and `win`, which bound the
+increments raised to `1/beta`. Both add `k` times their `exit_cost`, the cost of the sales that
+the model has no variable for.
 
 # Arguments
 
   - $(arg_dict[:model])
-  - `vp`: Cost coefficients for positive trades; a vector or a scalar.
-  - `vn`: Cost coefficients for negative trades; a vector or a scalar.
-  - `val_or_bgt`: Fixed budget value or [`BudgetRange`](@ref).
+  - `val`, `bgt`: Fixed budget value or [`BudgetRange`](@ref).
   - `w`: Portfolio weight vector.
-  - `cp`: The positive-side quantity the coefficients charge.
-  - `cn`: The negative-side quantity the coefficients charge.
+  - `cost`: The expression `cost_bgt_expr`, the cost of every trade.
   - `xbgt`: The `xbgt` of a [`BudgetCosts`](@ref), and `false` for a [`BudgetMarketImpact`](@ref). When `true`, no floor is written here.
 
 # Returns
@@ -1119,32 +1146,29 @@ vectors.
 # Related
 
   - [`set_budget_constraints!`](@ref)
+  - [`budget_exit_cost`](@ref)
   - [`BudgetCosts`](@ref)
   - [`BudgetMarketImpact`](@ref)
   - [`set_long_short_budget_constraints!`](@ref)
 """
-function set_cost_budget_constraints!(model::JuMP.Model, vp::Num_VecNum, vn::Num_VecNum,
-                                      val::Number, w::VecNum, cp::VecNum, cn::VecNum,
+function set_cost_budget_constraints!(model::JuMP.Model, val::Number, w::VecNum, cost,
                                       ::Bool)
     k = get_k(model)
     sc = get_constraint_scale(model)
-    JuMP.@expression(model, cost_bgt_expr, dot_scalar(vp, cp) + dot_scalar(vn, cn))
-    JuMP.@constraint(model, cost_bgt, sc * (sum(w) + cost_bgt_expr - k * val) <= 0)
+    JuMP.@constraint(model, cost_bgt, sc * (sum(w) + cost - k * val) <= 0)
     return nothing
 end
-function set_cost_budget_constraints!(model::JuMP.Model, vp::Num_VecNum, vn::Num_VecNum,
-                                      bgt::BudgetRange, w::VecNum, cp::VecNum, cn::VecNum,
+function set_cost_budget_constraints!(model::JuMP.Model, bgt::BudgetRange, w::VecNum, cost,
                                       xbgt::Bool)
     k = get_k(model)
     sc = get_constraint_scale(model)
     lb = bgt.lb
     ub = bgt.ub
-    JuMP.@expression(model, cost_bgt_expr, dot_scalar(vp, cp) + dot_scalar(vn, cn))
     if !isnothing(lb) && !xbgt
         JuMP.@constraint(model, cost_bgt_lb, sc * (sum(w) - k * lb) >= 0)
     end
     if !isnothing(ub)
-        JuMP.@constraint(model, cost_bgt_ub, sc * (sum(w) + cost_bgt_expr - k * ub) <= 0)
+        JuMP.@constraint(model, cost_bgt_ub, sc * (sum(w) + cost - k * ub) <= 0)
     end
     return nothing
 end
@@ -1161,7 +1185,9 @@ function set_budget_constraints!(model::JuMP.Model, bgt::BudgetCosts, w::VecNum;
     JuMP.@variable(model, wn[1:N], lower_bound = 0)
     set_trade_bound_constraints!(model, wp, wn, up, un)
     JuMP.@constraint(model, cost_bgt_trade, sc * (w - wb * k - wp + wn) == 0)
-    set_cost_budget_constraints!(model, bgt.vp, bgt.vn, bgt.bgt, w, wp, wn, bgt.xbgt)
+    JuMP.@expression(model, cost_bgt_expr,
+                     dot_scalar(bgt.vp, wp) + dot_scalar(bgt.vn, wn) + k * bgt.exit_cost)
+    set_cost_budget_constraints!(model, bgt.bgt, w, cost_bgt_expr, bgt.xbgt)
     return nothing
 end
 function set_budget_constraints!(model::JuMP.Model, bgt::BudgetMarketImpact, w::VecNum;
@@ -1184,7 +1210,9 @@ function set_budget_constraints!(model::JuMP.Model, bgt::BudgetMarketImpact, w::
                      [sc * wip[i], sc * k, sc * wp[i]] in JuMP.MOI.PowerCone(beta))
     JuMP.@constraint(model, win_pcone[i = 1:N],
                      [sc * win[i], sc * k, sc * wn[i]] in JuMP.MOI.PowerCone(beta))
-    set_cost_budget_constraints!(model, bgt.vp, bgt.vn, bgt.bgt, w, wip, win, false)
+    JuMP.@expression(model, cost_bgt_expr,
+                     dot_scalar(bgt.vp, wip) + dot_scalar(bgt.vn, win) + k * bgt.exit_cost)
+    set_cost_budget_constraints!(model, bgt.bgt, w, cost_bgt_expr, false)
     return nothing
 end
 """
@@ -1204,7 +1232,7 @@ The method on a number, on a [`BudgetRange`](@ref), on `nothing` and on a [`Budg
 \\begin{align}
 \\boldsymbol{w}_p &\\leq \\boldsymbol{u}_p \\odot \\boldsymbol{g}\\,, \\\\
 \\boldsymbol{w}_n &\\leq \\boldsymbol{u}_n \\odot (k - \\boldsymbol{g})\\,, \\\\
-\\boldsymbol{1}^\\intercal \\boldsymbol{w} + \\boldsymbol{v}_p^\\intercal \\boldsymbol{w}_p + \\boldsymbol{v}_n^\\intercal \\boldsymbol{w}_n &\\geq k\\,\\mathrm{lb}\\,.
+\\boldsymbol{1}^\\intercal \\boldsymbol{w} + \\boldsymbol{v}_p^\\intercal \\boldsymbol{w}_p + \\boldsymbol{v}_n^\\intercal \\boldsymbol{w}_n + k\\,c &\\geq k\\,\\mathrm{lb}\\,.
 \\end{align}
 ```
 
