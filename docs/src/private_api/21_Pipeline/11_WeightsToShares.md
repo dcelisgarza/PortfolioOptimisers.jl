@@ -22,6 +22,7 @@ maybe_inject_step(alg::AbstractFiniteAllocationOptimisationEstimator, ::Pipeline
 pipeline_step_view(s::WeightsToShares, idx, X)
 allocation_input_view
 held_prices
+last_price_row
 ```
 
 ## The weights that a prediction scores

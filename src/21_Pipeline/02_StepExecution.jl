@@ -1153,7 +1153,7 @@ function group_returns_view(step, rd, ::ExcessSource)
     return step, rd
 end
 """
-    universe_step_view(step, nx0, ctx::PipelineContext)
+    universe_step_view(step, nx0, ctx::PipelineContext, data::Prices_RR)
 
 Views a step of a [`Pipeline`](@ref) at the assets of the `returns` slot, when the steps before it cut the input universe `nx0`.
 
@@ -1165,13 +1165,15 @@ A universe step, such as an [`AbstractAssetSelector`](@ref) or a [`MissingDataFi
 
  1. Find the index of the assets of the `returns` slot in `nx0` with [`universe_index`](@ref). No index means that no cut happened, or that the slot is empty, and the step runs unchanged.
  2. A data step runs unchanged, because it reads the data slot and holds no value for each asset of a later universe.
- 3. Read the returns of the slot over the input universe with a [`UniverseMatrix`](@ref), and view the step at the [`SurvivorIndex`](@ref) with [`pipeline_step_view`](@ref).
+ 3. Write the charges of the sale of the [`LeftOutAssets`](@ref) into the fees of the step with [`state_selection_exits`](@ref). The book can hold such an asset, and must then sell it.
+ 4. Read the returns of the slot over the input universe with a [`UniverseMatrix`](@ref), and view the step at the [`SurvivorIndex`](@ref) with [`pipeline_step_view`](@ref).
 
 # Arguments
 
   - `step`: The step, before [`maybe_inject_step`](@ref).
   - `nx0`: The names of the input universe, from [`input_universe`](@ref), or `nothing`.
   - `ctx`: The pipeline context.
+  - `data`: The input data over the assets `nx0` and the rows of the fit, see [`input_rows`](@ref).
 
 # Returns
 
@@ -1183,12 +1185,13 @@ A universe step, such as an [`AbstractAssetSelector`](@ref) or a [`MissingDataFi
   - [`fit(pipe::Pipeline)`](@ref)
   - [`view_owner`](@ref)
 """
-function universe_step_view(step, nx0, ctx::PipelineContext)
+function universe_step_view(step, nx0, ctx::PipelineContext, data::Prices_RR)
     idx = universe_index(nx0, ctx.returns)
     if isnothing(idx) || is_data_step(step)
         return step
     end
-    return pipeline_step_view(step, SurvivorIndex(idx),
+    i = SurvivorIndex(idx, LeftOutAssets(data, idx, ctx.returns.X))
+    return pipeline_step_view(state_selection_exits(step, i.out), i,
                               UniverseMatrix(ctx.returns.X, idx, length(nx0)))
 end
 """

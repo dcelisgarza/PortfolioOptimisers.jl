@@ -255,6 +255,8 @@ The index of the assets that the selection steps of a `Pipeline` kept.
 
 It is a vector of the positions of the assets in the input universe, so each view that reads a vector of integers reads it. Its type also says that a step left out the other assets. A view of a [`PreviousWeights`](@ref) reads that difference. A selection that leaves out the whole book leaves nothing to hold. A cluster in which the book holds nothing holds zeros.
 
+The index can also name the assets that the steps left out, in `out`. A book that holds one of them sells it, and the view of a [`WeightsTracking`](@ref) charges that sale to its benchmark. A fit charges the sale at its outer level only, so [`inner_index`](@ref) clears `out`.
+
 An index of this index, such as the index of a cluster, is a plain vector of integers.
 
 # Fields
@@ -263,13 +265,13 @@ $(DocStringExtensions.FIELDS)
 
 # Constructors
 
-    SurvivorIndex(idx::AbstractVector{<:Integer}) -> SurvivorIndex
+    SurvivorIndex(idx::AbstractVector{<:Integer}, out = nothing) -> SurvivorIndex
 
 # Examples
 
 ```jldoctest
 julia> i = PortfolioOptimisers.SurvivorIndex([3, 1])
-2-element PortfolioOptimisers.SurvivorIndex:
+2-element PortfolioOptimisers.SurvivorIndex{Nothing}:
  3
  1
 
@@ -285,17 +287,21 @@ julia> i[[2]]
   - [`port_opt_view`](@ref)
   - [`PreviousWeights`](@ref)
 """
-struct SurvivorIndex <: AbstractVector{Int}
+@concrete struct SurvivorIndex <: AbstractVector{Int}
     """
     The position in the input universe of each asset that the steps kept.
     """
     idx::Vector{Int}
-    function SurvivorIndex(idx::AbstractVector{<:Integer})
-        return new(idx)
+    """
+    The [`LeftOutAssets`](@ref) whose sale the view charges, or `nothing` when it charges none.
+    """
+    out
+    function SurvivorIndex(idx::AbstractVector{<:Integer}, out = nothing)
+        return new{typeof(out)}(idx, out)
     end
 end
 Base.size(i::SurvivorIndex) = size(i.idx)
-Base.IndexStyle(::Type{SurvivorIndex}) = IndexLinear()
+Base.IndexStyle(::Type{<:SurvivorIndex}) = IndexLinear()
 Base.@propagate_inbounds Base.getindex(i::SurvivorIndex, k::Int) = i.idx[k]
 """
     selection_index(i)
@@ -335,10 +341,11 @@ end
 """
     inner_index(i)
     inner_index(i::InvestableIndex) -> Vector{Int}
+    inner_index(i::SurvivorIndex) -> SurvivorIndex{Nothing}
 
 Give the index at which a meta-optimiser views its inner optimisers.
 
-A fit charges a forced exit at its outer level only, so an inner optimiser must not read the departures of its parent. An [`InvestableIndex`](@ref) thus becomes its plain positions. A [`SurvivorIndex`](@ref) passes unchanged, because a selection step of a [`Pipeline`](@ref) takes the assets away from the inner optimisers too.
+A fit charges a forced exit at its outer level only, so an inner optimiser must not read the departures of its parent. An [`InvestableIndex`](@ref) thus becomes its plain positions. A [`SurvivorIndex`](@ref) stays one, because a selection step of a [`Pipeline`](@ref) takes the assets away from the inner optimisers too. The result names no asset to sell.
 
 # Arguments
 
@@ -346,7 +353,7 @@ A fit charges a forced exit at its outer level only, so an inner optimiser must 
 
 # Returns
 
-  - `i`: The same indices, with no Investable Mask.
+  - `i`: The same indices, with no Investable Mask and no asset to sell.
 
 # Related
 
@@ -355,13 +362,36 @@ A fit charges a forced exit at its outer level only, so an inner optimiser must 
   - [`NestedClustered`](@ref)
   - [`Stacking`](@ref)
   - [`SubsetResampling`](@ref)
-  - [`Blend`](@ref)
+  - [`member_index`](@ref)
 """
 function inner_index(i)
     return i
 end
 function inner_index(i::InvestableIndex)
     return i.idx
+end
+function inner_index(i::SurvivorIndex)
+    return SurvivorIndex(i.idx)
+end
+"""
+    member_index(i)
+    member_index(i::SurvivorIndex) -> SurvivorIndex
+
+Give the index at which a [`Blend`](@ref) views its members.
+
+A member is an optimiser of its own, with a fee of its own. It charges the sale of an asset that a selection step of a [`Pipeline`](@ref) left out, so a [`SurvivorIndex`](@ref) passes unchanged. Any other index goes through [`inner_index`](@ref).
+
+# Related
+
+  - [`inner_index`](@ref)
+  - [`SurvivorIndex`](@ref)
+  - [`Blend`](@ref)
+"""
+function member_index(i)
+    return inner_index(i)
+end
+function member_index(i::SurvivorIndex)
+    return i
 end
 """
     view_child(v, i, args...)
@@ -925,4 +955,4 @@ function all_finite(X::Union{LinearAlgebra.Transpose{<:Number, <:AbstractMatrix}
 end
 
 public port_opt_view, obs_weights_view, InvestableIndex, SurvivorIndex, selection_index,
-       inner_index
+       inner_index, member_index

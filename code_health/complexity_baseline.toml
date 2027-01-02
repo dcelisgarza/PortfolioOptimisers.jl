@@ -5,7 +5,7 @@
 julia = "1.13.6"
 code_complexity = "0.2.0"
 julia_syntax = "1.0.2"
-commit = "c7183caeca"
+commit = "94dbbe87bf"
 
 [file]
 "ext/PortfolioOptimisersCovarianceEstimationExt.jl" = { cyc = 7, cog = 6, arg = 5, macros = [] }
@@ -346,7 +346,7 @@ commit = "c7183caeca"
 "src/11_UncertaintySets/09_OrthogonalUncertaintySets.jl" = { cyc = 5, cog = 5, arg = 7, macros = [] }
 "src/11_UncertaintySets/10_CompactRadiusRules.jl" = { cyc = 6, cog = 8, arg = 8, macros = [] }
 "src/12_Turnover.jl" = { cyc = 2, cog = 2, arg = 4, macros = ["@propagatable"] }
-"src/13_Fees.jl" = { cyc = 4, cog = 4, arg = 4, macros = ["@propagatable"] }
+"src/13_Fees.jl" = { cyc = 4, cog = 6, arg = 4, macros = ["@propagatable"] }
 "src/14_NetReturnsDrawdowns.jl" = { cyc = 6, cog = 8, arg = 6, macros = [] }
 "src/15_Tracking.jl" = { cyc = 4, cog = 5, arg = 3, macros = ["@propagatable"] }
 "src/16_RiskMeasures/01_Base_RiskMeasures.jl" = { cyc = 6, cog = 12, arg = 7, macros = [] }
@@ -518,12 +518,12 @@ commit = "c7183caeca"
 "src/21_Pipeline/03_Pipeline.jl" = { cyc = 7, cog = 12, arg = 10, macros = ["@forward_properties"] }
 "src/21_Pipeline/04_PredictionCV.jl" = { cyc = 4, cog = 5, arg = 13, macros = [] }
 "src/21_Pipeline/05_SearchCrossValidation.jl" = { cyc = 3, cog = 3, arg = 3, macros = [] }
-"src/21_Pipeline/06_OnlinePipeline.jl" = { cyc = 6, cog = 7, arg = 5, macros = [] }
+"src/21_Pipeline/06_OnlinePipeline.jl" = { cyc = 6, cog = 7, arg = 6, macros = [] }
 "src/21_Pipeline/07_AssetScorers.jl" = { cyc = 3, cog = 3, arg = 6, macros = [] }
 "src/21_Pipeline/08_ScoreWeightBounds.jl" = { cyc = 4, cog = 5, arg = 3, macros = ["@propagatable"] }
 "src/21_Pipeline/09_ObservationWindow.jl" = { cyc = 6, cog = 6, arg = 4, macros = [] }
 "src/21_Pipeline/10_BlendMembers.jl" = { cyc = 3, cog = 4, arg = 3, macros = [] }
-"src/21_Pipeline/11_WeightsToShares.jl" = { cyc = 5, cog = 5, arg = 10, macros = ["@forward_properties"] }
+"src/21_Pipeline/11_WeightsToShares.jl" = { cyc = 4, cog = 4, arg = 10, macros = ["@forward_properties"] }
 "src/21_Pipeline/12_OnlineBlend.jl" = { cyc = 4, cog = 5, arg = 5, macros = [] }
 "src/21_Pipeline/13_RowlessOwner.jl" = { cyc = 2, cog = 3, arg = 3, macros = [] }
 "src/21_Pipeline/14_MovingUniverse.jl" = { cyc = 5, cog = 4, arg = 4, macros = [] }

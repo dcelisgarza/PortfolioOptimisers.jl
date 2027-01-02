@@ -277,6 +277,59 @@ end
 """
 $(DocStringExtensions.TYPEDEF)
 
+The charges of the sale of the assets that a selection step of a `Pipeline` left out of the universe of a fit.
+
+A book that holds such an asset must sell it. The fee charges the sale at `lq` when the caller states that rate, and at the turnover rate `tn` of the asset otherwise. It also charges `flq` when the caller states it. [`selection_exit_fees`](@ref) gives the rule.
+
+The fit sees no column for the asset. The charge thus has axes of its own, and [`Fees`](@ref) carries it in its field `exits`. Each [`Turnover`](@ref) holds the previous weights of the assets beside their rates, so a reader needs no other data.
+
+[`state_selection_exits`](@ref) builds it. A caller does not.
+
+# Fields
+
+$(DocStringExtensions.FIELDS)
+
+# Constructors
+
+    SelectionExits(; lq::Option{<:Turnover} = nothing, flq::Option{<:Turnover} = nothing) -> SelectionExits
+
+Keywords correspond to the struct's fields.
+
+## Validation
+
+  - `lq` or `flq` is stated, else an `IsNothingError`.
+
+# Related
+
+  - [`Fees`](@ref)
+  - [`Turnover`](@ref)
+  - [`state_selection_exits`](@ref)
+  - [`join_exits`](@ref)
+  - [`calc_liquidation_fees`](@ref)
+  - [`calc_fixed_liquidation_fees`](@ref)
+"""
+@concrete struct SelectionExits <: AbstractResult
+    """
+    `lq`: Proportional fees of the sale of the assets that the selection left out, at the rate `lq` or `tn` of the fee, or `nothing`.
+    """
+    lq
+    """
+    `flq`: Fixed fees of the sale of the assets that the selection left out, or `nothing`.
+    """
+    flq
+    function SelectionExits(lq::Option{<:Turnover}, flq::Option{<:Turnover})
+        @argcheck(!(isnothing(lq) && isnothing(flq)),
+                  IsNothingError("an exit states a proportional rate `lq`, a fixed rate `flq`, or both"))
+        return new{typeof(lq), typeof(flq)}(lq, flq)
+    end
+end
+function SelectionExits(; lq::Option{<:Turnover} = nothing,
+                        flq::Option{<:Turnover} = nothing)::SelectionExits
+    return SelectionExits(lq, flq)
+end
+"""
+$(DocStringExtensions.TYPEDEF)
+
 Charges a portfolio a turnover fee, a long or short proportional fee, and a long or short fixed fee.
 
 The long and short components key on the sign of the position, not on the sign of the trade. An asset held long pays `l` and `fl`, and an asset held short pays `s` and `fs`, whatever the direction of the rebalance that reached it. The turnover component keys on the trade instead. It holds a [`Turnover`](@ref) whose `val` is a per-asset fee rate rather than a bound.
@@ -378,7 +431,7 @@ The default leaves `s` at `nothing`, which charges a short position nothing.
 
 ## The per asset fees sum to the portfolio fee
 
-The two families compute the same definition. [`calc_asset_fees`](@ref) splits over the assets what [`calc_fees`](@ref) contracts into a scalar, so the entries of the vector sum to the scalar. The sums differ in the order in which they add, so the identity holds to rounding and not to `==`.
+The two families compute the same definition. [`calc_asset_fees`](@ref) splits over the assets what [`calc_fees`](@ref) contracts into a scalar, so the entries of the vector sum to the scalar. The one exception is the sale of an asset that a selection step of a `Pipeline` left out, in `exits`. The fit holds no column for that asset, so the split has no entry for it. [`calc_selection_exit_fees`](@ref) gives the cost of these sales, and the split and that cost sum to the scalar. The sums differ in the order in which they add, so the identity holds to rounding and not to `==`.
 
 ## The JuMP model charges the same fee only when the decomposition is pinned
 
@@ -420,7 +473,8 @@ $(DocStringExtensions.FIELDS)
         flq::Option{<:Turnover} = nothing,
         fa::Option{<:AbstractFeeAmortisation} = nothing,
         kwargs::NamedTuple = (; atol = 1e-8),
-        imsk::Option{<:BitVector} = nothing
+        imsk::Option{<:BitVector} = nothing,
+        exits::Option{<:SelectionExits} = nothing
     ) -> Fees
 
 Keywords correspond to the struct's fields.
@@ -451,8 +505,9 @@ Keywords correspond to the struct's fields.
   - `lq`: Recursively viewed at the selected indices on an unmarked fee, which states it over the same universe as the other terms. Set to `nothing` on a marked fee, whose exits are outside every selection of the axis it holds.
   - `flq`: As `lq`.
   - `imsk`: Set to `nothing`. The view only slices, and [`investable_fees_view`](@ref) writes the mark.
+  - `exits`: Set to `nothing`, because its assets are on no axis that the indices read. Only the [`SurvivorIndex`](@ref) of the cut of a `Pipeline` keeps it, on an unmarked fee.
 
-The pretty-printer shows `imsk` only when it is set, so a fee that a caller wrote prints no `imsk` row. See [`show_fields`](@ref).
+The pretty-printer shows `imsk` and `exits` only when they are set, so a fee that a caller wrote prints no row for them. See [`show_fields`](@ref).
 
 # Examples
 
@@ -553,12 +608,16 @@ Fees
     $(field_dict[:imsk_fees])
     """
     imsk
+    """
+    $(field_dict[:exits_fees])
+    """
+    exits
     function Fees(tn::Option{<:Turnover}, l::Option{<:Num_VecNum}, s::Option{<:Num_VecNum},
                   fl::Option{<:Num_VecNum}, fs::Option{<:Num_VecNum},
                   lq::Option{<:Turnover} = nothing, flq::Option{<:Turnover} = nothing,
                   fa::Option{<:AbstractFeeAmortisation} = nothing,
-                  kwargs::NamedTuple = (; atol = 1e-8),
-                  imsk::Option{<:BitVector} = nothing)::Fees
+                  kwargs::NamedTuple = (; atol = 1e-8), imsk::Option{<:BitVector} = nothing,
+                  exits::Option{<:SelectionExits} = nothing)::Fees
         assert_nonempty_nonneg_finite_val(l, :l)
         assert_nonempty_finite_val(s, :s)
         assert_short_fee_convex(l, s)
@@ -570,9 +629,17 @@ Fees
         isnothing(lq) || assert_finite(lq.val, "lq.val")
         isnothing(flq) || assert_finite(flq.val, "flq.val")
         return new{typeof(tn), typeof(l), typeof(s), typeof(fl), typeof(fs), typeof(lq),
-                   typeof(flq), typeof(fa), typeof(kwargs), typeof(imsk)}(tn, l, s, fl, fs,
-                                                                          lq, flq, fa,
-                                                                          kwargs, imsk)
+                   typeof(flq), typeof(fa), typeof(kwargs), typeof(imsk), typeof(exits)}(tn,
+                                                                                         l,
+                                                                                         s,
+                                                                                         fl,
+                                                                                         fs,
+                                                                                         lq,
+                                                                                         flq,
+                                                                                         fa,
+                                                                                         kwargs,
+                                                                                         imsk,
+                                                                                         exits)
     end
 end
 function Fees(; tn::Option{<:Turnover} = nothing, l::Option{<:Num_VecNum} = nothing,
@@ -580,9 +647,9 @@ function Fees(; tn::Option{<:Turnover} = nothing, l::Option{<:Num_VecNum} = noth
               fs::Option{<:Num_VecNum} = nothing, lq::Option{<:Turnover} = nothing,
               flq::Option{<:Turnover} = nothing,
               fa::Option{<:AbstractFeeAmortisation} = nothing,
-              kwargs::NamedTuple = (; atol = 1e-8),
-              imsk::Option{<:BitVector} = nothing)::Fees
-    return Fees(tn, l, s, fl, fs, lq, flq, fa, kwargs, imsk)
+              kwargs::NamedTuple = (; atol = 1e-8), imsk::Option{<:BitVector} = nothing,
+              exits::Option{<:SelectionExits} = nothing)::Fees
+    return Fees(tn, l, s, fl, fs, lq, flq, fa, kwargs, imsk, exits)
 end
 """
     assert_short_fee_convex(l::Option{<:Num_VecNum}, s::Nothing)
@@ -632,14 +699,15 @@ end
 """
     show_fields(fees::Fees)
 
-Return the fields the pretty-printer renders for a [`Fees`](@ref). These are every field but `imsk` when the mark is `nothing`, and every field when it is set.
+Return the fields the pretty-printer renders for a [`Fees`](@ref). These are the nine fields before `imsk`, and each of `imsk` and `exits` that is set.
 
-[`investable_fees_view`](@ref) writes `imsk`. A fee that a caller states over the whole universe therefore holds `nothing` there and prints no `imsk` row. A fee that `investable_fees_view` reduced shows the mask it reduced the fee on, so a reader can tell the two states apart at the REPL.
+[`investable_fees_view`](@ref) writes `imsk`. A fee that a caller states over the whole universe therefore holds `nothing` there and prints no `imsk` row. A fee that `investable_fees_view` reduced shows the mask it reduced the fee on, so a reader can tell the two states apart at the REPL. A [`Pipeline`](@ref) writes `exits`, so a fee that prints the row charges the sale of assets that a selection left out.
 
 # Algorithm
 
- 1. On a `nothing` `fees.imsk`, return the names of the nine fields before `imsk`.
- 2. Otherwise return the names of all ten fields, `imsk` last.
+ 1. Take the names of the nine fields before `imsk`.
+ 2. Add `:imsk` when `fees.imsk` is set.
+ 3. Add `:exits` when `fees.exits` is set.
 
 # Arguments
 
@@ -657,11 +725,9 @@ Return the fields the pretty-printer renders for a [`Fees`](@ref). These are eve
   - [`set_show_nothing_fields!`](@ref)
 """
 function show_fields(fees::Fees)
-    return if isnothing(fees.imsk)
-        (:tn, :l, :s, :fl, :fs, :lq, :flq, :fa, :kwargs)
-    else
-        (:tn, :l, :s, :fl, :fs, :lq, :flq, :fa, :kwargs, :imsk)
-    end
+    names = (:tn, :l, :s, :fl, :fs, :lq, :flq, :fa, :kwargs)
+    names = isnothing(fees.imsk) ? names : (names..., :imsk)
+    return isnothing(fees.exits) ? names : (names..., :exits)
 end
 """
     override_fee_amortisation(fees::Option{<:Fees}, fa::Nothing)
@@ -751,7 +817,7 @@ function needs_previous_weights(fe::FeesE_Fees)::Bool
            needs_previous_weights(fe.flq)
 end
 """
-    strip_liquidation_charges(fees, imsk::Nothing)
+    strip_liquidation_charges(fees, imsk::Nothing; exits = nothing)
 
 Drop the two liquidation charges, `lq` and `flq`, when no asset left the universe.
 
@@ -766,13 +832,14 @@ The verb does not check the mark `fees.imsk`. Under a `nothing` mask it drops `l
 # Algorithm
 
  1. On a `nothing` `fees`, return `nothing`.
- 2. On a fee with `lq` and `flq` already `nothing`, return `fees` unchanged, so the common case allocates nothing.
- 3. Otherwise rebuild the fee with `lq` and `flq` set to `nothing`, and keep every other field.
+ 2. On a fee with `lq` and `flq` already `nothing` and with the `exits` of the keyword, return `fees` unchanged, so the common case allocates nothing.
+ 3. Otherwise rebuild the fee with `lq` and `flq` set to `nothing` and with the `exits` of the keyword, and keep every other field.
 
 # Arguments
 
   - `fees`: The fee to strip, or `nothing`.
   - `imsk`: `nothing`, the Investable Mask of a window in which every asset is investable.
+  - `exits`: The [`SelectionExits`](@ref) that the fee keeps. The default drops them, because no sub-problem charges an exit. `investable_fees_view` keeps those of the fee.
 
 # Returns
 
@@ -788,13 +855,14 @@ The verb does not check the mark `fees.imsk`. Under a `nothing` mask it drops `l
 function strip_liquidation_charges(::Nothing, ::Nothing)
     return nothing
 end
-function strip_liquidation_charges(fees::Fees, ::Nothing)
-    return if isnothing(fees.lq) && isnothing(fees.flq)
+function strip_liquidation_charges(fees::Fees, ::Nothing;
+                                   exits::Option{<:SelectionExits} = nothing)
+    return if isnothing(fees.lq) && isnothing(fees.flq) && fees.exits === exits
         fees
     else
         Fees(; tn = fees.tn, l = fees.l, s = fees.s, fl = fees.fl, fs = fees.fs,
              lq = nothing, flq = nothing, fa = fees.fa, kwargs = fees.kwargs,
-             imsk = fees.imsk)
+             imsk = fees.imsk, exits = exits)
     end
 end
 """
@@ -821,8 +889,8 @@ The mark tells the two cases apart. An unmarked fee is a caller's statement and 
 
  1. On a `nothing` fee, return `nothing`.
  2. On a marked fee, return it untouched when the mark is `imsk`, or when the mark is a `BitVector` and `imsk` is `nothing`. Raise an `ArgumentError` that names both masks when the mark is a `BitVector` other than `imsk`.
- 3. On an unmarked fee and a `nothing` mask, pass the fee to [`strip_liquidation_charges`](@ref). That verb drops `lq` and `flq`, and it returns unchanged a fee that holds neither liquidation charge.
- 4. On an unmarked fee and a `BitVector` mask, check the widths. Slice `tn`, `l`, `s`, `fl` and `fs` to the mask, and `lq` and `flq` to its complement. Set `lq` and `flq` to `nothing` when the complement is empty. Mark the result with `imsk`.
+ 3. On an unmarked fee and a `nothing` mask, pass the fee to [`strip_liquidation_charges`](@ref). That verb drops `lq` and `flq`, and it returns unchanged a fee that holds neither liquidation charge. Keep `exits`, whose assets left before this fit.
+ 4. On an unmarked fee and a `BitVector` mask, check the widths. Keep `exits`. Slice `tn`, `l`, `s`, `fl` and `fs` to the mask, and `lq` and `flq` to its complement. Set `lq` and `flq` to `nothing` when the complement is empty. Mark the result with `imsk`.
 
 # Arguments
 
@@ -859,7 +927,12 @@ function investable_fees_view(fees::Fees, ::Nothing, ::Any)
     # A marked fee has been through this verb: its `lq` and `flq` are on the complement of
     # its own mask and hold the exit charge, so they stay. An unmarked fee is a caller's
     # statement on the full universe, and a `nothing` mask means nothing left it.
-    return isnothing(fees.imsk) ? strip_liquidation_charges(fees, nothing) : fees
+    # The assets of `exits` did leave, and no mask of this fit names them, so they stay too.
+    return if isnothing(fees.imsk)
+        strip_liquidation_charges(fees, nothing; exits = fees.exits)
+    else
+        fees
+    end
 end
 function investable_fees_view(fees::Fees, imsk::BitVector, X::MatNum)
     return investable_fees_view(fees, imsk, size(X, 2))
@@ -883,7 +956,7 @@ function investable_fees_view(fees::Fees, ::Nothing, imsk::BitVector, n::Integer
                 fs = port_opt_view(fees.fs, i),
                 lq = ex ? port_opt_view(fees.lq, j) : nothing,
                 flq = ex ? port_opt_view(fees.flq, j) : nothing, fa = fees.fa,
-                kwargs = fees.kwargs, imsk = imsk)
+                kwargs = fees.kwargs, imsk = imsk, exits = fees.exits)
 end
 function investable_fees_view(fees::Fees, mark::BitVector, imsk::BitVector, ::Integer)
     @argcheck(mark == imsk,
@@ -980,11 +1053,14 @@ An unmarked fee states each term over one universe, so one index slices every te
 
 A marked fee holds its exits on the complement of its own mask, which is outside every selection of the axis that `i` indexes. A fit charges an exit at its outer level only, so the view drops `lq` and `flq`.
 
+The field `exits` holds assets that a [`Pipeline`](@ref) left out, so `i` cannot name them, and no part of the book owns their sale. A view that keeps the field charges the sale one time for each part of a partition. The view thus drops it. The one exception is the [`SurvivorIndex`](@ref) of the cut itself. The `Pipeline` writes the field just before that view, and the view is the whole book that remains.
+
 # Algorithm
 
  1. Slice `tn`, `l`, `s`, `fl` and `fs` at `i`.
- 2. On an unmarked fee, slice `lq` and `flq` at `i` too. On a marked fee, set both to `nothing`.
- 3. Rebuild the fee with no mark. Keep `fa` and `kwargs`.
+ 2. On an unmarked fee, slice `lq` and `flq` at `i` too. On a marked fee, set the two to `nothing`.
+ 3. Keep `exits` on an unmarked fee when `i` is a [`SurvivorIndex`](@ref). Set it to `nothing` otherwise.
+ 4. Rebuild the fee with no mark. Keep `fa` and `kwargs`.
 
 # Arguments
 
@@ -1002,14 +1078,16 @@ A marked fee holds its exits on the complement of its own mask, which is outside
   - [`Turnover`](@ref)
   - [`port_opt_view`](@ref)
   - [`investable_fees_view`](@ref)
+  - [`SurvivorIndex`](@ref)
 """
 function port_opt_view(fees::Fees, i, args...)::Fees
     lq, flq = isnothing(fees.imsk) ? (fees.lq, fees.flq) : (nothing, nothing)
+    exits = isnothing(fees.imsk) && isa(i, SurvivorIndex) ? fees.exits : nothing
     return Fees(; tn = port_opt_view(fees.tn, i), l = port_opt_view(fees.l, i),
                 s = port_opt_view(fees.s, i), fl = port_opt_view(fees.fl, i),
                 fs = port_opt_view(fees.fs, i), lq = port_opt_view(lq, i),
                 flq = port_opt_view(flq, i), fa = fees.fa, kwargs = fees.kwargs,
-                imsk = nothing)
+                imsk = nothing, exits = exits)
 end
 """
     lift_fees(fees::Nothing)
@@ -1028,7 +1106,7 @@ Every per-asset field comes back with length `length(imsk)`, with a zero whereve
  1. On a `nothing` `fees`, or an unmarked one, return `fees` unchanged. An unmarked fee is a caller's statement on the full universe, or the fee of an optimisation that reduced on nothing, and either is on the full universe already.
  2. Lift `tn` at `fees.imsk` with [`lift_turnover`](@ref), and `l`, `s`, `fl` and `fs` with [`lift_fee_rate`](@ref).
  3. Lift `lq` and `flq` at `.!fees.imsk`, the complement that `lq` and `flq` are on, with the same verb as step 2.
- 4. Rebuild through the keyword constructor. Keep `fa` and `kwargs`, and set `imsk` to `nothing`.
+ 4. Rebuild through the keyword constructor. Keep `fa`, `kwargs` and `exits`, and set `imsk` to `nothing`.
 
 # Arguments
 
@@ -1086,7 +1164,7 @@ function lift_fees(fees::Fees, imsk::BitVector)::Fees
                 s = lift_fee_rate(fees.s, imsk), fl = lift_fee_rate(fees.fl, imsk),
                 fs = lift_fee_rate(fees.fs, imsk), lq = lift_turnover(fees.lq, cmsk),
                 flq = lift_turnover(fees.flq, cmsk), fa = fees.fa, kwargs = fees.kwargs,
-                imsk = nothing)
+                imsk = nothing, exits = fees.exits)
 end
 """
     lift_fee_rate(x::Number, ::BitVector)
@@ -1757,7 +1835,7 @@ end
 
 Compute total per asset fees for portfolio weights.
 
-Sums the proportional, fixed, turnover and liquidation fees. Each half sums to the matching half of the pair [`calc_fees(w::VecNum, T::Number, fees::Fees)`](@ref) returns, up to the order of summation.
+Sums the proportional, fixed, turnover and liquidation fees. Each half sums to the matching half of the pair [`calc_fees(w::VecNum, T::Number, fees::Fees)`](@ref) returns, up to the order of summation, less the charge of `fees.exits`. Those assets are outside the universe of the fee, so the split has no entry for them. [`calc_selection_exit_fees`](@ref) gives their two halves.
 
 The verb returns a pair, `(amortised, one_time)`, and each half is itself a pair with one entry per axis of a reduced [`Fees`](@ref). The first entry is the charge of the assets that stayed, and the second is the charge of the assets that left.
 
@@ -1798,6 +1876,7 @@ julia> calc_asset_fees([0.1, -0.2], 21, fees)
   - [`VecNum`](@ref)
   - [`calc_fees`](@ref)
   - [`calc_asset_fixed_fees`](@ref)
+  - [`calc_selection_exit_fees`](@ref)
   - [`calc_net_returns`](@ref)
 """
 function calc_asset_fees(w::VecNum, T::Number, fees::Fees)
@@ -1859,6 +1938,7 @@ end
     calc_liquidation_fees(::Nothing)
     calc_liquidation_fees(lq::Turnover{<:Any, <:Number})
     calc_liquidation_fees(lq::Turnover{<:Any, <:VecNum})
+    calc_liquidation_fees(exits::SelectionExits)
 
 Charge the proportional cost of the positions a forced exit sells.
 
@@ -1871,10 +1951,12 @@ The charge is a rate, so it falls on every period beside `l`, `s` and `tn`, and 
  1. On a `nothing` `lq`, return `false`. No asset left the universe, so the charge is zero, and a `Bool` zero adds to a charge of any element type without widening it.
  2. On a scalar rate, return `lq.val * sum(abs, lq.w)`.
  3. On a per asset rate, return `dot(lq.val, abs.(lq.w))`.
+ 4. On a [`SelectionExits`](@ref), return the charge of its `lq`.
 
 # Arguments
 
   - `lq`: The proportional liquidation rate, or `nothing`.
+  - `exits`: The charges of the assets that a selection left out.
 
 # Returns
 
@@ -1907,9 +1989,13 @@ end
 function calc_liquidation_fees(lq::Turnover{<:Any, <:VecNum})
     return LinearAlgebra.dot(lq.val, abs.(lq.w))
 end
+function calc_liquidation_fees(exits::SelectionExits)
+    return calc_liquidation_fees(exits.lq)
+end
 """
     calc_fixed_liquidation_fees(::Nothing, ::NamedTuple)
     calc_fixed_liquidation_fees(flq::Turnover, kwargs::NamedTuple)
+    calc_fixed_liquidation_fees(exits::SelectionExits, kwargs::NamedTuple)
 
 Charge the fixed cost of the positions a forced exit sells.
 
@@ -1924,11 +2010,12 @@ The charge is fixed per position, so it falls one time for the whole holding per
  1. On a `nothing` `flq`, return `false`, the same `Bool` zero [`calc_liquidation_fees`](@ref) returns.
  2. Otherwise charge [`calc_fixed_fees`](@ref) on `flq.w` and `flq.val` under `.>=`, the liquidated long positions.
  3. Charge the same under `.<`, the liquidated short positions.
- 4. Return the sum of the two.
+ 4. Return the sum of the two. On a [`SelectionExits`](@ref), take the steps on its `flq`.
 
 # Arguments
 
   - `flq`: The fixed liquidation charge, or `nothing`.
+  - `exits`: The charges of the assets that a selection left out.
   - `kwargs`: Forwarded to `isapprox` to decide how near zero counts as zero.
 
 # Returns
@@ -1960,6 +2047,66 @@ end
 function calc_fixed_liquidation_fees(flq::Turnover, kwargs::NamedTuple)
     return calc_fixed_fees(flq.w, flq.val, kwargs, .>=) +
            calc_fixed_fees(flq.w, flq.val, kwargs, .<)
+end
+function calc_fixed_liquidation_fees(exits::SelectionExits, kwargs::NamedTuple)
+    return calc_fixed_liquidation_fees(exits.flq, kwargs)
+end
+"""
+    calc_selection_exit_fees(T::Number, fees::Option{<:Fees}) -> Tuple{Number, Number}
+
+Charge the sale of the assets that a selection step of a `Pipeline` left out of the universe of a fit.
+
+[`calc_fees`](@ref) and [`calc_net_returns`](@ref) charge each sale in full. The per asset split of [`calc_asset_fees`](@ref) and [`calc_net_asset_returns`](@ref) has one entry for each asset of the fit. An asset that was left out has none. This verb gives the part that the split does not hold. The split and this part sum to the whole fee.
+
+The verb returns a pair, `(amortised, one_time)`, on the clock of `fees.fa`, as [`calc_fees`](@ref) does. Every observation carries the first number, and the first observation alone carries the second. The cost over the `T` observations is thus `T * amortised + one_time`.
+
+# Algorithm
+
+ 1. On a `nothing` `fees`, return a pair of zeros.
+ 2. Charge the proportional part with [`calc_liquidation_fees`](@ref) and the fixed part with [`calc_fixed_liquidation_fees`](@ref), on `fees.exits`.
+ 3. On an [`AmortisedFees`](@ref) `fees.fa`, divide the fixed part by `T`, add it to the proportional part, and return that number beside a zero. Otherwise return the two parts.
+
+# Arguments
+
+  - `T`: The number of observations that the fee covers.
+  - `fees`: The fee of a result, or `nothing`.
+
+# Returns
+
+  - `amortised::Number`: The charge that every observation carries.
+  - `one_time::Number`: The charge that the first observation carries alone.
+
+Each number is `false`, the `Bool` zero, when the fee charges no such sale.
+
+# Examples
+
+```jldoctest
+julia> exits = PortfolioOptimisers.SelectionExits(; lq = Turnover(; w = [0.25], val = 0.01),
+                                                  flq = Turnover(; w = [0.25], val = 0.002));
+
+julia> calc_selection_exit_fees(10, Fees(; exits = exits))
+(0.0025, 0.002)
+```
+
+# Related
+
+  - [`Fees`](@ref)
+  - [`SelectionExits`](@ref)
+  - [`calc_fees`](@ref)
+  - [`calc_asset_fees`](@ref)
+  - [`calc_net_asset_returns`](@ref)
+"""
+function calc_selection_exit_fees(::Number, ::Nothing)
+    return (false, false)
+end
+function calc_selection_exit_fees(T::Number, fees::Fees)
+    val = calc_liquidation_fees(fees.exits)
+    fixed = calc_fixed_liquidation_fees(fees.exits, fees.kwargs)
+    return if isa(fees.fa, AmortisedFees)
+        (val + fixed / T, false)
+    else
+        (val, fixed)
+    end
 end
 """
     calc_asset_liquidation_fees(w::VecNum, ::Nothing)
@@ -2070,8 +2217,8 @@ Charge the terms of a fee that fall on every observation.
  1. Charge the long proportional term with [`calc_fees`](@ref) on `fees.l` under `.>=`.
  2. Charge the short proportional term with the same verb on `fees.s` under `.<`, and negate it. `w` is negative on that side, so the negation makes the term a charge under a non-negative `s` and a credit under a negative one.
  3. Charge the turnover term with [`calc_fees`](@ref) on `fees.tn`.
- 4. Charge the proportional forced exit with [`calc_liquidation_fees`](@ref) on `fees.lq`.
- 5. Return the sum of the four terms.
+ 4. Charge the proportional forced exit with [`calc_liquidation_fees`](@ref) on `fees.lq`, and that of the assets that a selection left out on `fees.exits`.
+ 5. Return the sum of the terms.
 
 # Arguments
 
@@ -2103,14 +2250,15 @@ julia> PortfolioOptimisers.calc_periodic_fees([0.5, 0.5], fees)
 function calc_periodic_fees(w::VecNum, fees::Fees)
     return calc_fees(w, fees.l, .>=) - calc_fees(w, fees.s, .<) +
            calc_fees(w, fees.tn) +
-           calc_liquidation_fees(fees.lq)
+           calc_liquidation_fees(fees.lq) +
+           calc_liquidation_fees(fees.exits)
 end
 """
     calc_asset_periodic_fees(w::VecNum, fees::Fees)
 
 Split over the assets the terms of a fee that fall on every observation.
 
-This is the per asset counterpart of [`calc_periodic_fees`](@ref). Its entries sum to that number, up to the order of summation.
+This is the per asset counterpart of [`calc_periodic_fees`](@ref). Its entries sum to that number, up to the order of summation, less the charge of `fees.exits`. Those assets are outside the universe of the fee, so the split has no entry for them.
 
 # Algorithm
 
@@ -2165,8 +2313,8 @@ Charge the terms of a fee that fall one time over a holding period.
 
  1. Charge the long fixed term with [`calc_fixed_fees`](@ref) on `fees.fl` under `.>=`.
  2. Charge the short fixed term with the same verb on `fees.fs` under `.<`.
- 3. Charge the fixed forced exit with [`calc_fixed_liquidation_fees`](@ref) on `fees.flq`.
- 4. Return the sum of the three terms.
+ 3. Charge the fixed forced exit with [`calc_fixed_liquidation_fees`](@ref) on `fees.flq`, and that of the assets that a selection left out on `fees.exits`.
+ 4. Return the sum of the terms.
 
 # Arguments
 
@@ -2199,14 +2347,15 @@ julia> PortfolioOptimisers.calc_one_off_fees([0.5, 0.5], fees)
 function calc_one_off_fees(w::VecNum, fees::Fees)
     return calc_fixed_fees(w, fees.fl, fees.kwargs, .>=) +
            calc_fixed_fees(w, fees.fs, fees.kwargs, .<) +
-           calc_fixed_liquidation_fees(fees.flq, fees.kwargs)
+           calc_fixed_liquidation_fees(fees.flq, fees.kwargs) +
+           calc_fixed_liquidation_fees(fees.exits, fees.kwargs)
 end
 """
     calc_asset_one_off_fees(w::VecNum, fees::Fees)
 
 Split over the assets the terms of a fee that fall one time over a holding period.
 
-This is the per asset counterpart of [`calc_one_off_fees`](@ref). Its entries sum to that number, up to the order of summation.
+This is the per asset counterpart of [`calc_one_off_fees`](@ref). Its entries sum to that number, up to the order of summation, less the charge of `fees.exits`, which has no entry here.
 
 # Algorithm
 
@@ -2304,7 +2453,7 @@ end
 
 Split over the assets the whole cost of holding a portfolio for `T` periods.
 
-This is the per asset counterpart of [`calc_total_fees`](@ref). Its entries sum to that number, up to the order of summation.
+This is the per asset counterpart of [`calc_total_fees`](@ref). Its entries sum to that number, up to the order of summation, less the charge of `fees.exits`, which has no entry here. [`calc_selection_exit_fees`](@ref) gives that charge.
 
 # Algorithm
 
@@ -2354,5 +2503,5 @@ end
 
 export FeesEstimator, Fees, AmortisedFees, FirstObservationFees, fees_constraints,
        calc_fees, calc_fixed_fees, calc_asset_fees, calc_asset_fixed_fees, calc_total_fees,
-       calc_total_asset_fees
+       calc_total_asset_fees, calc_selection_exit_fees
 public investable_fees_view

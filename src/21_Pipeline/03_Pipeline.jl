@@ -1084,7 +1084,8 @@ Fit a [`Pipeline`](@ref) on price data or returns data.
  4. Find the source of the gap drop of each step with [`pipeline_gap_sources`](@ref). The steps whose values the last optimiser receives, and the optimiser, drop a gap of a vector benchmark when a reader of their group states `ExcessSource()`, as the readers of one head do.
  5. For each step in order, view the step at the assets of the `returns` slot with [`universe_step_view`](@ref). The view applies when a universe step before it cut the input universe. A value for each asset of the step is stated over the input universe, so the view keeps the values of the assets that survive. The fold memory of an optimisation step is such a value. Then inject `ctx` into an optimisation step with [`maybe_inject_step`](@ref). Run the step with [`run_group_step`](@ref) under its source. It gives the fitted result of the step and the new `ctx`.
  6. Stop when the first step is an [`ObservationWindow`](@ref) that kept no row, see [`stops_pipeline`](@ref). Return the failed fit of [`empty_window_fit`](@ref).
- 7. Return the step names, the fitted results in step order, the last `ctx` and the Weights Source as a [`PipelineResult`](@ref). [`pipeline_weights_source`](@ref) gives the Weights Source of the allocation step that ran.
+ 7. After a [`TrainTestSplit`](@ref) or an [`ObservationWindow`](@ref), keep only the rows of the input data that the next steps read, with [`input_rows`](@ref). The view of step 5 reads the last of them.
+ 8. Return the step names, the fitted results in step order, the last `ctx` and the Weights Source as a [`PipelineResult`](@ref). [`pipeline_weights_source`](@ref) gives the Weights Source of the allocation step that ran.
 
 # Arguments
 
@@ -1139,12 +1140,13 @@ function StatsAPI.fit(pipe::Pipeline, data::Prices_RR)::PipelineResult
     gsrcs = pipeline_gap_sources(pipe.steps)
     nx0 = input_universe(data)
     for (i, est) in enumerate(pipe.steps)
-        step = maybe_inject_step(universe_step_view(est, nx0, ctx), ctx)
+        step = maybe_inject_step(universe_step_view(est, nx0, ctx, data), ctx)
         fitted[i], ctx = run_group_step(step, ctx, gsrcs[i])
         # Only a first step can stop the fit, so no later step pays the call (#2534).
         if i == 1 && stops_pipeline(fitted[i])
             return empty_window_fit(pipe, fitted, i, data)
         end
+        data = input_rows(fitted[i], ctx, data)
     end
     return PipelineResult(pipe.names, steps_form(pipe.steps, fitted), ctx,
                           pipeline_weights_source(pipe.steps, ctx))

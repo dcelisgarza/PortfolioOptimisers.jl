@@ -1680,3 +1680,507 @@ end
         @test inside([0, 0, 0, 0, 1.0], EqualWeighted()).opt.w == fill(0.25, 4)
     end
 end
+
+# A selector left out an asset that the book held, and the rates of the fee left with the
+# column of the asset. So the sale was free, where the optimiser pays for the same trade.
+@testset "The sale of an asset that a selection leaves out is charged (#3303)" begin
+    using Test, PortfolioOptimisers, Clarabel, Dates, TimeSeries, StableRNGs, JuMP
+    po = PortfolioOptimisers
+    nx = ["A$i" for i in 1:6]
+    X = 0.01 .* randn(StableRNG(3), 120, 6) .* [1 4 1.2 0.8 5 1.5] .+ 0.001
+    rd = ReturnsResult(; nx = nx, X = X, ts = Date(2024, 1, 1) .+ Day.(1:120))
+    sel = ScoreSelector(; score = SCM(), rule = RankRule(; best = 4))
+    kept, left = [1, 3, 4, 6], [2, 5]
+    @test fit(Pipeline(; steps = (sel, EqualWeighted())), rd).ctx.returns.nx == nx[kept]
+    # The twin leaves the same assets to the Investable Mask.
+    Xg = copy(X)
+    Xg[:, left] .= NaN
+    rdg = ReturnsResult(; nx = nx, X = Xg, ts = rd.ts)
+    w = fill(1 / 6, 6)
+    v = collect(1:6) ./ 1000
+    fees = Fees(; lq = Turnover(; w = w, val = v), flq = Turnover(; w = w, val = 10v))
+    names = FeesEstimator(;
+                          lq = TurnoverEstimator(; w = w, val = Dict(zip(nx, v)),
+                                                 dval = 0.0),
+                          flq = TurnoverEstimator(; w = w, val = Dict(zip(nx, 10v)),
+                                                  dval = 0.0))
+    sets = UniverseSets(; dict = Dict("nx" => nx))
+    slv = Solver(; name = :clarabel, solver = Clarabel.Optimizer,
+                 settings = Dict("verbose" => false))
+    jopt(; kw...) = JuMPOptimiser(; slv = slv, kw...)
+    hopt = HierarchicalOptimiser(; fees = fees)
+    iv = InverseVolatility()
+    charge = sum((v .* w)[left])
+    one_off = sum(10v[left])
+
+    @testset "Each optimiser charges it as an asset off the mask" begin
+        opts = (InverseVolatility(; fees = fees), EqualWeighted(; fees = fees),
+                InverseVolatility(; fees = names, sets = sets),
+                MeanRisk(; obj = MaximumRatio(), opt = jopt(; fees = fees)),
+                MeanRisk(; opt = jopt(; fees = names, sets = sets)),
+                HierarchicalRiskParity(; opt = hopt),
+                HierarchicalEqualRiskContribution(; opt = hopt),
+                SchurComplementHierarchicalRiskParity(; opt = hopt),
+                NestedClustered(; opti = iv, opto = iv, fees = fees),
+                Stacking(; opti = [iv, EqualWeighted()], opto = EqualWeighted(),
+                         fees = fees),
+                SubsetResampling(; opt = iv, fees = fees, subset_size = 2, n_subsets = 3,
+                                 seed = 5))
+        for opt in opts
+            off = optimise(opt, rdg)
+            res = fit(Pipeline(; steps = (sel, opt)), rd).ctx.opt
+            @test isa(res.retcode, OptimisationSuccess)
+            @test res.w ≈ off.w[kept] rtol = 1e-6
+            @test isnothing(res.fees.lq) && isnothing(res.fees.flq)
+            @test collect(res.fees.exits.lq.w) == w[left]
+            @test collect(res.fees.exits.flq.val) == 10v[left]
+            @test po.calc_periodic_fees(res.w, res.fees) ≈ charge rtol = 1e-12
+            @test po.calc_one_off_fees(res.w, res.fees) ≈ one_off rtol = 1e-12
+            @test predict(res, po.port_opt_view(rd, kept)).rd.X ≈ predict(off, rdg).rd.X rtol = 1e-6
+        end
+        # The model of a head prices the exit, and so does an answer of the fallback.
+        fb = InverseVolatility(; fees = fees)
+        bad = MeanRisk(; opt = jopt(; wb = WeightBounds(; lb = 0.0, ub = 0.1)), fb = fb)
+        res = fit(Pipeline(; steps = (sel, bad)), rd).ctx.opt
+        @test isa(res.retcode, OptimisationSuccess)
+        @test po.calc_periodic_fees(res.w, res.fees) ≈ charge
+    end
+
+    @testset "An optimiser with no reduction at the mask charges it too" begin
+        ops = OnlinePortfolioSelection(; rule = ExponentiatedGradient(), fees = fees)
+        nested = Pipeline(;
+                          steps = (ScoreSelector(; score = SCM(),
+                                                 rule = RankRule(; best = 2)),
+                                   InverseVolatility(; fees = fees)))
+        bl = Blend(; members = [nested, iv], fees = fees)
+        for opt in (ops, PreviousWeights(; w = w, fees = fees), bl)
+            res = fit(Pipeline(; steps = (sel, opt)), rd).ctx.opt
+            @test po.calc_periodic_fees(res.w, res.fees) ≈ charge
+        end
+        # The member selects again, so it sells the assets of both selections.
+        res = fit(Pipeline(; steps = (sel, bl)), rd).ctx.opt.res[1]
+        sold = setdiff(1:6, indexin(res.ctx.returns.nx, nx))
+        @test length(sold) == 4
+        @test po.calc_periodic_fees(res.ctx.opt.w, res.ctx.opt.fees) ≈ sum((v .* w)[sold])
+        # A schedule that no fold resolves gives its default.
+        opt = InverseVolatility(; fees = TimeDependent([fees]; default = fees))
+        res = fit(Pipeline(; steps = (sel, opt)), rd).ctx.opt
+        @test po.calc_periodic_fees(res.w, res.fees) ≈ charge
+    end
+
+    @testset "With no liquidation rate the sale pays the turnover rate" begin
+        # Three assets with a third each, and a selector that leaves the last one out.
+        third = fill(1 / 3, 3)
+        rd3 = ReturnsResult(; nx = nx[1:3], X = X[:, 1:3] .* [1 1 9])
+        two = ScoreSelector(; score = SCM(), rule = RankRule(; best = 2))
+        # The twin keeps the asset, and the optimiser sets it to zero.
+        cap = WeightBounds(; lb = 0.0, ub = [1.0, 1.0, 0.0])
+        for (val, rate) in ((1e-3, 1e-3), ([2e-3, 3e-3, 1e-3], 1e-3))
+            tn = Turnover(; w = third, val = val)
+            f = Fees(; tn = tn)
+            for opt in (wb -> InverseVolatility(; fees = f, wb = wb),
+                        wb -> MeanRisk(; obj = MaximumUtility(),
+                                       opt = jopt(; fees = f, wb = wb,
+                                                  tn = Turnover(; w = third, val = 0.5))))
+                res = fit(Pipeline(;
+                                   steps = (two, opt(WeightBounds(; lb = 0.0, ub = 1.0)))),
+                          rd3).ctx.opt
+                twin = optimise(opt(cap), rd3)
+                @test res.w ≈ twin.w[1:2] rtol = 1e-5
+                @test collect(res.fees.exits.lq.w) == [1 / 3]
+                @test po.calc_liquidation_fees(res.fees.exits) ≈ rate / 3 rtol = 1e-12
+                @test rate / 3 ≈ 3.33e-4 rtol = 2e-3
+                @test po.calc_periodic_fees(res.w, res.fees) ≈
+                      po.calc_periodic_fees(twin.w, twin.fees) rtol = 1e-5
+                @test predict(res, po.port_opt_view(rd3, 1:2)).rd.X ≈
+                      predict(twin, rd3).rd.X rtol = 1e-5
+                if isa(res, po.MeanRiskResult)
+                    @test value(res.model[:fees]) ≈ value(twin.model[:fees]) rtol = 1e-4
+                end
+            end
+            # No turnover bound limits the sale: a bound of zero holds the other two.
+            hold0 = jopt(; fees = f, bgt = nothing, tn = Turnover(; w = third, val = 0.0))
+            res = fit(Pipeline(; steps = (two, MeanRisk(; opt = hold0))), rd3).ctx.opt
+            @test res.w ≈ third[1:2] rtol = 1e-6
+            @test po.calc_periodic_fees(res.w, res.fees) ≈ rate / 3 rtol = 1e-6
+        end
+        # The names of a rate resolve over the input universe.
+        named = FeesEstimator(;
+                              tn = TurnoverEstimator(; w = third, val = Dict("A3" => 1e-3),
+                                                     dval = 0.0))
+        opt = InverseVolatility(; fees = named,
+                                sets = UniverseSets(; dict = Dict("nx" => nx[1:3])))
+        res = fit(Pipeline(; steps = (two, opt)), rd3).ctx.opt
+        @test po.calc_periodic_fees(res.w, res.fees) ≈ 1e-3 / 3 rtol = 1e-12
+        # `lq` and `flq` take the place of `tn` where they are stated.
+        sale(; kw...) =
+            let fe = Fees(; tn = Turnover(; w = third, val = 1e-3), kw...)
+                r = fit(Pipeline(; steps = (two, InverseVolatility(; fees = fe))), rd3).ctx.opt
+                (po.calc_liquidation_fees(r.fees.exits),
+                 po.calc_fixed_liquidation_fees(r.fees.exits, r.fees.kwargs))
+            end
+        lq, flq = Turnover(; w = third, val = 0.03), Turnover(; w = third, val = 0.2)
+        @test all(sale(; lq = lq) .≈ (0.01, 0))
+        @test all(sale(; flq = flq) .≈ (1e-3 / 3, 0.2))
+        @test all(sale(; lq = lq, flq = flq) .≈ (0.01, 0.2))
+    end
+
+    @testset "An asset that a step drops because it delisted keeps its own rule" begin
+        # Asset 1 delists, so the selector leaves it out with assets 2 and 5 or 4 and 6.
+        Xd = copy(X)
+        Xd[100:120, 1] .= NaN
+        rdd = ReturnsResult(; nx = nx, X = Xd, ts = rd.ts)
+        # A mask says the same of an asset whose last price is stale.
+        Xs = copy(X)
+        Xs[100:120, 1] .= 0
+        active = trues(size(X))
+        active[100:120, 1] .= false
+        rds = ReturnsResult(; nx = nx, X = Xs, ts = rd.ts,
+                            pnl = AssetPanel(; amsk = active, emsk = active))
+        P = 100 .* cumprod(vcat(ones(1, 6), 1 .+ X); dims = 1)
+        P[100:121, 1] .= NaN
+        prd = PricesResult(; X = TimeArray(Date(2024, 1, 1) .+ Day.(0:120), P, nx))
+        for (data, first_step) in ((rdd, ()), (rds, ()), (prd, (PricesToReturns(),)))
+            paid(f) = fit(Pipeline(;
+                                   steps = (first_step..., sel,
+                                            InverseVolatility(; fees = f))), data).ctx
+            ctx = paid(Fees(; tn = Turnover(; w = w, val = v)))
+            out = setdiff(1:6, indexin(ctx.returns.nx, nx))
+            @test 1 in out && length(out) == 2
+            other = only(setdiff(out, 1))
+            @test collect(ctx.opt.fees.exits.lq.val) == [v[other]]
+            # A stated rate charges each of them one time.
+            both = paid(Fees(; tn = Turnover(; w = w, val = v),
+                             lq = Turnover(; w = w, val = 2v))).opt
+            @test collect(both.fees.exits.lq.val) == 2v[out]
+            @test isnothing(both.fees.lq)
+        end
+        # Only the delisted asset is left out, so the turnover rate charges no sale.
+        five = ScoreSelector(; score = SCM(), rule = RankRule(; best = 5))
+        opt = InverseVolatility(; fees = Fees(; tn = Turnover(; w = w, val = v)))
+        @test isnothing(fit(Pipeline(; steps = (five, opt)), rdd).ctx.opt.fees.exits)
+        @test po.trading_assets(rdd, [1, 2]) == [2] &&
+              isempty(po.trading_assets(rdd, Int[]))
+        # A member that starts from prices keeps its universe, so it sells nothing here.
+        own = Pipeline(; steps = (PricesToReturns(), opt))
+        bl = Blend(; members = [own, iv])
+        pr = PricesResult(;
+                          X = TimeArray(Date(2024, 1, 1) .+ Day.(0:120),
+                                        100 .* cumprod(vcat(ones(1, 6), 1 .+ X); dims = 1),
+                                        nx))
+        res = fit(Pipeline(; steps = (PricesToReturns(), sel, bl)), pr).ctx.opt.res[1].ctx.opt
+        @test length(res.w) == 6 && isnothing(res.fees.exits)
+    end
+
+    @testset "The folds charge the book that the last fold held" begin
+        ts = rd.ts
+        # In the second half of the rows, asset 1 is the one with much risk, and not asset 2.
+        Xm = vcat(X[1:60, :], X[1:60, :] .* [8 1 / 4 1 1 1 1])
+        rdm = ReturnsResult(; nx = nx, X = Xm, ts = ts)
+        zs, own = zeros(6), collect(1:6) ./ 21
+        tn(val; w = zs, kw...) = Turnover(; w = w, val = val, kw...)
+        # Each fee, the rate of the sale, the rate of the trades, and the stated book.
+        fees_of = ((Fees(; lq = tn(v)), v, 0v, nothing),
+                   (Fees(; tn = tn(1e-3)), fill(1e-3, 6), fill(1e-3, 6), nothing),
+                   (Fees(; tn = tn(v)), v, v, nothing),
+                   (Fees(; tn = tn(v), lq = tn(3v)), 3v, v, nothing),
+                   (Fees(; tn = tn(v; w = own, fixed = true)), v, v, own))
+        pos(r) = Int.(indexin(r.rd.nx, nx))
+        for kw in ((;), (; wd = SelfFinancingDrift())),
+            (cv, wrap) in ((IndexWalkForward(30, 30; kw...), identity),
+                           (OnlineIndexWalkForward(30, 30; kw...), identity),
+                           (OnlineIndexWalkForward(30, 30; kw...), Online))
+
+            pipe(f) = wrap(Pipeline(; steps = (sel, InverseVolatility(; fees = f))))
+            free = cross_val_predict(pipe(nothing), rdm, cv)
+            @test length(unique(collect(p.rd.nx) for p in free.pred)) > 1
+            for (f, sale, trade, book) in fees_of
+                paid = cross_val_predict(pipe(f), rdm, cv)
+                for i in 2:length(paid.pred)
+                    p, q = paid.pred[i - 1], paid.pred[i]
+                    prev = zeros(6)
+                    prev[pos(p)] = isempty(kw) ? p.res.w : p.hw.w
+                    prev = something(book, prev)
+                    out = setdiff(1:6, pos(q))
+                    cost = sum(sale[out] .* prev[out]) +
+                           sum(trade[pos(q)] .* abs.(q.res.w .- prev[pos(q)]))
+                    dq = free.pred[i].rd.X .- q.rd.X
+                    @test isempty(kw) ? dq ≈ fill(cost, length(dq)) : first(dq) ≈ cost
+                end
+            end
+        end
+    end
+
+    @testset "A fee with no liquidation rate is the same object, and the parts of the verb" begin
+        out = po.LeftOutAssets(rd, kept, rd.X)
+        @test out.all == left == out.trading
+        # A cut that orders the assets again leaves none out.
+        none = po.LeftOutAssets(rd, 6:-1:1, rd.X)
+        full = InverseVolatility(; fees = fees)
+        @test po.state_selection_exits(full, none) === full
+        pipe = Pipeline(;
+                        steps = (sel,
+                                 Blend(;
+                                       members = [iv,
+                                                  MeanRisk(;
+                                                           opt = jopt(;
+                                                                      fees = Fees(;
+                                                                                  l = 0.1)))])))
+        @test po.state_selection_exits(pipe, out) === pipe
+        cut = po.state_selection_exits(InverseVolatility(; fees = fees), out).fees
+        @test occursin("exits", sprint(show, MIME("text/plain"), cut))
+        @test !occursin("exits", sprint(show, MIME("text/plain"), fees))
+        # A sub-problem prices no exit, and a marked fee gives none to a view.
+        @test isnothing(po.strip_liquidation_charges(cut, nothing).exits)
+        imsk = BitVector([1, 1, 1, 0, 1, 1])
+        marked = po.investable_fees_view(cut, imsk, 6)
+        @test marked.exits === cut.exits && length(marked.lq.w) == 1
+        @test po.lift_fees(marked).exits === cut.exits
+        @test isnothing(po.port_opt_view(marked, 1:2).exits)
+        # The money of the sale in a finite allocation, over a horizon of two periods.
+        red = po.investable_fees_view(cut, nothing, 6)
+        @test po.allocation_liquidation_fee(red, 2, 1000.0) ≈ 2 * 1000 * charge + one_off
+        @test po.fixed_fee_terms(red, nothing) == (true, true)
+        @test_throws IsNothingError po.SelectionExits()
+        a = Turnover(; w = [0.1, 0.2], val = 0.5)
+        b = Turnover(; w = [0.3], val = [0.25])
+        ab = po.join_exits(a, b)
+        @test ab.w == [0.1, 0.2, 0.3] && ab.val == [0.5, 0.5, 0.25]
+        ex = po.SelectionExits(; lq = a)
+        @test po.join_exits(ex, po.SelectionExits(; flq = b)).lq === a
+    end
+
+    @testset "A wrapped step and a schedule with a default charge it" begin
+        fitted(step) = fit(Pipeline(; steps = (sel, step)), rd).ctx.opt
+        exits = fitted(InverseVolatility(; fees = fees)).fees.exits
+        @test exits.lq.w == fees.lq.w[left]
+        wrapped = PipelineStep(; est = InverseVolatility(; fees = fees), writes = :opt)
+        @test fitted(wrapped).fees.exits.lq.w == exits.lq.w
+        # A fit with no fold reads the default of the schedule, and a schedule with no
+        # default has nothing to charge.
+        td = InverseVolatility(; fees = TimeDependent([fees]; default = fees))
+        @test fitted(td).fees.exits.lq.w == exits.lq.w
+        out = po.LeftOutAssets(rd, kept, rd.X)
+        bare = TimeDependent([fees])
+        @test po.selection_exit_fees(bare, nothing, out, false) === bare
+    end
+
+    @testset "A share count pays the sale" begin
+        P = 100 .* cumprod(vcat(ones(1, 6), 1 .+ X); dims = 1)
+        pr = PricesResult(; X = TimeArray(Date(2024, 1, 1) .+ Day.(0:120), P, nx))
+        step(f) = WeightsToShares(; allocator = GreedyAllocation(), cash = 1e6,
+                                  prev_cash = 1e6, horizon = 1, fees = f)
+        shares(f) = fit(Pipeline(; steps = (PricesToReturns(), sel, iv, step(f))), pr).ctx
+        @test iszero(shares(nothing).allocation.fees)
+        @test shares(fees).allocation.fees ≈ 1e6 * charge + one_off
+    end
+
+    @testset "A series charges the sale in full, and the split names the rest" begin
+        third = fill(1 / 6, 6)
+        f(fa) = Fees(; tn = Turnover(; w = third, val = 0.01), l = 1e-4, fa = fa,
+                     flq = Turnover(; w = third, val = 0.002))
+        r = ConditionalValueatRisk()
+        for fa in (nothing, FirstObservationFees(), AmortisedFees())
+            res = fit(Pipeline(; steps = (sel, InverseVolatility(; fees = f(fa)))), rd).ctx.opt
+            Xk, fe = X[:, kept], res.fees
+            T = size(Xk, 1)
+            U = repeat(transpose(res.w), T)
+            series = calc_net_returns(res.w, Xk, fe)
+            # A path of constant weights is the vector, so each verb gives one answer.
+            @test calc_net_returns(U, Xk, fe) ≈ series rtol = 1e-12
+            @test expected_risk(r, U, Xk, fe) ≈ expected_risk(r, res.w, Xk, fe) rtol = 1e-12
+            # The split has no column for the two assets that left.
+            per, one = calc_selection_exit_fees(T, fe)
+            @test T * per + one ≈ T * 0.01 * 2 / 6 + 0.004 rtol = 1e-12
+            @test iszero(one) == isa(fa, AmortisedFees)
+            for w in (res.w, U)
+                R = vec(sum(calc_net_asset_returns(w, Xk, fe); dims = 2)) .- per
+                R[1] -= one
+                @test R ≈ series rtol = 1e-12
+            end
+            total = sum(sum, calc_total_asset_fees(res.w, T, fe))
+            @test total + T * per + one ≈ calc_total_fees(res.w, T, fe) rtol = 1e-12
+        end
+        @test calc_selection_exit_fees(10, nothing) == (0, 0)
+        @test calc_selection_exit_fees(10, fees) == (0, 0)
+        # A selection and the Investable Mask take one asset each, and a fold keeps both.
+        Xb = copy(X)
+        Xb[1:30, 6] .= NaN
+        rdb = ReturnsResult(; nx = nx, X = Xb, ts = rd.ts)
+        five = [1, 3, 4, 5, 6]
+        i = po.SurvivorIndex(five, po.LeftOutAssets(rdb, five, rdb.X))
+        opt = po.state_selection_exits(InverseVolatility(; fees = fees), i.out)
+        rd5 = po.port_opt_view(rdb, five)
+        pred = predict(optimise(po.port_opt_view(opt, i, rdb.X), rd5), rd5;
+                       wd = SelfFinancingDrift())
+        fe = pred.res.fees
+        @test count(.!fe.imsk) == 1 && fe.exits.lq.w == w[[2]]
+        per, one = calc_selection_exit_fees(size(pred.hw.X, 1), fe)
+        R = vec(sum(calc_net_asset_returns(pred); dims = 2)) .- per
+        R[1] -= one
+        @test R ≈ pred.rd.X rtol = 1e-10
+        U = po.weight_path(pred.hw, pred.res.w)
+        @test calc_net_returns(U, pred.hw.X, fe, fe.imsk) ≈ pred.rd.X rtol = 1e-10
+        # With no mask the path charges a forced exit as the vector does.
+        bare = Fees(; lq = Turnover(; w = [0.5], val = 0.01), imsk = BitVector([1, 1, 0]))
+        x2 = X[1:5, 1:2]
+        @test calc_net_returns(repeat([0.4 0.6], 5), x2, bare) ≈
+              calc_net_returns([0.4, 0.6], x2, bare) rtol = 1e-12
+    end
+
+    @testset "A view of a part of the book charges no sale again" begin
+        fe = Fees(; tn = Turnover(; w = w, val = v), flq = Turnover(; w = w, val = 10v))
+        res = fit(Pipeline(; steps = (sel, InverseVolatility(; fees = fe))), rd).ctx.opt
+        @test isnothing(res.fees.imsk) && !isnothing(res.fees.exits)
+        Xk = X[:, kept]
+        part(i) = calc_net_returns(res.w[i], Xk[:, i], po.port_opt_view(res.fees, i))
+        whole = calc_net_returns(res.w, Xk, res.fees)
+        per, one = calc_selection_exit_fees(120, res.fees)
+        rest = part(1:2) .+ part(3:4) .- per
+        rest[1] -= one
+        @test rest ≈ whole rtol = 1e-12
+        # The view of the cut is the whole book, so it keeps the charge.
+        cut = po.state_selection_exits(InverseVolatility(; fees = fe),
+                                       po.LeftOutAssets(rd, kept, rd.X)).fees
+        @test po.port_opt_view(cut, po.SurvivorIndex(kept)).exits === cut.exits
+        @test isnothing(po.port_opt_view(cut, kept).exits)
+    end
+
+    @testset "The benchmark of a tracking term pays its sale" begin
+        bw = [0.1, 0.3, 0.1, 0.2, 0.2, 0.1]
+        lqf = Fees(; lq = Turnover(; w = bw, val = v), flq = Turnover(; w = bw, val = 10v))
+        tr = WeightsTracking(; w = bw, fees = lqf, fixed = true)
+        out = po.LeftOutAssets(rd, kept, rd.X)
+        cut = po.port_opt_view(tr, po.SurvivorIndex(kept, out))
+        off = po.port_opt_view(tr, po.InvestableIndex(BitVector(in.(1:6, Ref(kept)))))
+        bench(t) = po.tracking_benchmark(t, X[:, kept])
+        @test bench(cut) ≈ bench(off) rtol = 1e-12
+        @test sum(X[:, kept] * bw[kept] .- bench(cut)) ≈
+              120 * sum((v .* bw)[left]) + sum(10v[left]) rtol = 1e-10
+        # An inner optimiser charges no sale, and a member of a blend does.
+        i = po.SurvivorIndex(kept, out)
+        @test isnothing(po.port_opt_view(tr, po.inner_index(i)).fees.exits)
+        @test po.member_index(i) === i && po.member_index(1:2) === 1:2
+        @test isnothing(po.port_opt_view(WeightsTracking(; w = bw), i).fees)
+        # With no `lq` the turnover rate of the benchmark charges the sale.
+        tnf = Fees(; tn = Turnover(; w = bw, val = v))
+        cut = po.port_opt_view(WeightsTracking(; w = bw, fees = tnf), i)
+        @test bench(cut) ≈ X[:, kept] * bw[kept] .- sum((v .* bw)[left]) rtol = 1e-12
+        # Each place of a model that holds a benchmark gives the answer of the mask.
+        term = TrackingError(; tr = tr, err = 0.02)
+        risk = TrackingRiskMeasure(; tr = tr)
+        ratio = RiskRatio(; num = risk, den = StandardDeviation())
+        mr(; r = Variance(), kw...) = MeanRisk(; r = r, obj = MinimumRisk(),
+                                               opt = jopt(; kw...))
+        for opt in (mr(; r = risk), mr(; tr = term))
+            res = fit(Pipeline(; steps = (sel, opt)), rd).ctx.opt
+            twin = optimise(opt, rdg)
+            @test isa(res.retcode, OptimisationSuccess)
+            @test res.w ≈ twin.w[kept] rtol = 1e-4
+        end
+        seen(x) = po.port_opt_view(x, i, po.UniverseMatrix(X[:, kept], kept, 6))
+        @test bench(seen(ratio).num.tr) ≈ bench(off) rtol = 1e-12
+        member = seen(Blend(; members = [mr(; r = risk), iv])).members[1]
+        @test bench(member.r.tr) ≈ bench(off) rtol = 1e-12
+        inner = seen(Stacking(; opti = [mr(; r = risk), iv], opto = iv)).opti[1]
+        @test isnothing(inner.r.tr.fees.exits)
+    end
+
+    @testset "The last training row decides which asset still trades" begin
+        # The selector keeps the first and the third asset of each window.
+        names4, n = ["a", "b", "c", "d"], 30
+        Y = [s * (-1)^(t ÷ j) for t in 1:n, (j, s) in enumerate((0.01, 0.05, 0.02, 0.06))]
+        days = Date(2024, 1, 1) .+ Day.(0:n)
+        q = fill(0.25, 4)
+        rate = [0.01, 0.02, 0.03, 0.04]
+        two = ScoreSelector(; score = SCM(), rule = RankRule(; best = 2))
+        opt = InverseVolatility(; fees = Fees(; tn = Turnover(; w = q, val = rate)))
+        both, d = rate[[2, 4]], rate[[4]]
+        sold(res) = collect(res.fees.exits.lq.val)
+        rdy(Z; kw...) = ReturnsResult(; nx = names4, X = Z, ts = days[2:end], kw...)
+        pipe = Pipeline(; steps = (two, opt))
+
+        # A listing that is stated decides alone: a holiday on the last row is no delisting.
+        Z = copy(Y)
+        Z[n, 2] = NaN
+        on = trues(n, 4)
+        gone = copy(on)
+        gone[(n - 2):n, 2] .= false
+        panel(a) = AssetPanel(; amsk = a, emsk = a .& isfinite.(Z))
+        @test sold(fit(pipe, rdy(Z; pnl = panel(on))).ctx.opt) == both
+        @test sold(fit(pipe, rdy(Z)).ctx.opt) == d
+        @test sold(fit(pipe, rdy(Y; pnl = AssetPanel(; amsk = gone, emsk = gone))).ctx.opt) ==
+              d
+
+        # A split or a window of the rows fits on earlier rows, and reads no later one.
+        Z = copy(Y)
+        Z[26:n, 2] .= NaN
+        split = Pipeline(; steps = (TrainTestSplit(; test_size = 10), two, opt))
+        window = Pipeline(; steps = (ObservationWindow(; start = 1, stop = 20), two, opt))
+        P(Z) = 100 .* cumprod(vcat(ones(1, 4), 1 .+ Z); dims = 1)
+        prices(Z; kw...) = PricesResult(; X = TimeArray(days, P(Z), names4), kw...)
+        for data in (rdy(Y), rdy(Z))
+            @test sold(fit(split, data).ctx.opt) == both
+            @test sold(fit(window, data).ctx.opt) == both
+        end
+        psplit = Pipeline(;
+                          steps = (TrainTestSplit(; test_size = 10), PricesToReturns(), two,
+                                   opt))
+        @test sold(fit(psplit, prices(Y)).ctx.opt) ==
+              sold(fit(psplit, prices(Z)).ctx.opt) ==
+              both
+        @test fit_predict(split, rdy(Y)).rd.X == fit_predict(split, rdy(Z)).rd.X
+
+        # Batch and both online forms read the same row of the prices.
+        function folds(steps, pr)
+            pipe = Pipeline(; steps = (steps..., two, opt))
+            runs = ((pipe, IndexWalkForward(11, 10)),
+                    (pipe, OnlineIndexWalkForward(11, 10)),
+                    (Online(pipe), OnlineIndexWalkForward(11, 10)))
+            return [first(cross_val_predict(p, pr, cv).pred) for (p, cv) in runs]
+        end
+        function price_case(rows, span = nothing; stale = false)
+            p = P(Y)
+            if !stale
+                p[rows, 2] .= NaN
+            end
+            return PricesResult(; X = TimeArray(days, p, names4), span = span)
+        end
+        listed = trues(n + 1, 4)
+        off = copy(listed)
+        off[9:end, 2] .= false
+        fill_gap, p2r = PriceGapFill(; fill = CarriedPrice()), PricesToReturns()
+        catch_up = PricesToReturns(; gap_return = CatchUpGapReturn())
+        for (steps, pr, paid) in (((fill_gap, p2r), price_case(11:11, listed), both),
+                                  ((p2r,), price_case(11:11, listed), both),
+                                  ((catch_up,), price_case(10:10, listed), both),
+                                  ((p2r,), price_case(10:10, listed), both), ((p2r,), price_case(9:31, off), d),
+                                  ((p2r,), price_case(9:31, off; stale = true), d),
+                                  ((p2r,), price_case(11:11), d), ((p2r,), price_case(10:10), both),
+                                  ((catch_up,), price_case(10:10), both))
+            preds = folds(steps, pr)
+            @test all(==(paid), sold(p.res) for p in preds)
+            @test all(p -> p.rd.X ≈ preds[1].rd.X, preds)
+        end
+        # The names of a fee resolve at the type of the returns. Prices can hold `missing`.
+        byname = FeesEstimator(;
+                               tn = TurnoverEstimator(; w = q,
+                                                      val = Dict("b" => 0.02, "d" => 0.04)))
+        named = Pipeline(;
+                         steps = (p2r, two,
+                                  InverseVolatility(; fees = byname,
+                                                    sets = UniverseSets(;
+                                                                        dict = Dict("nx" =>
+                                                                                        names4)))))
+        for T in (Float64, Float32, Union{Missing, Float64})
+            pr = PricesResult(; X = TimeArray(days, Matrix{T}(P(Y)), names4))
+            R = nonmissingtype(T)
+            for cv in (IndexWalkForward(11, 10), OnlineIndexWalkForward(11, 10))
+                sale = first(cross_val_predict(named, pr, cv).pred).res.fees.exits.lq.val
+                @test eltype(sale) == R && sale ≈ R[0.02, 0.04]
+            end
+        end
+        # Without a price step the last row of the returns answers.
+        @test isnothing(po.last_price_row(pipe, 2))
+    end
+end

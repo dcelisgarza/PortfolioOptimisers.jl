@@ -247,7 +247,7 @@ Keywords correspond to the struct's fields.
   - `fees`: Recursively viewed through [`port_opt_view`](@ref).
   - `w`: Sliced to the selected indices through [`port_opt_view`](@ref).
 
-At the entry of a fit, the index is an [`InvestableIndex`](@ref). The fee then goes through [`investable_fees_view`](@ref) at its mask, so the benchmark pays the exit of each asset that left, as the portfolio does.
+At the entry of a fit, the index is an [`InvestableIndex`](@ref). The fee then goes through [`investable_fees_view`](@ref) at its mask, so the benchmark pays the exit of each asset that left, as the portfolio does. After a selection step of a `Pipeline`, the index is a [`SurvivorIndex`](@ref). The benchmark then pays the sale of each asset that the step left out.
 
 # Examples
 

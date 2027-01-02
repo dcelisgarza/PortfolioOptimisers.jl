@@ -513,8 +513,8 @@ Return the pair `(periodic, one_off)`: whether `fees` holds a fee that does not 
 
 # Algorithm
 
- 1. Set `periodic` when [`has_fixed_target`](@ref) of `fees.tn` is `true`, or when the charge of `fees.lq` from [`calc_liquidation_fees`](@ref) is not zero.
- 2. Set `one_off` when a rate `fees.fl` or `fees.fs` is not zero, or when the charge of `fees.flq` from [`calc_fixed_liquidation_fees`](@ref) is not zero. A `nothing` rate is zero.
+ 1. Set `periodic` when [`has_fixed_target`](@ref) of `fees.tn` is `true`, or when the charge of `fees.lq` or of `fees.exits` from [`calc_liquidation_fees`](@ref) is not zero.
+ 2. Set `one_off` when a rate `fees.fl` or `fees.fs` is not zero, or when the charge of `fees.flq` or of `fees.exits` from [`calc_fixed_liquidation_fees`](@ref) is not zero. A `nothing` rate is zero.
  3. Under [`AmortisedFees`](@ref), the one-off terms fall on each observation, so return `(periodic || one_off, false)`. Otherwise return `(periodic, one_off)`.
 
 # Arguments
@@ -533,10 +533,13 @@ Return the pair `(periodic, one_off)`: whether `fees` holds a fee that does not 
   - [`FirstObservationFees`](@ref)
 """
 function fixed_fee_terms(fees::Fees, ::Union{Nothing, FirstObservationFees})
-    periodic = has_fixed_target(fees.tn) || !iszero(calc_liquidation_fees(fees.lq))
+    periodic = has_fixed_target(fees.tn) ||
+               !iszero(calc_liquidation_fees(fees.lq)) ||
+               !iszero(calc_liquidation_fees(fees.exits))
     one_off = any(!iszero,
                   (something(fees.fl, false), something(fees.fs, false),
-                   calc_fixed_liquidation_fees(fees.flq, fees.kwargs)))
+                   calc_fixed_liquidation_fees(fees.flq, fees.kwargs),
+                   calc_fixed_liquidation_fees(fees.exits, fees.kwargs)))
     return (periodic, one_off)
 end
 function fixed_fee_terms(fees::Fees, ::AmortisedFees)

@@ -607,12 +607,13 @@
               PO.OptimisationSuccess
         # The row owner of a folded Pipeline is viewed with the returns of the input universe,
         # the universe that its index reads, as every other caller of the view passes them.
-        X0 = randn(StableRNG(2465), 20, 8)
-        vc = PO.view_owner(HierarchicalRiskParity(; ser = s8), [2, 5], X0).ser.cache
+        rd0 = ReturnsResult(; nx = ["A$i" for i in 1:8], X = randn(StableRNG(2465), 20, 8))
+        vc = PO.view_owner(HierarchicalRiskParity(; ser = s8), [2, 5], rd0).ser.cache
         @test vc.coordinates == s8.cache.coordinates[[2, 5]]
         @test vc.order == PO.port_opt_view(s8.cache, [2, 5]).order
         @test_throws DimensionMismatch PO.view_owner(HierarchicalRiskParity(; ser = s8),
-                                                     [2, 5], X0[:, [2, 5]])
+                                                     [1, 2],
+                                                     PO.port_opt_view(rd0, :, [2, 5, 7]))
         # A Pipeline views the memory of its optimisation step from its input universe. A
         # memory over a wider universe raises there, where it paired the coordinates of
         # A1 and A3 with the assets of the view.
@@ -623,9 +624,9 @@
                                            PO.port_opt_view(rd, :, 4:8))
         rd5 = PO.port_opt_view(rd, :, 4:8)
         ctx5 = PO.PipelineContext(; returns = PO.port_opt_view(rd5, :, [1, 3]))
-        @test_throws DimensionMismatch PO.universe_step_view(hc, rd5.nx, ctx5)
+        @test_throws DimensionMismatch PO.universe_step_view(hc, rd5.nx, ctx5, rd5)
         ctx8 = PO.PipelineContext(; returns = PO.port_opt_view(rd, :, [4, 6]))
-        @test PO.universe_step_view(hc, rd.nx, ctx8).ser.cache.coordinates ==
+        @test PO.universe_step_view(hc, rd.nx, ctx8, rd).ser.cache.coordinates ==
               hc.ser.cache.coordinates[[4, 6]]
     end
 
